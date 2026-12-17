@@ -284,6 +284,8 @@
 .deck-face-editor .deck-line { flex-wrap: nowrap; }
 .deck-design .deck-line > span { margin-left: auto; color: var(--muted); }
 .deck-paste { border-top: 1px solid var(--line); padding-top: var(--space-2); }
+.deck-paste input { width: 100%; }
+.deck-paste code { overflow-wrap: anywhere; }
 .deck-paste summary { cursor: pointer; color: var(--accent-strong); }
 .deck-paste > :not(summary) { margin-top: var(--space-2); }
 .deck-footer { border-top: 1px solid var(--line); justify-content: end; }

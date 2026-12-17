@@ -149,6 +149,7 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `POST /api/v1/dice/roll`
 - `GET /api/v1/campaigns/{campaignId}/rolls`
 - `GET|POST /api/v1/campaigns/{campaignId}/dice-macros`
+- `GET|POST /api/v1/campaigns/{campaignId}/card-decks`, `POST .../{deckId}/actions` and `DELETE .../{deckId}` manage [playing cards, custom decks, private hands and shared plays](./card-decks.md).
 - `PATCH|DELETE /api/v1/dice-macros/{macroId}`
 - `GET|POST /api/v1/chat/messages`
 - `DELETE /api/v1/chat/messages/{messageId}` requires `chat.moderate`; whisper posts require campaign-member `recipientUserIds`.

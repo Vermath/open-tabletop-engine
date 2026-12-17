@@ -1,6 +1,6 @@
 import type { CardDeck, CardFace } from "@open-tabletop/core";
 import { ArrowDownUp, Check, Eye, Layers, LockKeyhole, Spade } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { CardControls, CountPicker, DealerControls, DeckTools, playingSeats, type CardAction, type CardSelection, type DeckTool } from "./card-deck-controls.js";
 import type { CardDeckPanelProps } from "./card-deck-launcher.js";
 import { CardArt } from "./card-deck-art.js";
@@ -24,7 +24,11 @@ export function CardTable({ deck, members, canManage, canPlay, busy, act, status
   const [discard, showDiscard] = useState(false);
   const [tray, open] = useState<CardSelection | DeckTool>();
   const [dragged, drag] = useState<string>();
+  const area = useRef<HTMLDivElement>(null);
   const selection = typeof tray === "object" ? tray : undefined;
+  useLayoutEffect(() => {
+    if (selection) area.current?.querySelector(".deck-card[aria-pressed=true]")?.scrollIntoView({ block: "nearest" });
+  }, [selection]);
   const tool = typeof tray === "string" ? tray : undefined;
   const seats = playingSeats(deck, members);
   const hand = sorted ? [...deck.hand].sort((a, b) => sortKey(a.face).localeCompare(sortKey(b.face))) : deck.hand;
@@ -54,7 +58,7 @@ export function CardTable({ deck, members, canManage, canPlay, busy, act, status
   }
 
   return <div className="deck-table">
-    <div className="deck-play-area">
+    <div className="deck-play-area" ref={area}>
       <div className="deck-toolbar">
         {canManage && <DeckTools deck={deck} busy={busy} selected={tool} choose={(next) => open(tool === next ? undefined : next)} />}
         <span role="status">{busy ? "Saving…" : status ? <><Check size={14} /> {status}</> :

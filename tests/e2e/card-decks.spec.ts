@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { tableApi, tableSeat } from "./table-seats.js";
@@ -150,8 +151,22 @@ test("custom cards carry symbols, effects and copies with locked live settings a
   await gm.dialog.getByLabel("Card name").fill("The Compass");
   await gm.dialog.getByLabel("Symbol").selectOption("star");
   await gm.dialog.getByLabel("Copies").fill("2");
-  await gm.dialog.getByLabel("Card text").fill("Choose the road that leads home.");
+  const cardText = gm.dialog.getByRole("textbox", { name: "Card text", exact: true });
+  await cardText.fill("Choose the road that leads home.");
   await capture(page, info, "custom-card-builder");
+  const downloading = page.waitForEvent("download");
+  await gm.button("Export CSV").click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/\.csv$/);
+  await gm.button("Remove card").click();
+  const preset = gm.dialog.getByText("Import cards or paste a list", { exact: true });
+  await preset.click();
+  await gm.dialog.getByLabel("CSV, TSV or text file").setInputFiles({
+    name: "fortune.csv", mimeType: "text/csv", buffer: await readFile(await download.path()),
+  });
+  await gm.button("Add to draft").click();
+  await expect(cardText).toHaveValue("Choose the road that leads home.");
+  await preset.click();
   await gm.button("Create deck").click();
   await expect(gm.dialog.getByText("2 / 2 left")).toBeVisible();
   const id = await gm.deck.inputValue();

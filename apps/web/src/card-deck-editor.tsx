@@ -3,6 +3,8 @@ import { Check, LockKeyhole, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { CardDeckMutation } from "./card-deck-actions.js";
 import { CardArt, cardSymbols } from "./card-deck-art.js";
+import { CardPresetExport, CardPresetImport } from "./card-deck-import.js";
+import { maxCards, validCard } from "./card-deck-preset.js";
 
 const backNames: Record<CardBack, string> = { indigo: "Indigo", crimson: "Crimson", jade: "Jade", slate: "Slate" };
 const emptyCard: CustomCard = { name: "", symbol: "star", copies: 1 };
@@ -14,19 +16,6 @@ const omens: CustomCard[] = [
   { symbol: "flame", name: "Last Ember", text: "Trade a possession for one more chance.", copies: 1 },
   { symbol: "crown", name: "The Crown", text: "An old promise comes due. Who made it?", copies: 1 },
 ];
-const maxCards = 200;
-
-function validCard(card: CustomCard) {
-  return Boolean(card.name.trim()) && card.name.length <= 80 && (card.text?.length ?? 0) <= 240 &&
-    Number.isInteger(card.copies) && card.copies > 0 && card.copies <= maxCards;
-}
-
-export function parseCardList(text: string): CustomCard[] {
-  return text.split(/\r?\n/).filter((line) => line.trim()).map((line, index) => {
-    const [name, ...detail] = line.split("|");
-    return { name: name!.trim(), text: detail.join("|").trim(), symbol: cardSymbols[index % cardSymbols.length]!, copies: 1 };
-  });
-}
 
 function CustomCards({ back, cards, total, update }: {
   back: CardBack;
@@ -35,19 +24,15 @@ function CustomCards({ back, cards, total, update }: {
   update(cards: CustomCard[]): void;
 }) {
   const [index, choose] = useState(0);
-  const [paste, setPaste] = useState("");
   const card = cards[index]!;
-  const pending = parseCardList(paste);
   const placeholder = cards.length === 1 && !card.name.trim() && !card.text?.trim();
-  const invalid = pending.some((item) => !validCard(item)) || pending.length + (placeholder ? 0 : total) > maxCards;
   function change(fields: Partial<CustomCard>) {
     update(cards.map((item, i) => i === index ? { ...item, ...fields } : item));
   }
-  function add(items: CustomCard[]) {
-    const retained = placeholder ? [] : cards;
+  function add(items: CustomCard[], replace = false) {
+    const retained = placeholder || replace ? [] : cards;
     choose(retained.length);
     update([...retained, ...items]);
-    setPaste("");
   }
   function remove() {
     choose(Math.max(0, index - 1));
@@ -76,14 +61,7 @@ function CustomCards({ back, cards, total, update }: {
         : <button className="ghost-button danger" type="button" onClick={remove}><Trash2 size={15} /> Remove card</button>}
       <span>{total} / {maxCards} cards</span>
     </div>
-    <details className="deck-paste">
-      <summary>Paste a list of cards</summary>
-      <label>One name per line. Add a vertical bar before optional card text.
-        <textarea rows={3} maxLength={65_000} value={paste} onChange={(event) => setPaste(event.target.value)} placeholder={"Dawn | Recover a memory.\nDusk | Lose your way."} />
-      </label>
-      {invalid && <p role="alert">Use names up to 80 characters and text up to 240. Keep the deck within {maxCards} cards.</p>}
-      <button className="ghost-button" type="button" disabled={!pending.length || invalid} onClick={() => add(pending)}>Add {pending.length} from list</button>
-    </details>
+    <CardPresetImport retained={placeholder ? 0 : total} add={add} />
   </div>;
 }
 
@@ -133,10 +111,14 @@ export function CardDeckEditor({ source, latest, busy, cancel, submit }: {
         {visibility === "public" && <label className="deck-check"><input type="checkbox" checked={allowPlayerDraw} onChange={(event) => allowDraw(event.target.checked)} /> Players can draw their own cards</label>}
         <p>{visibility === "public" ? "Plays and reveals appear in campaign chat. Hands are private, even from the GM." : "Only campaign managers can see this deck. Plays stay out of chat."}</p>
         <p>Campaign archives save the deck design. Import starts a freshly shuffled deck with empty hands.</p>
+        {kind === "custom" && <CardPresetExport name={name} cards={cards} disabled={invalid} />}
       </fieldset>
       <fieldset className="deck-flow deck-design" disabled={busy || locked || deleting}>
         <div className="deck-options" role="group" aria-label="Deck type">
-          <button type="button" aria-pressed={kind === "standard"} onClick={() => setKind("standard")}>Playing cards</button>
+          <button type="button" aria-pressed={kind === "standard"} onClick={() => {
+            setKind("standard");
+            if (!source && name === "Custom deck") setName("Playing cards");
+          }}>Playing cards</button>
           <button type="button" aria-pressed={kind === "custom"} onClick={() => {
             setKind("custom");
             if (!source && name === "Playing cards") setName("Custom deck");

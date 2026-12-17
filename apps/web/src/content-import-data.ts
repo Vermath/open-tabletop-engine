@@ -171,7 +171,7 @@ export function csvItemImportEntities(body: string, config: string): ContentImpo
  * escaped quotes, or line breaks. Content imports accept user-authored CSV,
  * so a simple line/substring split is not safe for otherwise valid files.
  */
-export function parseDelimitedRows(body: string, delimiter: string): string[][] {
+export function parseDelimitedRows(body: string, delimiter: string, strict = false): string[][] {
   const separator = delimiter || ",";
   const input = body.replace(/^\uFEFF/, "");
   const rows: string[][] = [];
@@ -200,6 +200,9 @@ export function parseDelimitedRows(body: string, delimiter: string): string[][] 
       if (character === '"') {
         quoted = false;
         index += 1;
+        if (strict && index < input.length && !input.startsWith(separator, index) && !/[\r\n]/.test(input[index]!)) {
+          throw new Error(`Unexpected text after the closing quote in row ${rows.length + 1}.`);
+        }
         continue;
       }
       if (character === "\r" && input[index + 1] === "\n") {
@@ -218,6 +221,7 @@ export function parseDelimitedRows(body: string, delimiter: string): string[][] 
       index += 1;
       continue;
     }
+    if (strict && character === '"') throw new Error(`Unexpected quote in row ${rows.length + 1}.`);
     if (input.startsWith(separator, index)) {
       finishField();
       index += separator.length;
@@ -232,6 +236,7 @@ export function parseDelimitedRows(body: string, delimiter: string): string[][] 
     index += 1;
   }
 
+  if (strict && quoted) throw new Error(`Missing closing quote in row ${rows.length + 1}.`);
   if (field.length > 0 || row.length > 0) finishRow();
   return rows;
 }
