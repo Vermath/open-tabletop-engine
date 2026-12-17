@@ -317,7 +317,7 @@ export function HandoutLibraryPanel(props: {
               onCancel={() => { setCreating(false); setSelectedId(""); setDeleteArmed(false); }}
             />
 
-            {selected && props.canPresent && <PresentToPlayers key={selected.id} campaignId={props.campaignId} members={props.members}
+            {selected && props.canPresent && <PresentToPlayers key={`present:${selected.id}`} campaignId={props.campaignId} members={props.members}
               target={{ targetType: "handout", targetId: selected.id, expectedUpdatedAt: selected.updatedAt }} />}
             {selected && props.canDelete && (
               <div className="handout-danger-row">

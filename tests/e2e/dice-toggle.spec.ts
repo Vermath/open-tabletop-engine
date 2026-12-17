@@ -465,3 +465,26 @@ test("a profile save in flight preserves a newer rail mute", async ({ page }) =>
   });
   expect(restore.ok(), await restore.text()).toBe(true);
 });
+
+test("a late HTTP receipt cannot leave an already settled realtime roll pending", async ({ page }) => {
+  await loginSeededDemo(page);
+  await openInspectorPanel(page, "Chat");
+  await ensure3dDiceEnabled(page);
+  await expect(page.getByRole("status", { name: /Session connection: Connected/ })).toBeVisible();
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/v1/dice/roll", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    await wait;
+    await route.fulfill({ response });
+  });
+  const formula = "1d6+987";
+  await page.getByRole("textbox", { name: "Dice formula" }).fill(formula);
+  try {
+    await page.getByRole("button", { name: "Roll dice" }).click();
+    const card = page.locator(".chat-roll-card").filter({ hasText: formula }).last();
+    await expect(card.locator(".chat-roll-total")).toHaveText(/^99[0-3]$|^98[89]$/);
+  } finally { release(); }
+  await expect(page.locator(".rail > .status")).toHaveText(/^Rolled (99[0-3]|98[89])$/);
+});

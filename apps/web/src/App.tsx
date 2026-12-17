@@ -35,8 +35,8 @@ import { parseChatCommand } from "./chat-command.js";
 import { campaignRecordPaletteCommands, filterPaletteCommands, movePaletteIndex, paletteDiceFormula, type PaletteCommand } from "./command-palette.js";
 import type { DesktopStatus } from "./desktop-api.js";
 import { addDieToFormula, diceTraySides, rollHighlight, rollTermHighlight } from "./dice-insights.js";
-import { dice3dStorageKey, diceCastPlan, dieShapeName, dieShapePoints, initialDice3dEnabled, newDiceCastRolls, type DiceCastPlan } from "./dice-3d.js";
-import { castPhysicsDiceWhenReady, clearPhysicsDice, physicsDiceLabelDelayMs, physicsDiceLingerMs, primePhysicsDiceStage } from "./dice-box-stage.js";
+import { dice3dStorageKey, initialDice3dEnabled } from "./dice-3d.js";
+import { useDiceReveal } from "./use-dice-reveal.js";
 import { initialUiTheme, nextUiTheme, uiThemeLabel, uiThemeStorageKey, type UiTheme } from "./ui-theme.js";
 import { applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 import { realtimeConnectionIdentity, realtimeReconnectDelayMs, realtimeUiLabel, startRealtimeConnection, type RealtimeUiState } from "./realtime-connection.js";
@@ -155,7 +155,6 @@ const boardHistoryLimit = 50;
 const pingAnnotationTtlSeconds = 5;
 const aiAgentAuthRetryIntervalMs = 3_000;
 const aiAgentAuthRetryTimeoutMs = 10 * 60_000;
-const rollingDiceStatus = "Rolling dice...";
 export function hasUnmodeledMixedDamageType(value: string | undefined): boolean {
   return (value ?? "").split(/[\/,]/).map((part) => part.trim()).filter(Boolean).length > 1;
 }
@@ -384,14 +383,6 @@ export function App() {
   const [uiTheme, setUiTheme] = useState<UiTheme>(() => initialUiTheme((key) => window.localStorage.getItem(key)));
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [dice3dEnabled, setDice3dEnabled] = useState(() => initialDice3dEnabled((key) => window.localStorage.getItem(key), dice3dPreferenceEnvironment()));
-  const [activeDiceCasts, setActiveDiceCasts] = useState<DiceCastPlan[]>([]);
-  const [concealedRollIds, setConcealedRollIds] = useState<Set<string>>(() => new Set());
-  const seenCastRollIdsRef = useRef<Set<string> | null>(null);
-  const diceCastEpochRef = useRef(0);
-  const dice3dEnabledRef = useRef(dice3dEnabled);
-  const diceRevealTimersRef = useRef<Map<string, number>>(new Map());
-  const diceRevealStatusesRef = useRef<Map<string, string>>(new Map());
-  dice3dEnabledRef.current = dice3dEnabled;
   const [aiPrompt, setAiPrompt] = useState("Draft a balanced vault guardian encounter for this party.");
   const [aiMapPrompt, setAiMapPrompt] = useState("Generate a gridless top-down ember vault battlemap with broken pillars, lava-lit channels, and clear tactical lanes. Do not draw square grids, coordinates, tokens, labels, or UI overlays.");
   const [aiTokenPrompt, setAiTokenPrompt] = useState("Generate token art for this character with a clean silhouette, readable equipment, and no text.");
@@ -2382,73 +2373,15 @@ export function App() {
     }
   }, [dice3dEnabled]);
 
-  useEffect(() => {
-    if (!dice3dEnabled || !snapshotReady) return;
-    if (dice3dPreferenceEnvironment().saveData || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const preloadTimer = window.setTimeout(() => {
-      void primePhysicsDiceStage();
-    }, 100);
-    return () => window.clearTimeout(preloadTimer);
-  }, [dice3dEnabled, snapshotReady]);
+  const { activeDiceCasts, concealedRollIds, setRollStatusAfterDiceReveal } = useDiceReveal({
+    identity: JSON.stringify([campaignId, currentUserId, sessionTransportEpoch]),
+    rolls: snapshot.rolls, ready: snapshotReady, enabled: dice3dEnabled,
+    reducedMotion: Boolean(resolvedUserPreferences(snapshot.session?.user ?? {}).reducedMotion),
+    canReadGmRolls: hasPermission("chat.moderate") || hasPermission("journal.readSecret") || hasPermission("ai.readGmMemory"),
+    isCurrent: () => workspaceRequestIsCurrent(campaignId, currentUserId),
+    playCue: () => playInterfaceCue("dice"), setStatus, setQuietStatus,
+  });
 
-  useLayoutEffect(() => {
-    setActiveDiceCasts([]);
-    setConcealedRollIds(new Set());
-    return () => {
-      diceCastEpochRef.current += 1;
-      clearPhysicsDice();
-      for (const timerId of diceRevealTimersRef.current.values()) window.clearTimeout(timerId);
-      diceRevealTimersRef.current.clear();
-      diceRevealStatusesRef.current.clear();
-    };
-  }, [campaignId, currentUserId, dice3dEnabled]);
-
-  useLayoutEffect(() => {
-    if (!snapshotReady) return;
-    if (!seenCastRollIdsRef.current) {
-      seenCastRollIdsRef.current = new Set(snapshot.rolls.map((roll) => roll.id));
-      return;
-    }
-    const seen = seenCastRollIdsRef.current;
-    const fresh = newDiceCastRolls(snapshot.rolls, seen, Date.now());
-    for (const roll of snapshot.rolls) seen.add(roll.id);
-    if (fresh.length === 0) return;
-    const casts = dice3dEnabled ? fresh.slice(-2).map((roll) => diceCastPlan(roll)).filter((cast) => cast.dice.length > 0) : [];
-    if (casts.length === 0) return playInterfaceCue("dice");
-    const reduceMotion = resolvedUserPreferences(snapshot.session?.user ?? {}).reducedMotion || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const castEpoch = diceCastEpochRef.current;
-    const castIsCurrent = () => castEpoch === diceCastEpochRef.current && dice3dEnabledRef.current && workspaceRequestIsCurrent(campaignId, currentUserId);
-    for (const cast of casts) {
-      if (reduceMotion || dice3dPreferenceEnvironment().saveData) {
-        playInterfaceCue("dice");
-        setActiveDiceCasts((current) => [...current.slice(-1), { ...cast, dice: [], settleMs: 0 }].slice(-2));
-        window.setTimeout(() => {
-          setActiveDiceCasts((current) => current.filter((item) => item.rollId !== cast.rollId));
-        }, cast.ttlMs);
-        continue;
-      }
-
-      markDiceCastResultPending(cast.rollId);
-      const lingerMs = physicsDiceLingerMs + (cast.highlight ? 400 : 0);
-      void castPhysicsDiceWhenReady(cast, lingerMs, undefined, castIsCurrent).then((physicsReady) => {
-        if (!castIsCurrent()) return;
-        const staged = physicsReady ? { ...cast, dice: [], settleMs: physicsDiceLabelDelayMs, ttlMs: physicsDiceLabelDelayMs + lingerMs } : cast;
-        setActiveDiceCasts((current) => [...current.slice(-1), staged].slice(-2));
-        scheduleDiceCastResultReveal(staged);
-        window.setTimeout(() => {
-          setActiveDiceCasts((current) => current.filter((item) => item.rollId !== staged.rollId));
-        }, staged.ttlMs);
-      }).catch((error) => {
-        if (!castIsCurrent()) return;
-        console.warn("3D dice roll startup failed; using the layered dice cast instead.", error);
-        setActiveDiceCasts((current) => [...current.slice(-1), cast].slice(-2));
-        scheduleDiceCastResultReveal(cast);
-        window.setTimeout(() => {
-          setActiveDiceCasts((current) => current.filter((item) => item.rollId !== cast.rollId));
-        }, cast.ttlMs);
-      });
-    }
-  }, [dice3dEnabled, snapshot.rolls, snapshotReady]);
 
   useEffect(() => {
     if (!snapshotReady) return;
@@ -6052,64 +5985,6 @@ export function App() {
 
   function createBlankCanvasDemoChatMessage(input: Parameters<typeof blankCanvasChatMessage>[1]): ChatMessage {
     return blankCanvasChatMessage({ id: nextBlankCanvasDemoId("chat_demo"), campaignId, sceneId: selectedScene?.id, userId: currentUserId }, input);
-  }
-
-  function shouldDelayDiceResult(roll: DiceRoll): boolean {
-    if (!dice3dEnabled || dice3dPreferenceEnvironment().saveData) return false;
-    if (resolvedUserPreferences(snapshot.session?.user ?? {}).reducedMotion || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
-    // A GM-only roll made by a player is returned to the caller once, but the
-    // permission-filtered snapshot intentionally omits it. The 3D scheduler is
-    // driven by snapshot rolls, so waiting for that hidden roll would leave the
-    // live status stuck at "Rolling dice..." forever.
-    if (
-      roll.visibility === "gm_only" &&
-      !hasPermission("chat.moderate") &&
-      !hasPermission("journal.readSecret") &&
-      !hasPermission("ai.readGmMemory")
-    ) {
-      return false;
-    }
-    return diceCastPlan(roll, () => 0.5).dice.length > 0;
-  }
-
-  function setRollStatusAfterDiceReveal(roll: DiceRoll, revealedStatus: string) {
-    if (!shouldDelayDiceResult(roll)) {
-      diceRevealStatusesRef.current.delete(roll.id);
-      setStatus(revealedStatus);
-      return;
-    }
-    diceRevealStatusesRef.current.set(roll.id, revealedStatus);
-    setQuietStatus(rollingDiceStatus);
-  }
-
-  function markDiceCastResultPending(rollId: string) {
-    setConcealedRollIds((current) => {
-      if (current.has(rollId)) return current;
-      const next = new Set(current);
-      next.add(rollId);
-      return next;
-    });
-  }
-
-  function scheduleDiceCastResultReveal(cast: Pick<DiceCastPlan, "rollId" | "settleMs">) {
-    const existingTimer = diceRevealTimersRef.current.get(cast.rollId);
-    if (existingTimer !== undefined) window.clearTimeout(existingTimer);
-    const timerId = window.setTimeout(() => {
-      playInterfaceCue("dice");
-      diceRevealTimersRef.current.delete(cast.rollId);
-      const revealedStatus = diceRevealStatusesRef.current.get(cast.rollId);
-      diceRevealStatusesRef.current.delete(cast.rollId);
-      setConcealedRollIds((current) => {
-        if (!current.has(cast.rollId)) return current;
-        const next = new Set(current);
-        next.delete(cast.rollId);
-        return next;
-      });
-      if (revealedStatus && diceRevealStatusesRef.current.size === 0) {
-        setStatus((current) => (current === rollingDiceStatus || current === "Synced" ? revealedStatus : current));
-      }
-    }, cast.settleMs);
-    diceRevealTimersRef.current.set(cast.rollId, timerId);
   }
 
   function mutateRollableTable(mutation: TableMutation) {
