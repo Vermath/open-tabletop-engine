@@ -1,3 +1,4 @@
+import { useBoardSelection } from "./use-board-selection.js";
 import { campaignPluginActions } from "./campaign-plugin-actions.js";
 import { useActorActions } from "./use-actor-actions.js";
 import { useBoardHistory } from "./use-board-history.js";
@@ -91,7 +92,7 @@ import { PersonalHotbar } from "./personal-hotbar.js";
 import { hotbarStoragePrefix } from "./personal-hotbar-state.js";
 import { prepareDeclarativeRoll, rollDeclarativeActor } from "./declarative-system-client.js";
 import { LiveMapLayerStack, LiveSceneCanvas } from "./live-scene-canvas.js";
-import { MapSelectionStatus, MapZoomControls, Toolbar, battleMapZoomStep, clampBattleMapZoom, isUsableImageAsset, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, useAnnotationExpiryClock, type TokenSelectionOptions } from "./scene-canvas.js";
+import { MapSelectionStatus, MapZoomControls, Toolbar, battleMapZoomStep, isUsableImageAsset, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, useAnnotationExpiryClock } from "./scene-canvas.js";
 import { MetricTile } from "./metric-tile.js";
 import { assetMatchesFolderFilter, contentImportEntityData, normalizeAssetFolderPath, type AssetLifecycleStatus, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
 import { EncounterBuilderDialog, encounterMonsterPlacementDrafts, prepareEncounterCombatants, type EncounterBuilderThreatSelection } from "./encounter-builder.js";
@@ -303,13 +304,7 @@ export function App() {
   const [sceneSwitchTarget, setSceneSwitchTarget] = useState("");
   const sceneSwitchRef = useRef<{ sceneId: string; worldId?: string }>(undefined);
   const [sceneId, setSceneId] = useState(() => initialStoredId("otte:selectedSceneId", "scn_vault_entry"));
-  const [selectedTokenId, setSelectedTokenIdState] = useState("tok_valen");
-  const [selectedTokenIds, setSelectedTokenIds] = useState<string[]>(["tok_valen"]);
-  const [selectedActorId, setSelectedActorId] = useState("");
-  const [selectedBoardAssetId, setSelectedBoardAssetId] = useState("");
-  const [activeTokenLayer, setActiveTokenLayer] = useState<TokenLayer>("player");
   const monsterPlacementAttempts = useRef<PlacementAttempts>(new Map());
-  const [battleMapZoom, setBattleMapZoom] = useState(1);
   const [gridCalibrationOpen, setGridCalibrationOpen] = useState(false);
   const [gridCalibrationPoints, setGridCalibrationPoints] = useState<VisionPoint[]>([]);
   const [tab, setTab] = useState<InspectorTab>("actors");
@@ -355,7 +350,6 @@ export function App() {
   const chatPanelVisible = workspaceMode === "live" && (tab === "chat" || liveLayout.docked) && inspectorVisible;
   const [quickCreateOpen, setQuickCreateOpen] = useState(() => initialStoredPanelFlag(quickCreateOpenStorageKey, false));
   const [shortcutOverlayOpen, setShortcutOverlayOpen] = useState(false);
-  const [selectedOverlay, setSelectedOverlay] = useState<{ type: "annotation" | "wall" | "light"; id: string } | null>(null);
   const toggleMapDock = () => {
     setMapDockOpen((open) => {
       const next = !open;
@@ -490,10 +484,15 @@ export function App() {
     .filter((asset) => !normalizedCanvasAssetSearch || [asset.name, asset.folder ?? "", ...(asset.tags ?? [])].some((value) => value.toLocaleLowerCase().includes(normalizedCanvasAssetSearch)));
   const selectedMapAsset = snapshot.assets.find((asset) => asset.id === selectedScene?.backgroundAssetId);
   const selectedCanvasAsset = visibleCanvasImageAssets.find((asset) => asset.id === canvasAssetId);
-  const selectedToken = snapshot.tokens.find((token) => token.id === selectedTokenId && (!selectedScene || token.sceneId === selectedScene.id));
-  const selectedTokenIdSet = useMemo(() => new Set(selectedTokenIds), [selectedTokenIds]);
-  const selectedTokens = snapshot.tokens.filter((token) => selectedTokenIdSet.has(token.id) && (!selectedScene || token.sceneId === selectedScene.id));
-  const selectedBoardAsset = snapshot.assets.find((asset) => asset.id === selectedBoardAssetId && asset.campaignId === campaignId);
+  const {
+    selectedToken, selectedTokens, selectedSceneTokens, selectedTokenId, selectedTokenIds, selectedActorId,
+    selectedBoardAsset, selectedBoardAssetId, selectedOverlay, setSelectedOverlay, activeTokenLayer, setActiveTokenLayer,
+    battleMapZoom, zoomBattleMap, resetBattleMapZoom, selectSingleToken, selectActor, selectCanvasToken,
+    selectCanvasTokens, clearTokenSelection, selectBoardBackgroundAsset, reconcileBoardSelection, restoreSeededSelection
+  } = useBoardSelection({
+    campaignId, selectedScene, tokens: snapshot.tokens, assets: snapshot.assets, shortPhone,
+    setInspectorOpen, selectInspectorTab, setCanvasAssetId, setQuietStatus
+  });
   const aiAgentSelectedAssetId = selectedToken?.imageAssetId ?? selectedBoardAsset?.id ?? selectedCanvasAsset?.id ?? selectedMapAsset?.id;
   const selectedAiAgentReferenceAsset = aiAgentReferenceAssetId ? snapshot.assets.find((asset) => asset.id === aiAgentReferenceAssetId && isUsableImageAsset(asset)) : undefined;
   const canDeleteSelectedBoardTokens = hasPermission("token.delete");
@@ -532,9 +531,6 @@ export function App() {
   }, [activeScene?.annotations, activeScene?.id, selectedScene?.annotations, selectedScene?.id]);
   const annotationExpiryNow = useAnnotationExpiryClock(comparedSceneAnnotations);
   const selectedCurrentAnnotations = useMemo(() => activeSceneAnnotations(selectedScene?.annotations, annotationExpiryNow), [annotationExpiryNow, selectedScene?.annotations]);
-  const selectedSceneTokens = selectedScene ? snapshot.tokens.filter((token) => token.sceneId === selectedScene.id) : [];
-  const selectedSceneActiveLayerTokens = selectedSceneTokens.filter((token) => tokenLayer(token) === activeTokenLayer);
-  const selectedSceneActiveLayerTokenKey = selectedSceneActiveLayerTokens.map((token) => token.id).join("|");
   const pendingTokenArtProposalTokenIds = useMemo(() => {
     const tokenIds = new Set<string>();
     for (const proposal of snapshot.proposals) {
@@ -599,23 +595,6 @@ export function App() {
   const canUsePrepWorkspace = canManageScenes || hasPermission("world.create") || hasPermission("world.update") || hasPermission("handout.create") || hasPermission("handout.update") || hasPermission("journal.create") || hasPermission("journal.update") || hasPermission("plugin.install") || hasPermission("plugin.configure") || hasPermission("actor.create");
   const canUseAiStudioWorkspace = hasPermission("ai.proposeChanges") || hasPermission("ai.applyChanges") || hasPermission("ai.readGmMemory") || hasPermission("combat.manage");
   const canUseAiAgent = hasPermission("ai.use");
-
-  useEffect(() => {
-    const activeLayerTokenIds = new Set(selectedSceneActiveLayerTokenKey ? selectedSceneActiveLayerTokenKey.split("|") : []);
-    setSelectedTokenIds((current) => {
-      const next = current.filter((id) => activeLayerTokenIds.has(id));
-      if (next.length === current.length && next.every((id, index) => id === current[index])) return current;
-      return next;
-    });
-    setSelectedTokenIdState((current) => (current && activeLayerTokenIds.has(current) ? current : ""));
-  }, [activeTokenLayer, selectedScene?.id, selectedSceneActiveLayerTokenKey]);
-
-  useEffect(() => {
-    if (!selectedBoardAssetId) return;
-    const exists = snapshot.assets.some((asset) => asset.id === selectedBoardAssetId && asset.campaignId === campaignId && asset.lifecycle?.status !== "deleted");
-    const backgroundStillSelectable = activeTokenLayer === "map" && selectedScene?.backgroundAssetId === selectedBoardAssetId;
-    if (!exists || (!backgroundStillSelectable && selectedBoardAssetId === selectedScene?.backgroundAssetId)) setSelectedBoardAssetId("");
-  }, [activeTokenLayer, campaignId, selectedBoardAssetId, selectedScene?.backgroundAssetId, snapshot.assets]);
 
   useEffect(() => {
     setSelectedOverlay(null);
@@ -791,14 +770,7 @@ export function App() {
     const playerEntering = !snapshotReady && next.members.some((member) => member.user.id === requestUserId && member.role === "player");
     const ownedCharacter = playerEntering ? next.tokens.find((item) => item.sceneId === resolvedSceneId && !item.hidden && (item.layer ?? "player") === "player" && next.actors.some((actor) => actor.id === item.actorId && actor.type === "character" && actor.ownerUserId === requestUserId)) : undefined;
     const firstLoadToken = !snapshotReady && scene ? ownedCharacter ?? next.tokens.find((item) => item.sceneId === scene.id) : undefined;
-    if (ownedCharacter) setSelectedActorId(ownedCharacter.actorId ?? "");
-    setSelectedTokenIds((current) => {
-      if (ownedCharacter) return [ownedCharacter.id];
-      const valid = current.filter((id) => next.tokens.some((item) => item.id === id));
-      if (valid.length > 0) return valid.length === current.length ? current : valid;
-      return firstLoadToken ? [firstLoadToken.id] : valid;
-    });
-    setSelectedTokenIdState((current) => ownedCharacter?.id ?? (current && next.tokens.some((item) => item.id === current) ? current : firstLoadToken?.id ?? ""));
+    reconcileBoardSelection(next.tokens, ownedCharacter, firstLoadToken);
     setSnapshotReady(true);
     if (options.syncStatus !== false) setStatus("Synced");
     return next;
@@ -1473,12 +1445,7 @@ export function App() {
   } = useActorSheet({
     snapshotRef, realtimeSelectionRef, requests, records: actorRecords, refresh, selectedActor,
     nextLevelXp: xpProgress?.nextLevelXp, setLastDndRulesUndo, setStatus, reportError,
-    onDeleted(nextActorId) {
-      setSelectedActorId(nextActorId);
-      setSelectedTokenIdState("");
-      setSelectedTokenIds([]);
-      setSelectedBoardAssetId("");
-    }
+    onDeleted: (nextActorId) => selectSingleToken("", nextActorId)
   });
   const {
     updateItemData, changeActorAttunement, assignItemToActor, partyDropTargetActorId,
@@ -1632,12 +1599,10 @@ export function App() {
     setSessionToken("");
     setSnapshotReady(true);
     selectWorkspaceContext(blankCanvasDemoCampaignId, blankCanvasDemoSceneId, blankCanvasDemoUserId);
-    setSelectedTokenIdState("");
-    setSelectedTokenIds([]);
-    setSelectedBoardAssetId("");
+    clearTokenSelection();
     boardHistory.clear();
     setActiveTokenLayer("player");
-    setBattleMapZoom(1);
+    resetBattleMapZoom();
     setFogBrushMode(null);
     setAnnotationTool(null);
     resetWorkspaceNavigation("prep", "content");
@@ -1669,8 +1634,7 @@ export function App() {
     const restoredSceneId = initialStoredId("otte:selectedSceneId", "scn_vault_entry");
     syncSessionTransportState();
     selectWorkspaceContext(restoredCampaignId, restoredSceneId, restoredUserId);
-    setSelectedTokenIdState("tok_valen");
-    setSelectedTokenIds(["tok_valen"]);
+    restoreSeededSelection();
     boardHistory.clear();
     resetWorkspaceNavigation();
     setAiAgentMessages(initialAiAgentMessages(aiAgentHistoryStorageKey(restoredCampaignId, restoredUserId)));
@@ -1690,8 +1654,7 @@ export function App() {
       setAuthRequired(false);
       setAuthStatus("Seeded demo signed in");
       setSnapshotReady(false);
-      setSelectedTokenIdState("tok_valen");
-      setSelectedTokenIds(["tok_valen"]);
+      restoreSeededSelection();
       setStatus("Seeded demo signed in");
     });
     if (!committed) return;
@@ -1954,8 +1917,7 @@ export function App() {
       applyActorToSnapshot(actor);
       applyTokensToSnapshot([token]);
       setActiveTokenLayer("player");
-      selectSingleToken(token.id);
-      setSelectedActorId(actor.id);
+      selectSingleToken(token.id, actor.id);
     },
     removePair: (actorId, tokenId) => {
       actorRecords.forgetActor(actorId);
@@ -2425,94 +2387,6 @@ export function App() {
     setAnnotationTool(null);
     setAnnotationPanelOpen(false);
     setQuietStatus(`${tokenLayerLabel(layer)} active`);
-  }
-
-  function zoomBattleMap(delta: number) {
-    setBattleMapZoom((current) => clampBattleMapZoom(current + delta));
-  }
-
-  function resetBattleMapZoom() {
-    setBattleMapZoom(1);
-  }
-
-  function selectSingleToken(tokenId: string, actorId = snapshot.tokens.find((token) => token.id === tokenId)?.actorId ?? "") {
-    if (tokenId && !shortPhone) setInspectorOpen(true);
-    setSelectedBoardAssetId("");
-    setSelectedTokenIdState(tokenId);
-    setSelectedTokenIds(tokenId ? [tokenId] : []);
-    setSelectedActorId(actorId);
-  }
-
-  function selectActor(actorId: string) {
-    setSelectedActorId(actorId);
-    const token = snapshot.tokens.find((item) => item.actorId === actorId && item.sceneId === selectedScene?.id);
-    if (token) selectSingleToken(token.id);
-    else {
-      setSelectedTokenIdState("");
-      setSelectedTokenIds([]);
-      setSelectedBoardAssetId("");
-    }
-    selectInspectorTab("actors");
-  }
-
-  function selectCanvasToken(tokenId: string, options: TokenSelectionOptions = {}) {
-    if (tokenId && !shortPhone && !inspectorOpen) setInspectorOpen(true);
-    if (selectedBoardAssetId) setSelectedBoardAssetId("");
-    if (options.additive) {
-      setSelectedTokenIds((current) => {
-        const alreadySelected = current.includes(tokenId);
-        const next = alreadySelected ? current.filter((id) => id !== tokenId) : [...current, tokenId];
-        setSelectedTokenIdState(alreadySelected ? next[next.length - 1] ?? "" : tokenId);
-        setSelectedActorId(snapshot.tokens.find((token) => token.id === (alreadySelected ? next[next.length - 1] : tokenId))?.actorId ?? "");
-        return next;
-      });
-      return;
-    }
-    if (options.preserveExisting) {
-      if (selectedTokenId !== tokenId) setSelectedTokenIdState(tokenId);
-      const actorId = snapshot.tokens.find((token) => token.id === tokenId)?.actorId ?? "";
-      if (selectedActorId !== actorId) setSelectedActorId(actorId);
-      if (!selectedTokenIds.includes(tokenId)) setSelectedTokenIds((current) => (current.includes(tokenId) ? current : [...current, tokenId]));
-      return;
-    }
-    selectSingleToken(tokenId);
-  }
-  function selectCanvasTokens(tokenIds: string[], options: TokenSelectionOptions = {}) {
-    setSelectedBoardAssetId("");
-    const uniqueTokenIds = [...new Set(tokenIds.filter(Boolean))];
-    if (uniqueTokenIds.length > 0 && !shortPhone) setInspectorOpen(true);
-    if (options.additive) {
-      if (uniqueTokenIds.length === 0) return;
-      setSelectedTokenIds((current) => {
-        const next = [...current];
-        for (const tokenId of uniqueTokenIds) {
-          if (!next.includes(tokenId)) next.push(tokenId);
-        }
-        setSelectedTokenIdState(uniqueTokenIds.at(-1) ?? next.at(-1) ?? "");
-        setSelectedActorId(snapshot.tokens.find((token) => token.id === (uniqueTokenIds.at(-1) ?? next.at(-1)))?.actorId ?? "");
-        return next;
-      });
-      return;
-    }
-    setSelectedTokenIds(uniqueTokenIds);
-    setSelectedTokenIdState(uniqueTokenIds.at(-1) ?? "");
-    setSelectedActorId(snapshot.tokens.find((token) => token.id === uniqueTokenIds.at(-1))?.actorId ?? "");
-  }
-
-  function clearTokenSelection() {
-    setSelectedTokenIdState("");
-    setSelectedTokenIds([]);
-    setSelectedBoardAssetId("");
-    setSelectedOverlay(null);
-  }
-
-  function selectBoardBackgroundAsset(assetId: string) {
-    setSelectedTokenIdState("");
-    setSelectedTokenIds([]);
-    setSelectedBoardAssetId(assetId);
-    setCanvasAssetId(assetId);
-    const asset = snapshot.assets.find((item) => item.id === assetId);
-    setQuietStatus(`${asset?.name ?? "Map"} selected`);
   }
 
   function createBlankCanvasDemoRoll(formula: string, visibility: DiceRoll["visibility"], label: string): DiceRoll {
