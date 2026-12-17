@@ -1,9 +1,10 @@
 import type { Visibility } from "@open-tabletop/core";
 import type { CampaignSessionInfo, Snapshot } from "./api.js";
 import { isAdversaryActor } from "./actor-rails.js";
+import { keptD20s, partialRecapHistory, recapChat, recapRolls, recapRollText } from "./session-recap-sources.js";
 import { formatDateTime, formatNumber, numericValue, recordValue } from "./sheet-format.js";
 
-export type SessionRecapSnapshot = Pick<Snapshot, "actors" | "campaignSessions" | "chat" | "combatAudit" | "combats" | "journals" | "rolls" | "tokens">;
+export type SessionRecapSnapshot = Pick<Snapshot, "actors" | "campaignSessions" | "chat" | "combatAudit" | "combats" | "history" | "journals" | "rolls" | "tableTools" | "tokens">;
 
 export interface SessionRecapJournalPayload {
   title: string;
@@ -18,9 +19,10 @@ export interface SessionRecapScope {
   endsAt: Date;
 }
 
-export function sessionRecapWindowStart(journals: Snapshot["journals"], now = Date.now()): Date {
+export function sessionRecapWindowStart(journals: Snapshot["journals"], now = Date.now(), visibility: Visibility = "public"): Date {
   const latestRecap = journals
-    .filter((journal) => journal.tags.includes("recap"))
+    .filter((journal) => journal.tags.includes("recap") && Date.parse(journal.createdAt) <= now
+      && (journal.visibility === "public" || visibility === "gm_only"))
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
   return latestRecap ? new Date(latestRecap.createdAt) : new Date(now - 12 * 60 * 60 * 1000);
 }
@@ -31,7 +33,7 @@ export function sessionRecapChatSnippet(body: string): string {
 }
 
 export function sessionRecapNaturalTwentyCount(rolls: Snapshot["rolls"]): number {
-  return rolls.filter((roll) => roll.formula.toLocaleLowerCase().includes("d20") && roll.terms.some((term) => term.sides === 20 && (term.results ?? []).includes(20))).length;
+  return rolls.filter((roll) => keptD20s(roll).includes(20)).length;
 }
 
 /**
@@ -39,12 +41,13 @@ export function sessionRecapNaturalTwentyCount(rolls: Snapshot["rolls"]): number
  * sessions are not recap sources. The campaign fallback is intentionally named
  * and bounded so it cannot masquerade as evidence for one session.
  */
-export function sessionRecapScope(snapshot: SessionRecapSnapshot, now = new Date(), sessionId?: string): SessionRecapScope {
+export function sessionRecapScope(snapshot: SessionRecapSnapshot, now = new Date(), sessionId?: string, visibility: Visibility = "public"): SessionRecapScope {
   const session = sessionId
     ? (snapshot.campaignSessions ?? []).find((candidate) => candidate.id === sessionId && candidate.status !== "planned" && Boolean(candidate.startedAt))
     : undefined;
   if (!session) {
-    return { startsAt: sessionRecapWindowStart(snapshot.journals, now.getTime()), endsAt: now };
+    if (sessionId) throw new Error("Select a session that has started or choose campaign activity.");
+    return { startsAt: sessionRecapWindowStart(snapshot.journals, now.getTime(), visibility), endsAt: now };
   }
   return {
     session,
@@ -53,7 +56,7 @@ export function sessionRecapScope(snapshot: SessionRecapSnapshot, now = new Date
   };
 }
 
-export function generateSessionRecapBody(snapshot: SessionRecapSnapshot, windowStart: Date, windowEnd = new Date(8_640_000_000_000_000), encounterIds: readonly string[] = []): string {
+export function generateSessionRecapBody(snapshot: SessionRecapSnapshot, windowStart: Date, windowEnd = new Date(8_640_000_000_000_000), encounterIds: readonly string[] = [], visibility: Visibility = "public"): string {
   const since = windowStart.toISOString();
   const startsAt = windowStart.getTime();
   const endsAt = windowEnd.getTime();
@@ -62,14 +65,14 @@ export function generateSessionRecapBody(snapshot: SessionRecapSnapshot, windowS
     return Number.isFinite(timestamp) && timestamp >= startsAt && timestamp <= endsAt;
   };
   const sections: string[] = [];
-  const rolls = snapshot.rolls.filter((roll) => inWindow(roll.createdAt));
+  const rolls = recapRolls(snapshot, visibility).filter((roll) => inWindow(roll.createdAt));
   if (rolls.length > 0) {
     const highest = rolls.reduce((best, roll) => (roll.total > best.total ? roll : best), rolls[0]!);
-    const highestLabel = highest.label ? `${highest.label} ${highest.formula} = ${formatNumber(highest.total)}` : `${highest.formula} = ${formatNumber(highest.total)}`;
+    const highestLabel = recapRollText(highest, visibility);
     sections.push(["## Rolls", `- ${formatNumber(rolls.length)} rolls`, `- Highest: ${highestLabel}`, `- Natural 20s: ${formatNumber(sessionRecapNaturalTwentyCount(rolls))}`].join("\n"));
   }
 
-  const combats = snapshot.combats.filter((combat) => {
+  const combats = visibility !== "gm_only" ? [] : snapshot.combats.filter((combat) => {
     if (!inWindow(combat.createdAt) && !inWindow(combat.updatedAt)) return false;
     return encounterIds.length === 0 || (combat.encounterId !== undefined && encounterIds.includes(combat.encounterId));
   });
@@ -85,7 +88,7 @@ export function generateSessionRecapBody(snapshot: SessionRecapSnapshot, windowS
     sections.push(["## Combat", ...combatLines].join("\n"));
   }
 
-  const partyActors = snapshot.actors.filter((actor) => !isAdversaryActor(actor, snapshot.tokens));
+  const partyActors = visibility !== "gm_only" ? [] : snapshot.actors.filter((actor) => !isAdversaryActor(actor, snapshot.tokens));
   if (partyActors.length > 0) {
     const partyLines = partyActors.map((actor) => {
       const hp = recordValue(actor.data.hp);
@@ -96,26 +99,30 @@ export function generateSessionRecapBody(snapshot: SessionRecapSnapshot, windowS
     sections.push(["## Current party status", "Current state shown for reference; this is not a historical actor snapshot.", ...partyLines].join("\n"));
   }
 
-  const chatHighlights = snapshot.chat
-    .filter((message) => inWindow(message.createdAt) && message.visibility === "public" && !message.body.trim().startsWith("/"))
+  const chatHighlights = recapChat(snapshot)
+    .filter((message) => inWindow(message.createdAt))
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
   if (chatHighlights.length > 0) {
     sections.push(["## Chat highlights", `- ${formatNumber(chatHighlights.length)} public messages`, ...chatHighlights.slice(-3).map((message) => `- ${sessionRecapChatSnippet(message.body)}`)].join("\n"));
   }
 
-  return sections.length > 0 ? sections.join("\n\n") : `No table activity recorded since ${formatDateTime(since)}.`;
+  if (!sections.length) sections.push(`No eligible activity found since ${formatDateTime(since)}.`);
+  if (partialRecapHistory(snapshot, visibility)) sections.push("Earlier activity may be missing from this summary.");
+  return sections.join("\n\n");
 }
 
 export function sessionRecapJournalPayload(snapshot: SessionRecapSnapshot, visibility: Visibility, now = new Date(), sessionId?: string): SessionRecapJournalPayload {
-  const scope = sessionRecapScope(snapshot, now, sessionId);
+  const scope = sessionRecapScope(snapshot, now, sessionId, visibility);
   const session = scope.session;
   const scopeSummary = session
     ? `Scope: Session ${formatNumber(session.number)} only, from ${formatDateTime(scope.startsAt.toISOString())} through ${formatDateTime(scope.endsAt.toISOString())}.`
-    : `Scope: campaign activity from ${formatDateTime(scope.startsAt.toISOString())} through ${formatDateTime(scope.endsAt.toISOString())}; no started session record was available.`;
+    : `Scope: campaign activity from ${formatDateTime(scope.startsAt.toISOString())} through ${formatDateTime(scope.endsAt.toISOString())}.`;
+  const privateSession = visibility === "gm_only" && session;
   return {
-    title: session ? `Session ${formatNumber(session.number)}: ${session.title} - Recap` : `Campaign Activity Recap - ${formatDateTime(now.toISOString())}`,
-    body: `${scopeSummary}\n\n${generateSessionRecapBody(snapshot, scope.startsAt, scope.endsAt, session?.encounterIds)}`,
+    title: privateSession ? `Session ${formatNumber(privateSession.number)}: ${privateSession.title} - Recap`
+      : session ? `Session ${formatNumber(session.number)} recap` : `Campaign Activity Recap - ${formatDateTime(now.toISOString())}`,
+    body: `${scopeSummary}\n\n${generateSessionRecapBody(snapshot, scope.startsAt, scope.endsAt, session?.encounterIds, visibility)}`,
     visibility,
-    tags: session ? ["recap", `session:${session.id}`] : ["recap", "campaign-recap"]
+    tags: privateSession ? ["recap", `session:${privateSession.id}`] : session ? ["recap"] : ["recap", "campaign-recap"]
   };
 }

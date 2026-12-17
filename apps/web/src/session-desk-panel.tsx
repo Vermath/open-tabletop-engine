@@ -1,9 +1,11 @@
 import type { Encounter, JournalEntry, Scene } from "@open-tabletop/core";
-import { CalendarDays, CheckCircle2, ClipboardList, Clock3, Play, Plus, Save, Trash2, X } from "lucide-react";
+import { CalendarDays, CheckCircle2, ClipboardList, Clock3, Film, Play, Plus, Save, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, type CampaignMemberInfo, type CampaignSessionInfo } from "./api.js";
 import type { ReceivedTableTools, TableToolsUpdate } from "./table-tools-state.js";
-import { DeferredPanel, LazyTableSchedulePlanner } from "./deferred-panels.js";
+import type { SessionRecapSnapshot } from "./session-recap.js";
+import type { JournalCreateOptions } from "./journal-panel.js";
+import { DeferredPanel, LazySessionReplayEditor, LazyTableSchedulePlanner } from "./deferred-panels.js";
 import { prepareSessionReportAttempt, type SessionReportAttempt } from "./session-report.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 
@@ -169,6 +171,8 @@ export function SessionDeskPanel(props: {
   canManage: boolean;
   canStart: boolean;
   canCreateReport?: boolean;
+  recapSource?: SessionRecapSnapshot;
+  onCreateRecap?(options: JournalCreateOptions): Promise<void>;
   onSessionsChange(sessions: CampaignSessionInfo[]): void;
   onSceneActivated(sceneId: string): void;
   onJournalCreated?(journal: JournalEntry): void;
@@ -183,6 +187,9 @@ export function SessionDeskPanel(props: {
   const selected = props.sessions.find((session) => session.id === selectedId);
   const sessions = campaignSessionSort(props.sessions);
   const [schedulingId, setSchedulingId] = useState("");
+  const [recapId, setRecapId] = useState("");
+  const canRecap = selected && selected.status !== "planned" && selected.startedAt && props.canManage
+    && props.canCreateReport && !!props.recapSource && !!props.onCreateRecap;
   const sharedDates = selected && props.tools?.schedules.find((plan) => plan.sessionId === selected.id);
   const canSchedule = props.canManage && props.tools?.campaignId === props.campaignId && !!props.onToolsUpdate;
   const sessionsRef = useRef(props.sessions);
@@ -368,6 +375,7 @@ export function SessionDeskPanel(props: {
             <SessionEditor
               key={selected?.id ?? "new-session"}
               session={selected}
+              onRecap={canRecap && selected ? () => setRecapId(selected.id) : undefined}
               dates={canSchedule && selected?.status === "planned" ? {
                 shared: !!sharedDates, label: !sharedDates ? "Plan with the table" : sharedDates.times.length === 1 ? "Manage RSVPs" : "Review availability",
                 open: () => setSchedulingId(selected.id),
@@ -394,6 +402,11 @@ export function SessionDeskPanel(props: {
           </div>
         )}
       </div>
+      {canRecap && props.recapSource && props.onCreateRecap && selected?.id === recapId &&
+        <DeferredPanel label="session highlights">
+          <LazySessionReplayEditor campaignId={props.campaignId} source={props.recapSource} sessionId={recapId} canReadPrivate
+            onCreate={props.onCreateRecap} onClose={() => setRecapId("")} />
+        </DeferredPanel>}
       {canSchedule && props.tools && props.onToolsUpdate && selected?.status === "planned" && schedulingId === selected.id &&
         <DeferredPanel label="session dates">
           <LazyTableSchedulePlanner session={selected} tools={props.tools} members={props.members ?? []} onUpdate={props.onToolsUpdate}
@@ -406,6 +419,7 @@ export function SessionDeskPanel(props: {
 export function SessionEditor(props: {
   session?: CampaignSessionInfo;
   dates?: { shared: boolean; label: string; open(): void };
+  onRecap?(): void;
   nextNumber: number;
   scenes: Scene[];
   encounters: Encounter[];
@@ -481,6 +495,12 @@ export function SessionEditor(props: {
       )}
       <label><span>Title</span><input aria-label="Session title" value={draft.title} required disabled={!props.canManage || props.busy} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} /></label>
       <label><span>Scheduled for</span><input aria-label="Session scheduled time" type="datetime-local" value={draft.scheduledFor} disabled={!props.canManage || props.busy || props.dates?.shared} onChange={(event) => setDraft((current) => ({ ...current, scheduledFor: event.target.value }))} /></label>
+      {props.onRecap && <div className="button-row wrap">
+        <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={props.onRecap} disabled={props.busy}>
+          <Film size={15} aria-hidden="true" /> Session highlights
+        </button>
+        <small className="account-summary">Edit a recap and replay it from the journal.</small>
+      </div>}
       {props.dates && <div className="button-row wrap">
         <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={props.dates.open} disabled={props.busy || stale || dirty}>
           <CalendarDays size={15} aria-hidden="true" /> {props.dates.label}

@@ -12,18 +12,18 @@ describe("session recap", () => {
     const snapshot = {
       campaignSessions: [{ id: "session-12", campaignId: "campaign-1", status: "completed", title: "The Broken Vault", number: 12, agenda: "", notes: "", sceneIds: [], encounterIds: ["encounter-1"], createdBy: "gm", updatedBy: "gm", createdAt: "2026-07-17T11:50:00.000Z", updatedAt: "2026-07-17T12:20:00.000Z", startedAt: since.toISOString(), endedAt: "2026-07-17T12:20:00.000Z" }],
       journals: [],
-      rolls: [{ id: "roll-1", formula: "1d20+5", total: 25, label: "Attack", terms: [{ sides: 20, results: [20] }], createdAt: "2026-07-17T12:01:00.000Z" }],
+      rolls: [{ id: "roll-1", visibility: "public", formula: "1d20+5", total: 25, label: "Attack", terms: [{ sides: 20, results: [20] }], createdAt: "2026-07-17T12:01:00.000Z" }],
       combats: [{ id: "combat-1", encounterId: "encounter-1", active: false, round: 3, combatants: [{ id: "combatant-1", name: "Goblin", defeated: true }], createdAt: "2026-07-17T12:01:30.000Z", updatedAt: "2026-07-17T12:02:00.000Z" }],
       combatAudit: [{ id: "audit-1", action: "combat.action.confirmed", targetId: "combat-1", createdAt: "2026-07-17T12:02:30.000Z" }],
       actors: [{ id: "actor-1", name: "Valen", type: "character", data: { level: 3, hp: { current: 18, max: 24 }, xp: 900 } }],
       tokens: [],
       chat: [
-        { id: "chat-1", body: "The vault is open.", visibility: "public", createdAt: "2026-07-17T12:03:00.000Z" },
-        { id: "chat-2", body: "/gm hidden", visibility: "public", createdAt: "2026-07-17T12:04:00.000Z" }
+        { id: "chat-1", body: "The vault is open.", type: "plain", recipientUserIds: [], visibility: "public", createdAt: "2026-07-17T12:03:00.000Z" },
+        { id: "chat-2", body: "/gm hidden", type: "plain", recipientUserIds: [], visibility: "public", createdAt: "2026-07-17T12:04:00.000Z" }
       ]
     } as unknown as SessionRecapSnapshot;
 
-    const body = generateSessionRecapBody(snapshot, since);
+    const body = generateSessionRecapBody(snapshot, since, undefined, [], "gm_only");
     expect(body).toContain("## Rolls");
     expect(body).toContain("Natural 20s: 1");
     expect(body).toContain("## Combat");
@@ -49,9 +49,9 @@ describe("session recap", () => {
       ],
       journals: [],
       rolls: [
-        { id: "old-roll", formula: "1d20", total: 20, terms: [{ sides: 20, results: [20] }], createdAt: "2026-07-17T10:30:00.000Z" },
-        { id: "vault-roll", formula: "1d20", total: 8, terms: [{ sides: 20, results: [8] }], createdAt: "2026-07-17T12:30:00.000Z" },
-        { id: "later-roll", formula: "1d20", total: 19, terms: [{ sides: 20, results: [19] }], createdAt: "2026-07-17T13:30:00.000Z" }
+        { id: "old-roll", visibility: "public", formula: "1d20", total: 20, terms: [{ sides: 20, results: [20] }], createdAt: "2026-07-17T10:30:00.000Z" },
+        { id: "vault-roll", visibility: "public", formula: "1d20", total: 8, terms: [{ sides: 20, results: [8] }], createdAt: "2026-07-17T12:30:00.000Z" },
+        { id: "later-roll", visibility: "public", formula: "1d20", total: 19, terms: [{ sides: 20, results: [19] }], createdAt: "2026-07-17T13:30:00.000Z" }
       ],
       combats: [
         { id: "wrong-combat", encounterId: "encounter-old", active: false, round: 9, combatants: [], createdAt: "2026-07-17T12:10:00.000Z", updatedAt: "2026-07-17T12:20:00.000Z" },
@@ -66,14 +66,14 @@ describe("session recap", () => {
       actors: [],
       tokens: [],
       chat: [
-        { id: "old-chat", body: "Old road", visibility: "public", createdAt: "2026-07-17T10:30:00.000Z" },
-        { id: "vault-chat", body: "Vault open", visibility: "public", createdAt: "2026-07-17T12:30:00.000Z" },
-        { id: "later-chat", body: "After party", visibility: "public", createdAt: "2026-07-17T13:30:00.000Z" }
+        { id: "old-chat", body: "Old road", type: "plain", recipientUserIds: [], visibility: "public", createdAt: "2026-07-17T10:30:00.000Z" },
+        { id: "vault-chat", body: "Vault open", type: "plain", recipientUserIds: [], visibility: "public", createdAt: "2026-07-17T12:30:00.000Z" },
+        { id: "later-chat", body: "After party", type: "plain", recipientUserIds: [], visibility: "public", createdAt: "2026-07-17T13:30:00.000Z" }
       ]
     } as unknown as SessionRecapSnapshot;
 
     const scope = sessionRecapScope(snapshot, new Date("2026-07-17T14:00:00.000Z"), "session-2");
-    const payload = sessionRecapJournalPayload(snapshot, "public", new Date("2026-07-17T14:00:00.000Z"), "session-2");
+    const payload = sessionRecapJournalPayload(snapshot, "gm_only", new Date("2026-07-17T14:00:00.000Z"), "session-2");
     const unselected = sessionRecapJournalPayload(snapshot, "public", new Date("2026-07-17T14:00:00.000Z"));
 
     expect(scope.session?.id).toBe("session-2");
@@ -94,11 +94,11 @@ describe("session recap", () => {
 
   it("starts after the newest prior recap and has a deterministic fallback", () => {
     const journals = [
-      { tags: ["recap"], createdAt: "2026-07-17T10:00:00.000Z" },
-      { tags: ["recap"], createdAt: "2026-07-17T11:00:00.000Z" },
+      { tags: ["recap"], visibility: "public", createdAt: "2026-07-17T10:00:00.000Z" },
+      { tags: ["recap"], visibility: "public", createdAt: "2026-07-17T11:00:00.000Z" },
       { tags: [], createdAt: "2026-07-17T12:00:00.000Z" }
     ] as SessionRecapSnapshot["journals"];
-    expect(sessionRecapWindowStart(journals).toISOString()).toBe("2026-07-17T11:00:00.000Z");
+    expect(sessionRecapWindowStart(journals, Date.parse("2026-07-17T12:00:00.000Z")).toISOString()).toBe("2026-07-17T11:00:00.000Z");
     expect(sessionRecapWindowStart([], Date.parse("2026-07-17T12:00:00.000Z")).toISOString()).toBe("2026-07-17T00:00:00.000Z");
     const campaignFallback = sessionRecapJournalPayload({ campaignSessions: [], journals, rolls: [], combats: [], combatAudit: [], actors: [], tokens: [], chat: [] } as unknown as SessionRecapSnapshot, "gm_only", new Date("2026-07-17T12:30:00.000Z"));
     expect(campaignFallback.title).toContain("Campaign Activity Recap");
@@ -110,5 +110,38 @@ describe("session recap", () => {
     expect(journalPanelSource).toContain("Generate campaign activity recap");
     expect(journalPanelSource).toContain("Generate Session ${recapSession.number} recap");
     expect(appSource).toContain("onGenerateRecap");
+  });
+
+  it.each(["public", "specific_players", "specific_characters"] as const)("uses only public sources for %s summaries", (audience) => {
+    const createdAt = "2026-07-17T11:00:00.000Z";
+    const roll = { id: "public", visibility: "public", formula: "1d20", label: "Private actor", total: 15, terms: [{ sides: 20, results: [15, 20], kept: [15] }], createdAt };
+    const chat = { id: "standalone", visibility: "public", type: "plain", body: "The vault opened.", recipientUserIds: [], createdAt };
+    const snapshot = {
+      campaignSessions: [{ id: "private-reference", title: "Private plan", number: 1, status: "live", startedAt: createdAt }],
+      journals: [{ visibility: "gm_only", tags: ["recap"], createdAt: "2026-07-17T11:59:00.000Z" }],
+      rolls: [roll, ...["whisper", "gm_only", undefined].map((visibility) => ({ ...roll, id: String(visibility), visibility, total: 90, formula: "Private roll" }))],
+      chat: [
+        chat,
+        { ...chat, body: "Private reply", replyToMessageId: "whisper" },
+        { ...chat, body: "Private whisper", type: "whisper" },
+        { ...chat, body: "Private draft", visibility: "gm_only" },
+        { ...chat, body: "Private card", cardDeckId: "deck" },
+        { ...chat, body: "Private roll", rollId: "whisper" },
+        { ...chat, body: "Private thread", recipientUserIds: ["player"] },
+        { ...chat, body: "Private follow-up", moderationStatus: "follow_up" },
+      ],
+      combats: [{ id: "combat", combatants: [{ name: "Private combatant" }], updatedAt: createdAt }],
+      actors: [{ id: "npc", name: "Private stats", data: { hp: { current: 4 } } }],
+      combatAudit: [], tokens: [],
+    } as unknown as SessionRecapSnapshot;
+    const now = new Date("2026-07-17T12:00:00.000Z");
+    const payload = sessionRecapJournalPayload(snapshot, audience, now, "private-reference");
+    expect(JSON.stringify(payload)).not.toMatch(/private|Current party|## Combat/i);
+    expect(payload.body).toContain("1d20 = 15");
+    expect(payload.body).toContain("Natural 20s: 0");
+    expect(payload.body).toContain("The vault opened.");
+    expect(sessionRecapJournalPayload(snapshot, audience, now).body).toContain("The vault opened.");
+    expect(() => sessionRecapJournalPayload(snapshot, audience, now, "gone")).toThrow("Select a session");
+    expect(generateSessionRecapBody(snapshot, new Date(createdAt))).not.toContain("Private");
   });
 });
