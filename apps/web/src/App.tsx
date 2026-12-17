@@ -1,3 +1,5 @@
+import { useJournalActions } from "./use-journal-actions.js";
+import { useSoundboard } from "./use-soundboard.js";
 import { useTokenMutations } from "./use-token-mutations.js";
 import { useSceneTools } from "./use-scene-tools.js";
 import { useActorCompendium } from "./use-actor-compendium.js";
@@ -28,7 +30,7 @@ import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceSce
 import { resolveChatRecipientId } from "./chat-recipient.js";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
-import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, ChatMessage, Combat, ContentImportBatch, ContentImportEntityKind, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalCanonStatus, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, User, Visibility, VisionPoint } from "@open-tabletop/core";
+import type { Actor, AiMemoryFact, AiThread, AiToolCall, ChatMessage, Combat, ContentImportBatch, ContentImportEntityKind, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, User, VisionPoint } from "@open-tabletop/core";
 import type { DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
 import type { TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
 import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RefreshCw, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
@@ -45,7 +47,7 @@ import { applyLocalBoardHistoryAction, boardHistoryStatus, createTokenCopies, ty
 import { blankCanvasTableRoll, blankCanvasChatMessage, blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { boardKeyboardAction } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
-import { AudioPlaybackLayer, AudioSoundboard, audioTrackNameFromFile } from "./audio-workspace.js";
+import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
 import { parseChatCommand } from "./chat-command.js";
 import { campaignRecordPaletteCommands, type PaletteCommand } from "./command-palette.js";
 import type { DesktopStatus } from "./desktop-api.js";
@@ -58,7 +60,7 @@ import { realtimeConnectionIdentity, realtimeReconnectDelayMs, realtimeUiLabel, 
 import { boardCaptureRequestDecision, createRealtimeHandlers, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
 import { loadRealtimeWorkspaceChanges } from "./realtime-workspace-load.js";
-import { removeRealtimeRecord, sameSnapshotValue, upsertBoundedRealtimeRecord, upsertNewestPrependedRealtimeRecord, upsertNewestRealtimeRecord, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
+import { removeRealtimeRecord, sameSnapshotValue, upsertBoundedRealtimeRecord, upsertNewestRealtimeRecord, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
 import { usePlayerPresentation } from "./presentation.js";
 import { applyPresenceEnvelope, parseRealtimePayload, realtimeSequenceDecision } from "./realtime-sequence.js";
 import { settleWorkspaceLoreLoad } from "./workspace-lore-load.js";
@@ -75,14 +77,13 @@ import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { SceneDelegationPanel } from "./scene-delegation-panel.js";
 import { applyProfilePreferences, applyProfileUserToSnapshot, mostRecentProfileUser, ProfilePreferences, resolvedUserPreferences, updateUserProfile, type ProfileUpdateInput } from "./profile-preferences.js";
 import { saveScenePin } from "./scene-pin-client.js";
-import { deleteJournalEntry, JournalPanel, updateJournalEntry, type JournalCreateOptions, type JournalDraft, type JournalLinkTargetOption } from "./journal-panel.js";
+import { JournalPanel } from "./journal-panel.js";
 import { ChatSplitter, PhonePanels, useLiveLayout } from "./live-layout.js";
 import { MemoizedChatRail as ChatRail } from "./chat-rail.js";
 import { campaignSurpriseEnabled } from "./campaign-rules-profile.js";
 import { CharacterTransferPanel } from "./character-transfer-panel.js";
 import { campaignPeopleCount } from "./campaign-people-state.js";
 import { combatTurnCombatant, CombatPanel } from "./combat-panel.js";
-import { type AppendMutationAttempt } from "./append-mutation-idempotency.js";
 import { syncCampaignPluginRegistry } from "./admin-plugin-client.js";
 import { submitTableMutation, type TableMutation } from "./rollable-table-actions.js";
 import { PersonalHotbar } from "./personal-hotbar.js";
@@ -104,7 +105,6 @@ import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAiPanel, LazyCampaignM
 
 import type { PartyRollRequest } from "@open-tabletop/api-contracts";
 import { LiveSessionBanner, SessionDeskPanel, sessionReportAllowed } from "./session-desk-panel.js";
-import { sessionRecapJournalPayload } from "./session-recap.js";
 import { usePlayerPreview } from "./player-preview.js";
 import { PlayerPreviewPanel } from "./player-preview-panel.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
@@ -356,7 +356,6 @@ export function App() {
   const aiGenerationLocksRef = useRef<Set<"map" | "token">>(new Set());
   const aiGenerationControllersRef = useRef<Map<string, AbortController>>(new Map());
   const [aiAgentOpen, setAiAgentOpen] = useState(false);
-  const [audioSoundboardOpen, setAudioSoundboardOpen] = useState(false);
   const [mapDockOpen, setMapDockOpen] = useState(() => initialStoredPanelFlag(mapDockOpenStorageKey, false));
   const [tableFocusMode, setTableFocusMode] = useState(false);
   const inspectorVisible = inspectorOpen && !tableFocusMode;
@@ -379,8 +378,6 @@ export function App() {
       return next;
     });
   };
-  const [audioMasterVolume, setAudioMasterVolume] = useState(0.8);
-  const [audioMuted, setAudioMuted] = useState(false);
   const [aiAgentPrompt, setAiAgentPrompt] = useState("");
   const [aiAgentApprovalMode, setAiAgentApprovalModeState] = useState<AiAgentApprovalMode>(() => initialAiAgentApprovalMode(campaignId, currentUserId));
   const setAiAgentApprovalMode = (value: AiAgentApprovalMode) => {
@@ -523,20 +520,20 @@ export function App() {
   const selectedActor = actorForSelection(snapshot.actors, selectedActorId, selectedToken, activeSystemId);
   const adversaryActors = adversaryActorsForSceneBoard(snapshot.actors, snapshot.tokens, selectedScene?.id);
   const partyActors = snapshot.actors.filter((actor) => !isAdversaryActor(actor, snapshot.tokens));
-  const journalLinkTargets = useMemo<JournalLinkTargetOption[]>(() => [
-    ...snapshot.actors.map((actor) => ({ type: "actor" as const, id: actor.id, label: actor.name })),
-    ...snapshot.scenes.map((scene) => ({ type: "scene" as const, id: scene.id, label: scene.name })),
-    ...snapshot.items.map((item) => ({ type: "item" as const, id: item.id, label: item.name })),
-    ...snapshot.journals.map((journal) => ({ type: "journal" as const, id: journal.id, label: journal.title })),
-    ...handouts.map((handout) => ({ type: "handout" as const, id: handout.id, label: handout.title })),
-    ...snapshot.encounters.map((encounter) => ({ type: "encounter" as const, id: encounter.id, label: encounter.name })),
-  ], [handouts, snapshot.actors, snapshot.encounters, snapshot.items, snapshot.journals, snapshot.scenes]);
+  const {
+    journalLinkTargets, applyJournalToSnapshot, createJournal, updateJournal, deleteJournal, reviewJournalCanon, generateSessionRecap
+  } = useJournalActions({
+    handouts, snapshot, snapshotRef, setSnapshot, requests, invalidateInFlightRefreshes, setStatus
+  });
   const activeCombat = snapshot.combats.find((combat) => combat.active);
   const campaignSessions = snapshot.campaignSessions ?? [];
   const liveCampaignSession = campaignSessions.find((session) => session.status === "live");
   const currentTurnCombatant = combatTurnCombatant(activeCombat, "current");
   const nextTurnCombatant = combatTurnCombatant(activeCombat, "next");
-  const { settings: interfaceSounds, toggle: toggleInterfaceSounds, play: playInterfaceCue, applySavedSettings: applySavedInterfaceSounds, readToggleVersion: readSoundToggleVersion } = useInterfaceSounds({ preferences: snapshot.session?.user.preferences?.interfaceSounds, muted: audioMuted, masterVolume: audioMasterVolume, scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant, tokens: snapshot.tokens, actors: snapshot.actors, onSettingsChange: (settings, save) => persistQuickPreferences({ interfaceSounds: settings }, "Set interface sounds", save) });
+  const { audioSoundboardOpen, setAudioSoundboardOpen, playback, controls: soundboardControls } = useSoundboard({
+    campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus, reportError: (error) => reportError(error)
+  });
+  const { settings: interfaceSounds, toggle: toggleInterfaceSounds, play: playInterfaceCue, applySavedSettings: applySavedInterfaceSounds, readToggleVersion: readSoundToggleVersion } = useInterfaceSounds({ preferences: snapshot.session?.user.preferences?.interfaceSounds, ...playback, scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant, tokens: snapshot.tokens, actors: snapshot.actors, onSettingsChange: (settings, save) => persistQuickPreferences({ interfaceSounds: settings }, "Set interface sounds", save) });
   const currentTurnTokenIds = useMemo(() => currentTurnCombatant?.tokenId ? [currentTurnCombatant.tokenId] : [], [currentTurnCombatant?.tokenId]);
   const nextTurnTokenIds = useMemo(() => nextTurnCombatant?.tokenId && nextTurnCombatant.id !== currentTurnCombatant?.id ? [nextTurnCombatant.tokenId] : [], [nextTurnCombatant?.tokenId, nextTurnCombatant?.id, currentTurnCombatant?.id]);
   const recentEndedCombats = snapshot.combats.filter((combat) => !combat.active).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).slice(0, 3);
@@ -2932,94 +2929,6 @@ export function App() {
     setQuietStatus(`${asset?.name ?? "Map"} selected`);
   }
 
-  async function createAudioTrack(input: { name: string; url: string; kind: AudioTrack["kind"]; loop: boolean }) {
-    const attemptScope = "audio-track:url";
-    const attempt = beginAppendMutation(attemptScope, { campaignId, ...input });
-    try {
-      await runWorkspaceBoundAction(
-        (request) => apiPost<AudioTrack>(`/api/v1/campaigns/${request.campaignId}/audio`, input, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey }),
-        async (_track, request) => {
-          completeAppendMutation(attemptScope, attempt);
-          setStatus(`Added ${input.name} to the soundboard`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-        }
-      );
-    } catch (error) {
-      reportError(error);
-    }
-  }
-
-  async function uploadAudioTrack(file: File, input: { name?: string; kind: AudioTrack["kind"]; loop: boolean }) {
-    const name = input.name?.trim() || audioTrackNameFromFile(file);
-    const uploadScope = "asset-audio";
-    const uploadAttempt = beginAppendMutation(uploadScope, { campaignId, name: file.name, size: file.size, type: file.type, lastModified: file.lastModified, kind: input.kind });
-    const trackScope = "audio-track:upload";
-    let trackAttempt: AppendMutationAttempt | undefined;
-    try {
-      setStatus(`Uploading ${file.name} to the soundboard...`);
-      await runWorkspaceBoundAction(
-        async (request) => {
-          const result = await apiUploadAsset({
-            campaignId: request.campaignId,
-            file,
-            folder: "audio",
-            tags: ["audio", input.kind]
-          }, { signal: request.controller.signal, idempotencyKey: uploadAttempt.idempotencyKey });
-          const payload = {
-            name,
-            url: result.asset.url,
-            kind: input.kind,
-            loop: input.loop
-          };
-          trackAttempt = beginAppendMutation(trackScope, { campaignId: request.campaignId, ...payload });
-          return apiPost<AudioTrack>(`/api/v1/campaigns/${request.campaignId}/audio`, payload, { signal: request.controller.signal, idempotencyKey: trackAttempt.idempotencyKey });
-        },
-        async (_track, request) => {
-          completeAppendMutation(uploadScope, uploadAttempt);
-          if (trackAttempt) completeAppendMutation(trackScope, trackAttempt);
-          setStatus(`Uploaded ${name} to the soundboard`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-        }
-      );
-    } catch (error) {
-      setStatus(`Audio upload failed: ${errorMessage(error)}`);
-    }
-  }
-
-  async function toggleAudioTrack(track: AudioTrack) {
-    try {
-      await runWorkspaceBoundAction(
-        (request) => {
-          const latest = snapshotRef.current.audioTracks.find((candidate) => candidate.id === track.id) ?? track;
-          const payload = { playing: !latest.playing, expectedUpdatedAt: latest.updatedAt };
-          return apiPatch<AudioTrack>(`/api/v1/audio/${track.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`audio:toggle:${track.id}`, latest.updatedAt, payload) });
-        },
-        async (_updated, request) => {
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-        }
-      );
-    } catch (error) {
-      reportError(error);
-    }
-  }
-
-  async function deleteAudioTrack(track: AudioTrack) {
-    try {
-      await runWorkspaceBoundAction(
-        (request) => {
-          const latest = snapshotRef.current.audioTracks.find((candidate) => candidate.id === track.id) ?? track;
-          return apiDelete<AudioTrack>(`/api/v1/audio/${track.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`audio:delete:${track.id}`, latest.updatedAt, {}) });
-        },
-        async (_deleted, request) => {
-          setStatus(`Removed ${track.name} from the soundboard`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-        }
-      );
-    } catch (error) {
-      reportError(error);
-    }
-  }
-
   function createBlankCanvasDemoRoll(formula: string, visibility: DiceRoll["visibility"], label: string): DiceRoll {
     return blankCanvasTableRoll({ id: nextBlankCanvasDemoId("roll_demo"), campaignId, userId: currentUserId }, formula, visibility, label);
   }
@@ -3474,72 +3383,6 @@ export function App() {
         setStatus(`Exported chat history as ${format.toUpperCase()}`);
       }
     );
-  }
-
-  function applyJournalToSnapshot(journal: JournalEntry) {
-    if (journal.campaignId !== realtimeSelectionRef.current.campaignId) return;
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => ({ ...current, journals: upsertNewestPrependedRealtimeRecord(current.journals, journal) }));
-  }
-
-  async function createJournal(options: JournalCreateOptions) {
-    const request = currentWorkspaceRequestIdentity();
-    const title = options.title.trim();
-    const actorOwnerUserIds = options.visibleToActorIds
-      .map((actorId) => snapshotRef.current.actors.find((actor) => actor.id === actorId)?.ownerUserId)
-      .filter((userId): userId is string => Boolean(userId));
-    const visibleToUserIds = [...new Set([...options.visibleToUserIds, ...actorOwnerUserIds])];
-    const journal = await apiPost<JournalEntry>(`/api/v1/campaigns/${request.campaignId}/journal`, {
-      kind: options.kind,
-      parentId: options.parentId,
-      title: title || "New Journal Entry",
-      body: options.body.trim(),
-      visibility: options.visibility,
-      visibleToUserIds,
-      visibleToActorIds: options.visibleToActorIds,
-      tags: options.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
-      links: options.links,
-    }, { idempotencyKey: options.idempotencyKey });
-    if (!workspaceIdentityIsCurrent(request)) return;
-    applyJournalToSnapshot(journal);
-    setStatus("Journal entry created");
-  }
-
-  async function updateJournal(journal: JournalEntry, input: JournalDraft) {
-    const request = currentWorkspaceRequestIdentity();
-    const updated = await updateJournalEntry(journal.id, input);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    applyJournalToSnapshot(updated);
-    setStatus(`${updated.title} updated`);
-  }
-
-  async function deleteJournal(journal: JournalEntry, idempotencyKey: string) {
-    const request = currentWorkspaceRequestIdentity();
-    await deleteJournalEntry(journal.id, journal.updatedAt, idempotencyKey);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => ({ ...current, journals: current.journals.filter((candidate) => candidate.id !== journal.id) }));
-    setStatus(`${journal.title} deleted`);
-  }
-
-  async function reviewJournalCanon(journal: JournalEntry, canonStatus: JournalCanonStatus, note: string, idempotencyKey: string) {
-    const request = currentWorkspaceRequestIdentity();
-    const reviewed = await apiPost<JournalEntry>(`/api/v1/journal/${journal.id}/canon-review`, {
-      status: canonStatus,
-      note: note.trim() || undefined,
-      expectedUpdatedAt: journal.updatedAt,
-    }, { idempotencyKey });
-    if (!workspaceIdentityIsCurrent(request)) return;
-    applyJournalToSnapshot(reviewed);
-    setStatus(`${reviewed.title} canon review: ${(reviewed.canonStatus ?? "draft").replace("_", " ")}`);
-  }
-
-  async function generateSessionRecap(visibility: Visibility, idempotencyKey: string, sessionId?: string) {
-    const request = currentWorkspaceRequestIdentity();
-    const journal = await apiPost<JournalEntry>(`/api/v1/campaigns/${request.campaignId}/journal`, sessionRecapJournalPayload(snapshot, visibility, new Date(), sessionId), { idempotencyKey });
-    if (!workspaceIdentityIsCurrent(request)) return;
-    applyJournalToSnapshot(journal);
-    setStatus("Session recap added to the journal");
   }
 
   async function runWorkspaceBoundAiRequest<T>(label: string, task: (request: WorkspaceBoundRequest) => Promise<T>, successMessage: (result: T) => string) {
@@ -5855,20 +5698,9 @@ export function App() {
         />
       )}
       <DiceTableStage boardId={showTableWorkspace && !sceneWorkspaceHidden ? selectedScene?.id : undefined} casts={activeDiceCasts.filter((cast) => snapshot.rolls.some((roll) => roll.id === cast.rollId))} />
-      {!blankCanvasDemoOpen && <AudioPlaybackLayer tracks={snapshot.audioTracks} masterVolume={audioMasterVolume} muted={audioMuted} />}
+      {!blankCanvasDemoOpen && <AudioPlaybackLayer tracks={snapshot.audioTracks} {...playback} />}
       {!blankCanvasDemoOpen && hasPermission("scene.update") && <InterfaceSurface key={`audio:${campaignId}:${currentUserId}`} open={audioSoundboardOpen} render={(closing) => (
-        <AudioSoundboard closing={closing}
-          tracks={snapshot.audioTracks}
-          masterVolume={audioMasterVolume}
-          muted={audioMuted}
-          onMasterVolumeChange={setAudioMasterVolume}
-          onToggleMuted={() => setAudioMuted((muted) => !muted)}
-          onToggleTrack={(track) => void toggleAudioTrack(track)}
-          onDeleteTrack={(track) => void deleteAudioTrack(track)}
-          onCreateTrack={createAudioTrack}
-          onUploadTrack={uploadAudioTrack}
-          onClose={() => setAudioSoundboardOpen(false)}
-        />
+        <AudioSoundboard closing={closing} tracks={snapshot.audioTracks} {...playback} {...soundboardControls} />
       )} />}
       {encounterBuilderOpen && selectedCampaign && encounterBuilderSystem && (
         <EncounterBuilderDialog

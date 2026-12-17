@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { closeWorkspaceDialogState } from "./workspace-ui-constants.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const soundboardSource = readFileSync(resolve(__dirname, "use-soundboard.ts"), "utf8").replace(/\r\n/g, "\n");
 const tokenSource = readFileSync(resolve(__dirname, "use-token-mutations.ts"), "utf8").replace(/\r\n/g, "\n");
 const compendiumSource = readFileSync(resolve(__dirname, "use-actor-compendium.ts"), "utf8").replace(/\r\n/g, "\n");
 const characterCreationSource = readFileSync(resolve(__dirname, "use-character-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -49,7 +50,8 @@ describe("workspace-bound async operations", () => {
     expect(workspaceAdminSource).toContain("loadAdminSnapshot({ signal: request.controller.signal })");
     expect(appSource).toContain("apiUploadAsset({");
     expect(appSource).toContain("idempotencyKey: uploadAttempt.idempotencyKey");
-    const audioBody = appSource.slice(appSource.indexOf("async function toggleAudioTrack"), appSource.indexOf("function createBlankCanvasDemoRoll"));
+    const audioBody = soundboardSource.slice(soundboardSource.indexOf("async function toggleAudioTrack"), soundboardSource.indexOf("audioSoundboardOpen, setAudioSoundboardOpen,", soundboardSource.indexOf("async function deleteAudioTrack")));
+    expect(soundboardSource).toContain("idempotencyKey: uploadAttempt.idempotencyKey");
     expect(audioBody).toContain("expectedUpdatedAt: latest.updatedAt");
     expect(audioBody).toContain("signal: request.controller.signal");
     expect(audioBody).toContain("idempotencyKey:");

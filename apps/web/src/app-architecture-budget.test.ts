@@ -31,12 +31,14 @@ const workspaceHooks = [
   ["use-character-creation.tsx", "useCharacterCreation"],
   ["use-character-advancement.tsx", "useCharacterAdvancement"],
   ["use-scene-tools.tsx", "useSceneTools"],
-  ["use-token-mutations.ts", "useTokenMutations"]
+  ["use-token-mutations.ts", "useTokenMutations"],
+  ["use-journal-actions.ts", "useJournalActions"],
+  ["use-soundboard.ts", "useSoundboard"]
 ] as const;
 
 describe("App shell architecture budget", () => {
   it("keeps the application shell below the decomposition budget", () => {
-    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(6_259);
+    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(6_110);
   });
 
   it.each(workspaceHooks)("keeps %s independent of the shell", (file, hook) => {
@@ -53,7 +55,7 @@ describe("App shell architecture budget", () => {
     expect(source("use-campaign-setup.tsx")).toContain('from "./campaign-setup-state.js"');
     expect(appSource).toContain('from "./workspace-ui-constants.js"');
     expect(appSource).toContain('from "./startup-state.js"');
-    expect(appSource).toContain('from "./session-recap.js"');
+    expect(source("use-journal-actions.ts")).toContain('from "./session-recap.js"');
     expect(appSource).not.toContain("function AudioPlaybackLayer(");
     expect(appSource).not.toContain("function AudioSoundboard(");
     expect(appSource).not.toContain("interface PreparedActorActionResponse");
