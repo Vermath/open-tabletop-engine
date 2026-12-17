@@ -16,6 +16,8 @@
   "files": [
     "dist/index.js",
     "dist/index.d.ts",
+    "dist/character-portability.js",
+    "dist/character-portability.d.ts",
     "dist/domain-types.js",
     "dist/domain-types.d.ts",
     "dist/card-deck-schemas.js",

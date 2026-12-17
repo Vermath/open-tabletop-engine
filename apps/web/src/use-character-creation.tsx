@@ -1,11 +1,11 @@
 import type { Actor, Item } from "@open-tabletop/core";
 import { useState, type RefObject } from "react";
-import { apiGet, apiPost, type CharacterTemplateInfo, type Snapshot, type SystemRuntimeInfo } from "./api.js";
+import { apiGet, apiPost, type CharacterTemplateInfo, type Snapshot } from "./api.js";
 import { systemEncounterThreatId } from "./system-actions.js";
 import type { CharacterCreateInput, CharacterCreatorRulesPreview, CharacterOriginsInfo } from "./character-creator-dialog.js";
-import { CharacterImportDialog, type CharacterImportOutcome } from "./character-import-dialog.js";
-import type { CharacterImportPayload } from "./character-import.js";
-import { DeferredPanel, LazyCharacterCreatorDialog } from "./deferred-panels.js";
+import type { CharacterImportOutcome } from "./character-import-dialog.js";
+import type { CharacterImportDraft } from "@open-tabletop/api-contracts";
+import { DeferredPanel, LazyCharacterCreatorDialog, LazyCharacterImportDialog } from "./deferred-panels.js";
 import { errorMessage } from "./sheet-format.js";
 import type { ActorRecords } from "./use-actor-records.js";
 import type { RefreshWorkspace, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
@@ -13,6 +13,8 @@ import type { RefreshWorkspace, WorkspaceRequests, WorkspaceSelection } from "./
 interface CharacterCreationOptions {
   campaignId: string;
   currentUserId: string;
+  activeSystemId?: string;
+  selectActor(actorId: string): void;
   snapshot: Pick<Snapshot, "systems" | "characterTemplates" | "members" | "actors">;
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   requests: Pick<WorkspaceRequests,
@@ -33,7 +35,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     beginWorkspaceBoundRequest, workspaceBoundRequestIsCurrent, finishWorkspaceBoundRequest
   } = requests;
   const { applyActorToSnapshot, applyItemToSnapshot } = records;
-  const system = snapshot.systems.find((item) => item.active) ?? snapshot.systems[0];
+  const system = snapshot.systems.find((item) => item.id === options.activeSystemId) ?? snapshot.systems.find((item) => item.active) ?? snapshot.systems[0];
   const [characterImportOpen, setCharacterImportOpen] = useState(false);
   const [importedActor, setImportedActor] = useState<Actor>();
   const [createdMonster, setCreatedMonster] = useState<Actor>();
@@ -109,7 +111,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     return result.preview;
   }
 
-  async function importSystemCharacter(input: CharacterImportPayload & { ownerUserId: string }): Promise<CharacterImportOutcome> {
+  async function importSystemCharacter(input: CharacterImportDraft & { ownerUserId: string; reviewHash: string }): Promise<CharacterImportOutcome> {
     const request = beginWorkspaceBoundRequest();
     try {
       if (!system) throw new Error("Choose an active rules system before importing a character.");
@@ -150,7 +152,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     await refresh();
   }
 
-  function renderCharacterDialogs(encounterBuilderSystem?: Pick<SystemRuntimeInfo, "id" | "name">) {
+  function renderCharacterDialogs() {
     return (
       <>
         {characterCreatorOpen && (
@@ -168,16 +170,21 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
             />
           </DeferredPanel>
         )}
-        {characterImportOpen && encounterBuilderSystem && (
-          <CharacterImportDialog
-            systemId={encounterBuilderSystem.id}
-            systemName={encounterBuilderSystem.name}
-            members={snapshot.members}
-            actorNames={snapshot.actors.map((actor) => actor.name)}
-            currentUserId={currentUserId}
-            onClose={() => setCharacterImportOpen(false)}
-            onImport={importSystemCharacter}
-          />
+        {characterImportOpen && system && (
+          <DeferredPanel label="character import">
+            <LazyCharacterImportDialog
+              key={`character-import:${campaignId}:${currentUserId}:${system.id}`}
+              campaignId={campaignId}
+              systemId={system.id}
+              systemName={system.name}
+              members={snapshot.members}
+              actorNames={snapshot.actors.map((actor) => actor.name)}
+              currentUserId={currentUserId}
+              onClose={() => setCharacterImportOpen(false)}
+              onImport={importSystemCharacter}
+              onOpenActor={options.selectActor}
+            />
+          </DeferredPanel>
         )}
       </>
     );

@@ -6,6 +6,8 @@ import {
   routes,
 } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdRageActionKind } from "@open-tabletop/api-contracts";
+import type { CharacterImportDraft, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
+export type { CharacterImportDraft, CharacterFile, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
 import type {
   Actor,
   ActorCalculationExplanation,
@@ -1608,6 +1610,7 @@ export interface SystemMonsterCreateResult {
 
 export interface SystemCharacterImportInput {
   ownerUserId?: string;
+  reviewHash?: string;
   [key: string]: unknown;
 }
 
@@ -5070,6 +5073,18 @@ export class OpenTabletopClient {
     return this.post(routes.encounterMonsterPlacements(sceneId), input, {
       "Idempotency-Key": idempotencyKey,
     });
+  }
+
+  async previewSystemCharacterImport(
+    campaignId: string, systemId: string, input: CharacterImportDraft,
+  ): Promise<CharacterImportPreview> {
+    return this.post(routes.systemCharacterImportPreview(campaignId, systemId), input);
+  }
+
+  async exportSystemCharacter(
+    campaignId: string, systemId: string, actorId: string,
+  ): Promise<CharacterExport> {
+    return this.get(routes.systemCharacterExport(campaignId, systemId, actorId));
   }
 
   async importSystemCharacter(

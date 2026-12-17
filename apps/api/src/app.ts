@@ -1,4 +1,6 @@
 import { campaignCharacterClaimRoster, characterClaimOption } from "./character-claims.js";
+import { exportCharacter, prepareCharacterImport } from "./character-portability.js";
+import { supportsCharacterFiles } from "@open-tabletop/core";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { dnd5eSrdMonsterCatalog } from "@open-tabletop/system-sdk";
 import { registerCompendiumPlacementRoutes } from "./compendium-placement-routes.js";
@@ -10957,7 +10959,41 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { placements: prepared.map((placement) => placement.result), scene, encounter, ...(linkedSession ? { campaignSession: linkedSession } : {}) } satisfies EncounterMonsterPlacementBatchResult;
   });
 
-  app.post<{ Params: { campaignId: string; systemId: string }; Body: CharacterImportInput & { ownerUserId?: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters/import", async (request, reply) => {
+  const importRuntime = { characterImportForSystem, createImportedItems, systemSheet, compendiumEntryForSystem };
+  app.post<{ Params: { campaignId: string; systemId: string }; Body: CharacterImportInput }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters/import/preview", async (request, reply) => {
+    const { campaignId, systemId } = request.params;
+    const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "actor.read");
+    if (allowed !== true) return allowed;
+    if (!findRegisteredSystem(store.state, systemId)) return notFound(reply, "System not found");
+    if (!supportsCharacterFiles(systemId)) throw new UnsupportedSystemCapabilityError(systemId, "character-import");
+    const result = prepareCharacterImport(importRuntime, campaignId, systemId, "preview", request.body, true);
+    if ("error" in result) return badRequest(reply, result.error);
+    reply.header("Cache-Control", "private, no-store");
+    return result.preview;
+  });
+
+  app.get<{ Params: { campaignId: string; systemId: string; actorId: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/character-export", async (request, reply) => {
+    const { campaignId, systemId, actorId } = request.params;
+    const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "actor.read");
+    if (allowed !== true) return allowed;
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    const actor = findSystemActor(store, campaignId, systemId, actorId);
+    if (!actor) return notFound(reply, "System actor not found");
+    if (!canReadActorPrivateData(store, userId, campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
+    if (actor.type !== "character") return badRequest(reply, "Choose a player character to export.");
+    if (!supportsCharacterFiles(systemId)) throw new UnsupportedSystemCapabilityError(systemId, "character-import");
+    const items = actorItems(store, actor).filter((item) => item.systemId === systemId);
+    const sheet = systemSheet(actor, items, calculationOverrideContextForActor(store, actor, items));
+    reply.header("Cache-Control", "private, no-store");
+    try {
+      return exportCharacter(actor, items, sheet.data, compendiumEntryForSystem);
+    } catch (error) {
+      return badRequest(reply, error instanceof Error ? error.message : "Unable to prepare the character file.");
+    }
+  });
+
+  app.post<{ Params: { campaignId: string; systemId: string }; Body: CharacterImportInput & { ownerUserId?: string; reviewHash?: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters/import", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.create");
     if (allowed !== true) return allowed;
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Character imports require an Idempotency-Key header");
@@ -10967,9 +11003,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!system) return notFound(reply, "System not found");
     const ownerUserId = campaignActorOwnerUserId(store, request.params.campaignId, request.body?.ownerUserId, userId);
     if (!ownerUserId.ok) return badRequest(reply, ownerUserId.error);
-    const imported = characterImportForSystem(system.id, request.body ?? {});
-    const actor = createTimestamped("act", { campaignId: request.params.campaignId, systemId: imported.systemId, ownerUserId: ownerUserId.value, type: imported.actorType, name: imported.name, data: cloneRecord(imported.data), permissions: {} }) satisfies Actor;
-    const items = createImportedItems(request.params.campaignId, actor, imported);
+    const reviewed = request.body?.reviewHash !== undefined;
+    const prepared = prepareCharacterImport(importRuntime, request.params.campaignId, system.id, ownerUserId.value, request.body ?? {}, reviewed);
+    if ("error" in prepared) return badRequest(reply, prepared.error);
+    if (reviewed && prepared.preview?.reviewHash !== request.body.reviewHash) return conflict(reply, "The character or rules changed. Review the import again.");
+    const { actor, items, imported } = prepared;
     store.state.actors.push(actor);
     store.state.items.push(...items);
     migrateDnd5eSrdStoredArmorClassIntent(store.state, { actorIds: [actor.id], initiatedByUserId: userId });
@@ -21423,6 +21461,7 @@ function idempotencyRecordIsSafe(record: EngineState["idempotencyRecords"][numbe
 
 function idempotencyPathIsEligible(path: string): boolean {
   const pathname = path.split("?")[0] ?? path;
+  if (pathname.endsWith("/characters/import/preview")) return false;
   if (pathname === "/api/v1/auth" || pathname.startsWith("/api/v1/auth/")) return false;
   // A party request owns a campaign- and creator-scoped key for its full lifetime.
   if (/^\/api\/v1\/campaigns\/[^/]+\/party-roll-requests$/.test(pathname)) return false;

@@ -7,6 +7,7 @@ import { isAdversaryActor } from "./actor-rails.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
 import { memoWithEventProps } from "./memo-with-event-props.js";
 import { useStructurallyStable } from "./board-render-stability.js";
+import { CharacterExportControl } from "./character-export-control.js";
 import { OfflineSheetControl } from "./offline-sheet-control.js";
 import { HpBar, resolveHitPointEdit } from "./hp-bar.js";
 import { HitDiceRestCard, type ActorRestOptions, type RestPreviewEnvelope } from "./hit-dice-rest-card.js";
@@ -1309,6 +1310,7 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
               onRoll={(rollId) => props.useActorAction(rollId, { consumeResources: false })}
             />
           )}
+          {!adversary && <CharacterExportControl key={`export:${actorSheetScope}`} actor={props.actor} userId={props.currentUserId} members={props.members} />}
           {!adversary && coreStatistics?.actorId === props.actor.id && props.actor.ownerUserId === props.currentUserId && (
             <OfflineSheetControl key={actorSheetScope} actor={props.actor} userId={props.currentUserId} stats={coreStatistics.stats}
               hp={hp} armor={armorClass?.value} resources={resources} conditions={conditions} />

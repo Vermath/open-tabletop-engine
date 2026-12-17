@@ -2748,6 +2748,8 @@ describe("OpenTabletopClient", () => {
         },
         "encounter-monster-placement-client",
       ),
+      client.previewSystemCharacterImport(campaignId, systemId, { name: "Import", data: {}, items: [], conditions: [], calculated: {} }),
+      client.exportSystemCharacter(campaignId, systemId, actorId),
       client.importSystemCharacter(
         campaignId,
         systemId,

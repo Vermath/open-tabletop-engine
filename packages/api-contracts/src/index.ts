@@ -1,4 +1,6 @@
 import { tableToolsSchemas } from "./table-tools.js";
+import { characterPortabilitySchemas } from "./character-portability.js";
+export type * from "./character-portability.js";
 import { sceneLevelSchemas } from "./scene-level-schemas.js";
 
 import { cardDeckSchemas } from "./card-deck-schemas.js";
@@ -404,6 +406,10 @@ export const routes = {
     `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/monsters`,
   systemCharacterImport: (campaignId: string, systemId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/characters/import`,
+  systemCharacterImportPreview: (campaignId: string, systemId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/characters/import/preview`,
+  systemCharacterExport: (campaignId: string, systemId: string, actorId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/actors/${pathPart(actorId)}/character-export`,
   systemEncounterThreats: (campaignId: string, systemId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/systems/${pathPart(systemId)}/encounter-threats`,
   systemEncounterPlan: (campaignId: string, systemId: string) =>
@@ -1050,6 +1056,8 @@ const endpointSpecs = [
   ],
   ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters"],
   ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/preview"],
+  ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import/preview"],
+  ["GET", "/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/character-export"],
   ["POST", "/api/v1/campaigns/{campaignId}/systems/{systemId}/monsters"],
   [
     "POST",
@@ -1620,6 +1628,7 @@ const campaignWebhookEnvelopeEventTypeValues = [
 
 const componentSchemas = {
   ...tableToolsSchemas,
+  ...characterPortabilitySchemas,
   ...sceneLevelSchemas,
   ErrorResponse: {
     type: "object",
@@ -11151,6 +11160,7 @@ const componentSchemas = {
     additionalProperties: true,
     properties: {
       ownerUserId: idSchema,
+      reviewHash: { type: "string", description: "For reviewed imports, send the same CharacterImportDraft with this preview hash. Legacy direct imports omit it." },
     },
   },
   Dnd5eSrdWeaponMasteryUse: {
@@ -16363,10 +16373,26 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   "POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import": {
     requestBody: jsonRequestBody(schemaRef("SystemCharacterImportRequest")),
     responses: {
+      "409": jsonResponse("The reviewed import changed", schemaRef("ErrorResponse")),
       "200": jsonResponse(
         "Imported system character actor and items",
         schemaRef("SystemCharacterImportResponse"),
       ),
+      "422": unsupportedSystemCapabilityResponse,
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import/preview": {
+    requestBody: jsonRequestBody(schemaRef("CharacterImportDraft")),
+    responses: {
+      "200": jsonResponse("Read-only comparison against the destination rules", schemaRef("CharacterImportPreview")),
+      "400": jsonResponse("Invalid character transfer", schemaRef("ErrorResponse")),
+      "422": unsupportedSystemCapabilityResponse,
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/character-export": {
+    responses: {
+      "200": jsonResponse("Portable player character and omitted data warnings", schemaRef("CharacterExport")),
+      "403": jsonResponse("Private actor data required", schemaRef("ErrorResponse")),
       "422": unsupportedSystemCapabilityResponse,
     },
   },
@@ -17796,6 +17822,7 @@ function buildOperation(method: HttpMethod, path: string): OpenApiOperation {
 }
 
 function idempotencyPathIsEligible(path: string): boolean {
+  if (path === "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import/preview") return false;
   if (path === "/api/v1/auth" || path.startsWith("/api/v1/auth/")) return false;
   if (
     path === "/api/v1/invites/accept" ||

@@ -1339,6 +1339,8 @@ describe("api contracts", () => {
       ["post", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters"],
       ["post", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/preview"],
       ["post", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import"],
+      ["post", "/api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import/preview"],
+      ["get", "/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/character-export"],
       ["get", "/api/v1/campaigns/{campaignId}/systems/{systemId}/encounter-threats"],
       ["post", "/api/v1/campaigns/{campaignId}/systems/{systemId}/encounter-plan"],
       ["get", "/api/v1/campaigns/{campaignId}/systems/{systemId}/compendium"],

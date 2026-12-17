@@ -541,6 +541,8 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   }
   if (path === "/api/v1/systems" || path.includes("/campaigns/{campaignId}/systems")) {
     if (path.includes("/install")) return { excluded: "system_install_config" };
+    if (path.endsWith("/character-export")) return { excluded: "file_export" };
+    if (path.endsWith("/characters/import/preview")) return { excluded: "human_reviewed_character_file" };
     if (path.includes("/characters") || path.includes("/monsters")) return method === "GET" ? { tools: ["read_systems"] } : { tools: ["draft_actor_token_roster", "create_proposal"] };
     if (path.includes("/actors/")) return method === "GET" ? { tools: ["read_systems", "read_actor"] } : { tools: ["use_actor_action", "draft_actor_update", "create_proposal"] };
     if (path.includes("/encounter-plan")) return { tools: ["draft_encounter", "read_systems"] };
@@ -12721,6 +12723,8 @@ describe("api", () => {
       { method: "POST", url: "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/characters/preview", payload: { templateId: "fighter" } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/monsters", payload: { name: "No Auth Monster" } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/characters/import", payload: { name: "No Auth Import" } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/characters/import/preview", payload: { name: "No Auth Preview", data: {}, items: [], conditions: [], calculated: {} } },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/act_generic_demo/character-export" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/compendium" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/act_generic_demo/compendium", headers: { "idempotency-key": "auth-matrix-compendium" }, payload: { entryId: "spell:light", expectedUpdatedAt: "2020-01-01T00:00:00.000Z" } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/act_generic_demo/purchase", headers: { "idempotency-key": "auth-matrix-purchase" }, payload: { entryId: "torch", expectedUpdatedAt: "2020-01-01T00:00:00.000Z" } },
@@ -12924,6 +12928,7 @@ describe("api", () => {
       ["POST /api/v1/scenes/{sceneId}/path-measurement", "read-permitted advisory path measurement"],
       ["POST /api/v1/handouts/{handoutId}/read", "read-permitted personal handout acknowledgement"],
       ["POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters/preview", "read-permitted character creation preview"],
+      ["POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import/preview", "read-permitted character file rehearsal"],
       ["POST /api/v1/campaigns/{campaignId}/systems/{systemId}/encounter-plan", "read-permitted encounter planning preview"],
       ["POST /api/v1/import/campaign", "authenticated archive import creates or updates scoped campaigns"],
       ["POST /api/v1/import/campaign/stream", "binary framing validation precedes campaign-level authorization"]
@@ -13005,6 +13010,7 @@ describe("api", () => {
       ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/advancement", "actor advancement requires private actor access"],
       ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/rules-validation", "actor rules validation requires private actor access"],
       ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/sheet", "actor sheet requires private actor access"],
+      ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/character-export", "character files require private actor access"],
       ["GET /api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage", "plugin storage requires plugin configure"],
       ["GET /api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage/{key}", "plugin storage requires plugin configure"]
     ]);
