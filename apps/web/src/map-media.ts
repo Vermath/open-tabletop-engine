@@ -4,7 +4,7 @@ export const mapAccept = "image/png,image/jpeg,image/webp,image/gif,image/svg+xm
 
 /** Some file pickers leave the MIME field blank. The server still inspects the container. */
 export function assetFileType(file: Pick<File, "type" | "name" | "size">): string {
-  let type = file.type || "application/octet-stream";
+  let type = file.type?.split(";")[0]?.trim().toLowerCase() || "application/octet-stream";
   if (type === "application/octet-stream") {
     if (/\.webm$/i.test(file.name)) type = "video/webm";
     if (/\.mp4$/i.test(file.name)) type = "video/mp4";

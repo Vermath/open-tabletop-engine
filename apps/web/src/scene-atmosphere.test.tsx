@@ -18,6 +18,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("animated map selection", () => {
   it("limits file types and accepts inspected managed maps, local maps and table display URLs", () => {
     expect(assetFileType({ name: "River.MP4", type: "", size: 24 })).toBe("video/mp4");
+    expect(assetFileType({ name: "River", type: "video/webm; codecs=vp9", size: 24 })).toBe("video/webm");
     expect(assetFileType({ name: "River.webm", type: "application/octet-stream", size: 24 })).toBe("video/webm");
     expect(() => assetFileType({ name: "River.mov", type: "video/quicktime", size: 24 })).toThrow("WebM");
     expect(() => assetFileType({ name: "River.mp4", type: "video/mp4", size: mapVideoLimits.bytes + 1 })).toThrow("25 MiB");

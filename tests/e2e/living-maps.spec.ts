@@ -8,6 +8,15 @@ function weatherButton(page: Page) {
   return page.getByRole("button", { name: weatherName, exact: true });
 }
 
+async function openGmMap(page: Page, name: string) {
+  await tableSeat(page, "gm");
+  // The GM can still be inspecting the first prepared scene after activation.
+  await page.locator(".scene-tab").filter({ hasText: name }).click();
+  const board = page.getByRole("group", { name: name + " interactive battle map", exact: true });
+  await expect(board).toBeVisible();
+  return board;
+}
+
 async function expectVideo(video: Locator, paused: boolean) {
   await expect(video).toBeVisible();
   await expect.poll(() => video.evaluate((element: HTMLVideoElement) => ({
@@ -37,10 +46,8 @@ test("WebM maps loop silently, share weather without the preview and pause per s
   const player = await peer.newPage();
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await tableSeat(page, "gm");
+    const board = await openGmMap(page, activeTestScene.name);
     const boardName = activeTestScene.name + " interactive battle map";
-    const board = page.getByRole("group", { name: boardName, exact: true });
-    await expect(board).toBeVisible();
     await uploadMap(page, activeTestScene.name, "webm");
     await page.getByRole("button", { name: "Close grid calibration" }).click();
     await page.getByRole("button", { name: "Live Table", exact: true }).click();
@@ -113,8 +120,7 @@ test("WebM maps loop silently, share weather without the preview and pause per s
 test("phone weather controls fit, preserve keyboard focus and work on a blank board", async ({ page, activeTestScene }) => {
   test.setTimeout(45_000);
   await page.setViewportSize({ width: 390, height: 844 });
-  await tableSeat(page, "gm");
-  const board = page.getByRole("group", { name: activeTestScene.name + " interactive battle map" });
+  const board = await openGmMap(page, activeTestScene.name);
   const button = weatherButton(page);
   await expect(button).toBeInViewport();
   await button.click();
