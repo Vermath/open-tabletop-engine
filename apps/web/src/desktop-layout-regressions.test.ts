@@ -17,6 +17,7 @@ const navigationSource = readFileSync(resolve(__dirname, "workspace-navigation.t
 const apiSource = readFileSync(resolve(__dirname, "api.ts"), "utf8").replace(/\r\n/g, "\n");
 const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8").replace(/\r\n/g, "\n");
 const sceneCanvasSource = readFileSync(resolve(__dirname, "scene-canvas.tsx"), "utf8").replace(/\r\n/g, "\n");
+const boardShortcutSource = readFileSync(resolve(__dirname, "board-keyboard.ts"), "utf8");
 const boardTokenSource = readFileSync(resolve(__dirname, "board-token.tsx"), "utf8").replace(/\r\n/g, "\n");
 const sceneGridFieldsSource = readFileSync(resolve(__dirname, "scene-grid-fields.tsx"), "utf8").replace(/\r\n/g, "\n");
 const campaignSetupStepsSource = readFileSync(resolve(__dirname, "campaign-setup-steps.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -242,7 +243,8 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("const [tableFocusMode, setTableFocusMode] = useState(false);");
     expect(appSource).toContain('data-table-focus={tableFocusMode ? "true" : undefined}');
     expect(appSource).toContain('aria-label={tableFocusMode ? "Exit map focus mode" : "Enter map focus mode"}');
-    expect(appSource).toContain('case "f":');
+    expect(boardShortcutSource).toContain('if (key === "f") return "focus";');
+    expect(appSource).toContain('if (action === "focus") toggleTableFocusMode();');
     expect(stylesSource).toContain('.table-area:has(.map-layer-dock[data-collapsed="true"]) {\n    grid-template-areas: "map";');
     expect(stylesSource).toContain('.table-area:has(.map-layer-dock[data-collapsed="true"]) .table-tool-panel[aria-label="Canvas asset picker"] {\n    right: auto;\n    left: 88px;');
     expect(stylesSource).toContain('.shell[data-table-focus="true"] {\n    grid-template-columns: 0 minmax(0, 1fr);');

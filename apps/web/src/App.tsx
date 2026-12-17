@@ -44,7 +44,7 @@ import { assetThumbnailUrl } from "./api.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
 import { applyActiveSceneIdentity, applyAuthoritativeScene } from "./active-scene-state.js";
 import { blankCanvasTableRoll, blankCanvasChatMessage, blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
-import { dispatchBoardShortcut } from "./board-keyboard.js";
+import { activeShortcutModal, dispatchBoardShortcut, tableShortcut } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
 import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
 import { parseChatCommand } from "./chat-command.js";
@@ -1396,7 +1396,7 @@ export function App() {
   useEffect(() => {
     if (workspaceMode !== "manage") return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented || activeShortcutModal()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (blockCampaignSetupNavigation("leaving campaign setup")) return;
@@ -1504,82 +1504,6 @@ export function App() {
     return () => desktop.removeEventListener("change", handleViewportChange);
   }, [tableFocusMode]);
 
-  useEffect(() => {
-    const handlePaletteShortcut = (event: KeyboardEvent) => {
-      if (playerPreview.open) return;
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setCommandPaletteOpen((open) => !open);
-      }
-    };
-    window.addEventListener("keydown", handlePaletteShortcut);
-    return () => window.removeEventListener("keydown", handlePaletteShortcut);
-  }, [playerPreview.open]);
-
-  useEffect(() => {
-    const handleToolHotkeys = (event: KeyboardEvent) => {
-      if (playerPreview.open) return;
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
-      if (event.key === "Escape") {
-        if (shortcutOverlayOpen) {
-          setShortcutOverlayOpen(false);
-          return;
-        }
-        if (commandPaletteOpen) return;
-        if (tableFocusMode) {
-          exitTableFocusMode();
-          return;
-        }
-        if ((workspaceMode === "live" || workspaceMode === "prep") && (annotationTool || fogBrushMode)) {
-          void Promise.resolve(selectCanvasTool()).catch((error) => reportError(error));
-        }
-        return;
-      }
-      if (event.key === "?") {
-        event.preventDefault();
-        setShortcutOverlayOpen((open) => !open);
-        return;
-      }
-      if (commandPaletteOpen || (workspaceMode !== "live" && workspaceMode !== "prep")) return;
-      const runTool = (action: () => void | Promise<void>) => {
-        event.preventDefault();
-        if (workspaceMode === "prep" || shortPhone) showScene();
-        void Promise.resolve(action()).catch((error) => reportError(error));
-      };
-      switch (event.key.toLowerCase()) {
-        case "f":
-          if (window.matchMedia("(min-width: 1041px)").matches) runTool(toggleTableFocusMode);
-          return;
-        case "v":
-          runTool(() => selectCanvasTool());
-          return;
-        case "r":
-          if (hasPermission("scene.read")) runTool(() => toggleAnnotationTool("ruler"));
-          return;
-        case "c":
-          if (hasPermission("scene.read")) runTool(() => toggleAnnotationTool("measure-circle"));
-          return;
-        case "o":
-          if (hasPermission("scene.read")) runTool(() => toggleAnnotationTool("measure-cone"));
-          return;
-        case "p":
-          if (hasPermission("scene.read")) runTool(() => toggleAnnotationTool("ping"));
-          return;
-        case "d":
-          if (hasPermission("scene.update")) runTool(() => toggleAnnotationTool("drawing"));
-          return;
-        case "a":
-          if (hasPermission("scene.update")) runTool(() => toggleAnnotationTool("template"));
-          return;
-        default:
-      }
-    };
-    window.addEventListener("keydown", handleToolHotkeys);
-    return () => window.removeEventListener("keydown", handleToolHotkeys);
-  });
-
   const inspectorWidth = useInspectorWidth();
   const { toasts, pushToast, dismissToast, dismissToastAction, dismissActionableToasts, setQuietStatus, reportError } = useStatusToasts({ status, setStatus, ready: snapshotReady, suppressedStatus: blankCanvasDemoNotice });
   const {
@@ -1623,9 +1547,34 @@ export function App() {
   }
 
   const handleBoardKeyboard = useEffectEvent((event: KeyboardEvent) => {
+    const modal = activeShortcutModal();
+    const action = tableShortcut(event, {
+      previewOpen: playerPreview.open, modal, workspaceMode, commandPaletteOpen,
+      canReadScene: hasPermission("scene.read"), canUpdateScene: hasPermission("scene.update")
+    });
+    if (action === "escape") {
+      if (shortcutOverlayOpen) setShortcutOverlayOpen(false);
+      else if (tableFocusMode) exitTableFocusMode();
+      else if ((workspaceMode === "live" || workspaceMode === "prep") && (annotationTool || fogBrushMode)) selectCanvasTool();
+      return;
+    }
+    if (action) {
+      if (action === "focus" && !window.matchMedia("(min-width: 1041px)").matches) return;
+      event.preventDefault();
+      if (action === "palette") setCommandPaletteOpen((open) => !open);
+      else if (action === "help") setShortcutOverlayOpen((open) => !open);
+      else {
+        if (workspaceMode === "prep" || shortPhone) showScene();
+        if (action === "focus") toggleTableFocusMode();
+        else if (action === "select") selectCanvasTool();
+        else toggleAnnotationTool(action);
+      }
+      return;
+    }
+
     const canCreate = hasPermission("token.create");
     dispatchBoardShortcut(event, {
-      previewOpen: playerPreview.open, selectedCount: selectedTokens.length,
+      previewOpen: playerPreview.open, modalOpen: Boolean(modal), selectedCount: selectedTokens.length,
       canDelete: canDeleteSelectedBoardTokens, canCopy: selectedTokens.length > 0,
       ...boardHistory.shortcuts(canCreate)
     }, {
