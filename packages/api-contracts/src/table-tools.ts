@@ -98,11 +98,12 @@ export interface StoredTableTools extends TableActivity {
   pauseRequestedAt?: string;
   readyCheck?: TableActivity & {
     closedAt?: string;
-    responses: Array<ReadyResponse & { memberId: ID }>;
+    responses: Array<ReadyResponse & { seatKey: ID }>;
   };
   poll?: TableActivity & PollDefinition & {
     closedAt?: string;
-    votes: Array<Ballot & { memberId: ID }>;
+    /** Membership ID for named votes, poll-scoped account digest for concealed votes. */
+    votes: Array<Ballot & { seatKey: ID }>;
     finalCounts?: number[];
   };
   recentPolls: TablePollResult[];

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   createId, nowIso, type CampaignMember, type EngineState, type StoredTableTools, type TableClock,
   type TablePoll, type TableTimer, type TableTools, type TableToolsCommand, type TableToolsUpdate,
@@ -34,66 +35,26 @@ function color(value: unknown): value is TableClock["color"] {
 }
 
 export function validArchivedTableClock(record: Record<string, unknown>): boolean {
-  return validText(record.label, 60) && color(record.color) && numeric(record.segments, 2, 12)
+  return validText(record.id, 256) && validText(record.label, 60) && color(record.color) && numeric(record.segments, 2, 12)
     && numeric(record.filled, 0, record.segments)
     && Object.keys(record).every((key) => ["id", "campaignId", "createdAt", "updatedAt", "label", "segments", "filled", "color"].includes(key));
 }
 
-function parseCommand(value: Record<string, unknown>): TableToolsCommand {
-  const { action, id, expectedUpdatedAt, label } = value;
-  if (action === "pause.request") return { action };
-  if (expectedUpdatedAt !== null && (typeof expectedUpdatedAt !== "string" || !Number.isFinite(Date.parse(expectedUpdatedAt)))) {
-    invalid("Include an exact revision for this action.");
-  }
-  if (action === "poll.vote" || action === "ready.answer") {
-    if (!validText(id, 256)) invalid("Choose a current question.");
-    if (action === "poll.vote") {
-      if (!numeric(value.choice, 0, 5)) invalid("Choose one poll option.");
-      return { action, id, expectedUpdatedAt, choice: value.choice };
+/** OpenAPI validates the action's shape and limits before these domain checks. */
+export function tableToolsCommand(command: TableToolsCommand): TableToolsCommand {
+  if ("id" in command && !validText(command.id, 256)) invalid("Choose a current activity.");
+  if (command.action === "poll.start") {
+    if (!validText(command.question, 160)) invalid("Enter a question of up to 160 characters.");
+    const choices = command.choices.map((item) => item.trim());
+    if (!command.choices.every((item) => validText(item, 80)) || new Set(choices.map((item) => item.toLowerCase())).size !== choices.length) {
+      invalid("Enter 2–6 different options of up to 80 characters each.");
     }
-    if (value.answer !== "ready" && value.answer !== "wait") invalid("Choose Ready or Wait.");
-    return { action, id, expectedUpdatedAt, answer: value.answer };
+    return { ...command, question: command.question.trim(), choices };
   }
-  if (!expectedUpdatedAt) invalid("Include an exact revision for this action.");
-  switch (action) {
-    case "ready.start": case "pause.resolve": case "poll.clearHistory":
-      return { action, expectedUpdatedAt };
-    case "poll.start": {
-      const { question, choices, concealed } = value;
-      if (!validText(question, 160) || typeof concealed !== "boolean") invalid("Enter a question of up to 160 characters and choose vote visibility.");
-      if (!Array.isArray(choices) || choices.length < 2 || choices.length > 6 || !choices.every((item) => validText(item, 80))
-        || new Set(choices.map((item) => item.trim().toLowerCase())).size !== choices.length) {
-        invalid("Enter 2–6 different options of up to 80 characters each.");
-      }
-      return { action, expectedUpdatedAt, question: question.trim(), choices: choices.map((item) => item.trim()), concealed };
-    }
-    case "timer.start":
-      if (!validText(label, 60) || !numeric(value.seconds, 1, 86400)) invalid("Use a timer name of up to 60 characters and a duration of 1 second to 24 hours.");
-      return { action, expectedUpdatedAt, label: label.trim(), seconds: value.seconds };
-    case "clock.add": case "clock.edit":
-      if (!validText(label, 60) || !color(value.color)) invalid("Choose a clock color and a name of up to 60 characters.");
-      if (action === "clock.add") {
-        if (!numeric(value.segments, 2, 12)) invalid("Choose 2–12 clock segments.");
-        return { action, expectedUpdatedAt, label: label.trim(), color: value.color, segments: value.segments };
-      }
-      if (!validText(id, 256)) invalid("Choose a current clock.");
-      return { action, expectedUpdatedAt, id, label: label.trim(), color: value.color };
-    case "clock.set":
-      if (!validText(id, 256) || !numeric(value.filled, 0, 12)) invalid("Choose a clock and a whole number of filled segments.");
-      return { action, expectedUpdatedAt, id, filled: value.filled };
-    case "ready.close": case "ready.dismiss": case "poll.close": case "poll.dismiss":
-    case "timer.pause": case "timer.resume": case "timer.restart": case "timer.clear": case "clock.remove":
-      if (!validText(id, 256)) invalid("Choose a current activity.");
-      return { action, id, expectedUpdatedAt };
-    default:
-      invalid("Unknown table action.");
+  if ("label" in command) {
+    if (!validText(command.label, 60)) invalid("Enter a name of up to 60 characters.");
+    return { ...command, label: command.label.trim() };
   }
-}
-
-export function tableToolsCommand(value: unknown): TableToolsCommand {
-  if (!value || typeof value !== "object" || Array.isArray(value)) invalid("Supply a table action.");
-  const command = parseCommand(value as Record<string, unknown>);
-  if (Object.keys(value).some((key) => !Object.hasOwn(command, key))) invalid("Unexpected field for this table action.");
   return command;
 }
 
@@ -105,18 +66,26 @@ function seatedPlayers(state: EngineState, campaignId: string) {
 
 type StoredPoll = NonNullable<StoredTableTools["poll"]>;
 
+function ballotKey(poll: StoredPoll, memberId: string, userId: string): string {
+  // Concealed tallies survive membership removal, so the same account rejoining
+  // must be able to revise its original ballot without casting a second one.
+  return poll.concealed ? createHash("sha256").update(JSON.stringify([poll.id, userId])).digest("hex") : memberId;
+}
+
 function countVotes(poll: StoredPoll, players: Map<string, string>): number[] {
   const counts = poll.choices.map(() => 0);
   for (const vote of poll.votes) {
     // Removing a seat must not let a GM subtract its ballot from a concealed tally.
-    if (poll.concealed || players.has(vote.memberId)) counts[vote.choice]! += 1;
+    if (poll.concealed || players.has(vote.seatKey)) counts[vote.choice]! += 1;
   }
   return counts;
 }
 
 function visiblePoll(poll: StoredPoll, players: Map<string, string>, userId: string): TablePoll {
   const { id, createdAt, updatedAt, closedAt, question, choices, concealed } = poll;
-  const mine = poll.votes.find((vote) => players.get(vote.memberId) === userId);
+  const seat = Array.from(players).find(([, playerId]) => playerId === userId);
+  const key = seat && ballotKey(poll, seat[0], userId);
+  const mine = key && poll.votes.find((vote) => vote.seatKey === key);
   const counts = poll.finalCounts ?? (concealed ? undefined : countVotes(poll, players));
   return {
     id, createdAt, updatedAt, question, choices, concealed,
@@ -124,8 +93,8 @@ function visiblePoll(poll: StoredPoll, players: Map<string, string>, userId: str
     ...(closedAt && { closedAt }),
     ...(mine && { myVote: { choice: mine.choice, updatedAt: mine.updatedAt } }),
     ...(counts && { counts }),
-    ...(!concealed && { votes: poll.votes.flatMap(({ memberId, choice }) => {
-      const voter = players.get(memberId);
+    ...(!concealed && { votes: poll.votes.flatMap(({ seatKey, choice }) => {
+      const voter = players.get(seatKey);
       return voter ? [{ userId: voter, choice }] : [];
     }) }),
   };
@@ -141,8 +110,8 @@ export function tableToolsForUser(state: EngineState, campaignId: string, userId
     readyCheck: check ? {
       id: check.id, createdAt: check.createdAt, updatedAt: check.updatedAt,
       ...(check.closedAt && { closedAt: check.closedAt }),
-      responses: check.responses.flatMap(({ memberId, answer, updatedAt }) => {
-        const responder = players.get(memberId);
+      responses: check.responses.flatMap(({ seatKey, answer, updatedAt }) => {
+        const responder = players.get(seatKey);
         return responder ? [{ userId: responder, answer, updatedAt }] : [];
       }),
     } : null,
@@ -180,8 +149,8 @@ function startCountdown(timer: Pick<TableTimer, "id" | "createdAt" | "label" | "
   return { id, createdAt, updatedAt, label, seconds, endsAt: new Date(Date.now() + ms).toISOString() };
 }
 
-function answer<T extends { memberId: string; updatedAt: string }>(rows: T[], row: T, expectedUpdatedAt: string | null) {
-  const index = rows.findIndex((candidate) => candidate.memberId === row.memberId);
+function answer<T extends { seatKey: string; updatedAt: string }>(rows: T[], row: T, expectedUpdatedAt: string | null) {
+  const index = rows.findIndex((candidate) => candidate.seatKey === row.seatKey);
   if ((rows[index]?.updatedAt ?? null) !== expectedUpdatedAt) conflict("Your answer changed elsewhere. Review it and try again.");
   if (index === -1) rows.push(row);
   else rows[index] = row;
@@ -215,7 +184,7 @@ export function applyTableToolsCommand(state: EngineState, member: CampaignMembe
       break;
     case "ready.answer":
       if (!readyCheck || readyCheck.id !== command.id || readyCheck.closedAt) conflict("This ready check has ended.");
-      answer(readyCheck.responses, { memberId: member.id, answer: command.answer, updatedAt }, command.expectedUpdatedAt);
+      answer(readyCheck.responses, { seatKey: member.id, answer: command.answer, updatedAt }, command.expectedUpdatedAt);
       readyCheck.updatedAt = updatedAt;
       break;
     case "ready.close": case "ready.dismiss": {
@@ -233,7 +202,7 @@ export function applyTableToolsCommand(state: EngineState, member: CampaignMembe
     case "poll.vote":
       if (!poll || poll.id !== command.id || poll.closedAt) conflict("This poll has ended.");
       if (command.choice >= poll.choices.length) invalid("Choose an option from this poll.");
-      answer(poll.votes, { memberId: member.id, choice: command.choice, updatedAt }, command.expectedUpdatedAt);
+      answer(poll.votes, { seatKey: ballotKey(poll, member.id, member.userId), choice: command.choice, updatedAt }, command.expectedUpdatedAt);
       poll.updatedAt = updatedAt;
       break;
     case "poll.close": {
@@ -294,7 +263,7 @@ export function applyTableToolsCommand(state: EngineState, member: CampaignMembe
           if (command.filled > clock.segments) invalid("The clock cannot fill beyond its last segment.");
           clock.filled = command.filled;
         }
-        clock.updatedAt = updatedAt === clock.updatedAt ? nextRevisionTimestamp(updatedAt) : updatedAt;
+        clock.updatedAt = nextRevisionTimestamp(clock.updatedAt);
       }
       break;
     }

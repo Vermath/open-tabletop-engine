@@ -157,6 +157,39 @@ describe("live table tools", () => {
     } finally { host.close(); watcher.close(); await app.close(); }
   });
 
+  it("keeps one concealed ballot across a membership change and bounds the saved history", () => {
+    const { state } = seats();
+    const host = state.members.find((row) => row.campaignId === campaignId && row.userId === gm)!;
+    const member = state.members.find((row) => row.campaignId === campaignId && row.userId === player)!;
+    const manage = (command: TableToolsCommand) => applyTableToolsCommand(state, host, command);
+    const poll = manage({ ...initialPoll, choices: ["East", "West"] }).poll!;
+    const vote = { action: "poll.vote", id: poll.id, choice: 1, expectedUpdatedAt: null } as const;
+    applyTableToolsCommand(state, member, vote);
+    expect(JSON.stringify(poll.votes)).not.toContain(member.id);
+    expect(JSON.stringify(poll.votes)).not.toContain(player);
+    member.role = "observer";
+    expect(tableToolsForUser(state, campaignId, player).poll?.myVote).toBeUndefined();
+    expect(tableToolsForUser(state, campaignId, gm).poll?.totalVotes).toBe(1);
+    member.role = "player";
+    member.id = "mem_returning";
+    const saved = tableToolsForUser(state, campaignId, player).poll!.myVote!;
+    expect(saved.choice).toBe(1);
+    expect(() => applyTableToolsCommand(state, member, vote)).toThrow("answer changed");
+    applyTableToolsCommand(state, member, { ...vote, choice: 0, expectedUpdatedAt: saved.updatedAt });
+    state.members = state.members.filter((row) => row.id !== member.id);
+    const closed = manage({ action: "poll.close", ...target(poll) }).poll!;
+    expect(closed.finalCounts).toEqual([1, 0]);
+    let tools = manage({ action: "poll.dismiss", ...target(closed) });
+    for (let index = 1; index <= 6; index++) {
+      const active = manage({
+        ...initialPoll, choices: ["East", "West"], question: "Round " + index, expectedUpdatedAt: tools.updatedAt,
+      }).poll!;
+      const done = manage({ action: "poll.close", ...target(active) }).poll!;
+      tools = manage({ action: "poll.dismiss", ...target(done) });
+    }
+    expect(tools.recentPolls.map(({ question }) => question)).toEqual(["Round 6", "Round 5", "Round 4", "Round 3", "Round 2"]);
+  });
+
   it("freezes active countdowns for a nameless safety request, including while named responses are visible", async () => {
     const { app, store, post, act, socket } = await harness();
     const host = await socket(gm);
@@ -252,8 +285,18 @@ describe("live table tools", () => {
       const remove = { action: "clock.remove", ...target(named.clocks[0]!) } as const;
       expect((await post(gm, remove, "wrong-clock", "/api/v1/campaigns/" + copied.json().campaign.id + "/table-tools")).statusCode).toBe(409);
       expect((await act(gm, remove)).clocks).toEqual([]);
+      const before = (await get(player)).json<TableTools>();
+      const restored = await post(gm, {
+        archive: selected.json(), scope: "selected_collections", collections: ["tableClocks"],
+        expectedUpdatedAt: store.state.campaigns.find((row) => row.id === campaignId)!.updatedAt,
+      }, "restore-progress", "/api/v1/import/campaign");
+      expect(restored.statusCode, restored.body.slice(0, 400)).toBe(200);
+      expect((await get(player)).json()).toMatchObject({ clocks: named.clocks, poll: before.poll, pauseRequestedAt: before.pauseRequestedAt });
       const check = () => validateCampaignArchiveShape(archive, { maxAssetBytes: 1024 * 1024 });
       expect(check().ok).toBe(true);
+      archive.data.tableClocks[0]!.id = "x".repeat(257);
+      expect(check().ok).toBe(false);
+      archive.data.tableClocks[0]!.id = clock.id;
       archive.data.tableClocks[0]!.filled = 7;
       expect(check().ok).toBe(false);
       archive.data.tableClocks[0]!.filled = 0;

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { createEvent, type CampaignMember, type EngineEvent, type PermissionName, type TableToolsCommand } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
@@ -7,6 +6,7 @@ import { applyTableToolsCommand, TableToolsError, tableToolsCommand, tableToolsF
 type Headers = FastifyRequest["headers"];
 interface Dependencies {
   store: StateStore;
+  hashStableJson(value: unknown): string;
   requirePermission(reply: FastifyReply, headers: Headers, campaignId: string, permission: PermissionName): true | FastifyReply;
   currentUserId(headers: Headers): string;
   broadcast(event: EngineEvent): void;
@@ -19,12 +19,8 @@ function actionPermission(member: CampaignMember, command: TableToolsCommand): P
   if (member.role === "owner" || member.role === "gm" || member.role === "assistant_gm") return "combat.manage";
 }
 
-function hash(parts: unknown[]) {
-  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
-}
-
 export function registerTableToolsRoutes(app: FastifyInstance, dependencies: Dependencies): void {
-  const { store, currentUserId, requirePermission, broadcast } = dependencies;
+  const { store, currentUserId, requirePermission, broadcast, hashStableJson } = dependencies;
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/table-tools", async (request, reply) => {
     const { campaignId } = request.params;
     const allowed = requirePermission(reply, request.headers, campaignId, "campaign.read");
@@ -32,7 +28,7 @@ export function registerTableToolsRoutes(app: FastifyInstance, dependencies: Dep
     return tableToolsForUser(store.state, campaignId, currentUserId(request.headers));
   });
 
-  app.post<{ Params: { campaignId: string }; Body: { action?: unknown; expectedUpdatedAt?: unknown } }>("/api/v1/campaigns/:campaignId/table-tools", async (request, reply) => {
+  app.post<{ Params: { campaignId: string }; Body: TableToolsCommand }>("/api/v1/campaigns/:campaignId/table-tools", async (request, reply) => {
     const { campaignId } = request.params;
     const allowed = requirePermission(reply, request.headers, campaignId, "campaign.read");
     if (allowed !== true) return allowed;
@@ -56,8 +52,8 @@ export function registerTableToolsRoutes(app: FastifyInstance, dependencies: Dep
       // The global replay ledger stores user IDs and full response bodies. Keep only
       // bounded digests here, and always project the latest state for the caller.
       const safety = command.action === "pause.request" || command.action === "pause.resolve";
-      const keyHash = hash([campaignId, safety ? "safety" : member.id, key.trim()]);
-      const inputHash = hash([key.trim(), command]);
+      const keyHash = hashStableJson([campaignId, safety ? "safety" : member.id, key.trim()]);
+      const inputHash = hashStableJson([key.trim(), command]);
       const previous = store.state.tableTools.find((item) => item.campaignId === campaignId);
       const receipt = previous?.receipts.find((item) => item.keyHash === keyHash);
       if (receipt) {

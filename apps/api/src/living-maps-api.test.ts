@@ -71,10 +71,22 @@ describe("animated map backgrounds and weather", () => {
         name: "External", url: "https://example.invalid/river.mp4", sizeBytes: 1, mimeType: "video/mp4" } });
       expect(external.statusCode).toBe(400);
       expect(store.state.assets).toHaveLength(0);
-      const first = await send(webm);
+      const first = await send(webm, "video/webm; codecs=vp9");
       expect(first.statusCode, first.body).toBe(200);
       expect(first.json()).toMatchObject({ asset: { video: river, mimeType: "video/webm", security: { status: "clean" } }, renditionWarnings: [], deduplicated: false });
       const { asset } = first.json();
+      const actor = store.state.actors[0]!;
+      const token = store.state.tokens[0]!;
+      for (const [method, url, expectedUpdatedAt] of [
+        ["POST", `/api/v1/scenes/${scene.id}/tokens`, scene.updatedAt],
+        ["PATCH", `/api/v1/tokens/${token.id}`, token.updatedAt],
+        ["POST", "/api/v1/campaigns/camp_demo/actors", campaign.updatedAt],
+        ["PATCH", `/api/v1/actors/${actor.id}`, actor.updatedAt],
+      ] as const) {
+        const rejected = await app.inject({ method, url, headers: headers(), payload: { imageAssetId: asset.id, expectedUpdatedAt } });
+        expect(rejected.statusCode, rejected.body).toBe(400);
+        expect(rejected.body).toContain("Choose an image");
+      }
       const draft = await app.inject({ method: "POST", url: "/api/v1/campaigns/camp_demo/scenes", headers: headers(), payload: {
         name: "River", weather: storm, backgroundAssetId: asset.id, expectedUpdatedAt: campaign.updatedAt,
       } });
@@ -117,6 +129,9 @@ describe("animated map backgrounds and weather", () => {
       const badWeather = structuredClone(archive);
       badWeather.data.scenes[0]!.weather!.intensity = 150;
       expect((await dryRun(badWeather)).statusCode).toBe(400);
+      const badArt = structuredClone(archive);
+      badArt.data.actors[0]!.imageAssetId = uploaded.json().asset.id;
+      expect((await dryRun(badArt)).statusCode).toBe(400);
       const badVideo = structuredClone(archive);
       badVideo.data.assets[0]!.video!.width = 258;
       const inspected = await dryRun(badVideo);

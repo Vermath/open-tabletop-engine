@@ -1638,7 +1638,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   app.addContentTypeParser(/^image\/(png|jpeg|webp|gif|svg\+xml)$/i, { parseAs: "buffer", bodyLimit: maxAssetBytes }, (_request, body: Buffer, done) => {
     done(null, body);
   });
-  app.addContentTypeParser(/^video\/(webm|mp4)$/i, { parseAs: "buffer", bodyLimit: Math.min(maxAssetBytes, mapVideoLimits.bytes) }, (_request, body: Buffer, done) => {
+  app.addContentTypeParser(["video/webm", "video/mp4"], { parseAs: "buffer", bodyLimit: Math.min(maxAssetBytes, mapVideoLimits.bytes) }, (_request, body: Buffer, done) => {
     done(null, body);
   });
   app.addContentTypeParser(/^audio\/[-+.\w]+$/i, { parseAs: "buffer", bodyLimit: maxAssetBytes }, (_request, body: Buffer, done) => {
@@ -3752,7 +3752,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   registerTableToolsRoutes(app, {
-    store, broadcast,
+    store, broadcast, hashStableJson,
     requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
     currentUserId: (headers) => currentUserId(store, headers)!,
   });
@@ -4371,6 +4371,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Asset creation requires an Idempotency-Key header");
     const userId = currentUserId(store, request.headers)!;
     const body = request.body ?? {};
+    if (body.mimeType !== undefined && typeof body.mimeType !== "string") return badRequest(reply, "Asset mimeType must be a string");
     if (body.mimeType?.trim().toLowerCase().startsWith("video/")) return badRequest(reply, "Upload MP4 or WebM map bytes to the campaign asset library");
     const sizeBytes = normalizeAssetSizeBytes(body.sizeBytes);
     if (sizeBytes === undefined) return badRequest(reply, "Asset sizeBytes must be a non-negative finite number");
@@ -5543,6 +5544,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalizedLayer = normalizeTokenLayerPatch(request.body);
     if ("error" in normalizedLayer) return badRequest(reply, normalizedLayer.error);
     const defaultOwnerUserIds = request.body.ownerUserIds === undefined && !canReadHiddenTokens(store, userId, campaignId) ? [userId] : [];
+    if (refersToMapVideo(store, campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for token art");
     const requestedTokenId = typeof request.body.id === "string" ? request.body.id.trim() : "";
     if (requestedTokenId && !/^tok_[A-Za-z0-9_-]+$/.test(requestedTokenId)) return badRequest(reply, "token id must start with tok_ and contain only letters, numbers, underscore, or hyphen");
     if (requestedTokenId && store.state.tokens.some((item) => item.id === requestedTokenId)) return conflict(reply, "Token id already exists");
@@ -5670,6 +5672,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, permission);
     if (allowed !== true) return allowed;
     if (moved && !canMoveToken(store, userId, campaignId, token)) return forbidden(reply, "Missing token ownership");
+    if (refersToMapVideo(store, campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for token art");
     if (typeof request.body.actorId === "string" && request.body.actorId !== token.actorId) {
       const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId)!;
       const linkedActor = store.state.actors.find((actor) => actor.id === request.body.actorId && actor.campaignId === campaignId);
@@ -5758,6 +5761,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     const ownerUserId = campaignActorOwnerUserId(store, request.params.campaignId, request.body.ownerUserId);
     if (!ownerUserId.ok) return badRequest(reply, ownerUserId.error);
+    if (refersToMapVideo(store, request.params.campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for actor art");
     if (request.body.data !== undefined && !isRecord(request.body.data)) return badRequest(reply, "Actor data must be an object");
     const systemId = request.body.systemId ?? store.state.campaigns.find((campaign) => campaign.id === request.params.campaignId)?.defaultSystemId ?? DEFAULT_SYSTEM_ID;
     if (!findRegisteredSystem(store.state, systemId)) return badRequest(reply, "Actor systemId must reference an installed system");
@@ -5923,6 +5927,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const manualOverrideReason = rawPatchManualOverrideReason(request.body.manualOverrideReason);
     if (!manualOverrideReason.ok) return badRequest(reply, manualOverrideReason.error);
     const updatesAccessControl = request.body.ownerUserId !== undefined || request.body.permissions !== undefined;
+    if (refersToMapVideo(store, actor.campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for actor art");
     if (updatesAccessControl && !canUpdate) return forbidden(reply, "Only a campaign actor manager can change actor access control");
     if (updatesAccessControl && !canReadActorPrivateData(store, userId, actor.campaignId, actor)) {
       return forbidden(reply, "Missing permission: actor.readPrivate");
@@ -24666,12 +24671,17 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
 const SCENE_EDIT_HISTORY_LIMIT = 50;
 const SCENE_EDITABLE_PATCH_FIELDS: Array<keyof Scene> = ["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "weather", "folder", "fog", "walls", "lights", "annotations", "difficultTerrain", "coverOverrides", "metadata"];
 
+function refersToMapVideo(store: StateStore, campaignId: string, assetId: unknown): boolean {
+  return typeof assetId === "string" && store.state.assets.some((asset) =>
+    asset.campaignId === campaignId && asset.id === assetId && isMapVideoMimeType(asset.mimeType));
+}
+
 function canSetSceneBackground(store: StateStore, userId: string, campaignId: string, assetId: string): boolean {
   const asset = store.state.assets.find((candidate) => candidate.id === assetId && candidate.campaignId === campaignId);
   if (!asset || !isAssetDeliverable(asset) || !canReadAssetRecord(store, userId, asset)) return false;
   if (asset.mimeType.startsWith("image/")) return true;
   return isMapVideoMimeType(asset.mimeType) && isMapVideoMetadata(asset.video) && Boolean(asset.storage)
-    && asset.sizeBytes <= mapVideoLimits.bytes && asset.url === `/api/v1/assets/${asset.id}/blob`;
+    && asset.sizeBytes > 0 && asset.sizeBytes <= mapVideoLimits.bytes && asset.url === `/api/v1/assets/${asset.id}/blob`;
 }
 
 function assignSceneBackgroundAsset(scene: Scene, backgroundAssetId: string): boolean {

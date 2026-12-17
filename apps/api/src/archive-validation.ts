@@ -293,6 +293,12 @@ export function validateCampaignArchiveShape(
     return { ok: false, error: `Campaign archive manifest assetFileCount ${manifest.assetFileCount} does not match ${files.length} embedded files` };
   }
   const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
+  for (const collection of [data.tokens, data.actors]) {
+    if (!Array.isArray(collection)) continue;
+    if (collection.some((record) => isRecord(record) && isMapVideoMimeType(assetsById.get(record.imageAssetId)?.mimeType))) {
+      return { ok: false, error: "Archive actor and token images cannot reference video maps" };
+    }
+  }
   for (const scene of Array.isArray(data.scenes) ? data.scenes.filter(isRecord) : []) {
     for (const tile of sceneStates(scene).flatMap((state) => Array.isArray(state.foregroundTiles) ? state.foregroundTiles : [])) {
       if (!tile.imageAssetId) continue;
