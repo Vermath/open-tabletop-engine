@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampScenePoint, sceneGridOrigin, sceneGridSize, snapScenePointToGrid, snapTokenCenterToGrid } from "./scene-grid.js";
+import { gridCellAt, gridCellCenter, gridCellDistance, gridMetrics, gridNeighbors, gridPathLength, gridTranslation, isHexGrid, clampScenePoint, sceneGridOrigin, sceneGridSize, snapScenePointToGrid, snapTokenCenterToGrid } from "./scene-grid.js";
 import { translatedAnnotationPoints } from "./annotation-geometry.js";
 import { applyProposal, revertProposal } from "./proposals.js";
 import { createTimestamped, makeArchive, normalizeEngineState, seedState } from "./state.js";
@@ -85,5 +85,50 @@ describe("saved grid calibration", () => {
     expect(reverted.scenes.find((candidate) => candidate.id === copy.id)).toBeUndefined();
     expect(reverted.scenes.find((candidate) => candidate.id === original.id)?.gridOrigin).toBeUndefined();
     expect(reverted.scenes.find((candidate) => candidate.id === original.id)?.gridSize).toBe(original.gridSize);
+  });
+});
+
+describe.each(["hex-flat", "hex-pointy", "isometric", "dimetric"] as const)("%s lattice", (gridType) => {
+  const grid = { ...scene, width: 900, height: 720, gridType };
+  it("round trips positive and negative axial coordinates at fractional origins", () => {
+    for (let q = -5; q <= 5; q++) {
+      for (let r = -5; r <= 5; r++) {
+        const point = gridCellCenter(grid, { q, r });
+        expect(gridCellAt(grid, { x: point.x + 0.001, y: point.y - 0.001 })).toEqual({ q, r });
+      }
+    }
+    const { width, height } = gridMetrics(grid);
+    if (gridType === "dimetric") expect(width / height).toBe(2);
+    if (gridType === "isometric") expect(width / height).toBeCloseTo(Math.sqrt(3));
+  });
+
+  it("counts every adjacent step once and keeps snapped moves aligned", () => {
+    const start = gridCellAt(grid, { x: 200, y: 300 });
+    const center = gridCellCenter(grid, start);
+    const adjacent = gridNeighbors(grid, start);
+    expect(adjacent).toHaveLength(isHexGrid(gridType) ? 6 : 4);
+    for (const next of adjacent) {
+      const end = gridCellCenter(grid, next);
+      const approx = { x: end.x - 1, y: end.y + 1 };
+      expect(gridPathLength(grid, center, approx)).toBe(grid.gridSize);
+      expect(gridCellDistance(grid, start, next)).toBe(1);
+      expect(snapScenePointToGrid(grid, approx)).toEqual(end);
+      expect(snapTokenCenterToGrid(grid, approx, { width: 25, height: 25 })).toEqual(end);
+      const offset = gridTranslation(grid, { x: approx.x - center.x, y: approx.y - center.y });
+      expect(center.x + offset.x).toBeCloseTo(end.x);
+      expect(center.y + offset.y).toBeCloseTo(end.y);
+    }
+    expect(gridCellDistance(grid, { q: 0, r: 0 }, { q: 3, r: -4 })).toBe(isHexGrid(gridType) ? 4 : 5);
+  });
+
+  it("uses stable edge positions and fits oversized pieces", () => {
+    const token = { width: 36, height: 39 };
+    for (const x of [-1, 50, 899, 910]) for (const y of [-1, 130, 715, 750]) {
+      const point = snapTokenCenterToGrid(grid, { x, y }, token);
+      expect(point.x).toBeGreaterThanOrEqual(18);
+      expect(point.y).toBeGreaterThanOrEqual(19.5);
+      expect(snapTokenCenterToGrid(grid, point, token)).toEqual(point);
+    }
+    expect(snapTokenCenterToGrid(grid, { x: 0, y: 0 }, { width: 1200, height: 740 })).toEqual({ x: 450, y: 360 });
   });
 });

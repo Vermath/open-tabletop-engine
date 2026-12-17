@@ -70,7 +70,7 @@ export function registerUniversalVttImportRoute(app: FastifyInstance, dependenci
       const prepared = await prepareUploadedAsset({ store, storage: assetStorage, maxAssetBytes: dependencies.maxAssetBytes, scannerTransport: dependencies.scannerTransport, campaignId: campaign.id, name: `${input.name.trim()}.${plan.image.contentType === "image/png" ? "png" : "webp"}`, mimeType: plan.image.contentType, body: Buffer.from(plan.image.dataBase64, "base64"), requiredImageDimensions: { width: plan.image.width, height: plan.image.height }, beforeObjectWrite: (asset) => writtenObjects.push(asset) });
       const userId = dependencies.currentUserId(request.headers);
       const scene: Scene = createTimestamped("scn", {
-        id: `scn_${randomUUID()}`, campaignId: campaign.id, name: input.name.trim(), width: plan.width, height: plan.height, gridType: "square" as const, gridSize: plan.gridSize,
+        id: `scn_${randomUUID()}`, campaignId: campaign.id, name: input.name.trim(), width: plan.width, height: plan.height, gridType: plan.gridType ?? "square", gridSize: plan.gridSize,
         ...(plan.gridOrigin ? { gridOrigin: plan.gridOrigin } : {}), visibilityMode: "dynamic" as const, backgroundAssetId: prepared.asset.id,
         active: false, sortOrder: Math.max(0, ...store.state.scenes.filter((candidate) => candidate.campaignId === campaign.id).map((candidate) => candidate.sortOrder)) + 1,
         fog: [], fogHistory: [], walls: plan.walls.map((wall) => ({ ...wall, id: `wall_${randomUUID()}` })), lights: plan.lights.map((light) => ({ ...light, id: `light_${randomUUID()}` })),

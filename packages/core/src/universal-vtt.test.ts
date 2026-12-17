@@ -16,6 +16,10 @@ const light = () => ({ position: { x: 0.5, y: 0.25 }, range: 2.5, intensity: 0.3
 const encode = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
 describe("classic Universal VTT import plan", () => {
+  it.each(["hex-flat", "hex-pointy", "isometric", "dimetric", "gridless"])("recognizes the optional %s grid extension", (grid_type) => {
+    const file = { ...fixture(), resolution: { ...fixture().resolution, grid_type } };
+    expect(parseUniversalVtt(file)).toMatchObject({ gridType: grid_type, gridSize: 100 });
+  });
   it.each([0.2, 0.3])("accepts classic format %s as a deterministic id-free plan", (format) => {
     const input = { ...fixture(), format, software: "Test Cartographer", creator: "Original fixture" };
     const before = structuredClone(input);

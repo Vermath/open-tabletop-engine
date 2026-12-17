@@ -1,4 +1,4 @@
-import { sceneGridSize } from "./scene-grid.js";
+import { gridTranslation, isProjectedGrid, sceneGridSize } from "./scene-grid.js";
 import type { Scene, VisionPoint } from "./types.js";
 
 /** A common delta identifies translation without confusing it with vertex edits. */
@@ -31,6 +31,12 @@ export function translatedAnnotationPoints(
     if (Math.abs(value - min) < 1e-9 || Math.abs(value - max) < 1e-9) return value;
     return Math.max(min, Math.min(max, step === undefined ? value : Math.round(value / step) * step));
   };
+  if (snapToGrid && isProjectedGrid(scene.gridType)) {
+    // A previously capped vector should remain fixed on a round trip.
+    const capped = Math.abs(minX + delta.x) < 1e-9 || Math.abs(minY + delta.y) < 1e-9 ||
+      Math.abs(scene.width - maxX - delta.x) < 1e-9 || Math.abs(scene.height - maxY - delta.y) < 1e-9;
+    if (!capped) delta = gridTranslation(scene, delta);
+  }
   const deltaX = boundedDelta(delta.x, -minX, scene.width - maxX);
   const deltaY = boundedDelta(delta.y, -minY, scene.height - maxY);
   return points.map((point) => ({ x: point.x + deltaX, y: point.y + deltaY }));

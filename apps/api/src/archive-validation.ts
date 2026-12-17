@@ -1,7 +1,7 @@
 import { validTableEntries } from "./rollable-tables.js";
 import { validMapPinCollection } from "./scene-map-pins.js";
 import { createHash } from "node:crypto";
-import { emptyState, type Actor, type CampaignArchive, type EngineState, type Item } from "@open-tabletop/core";
+import { sceneGridTypes, emptyState, type Actor, type CampaignArchive, type EngineState, type Item } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID, validateDnd5eSrdActor, validateDnd5eSrdItem } from "@open-tabletop/system-sdk";
 import { assertDeclarativeArchiveSystemRequirements, DeclarativeArchiveDependencyError } from "./declarative-system-archive.js";
 
@@ -66,7 +66,7 @@ const archiveRecordRules: Partial<Record<keyof EngineState, FieldRule[]>> = {
     name("name"),
     positive("width"),
     positive("height"),
-    enumeration("gridType", "square", "gridless"),
+    enumeration("gridType", ...sceneGridTypes),
     positive("gridSize"),
     bool("active"),
     number("sortOrder"),

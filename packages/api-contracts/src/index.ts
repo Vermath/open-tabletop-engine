@@ -5962,7 +5962,7 @@ const componentSchemas = {
       name: stringSchema,
       width: { type: "number", minimum: 1 },
       height: { type: "number", minimum: 1 },
-      gridType: { type: "string", enum: ["square", "gridless"] },
+      gridType: { type: "string", enum: ["square", "gridless", "hex-flat", "hex-pointy", "isometric", "dimetric"] },
       gridSize: { type: "number", minimum: 1 },
       gridOrigin: {
         type: "object", additionalProperties: false, required: ["x", "y"],
@@ -6015,7 +6015,7 @@ const componentSchemas = {
       name: stringSchema,
       width: { type: "number", minimum: 1, maximum: 100000 },
       height: { type: "number", minimum: 1, maximum: 100000 },
-      gridType: { type: "string", enum: ["square", "gridless"] },
+      gridType: { type: "string", enum: ["square", "gridless", "hex-flat", "hex-pointy", "isometric", "dimetric"] },
       gridSize: { type: "number", minimum: 1, maximum: 10000 },
       gridOrigin: {
         type: "object", additionalProperties: false, required: ["x", "y"],
@@ -6145,7 +6145,7 @@ const componentSchemas = {
       name: stringSchema,
       width: { type: "number", minimum: 1, maximum: 100000 },
       height: { type: "number", minimum: 1, maximum: 100000 },
-      gridType: { type: "string", enum: ["square", "gridless"] },
+      gridType: { type: "string", enum: ["square", "gridless", "hex-flat", "hex-pointy", "isometric", "dimetric"] },
       gridSize: { type: "number", minimum: 1, maximum: 10000 },
       gridOrigin: {
         type: "object", additionalProperties: false, required: ["x", "y"],

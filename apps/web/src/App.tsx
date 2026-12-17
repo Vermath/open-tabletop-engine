@@ -3116,7 +3116,7 @@ export function App() {
           width: Math.max(200, setupSceneWidth),
           height: Math.max(200, setupSceneHeight),
           gridType: setupSceneGridType,
-          ...(setupSceneGridType === "square" ? { gridSize: Math.max(10, setupSceneGridSize) } : {}),
+          ...(setupSceneGridType !== "gridless" ? { gridSize: Math.max(10, setupSceneGridSize) } : {}),
           active: true,
           sortOrder: 1,
           expectedUpdatedAt: campaign.updatedAt
@@ -3379,7 +3379,7 @@ export function App() {
       height: imageDimensions?.height ?? Math.max(newSceneBackgroundAssetId ? 1 : 200, normalizeSceneSizeValue(newSceneHeight, 800)),
       gridType: newSceneGridType,
       visibilityMode: newSceneVisibilityMode,
-      ...(newSceneGridType === "square" ? { gridSize } : {}),
+      ...(newSceneGridType !== "gridless" ? { gridSize } : {}),
       backgroundAssetId: newSceneBackgroundAssetId || undefined,
       active: (options.active ?? newSceneActive) || snapshot.scenes.length === 0,
       sortOrder,
@@ -3441,7 +3441,7 @@ export function App() {
           height: mapConfiguration.height,
           gridType: draftGridType,
           visibilityMode: draftVisibilityMode,
-          ...(draftGridType === "square" ? { gridSize: normalizedDraftGridSize } : {}),
+          ...(draftGridType !== "gridless" ? { gridSize: normalizedDraftGridSize } : {}),
           ...(gridOrigin ? { gridOrigin } : {}),
           backgroundAssetId: draftBackgroundAssetId || null,
           active: draftActive,
@@ -3487,11 +3487,11 @@ export function App() {
   async function applySceneGridCalibration(calibration: GridCalibrationResult): Promise<void> {
     if (!selectedScene) throw new Error("Select a scene before calibrating its grid.");
     const targetScene = currentSceneForMutation(selectedScene);
-    if (targetScene.gridType === "gridless") throw new Error("Grid calibration is only available for square-grid scenes.");
+    if (targetScene.gridType === "gridless") throw new Error("Gridless scenes cannot be calibrated.");
     await runWorkspaceBoundAction(
       (request) => {
         const payload = {
-        gridType: "square",
+        gridType: targetScene.gridType,
         gridSize: calibration.gridSize,
         gridOrigin: calibration.gridOrigin,
         metadata: {

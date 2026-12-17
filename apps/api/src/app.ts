@@ -2,7 +2,7 @@ import { campaignCharacterClaimRoster, characterClaimOption } from "./character-
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { dnd5eSrdMonsterCatalog } from "@open-tabletop/system-sdk";
 import { registerCompendiumPlacementRoutes } from "./compendium-placement-routes.js";
-import { clampScenePoint, sceneGridSize, sceneGridOrigin, snapScenePointToGrid, snapTokenCenterToGrid } from "@open-tabletop/core";
+import { gridPathLength, isGridType, isProjectedGrid, clampScenePoint, sceneGridSize, sceneGridOrigin, snapScenePointToGrid, snapTokenCenterToGrid } from "@open-tabletop/core";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { basename, extname, resolve } from "node:path";
@@ -4731,7 +4731,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
     const points = normalizeTacticalPoints(request.body?.points, scene, 2);
     if (!points.ok) return badRequest(reply, points.error);
-    return measureScenePath(points.value, scene.difficultTerrain ?? [], scene.gridType === "gridless" ? { sceneId: scene.id } : { sceneId: scene.id, gridSize: scene.gridSize, distancePerGrid: 5 });
+    return measureScenePath(points.value, scene.difficultTerrain ?? [], scene.gridType === "gridless" ? { sceneId: scene.id } : { sceneId: scene.id, gridType: scene.gridType, gridOrigin: scene.gridOrigin, gridSize: scene.gridSize, distancePerGrid: 5 });
   });
 
   app.post<{ Params: { sceneId: string }; Body: { label?: unknown; points?: unknown; color?: unknown; expectedUpdatedAt?: unknown } }>("/api/v1/scenes/:sceneId/difficult-terrain", async (request, reply) => {
@@ -19004,14 +19004,14 @@ function normalizeSceneAnnotationInput(scene: Scene, userId: string, body: { lab
   const minPoints = kind === "ping" ? 1 : 2;
   if (points.length < minPoints) return { error: `${kind} annotation requires at least ${minPoints} valid point${minPoints === 1 ? "" : "s"}` };
   const maxPoints = kind === "drawing" ? 80 : kind === "template" ? 16 : 2;
-  const snapToGrid = scene.gridType === "square" && body.snapToGrid === true;
+  const snapToGrid = scene.gridType !== "gridless" && body.snapToGrid === true;
   const normalizedPoints = points.slice(0, maxPoints).map((point) => (snapToGrid ? snapScenePointToGrid(scene, point) : point));
-  const radius = kind === "template" ? normalizeAnnotationRadius(body.radius, scene, normalizedPoints) : undefined;
+  const templateShape = kind === "template" ? normalizeSceneTemplateShape(body.templateShape) : undefined;
+  const radius = kind === "template" ? normalizeAnnotationRadius(body.radius, scene, normalizedPoints, templateShape) : undefined;
   if (kind === "template" && radius === undefined) return { error: "template annotation requires a non-negative radius" };
   const layer = normalizeSceneAnnotationLayer(body.layer, kind);
   const groupLabel = normalizeAnnotationGroupLabel(body.groupLabel);
   const groupId = normalizeAnnotationGroupId(body.groupId, groupLabel);
-  const templateShape = kind === "template" ? normalizeSceneTemplateShape(body.templateShape) : undefined;
   const templateSaveAbility = kind === "template" ? normalizeTemplateSaveAbility(body.templateSaveAbility) : undefined;
   const templateSaveDc = kind === "template" ? normalizeTemplateSaveDc(body.templateSaveDc) : undefined;
   const templateDamageFormula = kind === "template" ? normalizeTemplateDamageFormula(body.templateDamageFormula) : undefined;
@@ -19036,14 +19036,14 @@ function normalizeSceneAnnotationPatch(scene: Scene, annotation: SceneAnnotation
     if (!Number.isFinite(body.sortOrder)) return { error: "Annotation sortOrder must be a finite number" };
     patch.sortOrder = Math.round(body.sortOrder);
   }
-  if (body.snapToGrid !== undefined) patch.snapToGrid = scene.gridType === "square" && body.snapToGrid === true;
+  if (body.snapToGrid !== undefined) patch.snapToGrid = scene.gridType !== "gridless" && body.snapToGrid === true;
   if (body.points !== undefined) {
     if (!Array.isArray(body.points)) return { error: "Annotation points must be an array" };
     const points = body.points.map((point) => normalizeScenePoint(scene, point)).filter((point): point is VisionPoint => Boolean(point));
     const minPoints = annotation.kind === "ping" ? 1 : 2;
     if (points.length < minPoints) return { error: `${annotation.kind} annotation requires at least ${minPoints} valid point${minPoints === 1 ? "" : "s"}` };
     const maxPoints = annotation.kind === "drawing" ? 80 : annotation.kind === "template" ? 16 : 2;
-    const snapToGrid = scene.gridType === "square" && (patch.snapToGrid ?? annotation.snapToGrid ?? false);
+    const snapToGrid = scene.gridType !== "gridless" && (patch.snapToGrid ?? annotation.snapToGrid ?? false);
     // Recognize rigid movement before normalization clamps or re-snaps each
     // vertex. Snapping the shared delta preserves authored lengths and angles.
     const translation = annotationTranslationDelta(annotation.points, body.points);
@@ -19054,7 +19054,7 @@ function normalizeSceneAnnotationPatch(scene: Scene, annotation: SceneAnnotation
   if (annotation.kind === "template") {
     if (body.radius !== undefined) {
       const points = patch.points ?? annotation.points;
-      const radius = normalizeAnnotationRadius(body.radius, scene, points);
+      const radius = normalizeAnnotationRadius(body.radius, scene, points, annotation.templateShape);
       if (radius === undefined) return { error: "template annotation requires a non-negative radius" };
       patch.radius = radius;
     }
@@ -19096,6 +19096,11 @@ function tokenIntersectsTemplate(scene: Scene, annotation: SceneAnnotation, toke
   if (shape === "cone") {
     if (!end) return false;
     return tokenIntersectsConeTemplate(tokenCenter, tokenRadius, start, end, radius);
+  }
+  if (isProjectedGrid(scene.gridType)) {
+    // On a projected board a one-cell token occupies its center cell. Larger
+    // figures extend the reach by their overhang, not by another full cell.
+    return gridPathLength(scene, start, tokenCenter) <= radius + Math.max(0, tokenRadius - scene.gridSize / 2) + 1e-7;
   }
   return distanceBetweenPoints(start, tokenCenter) <= radius + tokenRadius;
 }
@@ -19174,11 +19179,16 @@ function titleCaseAnnotationLabel(value: string): string {
   return value.replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-function normalizeAnnotationRadius(radius: unknown, scene: Scene, points: VisionPoint[]): number | undefined {
-  if (typeof radius === "number" && Number.isFinite(radius) && radius >= 0) return Math.min(Math.max(0, Math.round(radius)), Math.max(scene.width, scene.height));
+function normalizeAnnotationRadius(radius: unknown, scene: Scene, points: VisionPoint[], shape: SceneAnnotation["templateShape"]): number | undefined {
   const [start, end] = points;
-  if (!start || !end) return undefined;
-  return Math.min(Math.round(Math.hypot(end.x - start.x, end.y - start.y)), Math.max(scene.width, scene.height));
+  const projected = isProjectedGrid(scene.gridType) && (shape ?? "circle") === "circle";
+  // The longest projected path can exceed either screen dimension. Rounding
+  // a fractional radius down could also exclude the target cell itself.
+  const max = projected ? 4 * Math.max(scene.width, scene.height, scene.gridSize) : Math.max(scene.width, scene.height);
+  const value = typeof radius === "number" && Number.isFinite(radius) && radius >= 0
+    ? radius
+    : start && end ? projected ? gridPathLength(scene, start, end) : distanceBetweenPoints(start, end) : undefined;
+  return value === undefined ? undefined : Math.min(max, projected ? value : Math.round(value));
 }
 
 function normalizeAnnotationExpiry(expiresInSeconds: unknown): string | undefined {
@@ -19506,7 +19516,7 @@ function normalizeSceneGridFields(rawBody: unknown): { ok: true; value: SceneGri
     patch.gridOrigin = { x: origin.x, y: origin.y };
   }
   if ("gridType" in rawBody) {
-    if (rawBody.gridType !== "square" && rawBody.gridType !== "gridless") return { ok: false, error: "Scene gridType must be square or gridless" };
+    if (!isGridType(rawBody.gridType)) return { ok: false, error: "Unknown scene gridType" };
     patch.gridType = rawBody.gridType;
   }
   if ("visibilityMode" in rawBody) {

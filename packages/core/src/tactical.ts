@@ -1,10 +1,13 @@
-import type { DifficultTerrainRegion, ScenePathMeasurement, VisionPoint } from "./types.js";
+import { gridPathLength } from "./scene-grid.js";
+import type { GridType, DifficultTerrainRegion, ScenePathMeasurement, VisionPoint } from "./types.js";
 
 const EPSILON = 1e-9;
 
 export interface ScenePathMeasurementOptions {
   /** Scene-space units per grid square. Omit to keep results in scene units. */
   gridSize?: number;
+  gridType?: GridType;
+  gridOrigin?: VisionPoint;
   /** Display distance represented by one grid square. Defaults to 5 when gridSize is supplied. */
   distancePerGrid?: number;
   sceneId?: string;
@@ -25,7 +28,7 @@ export function measureScenePath(
   for (let index = 1; index < points.length; index += 1) {
     const start = points[index - 1]!;
     const end = points[index]!;
-    const segmentLength = Math.hypot(end.x - start.x, end.y - start.y);
+    const segmentLength = gridPathLength(options, start, end);
     if (!Number.isFinite(segmentLength) || segmentLength <= EPSILON) continue;
 
     const cuts = [0, 1];

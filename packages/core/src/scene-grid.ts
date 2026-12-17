@@ -1,4 +1,4 @@
-import type { Scene, VisionPoint } from "./types.js";
+import type { GridType, Scene, VisionPoint } from "./types.js";
 
 type SceneGrid = Pick<Scene, "width" | "height"> & Partial<Pick<Scene, "gridType" | "gridSize" | "gridOrigin">>;
 
@@ -23,6 +23,7 @@ export function clampScenePoint(scene: Pick<Scene, "width" | "height">, point: V
 
 /** Snap square-grid intersections, then cap partial cells at the scene boundary. */
 export function snapScenePointToGrid(scene: SceneGrid, point: VisionPoint): VisionPoint {
+  if (isProjectedGrid(scene.gridType)) return clampScenePoint(scene, nearestCenter(scene, clampScenePoint(scene, point), 0, 0));
   if (scene.gridType !== "square") return clampScenePoint(scene, point);
   const size = sceneGridSize(scene);
   const origin = sceneGridOrigin(scene);
@@ -33,10 +34,11 @@ export function snapScenePointToGrid(scene: SceneGrid, point: VisionPoint): Visi
   return clampScenePoint(scene, { x: axis(bounded.x, scene.width, origin.x), y: axis(bounded.y, scene.height, origin.y) });
 }
 
-/** Center a token in a square cell while keeping its full footprint inside the scene. */
+/** Center a token in a grid cell while keeping its full footprint inside the scene. */
 export function snapTokenCenterToGrid(scene: SceneGrid, point: VisionPoint, token: { width: number; height: number }): VisionPoint {
   const size = sceneGridSize(scene);
   const origin = sceneGridOrigin(scene);
+  if (isProjectedGrid(scene.gridType)) point = nearestCenter(scene, clampScenePoint(scene, point), Math.min(scene.width, token.width), Math.min(scene.height, token.height));
   const axis = (value: number, offset: number, tokenSize: number, sceneSize: number) => {
     const footprint = Number.isFinite(tokenSize) && tokenSize > 0 ? Math.min(tokenSize, sceneSize) : Math.min(size, sceneSize);
     const first = footprint / 2;
@@ -49,4 +51,112 @@ export function snapTokenCenterToGrid(scene: SceneGrid, point: VisionPoint, toke
 
 function clampAxis(value: number, size: number): number {
   return Math.max(0, Math.min(Number.isFinite(size) ? Math.max(0, size) : 0, Number.isFinite(value) ? value : 0));
+}
+
+export type ProjectedGrid = Exclude<GridType, "square" | "gridless">;
+type Grid = Partial<Pick<Scene, "gridType" | "gridSize" | "gridOrigin">>;
+export interface GridCell { q: number; r: number }
+
+export const sceneGridTypes = ["square", "gridless", "hex-flat", "hex-pointy", "isometric", "dimetric"] as const satisfies readonly GridType[];
+export function isGridType(value: unknown): value is GridType {
+  return sceneGridTypes.some((kind) => kind === value);
+}
+export function isProjectedGrid(kind: GridType | undefined): kind is ProjectedGrid {
+  return kind === "hex-flat" || kind === "hex-pointy" || kind === "isometric" || kind === "dimetric";
+}
+export function isHexGrid(kind: GridType | undefined): kind is "hex-flat" | "hex-pointy" {
+  return kind === "hex-pointy" || kind === "hex-flat";
+}
+
+/**
+ * Origin is the top left of cell (0,0)'s bounding box. Size is measured
+ * across parallel hex faces, or across the horizontal diagonal of a diamond.
+ * Axial coordinates keep odd rows and negative offsets on the same lattice.
+ */
+export function gridMetrics(grid: Grid) {
+  const size = sceneGridSize(grid);
+  const kind = grid.gridType;
+  const width = kind === "hex-flat" ? 2 * size / Math.sqrt(3) : size;
+  const height = kind === "hex-pointy" ? 2 * size / Math.sqrt(3) :
+    kind === "isometric" ? size / Math.sqrt(3) : kind === "dimetric" ? size / 2 : size;
+  const origin = sceneGridOrigin(grid);
+  const center = { x: origin.x + width / 2, y: origin.y + height / 2 };
+  const [q, r] = kind === "hex-flat"
+    ? [{ x: width * .75, y: size / 2 }, { x: 0, y: size }]
+    : kind === "hex-pointy"
+      ? [{ x: size, y: 0 }, { x: size / 2, y: height * .75 }]
+      : kind === "isometric" || kind === "dimetric"
+        ? [{ x: size / 2, y: height / 2 }, { x: -size / 2, y: height / 2 }]
+        : [{ x: size, y: 0 }, { x: 0, y: size }];
+  return { center, width, height, q, r };
+}
+
+export function gridCellCenter(grid: Grid, cell: GridCell): VisionPoint {
+  const { center, q, r } = gridMetrics(grid);
+  return { x: center.x + q.x * cell.q + r.x * cell.r, y: center.y + q.y * cell.q + r.y * cell.r };
+}
+
+export function gridCellAt(grid: Grid, point: VisionPoint): GridCell {
+  const { center, q, r } = gridMetrics(grid);
+  const x = point.x - center.x;
+  const y = point.y - center.y;
+  const determinant = q.x * r.y - q.y * r.x;
+  const u = (x * r.y - y * r.x) / determinant;
+  const v = (y * q.x - x * q.y) / determinant;
+  let a = Math.round(u);
+  let b = Math.round(v);
+  if (isHexGrid(grid.gridType)) {
+    // Round the third cube coordinate and repair the component with the
+    // largest rounding error. Independent rounding clips the hex corners.
+    const c = Math.round(-u - v);
+    const da = Math.abs(a - u);
+    const db = Math.abs(b - v);
+    const dc = Math.abs(c + u + v);
+    if (da > db && da > dc) a = -b - c;
+    else if (db > dc) b = -a - c;
+  }
+  return { q: a || 0, r: b || 0 };
+}
+
+const steps = [
+  { q: 1, r: 0 }, { q: 0, r: 1 }, { q: -1, r: 0 }, { q: 0, r: -1 },
+  { q: 1, r: -1 }, { q: -1, r: 1 },
+] as const;
+
+export function gridNeighbors(grid: Grid, cell: GridCell): GridCell[] {
+  return steps.slice(0, isHexGrid(grid.gridType) ? 6 : 4).map(({ q, r }) => ({ q: cell.q + q, r: cell.r + r }));
+}
+
+export function gridCellDistance(grid: Grid, from: GridCell, to: GridCell): number {
+  const dq = from.q - to.q;
+  const dr = from.r - to.r;
+  return isHexGrid(grid.gridType) ? Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr)) : Math.hypot(dq, dr);
+}
+
+/** In grid-scaled pixels so callers can retain the existing distance unit. */
+export function gridPathLength(grid: Grid, a: VisionPoint, b: VisionPoint): number {
+  return isProjectedGrid(grid.gridType)
+    ? gridCellDistance(grid, gridCellAt(grid, a), gridCellAt(grid, b)) * sceneGridSize(grid)
+    : Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+/** Snap a translation vector, so moving a group preserves every relative offset. */
+export function gridTranslation(grid: Grid, delta: VisionPoint): VisionPoint {
+  const { center } = gridMetrics(grid);
+  const cell = gridCellAt(grid, { x: center.x + delta.x, y: center.y + delta.y });
+  const next = gridCellCenter(grid, cell);
+  return { x: next.x - center.x, y: next.y - center.y };
+}
+
+function nearestCenter(grid: SceneGrid, point: VisionPoint, w: number, h: number) {
+  const x = Math.min(grid.width - w / 2, Math.max(w / 2, point.x));
+  const y = Math.min(grid.height - h / 2, Math.max(h / 2, point.y));
+  const cell = gridCellAt(grid, { x, y });
+  // At an edge, prefer an adjacent whole cell over clamping to a half-cell.
+  const centers = [cell, ...gridNeighbors(grid, cell)].map((c) => gridCellCenter(grid, c));
+  const valid = centers.filter((p) => p.x >= w / 2 - 1e-8 && p.x <= grid.width - w / 2 + 1e-8 &&
+    p.y >= h / 2 - 1e-8 && p.y <= grid.height - h / 2 + 1e-8);
+  if (valid[0] === centers[0]) return valid[0]!;
+  const distance = (p: VisionPoint) => Math.hypot(x - p.x, y - p.y);
+  return valid.sort((a, b) => distance(a) - distance(b))[0] ?? { x, y };
 }

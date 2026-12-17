@@ -1,4 +1,5 @@
-import type { LightSource, VisionPoint, Wall } from "./types.js";
+import { gridMetrics, isGridType } from "./scene-grid.js";
+import type { GridType, LightSource, VisionPoint, Wall } from "./types.js";
 
 /** Checked before image allocation or polyline expansion. */
 export const UNIVERSAL_VTT_LIMITS = {
@@ -28,6 +29,7 @@ export interface UniversalVttPlan {
   width: number;
   height: number;
   gridSize: number;
+  gridType?: GridType;
   gridOrigin?: VisionPoint;
   image: UniversalVttImage;
   walls: Array<Omit<Wall, "id">>;
@@ -73,7 +75,12 @@ export function parseUniversalVtt(input: unknown): UniversalVttPlan {
   const warnUnknown = (value: Record<string, unknown>, fields: string[]) => {
     if (Object.keys(value).some((key) => !fields.includes(key))) warnings.add("Exporter-specific fields are not imported.");
   };
-  warnUnknown(resolution, ["map_origin", "map_size", "pixels_per_grid"]);
+  warnUnknown(resolution, ["map_origin", "map_size", "pixels_per_grid", "grid_type"]);
+  // Classic UVTT assumes square pixels per unit. Honor the optional exporter
+  // extension only when it identifies an unambiguous orientation.
+  const kind = resolution.grid_type ?? document.grid_type;
+  const gridType = isGridType(kind) ? kind : "square";
+  if (kind !== undefined && !isGridType(kind)) warnings.add("Unknown grid type. Using square cells. Check the grid before play.");
   const walls: UniversalVttPlan["walls"] = [];
   let segmentCount = 0;
   const toPixels = (value: unknown, path: string): VisionPoint => {
@@ -141,7 +148,7 @@ export function parseUniversalVtt(input: unknown): UniversalVttPlan {
       warnings.add("The source ambient light color is not applied; the background image and individual lights are preserved.");
     }
   }
-  const knownFields = new Set(["format", "resolution", "line_of_sight", "objects_line_of_sight", "portals", "environment", "lights", "image", "software", "creator"]);
+  const knownFields = new Set(["format", "grid_type", "resolution", "line_of_sight", "objects_line_of_sight", "portals", "environment", "lights", "image", "software", "creator"]);
   if (Object.keys(document).some((key) => !knownFields.has(key))) warnings.add("Exporter-specific fields are not imported.");
   const provenance: UniversalVttPlan["provenance"] = {};
   for (const key of ["software", "creator"] as const) {
@@ -150,12 +157,16 @@ export function parseUniversalVtt(input: unknown): UniversalVttPlan {
       else warnings.add("Unsupported source attribution was omitted; software and creator must be short strings.");
     }
   }
-  const offset = (coordinate: number) => {
-    const result = ((-coordinate * gridSize) % gridSize + gridSize) % gridSize;
-    return Math.abs(result) < 0.000001 || Math.abs(result - gridSize) < 0.000001 ? 0 : result;
+  const metrics = gridMetrics({ gridType, gridSize });
+  const offset = (coordinate: number, period: number) => {
+    const result = ((-coordinate * gridSize) % period + period) % period;
+    return Math.abs(result) < 0.000001 || Math.abs(result - period) < 0.000001 ? 0 : result;
   };
-  const gridOrigin = { x: offset(origin.x), y: offset(origin.y) };
-  return { format, width, height, gridSize, ...(gridOrigin.x || gridOrigin.y ? { gridOrigin } : {}), image, walls, lights, provenance, warnings: [...warnings] };
+  const gridOrigin = {
+    x: offset(origin.x, metrics.width * (gridType === "hex-flat" ? 1.5 : 1)),
+    y: offset(origin.y, metrics.height * (gridType === "hex-pointy" ? 1.5 : 1)),
+  };
+  return { format, width, height, gridSize, ...(gridType !== "square" ? { gridType } : {}), ...(gridOrigin.x || gridOrigin.y ? { gridOrigin } : {}), image, walls, lights, provenance, warnings: [...warnings] };
 }
 
 function fail(path: string, reason: string): never { throw new UniversalVttError(path, reason); }

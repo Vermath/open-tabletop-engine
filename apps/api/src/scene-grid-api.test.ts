@@ -1,4 +1,4 @@
-import { makeArchive, normalizeEngineState, sceneGridOrigin, seedState, type Scene } from "@open-tabletop/core";
+import { gridCellCenter, makeArchive, normalizeEngineState, sceneGridOrigin, seedState, type Scene } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
@@ -8,6 +8,43 @@ const gmHeaders = { "x-user-id": "usr_demo_gm" };
 const playerHeaders = { "x-user-id": "usr_demo_player" };
 
 describe("scene grid calibration API", () => {
+  it("keeps projected grid distances, snapped circles and archives in agreement", async () => {
+    const store = new MemoryStateStore(seedState());
+    const app = await buildApp({ store });
+    let seq = 0;
+    const headers = () => ({ ...gmHeaders, "idempotency-key": `projected-grid-${++seq}` });
+    try {
+      const create = await app.inject({ method: "POST", url: "/api/v1/campaigns/camp_demo/scenes", headers: headers(), payload: {
+        name: "Waystation", width: 800, height: 600, gridType: "hex-flat", gridSize: 37.5, gridOrigin: { x: -5.5, y: 1.25 },
+        expectedUpdatedAt: store.state.campaigns.find((item) => item.id === "camp_demo")!.updatedAt,
+      } });
+      expect(create.statusCode).toBe(200);
+      let scene: Scene = create.json();
+      expect(scene.gridType).toBe("hex-flat");
+      const url = `/api/v1/scenes/${scene.id}`;
+      for (const gridType of ["hex-flat", "hex-pointy", "dimetric", "isometric"] as const) {
+        const change = await app.inject({ method: "PATCH", url, headers: headers(), payload: { gridType, expectedUpdatedAt: scene.updatedAt } });
+        expect(change.statusCode).toBe(200);
+        scene = change.json();
+        expect(scene.gridType).toBe(gridType);
+        const points = [{ q: 6, r: 2 }, { q: 6, r: 3 }].map((cell) => gridCellCenter(scene, cell));
+        const measurement = await app.inject({ method: "POST", url: url + "/path-measurement", headers: gmHeaders, payload: { points } });
+        expect(measurement.json()).toMatchObject({ totalDistance: 5, movementCostDistance: 5, unit: "feet" });
+        const annotation = await app.inject({ method: "POST", url: url + "/annotations", headers: headers(), payload: {
+          kind: "template", templateShape: "circle", snapToGrid: true, expectedUpdatedAt: scene.updatedAt,
+          points: points.map(({ x, y }) => ({ x: x + .5, y: y - .5 })),
+        } });
+        expect(annotation.statusCode).toBe(200);
+        scene = annotation.json();
+        expect(scene.annotations.at(-1)).toMatchObject({ snapToGrid: true, radius: 37.5, points });
+        const archive = makeArchive(store.state, "camp_demo");
+        const result = validateCampaignArchiveShape(archive, { maxAssetBytes: 1024 });
+        expect(result.ok).toBe(true);
+        if (result.ok) expect(result.value.data.scenes?.find((item) => item.id === scene.id)).toMatchObject({ gridType, gridSize: 37.5 });
+      }
+    } finally { await app.close(); }
+  });
+
   it("persists fractional origins with permission, revision, identity, and undo guards", async () => {
     const store = new MemoryStateStore(seedState());
     const app = await buildApp({ store });
