@@ -28,7 +28,8 @@ export function initialDisplayView(): DisplayView {
     const value = Number(window.localStorage.getItem(calibrationKey));
     if (value >= minimumPpi && value <= maximumPpi) pixelsPerInch = value;
   } catch { /* Calibration also works without browser storage. */ }
-  return { ...fitDisplay, pixelsPerInch, turns: true, reduceMotion: false, curtain: false };
+  const reduceMotion = typeof document !== "undefined" && document.documentElement.dataset.reducedMotion === "true";
+  return { ...fitDisplay, pixelsPerInch, turns: true, reduceMotion, curtain: false };
 }
 
 export type DisplayState =
@@ -39,14 +40,22 @@ export type DisplayReport = { type: "viewport"; size: DisplayViewport } | { type
 
 /** The active board and its server-computed vision must arrive together. */
 export function tableDisplayState(response: TableDisplayResponse, campaignId: string): DisplayState {
-  if (response.readOnly !== true || response.campaignId !== campaignId) return { status: "offline" };
+  if (response?.readOnly !== true || response.campaignId !== campaignId) return { status: "offline" };
   const { board } = response;
   if (board === undefined) return { status: "waiting" };
-  if (!board?.scene?.active || board.scene.campaignId !== campaignId || board.vision?.sceneId !== board.scene.id ||
-    board.vision.userId !== "table-display" || typeof board.vision.fogActive !== "boolean" || !Array.isArray(board.vision.polygons) ||
-    !Array.isArray(board.tokens) || !Array.isArray(board.assets) ||
-    board.tokens.some((token) => token.sceneId !== board.scene.id || token.hidden || token.layer === "gm") ||
-    board.assets.some((asset) => asset.campaignId !== campaignId)) return { status: "offline" };
+  if (!board?.scene || !board.vision || Object.keys(board).some((key) => !["scene", "vision", "tokens", "assets", "turn"].includes(key))) {
+    return { status: "offline" };
+  }
+  const { scene, vision, tokens, assets } = board;
+  // Reject mixed workspace/observer payloads before anything crosses the port.
+  if (scene.active !== true || scene.campaignId !== campaignId || !scene.id || scene.permissions || scene.sceneEditHistory ||
+    !Number.isFinite(scene.width) || !Number.isFinite(scene.height) || scene.width <= 0 || scene.height <= 0 ||
+    vision.sceneId !== scene.id || vision.userId !== "table-display" || typeof vision.fogActive !== "boolean" ||
+    (scene.visibilityMode === "dynamic" && !vision.fogActive) || !Array.isArray(vision.polygons) ||
+    vision.polygons.some((polygon) => !polygon || polygon.source === "token") ||
+    !Array.isArray(tokens) || tokens.some((token) => token?.sceneId !== scene.id || token.hidden !== false || token.layer === "gm" ||
+      token.notes !== undefined || token.ownerUserIds !== undefined || token.actorId !== undefined) ||
+    !Array.isArray(assets) || assets.some((asset) => asset?.campaignId !== campaignId || asset.storage)) return { status: "offline" };
   return { status: "live", board };
 }
 
@@ -56,13 +65,15 @@ export function displayFrame(
   viewport: DisplaySize,
   view: DisplayView,
 ) {
-  const fit = Math.min(viewport.width / scene.width, viewport.height / scene.height);
+  const availableWidth = Math.max(1, viewport.width);
+  const availableHeight = Math.max(1, viewport.height);
+  const fit = Math.min(availableWidth / scene.width, availableHeight / scene.height);
   const scale = view.zoom === "inch" && scene.gridType !== "gridless"
     ? view.pixelsPerInch / sceneGridSize(scene) : fit * (view.zoom === "inch" ? 1 : view.zoom);
   const width = scene.width * scale;
   const height = scene.height * scale;
-  const visibleWidth = Math.min(1, viewport.width / width);
-  const visibleHeight = Math.min(1, viewport.height / height);
+  const visibleWidth = Math.min(1, availableWidth / width);
+  const visibleHeight = Math.min(1, availableHeight / height);
   const left = Math.min(1 - visibleWidth, Math.max(0, view.x - visibleWidth / 2));
   const top = Math.min(1 - visibleHeight, Math.max(0, view.y - visibleHeight / 2));
   return { width, height, left, top, visibleWidth, visibleHeight, zoom: scale / fit };

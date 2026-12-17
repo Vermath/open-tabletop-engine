@@ -1,8 +1,9 @@
 import type { TableDisplayBoard, TableDisplayResponse } from "@open-tabletop/api-contracts";
 import { Check, Crosshair, Eye, EyeOff, Focus, GripVertical, Maximize, Minus, Monitor, Plus, Ruler, Square, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { apiGet, assetBlobUrl, getSessionTransportEpoch, type Snapshot } from "./api.js";
+import { BoardVisionMaskLayer, BoardWallLayer } from "./board-layers.js";
 import { useMovablePanel } from "./movable-panel.js";
 import { createTableDisplayFeed, openTableDisplay, type DisplayLink } from "./table-display-link.js";
 import { calibrationKey, displayFrame, fitDisplay, initialDisplayView, maximumPpi, maximumZoom, minimumPpi, viewForScene, zoomDisplay, type DisplayState, type DisplayView, type DisplayViewport } from "./table-display.js";
@@ -41,10 +42,11 @@ function DisplaySession({ campaignId, visible, revision }: ControlsProps) {
     if (!ready || !display) return;
     const publish = (state: DisplayState) => {
       if (link.current !== display) return;
-      if (state.board && state.board.scene.id !== lastScene.current) {
-        lastScene.current = state.board.scene.id;
+      if (state.board) {
         const scene = state.board.scene;
-        setView((current) => viewForScene(current, scene));
+        const key = JSON.stringify([scene.id, scene.gridType]);
+        if (lastScene.current !== key) setView((current) => viewForScene(current, scene));
+        lastScene.current = key;
       }
       setState(state);
       display.send({ type: "state", state });
@@ -170,7 +172,6 @@ function CameraControls({ board, view, viewport, onChange }: RemoteProps) {
   const { scene, tokens, turn } = board;
   const frame = displayFrame(scene, viewport, view);
   const current = tokens.find((token) => token.id === turn?.currentTokenId);
-  const background = board.assets.find((asset) => asset.id === scene.backgroundAssetId && asset.mimeType.startsWith("image/") && !asset.image?.animated);
   const aim = (x: number, y: number) => {
     const center = (value: number) => Math.max(0, Math.min(1, value));
     onChange({ ...view, x: center(x), y: center(y), zoom: view.zoom === 1 ? 2 : view.zoom });
@@ -195,9 +196,7 @@ function CameraControls({ board, view, viewport, onChange }: RemoteProps) {
         onPointerDown={(event) => { if (event.button === 0) { event.currentTarget.setPointerCapture(event.pointerId); move(event); } }}
         onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) move(event); }}
         onKeyDown={keydown} onClick={(event) => { if (event.detail === 0) aim(0.5, 0.5); }}>
-        {background && <img src={assetBlobUrl(background)} alt="" draggable={false} />}
-        {tokens.map((token) => <span aria-hidden="true" className={`table-display-dot ${token.disposition}`} key={token.id}
-          style={{ left: `${(token.x + token.width / 2) / scene.width * 100}%`, top: `${(token.y + token.height / 2) / scene.height * 100}%` }} />)}
+        <CameraOverview board={board} />
         <span className="table-display-frame" aria-hidden="true" style={{
           width: `${frame.visibleWidth * 100}%`, height: `${frame.visibleHeight * 100}%`, left: `${frame.left * 100}%`, top: `${frame.top * 100}%`,
         }}><Crosshair size={15} /></span>
@@ -225,6 +224,29 @@ function CameraControls({ board, view, viewport, onChange }: RemoteProps) {
     </button>}
   </>;
 }
+
+/** Keep the navigator light. It tracks shared sight without playing a second video. */
+const CameraOverview = memo(function CameraOverview({ board }: Pick<RemoteProps, "board">) {
+  const maskId = useId();
+  const { scene, tokens, vision } = board;
+  const background = board.assets.find((asset) => asset.id === scene.backgroundAssetId && asset.mimeType.startsWith("image/") && !asset.image?.animated);
+  const fog = vision.polygons.filter((polygon) => polygon.source === "fog" && polygon.points.length > 2);
+  return <>
+    {background && <img src={assetBlobUrl(background)} alt="" draggable={false} />}
+    <BoardWallLayer width={scene.width} height={scene.height} walls={scene.walls} />
+    {scene.foregroundTiles?.filter((tile) => !vision.foreground?.raisedTileIds.includes(tile.id)).map((tile) =>
+      <span key={tile.id} aria-hidden="true" className="table-display-roof" style={{
+        left: `${tile.x / scene.width * 100}%`, top: `${tile.y / scene.height * 100}%`,
+        width: `${tile.width / scene.width * 100}%`, height: `${tile.height / scene.height * 100}%`,
+        borderRadius: tile.shape === "ellipse" ? "50%" : undefined, backgroundColor: tile.tint,
+      }} />)}
+    {vision.fogActive && <BoardVisionMaskLayer width={scene.width} height={scene.height} maskId={maskId}
+      revealed={scene.visibilityMode === "dynamic" ? [] : fog.filter((polygon) => polygon.mode !== "hide")}
+      hidden={fog.filter((polygon) => polygon.mode === "hide")} />}
+    {tokens.map((token) => <span aria-hidden="true" className={`table-display-dot ${token.disposition}`} key={token.id}
+      style={{ left: `${(token.x + token.width / 2) / scene.width * 100}%`, top: `${(token.y + token.height / 2) / scene.height * 100}%` }} />)}
+  </>;
+});
 
 function DisplayCalibration({ view, onChange }: Pick<RemoteProps, "view" | "onChange">) {
   const [value, setValue] = useState(String(view.pixelsPerInch));

@@ -122,6 +122,11 @@ export function DisplayMap({ board, size, view }: { board: TableDisplayBoard; si
   const turn = view.turns ? board.turn : undefined;
   const current = tokens.find((token) => token.id === turn?.currentTokenId);
   const next = tokens.find((token) => token.id === turn?.nextTokenId);
+  // A pan only changes the scroll offset. Avoid rebuilding the whole map on every pointer event.
+  const canvas = useMemo(() => <ReadOnlyBoard scene={scene} assets={assets} tokens={tokens} vision={vision} actors={[]}
+    boardCurrentUserId={vision.userId} zoom={frame.zoom} displayDimensions={dimensions}
+    currentTurnTokenIds={current ? [current.id] : []} nextTurnTokenIds={next ? [next.id] : []} />,
+  [scene, assets, tokens, vision, frame.zoom, dimensions, current, next]);
 
   useLayoutEffect(() => {
     const viewport = container.current?.querySelector<HTMLElement>(".scene-viewport");
@@ -132,11 +137,7 @@ export function DisplayMap({ board, size, view }: { board: TableDisplayBoard; si
 
   return <>
     <p className="sr-only">{scene.name}. {tokens.map((token) => token.name).join(", ")}</p>
-    <div ref={container} className="table-display-map" inert>
-      <ReadOnlyBoard scene={scene} assets={assets} tokens={tokens} vision={vision} actors={[]}
-        boardCurrentUserId={vision.userId} zoom={frame.zoom} displayDimensions={dimensions}
-        currentTurnTokenIds={current ? [current.id] : []} nextTurnTokenIds={next ? [next.id] : []} />
-    </div>
+    <div ref={container} className="table-display-map" inert>{canvas}</div>
     {turn && (current || next) && <section className="table-display-turn" role="status" aria-label="Combat turn">
       <Swords size={24} aria-hidden="true" />
       <span><small>Round</small><strong>{turn.round}</strong></span>

@@ -79,7 +79,14 @@
 .table-display-navigator:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .table-display-navigator > * { position: absolute; pointer-events: none; }
 .table-display-navigator > img { inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: top left; opacity: .85; }
+.table-display-navigator .vision-dim { fill: color-mix(in srgb, var(--color-black) 88%, transparent); }
+.table-display-roof {
+  z-index: 3;
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
 .table-display-dot {
+  z-index: 5;
   transform: translate(-50%, -50%);
   width: 6px;
   height: 6px;
@@ -90,6 +97,7 @@
 .table-display-dot.friendly { background: var(--green); }
 .table-display-dot.hostile { background: var(--red); }
 .table-display-frame {
+  z-index: 6;
   display: grid;
   place-items: center;
   color: var(--paper);

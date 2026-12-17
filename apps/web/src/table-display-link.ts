@@ -49,7 +49,9 @@ export function openTableDisplay(callbacks: {
   viewport(size: DisplayViewport): void;
   disconnected(error?: string): void;
 }): DisplayLink | undefined {
-  const popup = window.open("?table-display", "_blank", "popup,width=1120,height=720");
+  let popup: Window | null;
+  try { popup = window.open("?table-display", "_blank", "popup,width=1120,height=720"); }
+  catch { return; }
   if (!popup) return;
   let port: MessagePort | undefined;
   let closed = false;
@@ -74,13 +76,14 @@ export function openTableDisplay(callbacks: {
     if (event.key === null || event.key === "otte:userId" || event.key === "otte:sessionTransport") disconnect();
   };
   function connect(event: MessageEvent) {
-    if (event.origin !== window.location.origin || event.source !== popup || event.data !== displayReady || !event.ports[0]) return;
+    if (closed || event.origin !== window.location.origin || event.source !== popup || event.data !== displayReady || !event.ports?.[0]) return;
     window.removeEventListener("message", connect);
     clearTimeout(waiting);
     port = event.ports[0];
     port.onmessage = ({ data }: MessageEvent<DisplayReport>) => {
+      if (closed) return;
       if (data?.type === "closed") disconnect();
-      if (data?.type === "viewport") {
+      if (data?.type === "viewport" && data.size) {
         const { width, height, fullscreen } = data.size;
         if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
           callbacks.viewport({ width, height, fullscreen: Boolean(fullscreen) });

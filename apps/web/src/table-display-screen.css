@@ -19,7 +19,7 @@
   align-content: safe center;
   justify-content: safe center;
 }
-.table-display-map .scene-board { border: 0; border-radius: 0; box-shadow: none; }
+.table-display-map .scene-board { border: 0; border-radius: 0; box-shadow: none; max-width: none; max-height: none; }
 /* A TV or projector can make even darkened map details legible across the table. */
 .table-display-map .vision-dim { fill: var(--color-black); }
 .table-display-map .scene-lore-pin { z-index: 3; }
@@ -67,7 +67,7 @@
   background:
     linear-gradient(to right, var(--accent-strong) 1px, transparent 1px) top left / 6.25% 9px repeat-x,
     linear-gradient(to right, var(--accent-strong) 1px, transparent 1px) top left / 25% 19px repeat-x;
-  box-shadow: 2px 0 var(--accent-strong), -2px 0 var(--accent-strong);
+  box-shadow: inset 1px 0 var(--accent-strong), inset -1px 0 var(--accent-strong);
 }
 .table-display-screen .table-display-fullscreen {
   position: absolute;
