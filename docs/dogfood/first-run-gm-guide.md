@@ -56,6 +56,17 @@ Open **Live**. Have the invited player open the same campaign using their own ac
 
 If a player cannot move a token, check its owner, lock, visibility, and active scene before changing their campaign role. Invite roles and character/token ownership are separate settings.
 
+## Show the map on a TV or projector
+
+Use **Table display** for in-person play with an extended desktop. The second window runs on your signed-in computer. Keep control of that computer and show only the display window to the table. Its address alone cannot pair a screen.
+
+1. In **Live Table** or **Prep**, choose **Table display → Open display**. Allow pop-ups for your table if prompted. Move the new window to the TV and press **F** there for full screen.
+2. Use the camera panel in the GM window to zoom. Drag the miniature map or focus it and use the arrow keys to pan. **Fit** shows the whole scene. Closing the controls leaves the display running.
+3. For physical miniatures, choose **1-inch grid**. Hold a real ruler against the TV and adjust the slider or **Pixels per inch** until the gold line measures one inch (25.4 mm). Select **Set scale**. The browser remembers the number. Check it again after changing the monitor, system scaling or browser zoom. A gridless scene always uses visual zoom.
+4. **Combat turns** shows only visible participants. **Reduce motion** pauses moving map effects on the display. Use **Hide map** for an intermission, **Show map** to resume and **Stop display** to close the window.
+
+The screen follows the active scene while you prepare other scenes. It uses the sight of a visitor with no owned tokens. Shared fog reveals work on the screen. A scene that requires personal token sight stays dark. Private notes, sheets, chat and GM layers stay off the display. If the connection fails, the map clears while the GM window retries.
+
 ## Save a backup and return next time
 
 Before the first session and after play, open **Manage → Archives**. Under **Archive Export**, select **Current campaign** and choose **Export Large Archive (.ottx)**. **Export JSON (small archives)** is available for small campaigns and older tooling. Keep the completed file somewhere you can find outside the table's data folder.

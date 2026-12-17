@@ -120,7 +120,12 @@ test("two seats coordinate a ready check, private vote, safety pause and shared 
     await expect(player.button("Request pause")).toBeInViewport();
     expect(await player.dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect(await player.tabPanel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    expect(await player.dialog.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s");
+    // The shared reduced-motion token is 0.001ms. Chromium serializes durations in seconds.
+    const ring = player.dialog.getByRole("meter", { name: "Vault alarm" }).locator("circle.filled").first();
+    for (const target of [player.dialog, ring]) {
+      const duration = await target.evaluate((el) => Number.parseFloat(getComputedStyle(el).transitionDuration));
+      expect(duration).toBeLessThanOrEqual(0.000001);
+    }
     for (const name of ["Sentries return", "Vault alarm"]) {
       await gm.button("Edit " + name).click();
       await gm.button("Delete").click();

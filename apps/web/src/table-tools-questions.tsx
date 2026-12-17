@@ -99,7 +99,7 @@ function NewPoll({ tools, busy, send }: TableQuestionControls) {
     </div>
     <div className="table-vote-visibility">
       <label><input type="checkbox" checked={concealed} onChange={(event) => setConcealed(event.target.checked)} /> Conceal votes</label>
-      <p>{concealed ? "Only the voter sees their choice. Closing the poll reveals totals without names." : "Everyone at the table can see each player’s choice."}</p>
+      <p>{concealed ? "Closing the poll reveals totals without names. Small groups may still be able to infer choices." : "Everyone at the table can see each player’s choice."}</p>
     </div>
     <button type="submit" className="primary-button" disabled={busy || !complete}><Vote size={16} aria-hidden="true" /> Start poll</button>
   </form>;
@@ -152,9 +152,11 @@ function ActivePoll({ poll, controls }: { poll: TablePoll; controls: TableQuesti
       <span>{poll.totalVotes} {poll.totalVotes === 1 ? "vote" : "votes"}</span>
     </div>
     <h3>{poll.question}</h3>
-    {poll.concealed && <p>{poll.closedAt ? "Only totals were kept." : "Only the voter sees their choice. Totals appear when the poll closes."}</p>}
+    {poll.concealed && <p>{poll.closedAt ? "Only totals were kept." : "Totals appear at close. In small groups, they can reveal individual choices."}</p>}
     <PollChoices {...poll} voters={voters} myChoice={poll.myVote?.choice} busy={busy} vote={playerId && !poll.closedAt ? vote : undefined} />
-    {poll.myVote && !poll.closedAt && <p role="status">You chose {poll.choices[poll.myVote.choice]}. You can change your vote until the poll closes.</p>}
+    {poll.myVote && !poll.closedAt && <p role="status">
+      <span className="sr-only">You chose {poll.choices[poll.myVote.choice]}. </span>Vote saved. You can change it until the poll closes.
+    </p>}
     {canManage && <button type="button" className="ghost-button" disabled={busy}
       onClick={() => void send({ action: poll.closedAt ? "poll.dismiss" : "poll.close", ...tableTarget(poll) })}>
       {poll.closedAt ? "Save totals and dismiss" : "Close poll"}

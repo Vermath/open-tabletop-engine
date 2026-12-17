@@ -1,5 +1,5 @@
 import type { TableClock } from "@open-tabletop/api-contracts";
-import { Check, Minus, Pause, Pencil, Play, Plus, RotateCcw, Timer } from "lucide-react";
+import { ChartPie, Check, Minus, Pause, Pencil, Play, Plus, RotateCcw, Timer } from "lucide-react";
 import { useId, useState } from "react";
 import { ToolRing, type TableToolControls } from "./table-tools-common.js";
 import { countdownLabel, tableTarget, timerStatus } from "./table-tools-state.js";
@@ -129,7 +129,7 @@ export function TableClocksPanel(props: TableToolControls) {
       onClose={editing || tools.clocks.length ? () => setEditing(undefined) : undefined} />;
   }
   if (!tools.clocks.length) return <div className="table-tools-empty">
-    <Timer size={30} aria-hidden="true" /><h3>No progress clocks</h3><p>Track goals and dangers here once the GM adds a clock.</p>
+    <ChartPie size={30} aria-hidden="true" /><h3>No progress clocks</h3><p>Track goals and dangers here once the GM adds a clock.</p>
   </div>;
   return <div className="table-tools-stack">
     <div className="table-tools-meta">

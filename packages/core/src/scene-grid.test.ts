@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gridCellAt, gridCellCenter, gridCellDistance, gridMetrics, gridNeighbors, gridPathLength, gridTranslation, isHexGrid, clampScenePoint, sceneGridOrigin, sceneGridSize, snapScenePointToGrid, snapTokenCenterToGrid } from "./scene-grid.js";
+import { gridCellAt, gridCellCenter, gridCellDistance, gridMetrics, gridNeighbors, gridPathLength, gridTranslation, isHexGrid, clampScenePoint, sceneGridOrigin, sceneGridOverlayVisible, sceneGridSize, snapScenePointToGrid, snapTokenCenterToGrid } from "./scene-grid.js";
 import { translatedAnnotationPoints } from "./annotation-geometry.js";
 import { applyProposal, revertProposal } from "./proposals.js";
 import { createTimestamped, makeArchive, normalizeEngineState, seedState } from "./state.js";
@@ -8,6 +8,16 @@ import type { Proposal, Scene } from "./types.js";
 const scene = { width: 202.5, height: 164.75, gridType: "square" as const, gridSize: 37.5, gridOrigin: { x: 12.25, y: -8.5 } };
 
 describe("scene grid coordinates", () => {
+  it("resolves one grid setting for the interactive map and projections without exposing generation prompts", () => {
+    const visible = (metadata: Scene["metadata"], gridType: Scene["gridType"] = "square") => sceneGridOverlayVisible({ gridType, metadata });
+    expect(visible({})).toBe(true);
+    expect(visible({ generatedBackgroundPrompt: "Paint the keep" })).toBe(false);
+    expect(visible({ generatedBackgroundPrompt: "Gridless virtual tabletop background of a keep" })).toBe(true);
+    expect(visible({ generatedBackgroundPrompt: "Paint the keep", gridOverlayVisible: true })).toBe(true);
+    expect(visible({ gridOverlayVisible: false }, "hex-flat")).toBe(false);
+    expect(visible({ gridOverlayVisible: true }, "gridless")).toBe(false);
+  });
+
   it("preserves fractional cells and positive or negative grid origins", () => {
     expect(sceneGridSize(scene)).toBe(37.5);
     expect(snapScenePointToGrid(scene, { x: 51.75, y: 70 })).toEqual({ x: 49.75, y: 66.5 });
