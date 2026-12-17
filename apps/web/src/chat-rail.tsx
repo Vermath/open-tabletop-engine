@@ -12,6 +12,8 @@ import { RollableTablesPanel } from "./rollable-tables-panel.js";
 import type { TableMutation } from "./rollable-table-actions.js";
 
 export type ChatRailProps = {
+  docked?: boolean;
+  onPin?(): void;
   tables?: RollableTable[];
   canManageTables?: boolean;
   onTableMutation?(action: TableMutation): Promise<void>;
@@ -64,13 +66,14 @@ export function ChatRail(props: ChatRailProps) {
 }
 
 export const MemoizedChatRail = memoWithEventProps(ChatRail, [
-  "onTableMutation", "setCommand", "setDiceFormula", "setDiceVisibility", "onRollDice", "onSaveDiceFormula", "onSubmitCommand",
+  "onPin", "onTableMutation", "setCommand", "setDiceFormula", "setDiceVisibility", "onRollDice", "onSaveDiceFormula", "onSubmitCommand",
   "onClearReply", "onReplyToMessage", "onEditMessage", "onDeleteMessage", "onModerateMessage", "onToggleDice3d",
 ]);
 
 function CampaignChatRail(props: ChatRailProps) {
   const streamRef = useRef<HTMLDivElement>(null);
   const previousMessagesRef = useRef(props.messages);
+  const [trayHidden, setTrayHidden] = useState(false);
   const [diceActionStatus, setDiceActionStatus] = useState("");
   const [followingLatest, setFollowingLatest] = useState(true);
   const [unseenMessageCount, setUnseenMessageCount] = useState(0);
@@ -118,7 +121,7 @@ function CampaignChatRail(props: ChatRailProps) {
   };
 
   return (
-    <section className="chat-rail" aria-label="Chat">
+    <section className="chat-rail" aria-label="Chat" data-compact={props.docked || trayHidden || undefined}>
       <div className="chat-presence-summary" aria-label="Campaign chat status">
         <span><span className={`presence-dot presence-${props.connectionState}`} aria-hidden="true" /> {props.connectionState === "connected" ? "Table connected" : props.connectionState === "syncing" ? "Syncing table" : props.connectionState === "reconnecting" || props.connectionState === "connecting" ? "Reconnecting table" : "Table offline"}</span>
         <details className="chat-presence-disclosure">
@@ -134,8 +137,16 @@ function CampaignChatRail(props: ChatRailProps) {
             </ul>
           )}
         </details>
-        <span>{props.notificationPreference === "all" ? "All message alerts" : props.notificationPreference === "mentions" ? "Mention & whisper alerts" : "Alerts muted"}</span>
-        {props.tables && props.onTableMutation && <RollableTablesPanel key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables)])} tables={props.tables.filter((table) => table.campaignId === props.campaignId && (props.canManageTables || table.visibility === "public"))} canManage={Boolean(props.canManageTables)} canDraw={Boolean(props.canRollDice && props.canWrite)} mutate={props.onTableMutation} />}
+        <div className="chat-layout-controls">
+          {!props.docked && <button className="ghost-button small" type="button" aria-expanded={!trayHidden} onClick={() => setTrayHidden(!trayHidden)}>
+            <Dices size={14} aria-hidden="true" />{trayHidden ? "Show dice" : "Hide dice"}
+          </button>}
+          {props.onPin && <button className="ghost-button small chat-pin" type="button" title={props.docked ? "Return to full chat and dice" : "Keep chat below your other panels"} onClick={props.onPin}>
+            {props.docked ? "Unpin chat" : "Pin chat"}
+          </button>}
+        </div>
+        {!props.docked && <span>{props.notificationPreference === "all" ? "All message alerts" : props.notificationPreference === "mentions" ? "Mention & whisper alerts" : "Alerts muted"}</span>}
+        {!props.docked && props.tables && props.onTableMutation && <RollableTablesPanel key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables)])} tables={props.tables.filter((table) => table.campaignId === props.campaignId && (props.canManageTables || table.visibility === "public"))} canManage={Boolean(props.canManageTables)} canDraw={Boolean(props.canRollDice && props.canWrite)} mutate={props.onTableMutation} />}
       </div>
       <form
         className="dice-box chat-dice-box"

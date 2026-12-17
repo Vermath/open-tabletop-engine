@@ -28,3 +28,31 @@
   .workspace .topbar .scene-management-disclosure[open] { display: contents; }
   .workspace .topbar .scene-management-disclosure[open] .workspace-scene-filter-panel { grid-column: 1 / -1; }
 }
+
+.rail .workspace-mode-switcher .phone-panel-link { display: none; }
+@media (max-width: 640px) {
+  .rail .workspace-mode-switcher .phone-panel-link { display: inline-flex; }
+  .phone-panel-link[aria-pressed="true"] { color: var(--accent-strong); border-color: var(--accent-border); }
+  .shell .table-grid[data-phone-panel] { grid-template-rows: minmax(0, 1fr); }
+  .shell .table-grid[data-phone-panel] > .inspector { grid-row: 1; }
+  .table-grid .chat-rail .dice-tray { flex-wrap: wrap; overflow: visible; }
+  .shell .table-grid.workspace-live:has(.chat-rail):not([data-short-phone]):not([data-phone-panel])[data-inspector-open="true"] {
+    grid-template-rows: minmax(156px, 36%) minmax(0, 1fr);
+  }
+  .table-grid .chat-rail > .chat-dice-box { max-height: 24svh; overflow-y: auto; }
+}
+.inspector[data-chat-docked] { grid-template-rows: auto minmax(0, 1fr) 12px var(--chat-share); }
+.chat-splitter { display: grid; place-items: center; cursor: row-resize; touch-action: none; background: var(--surface-2); border-block: 1px solid var(--line); }
+.chat-splitter::after { content: ""; width: 38px; height: 3px; background: var(--line-strong); border-radius: var(--radius-s); }
+.chat-splitter:is(:hover, :focus-visible)::after { background: var(--accent-strong); }
+.chat-splitter:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.chat-layout-controls { display: flex; gap: 4px; margin-left: auto; }
+.chat-layout-controls button { min-height: 28px; padding: 3px 7px; }
+.chat-rail[data-compact] { grid-template-rows: auto minmax(0, 1fr) auto; }
+.chat-rail[data-compact] > .chat-dice-box,
+.chat-rail[data-compact] .chat-command-reference { display: none; }
+#table-chat-dock { min-height: 0; min-width: 0; }
+#table-chat-dock .chat-presence-summary { padding-block: 3px; }
+#table-chat-dock .chat-composer-dock { padding: 6px 10px; }
+#table-chat-dock .chat-composer-dock textarea { min-height: 36px; height: 38px; }
+#table-chat-dock .chat-rail-stream { padding-block: 3px; }
