@@ -42,7 +42,9 @@ export function keptD20s(roll: DiceRoll): number[] {
 
 /** The public copy omits labels, actor names, binding paths and fairness metadata. */
 export function recapRollText(roll: DiceRoll, visibility: Visibility): string {
-  const formula = visibility === "gm_only" || !roll.terms.some((term) => term.type === "binding") ? roll.formula : "Roll";
+  const expression = roll.formula.replace(/^\/(?:roll|r|gmroll)\s+/i, "").replace(/\s+/g, " ").trim();
+  const numericDice = /^[\d%dkhlr!+ -]+$/i.test(expression) && !roll.terms.some((term) => term.type === "binding");
+  const formula = visibility === "gm_only" ? roll.formula : numericDice ? expression : "Roll";
   const label = visibility === "gm_only" && roll.label ? roll.label + " " : "";
   return label + formula + " = " + formatNumber(roll.total);
 }

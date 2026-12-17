@@ -1,5 +1,5 @@
 import type { JournalEntry } from "@open-tabletop/core";
-import { BookOpen, Download, Eye, Film, Lock, PenLine, Plus, Sparkles, Users, X } from "lucide-react";
+import { BookOpen, Download, Eye, Film, Lock, PenLine, Plus, Sparkles, Undo2, Users, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { JournalCreateOptions } from "./journal-panel.js";
@@ -140,7 +140,7 @@ export function SessionReplayEditor({ source, campaignId, sessionId, canReadPriv
     const next = new Set(picked);
     if (picked.has(key)) next.delete(key);
     else if (picked.size < REPLAY_LIMIT) next.add(key);
-    update({ picked: next });
+    update({ picked: next, previousPicks: undefined });
   }
 
   function changeText(key: string, text?: string) {
@@ -153,7 +153,7 @@ export function SessionReplayEditor({ source, campaignId, sessionId, canReadPriv
   function addNote() {
     const at = (sources.find((source) => source.key === cursor) ?? sources[0])?.at ?? scope.endsAt.toISOString();
     const note: ReplaySource = { key: replayKey(), at, kind: "Note", text: "", original: "" };
-    update({ notes: [...draft.notes, note], picked: new Set([...picked, note.key]) });
+    update({ notes: [...draft.notes, note], picked: new Set([...picked, note.key]), previousPicks: undefined });
     setCursor(note.key);
   }
 
@@ -219,10 +219,13 @@ export function SessionReplayEditor({ source, campaignId, sessionId, canReadPriv
         </div>}
         <div className="replay-tools">
           <button type="button" className="ghost-button" disabled={!sources.length}
-            onClick={() => update({ picked: undefined })}><Sparkles size={14} aria-hidden="true" /> Suggested</button>
+            onClick={() => update({ picked: undefined, previousPicks: picked })}><Sparkles size={14} aria-hidden="true" /> Suggested</button>
           {sources.length <= REPLAY_LIMIT && <button type="button" className="ghost-button" disabled={!sources.length}
-            onClick={() => update({ picked: new Set(sources.map((item) => item.key)) })}>Select all</button>}
-          <button type="button" className="ghost-button" disabled={!picked.size} onClick={() => update({ picked: new Set() })}>Clear</button>
+            onClick={() => update({ picked: new Set(sources.map((item) => item.key)), previousPicks: picked })}>Select all</button>}
+          <button type="button" className="ghost-button" disabled={!picked.size}
+            onClick={() => update({ picked: new Set(), previousPicks: picked })}>Clear</button>
+          {draft.previousPicks && <button type="button" className="ghost-button" aria-label="Undo selection"
+            onClick={() => update({ picked: draft.previousPicks, previousPicks: undefined })}><Undo2 size={14} aria-hidden="true" /> Undo</button>}
           <button type="button" className="ghost-button" disabled={picked.size >= REPLAY_LIMIT}
             title="Add your own moment at the current position" onClick={addNote}><Plus size={14} aria-hidden="true" /> Add moment</button>
         </div>

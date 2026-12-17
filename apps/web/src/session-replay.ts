@@ -34,6 +34,7 @@ export interface ReplayDraft {
   intro: string;
   captions: Map<string, string>;
   picked?: Set<string>;
+  previousPicks?: Set<string>;
   notes: ReplaySource[];
 }
 
@@ -55,6 +56,7 @@ function combatSources(snapshot: SessionRecapSnapshot, scope: SessionRecapScope,
   const encounters = scope.session?.encounterIds ?? [];
   const combats = new Map(snapshot.combats.map((combat) => [combat.id, combat]));
   const moments: ReplaySource[] = [];
+  const recorded = new Set<string>();
   for (const event of snapshot.combatAudit) {
     if (!inWindow(event.createdAt) || event.targetType !== "combat" || !event.targetId) continue;
     if (!["combat.started", "combat.ended", "combat.roundAdvanced"].includes(event.action)) continue;
@@ -68,7 +70,22 @@ function combatSources(snapshot: SessionRecapSnapshot, scope: SessionRecapScope,
     const roster = Array.isArray(after.combatants) ? after.combatants.map((item) => recordValue(item).name)
       .filter((name): name is string => typeof name === "string").join(", ") : "";
     const original = label + round + defeated + (roster ? "\n" + roster : "");
+    recorded.add(event.targetId + ":" + event.action);
     moments.push({ key: "combat:" + event.id, kind: "Combat", at: event.createdAt, original, text: excerpt(original), private: true });
+  }
+  // The snapshot normally bundles audit events only for the active combat.
+  // For earlier fights, never present a last-update time as a known end time.
+  for (const combat of combats.values()) {
+    if (encounters.length && (!combat.encounterId || !encounters.includes(combat.encounterId))) continue;
+    if (inWindow(combat.createdAt) && !recorded.has(combat.id + ":combat.started")) {
+      const original = "Combat began";
+      moments.push({ key: "start:" + combat.id, kind: "Combat", at: combat.createdAt, original, text: original, private: true });
+    }
+    if (!combat.active && inWindow(combat.updatedAt) && !recorded.has(combat.id + ":combat.ended")) {
+      const count = combat.combatants.filter((item) => item.defeated).length;
+      const original = "Last combat update · round " + combat.round + (count ? " · " + count + " defeated" : "");
+      moments.push({ key: "update:" + combat.id, kind: "Combat", at: combat.updatedAt, original, text: original, private: true });
+    }
   }
   return moments;
 }
@@ -150,8 +167,9 @@ export function replayTranscript(replay: Replay): string {
 export function parseReplay(title: string, body: string): Replay | undefined {
   if (body.length > 25_000) return;
   const lines = body.replace(/\r\n/g, "\n").trim();
-  const start = [...lines.matchAll(/^## Highlights\n\n(?=\d{4}-\d{2}-\d{2} )/gm)].at(-1)?.index;
-  if (start === undefined) return;
+  const divider = lines.lastIndexOf("\n\n" + marker);
+  const start = divider < 0 ? 0 : divider + 2;
+  if (!lines.startsWith(marker, start)) return;
   const sections = lines.slice(start + marker.length).split("\n\n");
   if (sections.length > REPLAY_LIMIT) return;
   const moments: ReplayMoment[] = [];

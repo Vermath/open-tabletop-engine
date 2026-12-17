@@ -155,3 +155,76 @@ test("a GM reviews public highlights and a phone player replays the saved journa
     for (const message of messages) await page.request.delete(tableApi + "/chat/messages/" + message, { headers: mutation() });
   }
 });
+
+test("the Session Desk loads older evidence for one completed session and flags changed sources", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await tableSeat(page, "gm");
+  async function post(path: string, data: object) {
+    const response = await page.request.post(tableApi + path, { headers: mutation(), data });
+    expect(response.ok(), await response.text()).toBe(true);
+    return await response.json() as { id: string; updatedAt: string };
+  }
+  const name = "The sunken garden " + randomUUID().slice(0, 6);
+  const campaign = await post("/campaigns", { name });
+  const path = "/campaigns/" + campaign.id;
+  const chat = (body: string) => post("/chat/messages", { campaignId: campaign.id, body, visibility: "public" });
+  try {
+    await post(path + "/scenes", {
+      expectedUpdatedAt: campaign.updatedAt, name: "Glasshouse", active: true, width: 900, height: 700, gridSize: 50,
+    });
+    const planned = await post(path + "/sessions", { title: "Secret garden", notes: "Secret preparations" });
+    await chat("Before the session");
+    const started = await post("/campaign-sessions/" + planned.id + "/start", { expectedUpdatedAt: planned.updatedAt });
+    await chat("The vines begin to move.");
+    await post("/dice/roll", { campaignId: campaign.id, visibility: "public", formula: "2d6+7" });
+    const closing = await chat("A second blossom opens.");
+    await post("/campaign-sessions/" + planned.id + "/complete", { expectedUpdatedAt: started.updatedAt });
+    await chat("After the session");
+
+    await page.route("**/api/v1" + path + "/snapshot*", (route) => {
+      const url = new URL(route.request().url());
+      url.searchParams.set("historyLimit", "1");
+      return route.continue({ url: url.toString() });
+    });
+    await page.goto("/?replay=bounded#/c/" + campaign.id + "/prep/panel/sessions");
+    await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText(name);
+    const desk = page.getByRole("region", { name: "Session Desk" });
+    await desk.getByRole("button", { name: /Secret garden/ }).first().click();
+    await desk.getByRole("button", { name: "Session highlights" }).click();
+    const editor = page.getByRole("dialog", { name: "Session highlights" });
+    const button = (name: string) => editor.getByRole("button", { name, exact: true });
+    await expect(editor).toContainText("Earlier chat or rolls");
+    await expect(button("Preview recap")).toBeDisabled();
+    await button("Load earlier history").click();
+    await expect(editor).toContainText("The vines begin to move.");
+    await expect(editor).toContainText("2d6+7");
+    await expect(editor).toContainText("A second blossom opens.");
+    await expect(editor).not.toContainText(/Before the session|After the session|Secret/);
+    await button("Clear").click();
+    await button("Undo selection").click();
+    await expect(editor.getByRole("status")).toContainText("3 selected");
+    await button("Preview recap").click();
+    const update = await page.request.patch(tableApi + "/chat/messages/" + closing.id, {
+      headers: mutation(), data: { body: "A third blossom opens." },
+    });
+    expect(update.ok(), await update.text()).toBe(true);
+    await expect(editor.getByRole("alert")).toContainText("Sources changed");
+    await expect(button("Save public recap")).toBeDisabled();
+    await button("Edit").click();
+    await expect(editor).toContainText("A third blossom opens.");
+    await button("Select all").click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (process.env.OTTE_E2E_EVIDENCE === "true") await page.screenshot({ path: info.outputPath("phone-editor.png"), animations: "disabled" });
+    expect(await editor.evaluate((root) => [root, ...root.querySelectorAll(".replay-scroll, .replay-stage, .replay-timeline")]
+      .every((element) => element.scrollWidth <= element.clientWidth + 1))).toBe(true);
+    await editor.press("Escape");
+    await button("Discard").click();
+    await expect(editor).not.toBeVisible();
+  } finally {
+    const latest = await page.request.get(tableApi + path);
+    if (latest.ok()) {
+      const { updatedAt } = await latest.json();
+      await page.request.delete(tableApi + path + "?expectedUpdatedAt=" + encodeURIComponent(updatedAt), { headers: mutation() });
+    }
+  }
+});

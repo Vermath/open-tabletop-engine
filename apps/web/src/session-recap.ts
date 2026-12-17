@@ -29,7 +29,7 @@ export function sessionRecapWindowStart(journals: Snapshot["journals"], now = Da
 
 export function sessionRecapChatSnippet(body: string): string {
   const compact = body.replace(/\s+/g, " ").trim();
-  return compact.length > 80 ? `${compact.slice(0, 77)}...` : compact;
+  return compact.length > 80 ? `${compact.slice(0, 77).replace(/[\uD800-\uDBFF]$/, "")}...` : compact;
 }
 
 export function sessionRecapNaturalTwentyCount(rolls: Snapshot["rolls"]): number {

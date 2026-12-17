@@ -56,6 +56,7 @@
   color: var(--accent-strong);
 }
 .replay-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: 12px; }
+.replay-fields label { grid-template-rows: auto minmax(44px, 1fr); }
 .session-replay label { font-weight: 600; font-size: var(--type-body); }
 .session-replay :is(input:not([type]), textarea) {
   display: block;

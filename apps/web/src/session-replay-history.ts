@@ -1,5 +1,6 @@
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
 import { apiGet } from "./api.js";
+import { realtimeHistoryLimit } from "./realtime-snapshot-delta.js";
 import type { SessionRecapSnapshot } from "./session-recap.js";
 
 interface Page<T> {
@@ -19,9 +20,10 @@ export interface ReplayHistory {
 }
 
 export function initialReplayHistory(source: SessionRecapSnapshot): ReplayHistory {
+  // A realtime append can evict the oldest row without updating snapshot metadata.
   return {
-    chat: { records: [], more: !!source.history?.collections.chat?.truncated },
-    rolls: { records: [], more: !!source.history?.collections.rolls?.truncated },
+    chat: { records: [], more: source.chat.length >= realtimeHistoryLimit || !!source.history?.collections.chat?.truncated },
+    rolls: { records: [], more: source.rolls.length >= realtimeHistoryLimit || !!source.history?.collections.rolls?.truncated },
   };
 }
 
@@ -73,15 +75,11 @@ function merge<T extends { id: string }>(earlier: Earlier<T>, recent: T[]): T[] 
 export function withReplayHistory(source: SessionRecapSnapshot, earlier: ReplayHistory): SessionRecapSnapshot {
   const chat = merge(earlier.chat, source.chat);
   const rolls = merge(earlier.rolls, source.rolls);
-  const history = source.history && { ...source.history, collections: { ...source.history.collections } };
-  if (history) {
-    for (const stream of ["chat", "rolls"] as const) {
-      const metadata = history.collections[stream];
-      if (metadata) {
-        const returned = stream === "chat" ? chat.length : rolls.length;
-        history.collections[stream] = { ...metadata, returned, truncated: earlier[stream].more };
-      }
-    }
+  const history = { limit: source.history?.limit ?? realtimeHistoryLimit, collections: { ...source.history?.collections } };
+  for (const stream of ["chat", "rolls"] as const) {
+    const returned = stream === "chat" ? chat.length : rolls.length;
+    const total = history.collections[stream]?.total ?? returned;
+    history.collections[stream] = { total, returned, truncated: earlier[stream].more };
   }
   return { ...source, chat, rolls, history };
 }

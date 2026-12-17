@@ -21,6 +21,8 @@ Open **Table tools** in the Live Table header. The button shows unanswered quest
 
 **Withdraw shared dates** clears options and replies while keeping the GM’s saved plan. To reschedule, withdraw first, then share new times. Starting or deleting the session also retires its shared dates. During play, the live session banner takes over until the GM completes it.
 
+After play, use [Session highlights](./session-highlights.md) to review the timeline, write a recap and replay it from the journal.
+
 ## Privacy and storage
 
 The server checks the current campaign membership on each action. A concealed poll sends neither voter identities nor individual choices to other seats, including GMs. Each voter can recover and revise their own choice after reconnecting. A poll-specific account digest keeps the same voter from casting a second ballot after leaving and rejoining. Removing a player leaves their concealed vote in the tally. Closing a concealed poll removes the individual ballots from live state.
