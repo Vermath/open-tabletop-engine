@@ -85,3 +85,19 @@ test("the install manifest is valid and the offline cache never contains private
     await context.setOffline(false);
   }
 });
+
+test("a live web shell with a stopped table offers the saved sheet without local developer instructions", async ({ page }) => {
+  test.setTimeout(90_000);
+  await openPlayerSheet(page);
+  await page.route("**/api/v1/health", (route) => route.fulfill({
+    status: 503, contentType: "application/json", body: JSON.stringify({ message: "Internal host detail" }),
+  }));
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Can’t reach the table" })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(/pnpm|127\.0\.0\.1|Internal host detail/);
+  await page.getByRole("link", { name: "Open saved sheet" }).click();
+  await expect(page.getByRole("heading", { name: "Valen Ash" })).toBeVisible();
+  await page.unroute("**/api/v1/health");
+  await page.getByRole("link", { name: "Return to table" }).click();
+  await expect(page.locator('.session-pulse[data-connection-state="connected"]')).toBeVisible();
+});

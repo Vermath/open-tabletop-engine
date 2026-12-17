@@ -9,10 +9,16 @@ import { clearJoinUrl, clearResetUrl, initialInviteToken, initialResetMode, init
 import { isSessionAuthError } from "./ai-agent-event-utils.js";
 import { type WorkspaceMode } from "./workspace-types.js";
 import { baseUrl as apiBase } from "./api.js";
+import { tableMount } from "./table-path.js";
 import type { SessionCredentials } from "./use-session-credentials.js";
 import type { RefreshWorkspace, SelectWorkspace, WorkspaceRequests } from "./use-workspace-requests.js";
 
 function apiOfflineStatus(detail?: unknown): string {
+  if (import.meta.env.PROD) {
+    if (window.otteDesktop) return "Table unavailable. Restart the desktop host and try again.";
+    if (tableMount) return "Table unavailable. Check your connection and ask the host whether the table is still shared.";
+    return "Table unavailable. Check your connection and try again. If the problem continues, ask the host to check the server.";
+  }
   const message = (typeof detail === "string" ? detail : detail instanceof Error ? detail.message : detail == null ? "" : String(detail)).trim();
   const suffix = message ? `: ${message}` : "";
   return `API offline at ${apiBase || "http://127.0.0.1:4000"}${suffix}. Start it with pnpm --filter @open-tabletop/api dev.`;
@@ -120,6 +126,7 @@ export function useSessionEntry(options: SessionEntryOptions) {
           return;
         }
         refresh().catch((error) => {
+          if (cancelled) return;
           const message = errorMessage(error);
           if (isSessionAuthError(error)) {
             requireInteractiveSignIn(bootstrap.publicRegistration ? "Session expired - sign in again to continue." : "Session expired - use an invite link or sign in to continue.");

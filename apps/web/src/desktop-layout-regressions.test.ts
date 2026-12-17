@@ -657,7 +657,8 @@ describe("desktop layout regressions", () => {
     const startup = readFileSync(resolve(__dirname, "workspace-states.tsx"), "utf8");
     expect(appSource).toContain("<WorkspaceLoading status={status} />");
     expect(startup).toContain('status.startsWith("API offline")');
-    expect(startup).toContain('{offline ? "API connection required" : "Campaign load failed"}');
+    expect(startup).toContain('offline ? "API connection required" : "Campaign load failed"');
+    expect(startup).toContain("Can’t reach the table");
     expect(startup).toContain('className="status reset-status connection-status"');
     expect(stylesSource).toContain(".reset-panel .connection-status {\n  line-height: 1.45;\n  text-transform: none;");
     expect(startup).toContain("Retry campaign load");
