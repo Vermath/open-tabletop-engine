@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { closeWorkspaceDialogState } from "./workspace-ui-constants.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const tokenSource = readFileSync(resolve(__dirname, "use-token-mutations.ts"), "utf8").replace(/\r\n/g, "\n");
 const compendiumSource = readFileSync(resolve(__dirname, "use-actor-compendium.ts"), "utf8").replace(/\r\n/g, "\n");
 const characterCreationSource = readFileSync(resolve(__dirname, "use-character-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
 const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8").replace(/\r\n/g, "\n");
@@ -106,11 +107,11 @@ describe("workspace-bound async operations", () => {
   });
 
   it("drops token-vision mutation responses after the campaign or user changes", () => {
-    expect(appSource).toContain("const tokenId = selectedToken.id;");
-    expect(appSource).toContain("`/api/v1/tokens/${tokenId}`, payload, { signal: request.controller.signal, idempotencyKey:");
-    expect(appSource).toContain("const payload = { ...patch, expectedUpdatedAt: latest.updatedAt };");
-    expect(appSource).toContain("if (updated.id !== tokenId) return;");
-    expect(appSource).toContain("return applied;");
+    expect(tokenSource).toContain("const tokenId = selectedToken.id;");
+    expect(tokenSource).toContain("`/api/v1/tokens/${tokenId}`, payload, { signal: request.controller.signal, idempotencyKey:");
+    expect(tokenSource).toContain("const payload = { ...patch, expectedUpdatedAt: latest.updatedAt };");
+    expect(tokenSource).toContain("if (updated.id !== tokenId) return;");
+    expect(tokenSource).toContain("return applied;");
   });
 
   it("routes item mutations through abortable workspace-bound requests", () => {

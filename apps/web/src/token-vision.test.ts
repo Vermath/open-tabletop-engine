@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { formatTokenSenses, parseTokenSenses, tokenBrightVisionPatch, tokenDimVisionPatch } from "./actor-sheet-data.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const mutationSource = readFileSync(resolve(__dirname, "use-token-mutations.ts"), "utf8").replace(/\r\n/g, "\n");
 const sceneCommandsSource = readFileSync(resolve(__dirname, "scene-edit-commands.ts"), "utf8").replace(/\r\n/g, "\n");
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const sceneCanvasSource = readFileSync(resolve(__dirname, "scene-canvas.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -36,7 +37,7 @@ describe("token vision editing", () => {
     expect(brightInput).toContain("defaultValue=");
     expect(brightInput).toContain("onBlur=");
     expect(brightInput).not.toContain("onChange=");
-    expect(appSource).toContain("setStatus(`Token vision update failed: ${errorMessage(error)}`);");
+    expect(mutationSource).toContain("setStatus(`Token vision update failed: ${errorMessage(error)}`);");
     expect(actorPanelSource).toContain("props.updateTokenVision(patch).then((saved) => { if (!saved) restore(); }, restore)");
   });
 

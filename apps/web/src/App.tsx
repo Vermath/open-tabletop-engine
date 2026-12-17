@@ -1,3 +1,4 @@
+import { useTokenMutations } from "./use-token-mutations.js";
 import { useSceneTools } from "./use-scene-tools.js";
 import { useActorCompendium } from "./use-actor-compendium.js";
 import { useCharacterCreation } from "./use-character-creation.js";
@@ -27,12 +28,11 @@ import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceSce
 import { resolveChatRecipientId } from "./chat-recipient.js";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
-import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, AuditLog, ChatMessage, Combat, ContentImportBatch, ContentImportEntityKind, ContentImportSource, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, FogPreset, Item, JournalCanonStatus, JournalEntry, MapAsset, MessageType, PermissionName, Proposal, Scene, SceneAnnotation, ScimAssignableRole, Token, TokenLayer, User, Visibility, VisionPoint, VisionPolygon } from "@open-tabletop/core";
-import type { Dnd5eSrdSpellPreparationMutationResult, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
+import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, ChatMessage, Combat, ContentImportBatch, ContentImportEntityKind, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalCanonStatus, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, User, Visibility, VisionPoint } from "@open-tabletop/core";
+import type { DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
 import type { TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
-import { probabilityRange } from "@open-tabletop/dice-engine";
-import { Activity, BookOpen, Bot, Boxes, Brain, BrickWall, Check, ChevronDown, ChevronUp, Circle, Crosshair, Download, Eraser, Eye, Flame, Globe2, Grip, Hand, Image as ImageIcon, KeyRound, Layers, Lightbulb, MapPin, Maximize2, MessageSquare, Minimize2, Moon, Music, Paintbrush, PencilLine, Pentagon, Play, Plus, RefreshCw, RotateCcw, Ruler, ScrollText, Search, Send, Shield, Swords, Timer, Trash2, Triangle, Upload, UserCog, UserPlus, Users, WandSparkles, X, ZoomIn, ZoomOut } from "lucide-react";
-import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RefreshCw, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
+import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UniversalVttImportResult } from "./api.js";
 import { LazyUniversalVttImportPanel } from "./deferred-panels.js";
@@ -43,15 +43,12 @@ import { activeSceneAnnotations } from "./annotation-expiry.js";
 import { applyActiveSceneIdentity, applyAuthoritativeScene } from "./active-scene-state.js";
 import { applyLocalBoardHistoryAction, boardHistoryStatus, createTokenCopies, type BoardHistoryAction, type BoardHistoryDirection, type BoardTokenFrameChange } from "./board-history.js";
 import { blankCanvasTableRoll, blankCanvasChatMessage, blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
-import { scenePointFromClient } from "./board-geometry.js";
 import { boardKeyboardAction } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
-import { computeTokenMovements, formatGridDistance } from "./board-animation.js";
 import { AudioPlaybackLayer, AudioSoundboard, audioTrackNameFromFile } from "./audio-workspace.js";
 import { parseChatCommand } from "./chat-command.js";
-import { campaignRecordPaletteCommands, filterPaletteCommands, movePaletteIndex, paletteDiceFormula, type PaletteCommand } from "./command-palette.js";
+import { campaignRecordPaletteCommands, type PaletteCommand } from "./command-palette.js";
 import type { DesktopStatus } from "./desktop-api.js";
-import { addDieToFormula, diceTraySides, rollHighlight, rollTermHighlight } from "./dice-insights.js";
 import { dice3dStorageKey, initialDice3dEnabled } from "./dice-3d.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
 import { useTableOutbox } from "./use-table-outbox.js";
@@ -61,12 +58,11 @@ import { realtimeConnectionIdentity, realtimeReconnectDelayMs, realtimeUiLabel, 
 import { boardCaptureRequestDecision, createRealtimeHandlers, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
 import { loadRealtimeWorkspaceChanges } from "./realtime-workspace-load.js";
-import { changesRealtimeRecord, removeRealtimeRecord, sameSnapshotValue, upsertBoundedRealtimeRecord, upsertNewestPrependedRealtimeRecord, upsertNewestRealtimeRecord, upsertNewestRealtimeRecords, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
+import { removeRealtimeRecord, sameSnapshotValue, upsertBoundedRealtimeRecord, upsertNewestPrependedRealtimeRecord, upsertNewestRealtimeRecord, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
 import { usePlayerPresentation } from "./presentation.js";
 import { applyPresenceEnvelope, parseRealtimePayload, realtimeSequenceDecision } from "./realtime-sequence.js";
 import { settleWorkspaceLoreLoad } from "./workspace-lore-load.js";
 import { type WorkspaceBoundRequest } from "./workspace-bound-action.js";
-import { templateConePoints } from "./scene-annotations.js";
 import { sceneSelectionDestination } from "./scene-tabs.js";
 import { inspectorPanelNames, useWorkspacePanelVisibility, WorkspaceCampaignSwitcher, WorkspaceHeading, WorkspaceInspectorTabs, WorkspaceSceneTabs, WorkspaceViewControls, type InspectorTab } from "./workspace-navigation.js";
 import { placeMissingPartyTokens, ScenePartyPlacementControl } from "./scene-party-placement.js";
@@ -77,7 +73,6 @@ import { appendGridCalibrationPoint, GridCalibrationPanel, type GridCalibrationR
 import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { SceneDelegationPanel } from "./scene-delegation-panel.js";
 import { applyProfilePreferences, applyProfileUserToSnapshot, mostRecentProfileUser, ProfilePreferences, resolvedUserPreferences, updateUserProfile, type ProfileUpdateInput } from "./profile-preferences.js";
-import { HpBar } from "./hp-bar.js";
 import { saveScenePin } from "./scene-pin-client.js";
 import { deleteJournalEntry, JournalPanel, updateJournalEntry, type JournalCreateOptions, type JournalDraft, type JournalLinkTargetOption } from "./journal-panel.js";
 import { ChatSplitter, PhonePanels, useLiveLayout } from "./live-layout.js";
@@ -87,15 +82,13 @@ import { CharacterTransferPanel } from "./character-transfer-panel.js";
 import { campaignPeopleCount } from "./campaign-people-state.js";
 import { combatTurnCombatant, CombatPanel } from "./combat-panel.js";
 import { type AppendMutationAttempt } from "./append-mutation-idempotency.js";
-import { aiToolCallErrorCode } from "./admin-panel-utils.js";
 import { syncCampaignPluginRegistry } from "./admin-plugin-client.js";
 import { submitTableMutation, type TableMutation } from "./rollable-table-actions.js";
 import { PersonalHotbar } from "./personal-hotbar.js";
 import { hotbarStoragePrefix } from "./personal-hotbar-state.js";
 import { prepareDeclarativeRoll, rollDeclarativeActor } from "./declarative-system-client.js";
 import { LiveMapLayerStack, LiveSceneCanvas } from "./live-scene-canvas.js";
-import { MapSelectionStatus, MapZoomControls, Toolbar, battleMapZoomStep, clampBattleMapZoom, isUsableImageAsset, nextTokenLayer, tokenCoordinatesFromCenter, tokenFrame, tokenLayer, tokenLayerLabel, tokenLayers, useAnnotationExpiryClock, type TokenFrame, type TokenMovePersistenceChange, type TokenSelectionOptions } from "./scene-canvas.js";
-import { type CampaignPermissionTemplateId } from "./admin-data.js";
+import { MapSelectionStatus, MapZoomControls, Toolbar, battleMapZoomStep, clampBattleMapZoom, isUsableImageAsset, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, useAnnotationExpiryClock, type TokenFrame, type TokenMovePersistenceChange, type TokenSelectionOptions } from "./scene-canvas.js";
 import { MetricTile } from "./metric-tile.js";
 import { assetMatchesFolderFilter, contentImportEntityData, normalizeAssetFolderPath, type AssetLifecycleStatus, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
 import { systemRollId } from "./system-actions.js";
@@ -104,12 +97,9 @@ import { CombatSetupDialog } from "./combat-setup-dialog.js";
 import { canonicalSceneIdForWorldFilter, selectedSceneForWorldFilter, WorldAtlasPanel, worldFilterMatchesScene, type LoreCollectionLoadState, type WorldAtlasFilter, type WorldAtlasWorld } from "./world-atlas-panel.js";
 import { HandoutLibraryPanel, type HandoutLibraryItem } from "./handout-library-panel.js";
 import { CampaignSearchPanel, campaignSearchAnchorId, campaignSearchDestination, campaignSearchTypeHasRenderedAnchor, type CampaignSearchResult } from "./campaign-search-panel.js";
-import { HitDiceRestCard } from "./hit-dice-rest-card.js";
-import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-card.js";
-import { ActorLoadoutPanel, filterActorLoadoutItems, type ActorLoadoutFilter } from "./actor-loadout-panel.js";
-import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween } from "./tactical-map-aids.js";
-import { CalculationExplanationPanel } from "./calculation-explanation-panel.js";
-import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAiPanel, LazyCampaignMemoryPanel, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazyDndInventoryCommercePanel, LazySdkPanel } from "./deferred-panels.js";
+import { type TypedDamageApplyResult } from "./typed-damage-card.js";
+import { TacticalMapAids } from "./tactical-map-aids.js";
+import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAiPanel, LazyCampaignMemoryPanel, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazySdkPanel } from "./deferred-panels.js";
 
 import type { PartyRollRequest } from "@open-tabletop/api-contracts";
 import { LiveSessionBanner, SessionDeskPanel, sessionReportAllowed } from "./session-desk-panel.js";
@@ -117,10 +107,9 @@ import { sessionRecapJournalPayload } from "./session-recap.js";
 import { usePlayerPreview } from "./player-preview.js";
 import { PlayerPreviewPanel } from "./player-preview-panel.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
-import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConditionLabels, actorHitPoints, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, adjustedTemplateDamage, appendActorCondition, deathSaveStatusText, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, quickActorConditionIds, targetConditionLabels, tokenBrightVisionPatch, tokenDimVisionPatch, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type TokenVisionPatch } from "./actor-sheet-data.js";
-import { actorRailSubtitle, clampNumber, contentImportStatusClass, errorMessage, formatAdminList, formatCost, formatDuration, formatDurationSeconds, formatNumber, formatPercent, formatRollTermDetail, formatRollTermName, formatStorageBytes, formatTime, formatVisionPoint, jobStatusClass, registryHostLabel, prettyOriginId, readinessStatusClass, recordValue, rollTermTotal, safeProbabilityRange, slugId, stringArrayValue, stringValue, titleCaseLabel } from "./sheet-format.js";
-import { formatTokenSenses, parseTokenSenses } from "./actor-sheet-data.js";
-import { hasTokenDropData, readTokenDropData, setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
+import { actorHitPoints, actorSaveFormula, adjustedTemplateDamage, appendActorCondition, deathSaveStatusText } from "./actor-sheet-data.js";
+import { actorRailSubtitle, downloadBlob, errorMessage, formatDuration, formatNumber, formatStorageBytes, recordValue, slugId, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
+import { setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { isStaleWriteError, sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { KeyedMutationQueue } from "./keyed-mutation-queue.js";
@@ -136,7 +125,6 @@ import { dice3dPreferenceEnvironment, initialSavedDiceFormulas, initialStoredId,
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, openCodexAuthPrompt, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { useConsequenceReview } from "./consequence-review.js";
-import type { Dnd5eSrdWeaponMasteryUse } from "./weapon-mastery-controls.js";
 import { InitiativeStrip } from "./initiative-strip.js";
 import { InspectorResizeHandle, useInspectorWidth } from "./inspector-resize.js";
 import { withDomBoardForCapture } from "./board-canvas-layers.js";
@@ -446,9 +434,6 @@ export function App() {
   const [newTokenDisposition, setNewTokenDisposition] = useState<Token["disposition"]>("neutral");
   const [newTokenFootprintCells, setNewTokenFootprintCells] = useState(1);
   const [chatReplyToMessageId, setChatReplyToMessageId] = useState("");
-  const [chatSearch, setChatSearch] = useState("");
-  const [chatTypeFilter, setChatTypeFilter] = useState<MessageType | "all">("all");
-  const [chatVisibilityFilter, setChatVisibilityFilter] = useState<ChatMessage["visibility"] | "all">("all");
   const [controlledCreatureHandoff, setControlledCreatureHandoff] = useState<DndControlledCreatureActionHandoff>();
   const [lastDndRulesUndo, setLastDndRulesUndo] = useState<DndRulesMutationUndoDescriptor>();
   const [canvasAssetDragging, setCanvasAssetDragging] = useState(false);
@@ -462,10 +447,8 @@ export function App() {
   const realtimeSequenceRef = useRef(snapshot.eventSequence);
   const [visionStore] = useState(createVisionReconciliation);
   const visionRequestRef = useRef(0);
-  const tokenMutationQueueRef = useRef(new KeyedMutationQueue());
   const profilePreferenceQueueRef = useRef(new KeyedMutationQueue());
   const savedProfileRef = useRef<User | undefined>(undefined);
-  const tokenAuthoritativeRef = useRef<Map<string, Token>>(new Map());
   const snapshotRef = useRef(snapshot);
   useLayoutEffect(() => { snapshotRef.current = snapshot; }, [snapshot]);
   realtimeSelectionRef.current = { campaignId, sceneId, userId: currentUserId };
@@ -481,7 +464,7 @@ export function App() {
   const {
     workspaceRequestIsCurrent, currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent,
     beginWorkspaceBoundRequest, workspaceBoundRequestIsCurrent, finishWorkspaceBoundRequest,
-    cancelWorkspaceBoundRequest, abortWorkspaceRequests, runWorkspaceBoundAction,
+    abortWorkspaceRequests, runWorkspaceBoundAction,
     beginAppendMutation, completeAppendMutation, runSharedMutation
   } = requests;
 
@@ -760,8 +743,7 @@ export function App() {
   function cancelWorkspaceBoundRequestsForChange() {
     abortWorkspaceRequests();
     clearActorQueues();
-    tokenMutationQueueRef.current.clear();
-    tokenAuthoritativeRef.current.clear();
+    clearTokenQueues();
     sceneSwitchRef.current = undefined; setSceneSwitchTarget("");
     boardSyncQueueRef.current = Promise.resolve();
     monsterPlacementAttempts.current.clear();
@@ -900,26 +882,6 @@ export function App() {
         ? current.encounters.map((item) => (item.id === encounter.id ? encounter : item))
         : [...current.encounters, encounter]
     }));
-  }
-
-  function applyTokensToSnapshot(nextTokens: Token[]) {
-    const activeSceneIds = new Set(snapshotRef.current.scenes.filter((scene) => scene.campaignId === realtimeSelectionRef.current.campaignId).map((scene) => scene.id));
-    const changed = nextTokens.filter((token) => activeSceneIds.has(token.sceneId) && changesRealtimeRecord(latestAuthoritativeToken(token.id), token));
-    if (changed.length === 0) return;
-    for (const token of changed) tokenAuthoritativeRef.current.set(token.id, token);
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => {
-      const tokens = upsertNewestRealtimeRecords(current.tokens, changed);
-      return tokens === current.tokens ? current : { ...current, tokens };
-    });
-  }
-
-  function latestAuthoritativeToken(tokenId: string, fallback?: Token): Token | undefined {
-    const snapshotToken = snapshotRef.current.tokens.find((candidate) => candidate.id === tokenId);
-    const queuedToken = tokenAuthoritativeRef.current.get(tokenId);
-    if (!queuedToken) return snapshotToken ?? fallback;
-    if (!snapshotToken || queuedToken.updatedAt >= snapshotToken.updatedAt) return queuedToken;
-    return snapshotToken;
   }
 
   function applyTableTools(update: TableToolsUpdate) {
@@ -1683,6 +1645,14 @@ export function App() {
     addWall, addTerrainWall, addDoor, addWindow, addLight, addDarkness
   } = sceneObjects;
   const {
+    applyTokensToSnapshot, latestAuthoritativeToken, clearTokenQueues, forgetToken,
+    updateSelectedTokenVision, updateSelectedToken, cycleTokenLayer, setTokenTarget, setTokenTargets
+  } = useTokenMutations({
+    selectedToken, targetSceneId: selectedScene?.id ?? sceneId, currentUserId, blankCanvasDemoOpen,
+    snapshotRef, setSnapshot, realtimeSelectionRef, requests, refresh, invalidateInFlightRefreshes,
+    setStatus, setQuietStatus, setActiveTokenLayer, selectSingleToken
+  });
+  const {
     clearActorQueues, adjustActorHp, updateActorHp, updateActorData, awardActorXp,
     toggleActorCondition, adjustCombatVitals, deleteActor
   } = useActorSheet({
@@ -2174,7 +2144,7 @@ export function App() {
     },
     removePair: (actorId, tokenId) => {
       actorRecords.forgetActor(actorId);
-      tokenAuthoritativeRef.current.delete(tokenId);
+      forgetToken(tokenId);
       setSnapshot((current) => ({ ...current, actors: current.actors.filter((actor) => actor.id !== actorId), tokens: current.tokens.filter((token) => token.id !== tokenId) }));
       selectSingleToken("");
     },
@@ -2333,108 +2303,6 @@ export function App() {
         if (!workspaceBoundRequestIsCurrent(request)) return;
         if (lastToken) selectSingleToken(lastToken.id);
         setStatus(count === 1 ? `${asset.name} placed on scene` : `Placed ${count} ${asset.name} tokens`);
-      }
-    );
-  }
-
-  async function updateSelectedTokenVision(patch: TokenVisionPatch) {
-    if (!selectedToken) return false;
-    try {
-      if (blankCanvasDemoOpen) {
-        const normalizedPatch: Partial<Token> = {};
-        if (patch.visionEnabled !== undefined) normalizedPatch.visionEnabled = patch.visionEnabled;
-        if (patch.visionRadius !== undefined) normalizedPatch.visionRadius = patch.visionRadius;
-        if (patch.dimVisionRadius !== undefined) normalizedPatch.dimVisionRadius = patch.dimVisionRadius ?? undefined;
-        if (patch.brightVisionRadius !== undefined) normalizedPatch.brightVisionRadius = patch.brightVisionRadius ?? undefined;
-        setSnapshot((current) => ({
-          ...current,
-          tokens: current.tokens.map((token) => (token.id === selectedToken.id ? { ...token, ...normalizedPatch, updatedAt: new Date().toISOString() } : token))
-        }));
-        setStatus("Token vision updated for this demo tab");
-        return true;
-      }
-      const tokenId = selectedToken.id;
-      const requestSceneId = selectedScene?.id ?? sceneId;
-      let applied = false;
-      await runWorkspaceBoundAction(
-        (request) => {
-          const latest = snapshotRef.current.tokens.find((token) => token.id === tokenId) ?? selectedToken;
-          const payload = { ...patch, expectedUpdatedAt: latest.updatedAt };
-          return apiPatch<Token>(`/api/v1/tokens/${tokenId}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:vision:${tokenId}`, latest.updatedAt, payload) });
-        },
-        (updated, request) => {
-          if (updated.id !== tokenId) return;
-          applyTokensToSnapshot([updated]);
-          void refresh(request.campaignId, requestSceneId, { syncStatus: false });
-          applied = true;
-        }
-      );
-      return applied;
-    } catch (error) {
-      setStatus(`Token vision update failed: ${errorMessage(error)}`);
-      return false;
-    }
-  }
-
-  async function updateSelectedToken(patch: Partial<Token>) {
-    if (!selectedToken) return;
-    const targetToken = selectedToken;
-    const statusLabel = "Token updated";
-    if (blankCanvasDemoOpen) {
-      setSnapshot((current) => ({
-        ...current,
-        tokens: current.tokens.map((token) => (token.id === selectedToken.id ? { ...token, ...patch, id: token.id, sceneId: token.sceneId, updatedAt: new Date().toISOString() } : token))
-      }));
-      setStatus(`${statusLabel} for this demo tab`);
-      return;
-    }
-    const queuedRequest = beginWorkspaceBoundRequest();
-    try {
-      await tokenMutationQueueRef.current.enqueue(targetToken.id, async () => {
-        if (!workspaceBoundRequestIsCurrent(queuedRequest)) return;
-        await runWorkspaceBoundAction(
-          (request) => {
-            const latest = latestAuthoritativeToken(targetToken.id, targetToken)!;
-            const payload = { ...patch, expectedUpdatedAt: latest.updatedAt };
-            return apiPatch<Token>(`/api/v1/tokens/${targetToken.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:update:${targetToken.id}`, latest.updatedAt, payload) });
-          },
-          (updated) => {
-            applyTokensToSnapshot([updated]);
-            setQuietStatus(statusLabel);
-          }
-        );
-      });
-    } catch (error) {
-      if (workspaceBoundRequestIsCurrent(queuedRequest)) setStatus(`Token update failed: ${errorMessage(error)}`);
-    } finally {
-      finishWorkspaceBoundRequest(queuedRequest);
-    }
-  }
-
-  async function cycleTokenLayer(token: Token) {
-    const nextLayer = nextTokenLayer(tokenLayer(token));
-    const statusLabel = `${token.name} moved to ${tokenLayerLabel(nextLayer)}`;
-    if (blankCanvasDemoOpen) {
-      setSnapshot((current) => ({
-        ...current,
-        tokens: current.tokens.map((item) => (item.id === token.id ? { ...item, layer: nextLayer, updatedAt: new Date().toISOString() } : item))
-      }));
-      setActiveTokenLayer(nextLayer);
-      selectSingleToken(token.id);
-      setStatus(`${statusLabel} for this demo tab`);
-      return;
-    }
-    await runWorkspaceBoundAction(
-      (request) => {
-        const latest = snapshotRef.current.tokens.find((candidate) => candidate.id === token.id) ?? token;
-        const payload = { layer: nextLayer, expectedUpdatedAt: latest.updatedAt };
-        return apiPatch<Token>(`/api/v1/tokens/${token.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:layer:${token.id}`, latest.updatedAt, payload) });
-      },
-      (updated) => {
-        applyTokensToSnapshot([updated]);
-        setActiveTokenLayer(nextLayer);
-        selectSingleToken(updated.id);
-        setStatus(statusLabel);
       }
     );
   }
@@ -2666,98 +2534,6 @@ export function App() {
     pushBoardHistoryAction({ kind: "tokens.create", tokens: pastedTokens });
     setQuietStatus(`${formatNumber(pastedTokens.length)} token${pastedTokens.length === 1 ? "" : "s"} pasted`);
     if (!blankCanvasDemoOpen) enqueueBoardSync((request) => createTokensOnServer(pastedTokens, request));
-  }
-
-  async function setTokenTarget(tokenId: string, targeted: boolean) {
-    const statusLabel = targeted ? "Token targeted" : "Token untargeted";
-    if (blankCanvasDemoOpen) {
-      const timestamp = new Date().toISOString();
-      setSnapshot((current) => ({
-        ...current,
-        tokens: current.tokens.map((token) => {
-          if (token.id !== tokenId) return token;
-          const targetedBy = new Set(token.targetedByUserIds ?? []);
-          if (targeted) targetedBy.add(currentUserId);
-          else targetedBy.delete(currentUserId);
-          return { ...token, targetedByUserIds: [...targetedBy], updatedAt: timestamp };
-        })
-      }));
-      setStatus(`${statusLabel} for this demo tab`);
-      return;
-    }
-    const targetSceneId = selectedScene?.id ?? sceneId;
-    const queuedRequest = beginWorkspaceBoundRequest();
-    try {
-      await tokenMutationQueueRef.current.enqueue(tokenId, async () => {
-        if (!workspaceBoundRequestIsCurrent(queuedRequest)) return;
-        await runWorkspaceBoundAction(
-          (request) => {
-            const token = latestAuthoritativeToken(tokenId);
-            if (!token) throw new Error("The token no longer exists.");
-            const payload = { targeted, expectedUpdatedAt: token.updatedAt };
-            return apiPost<Token>(`/api/v1/tokens/${tokenId}/target`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:target:${tokenId}`, token.updatedAt, payload) });
-          },
-          async (updated, request) => {
-            applyTokensToSnapshot([updated]);
-            await refresh(request.campaignId, targetSceneId, { syncStatus: false });
-            if (workspaceBoundRequestIsCurrent(request)) setStatus(statusLabel);
-          }
-        );
-      });
-    } catch (error) {
-      if (workspaceBoundRequestIsCurrent(queuedRequest)) setStatus(`Token target update failed: ${errorMessage(error)}`);
-    } finally {
-      finishWorkspaceBoundRequest(queuedRequest);
-    }
-  }
-
-  async function setTokenTargets(tokenIds: string[], targeted: boolean) {
-    const uniqueTokenIds = [...new Set(tokenIds.filter(Boolean))];
-    if (uniqueTokenIds.length === 0) {
-      setStatus(targeted ? "No tokens to target" : "No targets to clear");
-      return;
-    }
-    if (blankCanvasDemoOpen) {
-      const targetIds = new Set(uniqueTokenIds);
-      const timestamp = new Date().toISOString();
-      setSnapshot((current) => ({
-        ...current,
-        tokens: current.tokens.map((token) => {
-          if (!targetIds.has(token.id)) return token;
-          const targetedBy = new Set(token.targetedByUserIds ?? []);
-          if (targeted) targetedBy.add(currentUserId);
-          else targetedBy.delete(currentUserId);
-          return { ...token, targetedByUserIds: [...targetedBy], updatedAt: timestamp };
-        })
-      }));
-      setStatus(targeted ? `Targeted ${uniqueTokenIds.length} tokens for this demo tab` : `Cleared ${uniqueTokenIds.length} demo targets`);
-      return;
-    }
-    const statusLabel = targeted ? `Targeted ${uniqueTokenIds.length} tokens` : `Cleared ${uniqueTokenIds.length} targets`;
-    const targetSceneId = selectedScene?.id ?? sceneId;
-    try {
-      await runWorkspaceBoundAction(
-        async (request) => {
-          for (const tokenId of uniqueTokenIds) {
-            if (!workspaceBoundRequestIsCurrent(request)) return;
-            await tokenMutationQueueRef.current.enqueue(tokenId, async () => {
-              if (!workspaceBoundRequestIsCurrent(request)) return;
-              const token = latestAuthoritativeToken(tokenId);
-              if (!token) return;
-              const payload = { targeted, expectedUpdatedAt: token.updatedAt };
-              const updated = await apiPost<Token>(`/api/v1/tokens/${tokenId}/target`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:target:${tokenId}`, token.updatedAt, payload) });
-              applyTokensToSnapshot([updated]);
-            });
-          }
-        },
-        async (_result, request) => {
-          await refresh(request.campaignId, targetSceneId, { syncStatus: false });
-          if (workspaceBoundRequestIsCurrent(request)) setStatus(statusLabel);
-        }
-      );
-    } catch (error) {
-      setStatus(`Token target update failed: ${errorMessage(error)}`);
-    }
   }
 
   function finishSceneBackgroundChange(scene: Scene, assetName: string, options: { navigateToPrep?: boolean; selected?: boolean } = {}) {
