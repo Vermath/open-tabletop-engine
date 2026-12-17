@@ -77,6 +77,7 @@ import {
   type ContentImportSource,
   type DiceMacro,
   type RollableTable,
+  type CardDeck,
   type DiceRoll,
   type DiceRollFairness,
   type EmailOutboxMessage,
@@ -128,6 +129,7 @@ import {
   type SceneAnnotationKind,
   type SceneAnnotationLayer,
   type SceneEditSnapshot,
+  type SceneForegroundCommand,
   type SceneEditableState,
   type SceneTemplateShape,
   type ScimGroup,
@@ -292,6 +294,8 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { assetStorageKey, createAssetStorage, createAssetStorageForProvider, type AssetStorage } from "./asset-storage.js";
 import { runtimeApiBuildFingerprint } from "./build-fingerprint.js";
 import { createManagedAssetSnapshot, pruneUnreferencedManagedAssetSnapshots, removeManagedAssetSnapshot, restoreManagedAssetSnapshot, sameAssetInventory, verifyManagedAssetSnapshot } from "./paired-storage-backup.js";
+import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, mapVideoLimits } from "@open-tabletop/core";
+import { inspectMapVideo } from "./map-video.js";
 import { buildAssetImageRenditions, type AssetRenditionBuildWarning, type BuiltAssetRendition } from "./asset-renditions.js";
 import { ArchiveAssetRestoreError, restoreArchivedAssetFiles, restoreStagedArchivedAssetFiles, type ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
 import { registerDndMonsterVariantRoutes } from "./dnd-monster-variant-routes.js";
@@ -340,6 +344,7 @@ import { CampaignArchiveExportSizeError, applyContentImportEntity, archiveForExp
 import { CampaignArchiveImportRecoveryError, createCampaignArchiveImportOperation, deleteCampaignArchiveImportInverseObjects, prepareCampaignArchiveImportAssetSteps, previewCampaignArchiveImportRollback, publicCampaignArchiveImportOperation, rollbackCampaignArchiveImportOperation, withCampaignArchiveImportRecoveryCleanup } from "./campaign-archive-import-recovery.js";
 import { boundCampaignSnapshotHistory } from "./snapshot-history.js";
 import { registerPlayerPreviewRoutes } from "./player-preview-routes.js";
+import { canDisplayAsset, registerTableDisplayRoutes } from "./table-display-routes.js";
 import { registerCallEmbedRoutes } from "./call-embed.js";
 import { registerOpenApiRuntimeValidation } from "./openapi-runtime-validation.js";
 import { activeCombatForTypedDamage, dndTypedDamageCombatantChanges } from "./dnd-typed-damage-combat.js";
@@ -347,7 +352,11 @@ import { registerSceneDelegationRoutes } from "./scene-delegation-routes.js";
 import { exceedsSceneVisionBudget, MAX_SCENE_LIGHTS, MAX_SCENE_WALLS, SceneVisionBudgetError } from "./scene-vision-budget.js";
 import { registerUniversalVttImportRoute } from "./universal-vtt-import.js";
 import { partyRollChangedEvent, partyRollForUser, registerPartyRollRoutes, replacePartyRollResult } from "./party-roll-routes.js";
+import { registerTableToolsRoutes } from "./table-tools-routes.js";
+import { tableToolsForEvent, tableToolsForUser } from "./table-tools.js";
 import { drawTableEntry, publishTableChange, validatedTable, visibleRollableTables } from "./rollable-tables.js";
+import { cardDeckEventForUser, registerCardDeckRoutes } from "./card-deck-routes.js";
+import { visibleCardDecks } from "./card-deck.js";
 import { registerCampaignSessionRoutes } from "./campaign-session-routes.js";
 import { registerCampaignWebhookRoutes } from "./campaign-webhook-routes.js";
 import { CAMPAIGN_WEBHOOK_QUEUE_MAX_PENDING_DELIVERIES, CAMPAIGN_WEBHOOK_SUBSCRIPTION_LIMIT_PER_CAMPAIGN, createCampaignWebhookDelivery, pruneCampaignWebhookCampaignLedger, pruneCampaignWebhookDeliveryLedger, pruneCampaignWebhookLedgers } from "./campaign-webhook-ledger.js";
@@ -370,6 +379,7 @@ import {
 import { rollFormulaWithFairness, verifyDiceRollRecord as verifyFairDiceRollRecord } from "./fair-dice.js";
 import { applyHeroicInspirationReroll, heroicInspirationDieChoices } from "./heroic-inspiration.js";
 import { OperationsObservability, operationsMetricsEnabled } from "./operations-observability.js";
+import { containsForegroundData, foregroundContains, foregroundFitsScene, prepareForegroundEdit, projectForegroundTiles, resolveForeground, type ResolvedForeground } from "./scene-foreground.js";
 import { detachMapPins, editMapPin, mapPinAccessMayChange, projectMapPins } from "./scene-map-pins.js";
 import { commitPreparedSceneDuplication, prepareSceneDuplication, sceneDuplicationPreview, SceneDuplicationError } from "./scene-duplication.js";
 import {
@@ -668,7 +678,7 @@ interface CampaignOwnershipTransferBody {
   expectedUpdatedAt?: unknown;
   reason?: unknown;
 }
-type ScenePatchBody = { mapPin?: unknown } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
+type ScenePatchBody = { mapPin?: unknown; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
 type TokenPatchBody = Partial<Pick<Token, "actorId" | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked" | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "imageAssetId" | "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds" | "metadata">> & { brightVisionRadius?: number | null; dimVisionRadius?: number | null; expectedUpdatedAt?: unknown };
 type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type ItemPatchBody = Omit<Partial<Item>, "actorId" | "worldId"> & { actorId?: string | null; worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
@@ -1626,6 +1636,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   app.addContentTypeParser(/^image\/(png|jpeg|webp|gif|svg\+xml)$/i, { parseAs: "buffer", bodyLimit: maxAssetBytes }, (_request, body: Buffer, done) => {
+    done(null, body);
+  });
+  app.addContentTypeParser(/^video\/(webm|mp4)$/i, { parseAs: "buffer", bodyLimit: Math.min(maxAssetBytes, mapVideoLimits.bytes) }, (_request, body: Buffer, done) => {
     done(null, body);
   });
   app.addContentTypeParser(/^audio\/[-+.\w]+$/i, { parseAs: "buffer", bodyLimit: maxAssetBytes }, (_request, body: Buffer, done) => {
@@ -3738,6 +3751,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { token: outcome.sessionToken, session: publicSession(outcome.session), user: outcome.user, serverAdmin: outcome.serverAdmin, invite: outcome.invite, membership: publicCampaignMember(outcome.membership), campaign: outcome.campaign };
   });
 
+  registerTableToolsRoutes(app, {
+    store, broadcast,
+    requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
+    currentUserId: (headers) => currentUserId(store, headers)!,
+  });
   registerPartyRollRoutes(app, {
     store, broadcast, nextRevisionTimestamp,
     requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
@@ -4176,12 +4194,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (request.body.walls !== undefined && (!Array.isArray(request.body.walls) || request.body.walls.length > MAX_SCENE_WALLS || request.body.walls.some((wall) => !isRecord(wall)))) return badRequest(reply, `Scene walls must be an array of at most ${MAX_SCENE_WALLS} objects`);
     if (request.body.lights !== undefined && (!Array.isArray(request.body.lights) || request.body.lights.length > MAX_SCENE_LIGHTS || request.body.lights.some((light) => !isRecord(light)))) return badRequest(reply, `Scene lights must be an array of at most ${MAX_SCENE_LIGHTS} objects`);
     if (exceedsSceneVisionBudget(request.body.walls ?? [], request.body.lights ?? [], [])) throw new SceneVisionBudgetError();
+    if (request.body.weather !== undefined && !isSceneWeather(request.body.weather)) return badRequest(reply, "Scene weather needs a supported effect and intensity from 1 to 100");
     const gridFields = normalizeSceneGridFields(request.body);
     if (!gridFields.ok) return badRequest(reply, gridFields.error);
     const userId = currentUserId(store, request.headers);
     const worldId = typeof request.body.worldId === "string" ? request.body.worldId : undefined;
     if (worldId && !store.state.worlds.some((world) => world.id === worldId && world.campaignId === request.params.campaignId)) {
       return badRequest(reply, "Scene worldId must reference a world in the same campaign");
+    }
+    if (request.body.backgroundAssetId !== undefined && !canSetSceneBackground(store, userId!, request.params.campaignId, request.body.backgroundAssetId)) {
+      return badRequest(reply, "Scene backgroundAssetId must reference an available image or uploaded video in the same campaign");
     }
     const campaignScenes = store.state.scenes.filter((scene) => scene.campaignId === request.params.campaignId);
     const shouldActivate = Boolean(request.body.active) || !campaignScenes.some((scene) => scene.active);
@@ -4196,7 +4218,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         }
       }
     }
-    const scene = createTimestamped("scn", { campaignId: request.params.campaignId, worldId, name: request.body.name ?? "New Scene", width: request.body.width ?? 1200, height: request.body.height ?? 800, gridType: request.body.gridType ?? "square", gridSize: request.body.gridSize ?? 50, gridOrigin: gridFields.value.gridOrigin, visibilityMode: gridFields.value.visibilityMode, backgroundAssetId: request.body.backgroundAssetId, folder: normalizeAssetFolder(request.body.folder), active: shouldActivate, sortOrder: request.body.sortOrder ?? store.state.scenes.filter((item) => item.campaignId === request.params.campaignId).length + 1, fog: request.body.fog ?? [], fogHistory: [], walls: request.body.walls ?? [], lights: request.body.lights ?? [], annotations: request.body.annotations ?? [], difficultTerrain: request.body.difficultTerrain ?? [], coverOverrides: request.body.coverOverrides ?? [], metadata: request.body.metadata ?? {} }) satisfies Scene;
+    const scene = createTimestamped("scn", { campaignId: request.params.campaignId, worldId, name: request.body.name ?? "New Scene", width: request.body.width ?? 1200, height: request.body.height ?? 800, gridType: request.body.gridType ?? "square", gridSize: request.body.gridSize ?? 50, gridOrigin: gridFields.value.gridOrigin, visibilityMode: gridFields.value.visibilityMode, backgroundAssetId: request.body.backgroundAssetId, weather: request.body.weather, folder: normalizeAssetFolder(request.body.folder), active: shouldActivate, sortOrder: request.body.sortOrder ?? store.state.scenes.filter((item) => item.campaignId === request.params.campaignId).length + 1, fog: request.body.fog ?? [], fogHistory: [], walls: request.body.walls ?? [], lights: request.body.lights ?? [], annotations: request.body.annotations ?? [], difficultTerrain: request.body.difficultTerrain ?? [], coverOverrides: request.body.coverOverrides ?? [], metadata: request.body.metadata ?? {} }) satisfies Scene;
     if (scene.active) {
       appendSceneActivationHistory(scene, { activatedAt, activatedByUserId: userId, previousActiveSceneId: deactivatedSceneIds[0], deactivatedSceneIds, source: "create" });
     }
@@ -4226,6 +4248,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
       const source = store.state.scenes.find((candidate) => candidate.id === value.sceneId && candidate.campaignId === campaign.id);
       if (!source) return notFound(reply, "Scene not found");
+      if (source.foregroundTiles?.length && !canManageForeground(store, userId, campaign.id)) return forbidden(reply, "Duplicating scenes with foreground areas requires campaign.update and token.reveal");
       const readable = requireScenePermission(store, reply, request.headers, source, "scene.read");
       if (readable !== true) return readable;
       const revision = requireExpectedRevision(reply, { resourceType: "scene", resourceId: source.id, currentUpdatedAt: source.updatedAt, expectedUpdatedAt: value.expectedUpdatedAt, current: source, label: "Scene duplication source" });
@@ -4348,6 +4371,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Asset creation requires an Idempotency-Key header");
     const userId = currentUserId(store, request.headers)!;
     const body = request.body ?? {};
+    if (body.mimeType?.trim().toLowerCase().startsWith("video/")) return badRequest(reply, "Upload MP4 or WebM map bytes to the campaign asset library");
     const sizeBytes = normalizeAssetSizeBytes(body.sizeBytes);
     if (sizeBytes === undefined) return badRequest(reply, "Asset sizeBytes must be a non-negative finite number");
     const quotaExceeded = assetQuotaExceeded(store, request.params.campaignId, sizeBytes);
@@ -4391,7 +4415,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (quotaPrecheck) return reply.code(413).send(quotaPrecheck);
     const scan = await scanUploadedAsset(body, mimeType, sourceName, { externalTransport: options.assetScannerTransport });
     if (scan.blocked) return assetSecurityBlocked(reply, scan);
+    const video = isMapVideoMimeType(mimeType) ? await inspectMapVideo(body, mimeType) : undefined;
+    if (isMapVideoMimeType(mimeType) && !video) {
+      return badRequest(reply, "Choose a complete MP4 or WebM map with one video track, up to 5 minutes and 4K resolution.");
+    }
     if (shouldSetBackground) {
+      if (!video && !mimeType.startsWith("image/")) return badRequest(reply, "Choose an image, MP4 or WebM map for the scene background");
       scene = findBackgroundScene();
       if (!scene) return notFound(reply, "Scene not found");
       const revision = checkBackgroundRevision(scene);
@@ -4409,7 +4438,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (scene) broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", targetId: scene.id, payload: scene }));
       return { asset: duplicate, scene, deduplicated: true as const, renditionWarnings: [] };
     }
-    const persisted = await persistUploadedMapAsset(store, assetStorage, { campaignId: request.params.campaignId, body, mimeType, sourceName, checksum, folder, tags, security: scan.security });
+    const persisted = await persistUploadedMapAsset(store, assetStorage, { campaignId: request.params.campaignId, body, mimeType, sourceName, checksum, folder, tags, security: scan.security, video });
     if (persisted.quotaExceeded) return reply.code(413).send(persisted.quotaExceeded);
     const { asset, renditionWarnings } = persisted;
 
@@ -4481,7 +4510,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return asset;
   });
 
-  app.get<{ Params: { assetId: string }; Querystring: { userId?: string; sessionToken?: string; expiresAt?: string; signature?: string; presentationId?: string; disposition?: "inline" | "attachment"; variant?: "thumbnail" | "optimized" } }>("/api/v1/assets/:assetId/blob", async (request, reply) => {
+  app.get<{ Params: { assetId: string }; Querystring: { userId?: string; sessionToken?: string; expiresAt?: string; signature?: string; presentationId?: string; tableDisplay?: string; disposition?: "inline" | "attachment"; variant?: "thumbnail" | "optimized" } }>("/api/v1/assets/:assetId/blob", async (request, reply) => {
+    const tableDisplay = request.query.tableDisplay !== undefined;
+    if (tableDisplay) {
+      reply.header("cache-control", "private, no-store");
+      if (request.query.tableDisplay !== "true" || Object.keys(request.query).length !== 1) {
+        return badRequest(reply, "A table display uses only its authenticated display URL");
+      }
+    }
     const asset = store.state.assets.find((item) => item.id === request.params.assetId);
     if (!asset) return notFound(reply, "Asset not found");
     const accessMode = request.query.signature ? "signed" : "session";
@@ -4496,14 +4532,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         appendAssetDeliveryAuditLog(store, asset, { status: "denied", accessMode, reason: "missing_session" });
         return unauthorized(reply, "Missing asset session");
       }
-      const allowed = requireCampaignPermissionForUser(store, reply, headersWithRequestSessionToken(request.url, request.headers), userId, asset.campaignId, "scene.read");
+      const allowed = tableDisplay
+        ? requireTableDisplayAccess(store, reply, request.headers, userId, asset.campaignId)
+        : requireCampaignPermissionForUser(store, reply, headersWithRequestSessionToken(request.url, request.headers), userId, asset.campaignId, "scene.read");
       if (allowed !== true) {
         appendAssetDeliveryAuditLog(store, asset, { status: "denied", accessMode, reason: "missing_permission_or_active_organization" });
         return allowed;
       }
       const presentationId = request.query.presentationId;
       const sessionId = presentationId ? sessionFromRequest(store, request.url, request.headers)?.id : undefined;
-      const canView = presentationId ? hub.clientsMatching({ campaignId: asset.campaignId, userId }).some((client) => {
+      const canView = tableDisplay ? canDisplayAsset(store, asset, visibleTokensForUser) : presentationId ? hub.clientsMatching({ campaignId: asset.campaignId, userId }).some((client) => {
         const grant = client.presentation;
         return grant?.id === presentationId && client.sessionId === sessionId && client.isOpen?.() && realtimeClientAuthorizationIsCurrent(store, client)
           && grant.expiresAt > Date.now() && grant.assetIds.has(asset.id) && isPresentationImage(asset)
@@ -4515,7 +4553,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         return notFound(reply, "Asset not found");
       }
     }
-    const cacheControl = request.query.presentationId ? "private, no-store" : signedAccess ? signedAssetCacheControl(request.query.expiresAt) : "private, max-age=60";
+    const cacheControl = tableDisplay || request.query.presentationId ? "private, no-store" : signedAccess ? signedAssetCacheControl(request.query.expiresAt) : "private, max-age=60";
     const contentDisposition = request.query.disposition === "attachment" ? `attachment; filename="${safeDownloadFileName(asset.name)}"` : undefined;
     const requestedRendition = request.query.variant ? asset.renditions?.find((rendition) => rendition.kind === request.query.variant) : undefined;
     let deliveryAsset = requestedRendition ? assetRecordForRendition(asset, requestedRendition) : asset;
@@ -4612,6 +4650,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     campaignExists: (campaignId) => store.state.campaigns.some((campaign) => campaign.id === campaignId),
   });
 
+  registerTableDisplayRoutes(app, {
+    store, createTokenVisibilityCache, scenePayloadForUser, visibleTokensForUser, visionSnapshotForUser, combatPayloadForUser,
+    requireAccess: (reply, headers, campaignId) => {
+      const userId = requireUser(store, reply, headers);
+      if (typeof userId !== "string") return userId;
+      return requireTableDisplayAccess(store, reply, headers, userId, campaignId);
+    },
+  });
+
   registerPlayerPreviewRoutes(app, {
     store,
     requirePreviewAccess: (reply, headers, scene) => {
@@ -4621,6 +4668,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         const permitted = requireCampaignPermission(store, reply, headers, scene.campaignId, permission);
         if (permitted !== true) return permitted;
       }
+      if (scene.foregroundTiles?.length) return requireCampaignPermission(store, reply, headers, scene.campaignId, "token.reveal");
       return true;
     },
     requesterUserId: (headers) => currentUserId(store, headers)!,
@@ -4642,7 +4690,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const tokenIds = new Set(tokens.map((token) => token.id));
       const actorIds = new Set(tokens.flatMap((token) => token.actorId ? [token.actorId] : []));
       const handouts = withinCallerScope(snapshot.handouts, requester.handouts);
-      const assetIds = new Set([...scenes.flatMap((scene) => scene.backgroundAssetId ? [scene.backgroundAssetId] : []), ...tokens.flatMap((token) => token.imageAssetId ? [token.imageAssetId] : []), ...handouts.flatMap((handout) => handout.assetIds)]);
+      const assetIds = new Set([...scenes.flatMap((scene) => scene.backgroundAssetId ? [scene.backgroundAssetId] : []),
+        ...scenes.flatMap((scene) => scene.foregroundTiles?.flatMap((tile) => tile.imageAssetId ? [tile.imageAssetId] : []) ?? []), ...tokens.flatMap((token) => token.imageAssetId ? [token.imageAssetId] : []), ...handouts.flatMap((handout) => handout.assetIds)]);
       return {
         campaign: { id: campaign.id, name: campaign.name },
         generatedAt: snapshot.generatedAt,
@@ -4689,6 +4738,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         return badRequest(reply, "Player vision preview user must be a campaign member");
       }
       if (!canReadSceneRecord(store, previewUserId, scene)) return forbidden(reply, "Preview user cannot read this scene");
+      if (scene.foregroundTiles?.length && !canManageForeground(store, userId, campaignId)) return forbidden(reply, "Previewing another seat's foreground requires campaign.update and token.reveal");
       viewerId = previewUserId;
     }
     if (!request.query.includeTokens) return visionSnapshotForUser(store, viewerId, campaignId, scene);
@@ -4697,10 +4747,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const sceneTokens = store.state.tokens.filter((token) => token.sceneId === scene.id);
     const visibleTokens = visibleTokensForUser(store, viewerId, campaignId, sceneTokens, cache);
     const imageIds = new Set(visibleTokens.flatMap((token) => token.imageAssetId ? [token.imageAssetId] : []));
+    const foregroundImages = new Set(scene.foregroundTiles?.flatMap((tile) => tile.kind === "image" && tile.imageAssetId && (tile.audience === "players" || canManageForeground(store, viewerId, campaignId)) ? [tile.imageAssetId] : []));
     return {
       ...visionSnapshotForUser(store, viewerId, campaignId, scene, cache),
       sceneUpdatedAt: scene.updatedAt,
       visibleTokens,
+      ...(foregroundImages.size ? { visibleForegroundAssets: store.state.assets.filter((asset) => asset.campaignId === campaignId && foregroundImages.has(asset.id) && isPresentationImage(asset)) } : {}),
       visibleTokenAssets: imageIds.size && canCampaign(store, viewerId, campaignId, "scene.read")
         ? store.state.assets.filter((asset) => asset.campaignId === campaignId && imageIds.has(asset.id))
         : [],
@@ -4872,6 +4924,22 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
     const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
     if (allowed !== true) return allowed;
+    if (isRecord(request.body) && "foregroundTile" in request.body) {
+      if (!canManageForeground(store, userId!, campaignId)) return forbidden(reply, "Managing foreground areas requires campaign.update and token.reveal");
+      if (Object.keys(request.body).some((key) => key !== "foregroundTile" && key !== "expectedUpdatedAt")) return badRequest(reply, "Edit one foreground area per request");
+      const guarded = requireSceneTacticalMutationGuard(request, reply, scene, request.body.expectedUpdatedAt, "Editing the foreground");
+      if (guarded !== true) return guarded;
+      const edit = prepareForegroundEdit(scene, request.body.foregroundTile, (id) => store.state.assets.some((asset) => asset.id === id && asset.campaignId === campaignId && isPresentationImage(asset)));
+      if ("error" in edit) return badRequest(reply, edit.error);
+      const action = `scene.foreground.${edit.action}`;
+      captureSceneEditSnapshot(scene, userId, action);
+      scene.foregroundTiles = edit.tiles;
+      scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
+      appendServerAuditLog(store, userId!, { campaignId, action, targetType: "scene", targetId: scene.id, after: { tileId: edit.tileId, updatedAt: scene.updatedAt } });
+      store.save();
+      broadcast(createEvent({ campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
+      return scene;
+    }
     if (isRecord(request.body) && "mapPin" in request.body) {
       if (!canCampaign(store, userId!, campaignId, "campaign.update") || !canCampaign(store, userId!, campaignId, "token.reveal")) return forbidden(reply, "Managing map pins requires campaign.update and token.reveal");
       if (Object.keys(request.body).some((field) => field !== "mapPin" && field !== "expectedUpdatedAt")) return badRequest(reply, "Edit one map pin per request");
@@ -4887,6 +4955,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalizedBody = normalizeScenePatch(request.body);
     if (!normalizedBody.ok) return badRequest(reply, normalizedBody.error);
     const body = normalizedBody.value;
+    if ((body.width || body.height) && scene.foregroundTiles?.some((tile) => !foregroundFitsScene(tile, body.width ?? scene.width, body.height ?? scene.height))) return badRequest(reply, "Move foreground areas inside the new map bounds before resizing");
     if ((body.walls || body.lights) && exceedsSceneVisionBudget(body.walls ?? scene.walls, body.lights ?? scene.lights, store.state.tokens, scene.id)) throw new SceneVisionBudgetError();
     if (body.annotations !== undefined && !canCampaign(store, userId!, campaignId, "token.reveal")) {
       if (body.annotations.some((annotation) => !sceneAnnotationIsPublic(annotation)) || scene.annotations.some((annotation) => !sceneAnnotationIsPublic(annotation))) return forbidden(reply, "Replacing GM annotations requires token.reveal permission");
@@ -4903,8 +4972,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return badRequest(reply, "Scene worldId must reference a world in the same campaign");
     }
     const requestedBackgroundAssetId = body.backgroundAssetId === null ? undefined : body.backgroundAssetId;
-    if (requestedBackgroundAssetId && !store.state.assets.some((asset) => asset.id === requestedBackgroundAssetId && asset.campaignId === campaignId)) {
-      return badRequest(reply, "Scene backgroundAssetId must reference an asset in the same campaign");
+    if (requestedBackgroundAssetId && !canSetSceneBackground(store, userId!, campaignId, requestedBackgroundAssetId)) {
+      return badRequest(reply, "Scene backgroundAssetId must reference an available image or uploaded video in the same campaign");
     }
     if (SCENE_EDITABLE_PATCH_FIELDS.some((field) => field in body)) captureSceneEditSnapshot(scene, userId, "scene.update");
     const { worldId: _worldId, backgroundAssetId: _backgroundAssetId, folder: _folder, expectedUpdatedAt: _expectedUpdatedAt, ...sceneFields } = body;
@@ -4959,6 +5028,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const privateState = (annotations: SceneAnnotation[]) => annotations.filter((annotation) => !sceneAnnotationIsPublic(annotation));
       if (JSON.stringify(privateState(scene.annotations)) !== JSON.stringify(privateState(previous))) return forbidden(reply, "Undoing GM annotation changes requires token.reveal permission");
     }
+    const undoState = scene.sceneEditHistory?.at(-1)?.state;
+    if (undoState && !canManageForeground(store, userId, campaignId) && JSON.stringify(scene.foregroundTiles ?? []) !== JSON.stringify(undoState.foregroundTiles ?? [])) return forbidden(reply, "Undoing foreground edits requires campaign.update and token.reveal");
     const undone = undoSceneEdit(scene, store.state.tokens);
     if (!undone) return badRequest(reply, "No scene edits available to undo");
     appendServerAuditLog(store, userId, { campaignId, action: "scene.edit.undo", targetType: "scene", targetId: scene.id, before: { snapshotId: undone.id, kind: undone.kind, at: undone.at } });
@@ -7128,6 +7199,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return pagination.requested ? paginateList(rolls, pagination) : rolls;
   });
 
+  registerCardDeckRoutes(app, {
+    store, broadcast, requireExpectedRevision,
+    authorize: (reply, headers, campaignId) => requireCampaignPermission(store, reply, headers, campaignId, "campaign.read"),
+    currentUserId: (headers) => currentUserId(store, headers)!,
+    appendAudit: (userId, input) => appendServerAuditLog(store, userId, input),
+  });
+
   type TableParams = { campaignId: string; tableId: string };
   const getTable = ({ campaignId, tableId }: TableParams) => store.state.rollableTables.find((table) => table.id === tableId && table.campaignId === campaignId);
 
@@ -7417,6 +7495,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const canEditOwn = message.userId === userId && canCampaign(store, userId, message.campaignId, "chat.write");
     if (!canModerate && !canEditOwn) return forbidden(reply, "Missing permission: chat.write or chat.moderate");
     if (message.rollableTableId) return badRequest(reply, "Table draw results cannot be edited");
+    if (message.cardDeckId) return badRequest(reply, "Card plays cannot be edited");
     const parsedBody = parseChatMessageEditBody(request.body, reply);
     if (!parsedBody.ok) return parsedBody.reply;
     const previousBody = message.body;
@@ -17860,6 +17939,7 @@ function prepareProposalChanges(store: StateStore, campaignId: string, userId: s
   for (const [index, rawChange] of value.entries()) {
     const change = proposalChangeFromInput(rawChange);
     if (!change) return { error: "invalid_proposal_change", message: `Proposal change ${index + 1} is invalid` };
+    if (change.entity === "scene" && containsForegroundData(change.data)) return { error: "invalid_proposal_change", message: "Edit the foreground through the scene foreground command" };
     if (change.entity === "scene" && "mapPins" in change.data) return { error: "invalid_proposal_change", message: "Edit map pins through the scene map pin command" };
     changes.push(change);
   }
@@ -19500,7 +19580,7 @@ function normalizeDiceMacroPatch(rawBody: unknown): { ok: true; value: Partial<P
   return { ok: true, value: patch };
 }
 
-const SCENE_PATCH_FIELDS = new Set<keyof ScenePatchBody>(["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "folder", "active", "sortOrder", "fog", "walls", "lights", "annotations", "metadata", "expectedUpdatedAt"]);
+const SCENE_PATCH_FIELDS = new Set<keyof ScenePatchBody>(["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "weather", "folder", "active", "sortOrder", "fog", "walls", "lights", "annotations", "metadata", "expectedUpdatedAt"]);
 
 type SceneGridFields = Partial<Pick<Scene, "width" | "height" | "gridSize" | "gridOrigin" | "gridType" | "visibilityMode">>;
 
@@ -19546,6 +19626,10 @@ function normalizeScenePatch(rawBody: unknown): { ok: true; value: ScenePatchBod
   const gridFields = normalizeSceneGridFields(rawBody);
   if (!gridFields.ok) return gridFields;
   Object.assign(patch, gridFields.value);
+  if ("weather" in rawBody) {
+    if (rawBody.weather !== null && !isSceneWeather(rawBody.weather)) return { ok: false, error: "Scene weather needs a supported effect and intensity from 1 to 100" };
+    patch.weather = rawBody.weather ?? undefined;
+  }
   if ("backgroundAssetId" in rawBody) {
     if (rawBody.backgroundAssetId !== null && (typeof rawBody.backgroundAssetId !== "string" || !rawBody.backgroundAssetId.trim())) {
       return { ok: false, error: "Scene backgroundAssetId must be null or a non-empty string" };
@@ -21133,7 +21217,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
       .code(record.statusCode)
       .header("Idempotency-Replayed", "true")
       .type(record.contentType ?? "application/json")
-      .send(record.contentType?.includes("json") && record.responseBody.includes('"mapPins"') ? projectSceneResponseForUser(store, record.userId!, JSON.parse(record.responseBody)) : record.responseBody);
+      .send(record.contentType?.includes("json") && (record.responseBody.includes('"mapPins"') || record.responseBody.includes('"foregroundTiles"')) ? projectSceneResponseForUser(store, record.userId!, JSON.parse(record.responseBody)) : record.responseBody);
     return true;
   };
 
@@ -21237,6 +21321,8 @@ function idempotencyPathIsEligible(path: string): boolean {
   if (pathname === "/api/v1/auth" || pathname.startsWith("/api/v1/auth/")) return false;
   // A party request owns a campaign- and creator-scoped key for its full lifetime.
   if (/^\/api\/v1\/campaigns\/[^/]+\/party-roll-requests$/.test(pathname)) return false;
+  // Safety signals and votes use private digests and re-project current state on retry.
+  if (/^\/api\/v1\/campaigns\/[^/]+\/table-tools$/.test(pathname)) return false;
   if (pathname === "/api/v1/invites/accept") return false;
   if (pathname === "/api/v1/organization/invites") return false;
   if (/^\/api\/v1\/campaigns\/[^/]+\/invites$/.test(pathname)) return false;
@@ -21392,6 +21478,7 @@ interface CachedSceneVisibility {
   revealPolygons: VisionPolygon[];
   lightPolygons: VisionPolygon[];
   darknessPolygons: VisionPolygon[];
+  foregroundByUser?: Map<string, ResolvedForeground>;
   ownedVisionByStoreTokens: Map<string, VisionPolygon[]>;
   ownedVisionByProvidedTokens: WeakMap<Token[], Map<string, VisionPolygon[]>>;
 }
@@ -21425,7 +21512,9 @@ function isTokenVisibleToUser(store: StateStore, userId: string, campaignId: str
   if (!scene) return false;
   const visibility = sceneVisibilityForCache(store, scene, cache);
   if ("overBudget" in visibility) return false;
-  return isPointVisibleInSceneVision(centerOfToken(token), {
+  const center = centerOfToken(token);
+  if (foregroundForUser(store, userId, scene, visibility)?.covered.some((tile) => foregroundContains(tile, center))) return false;
+  return isPointVisibleInSceneVision(center, {
     visibilityMode: scene.visibilityMode,
     fogActive: visibility.activeFog.length > 0,
     polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility, sceneTokens), ...visibility.lightPolygons]
@@ -21454,14 +21543,38 @@ function campaignMemberUserIds(store: StateStore, campaignId: string): Set<strin
   return new Set(store.state.members.filter((member) => member.campaignId === campaignId).map((member) => member.userId));
 }
 
+function foregroundForUser(store: StateStore, userId: string, scene: Scene, visibility: CachedSceneVisibility): ResolvedForeground | undefined {
+  if (!scene.foregroundTiles?.length) return undefined;
+  const resolved = visibility.foregroundByUser ??= new Map();
+  const cached = resolved.get(userId);
+  if (cached) return cached;
+  const gm = canManageForeground(store, userId, scene.campaignId);
+  const seats = new Set(gm
+    ? store.state.members.filter((member) => member.campaignId === scene.campaignId && member.role === "player").map((member) => member.userId)
+    : canCampaign(store, userId, scene.campaignId, "token.move") ? [userId] : []);
+  const actors = new Set(store.state.actors.filter((actor) => actor.campaignId === scene.campaignId && actor.ownerUserId && seats.has(actor.ownerUserId)).map((actor) => actor.id));
+  // Work from all committed tokens, never the subset in a move batch.
+  const result = resolveForeground(scene, store.state.tokens, gm,
+    (token) => Boolean(token.ownerUserIds?.some((id) => seats.has(id)) || (token.actorId && actors.has(token.actorId))),
+    (point) => isPointVisibleInSceneVision(point, {
+      visibilityMode: scene.visibilityMode,
+      fogActive: visibility.activeFog.length > 0,
+      polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...visibility.lightPolygons],
+    }));
+  resolved.set(userId, result);
+  return result;
+}
+
 function visionSnapshotForUser(store: StateStore, userId: string, campaignId: string, scene: Scene, cache?: TokenVisibilityCache): VisionSnapshot {
   const visibility = sceneVisibilityForCache(store, scene, cache);
   if ("overBudget" in visibility) throw new SceneVisionBudgetError();
   const { activeFog, lightPolygons } = visibility;
+  const foreground = foregroundForUser(store, userId, scene, visibility)?.view;
+  const base = { sceneId: scene.id, userId, ...(foreground && (foreground.entries.length || foreground.raisedTileIds.length) ? { foreground } : {}) };
   if (canReadHiddenTokens(store, userId, campaignId) || (scene.visibilityMode !== "dynamic" && activeFog.length === 0)) {
-    return { sceneId: scene.id, userId, fogActive: false, polygons: lightPolygons };
+    return { ...base, fogActive: false, polygons: lightPolygons };
   }
-  return { sceneId: scene.id, userId, fogActive: true, polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...lightPolygons] };
+  return { ...base, fogActive: true, polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...lightPolygons] };
 }
 
 function ownedVisionPolygonsForUser(store: StateStore, userId: string, scene: Scene, visibility: CachedSceneVisibility, sceneTokens?: Token[]): VisionPolygon[] {
@@ -21518,7 +21631,8 @@ function visionPointSampleForUser(store: StateStore, userId: string, campaignId:
   const illuminatedBy = containingPolygons.filter((polygon) => polygon.source === "light" && polygon.lightingEffect !== "darkness");
   const revealedBy = containingPolygons.filter((polygon) => polygon.source !== "light" && polygon.mode !== "hide");
   const darkness = containingPolygons.filter((polygon) => polygon.lightingEffect === "darkness");
-  const visible = canReadHiddenTokens(store, userId, campaignId) || isPointVisibleInSceneVision(point, { visibilityMode: scene.visibilityMode, fogActive: snapshot.fogActive, polygons: snapshot.polygons });
+  const covered = scene.foregroundTiles?.some((tile) => tile.audience === "players" && tile.kind !== "cue" && !snapshot.foreground?.raisedTileIds.includes(tile.id) && foregroundContains(tile, point));
+  const visible = canReadHiddenTokens(store, userId, campaignId) || (!covered && isPointVisibleInSceneVision(point, { visibilityMode: scene.visibilityMode, fogActive: snapshot.fogActive, polygons: snapshot.polygons }));
   return { sceneId: scene.id, userId, point, fogActive: snapshot.fogActive, visible, revealedBy, hiddenBy, illuminatedBy, blockedBy: visible ? [] : visionBlockersForPoint(store, userId, scene, point) };
 }
 
@@ -22333,6 +22447,13 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
   if (event.type.startsWith("campaign.member.") && isRecord(event.payload) && "source" in event.payload && !canCampaign(store, userId, event.campaignId, "campaign.update")) {
     return redactedRealtimeEvent(event, publicCampaignMember(event.payload));
   }
+  if (event.type === "tableTools.updated") {
+    const safety = isRecord(event.payload) && event.payload.safety === true;
+    return redactedRealtimeEvent(event, tableToolsForEvent(store.state, event.campaignId, userId, safety));
+  }
+  if (event.type === "cardDeck.updated" || event.type === "cardDeck.deleted") {
+    return cardDeckEventForUser(store, event, userId);
+  }
   if (event.type === "partyRoll.updated") {
     const request = store.state.partyRollRequests.find((entry) => entry.id === event.targetId && entry.campaignId === event.campaignId);
     const visible = request && partyRollForUser(store, userId, request);
@@ -22475,7 +22596,7 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
     const readableScene = storedScene ?? (scene?.campaignId === event.campaignId && typeof scene.active === "boolean" ? (scene as Scene) : undefined);
     if (readableScene && !canReadSceneRecord(store, userId, readableScene)) return undefined;
     if (!readableScene && !canAccessPreparedScenes(store, userId, event.campaignId)) return undefined;
-    if (scene && Array.isArray(scene.annotations)) return redactedRealtimeEvent(event, scenePayloadForUser(store, userId, scene as Scene));
+    if (scene && (Array.isArray(scene.annotations) || Array.isArray(scene.foregroundTiles))) return redactedRealtimeEvent(event, scenePayloadForUser(store, userId, scene as Scene));
     if (scene && "fogHistory" in scene && !canCampaign(store, userId, event.campaignId, "token.reveal")) {
       const { fogHistory: _fogHistory, ...playerScene } = scene;
       return { ...event, payload: withoutSceneEditHistory(playerScene as Scene) };
@@ -24363,6 +24484,7 @@ interface CampaignSnapshotResult {
   members: ReturnType<typeof memberSessionInfo>[];
   presences?: CampaignPresence[];
   partyRollRequests: PartyRollRequest[];
+  tableTools: ReturnType<typeof tableToolsForUser>;
   campaignSessions: CampaignSession[];
   worlds: World[];
   worldRecords: WorldRecord[];
@@ -24384,6 +24506,7 @@ interface CampaignSnapshotResult {
   rolls: DiceRoll[];
   diceMacros: DiceMacro[];
   rollableTables: RollableTable[];
+  cardDecks: CardDeck[];
   encounters: Encounter[];
   combats: Combat[];
   proposals: Proposal[];
@@ -24493,6 +24616,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     campaign,
     members: campaignMemberList(store, campaignId, canManage),
     partyRollRequests: store.state.partyRollRequests.filter((entry) => entry.campaignId === campaignId).flatMap((entry) => partyRollForUser(store, userId, entry) ?? []),
+    tableTools: tableToolsForUser(store.state, campaignId, userId),
     campaignSessions: store.state.campaignSessions.filter((session) => session.campaignId === campaignId && (canViewPrep || session.status === "live")).map((session) => (canViewPrep ? session : { ...session, agenda: "", notes: "", encounterIds: session.encounterIds.filter((encounterId) => store.state.combats.some((combat) => combat.active && combat.campaignId === campaignId && combat.encounterId === encounterId)), sceneIds: session.sceneIds.filter((sceneId) => scenes.some((scene) => scene.id === sceneId)) })),
     worlds: canWorld ? store.state.worlds.filter((world) => world.campaignId === campaignId) : [],
     worldRecords: readableWorldRecords,
@@ -24524,6 +24648,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     chat: canChat ? store.state.chat.filter((message) => message.campaignId === campaignId && canReadChatMessage(store, userId, message)) : [],
     rolls: canChat ? store.state.rolls.filter((roll) => roll.campaignId === campaignId && canReadDiceRoll(store, userId, roll, linkedMessagesByRollId.get(roll.id))) : [],
     rollableTables: canDice || canManage ? visibleRollableTables(store.state.rollableTables, campaignId, canManage) : [],
+    cardDecks: visibleCardDecks(store.state, campaignId, userId),
     diceMacros: canDice ? store.state.diceMacros.filter((macro) => macro.campaignId === campaignId && (macro.visibility === "public" || canManage)) : [],
     encounters: store.state.encounters.filter((encounter) => encounter.campaignId === campaignId && (canViewPrep || store.state.combats.some((combat) => combat.campaignId === campaignId && combat.active && combat.encounterId === encounter.id))),
     combats: store.state.combats.filter((combat) => combat.campaignId === campaignId).map((combat) => combatPayloadForUser(store, userId, combat)),
@@ -24539,7 +24664,15 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
 }
 
 const SCENE_EDIT_HISTORY_LIMIT = 50;
-const SCENE_EDITABLE_PATCH_FIELDS: Array<keyof Scene> = ["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "folder", "fog", "walls", "lights", "annotations", "difficultTerrain", "coverOverrides", "metadata"];
+const SCENE_EDITABLE_PATCH_FIELDS: Array<keyof Scene> = ["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "weather", "folder", "fog", "walls", "lights", "annotations", "difficultTerrain", "coverOverrides", "metadata"];
+
+function canSetSceneBackground(store: StateStore, userId: string, campaignId: string, assetId: string): boolean {
+  const asset = store.state.assets.find((candidate) => candidate.id === assetId && candidate.campaignId === campaignId);
+  if (!asset || !isAssetDeliverable(asset) || !canReadAssetRecord(store, userId, asset)) return false;
+  if (asset.mimeType.startsWith("image/")) return true;
+  return isMapVideoMimeType(asset.mimeType) && isMapVideoMetadata(asset.video) && Boolean(asset.storage)
+    && asset.sizeBytes <= mapVideoLimits.bytes && asset.url === `/api/v1/assets/${asset.id}/blob`;
+}
 
 function assignSceneBackgroundAsset(scene: Scene, backgroundAssetId: string): boolean {
   if (scene.backgroundAssetId === backgroundAssetId) return false;
@@ -24557,7 +24690,7 @@ function resetSceneMapCalibration(scene: Scene): void {
 }
 
 function cloneSceneEditableState(scene: Scene): SceneEditableState {
-  return structuredClone({ worldId: scene.worldId, name: scene.name, width: scene.width, height: scene.height, gridType: scene.gridType, gridSize: scene.gridSize, gridOrigin: scene.gridOrigin, visibilityMode: scene.visibilityMode, backgroundAssetId: scene.backgroundAssetId, folder: scene.folder, fog: scene.fog, walls: scene.walls, lights: scene.lights, annotations: scene.annotations, difficultTerrain: scene.difficultTerrain ?? [], coverOverrides: scene.coverOverrides ?? [], metadata: scene.metadata });
+  return structuredClone({ worldId: scene.worldId, name: scene.name, width: scene.width, height: scene.height, gridType: scene.gridType, gridSize: scene.gridSize, gridOrigin: scene.gridOrigin, visibilityMode: scene.visibilityMode, backgroundAssetId: scene.backgroundAssetId, weather: scene.weather, folder: scene.folder, fog: scene.fog, walls: scene.walls, lights: scene.lights, annotations: scene.annotations, foregroundTiles: scene.foregroundTiles, difficultTerrain: scene.difficultTerrain ?? [], coverOverrides: scene.coverOverrides ?? [], metadata: scene.metadata });
 }
 
 /** Snapshots the scene's editable state before a mutation so a GM can undo the last N scene edits. */
@@ -24582,11 +24715,13 @@ function undoSceneEdit(scene: Scene, tokens: Token[]): SceneEditSnapshot | undef
   scene.gridOrigin = restored.gridOrigin;
   scene.visibilityMode = restored.visibilityMode;
   scene.backgroundAssetId = restored.backgroundAssetId;
+  scene.weather = restored.weather;
   scene.folder = restored.folder;
   scene.fog = restored.fog;
   scene.walls = restored.walls;
   scene.lights = restored.lights;
   scene.annotations = restored.annotations;
+  scene.foregroundTiles = restored.foregroundTiles;
   scene.difficultTerrain = restored.difficultTerrain ?? [];
   scene.coverOverrides = restored.coverOverrides ?? [];
   scene.metadata = restored.metadata;
@@ -24609,9 +24744,19 @@ function sceneAnnotationIsPublic(annotation: Pick<SceneAnnotation, "visibility">
   return annotation.visibility === undefined || annotation.visibility === "public";
 }
 
+function canManageForeground(store: StateStore, userId: string, campaignId: string): boolean {
+  return canCampaign(store, userId, campaignId, "campaign.update") && canCampaign(store, userId, campaignId, "token.reveal");
+}
+
 function canExportLinkedSceneContent(store: StateStore, userId: string, archive: CampaignArchive): boolean {
   const campaignId = archive.manifest.campaignId;
   const canReveal = canCampaign(store, userId, campaignId, "token.reveal");
+  if (!canManageForeground(store, userId, campaignId) && (
+    archive.data.scenes.some((scene) => scene.foregroundTiles?.length) ||
+    archive.data.proposals.some((proposal) => [...proposal.changesJson, ...(proposal.inverseChangesJson ?? [])].some((change) =>
+      change.entity === "scene" && containsForegroundData(change.data)) ||
+      proposal.revertGuardsJson?.some((guard) => guard.entity === "scene" && containsForegroundData(guard.expected)))
+  )) return false;
   if (archive.data.journals.some((entry) => !canReadJournalEntry(store, userId, entry)) ||
       archive.data.handouts.some((entry) => !canReadHandout(store, userId, entry))) return false;
   if (archive.data.scenes.some((scene) => scene.mapPins?.some((pin) =>
@@ -24631,10 +24776,12 @@ function canReadMapPinTarget(store: StateStore, userId: string, campaignId: stri
 function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): Scene {
   const stripped = withoutSceneEditHistory(scene);
   let result = stripped;
-  if (scene.mapPins !== undefined) {
-    const current = store.state.scenes.find((item) => item.id === scene.id && item.campaignId === scene.campaignId);
-    result = projectMapPins(stripped, current && canReadSceneRecord(store, userId, current) ? current : undefined,
+  if (scene.mapPins !== undefined || scene.foregroundTiles !== undefined) {
+    const stored = store.state.scenes.find((item) => item.id === scene.id && item.campaignId === scene.campaignId);
+    const current = stored && canReadSceneRecord(store, userId, stored) ? stored : undefined;
+    result = projectMapPins(stripped, current,
       canCampaign(store, userId, scene.campaignId, "token.reveal"), (pin) => canReadMapPinTarget(store, userId, scene.campaignId, pin));
+    if (scene.foregroundTiles !== undefined) result = { ...result, foregroundTiles: projectForegroundTiles(scene, current, canManageForeground(store, userId, scene.campaignId)) };
   }
   if (canCampaign(store, userId, scene.campaignId, "token.reveal")) return result;
   // Fog history records hidden and since-removed fog geometry; it is GM data, like GET /fog/history.
@@ -24661,6 +24808,7 @@ function projectSceneResponseForUser(store: StateStore, userId: string, payload:
     const existing = store.state.scenes.find((scene) => scene.id === sceneId);
     const sceneCampaignId = campaignId ?? existing?.campaignId ?? (typeof data.campaignId === "string" ? data.campaignId : undefined);
     const projectedData = { ...data };
+    delete projectedData.foregroundTile;
     // Proposal changes contain partial scenes without identity fields. Supply
     // their authoritative context for projection, while keeping the wire patch partial.
     const annotationRecords = (value: unknown) => Array.isArray(value) ? value.filter(isRecord).map((annotation) => ({
@@ -24672,14 +24820,14 @@ function projectSceneResponseForUser(store: StateStore, userId: string, payload:
       annotations: annotationRecords(data.annotations),
       ...(data.annotationHistory !== undefined ? { annotationHistory: annotationRecords(data.annotationHistory) } : {}),
     } as unknown as Scene) : undefined;
-    for (const key of ["mapPins", "annotations", "annotationHistory", "sceneEditHistory", "fogHistory"] as const) {
+    for (const key of ["foregroundTiles", "mapPins", "annotations", "annotationHistory", "sceneEditHistory", "fogHistory"] as const) {
       if (data[key] === undefined) continue;
       if (projected && key in projected) projectedData[key] = projected[key];
       else delete projectedData[key];
     }
     return { ...payload, data: projectedData };
   }
-  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.annotations) || Array.isArray(payload.fogHistory))) return scenePayloadForUser(store, userId, payload as unknown as Scene);
+  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.annotations) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles))) return scenePayloadForUser(store, userId, payload as unknown as Scene);
   // Include proposal wrappers and rollback guards: their expected scenes are
   // authoritative internally, but must use the same caller projection on the wire.
   let result = payload;
@@ -24961,6 +25109,17 @@ function requireCampaignPermission(store: StateStore, reply: FastifyReply, heade
   return requireCampaignPermissionForUser(store, reply, headers, userId, campaignId, permission);
 }
 
+function requireTableDisplayAccess(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, userId: string, campaignId: string): true | FastifyReply {
+  if (!store.state.members.some((member) => member.userId === userId && member.campaignId === campaignId)) {
+    return forbidden(reply, "Table display requires campaign membership");
+  }
+  for (const permission of ["campaign.update", "scene.update", "scene.read", "token.read"] as const) {
+    const allowed = requireCampaignPermissionForUser(store, reply, headers, userId, campaignId, permission);
+    if (allowed !== true) return allowed;
+  }
+  return true;
+}
+
 function requireCampaignPermissionForUser(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, userId: string, campaignId: string, permission: PermissionName): true | FastifyReply {
   const activeOrganization = requireCampaignActiveOrganization(store, reply, headers, userId, campaignId);
   if (activeOrganization !== true) return activeOrganization;
@@ -25046,6 +25205,9 @@ function readableAssetIdsForUser(store: StateStore, userId: string, campaignId: 
   const ids = new Set<string>();
   for (const scene of scenes) {
     if (scene.backgroundAssetId) ids.add(scene.backgroundAssetId);
+    for (const tile of scene.foregroundTiles ?? []) {
+      if (tile.audience === "players" && tile.kind === "image" && tile.imageAssetId) ids.add(tile.imageAssetId);
+    }
   }
   const visibleTokens = visibleTokensForUser(
     store,
@@ -25960,10 +26122,13 @@ function removeCampaignRecords(store: StateStore, campaignId: string): void {
   store.state.chat = store.state.chat.filter((item) => item.campaignId !== campaignId);
   store.state.rolls = store.state.rolls.filter((item) => item.campaignId !== campaignId);
   store.state.rollableTables = store.state.rollableTables.filter((table) => table.campaignId !== campaignId);
+  store.state.cardDecks = store.state.cardDecks.filter((deck) => deck.campaignId !== campaignId);
   store.state.diceMacros = store.state.diceMacros.filter((item) => item.campaignId !== campaignId);
   store.state.audioTracks = store.state.audioTracks.filter((item) => item.campaignId !== campaignId);
   store.state.encounters = store.state.encounters.filter((item) => item.campaignId !== campaignId);
   store.state.partyRollRequests = store.state.partyRollRequests.filter((entry) => entry.campaignId !== campaignId);
+  store.state.tableTools = store.state.tableTools.filter((entry) => entry.campaignId !== campaignId);
+  store.state.tableClocks = store.state.tableClocks.filter((clock) => clock.campaignId !== campaignId);
   store.state.campaignSessions = store.state.campaignSessions.filter((item) => item.campaignId !== campaignId);
   store.state.combats = store.state.combats.filter((item) => item.campaignId !== campaignId);
   store.state.proposals = store.state.proposals.filter((item) => item.campaignId !== campaignId);
@@ -28051,13 +28216,14 @@ async function persistUploadedMapAsset(store: StateStore, storage: Pick<AssetSto
   folder?: string;
   tags: string[];
   security?: AssetSecurityScan;
+  video?: MapAsset["video"];
 }) {
-  const { campaignId, body, mimeType, sourceName, checksum, folder, tags, security } = input;
-  const renditionBuild = await buildAssetImageRenditions({ mimeType, name: sourceName }, body);
+  const { campaignId, body, mimeType, sourceName, checksum, folder, tags, security, video } = input;
+  const renditionBuild = video ? { image: undefined, renditions: [], warnings: [] } : await buildAssetImageRenditions({ mimeType, name: sourceName }, body);
   const plannedRenditionBytes = renditionBuild.renditions.reduce((total, rendition) => total + rendition.sizeBytes, 0);
   const quotaExceeded = assetQuotaExceeded(store, campaignId, body.length + plannedRenditionBytes);
   if (quotaExceeded) return { quotaExceeded };
-  const asset: MapAsset = createTimestamped("asset", { campaignId, name: sourceName, url: "", mimeType, sizeBytes: body.length, checksum, folder, tags, lifecycle: defaultAssetLifecycle(), security, image: renditionBuild.image });
+  const asset: MapAsset = createTimestamped("asset", { campaignId, name: sourceName, url: "", mimeType, sizeBytes: body.length, checksum, folder, tags, lifecycle: defaultAssetLifecycle(), security, image: renditionBuild.image, ...(video ? { video } : {}) });
   asset.storage = await storage.put(asset, body);
   const storedRenditions = await storeAssetRenditions(storage, asset, renditionBuild.renditions);
   if (storedRenditions.renditions.length > 0) asset.renditions = storedRenditions.renditions;
@@ -28067,7 +28233,7 @@ async function persistUploadedMapAsset(store: StateStore, storage: Pick<AssetSto
 }
 
 function reusableUploadedAsset(store: StateStore, campaignId: string, checksum: string, sizeBytes: number, mimeType: string): MapAsset | undefined {
-  return store.state.assets.find((asset) => asset.campaignId === campaignId && asset.checksum === checksum && asset.sizeBytes === sizeBytes && asset.mimeType === mimeType && asset.lifecycle?.status !== "archived" && asset.lifecycle?.status !== "deleted" && asset.security?.status === "clean" && Boolean(asset.storage) && isAssetDeliverable(asset));
+  return store.state.assets.find((asset) => asset.campaignId === campaignId && asset.checksum === checksum && asset.sizeBytes === sizeBytes && asset.mimeType === mimeType && (!isMapVideoMimeType(mimeType) || isMapVideoMetadata(asset.video)) && asset.lifecycle?.status !== "archived" && asset.lifecycle?.status !== "deleted" && asset.security?.status === "clean" && Boolean(asset.storage) && isAssetDeliverable(asset));
 }
 
 async function storeAssetRenditions(storage: Pick<AssetStorage, "put">, asset: MapAsset, renditions: BuiltAssetRendition[]): Promise<{ renditions: NonNullable<MapAsset["renditions"]>; warnings: AssetRenditionBuildWarning[] }> {
@@ -29192,10 +29358,12 @@ function broadcastControlledCreatureMutation(broadcast: (event: EngineEvent) => 
 }
 
 function staleWriteConflict(reply: FastifyReply, input: { resourceType: RevisionResourceType; resourceId: string; expectedUpdatedAt: string; currentUpdatedAt: string; current: unknown }): FastifyReply {
-  return reply.code(409).send({ error: "conflict", code: "stale_write", message: `${input.resourceType === "actor" ? "Actor" : input.resourceType === "campaign" ? "Campaign" : input.resourceType === "combat" ? "Combat" : input.resourceType === "item" ? "Item" : input.resourceType === "scene" ? "Scene" : input.resourceType === "token" ? "Token" : input.resourceType === "user" ? "Profile" : "Journal entry"} changed after this action was prepared. Review the latest state and retry.`, resourceType: input.resourceType, resourceId: input.resourceId, expectedUpdatedAt: input.expectedUpdatedAt, currentUpdatedAt: input.currentUpdatedAt, current: input.current });
+  const label = input.resourceType === "user" ? "Profile" : input.resourceType === "journal" ? "Journal entry"
+    : input.resourceType.charAt(0).toUpperCase() + input.resourceType.slice(1).replaceAll("_", " ");
+  return reply.code(409).send({ error: "conflict", code: "stale_write", message: `${label} changed after this action was prepared. Review the latest state and retry.`, resourceType: input.resourceType, resourceId: input.resourceId, expectedUpdatedAt: input.expectedUpdatedAt, currentUpdatedAt: input.currentUpdatedAt, current: input.current });
 }
 
-type RevisionResourceType = "rollable_table" | "actor" | "calculation_override" | "campaign" | "campaign_invite" | "campaign_member" | "campaign_session" | "character_transfer" | "combat" | "content_import" | "item" | "journal" | "organization" | "organization_member" | "plugin_storage" | "scene" | "token" | "user" | "world_record" | "world_relation";
+type RevisionResourceType = "card_deck" | "rollable_table" | "actor" | "calculation_override" | "campaign" | "campaign_invite" | "campaign_member" | "campaign_session" | "character_transfer" | "combat" | "content_import" | "item" | "journal" | "organization" | "organization_member" | "plugin_storage" | "scene" | "token" | "user" | "world_record" | "world_relation";
 
 function advanceCampaignAggregateRevision(store: StateStore, campaignId: string): Campaign | undefined {
   const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId);

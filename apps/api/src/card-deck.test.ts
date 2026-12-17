@@ -1,0 +1,301 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { CampaignArchive, CardDeck, CardDeckAction, CardDeckInput, EngineEvent, StoredCardGame } from "@open-tabletop/core";
+import { describe, expect, it } from "vitest";
+import { buildApp } from "./app.js";
+import { cardFaces, shuffleCards } from "./card-deck.js";
+import { readCardDeckAction, readCardDeckInput } from "./card-deck-validation.js";
+import { MemoryStateStore, type StateStore } from "./store.js";
+import { SqliteStateStore } from "./sqlite-store.js";
+
+const campaign = "/api/v1/campaigns/camp_demo";
+const collection = campaign + "/card-decks";
+const gm = "usr_demo_gm", player = "usr_demo_player", other = "usr_other", observer = "usr_spectator";
+const headers = (userId: string, key: string = randomUUID()) => ({ "x-user-id": userId, "idempotency-key": key });
+const standard: CardDeckInput = {
+  name: "High card", visibility: "public", allowPlayerDraw: true, back: "indigo", contents: { kind: "standard", jokers: true },
+};
+const custom: CardDeckInput = {
+  ...standard, name: "Fate", allowPlayerDraw: false, contents: { kind: "custom", cards: [
+    { name: "Falling star", text: "Trade your luck for a wish.", symbol: "star", copies: 2 },
+    { name: "camp_demo", text: "The threshold", symbol: "key", copies: 1 },
+  ] },
+};
+
+function sandbox() {
+  const store = new MemoryStateStore();
+  for (const userId of [other, observer]) {
+    store.state.users.push({ ...store.state.users[1]!, id: userId, email: userId + "@example.test" });
+    store.state.members.push({ ...store.state.members[1]!, id: "mem_" + userId, userId, role: userId === observer ? "observer" : "player" });
+    store.state.organizationMembers.push({ ...store.state.organizationMembers[1]!, id: "orgmem_" + userId, userId });
+  }
+  store.save();
+  store.flush();
+  return store;
+}
+
+function verifyCards(game: StoredCardGame, size: number) {
+  const cards = [...game.table, ...game.discard, ...game.hands.flatMap((hand) => hand.cards)];
+  expect(new Set(cards.map(({ id }) => id)).size).toBe(cards.length);
+  expect([...game.drawPile, ...cards.map(({ position }) => position)].sort((a, b) => a - b))
+    .toEqual(Array.from({ length: size }, (_, i) => i));
+}
+
+async function harness(store: StateStore = sandbox()) {
+  const app = await buildApp({ store });
+  await app.ready();
+  const create = (input = standard, as = gm, key?: string) => app.inject({ method: "POST", url: collection, headers: headers(as, key), payload: input });
+  const act = (deck: CardDeck, action: CardDeckAction, as = gm, key?: string) => app.inject({
+    method: "POST", url: collection + "/" + deck.id + "/actions", headers: headers(as, key), payload: { expectedUpdatedAt: deck.updatedAt, action },
+  });
+  const view = async (as: string, path = campaign) => {
+    const response = await app.inject({ method: "GET", url: path + "/snapshot", headers: headers(as) });
+    expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
+    return response.json<{ cardDecks: CardDeck[] }>().cardDecks;
+  };
+  const success = async (response: ReturnType<typeof create>) => {
+    const result = await response;
+    expect(result.statusCode, result.body).toBe(200);
+    return result.json<CardDeck>();
+  };
+  const listen = async (as: string) => {
+    const client = new Socket();
+    const socket = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + as, { socket: client });
+    const events: EngineEvent[] = [];
+    socket.on("message", (message: unknown) => {
+      const event = JSON.parse(String(message)) as EngineEvent;
+      if (event.type?.startsWith("cardDeck.") || event.type === "chat.message.created") events.push(event);
+    });
+    return { events, close: () => { socket.terminate(); client.destroy(); } };
+  };
+  return { app, store, create, act, view, listen, success };
+}
+
+describe("card deck rules", () => {
+  it("maps each sequence of uniform integer picks to exactly one permutation and expands standard cards once", () => {
+    const outcomes = new Set<string>();
+    for (let a = 0; a < 4; a++) for (let b = 0; b < 3; b++) for (let c = 0; c < 2; c++) {
+      const picks = [a, b, c], pile = [0, 1, 2, 3];
+      shuffleCards(pile, (max) => { expect(max).toBe(picks.length + 1); return picks.shift()!; });
+      expect(picks).toEqual([]);
+      outcomes.add(pile.join(""));
+    }
+    expect(outcomes.size).toBe(24);
+    for (const jokers of [true, false]) {
+      const faces = cardFaces({ kind: "standard", jokers });
+      expect(faces.length).toBe(jokers ? 54 : 52);
+      expect(new Set(faces.map((face) => face.name)).size).toBe(faces.length);
+    }
+    expect(cardFaces(custom.contents).map((face) => face.name)).toEqual(["Falling star", "Falling star", "camp_demo"]);
+  });
+
+  it("bounds the expanded definition and rejects forged fields, malformed moves and duplicate recipients", () => {
+    const card = { name: "Key", symbol: "key", copies: 1 };
+    for (const cards of [[], [{ ...card, copies: 1.5 }], [{ ...card, copies: 0 }], [{ ...card, copies: 200 }, card], [{ ...card, symbol: "?" }], [{ ...card, text: "x".repeat(241) }]]) {
+      expect(readCardDeckInput({ ...custom, contents: { kind: "custom", cards } })).toBeUndefined();
+    }
+    for (const input of [{ ...standard, name: "   " }, { ...standard, drawPile: [0] }, { ...standard, contents: { kind: "standard", jokers: "true" } }]) {
+      expect(readCardDeckInput(input)).toBeUndefined();
+    }
+    for (const action of [{ type: "draw", count: "2" }, { type: "draw", count: 21 }, { type: "draw", count: 1, userId: other }, { type: "deal", count: 1, userIds: [player, player] }, { type: "play", cardId: "a" }, { type: "shuffle", order: [0] }]) {
+      expect(readCardDeckAction({ action })).toBeUndefined();
+    }
+  });
+
+  it("deals round-robin, scopes snapshots and sockets to each seat and keeps stale conflicts private", async () => {
+    const { app, store, create, act, view, listen, success } = await harness();
+    const first = await listen(player), second = await listen(other);
+    try {
+      const hidden = await success(create({ ...standard, name: "Secret fortune", visibility: "gm_only" }));
+      expect((await act(hidden, { type: "draw", count: 1 }, player)).statusCode).toBe(404);
+      expect(await view(player)).toEqual([]);
+      expect((await app.inject({ method: "GET", url: collection, headers: headers(player) })).json()).toEqual([]);
+      expect((await act(hidden, { type: "deal", userIds: [player], count: 1 })).statusCode).toBe(400);
+      const deck = await success(create());
+      const initial = store.state.cardDecks.find((item) => item.id === deck.id)!.game!.drawPile.slice().reverse();
+      const dealt = await success(act(deck, { type: "deal", count: 2, userIds: [player, other] }));
+      expect(dealt).toMatchObject({ hand: [], size: 54, drawCount: 50, handCounts: [{ userId: player, count: 2 }, { userId: other, count: 2 }] });
+      expect(dealt).not.toHaveProperty("game");
+      expect(dealt).not.toHaveProperty("creation");
+      const a = (await view(player))[0]!, b = (await view(other))[0]!;
+      const faces = cardFaces(standard.contents);
+      expect(a.hand.map((card) => card.face)).toEqual([faces[initial[0]!], faces[initial[2]!]]);
+      expect(b.hand.map((card) => card.face)).toEqual([faces[initial[1]!], faces[initial[3]!]]);
+      expect(a).not.toHaveProperty("contents");
+      expect((await view(observer))[0]!.hand).toHaveLength(0);
+      const outdated = await act(deck, { type: "draw", count: 1 }, player);
+      expect(outdated.statusCode).toBe(409);
+      expect(outdated.json()).toMatchObject({ code: "stale_write", resourceType: "card_deck", current: a });
+      await expect.poll(() => first.events.length).toBe(2);
+      await expect.poll(() => second.events.length).toBe(2);
+      expect(first.events.at(-1)?.payload).toEqual(a);
+      expect(second.events.at(-1)?.payload).toEqual(b);
+      for (const data of [outdated.body, JSON.stringify(first.events), JSON.stringify(dealt), JSON.stringify(store.state.auditLogs)]) {
+        expect(data).not.toContain("Secret fortune");
+        for (const card of b.hand) {
+          expect(data).not.toContain(card.id);
+          expect(data).not.toContain(card.face.name);
+        }
+        expect(data).not.toContain("drawPile");
+      }
+      const forbiddenPlay = { type: "play", cardId: b.hand[0]!.id, faceDown: false } as const;
+      for (const as of [player, gm]) expect((await act(dealt, forbiddenPlay, as)).statusCode).toBe(404);
+      const returned = await success(act(dealt, { type: "recall", from: "hands" }));
+      const hiddenAgain = await success(act(returned, { type: "edit", input: { ...standard, visibility: "gm_only", name: "New secret" } }));
+      await expect.poll(() => first.events.at(-1)?.type).toBe("cardDeck.deleted");
+      expect(JSON.stringify(first.events)).not.toContain("New secret");
+      expect(await view(player)).toEqual([]);
+      expect((await act(hiddenAgain, { type: "draw", count: 1 }, player)).statusCode).toBe(404);
+    } finally { first.close(); second.close(); await app.close(); }
+  });
+
+  it("enforces who can play and moves each card exactly once through hidden plays, passes and selective recall", async () => {
+    const { app, store, create, act, view, success } = await harness();
+    try {
+      expect((await app.inject({ method: "POST", url: collection, headers: { "x-user-id": gm }, payload: standard })).statusCode).toBe(400);
+      expect((await create(standard, player)).statusCode).toBe(403);
+      let deck = await success(create(custom));
+      const url = collection + "/" + deck.id;
+      expect((await app.inject({ method: "POST", url: url + "/actions", headers: headers(gm), payload: { action: { type: "shuffle" } } })).statusCode).toBe(400);
+      expect((await app.inject({ method: "POST", url: url + "/actions", headers: { "x-user-id": gm }, payload: { expectedUpdatedAt: deck.updatedAt, action: { type: "shuffle" } } })).statusCode).toBe(400);
+      expect((await act(deck, { type: "draw", count: 1 }, observer)).statusCode).toBe(403);
+      for (const action of [{ type: "draw", count: 1 }, { type: "shuffle" }, { type: "recall", from: "all" }, { type: "deal", count: 1, userIds: [player] }, { type: "edit", input: standard }] as CardDeckAction[]) {
+        expect((await act(deck, action, player)).statusCode).toBe(403);
+      }
+      for (const userIds of [[player, "absent"], [observer], [player, player]]) {
+        expect((await act(deck, { type: "deal", count: 1, userIds })).statusCode).toBe(400);
+      }
+      expect((await act(deck, { type: "deal", count: 2, userIds: [player, other] })).statusCode).toBe(409);
+      expect((await view(gm))[0]).toEqual(deck);
+      async function move(action: CardDeckAction, as = gm) {
+        deck = await success(act(deck, action, as));
+        verifyCards(store.state.cardDecks[0]!.game!, 3);
+      }
+      await move({ type: "shuffle" });
+      await move({ type: "deal", count: 3, userIds: [player] });
+      expect((await act(deck, { type: "edit", input: standard })).statusCode).toBe(409);
+      expect((await act(deck, { type: "draw", count: 1 })).statusCode).toBe(409);
+      const hand = (await view(player))[0]!.hand;
+      await move({ type: "give", cardId: hand[0]!.id, userId: other }, player);
+      const gift = (await view(other))[0]!.hand[0]!;
+      expect(gift.id).not.toBe(hand[0]!.id);
+      expect(gift.face).toEqual(hand[0]!.face);
+      await move({ type: "play", cardId: gift.id, faceDown: true }, other);
+      const onTable = deck.table[0]!;
+      expect(onTable).not.toHaveProperty("face");
+      expect((await view(gm))[0]!.table).toEqual(deck.table);
+      expect(store.state.chat.at(-1)?.body).not.toContain(gift.face.name);
+      expect((await act(deck, { type: "reveal", cardId: onTable.id }, player)).statusCode).toBe(403);
+      expect((await act(deck, { type: "take", cardId: onTable.id }, gm)).statusCode).toBe(403);
+      await move({ type: "discard", from: "hand", cardId: hand[1]!.id }, player);
+      expect(deck.discard).toEqual([{ id: expect.any(String) }]);
+      await move({ type: "play", cardId: hand[2]!.id, faceDown: true }, player);
+      await move({ type: "revealAll" });
+      expect(deck.table.map((card) => card.face)).toEqual([gift.face, hand[2]!.face]);
+      await move({ type: "discard", from: "table", cardId: onTable.id }, other);
+      expect(deck.discard[1]?.face).toEqual(gift.face);
+      await move({ type: "recall", from: "discard" });
+      expect(deck).toMatchObject({ drawCount: 2, discard: [] });
+      await move({ type: "take", cardId: deck.table[0]!.id }, player);
+      await move({ type: "play", cardId: deck.hand[0]!.id, faceDown: false }, player);
+      const message = store.state.chat.at(-1)!;
+      expect(message.body).toContain(hand[2]!.face.name);
+      expect(message).toMatchObject({ type: "system", cardDeckId: deck.id, userId: player });
+      const edit = await app.inject({ method: "PATCH", url: "/api/v1/chat/messages/" + message.id, headers: headers(player), payload: { body: "Cheat", expectedUpdatedAt: message.updatedAt } });
+      expect(edit.statusCode).toBe(400);
+      await move({ type: "recall", from: "table" });
+      const previous = deck;
+      await move({ type: "draw", count: 2 });
+      await move({ type: "recall", from: "all" });
+      expect(deck).toMatchObject({ drawCount: 3, table: [], hand: [], handCounts: [] });
+      const remove = (as: string, expectedUpdatedAt: string) => app.inject({ method: "DELETE", url: url + "?expectedUpdatedAt=" + encodeURIComponent(expectedUpdatedAt), headers: headers(as) });
+      expect((await remove(player, deck.updatedAt)).statusCode).toBe(403);
+      expect((await remove(gm, previous.updatedAt)).statusCode).toBe(409);
+      expect((await remove(gm, deck.updatedAt)).json()).toEqual({ id: deck.id });
+      expect(await view(player)).toEqual([]);
+      expect(store.state.chat.at(-1)).toEqual(message);
+      expect(store.state.auditLogs.filter((log) => log.action === "cardDeck.shuffle")[0]?.after).toMatchObject({ shuffle: "fisher-yates-crypto-random-int-v1", draw: 3 });
+      expect(JSON.stringify(store.state.auditLogs)).not.toContain("Falling star");
+    } finally { await app.close(); }
+  });
+
+  it("serializes simultaneous moves and preserves order, private hands and replay records across SQLite restarts", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "otte-decks-"));
+    const path = join(dir, "deck.sqlite");
+    let db = new SqliteStateStore(path, { seedDemo: true });
+    let h = await harness(db);
+    try {
+      const created = await h.success(h.create(standard, gm, "create-once"));
+      const draw = () => h.act(created, { type: "draw", count: 3 }, player, "draw-once");
+      const [first, replay] = await Promise.all([draw(), draw()]);
+      expect(first.statusCode, first.body).toBe(200);
+      expect(first.json()).toEqual(replay.json());
+      const drawn = first.json<CardDeck>();
+      expect(drawn.hand.length).toBe(3);
+      const [left, right] = await Promise.all([h.act(drawn, { type: "draw", count: 1 }, gm), h.act(drawn, { type: "draw", count: 1 }, player)]);
+      expect([left.statusCode, right.statusCode].sort()).toEqual([200, 409]);
+      const persisted = structuredClone(db.state.cardDecks);
+      const before = await h.view(player);
+      await h.app.close();
+      db.close();
+      db = new SqliteStateStore(path, { seedDemo: false });
+      h = await harness(db);
+      expect(db.state.cardDecks).toEqual(persisted);
+      expect(await h.view(player)).toEqual(before);
+      const retried = await draw();
+      expect(retried.headers["idempotency-replayed"]).toBe("true");
+      expect(retried.json()).toEqual(drawn);
+      expect((await h.act(created, { type: "draw", count: 2 }, player, "draw-once")).statusCode).toBe(409);
+      db.state.idempotencyRecords = [];
+      expect((await draw()).statusCode).toBe(409);
+      expect((await h.create(standard, gm, "create-once")).headers["idempotency-replayed"]).toBe("true");
+      expect((await h.create(custom, gm, "create-once")).statusCode).toBe(409);
+      expect(db.state.cardDecks).toEqual(persisted);
+      expect(db.state.auditLogs.filter(({ action }) => action === "cardDeck.draw")).toHaveLength(2);
+    } finally {
+      await h.app.close();
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("round-trips definitions and public history with fresh piles, even when IDs regenerate", async () => {
+    const { app, store, create, act, view, success } = await harness();
+    try {
+      const deck = await success(create(custom));
+      const drawn = await success(act(deck, { type: "draw", count: 2 }));
+      const played = await success(act(drawn, { type: "play", cardId: drawn.hand[0]!.id, faceDown: false }));
+      const response = await app.inject({ method: "GET", url: campaign + "/export?scope=selected_collections&collections=chat", headers: headers(gm) });
+      expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
+      const archive = response.json<CampaignArchive>();
+      expect(archive.data.cardDecks).toEqual([{ id: deck.id, campaignId: deck.campaignId, input: custom, createdAt: deck.createdAt, updatedAt: played.updatedAt }]);
+      expect(response.body).not.toContain(drawn.hand[1]!.id);
+      expect(response.body).not.toContain("drawPile");
+      const fromArchive = (payload: object) => app.inject({ method: "POST", url: "/api/v1/import/campaign", headers: headers(gm), payload });
+      const imported = await fromArchive({ archive, regenerateIds: true });
+      expect(imported.statusCode, imported.body.slice(0, 300)).toBe(200);
+      const [newCampaign] = imported.json().importedCampaignIds;
+      const copy = (await view(gm, "/api/v1/campaigns/" + newCampaign))[0]!;
+      expect(copy.id).not.toBe(deck.id);
+      expect(copy).toMatchObject({ ...custom, drawCount: 3, hand: [], table: [], discard: [] });
+      expect(store.state.chat.find((entry) => entry.campaignId === newCampaign)?.cardDeckId).toBe(copy.id);
+      expect((await act(copy, { type: "shuffle" })).statusCode).toBe(404);
+      const restore = { archive, scope: "selected_collections", collections: ["cardDecks"], expectedUpdatedAt: store.state.campaigns.find((item) => item.id === deck.campaignId)!.updatedAt };
+      for (const patch of [{ game: store.state.cardDecks[0]!.game }, { input: { ...custom, contents: { kind: "custom", cards: [] } } }]) {
+        const invalid = structuredClone(restore);
+        Object.assign(invalid.archive.data.cardDecks[0]!, patch);
+        expect((await fromArchive(invalid)).statusCode).toBe(400);
+      }
+      const restored = await fromArchive(restore);
+      expect(restored.statusCode, restored.body.slice(0, 300)).toBe(200);
+      const fresh = (await view(gm))[0]!;
+      expect(fresh).toMatchObject({ ...custom, drawCount: 3, table: [], handCounts: [] });
+      expect((await act(played, { type: "shuffle" })).statusCode).toBe(409);
+      const draw = await success(act(fresh, { type: "draw", count: 3 }));
+      expect(draw.hand.map((card) => card.face.name).sort()).toEqual(["Falling star", "Falling star", "camp_demo"]);
+    } finally { await app.close(); }
+  });
+});

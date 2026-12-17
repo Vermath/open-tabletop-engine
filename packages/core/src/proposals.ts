@@ -734,8 +734,11 @@ function proposalDeleteDependencyKeys(
       if (
         item.campaignId === campaignId &&
         (item.backgroundAssetId === id ||
+          item.foregroundTiles?.some((tile) => tile.imageAssetId === id) ||
           item.sceneEditHistory?.some(
-            (snapshot) => snapshot.state.backgroundAssetId === id,
+            (snapshot) =>
+              snapshot.state.backgroundAssetId === id ||
+              snapshot.state.foregroundTiles?.some((tile) => tile.imageAssetId === id),
           ))
       )
         add("scene", item.id);

@@ -1,4 +1,6 @@
 import { campaignCharacterClaimRoster } from "./character-claims.js";
+import { restoreCardDeck } from "./card-deck.js";
+import { TABLE_CLOCK_LIMIT } from "./table-tools.js";
 import { createHash } from "node:crypto";
 import { createId, createTimestamped, emptyState, normalizeEngineState, nowIso, type Actor, type Campaign, type CampaignMember, type CampaignArchive, type CampaignArchiveFile, type Combat, type ContentImportAppliedRecord, type ContentImportEntity, type ContentImportEntityKind, type ContentImportSource, type Encounter, type EngineState, type Handout, type Item, type JournalEntry, type MapAsset, type PermissionName, type Proposal, type ProposalChange, type Scene, type Token, type User, type World } from "@open-tabletop/core";
 import { assetStorageKey, type AssetStorage } from "./asset-storage.js";
@@ -91,9 +93,11 @@ export const exportSelectableArchiveCollections = [
   "rolls",
   "diceMacros",
   "rollableTables",
+  "cardDecks",
   "audioTracks",
   "encounters",
   "campaignSessions",
+  "tableClocks",
   "combats",
   "compendia",
   "proposals",
@@ -292,6 +296,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     changed = add("rolls", rollIds) || changed;
 
     changed = add("rollableTables", data.chat.flatMap((record) => record.rollableTableId ? [record.rollableTableId] : [])) || changed;
+    changed = add("cardDecks", data.chat.flatMap((record) => record.cardDeckId ? [record.cardDeckId] : [])) || changed;
 
     const messageIds = data.chat.map((record) => record.replyToMessageId).filter((id): id is string => Boolean(id));
     changed = add("chat", messageIds) || changed;
@@ -321,6 +326,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
 
     const assetIds = [
       ...data.scenes.map((record) => record.backgroundAssetId),
+      ...data.scenes.flatMap((scene) => scene.foregroundTiles?.map((tile) => tile.imageAssetId) ?? []),
       ...data.tokens.map((record) => record.imageAssetId),
       ...data.actors.map((record) => record.imageAssetId),
       ...data.handouts.flatMap((record) => record.assetIds ?? [])
@@ -450,7 +456,10 @@ export function archiveForExportScope(
   data.auditLogs = archive.data.auditLogs.filter((log) => log.targetId !== undefined && includedIds.has(log.targetId));
   closeArchiveRecordDependencies(data, archive.data);
   const assetIds = new Set<string>();
-  for (const scene of data.scenes) if (scene.backgroundAssetId) assetIds.add(scene.backgroundAssetId);
+  for (const scene of data.scenes) {
+    if (scene.backgroundAssetId) assetIds.add(scene.backgroundAssetId);
+    for (const tile of scene.foregroundTiles ?? []) if (tile.imageAssetId) assetIds.add(tile.imageAssetId);
+  }
   for (const token of data.tokens) if (token.imageAssetId) assetIds.add(token.imageAssetId);
   for (const actor of data.actors) if (actor.imageAssetId) assetIds.add(actor.imageAssetId);
   for (const handout of data.handouts) for (const assetId of handout.assetIds ?? []) assetIds.add(assetId);
@@ -1034,9 +1043,11 @@ export const operatorSelectableArchiveCollections = [
   "rolls",
   "diceMacros",
   "rollableTables",
+  "cardDecks",
   "audioTracks",
   "encounters",
   "campaignSessions",
+  "tableClocks",
   "combats",
   "contentImports",
   "fogPresets"
@@ -1066,7 +1077,8 @@ export function archiveImportDependencyWarnings(scope: "all" | "assets_only" | "
     items: ["worlds", "actors"],
     journals: ["worlds", "assets"],
     handouts: ["worlds", "assets"],
-    chat: archive.data.chat.some((message) => message.rollableTableId) ? ["rolls", "rollableTables"] : ["rolls"],
+    chat: ["rolls", ...(archive.data.chat.some((message) => message.rollableTableId) ? ["rollableTables" as const] : []),
+      ...(archive.data.chat.some((message) => message.cardDeckId) ? ["cardDecks" as const] : [])],
     encounters: ["worlds", "actors", "tokens"],
     campaignSessions: ["scenes", "encounters", "journals"],
     combats: ["actors", "tokens", "scenes"],
@@ -1112,9 +1124,11 @@ export const regeneratableArchiveCollections = [
   "rolls",
   "diceMacros",
   "rollableTables",
+  "cardDecks",
   "audioTracks",
   "encounters",
   "campaignSessions",
+  "tableClocks",
   "combats",
   "proposals",
   "aiThreads",
@@ -1146,9 +1160,11 @@ export const archiveIdPrefixes: Record<(typeof regeneratableArchiveCollections)[
   rolls: "roll",
   diceMacros: "mac",
   rollableTables: "tbl",
+  cardDecks: "deck",
   audioTracks: "audio",
   encounters: "enc",
   campaignSessions: "cses",
+  tableClocks: "clock",
   combats: "cmb",
   proposals: "prop",
   aiThreads: "thr",
@@ -1180,12 +1196,20 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: { u
   }
 
   const remappedData = remapArchiveReferences(data, idMap) as EngineState;
+  for (const [index, clock] of data.tableClocks.entries()) {
+    Object.assign(remappedData.tableClocks[index]!, { label: clock.label, color: clock.color });
+  }
   // Package identities live outside the campaign-record ID namespace. Restore
   // only known domain fields; retain historical remapping inside arbitrary data.
   for (const [index, table] of data.rollableTables.entries()) {
     Object.assign(remappedData.rollableTables[index]!, { name: table.name, entries: table.entries, category: table.category, visibility: table.visibility });
   }
+  // A card name or description can happen to equal a campaign record ID.
+  for (const [index, deck] of data.cardDecks.entries()) remappedData.cardDecks[index]!.input = deck.input;
   for (const [index, scene] of data.scenes.entries()) {
+    if (scene.foregroundTiles) remappedData.scenes[index]!.foregroundTiles = scene.foregroundTiles.map((tile) => ({
+      ...tile, ...(tile.imageAssetId ? { imageAssetId: idMap.get(tile.imageAssetId) ?? tile.imageAssetId } : {}),
+    }));
     if (scene.mapPins) remappedData.scenes[index]!.mapPins = scene.mapPins.map((pin) => ({ ...pin, targetId: idMap.get(pin.targetId) ?? pin.targetId }));
   }
   for (const [index, campaign] of data.campaigns.entries()) {
@@ -1455,6 +1479,7 @@ export function archiveWithoutConflicts(archive: CampaignArchive, conflicts: Arr
 }
 
 export function mergeArchive(state: EngineState, archive: CampaignArchive): Record<keyof EngineState, number> {
+  const existingDecks = new Map(state.cardDecks.map((deck) => [deck.id, deck]));
   const archivedFileAssetIds = new Set((archive.files ?? []).map((file) => file.assetId));
   const importedAssets = archive.data.assets.map((asset) => {
     if (!archivedFileAssetIds.has(asset.id)) {
@@ -1507,6 +1532,7 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     chat: upsertRecords(state.chat, archive.data.chat),
     rolls: upsertRecords(state.rolls, archive.data.rolls),
     rollableTables: upsertRecords(state.rollableTables, archive.data.rollableTables ?? []),
+    cardDecks: upsertRecords(state.cardDecks, (archive.data.cardDecks ?? []).map((deck) => restoreCardDeck(deck, existingDecks.get(deck.id)))),
     diceMacros: upsertRecords(state.diceMacros, archive.data.diceMacros ?? []),
     audioTracks: upsertRecords(state.audioTracks, archive.data.audioTracks ?? []),
     encounters: upsertRecords(state.encounters, archive.data.encounters),
@@ -1529,6 +1555,8 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     campaignArchiveImportOperations: 0,
     fogPresets: upsertRecords(state.fogPresets, archive.data.fogPresets ?? []),
     partyRollRequests: 0,
+    tableTools: 0,
+    tableClocks: upsertRecords(state.tableClocks, archive.data.tableClocks ?? []),
     campaignWebhooks: 0,
     campaignWebhookDeliveries: 0,
     idempotencyRecords: 0,
@@ -1634,6 +1662,15 @@ export function archiveReferenceProtection(
   const protectedCampaignIds = new Set<string>();
   const existingCampaignIds = new Set(state.campaigns.map((campaign) => campaign.id));
   const knownCampaignIds = new Set([...existingCampaignIds, ...archive.data.campaigns.map((campaign) => campaign.id)]);
+  if (archive.data.tableClocks.length) {
+    const byCampaign = new Map<string, Set<string>>();
+    for (const clock of [...state.tableClocks, ...archive.data.tableClocks]) {
+      const ids = byCampaign.get(clock.campaignId) ?? new Set<string>();
+      ids.add(clock.id);
+      if (ids.size > TABLE_CLOCK_LIMIT) return { ok: false, error: "Too many progress clocks for one campaign" };
+      byCampaign.set(clock.campaignId, ids);
+    }
+  }
   const resolving = new Set<string>();
 
   const recordFor = (collection: ReferenceCollection, id: string): ReferenceRecord | undefined => {
@@ -1694,6 +1731,10 @@ export function archiveReferenceProtection(
   }
 
   for (const scene of archive.data.scenes) {
+    for (const tile of scene.foregroundTiles ?? []) {
+      const error = validateReference(scene.campaignId, "assets", tile.imageAssetId, `Foreground ${tile.id}`, true);
+      if (error) return { ok: false, error };
+    }
     for (const pin of scene.mapPins ?? []) {
       const error = validateReference(scene.campaignId, pin.targetType === "journal" ? "journals" : "handouts", pin.targetId, `Map pin ${pin.id}`);
       if (error) return { ok: false, error };
@@ -1745,6 +1786,7 @@ export function archiveReferenceProtection(
       validateReference(message.campaignId, "scenes", message.sceneId, `Chat message ${message.id}`) ??
       validateReference(message.campaignId, "rolls", message.rollId, `Chat message ${message.id}`) ??
       validateReference(message.campaignId, "rollableTables", message.rollableTableId, `Chat message ${message.id}`, false) ??
+      validateReference(message.campaignId, "cardDecks", message.cardDeckId, `Chat message ${message.id}`, false) ??
       validateReference(message.campaignId, "chat", message.replyToMessageId, `Chat message ${message.id}`, false);
     if (error) return { ok: false, error };
   }

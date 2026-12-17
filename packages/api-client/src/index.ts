@@ -25,6 +25,8 @@ import type {
   CampaignSession,
   PartyRollRequest,
   PartyRollChoice,
+  TableTools,
+  TableToolsCommand,
   CharacterClaimOption,
   CharacterClaimResult,
   CharacterTransfer,
@@ -92,6 +94,9 @@ import type {
   DiceMacro,
   RollableTable,
   RollableTableInput,
+  CardDeck,
+  CardDeckActionRequest,
+  CardDeckInput,
   DiceRoll,
   DiceRollFairness,
   Encounter,
@@ -133,6 +138,7 @@ import type {
   SystemCapability,
   SystemManifestData,
   SystemManifestIdentity,
+  TableDisplayResponse,
   Token,
   TokenMoveBatchRequest,
   TokenMoveBatchResult,
@@ -149,6 +155,7 @@ import type {
 } from "@open-tabletop/api-contracts";
 
 export { campaignArchiveStreamContentType };
+export type { TableDisplayBoard, TableDisplayResponse } from "@open-tabletop/api-contracts";
 export type { DeclarativeActionRequest, DeclarativeActorSheet, DeclarativeQuickRoll, DeclarativeResourceCost, SystemManifestIdentity };
 
 export interface OpenTabletopClientOptions {
@@ -661,6 +668,7 @@ export interface CampaignSnapshot {
   members: CampaignSnapshotMember[];
   presences: CampaignPresence[];
   partyRollRequests?: PartyRollRequest[];
+  tableTools?: TableTools;
   campaignSessions: CampaignSession[];
   worlds: World[];
   worldRecords: WorldRecord[];
@@ -682,6 +690,7 @@ export interface CampaignSnapshot {
   rolls: DiceRoll[];
   diceMacros: DiceMacro[];
   rollableTables: RollableTable[];
+  cardDecks: CardDeck[];
   encounters: Encounter[];
   combats: Combat[];
   proposals: Proposal[];
@@ -3082,6 +3091,14 @@ export class OpenTabletopClient {
     return this.get(routes.partyRollChoices(campaignId));
   }
 
+  async tableTools(campaignId: string): Promise<TableTools> {
+    return this.get(routes.tableTools(campaignId));
+  }
+
+  async updateTableTools(campaignId: string, command: TableToolsCommand, idempotencyKey: string): Promise<TableTools> {
+    return this.post(routes.tableTools(campaignId), command, { "Idempotency-Key": idempotencyKey });
+  }
+
   async requestPartyRoll(campaignId: string, input: { rollId: string; actorIds: string[] }, idempotencyKey: string): Promise<{ id: string }> {
     return this.post(routes.partyRollRequests(campaignId), input, { "Idempotency-Key": idempotencyKey });
   }
@@ -3389,9 +3406,12 @@ export class OpenTabletopClient {
 
   async updateScene(
     sceneId: string,
-    input: Omit<Partial<Scene>, "worldId" | "mapPins"> & {
+    input: Omit<Partial<Scene>, "worldId" | "mapPins" | "foregroundTiles" | "weather" | "backgroundAssetId"> & {
       worldId?: string | null;
+      weather?: Scene["weather"] | null;
+      backgroundAssetId?: string | null;
       mapPin?: NonNullable<Scene["mapPins"]>[number] | { remove: string };
+      foregroundTile?: NonNullable<Scene["foregroundTiles"]>[number] | { remove: string };
       expectedUpdatedAt: string;
     },
     idempotencyKey: string,
@@ -3477,6 +3497,10 @@ export class OpenTabletopClient {
 
   async campaignCall(campaignId: string): Promise<CampaignCallResponse> {
     return this.get(routes.campaignCall(campaignId));
+  }
+
+  async campaignTableDisplay(campaignId: string): Promise<TableDisplayResponse> {
+    return this.get(routes.campaignTableDisplay(campaignId));
   }
 
   async fogPresets(campaignId: string): Promise<FogPreset[]> {
@@ -4146,6 +4170,22 @@ export class OpenTabletopClient {
       parameters.set("historyLimit", String(historyLimit));
     const query = parameters.size > 0 ? `?${parameters.toString()}` : "";
     return this.get(`${routes.campaignSnapshot(campaignId)}${query}`);
+  }
+
+  async cardDecks(campaignId: string): Promise<CardDeck[]> {
+    return this.get(routes.cardDecks(campaignId));
+  }
+
+  async createCardDeck(campaignId: string, input: CardDeckInput, idempotencyKey: string): Promise<CardDeck> {
+    return this.post(routes.cardDecks(campaignId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async actOnCardDeck(campaignId: string, deckId: string, input: CardDeckActionRequest, idempotencyKey: string): Promise<CardDeck> {
+    return this.post(routes.cardDeckActions(campaignId, deckId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async deleteCardDeck(campaignId: string, deckId: string, expectedUpdatedAt: string, idempotencyKey: string): Promise<{ id: string }> {
+    return this.delete(`${routes.cardDeck(campaignId, deckId)}?${new URLSearchParams({ expectedUpdatedAt })}`, undefined, { "Idempotency-Key": idempotencyKey });
   }
 
   async rollableTables(campaignId: string): Promise<RollableTable[]> {

@@ -696,6 +696,23 @@ describe("proposal domain semantics", () => {
         return `scene:${scene.id}`;
       },
     },
+    ...[false, true].map((history) => ({
+      name: history ? "an earlier foreground" : "a foreground image",
+      link(state: EngineState, assetId: string): string {
+        const scene = state.scenes[0]!;
+        const foregroundTiles = [{
+          id: "loft", label: "Loft", kind: "image" as const, audience: "gm" as const,
+          x: 0, y: 0, width: 80, height: 80, imageAssetId: assetId,
+        }];
+        if (history) {
+          scene.sceneEditHistory = [{
+            id: "scene_edit_earlier_roof", at: "2026-07-10T00:00:00.000Z", kind: "update",
+            state: sceneEditableState(scene, { foregroundTiles }),
+          }];
+        } else scene.foregroundTiles = foregroundTiles;
+        return `scene:${scene.id}`;
+      },
+    })),
     {
       name: "scene edit history",
       link(state: EngineState, assetId: string): string {

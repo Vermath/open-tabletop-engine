@@ -1,5 +1,9 @@
 import { validTableEntries } from "./rollable-tables.js";
+import { validArchivedCardDeck } from "./card-deck-validation.js";
 import { validMapPinCollection } from "./scene-map-pins.js";
+import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, mapVideoLimits } from "@open-tabletop/core";
+import { validArchivedTableClock } from "./table-tools.js";
+import { validForegroundCollection } from "./scene-foreground.js";
 import { createHash } from "node:crypto";
 import { sceneGridTypes, emptyState, type Actor, type CampaignArchive, type EngineState, type Item } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID, validateDnd5eSrdActor, validateDnd5eSrdItem } from "@open-tabletop/system-sdk";
@@ -24,6 +28,11 @@ const nonNegativeNumber = (value: unknown): boolean => finiteNumber(value) && (v
 const nonNegativeInteger = (value: unknown): boolean => Number.isInteger(value) && (value as number) >= 0;
 const recordValue = (value: unknown): boolean => isRecord(value);
 const arrayValue = (value: unknown): boolean => Array.isArray(value);
+
+function sceneStates(scene: Record<string, unknown>): Record<string, unknown>[] {
+  const history = Array.isArray(scene.sceneEditHistory) ? scene.sceneEditHistory : [];
+  return [scene, ...history.flatMap((entry) => isRecord(entry) && isRecord(entry.state) ? [entry.state] : [])];
+}
 const stringArray = (value: unknown): boolean => Array.isArray(value) && value.every(nonEmptyString);
 const timestamp = (value: unknown): boolean => typeof value === "string" && Number.isFinite(Date.parse(value));
 const oneOf = (...values: string[]) => (value: unknown): boolean => typeof value === "string" && values.includes(value);
@@ -128,6 +137,7 @@ const archiveRecordRules: Partial<Record<keyof EngineState, FieldRule[]>> = {
     ids("recipientUserIds")
   ],
   rolls: [id("campaignId"), id("userId"), name("formula"), enumeration("visibility", "public", "gm_only", "whisper"), array("terms"), number("total")],
+  cardDecks: [id("campaignId"), object("input")],
   rollableTables: [id("campaignId"), { field: "name", valid: (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 100, expected: "a table name of 1 to 100 characters" },
     enumeration("category", "loot", "encounter", "rumor"), enumeration("visibility", "public", "gm_only"),
     { field: "entries", valid: validTableEntries, expected: "1 to 100 weighted text entries" }],
@@ -143,6 +153,7 @@ const archiveRecordRules: Partial<Record<keyof EngineState, FieldRule[]>> = {
     nonNegative("volume")
   ],
   encounters: [id("campaignId"), name("name"), text("summary"), ids("tokenIds")],
+  tableClocks: [id("campaignId")],
   campaignSessions: [
     id("campaignId"),
     enumeration("status", "planned", "live", "completed"),
@@ -239,6 +250,9 @@ export function validateCampaignArchiveShape(
     if (collection === "partyRollRequests" && records.length > 0) {
       return { ok: false, error: "Live party roll requests belong to the original table" };
     }
+    if (collection === "tableTools" && records.length > 0) {
+      return { ok: false, error: "Live table tools and ballots belong to the original table" };
+    }
     if (collection === "campaignArchiveImportOperations" && records.length > 0) {
       return { ok: false, error: "Campaign archive operational recovery data is not portable" };
     }
@@ -279,6 +293,15 @@ export function validateCampaignArchiveShape(
     return { ok: false, error: `Campaign archive manifest assetFileCount ${manifest.assetFileCount} does not match ${files.length} embedded files` };
   }
   const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
+  for (const scene of Array.isArray(data.scenes) ? data.scenes.filter(isRecord) : []) {
+    for (const tile of sceneStates(scene).flatMap((state) => Array.isArray(state.foregroundTiles) ? state.foregroundTiles : [])) {
+      if (!tile.imageAssetId) continue;
+      const image = assetsById.get(tile.imageAssetId);
+      if (!image || image.campaignId !== scene.campaignId || typeof image.mimeType !== "string" || !/^image\/(png|jpeg|webp|avif|gif)$/i.test(image.mimeType)) {
+        return { ok: false, error: "Archive foreground images must reference image assets in the same campaign" };
+      }
+    }
+  }
   const seenFileAssetIds = new Set<string>();
   let embeddedAssetBytes = 0;
   for (let index = 0; index < files.length; index += 1) {
@@ -363,6 +386,9 @@ export function campaignArchiveAssetMaxFiles(): number {
 }
 
 function validateNestedArchiveRecord(collection: string, record: Record<string, unknown>): string | undefined {
+  if (collection === "cardDecks" && !validArchivedCardDeck(record)) return "Expected a valid deck definition without live hands, piles or draw order";
+  if (collection === "chat" && record.cardDeckId !== undefined && !nonEmptyString(record.cardDeckId)) return "cardDeckId must be an identifier";
+  if (collection === "tableClocks" && !validArchivedTableClock(record)) return "Invalid progress clock";
   if (collection === "chat" && record.rollableTableId !== undefined && !nonEmptyString(record.rollableTableId)) return "rollableTableId must be an identifier";
   if (collection === "journals") {
     if (record.kind !== undefined && !oneOf("folder", "entry")(record.kind)) return "kind must be folder or entry";
@@ -402,10 +428,17 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
       if (revisionError) return revisionError;
     }
   }
+  if (collection === "assets" && record.video !== undefined) {
+    if (!isMapVideoMimeType(record.mimeType) || !isMapVideoMetadata(record.video) || record.image !== undefined || record.renditions !== undefined
+        || typeof record.sizeBytes !== "number" || record.sizeBytes <= 0 || record.sizeBytes > mapVideoLimits.bytes) {
+      return "video must describe a bounded MP4 or WebM map";
+    }
+  }
   if (collection === "scenes") {
     if (record.mapPins !== undefined && !validMapPinCollection(record.mapPins)) return "mapPins must contain valid distinct journal or handout pins";
-    const gridStates = [record, ...(Array.isArray(record.sceneEditHistory) ? record.sceneEditHistory.flatMap((entry) => isRecord(entry) && isRecord(entry.state) ? [entry.state] : []) : [])];
-    for (const gridState of gridStates) {
+    for (const gridState of sceneStates(record)) {
+      if (gridState.weather !== undefined && !isSceneWeather(gridState.weather)) return "weather needs a supported effect and intensity from 1 to 100";
+      if (gridState.foregroundTiles !== undefined && !validForegroundCollection(gridState.foregroundTiles, gridState.width, gridState.height)) return "foregroundTiles must contain valid distinct areas inside the scene";
       for (const field of ["annotations", "annotationHistory"]) {
         const entries = gridState[field];
         if (entries === undefined) continue;

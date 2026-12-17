@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { CampaignArchive, MapAsset } from "@open-tabletop/core";
+import { isMapVideoMimeType } from "@open-tabletop/core";
+import { inspectMapVideo } from "./map-video.js";
 import type { ClaimedCampaignArchiveStreamFiles } from "./archive-stream.js";
 import type { AssetStorage } from "./asset-storage.js";
 
@@ -136,6 +138,28 @@ async function restorePreparedArchiveAssetFiles(
   stagingDirectory: string,
   options: ArchiveAssetRestoreOptions,
 ): Promise<ArchiveAssetRestoreTransaction> {
+
+  // Validate both archive formats against the staged bytes, including dry runs.
+  // A valid checksum does not establish the kind or dimensions of a video track.
+  try {
+    for (const { archiveAsset, bodyPath } of entries) {
+      if (!isMapVideoMimeType(archiveAsset.mimeType)) continue;
+      throwIfArchiveRestoreAborted(options.signal);
+      const file = await open(bodyPath, "r");
+      try {
+        const video = await inspectMapVideo(file, archiveAsset.mimeType);
+        if (!video || video.width !== archiveAsset.video?.width || video.height !== archiveAsset.video.height
+            || video.durationMs !== archiveAsset.video.durationMs) {
+          throw new ArchiveAssetRestoreError(`Invalid video or mismatched video metadata for asset ${archiveAsset.id}`);
+        }
+      } finally {
+        await file.close();
+      }
+    }
+  } catch (error) {
+    await removeStagingDirectory(stagingDirectory);
+    throw error;
+  }
 
   if (options.dryRun) {
     await removeStagingDirectory(stagingDirectory);

@@ -20,6 +20,8 @@ const scimRoutesSource = readFileSync(new URL("./scim-routes.ts", import.meta.ur
 const adminAssetRoutesSource = readFileSync(new URL("./admin-asset-routes.ts", import.meta.url), "utf8");
 const routeSources = [
   { name: "app.ts", source: appSource },
+  { name: "table-display-routes.ts", source: readFileSync(new URL("./table-display-routes.ts", import.meta.url), "utf8") },
+  { name: "card-deck-routes.ts", source: readFileSync(new URL("./card-deck-routes.ts", import.meta.url), "utf8") },
   { name: "calculation-override-routes.ts", source: calculationOverrideRoutesSource },
   { name: "campaign-session-routes.ts", source: campaignSessionRoutesSource },
   { name: "campaign-webhook-routes.ts", source: campaignWebhookRoutesSource },

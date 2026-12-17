@@ -54,6 +54,8 @@ const routeSources = [
   { name: "asset-operations.ts", source: assetOperationsSource },
   { name: "campaign-session-routes.ts", source: campaignSessionRoutesSource },
   { name: "party-roll-routes.ts", source: readFileSync(new URL("./party-roll-routes.ts", import.meta.url), "utf8") },
+  { name: "card-deck-routes.ts", source: readFileSync(new URL("./card-deck-routes.ts", import.meta.url), "utf8") },
+  { name: "table-tools-routes.ts", source: readFileSync(new URL("./table-tools-routes.ts", import.meta.url), "utf8") },
   { name: "campaign-webhook-routes.ts", source: campaignWebhookRoutesSource },
   { name: "scene-delegation-routes.ts", source: sceneDelegationRoutesSource },
   { name: "dnd-monster-variant-routes.ts", source: dndMonsterVariantRoutesSource },
@@ -166,6 +168,7 @@ const APPEND_ONLY_IDEMPOTENCY_RULES: readonly RegExp[] = [
   /^POST \/api\/v1\/dice\/roll$/,
   /^POST \/api\/v1\/campaigns\/:[^/]+\/dice-macros$/,
   /^POST \/api\/v1\/campaigns\/:[^/]+\/rollable-tables(?:\/:[^/]+\/draw)?$/,
+  /^POST \/api\/v1\/campaigns\/:[^/]+\/card-decks$/,
   /^POST \/api\/v1\/campaigns\/:[^/]+\/audio$/,
   /^POST \/api\/v1\/chat\/messages$/,
   /^POST \/api\/v1\/campaigns\/:[^/]+\/content-imports\/preview$/,
@@ -288,7 +291,9 @@ describe("non-AI mutation route contract", () => {
   const centralDescriptors = extractCentralGuardDescriptors(appSource);
 
   it("keeps the current mutation inventory explicit and classified", () => {
-    expect(routes).toHaveLength(268);
+    expect(routes).toHaveLength(272);
+    expect(routes.filter((route) => route.sourceName === "card-deck-routes.ts")).toHaveLength(3);
+    expect(routes.filter((route) => route.sourceName === "table-tools-routes.ts")).toHaveLength(1);
     expect(routes.filter((route) => route.sourceName === "party-roll-routes.ts")).toHaveLength(2);
     expect(routes.filter((route) => route.sourceName === "app.ts")).toHaveLength(221);
     expect(routes.filter((route) => route.sourceName === "calculation-override-routes.ts")).toHaveLength(2);

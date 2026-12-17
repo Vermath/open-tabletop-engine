@@ -41,6 +41,7 @@ const entryId = "jnl_client";
 const messageId = "msg_client";
 const macroId = "mac_client";
 const tableId = "tbl_client";
+const deckId = "deck_client";
 const rollId = "roll_client";
 const audioTrackId = "aud_client";
 const combatId = "cmb_client";
@@ -1864,6 +1865,8 @@ describe("OpenTabletopClient", () => {
       client.partyRollChoices(campaignId),
       client.requestPartyRoll(campaignId, { rollId: "skill-perception", actorIds: [actorId] }, "party-roll-client"),
       client.answerPartyRoll(campaignId, partyRequestId, actorId),
+      client.tableTools(campaignId),
+      client.updateTableTools(campaignId, { action: "pause.request" }, "table-tools-client"),
       client.campaignSessions(campaignId),
       client.createCampaignSession(
         campaignId,
@@ -2101,6 +2104,7 @@ describe("OpenTabletopClient", () => {
         "annotation-delete-client",
       ),
       client.campaignCall(campaignId),
+      client.campaignTableDisplay(campaignId),
       client.fogPresets(campaignId),
       client.createFogPreset(
         campaignId,
@@ -2365,6 +2369,10 @@ describe("OpenTabletopClient", () => {
       client.rolls(campaignId),
       client.verifyRoll(campaignId, rollId),
       client.rollableTables(campaignId),
+      client.cardDecks(campaignId),
+      client.createCardDeck(campaignId, { name: "Cards", visibility: "public", allowPlayerDraw: true, back: "jade", contents: { kind: "standard", jokers: true } }, "deck-create-client"),
+      client.actOnCardDeck(campaignId, deckId, { action: { type: "draw", count: 1 }, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "deck-draw-client"),
+      client.deleteCardDeck(campaignId, deckId, "2026-07-13T00:00:00.000Z", "deck-delete-client"),
       client.createRollableTable(campaignId, { name: "Vault", category: "loot", visibility: "gm_only", entries: [{ text: "Ruby", weight: 2 }] }, "table-create-client"),
       client.updateRollableTable(campaignId, tableId, { name: "Treasure", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "table-update-client"),
       client.drawRollableTable(campaignId, tableId, "gm_only", "table-draw-client"),
@@ -3258,6 +3266,7 @@ function normalizeCall(call: string): string {
     .replace(messageId, "{messageId}")
     .replace(macroId, "{macroId}")
     .replace(tableId, "{tableId}")
+    .replace(deckId, "{deckId}")
     .replace(rollId, "{rollId}")
     .replace(audioTrackId, "{trackId}")
     .replace(combatId, "{combatId}")

@@ -32,9 +32,12 @@ export function emptyState(): EngineState {
     handouts: [],
     chat: [],
     partyRollRequests: [],
+    tableTools: [],
+    tableClocks: [],
     rolls: [],
     diceMacros: [],
     rollableTables: [],
+    cardDecks: [],
     audioTracks: [],
     encounters: [],
     campaignSessions: [],
@@ -327,8 +330,13 @@ export function makeArchive(state: EngineState, campaignId: string): CampaignArc
     chat: state.chat.filter((item) => item.campaignId === campaignId),
     // Live player prompts are bound to the original table and its memberships.
     partyRollRequests: [],
+    tableTools: [],
+    tableClocks: state.tableClocks.filter((item) => item.campaignId === campaignId),
     rolls: state.rolls.filter((item) => item.campaignId === campaignId),
     rollableTables: state.rollableTables.filter((item) => item.campaignId === campaignId),
+    // Even a campaign owner must not be able to export the next draw or another seat's hand.
+    cardDecks: state.cardDecks.filter((item) => item.campaignId === campaignId)
+      .map(({ id, campaignId, input, createdAt, updatedAt }) => ({ id, campaignId, input, createdAt, updatedAt })),
     diceMacros: state.diceMacros.filter((item) => item.campaignId === campaignId),
     audioTracks: state.audioTracks.filter((item) => item.campaignId === campaignId),
     encounters: state.encounters.filter((item) => item.campaignId === campaignId),

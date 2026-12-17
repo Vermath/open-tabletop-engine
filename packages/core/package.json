@@ -35,6 +35,8 @@
     "dist/permissions.d.ts",
     "dist/proposals.js",
     "dist/proposals.d.ts",
+    "dist/scene-atmosphere.js",
+    "dist/scene-atmosphere.d.ts",
     "dist/scene-grid.js",
     "dist/scene-grid.d.ts",
     "dist/state.js",

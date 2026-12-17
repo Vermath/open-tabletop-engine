@@ -1,4 +1,5 @@
 // Canonical public data contracts. See ../TYPE_CONTRACT_NOTICE.md.
+import type { StoredTableTools, TableClock } from "./table-tools.js";
 export type ID = string;
 
 export type Visibility = "gm_only" | "public" | "specific_players" | "specific_characters";
@@ -274,6 +275,42 @@ export interface SceneMapPin extends VisionPoint {
   audience: "gm" | "readers";
 }
 
+/** Ambient map effect. Omit for clear conditions. Motion preferences belong to each viewer. */
+export interface SceneWeather {
+  kind: "rain" | "snow" | "mist" | "embers" | "storm";
+  /** Whole percent, 1–100. */
+  intensity: number;
+}
+
+/** A scene-local rectangle in map pixels. A cue has no art and never obscures the board. */
+export interface SceneForegroundTile extends VisionPoint {
+  id: ID;
+  width: number;
+  height: number;
+  kind: "roof" | "canopy" | "image" | "cue";
+  label: string;
+  audience: "players" | "gm";
+  /** Omitted shapes are rectangular. */
+  shape?: "rectangle" | "ellipse";
+  /** Optional #rrggbb tint for built-in art. */
+  tint?: string;
+  imageAssetId?: ID;
+  /** False by default. When true the roof stays raised for everyone. */
+  lifted?: boolean;
+  /** False by default. Only labelled tiles show their name on the map. */
+  showLabel?: boolean;
+  /** Authoring only. Players receive current messages through their vision snapshot. */
+  entryText?: string;
+}
+
+export type SceneForegroundCommand = SceneForegroundTile | { remove: ID };
+
+/** Authoritative per-seat state. This is never persisted on the scene. */
+export interface SceneForegroundView {
+  raisedTileIds: ID[];
+  entries: Array<{ tileId: ID; label: string; text: string }>;
+}
+
 export interface Scene extends Timestamps {
   id: ID;
   campaignId: ID;
@@ -288,6 +325,7 @@ export interface Scene extends Timestamps {
   /** Missing or fog retains authored fog; dynamic requires live token sight and illumination. */
   visibilityMode?: "fog" | "dynamic";
   backgroundAssetId?: ID;
+  weather?: SceneWeather;
   folder?: string;
   active: boolean;
   sortOrder: number;
@@ -299,6 +337,8 @@ export interface Scene extends Timestamps {
   lights: LightSource[];
   annotations: SceneAnnotation[];
   mapPins?: SceneMapPin[];
+  /** Ordered from back to front. Missing on legacy scenes means no overhead layer. */
+  foregroundTiles?: SceneForegroundTile[];
   /** Explicitly authored movement-cost areas. Missing on legacy scenes. */
   difficultTerrain?: DifficultTerrainRegion[];
   /** GM-authored cover rulings between a source and target token. Missing on legacy scenes. */
@@ -385,11 +425,13 @@ export interface SceneEditableState {
   gridOrigin?: VisionPoint;
   visibilityMode?: "fog" | "dynamic";
   backgroundAssetId?: ID;
+  weather?: SceneWeather;
   folder?: string;
   fog: FogRegion[];
   walls: Wall[];
   lights: LightSource[];
   annotations: SceneAnnotation[];
+  foregroundTiles?: SceneForegroundTile[];
   difficultTerrain?: DifficultTerrainRegion[];
   coverOverrides?: SceneCoverOverride[];
   metadata: Record<string, unknown>;
@@ -613,6 +655,25 @@ export interface VisionSnapshot {
   sceneUpdatedAt?: Timestamps["updatedAt"];
   visibleTokens?: Token[];
   visibleTokenAssets?: MapAsset[];
+  foreground?: SceneForegroundView;
+  visibleForegroundAssets?: MapAsset[];
+}
+
+/** Active map as seen by an observer with no owned tokens, without workspace or character data. */
+export interface TableDisplayBoard {
+  scene: Scene;
+  vision: Pick<VisionSnapshot, "sceneId" | "userId" | "fogActive" | "polygons" | "foreground">;
+  tokens: Token[];
+  assets: MapAsset[];
+  /** Only references combatants with a visible token on this map. */
+  turn?: { round: number; currentTokenId?: ID; nextTokenId?: ID };
+}
+
+export interface TableDisplayResponse {
+  readOnly: true;
+  campaignId: ID;
+  /** Absent until the GM activates a scene. */
+  board?: TableDisplayBoard;
 }
 
 export interface VisionPointSample {
@@ -668,6 +729,14 @@ export interface MapAsset extends Timestamps {
   /** Optional, rebuildable image derivatives. Original bytes remain authoritative. */
   renditions?: AssetRendition[];
   image?: AssetImageMetadata;
+  /** Inspected, managed MP4 or WebM background. Never a token image. */
+  video?: AssetVideoMetadata;
+}
+
+export interface AssetVideoMetadata {
+  width: number;
+  height: number;
+  durationMs: number;
 }
 
 export type AssetRenditionKind = "thumbnail" | "optimized";
@@ -1682,6 +1751,7 @@ export interface ChatMessage extends Timestamps {
   recipientUserIds: ID[];
   rollId?: ID;
   rollableTableId?: ID;
+  cardDeckId?: ID;
   replyToMessageId?: ID;
   moderationStatus?: ChatModerationStatus;
   moderatedByUserId?: ID;
@@ -1777,6 +1847,87 @@ export interface RollableTableInput {
 export interface RollableTable extends RollableTableInput, Timestamps {
   id: ID;
   campaignId: ID;
+}
+
+export type CardBack = "indigo" | "crimson" | "jade" | "slate";
+export type CardSymbol = "star" | "moon" | "sun" | "leaf" | "flame" | "eye" | "key" | "crown" | "sword" | "gem";
+
+export interface CustomCard {
+  name: string;
+  text?: string;
+  symbol: CardSymbol;
+  copies: number;
+}
+
+export type CardDeckContents =
+  | { kind: "standard"; jokers: boolean }
+  | { kind: "custom"; cards: CustomCard[] };
+
+export interface CardDeckSettings {
+  name: string;
+  visibility: "public" | "gm_only";
+  allowPlayerDraw: boolean;
+  back: CardBack;
+}
+
+export interface CardDeckInput extends CardDeckSettings {
+  contents: CardDeckContents;
+}
+
+export type CardFace =
+  | Omit<CustomCard, "copies">
+  | { name: string; suit: "clubs" | "diamonds" | "hearts" | "spades"; rank: "A" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | "J" | "Q" | "K" }
+  | { name: string; suit: "joker"; rank: "Red" | "Black" };
+
+/** Seat-specific view. A hidden card has no face or link to its position in the definition. */
+export interface CardDeck extends CardDeckSettings, Timestamps {
+  id: ID;
+  campaignId: ID;
+  viewerUserId: ID;
+  kind: CardDeckContents["kind"];
+  /** Only managers receive the editable definition. It contains no live card identifiers. */
+  contents?: CardDeckContents;
+  size: number;
+  drawCount: number;
+  handCounts: Array<{ userId: ID; count: number }>;
+  hand: Array<{ id: ID; face: CardFace }>;
+  table: Array<{ id: ID; userId: ID; face?: CardFace }>;
+  discard: Array<{ id: ID; face?: CardFace }>;
+}
+
+export type CardDeckAction =
+  | { type: "edit"; input: CardDeckInput }
+  | { type: "shuffle" }
+  | { type: "recall"; from: "all" | "table" | "discard" | "hands" }
+  | { type: "deal"; userIds: ID[]; count: number }
+  | { type: "draw"; count: number }
+  | { type: "give"; cardId: ID; userId: ID }
+  | { type: "play"; cardId: ID; faceDown: boolean }
+  | { type: "reveal"; cardId: ID }
+  | { type: "revealAll" }
+  | { type: "take"; cardId: ID }
+  | { type: "discard"; cardId: ID; from: "hand" | "table" };
+
+export interface CardDeckActionRequest {
+  action: CardDeckAction;
+  expectedUpdatedAt: string;
+}
+
+/** Server-only card locations. Positions refer to individual copies in the expanded definition. */
+export interface StoredCardGame {
+  drawPile: number[];
+  hands: Array<{ userId: ID; cards: Array<{ id: ID; position: number }> }>;
+  table: Array<{ id: ID; userId: ID; position: number; faceDown: boolean }>;
+  discard: Array<{ id: ID; position: number; faceDown: boolean }>;
+}
+
+export interface StoredCardDeck extends Timestamps {
+  id: ID;
+  campaignId: ID;
+  input: CardDeckInput;
+  /** Omitted from portable campaign archives. */
+  game?: StoredCardGame;
+  creation?: { keyHash: string; inputHash: string };
 }
 
 export interface DiceMacro extends Timestamps {
@@ -3257,8 +3408,11 @@ export interface EngineState {
   chat: ChatMessage[];
   rolls: DiceRoll[];
   partyRollRequests: StoredPartyRollRequest[];
+  tableTools: StoredTableTools[];
+  tableClocks: TableClock[];
   diceMacros: DiceMacro[];
   rollableTables: RollableTable[];
+  cardDecks: StoredCardDeck[];
   audioTracks: AudioTrack[];
   encounters: Encounter[];
   campaignSessions: CampaignSession[];

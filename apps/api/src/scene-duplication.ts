@@ -228,6 +228,9 @@ function duplicateScene(
   idMap: Map<string, string>,
 ): Scene {
   const scene = duplicateRecord(source, "scenes", at, idMap);
+  if (source.foregroundTiles) scene.foregroundTiles = source.foregroundTiles.map((tile) => ({
+    ...tile, id: stableDuplicateId("fg", operationId, `${source.id}:foreground:${tile.id}`),
+  }));
   scene.name = name;
   scene.active = false;
   scene.sortOrder = sortOrder;
@@ -350,6 +353,7 @@ function sharedSceneDuplicationReferences(
   };
   for (const scene of scenes) {
     add("assets", scene.backgroundAssetId, scene.id);
+    for (const tile of scene.foregroundTiles ?? []) add("assets", tile.imageAssetId, scene.id);
     add("worlds", scene.worldId, scene.id);
   }
   for (const token of tokens) add("assets", token.imageAssetId, token.id);

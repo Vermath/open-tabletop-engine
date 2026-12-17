@@ -4,6 +4,7 @@ export * from "./compatibility.js";
 export * from "./ids.js";
 export * from "./permissions.js";
 export * from "./proposals.js";
+export * from "./scene-atmosphere.js";
 export * from "./scene-grid.js";
 export * from "./state.js";
 export * from "./tactical.js";

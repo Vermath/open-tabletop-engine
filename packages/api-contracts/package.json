@@ -18,8 +18,12 @@
     "dist/index.d.ts",
     "dist/domain-types.js",
     "dist/domain-types.d.ts",
+    "dist/card-deck-schemas.js",
+    "dist/card-deck-schemas.d.ts",
     "dist/event-types.js",
     "dist/event-types.d.ts",
+    "dist/table-tools.js",
+    "dist/table-tools.d.ts",
     "LICENSE",
     "TYPE_CONTRACT_NOTICE.md"
   ],
