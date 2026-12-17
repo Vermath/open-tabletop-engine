@@ -10,16 +10,35 @@ const campaignSetupSource = source("campaign-setup-state.ts");
 const workspaceConstantsSource = source("workspace-ui-constants.ts");
 const startupStateSource = source("startup-state.ts");
 const sessionRecapSource = source("session-recap.ts");
+const workspaceHooks = [
+  ["use-workspace-requests.ts", "useWorkspaceRequests"],
+  ["use-workspace-admin.tsx", "useWorkspaceAdmin"],
+  ["use-campaign-archives.tsx", "useCampaignArchives"],
+  ["use-session-credentials.ts", "useSessionCredentials"],
+  ["use-session-entry.tsx", "useSessionEntry"],
+  ["use-account-settings.tsx", "useAccountSettings"],
+  ["use-campaign-people.tsx", "useCampaignPeople"],
+  ["use-campaign-setup.tsx", "useCampaignSetup"],
+  ["use-campaign-settings.tsx", "useCampaignSettings"]
+] as const;
 
 describe("App shell architecture budget", () => {
   it("keeps the application shell below the decomposition budget", () => {
-    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(11_250);
+    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(8_915);
+  });
+
+  it.each(workspaceHooks)("keeps %s independent of the shell", (file, hook) => {
+    const implementation = source(file);
+    expect(appSource).toContain(`${hook}(`);
+    expect(implementation).toContain(`export function ${hook}(`);
+    expect(implementation).not.toMatch(/from ["']\.\/App(?:\.js)?["']/);
+    expect(implementation.trimEnd().split("\n").length).toBeLessThanOrEqual(3_500);
   });
 
   it("keeps extracted non-AI concerns behind explicit module boundaries", () => {
     expect(appSource).toContain('from "./audio-workspace.js"');
     expect(appSource).toContain('from "./actor-action-review.js"');
-    expect(appSource).toContain('from "./campaign-setup-state.js"');
+    expect(source("use-campaign-setup.tsx")).toContain('from "./campaign-setup-state.js"');
     expect(appSource).toContain('from "./workspace-ui-constants.js"');
     expect(appSource).toContain('from "./startup-state.js"');
     expect(appSource).toContain('from "./session-recap.js"');

@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const setupFlowSource = readFileSync(resolve(__dirname, "use-campaign-setup.tsx"), "utf8");
+const peopleSource = readFileSync(resolve(__dirname, "use-campaign-people.tsx"), "utf8");
 const setupSource = readFileSync(resolve(__dirname, "campaign-setup-steps.tsx"), "utf8");
 const backgroundCalibrationSource = readFileSync(resolve(__dirname, "scene-background-calibration.ts"), "utf8");
 const journalPanelSource = readFileSync(resolve(__dirname, "journal-panel.tsx"), "utf8");
@@ -10,15 +12,16 @@ const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
 
 describe("first-session onboarding", () => {
   it("opts the setup wizard into API starter content by default", () => {
-    expect(appSource).toContain("setupStarterContent");
+    expect(appSource).toContain("renderCampaignSetup(selectedCampaign, reportError)");
+    expect(setupFlowSource).toContain("setupStarterContent");
     expect(setupSource).toContain('aria-label="Include starter content"');
-    expect(appSource).toContain("starterContent: setupStarterContent");
-    expect(appSource).toContain('scene.name === "First Session"');
+    expect(setupFlowSource).toContain("starterContent: setupStarterContent");
+    expect(setupFlowSource).toContain('scene.name === "First Session"');
   });
 
   it("keeps setup wizard scene and handout controls on the bare campaign path", () => {
-    expect(appSource).toContain("if (!setupStarterContent && !progress.scene)");
-    expect(appSource).toContain("if (!setupStarterContent && !progress.onboardingCreated)");
+    expect(setupFlowSource).toContain("if (!setupStarterContent && !progress.scene)");
+    expect(setupFlowSource).toContain("if (!setupStarterContent && !progress.onboardingCreated)");
     expect(setupSource).toContain("Setup initial scene name");
     expect(setupSource).toContain("Setup onboarding title");
   });
@@ -34,22 +37,22 @@ describe("first-session onboarding", () => {
   });
 
   it("hands completed setup to the next useful workspace without duplicate submissions", () => {
-    expect(appSource).toContain("campaignSetupBusyRef.current");
-    expect(appSource).toContain("campaignSetupProgressRef.current");
-    expect(appSource).toContain("organizationId: activeOrganizationId");
-    expect(appSource).toContain("userId: currentUserId");
+    expect(setupFlowSource).toContain("campaignSetupBusyRef.current");
+    expect(setupFlowSource).toContain("campaignSetupProgressRef.current");
+    expect(setupFlowSource).toContain("organizationId: activeOrganizationId");
+    expect(setupFlowSource).toContain("userId: currentUserId");
     expect(setupSource).toContain('className="campaign-setup-fieldset" disabled={props.busy || props.recoveryPending}');
-    expect(appSource).toContain("campaignSetupGenerationRef.current");
-    expect(appSource).toContain("campaignSetupAbortRef.current");
-    expect(appSource).toContain("campaignSetupIdempotencyRef.current");
-    expect(appSource).toContain("idempotencyKey: setupIdempotencyKeys.campaign");
-    expect(appSource).toContain("idempotencyKey: setupIdempotencyKeys.scene");
-    expect(appSource).toContain("idempotencyKey: setupIdempotencyKeys.journal");
-    expect(appSource).toContain("setupRequestIsCurrent()");
-    expect(appSource).toContain('selectWorkspaceContext(campaign.id, progress.scene?.id ?? "", currentUserId, { preserveCampaignSetup: true });');
-    expect(appSource).toContain("campaignSetupProgressRef.current = progress;");
-    expect(appSource).toContain('resetWorkspaceNavigation("prep", setupStarterContent ? "sessions" : "content")');
-    expect(appSource).toContain('setManageCategory("people")');
+    expect(setupFlowSource).toContain("campaignSetupGenerationRef.current");
+    expect(setupFlowSource).toContain("campaignSetupAbortRef.current");
+    expect(setupFlowSource).toContain("campaignSetupIdempotencyRef.current");
+    expect(setupFlowSource).toContain("idempotencyKey: setupIdempotencyKeys.campaign");
+    expect(setupFlowSource).toContain("idempotencyKey: setupIdempotencyKeys.scene");
+    expect(setupFlowSource).toContain("idempotencyKey: setupIdempotencyKeys.journal");
+    expect(setupFlowSource).toContain("setupRequestIsCurrent()");
+    expect(setupFlowSource).toContain('selectWorkspaceContext(campaign.id, progress.scene?.id ?? "", currentUserId, { preserveCampaignSetup: true });');
+    expect(setupFlowSource).toContain("campaignSetupProgressRef.current = progress;");
+    expect(setupFlowSource).toContain('resetWorkspaceNavigation("prep", setupStarterContent ? "sessions" : "content")');
+    expect(setupFlowSource).toContain('setManageCategory("people")');
     expect(setupSource).toContain("Creating campaign...");
     expect(setupSource).toContain("Retry Campaign Setup");
     expect(setupSource).toContain("Cancel setup");
@@ -57,15 +60,16 @@ describe("first-session onboarding", () => {
   });
 
   it("surfaces a shareable invite link instead of only a raw token", () => {
-    expect(appSource).toContain("setInviteAcceptUrl(absoluteInviteUrl(");
-    expect(appSource).toContain('aria-label="Invite link"');
-    expect(appSource).toContain("copyInviteLink()");
-    expect(appSource).toContain('setInviteAcceptUrl("")');
-    expect(appSource).toContain("progress.inviteEmail");
-    expect(appSource).toContain("progress.inviteRole");
-    expect(appSource).toContain("focusInviteLinkAfterSetupRef.current = true");
-    expect(appSource).toContain('workspaceMode !== "manage" || manageCategory !== "people" || !inviteAcceptUrl');
-    expect(appSource).toContain("inviteLink.focus()");
+    expect(setupFlowSource).toContain("showSetupInvite(progress);");
+    expect(peopleSource).toContain("setInviteAcceptUrl(absoluteInviteUrl(");
+    expect(peopleSource).toContain('aria-label="Invite link"');
+    expect(peopleSource).toContain("copyInviteLink()");
+    expect(peopleSource).toContain('setInviteAcceptUrl("")');
+    expect(peopleSource).toContain("progress.inviteEmail");
+    expect(peopleSource).toContain("progress.inviteRole");
+    expect(peopleSource).toContain("focusInviteLinkAfterSetupRef.current = true");
+    expect(peopleSource).toContain('workspaceMode !== "manage" || manageCategory !== "people" || !inviteAcceptUrl');
+    expect(peopleSource).toContain("inviteLink.focus()");
   });
 
   it("makes map upload a recoverable background-to-calibration workflow", () => {

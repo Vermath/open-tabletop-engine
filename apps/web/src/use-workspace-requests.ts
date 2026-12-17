@@ -1,10 +1,9 @@
-import { useRef } from "react";
-import { type Snapshot } from "./api.js";
+import { useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
+import type { Snapshot } from "./api.js";
 import { workspaceSelectionMatches } from "./realtime-refresh.js";
 import { settleWorkspaceBoundAction, type WorkspaceBoundRequest, type WorkspaceRequestIdentity } from "./workspace-bound-action.js";
 import { appendMutationAttemptForIntent, appendMutationFingerprint, type AppendMutationAttempt } from "./append-mutation-idempotency.js";
-import { isStaleWriteError } from "./shared-mutation.js";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { isStaleWriteError, staleDraftPreservedMessage } from "./shared-mutation.js";
 
 export type WorkspaceSelection = WorkspaceRequestIdentity & { sceneId: string };
 export type RefreshWorkspace = (
@@ -86,14 +85,18 @@ export function useWorkspaceRequests(
     finishWorkspaceBoundRequest(request);
   }
 
+  async function handleWriteConflict(error: unknown, campaignId: string, userId: string, sceneId: string): Promise<never> {
+    if (!isStaleWriteError(error) || !workspaceRequestIsCurrent(campaignId, userId)) throw error;
+    await refresh(campaignId, sceneId, { syncStatus: false });
+    throw new Error(staleDraftPreservedMessage);
+  }
+
   async function runWorkspaceBoundAction<T>(task: (request: WorkspaceBoundRequest) => Promise<T>, onCurrentResult: (result: T, request: WorkspaceBoundRequest) => void | Promise<void>) {
     const request = beginWorkspaceBoundRequest();
     try {
       await settleWorkspaceBoundAction(request, workspaceBoundRequestIsCurrent, task, onCurrentResult, finishWorkspaceBoundRequest);
     } catch (error) {
-      if (!isStaleWriteError(error) || !workspaceRequestIsCurrent(request.campaignId, request.userId)) throw error;
-      await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      throw new Error("This record changed elsewhere. The latest revision is loaded; your draft is preserved. Review and retry.");
+      return handleWriteConflict(error, request.campaignId, request.userId, realtimeSelectionRef.current.sceneId);
     }
   }
 
@@ -101,9 +104,7 @@ export function useWorkspaceRequests(
     try {
       return await task();
     } catch (error) {
-      if (!isStaleWriteError(error) || !workspaceRequestIsCurrent(targetCampaignId, realtimeSelectionRef.current.userId)) throw error;
-      await refresh(targetCampaignId, targetSceneId, { syncStatus: false });
-      throw new Error("This record changed elsewhere. The latest revision is loaded; your draft is preserved. Review and retry.");
+      return handleWriteConflict(error, targetCampaignId, realtimeSelectionRef.current.userId, targetSceneId);
     }
   }
 

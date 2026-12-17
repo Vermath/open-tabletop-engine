@@ -1,3 +1,6 @@
+import { useCampaignSettings } from "./use-campaign-settings.js";
+import { useCampaignSetup } from "./use-campaign-setup.js";
+import { useCampaignPeople } from "./use-campaign-people.js";
 import { useAccountSettings } from "./use-account-settings.js";
 import { useSessionCredentials } from "./use-session-credentials.js";
 import { useSessionEntry } from "./use-session-entry.js";
@@ -14,16 +17,16 @@ import { resolveChatRecipientId } from "./chat-recipient.js";
 import { annotationTranslationDelta } from "@open-tabletop/core";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
-import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, AuditLog, Campaign, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, ContentImportBatch, ContentImportEntityKind, ContentImportSource, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, FogHistoryEntry, FogMode, FogPreset, GridType, Item, JournalCanonStatus, JournalEntry, MapAsset, MessageType, PermissionName, Proposal, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneDuplicationPlan, SceneDuplicationRequest, SceneDuplicationResult, SceneTemplateShape, ScimAssignableRole, Token, TokenLayer, User, UserRole, Visibility, VisionPoint, VisionPointSample, VisionPolygon } from "@open-tabletop/core";
+import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, AuditLog, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, ContentImportBatch, ContentImportEntityKind, ContentImportSource, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, FogHistoryEntry, FogMode, FogPreset, GridType, Item, JournalCanonStatus, JournalEntry, MapAsset, MessageType, PermissionName, Proposal, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneDuplicationPlan, SceneDuplicationRequest, SceneDuplicationResult, SceneTemplateShape, ScimAssignableRole, Token, TokenLayer, User, Visibility, VisionPoint, VisionPointSample, VisionPolygon } from "@open-tabletop/core";
 import type { Dnd5eSrdCombatantSyncMutationResult, Dnd5eSrdCombatVitalsKind, Dnd5eSrdCombatVitalsMutationResult, Dnd5eSrdPendingAdvancement, Dnd5eSrdSpellPreparationMutationResult, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
 import type { TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
 import { probabilityRange } from "@open-tabletop/dice-engine";
-import { Activity, BookOpen, Bot, Boxes, Brain, BrickWall, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, Copy, Crosshair, Download, Eraser, Eye, FileText, Flame, Globe2, Grip, Hand, Image as ImageIcon, KeyRound, Layers, Lightbulb, MapPin, Maximize2, MessageSquare, Minimize2, Moon, Music, Paintbrush, PencilLine, Pentagon, Play, Plus, RefreshCw, RotateCcw, Ruler, ScrollText, Search, Send, Shield, Swords, Timer, Trash2, Triangle, Upload, UserCog, UserPlus, Users, UserX, WandSparkles, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Activity, BookOpen, Bot, Boxes, Brain, BrickWall, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, Crosshair, Download, Eraser, Eye, FileText, Flame, Globe2, Grip, Hand, Image as ImageIcon, KeyRound, Layers, Lightbulb, MapPin, Maximize2, MessageSquare, Minimize2, Moon, Music, Paintbrush, PencilLine, Pentagon, Play, Plus, RefreshCw, RotateCcw, Ruler, ScrollText, Search, Send, Shield, Swords, Timer, Trash2, Triangle, Upload, UserCog, UserPlus, Users, UserX, WandSparkles, X, ZoomIn, ZoomOut } from "lucide-react";
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UniversalVttImportResult } from "./api.js";
 import { LazyUniversalVttImportPanel } from "./deferred-panels.js";
-import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionToken, getSessionTransportEpoch, getSessionUserId, loadOrganizationInvites, loadSnapshot, loginSession, logoutSession, revokeInvite, setStatelessDemoApiMode, transferCampaignOwnership, verifyDiceRoll, type AdminAssetIntegrityQuarantineResult, type AdminAuthConnectionTestResult, type AdminJob, type AdminJobAlertResult, type AdminStorageBackupResult, type AdminStorageRestoreDrillResult, type AdminStorageRestoreResult, type AiUsageSummary, type CampaignAssetStorageInfo, type CampaignSessionInfo, type CharacterTemplateInfo, type DiceRollVerification, type EncounterPlanInfo, type InviteCreateInfo, type PluginRuntimeInfo, type Snapshot, type SystemRuntimeInfo } from "./api.js";
+import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionToken, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, verifyDiceRoll, type AdminAssetIntegrityQuarantineResult, type AdminAuthConnectionTestResult, type AdminJob, type AdminJobAlertResult, type AdminStorageBackupResult, type AdminStorageRestoreDrillResult, type AdminStorageRestoreResult, type AiUsageSummary, type CampaignAssetStorageInfo, type CampaignSessionInfo, type CharacterTemplateInfo, type DiceRollVerification, type EncounterPlanInfo, type PluginRuntimeInfo, type Snapshot, type SystemRuntimeInfo } from "./api.js";
 import { actorForSelection, adversaryActorsForSceneBoard, isAdversaryActor } from "./actor-rails.js";
 import { assetThumbnailUrl } from "./api.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
@@ -69,12 +72,9 @@ import { saveScenePin } from "./scene-pin-client.js";
 import { deleteJournalEntry, JournalPanel, updateJournalEntry, type JournalCreateOptions, type JournalDraft, type JournalLinkTargetOption } from "./journal-panel.js";
 import { ChatSplitter, PhonePanels, useLiveLayout } from "./live-layout.js";
 import { MemoizedChatRail as ChatRail } from "./chat-rail.js";
-import { CampaignOwnershipTransfer, type CampaignOwnershipTransferInput } from "./campaign-ownership-transfer.js";
-import { campaignSurpriseEnabled, CampaignRulesProfilePanel } from "./campaign-rules-profile.js";
+import { campaignSurpriseEnabled } from "./campaign-rules-profile.js";
 import { CharacterTransferPanel } from "./character-transfer-panel.js";
-import { CampaignMembersPanel } from "./campaign-members-panel.js";
-import { campaignPeopleCount, reconcileInviteCreation } from "./campaign-people-state.js";
-import { OrganizationInviteRoster } from "./organization-invite-roster.js";
+import { campaignPeopleCount } from "./campaign-people-state.js";
 import { combatRosterPatch, combatTurnCombatant, CombatPanel, nextCombatTurnPosition } from "./combat-panel.js";
 import { recordLegendaryActionSpend } from "./legendary-action-client.js";
 import { combatTurnAdvanceRetryIsSafe, staleWriteCurrentCombat } from "./combat-conflict.js";
@@ -90,7 +90,7 @@ import { prepareDeclarativeRoll, rollDeclarativeActor } from "./declarative-syst
 import { LiveMapLayerStack, LiveSceneCanvas } from "./live-scene-canvas.js";
 import { templateSpan } from "./projected-grid.js";
 import { MapSelectionStatus, MapZoomControls, Toolbar, annotationColor, annotationGroupKey, annotationToolLabel, annotationToolShowsSettings, battleMapZoomStep, clampBattleMapZoom, defaultAnnotationLayer, isUsableImageAsset, nextTokenLayer, sceneGridOverlayVisible, tokenCenter, tokenCoordinatesFromCenter, tokenFrame, tokenLayer, tokenLayerLabel, tokenLayers, useAnnotationExpiryClock, type TokenFrame, type TokenMovePersistenceChange, type TokenSelectionOptions } from "./scene-canvas.js";
-import { campaignPermissionTemplates, type CampaignPermissionTemplateId } from "./admin-data.js";
+import { type CampaignPermissionTemplateId } from "./admin-data.js";
 import { MetricTile } from "./metric-tile.js";
 import { assetMatchesFolderFilter, contentImportEntityData, normalizeAssetFolderPath, type AssetLifecycleStatus, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
 import { systemAdvancementOptionId, systemEncounterThreatId, systemRollId } from "./system-actions.js";
@@ -108,7 +108,7 @@ import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-car
 import { ActorLoadoutPanel, filterActorLoadoutItems, type ActorLoadoutFilter } from "./actor-loadout-panel.js";
 import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween } from "./tactical-map-aids.js";
 import { CalculationExplanationPanel } from "./calculation-explanation-panel.js";
-import { DeferredPanel, LazyPartyRollPanel, LazyActorPanel as ActorPanel, LazyAdvancementFlow, LazyAiPanel, LazyCampaignMemoryPanel, LazyCampaignWebhooksPanel, LazyCharacterCreatorDialog, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazyDndInventoryCommercePanel, LazySdkPanel } from "./deferred-panels.js";
+import { DeferredPanel, LazyPartyRollPanel, LazyActorPanel as ActorPanel, LazyAdvancementFlow, LazyAiPanel, LazyCampaignMemoryPanel, LazyCharacterCreatorDialog, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazyDndInventoryCommercePanel, LazySdkPanel } from "./deferred-panels.js";
 
 import type { PartyRollRequest } from "@open-tabletop/api-contracts";
 import { LiveSessionBanner, SessionDeskPanel, sessionReportAllowed } from "./session-desk-panel.js";
@@ -130,10 +130,9 @@ import { useInterfaceSounds, type InterfaceSoundSave } from "./interface-sounds.
 import { DiceTableStage } from "./dice-table-stage.js";
 import { CommandPalette, KeyboardShortcutDialog, RealtimeSyncGuard, ToastStack } from "./tabletop-overlays.js";
 import { actorActionConsequenceReview, actorActionRequest, committedActionStatus, preparedActionIsRoutine, typedDamageConsequenceReview, type CommittedActorActionResponse, type PreparedActorActionResponse, type PreparedTypedDamageResponse } from "./actor-action-review.js";
-import { campaignSetupDraftStorageKey, clearCampaignSetupDraft, defaultCampaignSetupDraft, loadCampaignSetupDraft, saveCampaignSetupDraft, type CampaignSetupDraftInput, type CampaignSetupDraftScope, type CampaignSetupIdempotencyKeys, type CampaignSetupProgress } from "./campaign-setup-state.js";
-import { CampaignSetupSteps, FirstSessionSetupChecklist, type FirstSessionSetupStep } from "./campaign-setup-steps.js";
+import { FirstSessionSetupChecklist, type FirstSessionSetupStep } from "./campaign-setup-steps.js";
 import { closeWorkspaceDialogState, isInspectorTabAllowed, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
-import { absoluteInviteUrl, dice3dPreferenceEnvironment, initialSavedDiceFormulas, initialStoredId, initialStoredPanelFlag, persistSavedDiceFormulas, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
+import { dice3dPreferenceEnvironment, initialSavedDiceFormulas, initialStoredId, initialStoredPanelFlag, persistSavedDiceFormulas, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, openCodexAuthPrompt, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { useConsequenceReview } from "./consequence-review.js";
@@ -425,9 +424,6 @@ export function App() {
   const tableFocusRestoreRef = useRef<HTMLElement | null>(null);
   const aiAgentToggleRef = useRef<HTMLButtonElement | null>(null);
   const aiAgentPromptRef = useRef<HTMLTextAreaElement | null>(null);
-  const inviteLinkRef = useRef<HTMLInputElement | null>(null);
-  const focusInviteLinkAfterSetupRef = useRef(false);
-  const campaignSetupSubmitRef = useRef<HTMLButtonElement | null>(null);
   const workspaceModeButtonRefs = useRef<Partial<Record<WorkspaceMode, HTMLButtonElement | null>>>({});
   const blankCanvasAssetUrlsRef = useRef<Set<string>>(new Set());
   const aiAgentBusyRef = useRef(false);
@@ -436,10 +432,6 @@ export function App() {
   const aiAgentPendingAuthRequestRef = useRef<AiAgentPendingAuthRequest | null>(null);
   const aiAgentLiveThreadIdRef = useRef<string | null>(null);
   const aiAgentPendingAssistantIdRef = useRef<string | null>(null);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<UserRole>("player");
-  const [inviteToken, setInviteToken] = useState("");
-  const [inviteAcceptUrl, setInviteAcceptUrl] = useState("");
   const [desktopAvailable] = useState(() => Boolean(window.otteDesktop));
   const [desktopStatus, setDesktopStatus] = useState<DesktopStatus | null>(null);
   const [desktopShareBusy, setDesktopShareBusy] = useState(false);
@@ -467,30 +459,8 @@ export function App() {
   const [canvasAssetFolder, setCanvasAssetFolder] = useState("all");
   const [canvasAssetSearch, setCanvasAssetSearch] = useState("");
   const [canvasAssetPlacementCount, setCanvasAssetPlacementCount] = useState(1);
-  const [campaignSetupForm, setCampaignSetupForm] = useState<Omit<CampaignSetupDraftInput, "idempotencyKeys" | "progress">>(() => defaultCampaignSetupDraft());
-  const { name: newCampaignName, description: newCampaignDescription, systemId: newCampaignSystemId, visibility: newCampaignVisibility, starterContent: setupStarterContent, starterAdventure: setupStarterAdventure, sceneName: setupSceneName, sceneFolder: setupSceneFolder, sceneWidth: setupSceneWidth, sceneHeight: setupSceneHeight, sceneGridType: setupSceneGridType, sceneGridSize: setupSceneGridSize } = campaignSetupForm;
-  const { inviteEnabled: setupInviteEnabled, inviteEmail: setupInviteEmail, inviteRole: setupInviteRole, permissionTemplate: setupPermissionTemplate, onboardingTitle: setupOnboardingTitle, onboardingBody: setupOnboardingBody, route: campaignSetupRoute } = campaignSetupForm;
-  const [isCreatingCampaignSetup, setIsCreatingCampaignSetup] = useState(false);
-  const [campaignSetupRecoveryPending, setCampaignSetupRecoveryPending] = useState(false);
-  const [campaignSetupDraftNotice, setCampaignSetupDraftNotice] = useState("");
-  const [loadedCampaignSetupDraftKey, setLoadedCampaignSetupDraftKey] = useState("");
-  const [campaignSetupDirty, setCampaignSetupDirty] = useState(false);
-  const campaignSetupBusyRef = useRef(false);
-  const campaignSetupGenerationRef = useRef(0);
-  const campaignSetupAbortRef = useRef<AbortController | null>(null);
-  const campaignSetupIdempotencyRef = useRef<CampaignSetupIdempotencyKeys | null>(null);
   const combatRewardAttemptRef = useRef<CombatRewardAttempt<CombatRewardRequestPayload> | null>(null);
   const encounterMonsterPlacementAttemptsRef = useRef(new Map<string, { idempotencyKey: string; input: EncounterMonsterPlacementBatchInput }>());
-  const campaignSetupProgressRef = useRef<CampaignSetupProgress | null>(null);
-  const setupDefaultsAppliedRef = useRef("");
-  const [campaignEditName, setCampaignEditName] = useState("");
-  const [campaignEditDescription, setCampaignEditDescription] = useState("");
-  const [campaignEditSystemId, setCampaignEditSystemId] = useState("dnd-5e-srd");
-  const [campaignEditVisibility, setCampaignEditVisibility] = useState<Campaign["visibility"]>("private");
-  const [campaignDuplicateName, setCampaignDuplicateName] = useState("");
-  const [campaignDuplicateBusy, setCampaignDuplicateBusy] = useState(false);
-  const [campaignDuplicateError, setCampaignDuplicateError] = useState("");
-  const [campaignDeleteConfirm, setCampaignDeleteConfirm] = useState("");
   const [newSceneName, setNewSceneName] = useState("");
   const [newSceneFolder, setNewSceneFolder] = useState("prep");
   const [newSceneWidth, setNewSceneWidth] = useState(1200);
@@ -574,8 +544,6 @@ export function App() {
 
   const selectedCampaign = snapshot.campaigns.find((campaign) => campaign.id === campaignId);
   const activeOrganizationId = snapshot.session?.organization?.id ?? snapshot.session?.session?.activeOrganizationId ?? snapshot.organizations[0]?.id ?? "";
-  const campaignSetupDraftScope = useMemo(() => activeOrganizationId && currentUserId ? { organizationId: activeOrganizationId, userId: currentUserId, campaignId: campaignId || "new" } satisfies CampaignSetupDraftScope : undefined, [activeOrganizationId, campaignId, currentUserId]);
-  const campaignSetupDraftKey = campaignSetupDraftScope ? campaignSetupDraftStorageKey(campaignSetupDraftScope) : "";
   const currentMember = snapshot.members.find((member) => member.user.id === currentUserId);
   const canManagePartyRolls = Boolean(currentMember && ["owner", "gm", "assistant_gm"].includes(currentMember.role) && currentMember.permissions.includes("combat.manage"));
   const playerPresentation = usePlayerPresentation(snapshot, campaignId, currentUserId, sessionTransportEpoch, realtimeConnectionKey);
@@ -646,20 +614,8 @@ export function App() {
   const currentTurnTokenIds = useMemo(() => currentTurnCombatant?.tokenId ? [currentTurnCombatant.tokenId] : [], [currentTurnCombatant?.tokenId]);
   const nextTurnTokenIds = useMemo(() => nextTurnCombatant?.tokenId && nextTurnCombatant.id !== currentTurnCombatant?.id ? [nextTurnCombatant.tokenId] : [], [nextTurnCombatant?.tokenId, nextTurnCombatant?.id, currentTurnCombatant?.id]);
   const recentEndedCombats = snapshot.combats.filter((combat) => !combat.active).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).slice(0, 3);
-  const selectedPermissionTemplate = campaignPermissionTemplates.find((template) => template.id === setupPermissionTemplate) ?? campaignPermissionTemplates[0]!;
   const chatRecipientOptions = snapshot.members.filter((member) => member.user.id !== currentUserId);
   const chatReplyTarget = snapshot.chat.find((message) => message.id === chatReplyToMessageId);
-  const campaignDeleteImpact = selectedCampaign
-    ? {
-        scenes: snapshot.scenes.length,
-        assets: snapshot.assets.length,
-        actors: snapshot.actors.length,
-        journals: snapshot.journals.length,
-        chatMessages: snapshot.chat.length,
-        combats: snapshot.combats.length,
-        members: snapshot.members.length
-      }
-    : undefined;
   const sceneDeleteImpact = selectedScene
     ? {
         tokens: snapshot.tokens.filter((token) => token.sceneId === selectedScene.id).length,
@@ -859,118 +815,6 @@ export function App() {
     return true;
   }
 
-  function blockCampaignSetupNavigation(action: string): boolean {
-    const recoveryCampaign = campaignSetupProgressRef.current?.campaign.name;
-    if (!campaignSetupBusyRef.current && !recoveryCampaign) return false;
-    setStatus(campaignSetupBusyRef.current ? `Finish or cancel campaign setup before ${action}` : `Retry or keep ${recoveryCampaign} as-is before ${action}`);
-    return true;
-  }
-
-  function resetCampaignSetupDraft() {
-    setCampaignSetupForm(defaultCampaignSetupDraft());
-    setCampaignSetupDraftNotice("");
-    setCampaignSetupDirty(false);
-    setupDefaultsAppliedRef.current = "";
-  }
-
-  function currentCampaignSetupDraftScope(): CampaignSetupDraftScope | undefined {
-    return campaignSetupDraftScope;
-  }
-
-  function currentCampaignSetupDraft(progress = campaignSetupProgressRef.current, idempotencyKeys = campaignSetupIdempotencyRef.current): CampaignSetupDraftInput {
-    return {
-      ...campaignSetupForm,
-      ...(idempotencyKeys ? { idempotencyKeys } : {}),
-      ...(progress ? { progress: { campaignId: progress.campaign.id, ...(progress.draftScopeCampaignId ? { sourceCampaignId: progress.draftScopeCampaignId } : {}), ...(progress.scene ? { sceneId: progress.scene.id } : {}), onboardingCreated: progress.onboardingCreated, ...(progress.inviteEmail !== undefined ? { inviteEmail: progress.inviteEmail } : {}), ...(progress.inviteRole ? { inviteRole: progress.inviteRole } : {}), ...(progress.inviteRequestStarted ? { inviteRequestStarted: true } : {}), ...(progress.inviteCreatedWithoutLink ? { inviteCreatedWithoutLink: true } : {}) } } : {})
-    };
-  }
-
-  function persistCampaignSetupDraft(progress = campaignSetupProgressRef.current) {
-    const scope = currentCampaignSetupDraftScope();
-    if (scope) saveCampaignSetupDraft(window.localStorage, scope, currentCampaignSetupDraft(progress));
-  }
-
-  function clearCampaignSetupDraftScopes(progress = campaignSetupProgressRef.current) {
-    const scope = currentCampaignSetupDraftScope();
-    if (!scope) return;
-    for (const scopedCampaignId of new Set([scope.campaignId, progress?.draftScopeCampaignId, progress?.campaign.id].filter((value): value is string => Boolean(value)))) clearCampaignSetupDraft(window.localStorage, { ...scope, campaignId: scopedCampaignId });
-  }
-
-  function updateCampaignSetupDraft(patch: Partial<CampaignSetupDraftInput>) {
-    const { idempotencyKeys: _idempotencyKeys, progress: _progress, ...safePatch } = patch;
-    setCampaignSetupForm((current) => ({ ...current, ...safePatch }));
-    setCampaignSetupDirty(true);
-  }
-
-  function discardCampaignSetupDraft() {
-    clearCampaignSetupDraftScopes();
-    invalidateCampaignSetupProgress();
-    resetCampaignSetupDraft();
-    setCampaignSetupDirty(false);
-    setStatus("Campaign setup draft cleared");
-  }
-
-  function invalidateCampaignSetupProgress() {
-    campaignSetupAbortRef.current?.abort();
-    campaignSetupAbortRef.current = null;
-    campaignSetupGenerationRef.current += 1;
-    campaignSetupProgressRef.current = null;
-    campaignSetupIdempotencyRef.current = null;
-    campaignSetupBusyRef.current = false;
-    setIsCreatingCampaignSetup(false);
-    setCampaignSetupRecoveryPending(false);
-  }
-
-  function cancelCampaignSetup() {
-    const progress = campaignSetupProgressRef.current;
-    campaignSetupAbortRef.current?.abort();
-    campaignSetupAbortRef.current = null;
-    refreshSeqRef.current += 1;
-    campaignSetupGenerationRef.current += 1;
-    campaignSetupBusyRef.current = false;
-    setIsCreatingCampaignSetup(false);
-    if (progress) {
-      campaignSetupProgressRef.current = progress;
-      persistCampaignSetupDraft(progress);
-      setCampaignSetupRecoveryPending(true);
-      setStatus(`${progress.campaign.name} was kept; retry to finish its remaining setup`);
-      window.requestAnimationFrame(() => campaignSetupSubmitRef.current?.focus());
-      return;
-    }
-    campaignSetupProgressRef.current = null;
-    setCampaignSetupRecoveryPending(false);
-    setStatus("Campaign setup canceled before confirmation; check the campaign list before trying again");
-    window.requestAnimationFrame(() => campaignSetupSubmitRef.current?.focus());
-  }
-
-  async function keepCampaignSetupAsIs() {
-    const progress = campaignSetupProgressRef.current;
-    if (!progress) return;
-    clearCampaignSetupDraftScopes(progress);
-    const setupInvite = progress.invite;
-    const hasSetupInvite = Boolean(setupInvite || progress.inviteCreatedWithoutLink);
-    const targetSceneId = progress.scene?.id ?? "";
-    invalidateCampaignSetupProgress();
-    resetCampaignSetupDraft();
-    selectWorkspaceContext(progress.campaign.id, targetSceneId, currentUserId);
-    if (setupInvite) {
-      focusInviteLinkAfterSetupRef.current = true;
-      setInviteToken(setupInvite.token);
-      setInviteAcceptUrl(absoluteInviteUrl(setupInvite.acceptUrl));
-      setInviteEmail(progress.inviteEmail ?? "");
-      setInviteRole(progress.inviteRole ?? "player");
-    }
-    if (hasSetupInvite) {
-      setManageCategory("people");
-    } else {
-      setManageCategory("campaign");
-    }
-    setWorkspaceMode("manage");
-    await refresh(progress.campaign.id, targetSceneId, { syncStatus: false });
-    setStatus(progress.inviteCreatedWithoutLink ? `${progress.campaign.name} kept; revoke the existing invite and create a new one to get a fresh link` : `${progress.campaign.name} kept as-is`);
-    if (!setupInvite) window.requestAnimationFrame(() => workspaceModeButtonRefs.current.manage?.focus());
-  }
-
   function selectInspectorTab(nextTab: InspectorTab) {
     setTab(nextTab);
     setInspectorOpen(true);
@@ -1084,13 +928,8 @@ export function App() {
       closeWorkspaceDialogs();
       clearLoreWorkspaceState();
       clearAccountSecurityState();
-      if (!options.preserveCampaignSetup) {
-        const hadCampaignSetupProgress = Boolean(campaignSetupProgressRef.current);
-        invalidateCampaignSetupProgress();
-        if (hadCampaignSetupProgress) resetCampaignSetupDraft();
-      }
-      setInviteToken("");
-      setInviteAcceptUrl("");
+      if (!options.preserveCampaignSetup) leaveCampaignSetup();
+      clearInviteLink();
     }
     realtimeSelectionRef.current = { campaignId: nextCampaignId, sceneId: nextSceneId, userId: nextUserId };
     setCampaignId(nextCampaignId);
@@ -1436,64 +1275,26 @@ export function App() {
     return "snapshot";
   };
 
-  useEffect(() => {
-    if (!snapshotReady || campaignSetupBusyRef.current || !campaignSetupDraftScope || !campaignSetupDraftKey || loadedCampaignSetupDraftKey === campaignSetupDraftKey) return;
-    const restored = loadCampaignSetupDraft(window.localStorage, campaignSetupDraftScope);
-    if (restored.status !== "ready") {
-      resetCampaignSetupDraft();
-      if (restored.status !== "missing") setCampaignSetupDraftNotice(restored.message);
-      setLoadedCampaignSetupDraftKey(campaignSetupDraftKey);
-      return;
+  const { inviteToken, showSetupInvite, clearInviteLink, renderCampaignPeople } = useCampaignPeople({
+    campaignId, currentUserId, canManageActiveOrganization, manageCategory, workspaceMode,
+    snapshot, snapshotRef, setSnapshot, realtimeSelectionRef, requests, refresh, setStatus,
+    reportError: (error) => reportError(error)
+  });
+
+  const {
+    newCampaignSystemId, isCreatingCampaignSetup, campaignSetupRecoveryPending,
+    blockCampaignSetupNavigation, invalidateCampaignSetupProgress, resetCampaignSetupDraft,
+    leaveCampaignSetup, renderCampaignSetup
+  } = useCampaignSetup({
+    campaignId, currentUserId, activeOrganizationId, snapshotReady, snapshot, setSnapshot,
+    setStatus, refresh, invalidateInFlightRefreshes, selectWorkspaceContext, resetWorkspaceNavigation,
+    setManageCategory, setWorkspaceMode, showSetupInvite,
+    focusWorkspace: (mode) => workspaceModeButtonRefs.current[mode]?.focus(),
+    selectStarterScene: (sceneId) => {
+      realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId };
+      setSceneId(sceneId);
     }
-    const draft = restored.draft;
-    const { idempotencyKeys, progress: storedProgress, ...form } = draft;
-    setCampaignSetupForm(form);
-    campaignSetupIdempotencyRef.current = idempotencyKeys ?? null;
-    const campaign = storedProgress ? snapshot.campaigns.find((candidate) => candidate.id === storedProgress.campaignId) : undefined;
-    if (storedProgress && campaign) {
-      campaignSetupProgressRef.current = { key: idempotencyKeys?.draftKey ?? JSON.stringify(draft), organizationId: campaignSetupDraftScope.organizationId, userId: campaignSetupDraftScope.userId, campaign, draftScopeCampaignId: storedProgress.sourceCampaignId ?? campaignSetupDraftScope.campaignId, scene: snapshot.scenes.find((scene) => scene.id === storedProgress.sceneId), onboardingCreated: storedProgress.onboardingCreated, inviteEmail: storedProgress.inviteEmail, inviteRole: storedProgress.inviteRole, inviteRequestStarted: storedProgress.inviteRequestStarted, inviteCreatedWithoutLink: storedProgress.inviteCreatedWithoutLink };
-      setCampaignSetupRecoveryPending(true);
-      setCampaignSetupDraftNotice(`Resumed ${campaign.name}; retry to finish its remaining setup or keep it as-is.`);
-    } else {
-      campaignSetupProgressRef.current = null;
-      setCampaignSetupRecoveryPending(false);
-      if (storedProgress) {
-        campaignSetupIdempotencyRef.current = null;
-        setCampaignSetupDraftNotice("The campaign recorded by this draft is no longer available. Its safe inputs were recovered; start fresh before creating it again.");
-      } else {
-        setCampaignSetupDraftNotice("Resumed the setup draft saved in this browser.");
-      }
-    }
-    if (snapshot.workspaceDefaults) setupDefaultsAppliedRef.current = `${snapshot.workspaceDefaults.id}:${snapshot.workspaceDefaults.updatedAt}`;
-    setCampaignSetupDirty(false);
-    setLoadedCampaignSetupDraftKey(campaignSetupDraftKey);
-  }, [campaignSetupDraftKey, campaignSetupDraftScope, isCreatingCampaignSetup, loadedCampaignSetupDraftKey, snapshot.campaigns, snapshot.scenes, snapshot.workspaceDefaults, snapshotReady]);
-
-  useEffect(() => {
-    if (!campaignSetupDirty || !campaignSetupDraftScope || loadedCampaignSetupDraftKey !== campaignSetupDraftKey) return;
-    persistCampaignSetupDraft();
-  }, [campaignSetupDirty, campaignSetupDraftKey, campaignSetupDraftScope, campaignSetupForm, loadedCampaignSetupDraftKey]);
-
-  useEffect(() => {
-    const defaults = snapshot.workspaceDefaults;
-    if (!defaults) return;
-    if (campaignSetupBusyRef.current || campaignSetupProgressRef.current) return;
-    const defaultsKey = `${defaults.id}:${defaults.updatedAt}`;
-    if (setupDefaultsAppliedRef.current === defaultsKey) return;
-    setCampaignSetupForm((current) => ({ ...current, systemId: defaults.defaultSystemId, visibility: defaults.defaultCampaignVisibility, sceneName: defaults.defaultSceneName, sceneFolder: defaults.defaultSceneFolder, sceneWidth: defaults.defaultSceneWidth, sceneHeight: defaults.defaultSceneHeight, sceneGridSize: defaults.defaultSceneGridSize, inviteRole: defaults.defaultInviteRole, permissionTemplate: defaults.defaultPermissionTemplate, onboardingTitle: defaults.onboardingTitle, onboardingBody: defaults.onboardingBody }));
-    setupDefaultsAppliedRef.current = defaultsKey;
-  }, [campaignSetupRecoveryPending, isCreatingCampaignSetup, snapshot.workspaceDefaults]);
-
-  useEffect(() => {
-    if (!focusInviteLinkAfterSetupRef.current || workspaceMode !== "manage" || manageCategory !== "people" || !inviteAcceptUrl) return;
-    const frame = window.requestAnimationFrame(() => {
-      const inviteLink = inviteLinkRef.current;
-      if (!inviteLink) return;
-      focusInviteLinkAfterSetupRef.current = false;
-      inviteLink.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [inviteAcceptUrl, manageCategory, workspaceMode]);
+  });
 
   useEffect(() => {
     if (blankCanvasDemoOpen) return;
@@ -2078,16 +1879,10 @@ export function App() {
     };
   }, [blankCanvasDemoOpen, campaignId, selectedActor?.id, selectedActor?.systemId, tab]);
 
-  useEffect(() => {
-    if (!selectedCampaign) return;
-    setCampaignEditName(selectedCampaign.name);
-    setCampaignEditDescription(selectedCampaign.description);
-    setCampaignEditSystemId(selectedCampaign.defaultSystemId);
-    setCampaignEditVisibility(selectedCampaign.visibility);
-    setCampaignDuplicateName(`${selectedCampaign.name} Copy`);
-    setCampaignDuplicateError("");
-    setCampaignDeleteConfirm("");
-  }, [selectedCampaign?.id, selectedCampaign?.name, selectedCampaign?.description, selectedCampaign?.defaultSystemId, selectedCampaign?.visibility]);
+  const { renderCampaignSettings } = useCampaignSettings({
+    selectedCampaign, sceneId, snapshotRef, setSnapshot, realtimeSelectionRef, runSharedMutation,
+    refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus
+  });
 
   useEffect(() => {
     setNewSceneActive(false);
@@ -2275,65 +2070,13 @@ export function App() {
       setSessionToken("");
       setAuthRequired(true);
       setSnapshotReady(false);
-      setInviteToken("");
-      setInviteAcceptUrl("");
+      clearInviteLink();
       resetWorkspaceNavigation();
       setSnapshot((current) => ({ ...current, session: undefined }));
       clearAdminSnapshot();
       setStatus(remoteLogoutFailed ? "Signed out locally; the server could not be reached" : "Signed out");
       setAuthStatus(remoteLogoutFailed ? "Signed out locally" : "Signed out");
     });
-  }
-
-  async function createInvite() {
-    const latestCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === campaignId);
-    if (!latestCampaign) throw new Error("Reload the campaign before creating an invite.");
-    const path = canManageActiveOrganization ? "/api/v1/organization/invites" : `/api/v1/campaigns/${campaignId}/invites`;
-    const payload = {
-      ...(canManageActiveOrganization ? { campaignId, expectedCampaignUpdatedAt: latestCampaign.updatedAt } : {}),
-      email: inviteEmail.trim() || undefined,
-      role: inviteRole
-    };
-    const scope = `campaign-invite:create:${campaignId}`;
-    const attempt = beginAppendMutation(scope, { path, payload });
-    const result = await apiPost<InviteCreateInfo>(path, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    setInviteToken(result.token);
-    setInviteAcceptUrl(absoluteInviteUrl(result.acceptUrl));
-    const invites = await loadOrganizationInvites().catch(() => snapshotRef.current.organizationInvites);
-    const nextSnapshot = reconcileInviteCreation(snapshotRef.current, campaignId, result, invites);
-    snapshotRef.current = nextSnapshot;
-    setSnapshot(nextSnapshot);
-    setStatus("Invite link ready to copy");
-  }
-
-  async function transferSelectedCampaignOwnership(input: CampaignOwnershipTransferInput, idempotencyKey: string) {
-    const reviewedCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === campaignId);
-    if (!reviewedCampaign) throw new Error("Campaign not found");
-    if (reviewedCampaign.ownerUserId !== currentUserId) throw new Error("Only the current campaign owner can transfer ownership");
-    try {
-      await runWorkspaceBoundAction(
-        (request) => transferCampaignOwnership(reviewedCampaign.id, input, idempotencyKey, { signal: request.controller.signal }),
-        async (result, request) => {
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-          if (!workspaceBoundRequestIsCurrent(request)) return;
-          setStatus(`Campaign ownership transferred to ${result.newOwner.user.displayName}`);
-        }
-      );
-    } catch (error) {
-      if (error instanceof ApiError && (error.status === 403 || error.status === 409) && workspaceRequestIsCurrent(reviewedCampaign.id, currentUserId)) {
-        await refresh(reviewedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(() => undefined);
-        if (workspaceRequestIsCurrent(reviewedCampaign.id, currentUserId)) reportError(error);
-      }
-      throw error;
-    }
-  }
-
-  async function copyInviteLink() {
-    if (!inviteAcceptUrl) return;
-    if (!navigator.clipboard) throw new Error("Clipboard access is unavailable; select and copy the link instead.");
-    await navigator.clipboard.writeText(inviteAcceptUrl);
-    setStatus("Invite link copied");
   }
 
   async function startDesktopInternetShare() {
@@ -2377,19 +2120,6 @@ export function App() {
     setStatus(`Logs exported to ${exportPath}`);
   }
 
-  async function revokeOrganizationInvite(inviteId: string) {
-    const currentInvite = snapshotRef.current.organizationInvites.find((item) => item.id === inviteId);
-    if (!currentInvite) throw new Error("Reload invites before revoking this link.");
-    const invite = await revokeInvite(inviteId, currentInvite.updatedAt, {
-      idempotencyKey: sharedMutationIdempotencyKey(`campaign-invite:revoke:${inviteId}`, currentInvite.updatedAt, {})
-    });
-    const invites = await loadOrganizationInvites().catch(() => snapshot.organizationInvites.map((item) => item.id === invite.id ? { ...item, ...invite } : item));
-    setSnapshot((current) => ({ ...current, organizationInvites: invites }));
-    setInviteToken("");
-    setInviteAcceptUrl("");
-    setStatus("Invite revoked");
-  }
-
   async function chooseCharacter(option: CharacterClaimOption, idempotencyKey: string, managing: boolean) {
     await runWorkspaceBoundAction((request) => submitCharacterChoice(request.campaignId, option, managing, idempotencyKey, request.controller.signal), async (claim, request) => {
       const next = await refresh(request.campaignId, claim?.sceneId ?? realtimeSelectionRef.current.sceneId, { syncStatus: false, selectSceneOnLoad: claim ? () => workspaceBoundRequestIsCurrent(request) : undefined });
@@ -2402,260 +2132,6 @@ export function App() {
         setStatus(`Joined the table as ${option.name}`);
       } else if (!claim) setStatus(`${option.name} ${option.offered ? "withdrawn" : "offered to players"}`);
     });
-  }
-
-  async function createCampaignFromSetup() {
-    const name = newCampaignName.trim();
-    if (!name || campaignSetupBusyRef.current) return;
-    campaignSetupBusyRef.current = true;
-    const requestGeneration = ++campaignSetupGenerationRef.current;
-    const controller = new AbortController();
-    campaignSetupAbortRef.current = controller;
-    const setupRequestIsCurrent = () => campaignSetupGenerationRef.current === requestGeneration;
-    setIsCreatingCampaignSetup(true);
-    setCampaignSetupRecoveryPending(false);
-    const sceneName = setupSceneName.trim() || "Opening Scene";
-    const progressKey = JSON.stringify({
-      organizationId: activeOrganizationId,
-      userId: currentUserId,
-      name,
-      description: newCampaignDescription.trim(),
-      systemId: newCampaignSystemId,
-      visibility: newCampaignVisibility,
-      permissionTemplate: setupPermissionTemplate,
-      starterContent: setupStarterContent,
-      ...(setupStarterAdventure ? { starterAdventure: setupStarterAdventure } : {}),
-      sceneName,
-      sceneFolder: setupSceneFolder.trim(),
-      sceneWidth: Math.max(200, setupSceneWidth),
-      sceneHeight: Math.max(200, setupSceneHeight),
-      sceneGridType: setupSceneGridType,
-      sceneGridSize: Math.max(10, setupSceneGridSize),
-      onboardingTitle: setupOnboardingTitle.trim(),
-      onboardingBody: setupOnboardingBody.trim()
-    });
-    const existingIdempotencyKeys = campaignSetupIdempotencyRef.current;
-    const setupIdempotencyKeys = existingIdempotencyKeys?.draftKey === progressKey ? existingIdempotencyKeys : {
-      draftKey: progressKey,
-      campaign: `campaign-setup:${window.crypto.randomUUID()}:campaign`,
-      scene: `campaign-setup:${window.crypto.randomUUID()}:scene`,
-      journal: `campaign-setup:${window.crypto.randomUUID()}:journal`,
-      invite: `campaign-setup:${window.crypto.randomUUID()}:invite`
-    };
-    campaignSetupIdempotencyRef.current = setupIdempotencyKeys;
-    persistCampaignSetupDraft();
-    try {
-      const storedProgress = campaignSetupProgressRef.current;
-      let progress = storedProgress?.organizationId === activeOrganizationId && storedProgress.userId === currentUserId ? storedProgress : null;
-      if (!progress) {
-        const campaign = await apiPost<Campaign>("/api/v1/campaigns", {
-          name,
-          description: newCampaignDescription.trim(),
-          defaultSystemId: newCampaignSystemId,
-          visibility: newCampaignVisibility,
-          permissionTemplate: setupPermissionTemplate,
-          starterContent: setupStarterContent,
-          ...(setupStarterAdventure ? { starterAdventure: setupStarterAdventure } : {})
-        }, { signal: controller.signal, idempotencyKey: setupIdempotencyKeys.campaign });
-        if (!setupRequestIsCurrent()) return;
-        progress = { key: progressKey, organizationId: activeOrganizationId, userId: currentUserId, campaign, draftScopeCampaignId: currentCampaignSetupDraftScope()?.campaignId, onboardingCreated: setupStarterContent };
-        campaignSetupProgressRef.current = progress;
-        persistCampaignSetupDraft(progress);
-      } else {
-        setStatus(`Continuing ${progress.campaign.name} setup`);
-      }
-      const campaign = progress.campaign;
-      if (!setupStarterContent && !progress.scene) {
-        const scenePayload = {
-          name: sceneName,
-          folder: setupSceneFolder.trim() || undefined,
-          width: Math.max(200, setupSceneWidth),
-          height: Math.max(200, setupSceneHeight),
-          gridType: setupSceneGridType,
-          ...(setupSceneGridType !== "gridless" ? { gridSize: Math.max(10, setupSceneGridSize) } : {}),
-          active: true,
-          sortOrder: 1,
-          expectedUpdatedAt: campaign.updatedAt
-        };
-        const scene = await apiPost<Scene>(`/api/v1/campaigns/${campaign.id}/scenes`, scenePayload, { signal: controller.signal, idempotencyKey: setupIdempotencyKeys.scene });
-        if (!setupRequestIsCurrent()) return;
-        progress.scene = scene;
-        progress.campaign = await apiGet<Campaign>(`/api/v1/campaigns/${campaign.id}`, { signal: controller.signal });
-        persistCampaignSetupDraft(progress);
-      }
-      const onboardingBody = setupOnboardingBody.trim();
-      if (!setupStarterContent && !progress.onboardingCreated) {
-        if (onboardingBody) {
-          await apiPost<JournalEntry>(`/api/v1/campaigns/${campaign.id}/journal`, {
-            title: setupOnboardingTitle.trim() || "Welcome to the Table",
-            body: onboardingBody,
-            visibility: "public",
-            tags: ["onboarding", "setup"]
-          }, { signal: controller.signal, idempotencyKey: setupIdempotencyKeys.journal });
-          if (!setupRequestIsCurrent()) return;
-        }
-        progress.onboardingCreated = true;
-        persistCampaignSetupDraft(progress);
-      }
-      if (setupInviteEnabled && !progress.invite) {
-        const inviteEmailDraft = setupInviteEmail.trim();
-        const inviteRoleDraft = setupInviteRole;
-        progress.inviteEmail = inviteEmailDraft;
-        progress.inviteRole = inviteRoleDraft;
-        persistCampaignSetupDraft(progress);
-        if (progress.inviteRequestStarted) {
-          const invites = await loadOrganizationInvites();
-          if (!setupRequestIsCurrent()) return;
-          setSnapshot((current) => ({ ...current, organizationInvites: invites }));
-          progress.inviteCreatedWithoutLink = invites.some((invite) => (
-            invite.campaign.id === campaign.id
-            && invite.status === "pending"
-            && (invite.email ?? "") === inviteEmailDraft.trim().toLowerCase()
-            && invite.role === inviteRoleDraft
-            && invite.createdAt >= campaign.createdAt
-          ));
-          persistCampaignSetupDraft(progress);
-        }
-        if (!progress.inviteCreatedWithoutLink) {
-          progress.inviteRequestStarted = true;
-          persistCampaignSetupDraft(progress);
-          const invite = await apiPost<InviteCreateInfo>(`/api/v1/campaigns/${campaign.id}/invites`, {
-            email: inviteEmailDraft || undefined,
-            role: inviteRoleDraft
-          }, { signal: controller.signal, idempotencyKey: setupIdempotencyKeys.invite });
-          if (!setupRequestIsCurrent()) return;
-          progress.invite = invite;
-          persistCampaignSetupDraft(progress);
-        }
-      }
-      const setupInvite = progress.invite;
-      const hasSetupInvite = Boolean(setupInvite || progress.inviteCreatedWithoutLink);
-      const targetDraftScope = { organizationId: activeOrganizationId, userId: currentUserId, campaignId: campaign.id } satisfies CampaignSetupDraftScope;
-      saveCampaignSetupDraft(window.localStorage, targetDraftScope, currentCampaignSetupDraft(progress));
-      selectWorkspaceContext(campaign.id, progress.scene?.id ?? "", currentUserId, { preserveCampaignSetup: true });
-      campaignSetupProgressRef.current = progress;
-      if (setupInvite) {
-        focusInviteLinkAfterSetupRef.current = true;
-        setInviteToken(setupInvite.token);
-        setInviteAcceptUrl(absoluteInviteUrl(setupInvite.acceptUrl));
-        setInviteEmail(progress.inviteEmail ?? "");
-        setInviteRole(progress.inviteRole ?? "player");
-      }
-      const refreshed = await refresh(campaign.id, progress.scene?.id ?? "", { syncStatus: false });
-      if (!setupRequestIsCurrent()) return;
-      const starterScene = setupStarterContent ? refreshed.scenes.find((scene) => scene.name === "First Session" && scene.active) ?? refreshed.scenes.find((scene) => scene.active) : progress.scene;
-      if (starterScene) {
-        realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: starterScene.id };
-        setSceneId(starterScene.id);
-      }
-      if (hasSetupInvite) {
-        setManageCategory("people");
-        setWorkspaceMode("manage");
-      } else if (setupStarterAdventure) {
-        resetWorkspaceNavigation("live", "combat");
-      } else {
-        resetWorkspaceNavigation("prep", setupStarterContent ? "sessions" : "content");
-      }
-      clearCampaignSetupDraftScopes(progress);
-      campaignSetupProgressRef.current = null;
-      campaignSetupIdempotencyRef.current = null;
-      resetCampaignSetupDraft();
-      setCampaignSetupDirty(false);
-      const permissionSummary = setupPermissionTemplate === "standard" ? "" : `; ${selectedPermissionTemplate.label} permissions applied`;
-      const createdWith = starterScene ? ` with ${starterScene.name}` : "";
-      setStatus(progress.inviteCreatedWithoutLink
-        ? `${campaign.name} created${createdWith}; invite exists but its one-time link could not be recovered - revoke it and create a new invite${permissionSummary}`
-        : setupInvite
-          ? `${campaign.name} created${createdWith}; invite link ready to copy${permissionSummary}`
-          : `${campaign.name} created${createdWith}; opened ${setupStarterAdventure ? "live table" : "session prep"}${permissionSummary}`);
-      if (!setupInvite) window.requestAnimationFrame(() => workspaceModeButtonRefs.current[hasSetupInvite ? "manage" : setupStarterAdventure ? "live" : "prep"]?.focus());
-    } catch (error) {
-      if (isAbortError(error)) return;
-      throw error;
-    } finally {
-      if (campaignSetupAbortRef.current === controller) campaignSetupAbortRef.current = null;
-      if (campaignSetupGenerationRef.current === requestGeneration) {
-        campaignSetupBusyRef.current = false;
-        setIsCreatingCampaignSetup(false);
-        setCampaignSetupRecoveryPending(Boolean(campaignSetupProgressRef.current));
-      }
-    }
-  }
-
-  async function saveCampaignSettings() {
-    if (!selectedCampaign) return;
-    const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedCampaign.id) ?? selectedCampaign;
-    const payload = {
-      name: campaignEditName.trim() || targetCampaign.name,
-      description: campaignEditDescription.trim(),
-      defaultSystemId: campaignEditSystemId,
-      visibility: campaignEditVisibility,
-      expectedUpdatedAt: targetCampaign.updatedAt
-    };
-    const campaign = await runSharedMutation(() => apiPatch<Campaign>(`/api/v1/campaigns/${targetCampaign.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:update:${targetCampaign.id}`, targetCampaign.updatedAt, payload) }), targetCampaign.id, sceneId);
-    setStatus(`${campaign.name} updated`);
-    await refresh(campaign.id, sceneId);
-  }
-
-  async function archiveSelectedCampaign() {
-    if (!selectedCampaign) return;
-    const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedCampaign.id) ?? selectedCampaign;
-    const payload = { reason: "Archived from campaign settings", expectedUpdatedAt: targetCampaign.updatedAt };
-    const campaign = await runSharedMutation(() => apiPost<Campaign>(`/api/v1/campaigns/${targetCampaign.id}/archive`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:archive:${targetCampaign.id}`, targetCampaign.updatedAt, payload) }), targetCampaign.id, sceneId);
-    setStatus(`${campaign.name} archived`);
-    await refresh(campaign.id, sceneId);
-  }
-
-  async function restoreSelectedCampaign() {
-    if (!selectedCampaign) return;
-    const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedCampaign.id) ?? selectedCampaign;
-    const payload = { reason: "Restored from campaign settings", expectedUpdatedAt: targetCampaign.updatedAt };
-    const campaign = await runSharedMutation(() => apiPost<Campaign>(`/api/v1/campaigns/${targetCampaign.id}/restore`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:restore:${targetCampaign.id}`, targetCampaign.updatedAt, payload) }), targetCampaign.id, sceneId);
-    setStatus(`${campaign.name} restored`);
-    await refresh(campaign.id, sceneId);
-  }
-
-  async function duplicateSelectedCampaign(idempotencyKey: string): Promise<void> {
-    if (!selectedCampaign || campaignDuplicateBusy) return;
-    const duplicateName = campaignDuplicateName.trim();
-    if (!duplicateName) {
-      setCampaignDuplicateError("Enter a name for the duplicated campaign.");
-      return;
-    }
-    const sourceCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedCampaign.id) ?? selectedCampaign;
-    setCampaignDuplicateBusy(true);
-    setCampaignDuplicateError("");
-    setStatus(`Duplicating ${sourceCampaign.name}`);
-    try {
-      const result = await apiPost<{ campaign: Campaign }>(`/api/v1/campaigns/${sourceCampaign.id}/duplicate`, {
-        name: duplicateName,
-        expectedUpdatedAt: sourceCampaign.updatedAt
-      }, { idempotencyKey });
-      const duplicatedCampaignId = result.campaign.id;
-      selectWorkspaceContext(duplicatedCampaignId, "");
-      await refresh(duplicatedCampaignId, "", { syncStatus: false });
-      setWorkspaceMode("prep");
-      selectInspectorTab("sessions");
-      setStatus(`${duplicateName} duplicated and opened in Prep`);
-    } catch (failure) {
-      const message = errorMessage(failure);
-      setCampaignDuplicateError(message);
-      setStatus(`Campaign duplication failed: ${message}`);
-      throw failure;
-    } finally {
-      setCampaignDuplicateBusy(false);
-    }
-  }
-
-  async function deleteSelectedCampaign() {
-    if (!selectedCampaign || campaignDeleteConfirm !== selectedCampaign.name) return;
-    const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedCampaign.id) ?? selectedCampaign;
-    const nextCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id !== targetCampaign.id);
-    await runSharedMutation(() => apiDelete<Campaign>(`/api/v1/campaigns/${targetCampaign.id}?expectedUpdatedAt=${encodeURIComponent(targetCampaign.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:delete:${targetCampaign.id}`, targetCampaign.updatedAt, {}) }), targetCampaign.id, sceneId);
-    setCampaignDeleteConfirm("");
-    setStatus(`${selectedCampaign.name} deleted; audit logged`);
-    selectWorkspaceContext(nextCampaign?.id ?? "", "");
-    await refresh(nextCampaign?.id ?? "", "");
   }
 
   function applyNewSceneSizePreset(preset: SceneSizePreset): void {
@@ -7859,169 +7335,29 @@ export function App() {
           <div className="manage-category-content">
             {activeManageCategory === "account" && (
               <div className="manage-card-grid">
-        {snapshot.session?.user && <ProfilePreferences user={snapshot.session.user} onSave={saveProfilePreferences} />}
+                {snapshot.session?.user && <ProfilePreferences user={snapshot.session.user} onSave={saveProfilePreferences} />}
                 {characterTransferPanel}
-        {ssoEnabled && (
-          <button className="ghost-button" onClick={() => startSso().catch((error) => reportError(error))}>
-            <Shield size={16} /> SSO
-          </button>
-        )}
+                {ssoEnabled && (
+                  <button className="ghost-button" onClick={() => startSso().catch((error) => reportError(error))}>
+                    <Shield size={16} /> SSO
+                  </button>
+                )}
                 {renderAccountSettings({ currentUserId, activeOrganizationId, activeOrganization, submitLogout })}
-        {selectedCampaign && !canManageCampaignSettings && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage={false} canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={0} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
+                {selectedCampaign && !canManageCampaignSettings && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage={false} canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={0} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
               </div>
             )}
             {activeManageCategory === "campaign" && (
               <div className="manage-card-grid manage-campaign-grid">
-        <details className="account-box create-drawer campaign-create" open={!selectedCampaign || undefined}>
-          <summary><Plus size={15} /> New campaign</summary>
-          <CampaignSetupSteps draft={currentCampaignSetupDraft()} systems={snapshot.systems} busy={isCreatingCampaignSetup} recoveryPending={campaignSetupRecoveryPending} draftNotice={campaignSetupDraftNotice} submitButtonRef={campaignSetupSubmitRef} onChange={updateCampaignSetupDraft} onSubmit={() => createCampaignFromSetup().catch((error) => reportError(error))} onCancel={cancelCampaignSetup} onKeep={() => keepCampaignSetupAsIs().catch((error) => reportError(error))} onDiscardDraft={discardCampaignSetupDraft} />
-        </details>
-        {selectedCampaign && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={snapshot.organizationInvites.filter((invite) => invite.campaign.id === selectedCampaign.id && invite.status === "pending").length} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
-        {selectedCampaign && hasPermission("campaign.update") && (
-          <form
-            className="account-box campaign-settings"
-            onSubmit={(event) => {
-              event.preventDefault();
-              saveCampaignSettings().catch((error) => reportError(error));
-            }}
-          >
-            <div className="section-title">Campaign Settings</div>
-            <input aria-label="Edit campaign name" value={campaignEditName} onChange={(event) => setCampaignEditName(event.target.value)} />
-            <textarea aria-label="Edit campaign description" value={campaignEditDescription} placeholder="Description" onChange={(event) => setCampaignEditDescription(event.target.value)} />
-            <select aria-label="Edit campaign rules system" value={campaignEditSystemId} onChange={(event) => setCampaignEditSystemId(event.target.value)}>
-              {snapshot.systems.length === 0 ? (
-                <option value="dnd-5e-srd">D&D 5.5e SRD</option>
-              ) : (
-                snapshot.systems.map((system) => (
-                  <option key={system.id} value={system.id}>
-                    {system.name}
-                  </option>
-                ))
-              )}
-            </select>
-            <select aria-label="Edit campaign visibility" value={campaignEditVisibility} onChange={(event) => setCampaignEditVisibility(event.target.value as Campaign["visibility"])}>
-              <option value="private">Private</option>
-              <option value="invite_only">Invite only</option>
-              <option value="public">Public</option>
-            </select>
-            <button className="ghost-button wide" type="submit" disabled={!campaignEditName.trim()}>
-              <Check size={16} /> Save Campaign
-            </button>
-            <p className="account-summary">
-              Campaign status: {selectedCampaign.archivedAt ? `Archived ${formatDateTime(selectedCampaign.archivedAt)}` : "Active"}
-            </p>
-            <button className="ghost-button wide" type="button" onClick={() => (selectedCampaign.archivedAt ? restoreSelectedCampaign() : archiveSelectedCampaign()).catch((error) => reportError(error))}>
-              <Boxes size={16} /> {selectedCampaign.archivedAt ? "Restore Campaign" : "Archive Campaign"}
-            </button>
-            {hasPermission("campaign.delete") && (
-              <div className="danger-zone">
-                {campaignDeleteImpact && (
-                  <p className="account-summary">
-                    Delete is audited and removes {formatNumber(campaignDeleteImpact.scenes)} scenes, {formatNumber(campaignDeleteImpact.assets)} assets, {formatNumber(campaignDeleteImpact.actors)} actors, {formatNumber(campaignDeleteImpact.journals)} journals, {formatNumber(campaignDeleteImpact.chatMessages)} chat messages, {formatNumber(campaignDeleteImpact.combats)} combats, and {formatNumber(campaignDeleteImpact.members)} memberships.
-                  </p>
-                )}
-                <input aria-label="Confirm campaign delete" value={campaignDeleteConfirm} placeholder={`Type ${selectedCampaign.name} to delete`} onChange={(event) => setCampaignDeleteConfirm(event.target.value)} />
-                <button className="ghost-button wide danger-button" type="button" disabled={campaignDeleteConfirm !== selectedCampaign.name} onClick={() => deleteSelectedCampaign().catch((error) => reportError(error))}>
-                  <UserX size={16} /> Delete Campaign
-                </button>
-              </div>
-            )}
-          </form>
-        )}
-        {selectedCampaign && hasPermission("campaign.update") && (
-          <details className="account-box campaign-duplicate-card">
-            <summary><Copy size={15} /> Duplicate campaign</summary>
-            <form className="content-import-form" onSubmit={(event) => {
-              event.preventDefault();
-              const idempotencyKey = `campaign-duplicate:${selectedCampaign.id}:${globalThis.crypto.randomUUID()}`;
-              void campaignAction.runAction(`Duplicate ${selectedCampaign.name}`, () => duplicateSelectedCampaign(idempotencyKey));
-            }}>
-              <p className="account-summary">Copies playable campaign content, scenes, maps, actors, journals, sessions, encounters, and settings. The copy opens in Prep with you as its owner; invitations and user-specific grants are intentionally reset.</p>
-              <label>
-                <span>New campaign name</span>
-                <input aria-label="Duplicate campaign name" value={campaignDuplicateName} disabled={campaignDuplicateBusy} onChange={(event) => { setCampaignDuplicateName(event.target.value); setCampaignDuplicateError(""); }} />
-              </label>
-              {campaignDuplicateError && <p className="creator-error" role="alert">Duplication failed: {campaignDuplicateError}</p>}
-              <button className="primary-button wide" type="submit" disabled={campaignDuplicateBusy || !campaignDuplicateName.trim()}>
-                {campaignDuplicateBusy ? <RefreshCw className="spin" size={15} /> : <Copy size={15} />} {campaignDuplicateBusy ? "Duplicating..." : "Duplicate and open copy"}
-              </button>
-            </form>
-          </details>
-        )}
-        {selectedCampaign && hasPermission("campaign.update") && (
-          <CampaignRulesProfilePanel
-            campaign={selectedCampaign}
-            onSaved={(updated) => {
-              setSnapshot((current) => ({ ...current, campaigns: current.campaigns.map((campaign) => campaign.id === updated.id ? updated : campaign) }));
-              setStatus("Campaign rules profile saved");
-            }}
-            onRefresh={async () => { await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
-          />
-        )}
-        {selectedCampaign && hasPermission("campaign.update") && (
-          <DeferredPanel label="campaign webhooks">
-          <LazyCampaignWebhooksPanel
-            key={`campaign-webhooks:${selectedCampaign.id}:${currentUserId}`}
-            campaignId={selectedCampaign.id}
-            campaignUpdatedAt={selectedCampaign.updatedAt}
-            onCampaignUpdatedAt={(updatedAt) => {
-              setSnapshot((current) => ({
-                ...current,
-                campaigns: current.campaigns.map((campaign) =>
-                  campaign.id === selectedCampaign.id ? { ...campaign, updatedAt } : campaign,
-                ),
-              }));
-            }}
-            onStatus={setStatus}
-          />
-          </DeferredPanel>
-        )}
+                {renderCampaignSetup(selectedCampaign, reportError)}
+                {selectedCampaign && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={snapshot.organizationInvites.filter((invite) => invite.campaign.id === selectedCampaign.id && invite.status === "pending").length} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
+                {renderCampaignSettings({ currentUserId, snapshot, hasPermission, campaignAction, reportError })}
               </div>
             )}
             {activeManageCategory === "people" && (
               <div className="manage-card-grid">
-        {currentMember && ["owner", "gm", "assistant_gm"].includes(currentMember.role) && hasPermission("actor.update") && hasPermission("token.update") && <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} managing snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, true)} />}
+                {currentMember && ["owner", "gm", "assistant_gm"].includes(currentMember.role) && hasPermission("actor.update") && hasPermission("token.update") && <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} managing snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, true)} />}
                 {characterTransferPanel}
-        <CampaignMembersPanel campaignId={campaignId} currentUserId={currentUserId} members={snapshot.members} canManage={hasPermission("campaign.update")} onMemberUpdated={(member) => setSnapshot((current) => ({ ...current, members: current.members.map((candidate) => candidate.id === member.id ? member : candidate) }))} onMemberRemoved={(memberId) => setSnapshot((current) => ({ ...current, members: current.members.filter((candidate) => candidate.id !== memberId) }))} onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} onStatus={setStatus} />
-        {(hasPermission("campaign.update") || canManageActiveOrganization) && (
-          <form
-            className="account-box"
-            onSubmit={(event) => {
-              event.preventDefault();
-              createInvite().catch((error) => reportError(error));
-            }}
-          >
-          <div className="section-title">Invites</div>
-            <input aria-label="Invite email" type="email" autoComplete="email" value={inviteEmail} placeholder="player@example.com" onChange={(event) => setInviteEmail(event.target.value)} />
-            <select aria-label="Invite role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as UserRole)}>
-              <option value="player">Player</option>
-              <option value="observer">Observer</option>
-              <option value="assistant_gm">Assistant GM</option>
-              <option value="gm">GM</option>
-            </select>
-            <button className="ghost-button wide" type="submit">
-              <UserPlus size={16} /> Invite
-            </button>
-            {inviteAcceptUrl && (
-              <div className="invite-link-row">
-                <input ref={inviteLinkRef} aria-label="Invite link" readOnly value={inviteAcceptUrl} onFocus={(event) => event.currentTarget.select()} />
-                <button className="primary-button" type="button" onClick={() => copyInviteLink().catch((error) => reportError(error))}>
-                  <Copy size={16} /> Copy link
-                </button>
-              </div>
-            )}
-            {inviteToken && <input aria-label="Invite token" readOnly value={inviteToken} onFocus={(event) => event.currentTarget.select()} />}
-            <OrganizationInviteRoster invites={snapshot.organizationInvites} onRevoke={(invite) => { void revokeOrganizationInvite(invite.id).catch((error) => reportError(error)); }} />
-          </form>
-        )}
-        {selectedCampaign && (
-          <CampaignOwnershipTransfer
-            campaign={selectedCampaign}
-            members={snapshot.members}
-            currentUserId={currentUserId}
-            onTransfer={transferSelectedCampaignOwnership}
-          />
-        )}
+                {renderCampaignPeople({ selectedCampaign, hasPermission })}
                 {renderJoinDrawer(reportError)}
               </div>
             )}

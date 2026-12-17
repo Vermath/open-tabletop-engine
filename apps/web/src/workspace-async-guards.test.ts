@@ -171,7 +171,9 @@ describe("workspace-bound async operations", () => {
   it("invalidates pending credential work on logout and identity changes", () => {
     expect(credentialsSource).toContain("function invalidatePendingSessionSwitch()");
     expect(credentialsSource).toContain("sessionSwitchAbortRef.current?.abort();");
-    const logoutBody = appSource.slice(appSource.indexOf("async function submitLogout()"), appSource.indexOf("async function createInvite()"));
+    const logoutStart = appSource.indexOf("async function submitLogout()");
+    expect(logoutStart).toBeGreaterThanOrEqual(0);
+    const logoutBody = appSource.slice(logoutStart, appSource.indexOf("\n  }", logoutStart));
     expect(logoutBody).toContain("invalidatePendingSessionSwitch();");
     expect(logoutBody.indexOf("invalidatePendingSessionSwitch();")).toBeLessThan(logoutBody.indexOf("await logoutSession();"));
     expect(appSource).toContain("loginSession(userId, { persist: false, signal: controller.signal })");
