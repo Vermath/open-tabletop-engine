@@ -218,6 +218,7 @@ function CameraControls({ board, view, viewport, onChange }: RemoteProps) {
     <div className="table-display-options">
       <label><input type="checkbox" checked={view.turns} onChange={() => onChange({ ...view, turns: !view.turns })} /> Combat turns</label>
       <label><input type="checkbox" checked={view.reduceMotion} onChange={() => onChange({ ...view, reduceMotion: !view.reduceMotion })} /> Reduce motion</label>
+      {inch && <label><input type="checkbox" checked={view.hidePieces} onChange={() => onChange({ ...view, hidePieces: !view.hidePieces })} /> Hide digital tokens at 1 inch</label>}
     </div>
     {current && <button className="ghost-button" type="button" onClick={() => aim((current.x + current.width / 2) / scene.width, (current.y + current.height / 2) / scene.height)}>
       <Crosshair size={15} /> Center on current turn

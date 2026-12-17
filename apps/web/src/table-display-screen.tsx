@@ -2,7 +2,7 @@ import { ChevronRight, Compass, Maximize2, Minimize2, Swords } from "lucide-reac
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TableDisplayBoard } from "@open-tabletop/api-contracts";
 import { ReadOnlyBoard } from "./table-display-board.js";
-import { displayFrame, displayReady, fitDisplay, type DisplayMessage, type DisplayReport, type DisplayState, type DisplayView, type DisplayViewport } from "./table-display.js";
+import { defaultDisplayView, displayFrame, displayReady, type DisplayMessage, type DisplayReport, type DisplayState, type DisplayView, type DisplayViewport } from "./table-display.js";
 import "./table-display-screen.css";
 
 function viewport(): DisplayViewport {
@@ -12,7 +12,7 @@ function viewport(): DisplayViewport {
 /** The display never initializes a workspace, subscribes to campaign events or fetches GM snapshots. */
 export function TableDisplayScreen() {
   const [state, setState] = useState<DisplayState>({ status: "loading" });
-  const [view, setView] = useState<DisplayView>({ ...fitDisplay, pixelsPerInch: 96, turns: true, reduceMotion: false, curtain: false });
+  const [view, setView] = useState<DisplayView>(defaultDisplayView);
   const [size, setSize] = useState(viewport);
   const [controls, setControls] = useState(true);
   const [fullscreenError, setFullscreenError] = useState(false);
@@ -122,11 +122,13 @@ export function DisplayMap({ board, size, view }: { board: TableDisplayBoard; si
   const turn = view.turns ? board.turn : undefined;
   const current = tokens.find((token) => token.id === turn?.currentTokenId);
   const next = tokens.find((token) => token.id === turn?.nextTokenId);
+  const physical = view.zoom === "inch" && view.hidePieces;
+  const pieces = useMemo(() => physical ? tokens.filter((token) => token.layer === "map") : tokens, [tokens, physical]);
   // A pan only changes the scroll offset. Avoid rebuilding the whole map on every pointer event.
-  const canvas = useMemo(() => <ReadOnlyBoard scene={scene} assets={assets} tokens={tokens} vision={vision} actors={[]}
+  const canvas = useMemo(() => <ReadOnlyBoard scene={scene} assets={assets} tokens={pieces} vision={vision} actors={[]}
     boardCurrentUserId={vision.userId} zoom={frame.zoom} displayDimensions={dimensions}
     currentTurnTokenIds={current ? [current.id] : []} nextTurnTokenIds={next ? [next.id] : []} />,
-  [scene, assets, tokens, vision, frame.zoom, dimensions, current, next]);
+  [scene, assets, pieces, vision, frame.zoom, dimensions, current, next]);
 
   useLayoutEffect(() => {
     const viewport = container.current?.querySelector<HTMLElement>(".scene-viewport");
@@ -136,7 +138,7 @@ export function DisplayMap({ board, size, view }: { board: TableDisplayBoard; si
   }, [frame.left, frame.top, frame.width, frame.height]);
 
   return <>
-    <p className="sr-only">{scene.name}. {tokens.map((token) => token.name).join(", ")}</p>
+    <p className="sr-only">{scene.name}. {pieces.map((token) => token.name).join(", ")}</p>
     <div ref={container} className="table-display-map" inert>{canvas}</div>
     {turn && (current || next) && <section className="table-display-turn" role="status" aria-label="Combat turn">
       <Swords size={24} aria-hidden="true" />

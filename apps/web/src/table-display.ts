@@ -11,6 +11,7 @@ export interface DisplayView {
   zoom: number | "inch";
   pixelsPerInch: number;
   ruler: boolean;
+  hidePieces: boolean;
   turns: boolean;
   reduceMotion: boolean;
   curtain: boolean;
@@ -21,15 +22,16 @@ export const minimumPpi = 8;
 export const maximumPpi = 300;
 export const maximumZoom = 12;
 export const fitDisplay = { x: 0.5, y: 0.5, zoom: 1, ruler: false } as const;
+export const defaultDisplayView: DisplayView = { ...fitDisplay, pixelsPerInch: 96, hidePieces: false, turns: true, reduceMotion: false, curtain: false };
 
 export function initialDisplayView(): DisplayView {
-  let pixelsPerInch = 96;
+  let pixelsPerInch = defaultDisplayView.pixelsPerInch;
   try {
     const value = Number(window.localStorage.getItem(calibrationKey));
     if (value >= minimumPpi && value <= maximumPpi) pixelsPerInch = value;
   } catch { /* Calibration also works without browser storage. */ }
   const reduceMotion = typeof document !== "undefined" && document.documentElement.dataset.reducedMotion === "true";
-  return { ...fitDisplay, pixelsPerInch, turns: true, reduceMotion, curtain: false };
+  return { ...defaultDisplayView, pixelsPerInch, reduceMotion };
 }
 
 export type DisplayState =

@@ -77,6 +77,10 @@ test("a GM pairs a read-only table, aims it, calibrates miniatures and switches 
   expect(await page.evaluate(() => localStorage.getItem("otte:tableDisplayPixelsPerInch"))).toBe("90.5");
   await display.setViewportSize({ width: 1120, height: 720 });
   await expect(board).toHaveCSS("width", "1448px");
+  await controls.getByLabel("Hide digital tokens at 1 inch").check();
+  await expect(board.locator(".token")).toHaveCount(0);
+  await controls.getByLabel("Hide digital tokens at 1 inch").uncheck();
+  await expect(board.locator(".token")).toHaveCount(1);
   await controls.getByLabel("Reduce motion").check();
   await expect(display.locator("html")).toHaveAttribute("data-reduced-motion", "true");
   await button(page, "Hide map").click();

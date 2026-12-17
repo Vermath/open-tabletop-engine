@@ -88,6 +88,17 @@ describe("second-screen camera", () => {
     expect(calibrated).toContain('class="table-display-inch" style="width:96px"');
     expect(calibrated).toContain("width:1536px;height:1152px");
   });
+
+  it("can clear space for physical miniatures while preserving scenery and the optional turn strip", () => {
+    const data = board();
+    data.tokens[1]!.layer = "map";
+    const view = { ...initialDisplayView(), hidePieces: true };
+    const calibrated = renderToStaticMarkup(<DisplayMap board={data} size={size} view={{ ...view, zoom: "inch" }} />);
+    expect(calibrated).toContain('data-token-id="t1"');
+    expect(calibrated).not.toContain('data-token-id="t0"');
+    expect(calibrated).toContain("<strong>Scout</strong>");
+    expect(renderToStaticMarkup(<DisplayMap board={data} size={size} view={view} />)).toContain('data-token-id="t0"');
+  });
 });
 
 describe("display feed", () => {
