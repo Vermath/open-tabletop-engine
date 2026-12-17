@@ -1,0 +1,38 @@
+.table-schedule-dialog { height: min(41rem, calc(100dvh - 24px)); }
+.table-schedule-dialog footer { flex-wrap: wrap; }
+.table-schedule-dialog footer button { flex: 1 1 auto; }
+.table-date-header { display: grid; justify-items: start; gap: 6px; }
+.table-date-header .table-tools-meta { width: 100%; margin-bottom: 4px; }
+.table-date-header button { margin-top: 4px; }
+.table-date-option { display: grid; gap: 3px; }
+.table-date-option time { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.table-date-option time span { color: var(--accent-strong); font-variant-numeric: tabular-nums; }
+.table-date-card {
+  display: grid;
+  gap: 10px;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+}
+.table-date-card[data-best] { border-color: var(--teal); }
+.table-date-card .table-tools-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.table-date-card .table-tools-buttons button { padding-inline: 4px; gap: 4px; }
+.table-date-best { display: inline-flex; align-items: center; gap: 6px; color: var(--teal); font-size: var(--type-body); font-weight: 700; }
+.table-date-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.table-date-name-list { display: grid; gap: 6px; margin-top: 6px; }
+.table-date-name-list p strong { color: var(--paper); }
+.table-date-card summary { cursor: pointer; color: var(--muted); font-size: var(--type-body); }
+.table-date-card summary:hover { color: var(--paper); }
+.table-date-settings { display: grid; grid-template-columns: minmax(0, 1fr) 124px; gap: 12px; }
+.table-date-input { display: flex; align-items: end; gap: 6px; }
+.table-date-input > label { flex: 1; min-width: 0; }
+.table-date-input > button { flex: none; }
+.table-schedule-dialog .table-date-disambiguate { display: grid; padding: 0; border: none; gap: 6px; }
+.table-schedule-dialog .table-date-disambiguate legend { font-size: var(--type-body); }
+.table-schedule-dialog .table-date-disambiguate label { display: flex; align-items: center; gap: 6px; min-height: 36px; }
+@media (max-width: 410px) {
+  .table-date-settings { grid-template-columns: minmax(0, 1fr); }
+  .table-date-card .table-tools-buttons { gap: 4px; }
+  .table-date-card .table-tools-buttons button { padding-inline: 2px; gap: 3px; }
+}

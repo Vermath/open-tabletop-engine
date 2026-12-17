@@ -59,6 +59,42 @@ export interface TablePollResult {
   counts: number[];
 }
 
+export type ScheduleAnswer = "yes" | "maybe" | "no";
+
+interface ScheduleOptions {
+  /** Public name, independent of the GM's private session title. */
+  label: string;
+  timeZone: string;
+  durationMinutes: number;
+  /** UTC instants. One time is confirmed and accepts RSVPs. Multiple times ask for availability. */
+  times: string[];
+}
+
+interface ScheduleReply {
+  answers: ScheduleAnswer[];
+  updatedAt: string;
+}
+
+export interface TableSchedule extends TableActivity, ScheduleOptions {
+  /** Only planners receive the private session link. */
+  sessionId?: ID;
+  counts: Array<Record<ScheduleAnswer, number>>;
+  myReply?: ScheduleReply;
+  /** Only the authorized session planner receives named replies. */
+  replies?: Array<{ userId: ID; answers: ScheduleAnswer[] }>;
+}
+
+export interface StoredTableSchedule extends TableActivity, ScheduleOptions {
+  sessionId: ID;
+  replies: Array<ScheduleReply & { seatKey: ID }>;
+}
+
+export type ScheduleCommand =
+  | ({ action: "schedule.publish"; sessionId: ID; expectedUpdatedAt: string } & ScheduleOptions)
+  | { action: "schedule.reply"; id: ID; expectedUpdatedAt: string | null; answers: ScheduleAnswer[] }
+  | ({ action: "schedule.confirm"; sessionId: ID; expectedSessionUpdatedAt: string; choice: number } & Target)
+  | ({ action: "schedule.withdraw" } & Target);
+
 export interface TableTools {
   campaignId: ID;
   updatedAt: string;
@@ -69,6 +105,7 @@ export interface TableTools {
   recentPolls: TablePollResult[];
   timer: TableTimer | null;
   clocks: TableClock[];
+  schedules: TableSchedule[];
 }
 
 /** A safety update contains no roll call or ballot data, even during a public vote. */
@@ -81,6 +118,7 @@ interface Target {
 
 /** Starting an activity uses the tools revision. A response uses just this seat's previous revision. */
 export type TableToolsCommand =
+  | ScheduleCommand
   | { action: "pause.request" }
   | { action: "pause.resolve" | "ready.start" | "poll.clearHistory"; expectedUpdatedAt: string }
   | { action: "ready.answer"; id: ID; answer: ReadyResponse["answer"]; expectedUpdatedAt: string | null }
@@ -107,6 +145,7 @@ export interface StoredTableTools extends TableActivity {
     finalCounts?: number[];
   };
   recentPolls: TablePollResult[];
+  schedules?: StoredTableSchedule[];
   timer?: TableTimer;
   receipts: Array<{ keyHash: string; inputHash: string }>;
 }
@@ -137,6 +176,9 @@ const clock = { label: text(60), color: { type: "string", enum: ["gold", "jade",
 const segments = integer(2, 12);
 const filled = integer(0, 12);
 const timer = { label: text(60), seconds: integer(1, 86400) };
+const times = { ...array(timestamp), minItems: 1, maxItems: 6, uniqueItems: true };
+const schedule = { sessionId: id, label: text(60), timeZone: text(64), durationMinutes: integer(15, 1440), times };
+const answers = { ...array({ type: "string", enum: ["yes", "maybe", "no"] }), minItems: 1, maxItems: 6 };
 
 export const tableToolsSchemas = {
   TableToolsCommand: {
@@ -147,6 +189,10 @@ export const tableToolsSchemas = {
       command(["ready.answer"], { id, answer, expectedUpdatedAt: nullable(timestamp) }),
       command(["poll.start"], { ...poll, ...revision }),
       command(["poll.vote"], { id, choice, expectedUpdatedAt: nullable(timestamp) }),
+      command(["schedule.publish"], { ...schedule, ...revision }),
+      command(["schedule.reply"], { id, answers, expectedUpdatedAt: nullable(timestamp) }),
+      command(["schedule.confirm"], { ...target, sessionId: id, choice, expectedSessionUpdatedAt: timestamp }),
+      command(["schedule.withdraw"], target),
       command(["timer.start"], { ...timer, ...revision }),
       command(["clock.add"], { ...clock, segments, ...revision }),
       command(["clock.edit"], { ...clock, ...target }),
@@ -155,6 +201,11 @@ export const tableToolsSchemas = {
     ],
   },
   TableClock: shape({ ...activity, campaignId: id, ...clock, segments, filled }),
+  TableSchedule: shape({
+    ...activity, ...schedule,
+    counts: { ...array(shape({ yes: integer(0), maybe: integer(0), no: integer(0) })), minItems: 1, maxItems: 6 },
+    myReply: shape({ answers, updatedAt: timestamp }), replies: array(shape({ userId: id, answers })),
+  }, ["sessionId", "myReply", "replies"]),
   TableTimer: { oneOf: [
     shape({ ...activity, ...timer, endsAt: timestamp }),
     shape({ ...activity, ...timer, remainingMs: integer(1, 86400000) }),
@@ -173,5 +224,6 @@ export const tableToolsSchemas = {
     recentPolls: { ...array(shape({ id, closedAt: timestamp, question, choices, counts })), maxItems: 5 },
     timer: nullable({ $ref: "#/components/schemas/TableTimer" }),
     clocks: array({ $ref: "#/components/schemas/TableClock" }),
+    schedules: { ...array({ $ref: "#/components/schemas/TableSchedule" }), maxItems: 12 },
   }),
 };

@@ -1,12 +1,14 @@
-import { createEvent, type CampaignMember, type EngineEvent, type PermissionName, type TableToolsCommand } from "@open-tabletop/core";
+import { createEvent, type CampaignMember, type CampaignSession, type EngineEvent, type PermissionName, type TableToolsCommand } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
-import { applyTableToolsCommand, TableToolsError, tableToolsCommand, tableToolsForUser } from "./table-tools.js";
+import { applyTableToolsCommand, tableToolsCommand, tableToolsForUser } from "./table-tools.js";
+import { TableToolsError } from "./table-tools-validation.js";
 
 type Headers = FastifyRequest["headers"];
 interface Dependencies {
   store: StateStore;
   hashStableJson(value: unknown): string;
+  logScheduledTime(session: CampaignSession, previousDate?: string): void;
   requirePermission(reply: FastifyReply, headers: Headers, campaignId: string, permission: PermissionName): true | FastifyReply;
   currentUserId(headers: Headers): string;
   broadcast(event: EngineEvent): void;
@@ -14,9 +16,11 @@ interface Dependencies {
 
 function actionPermission(member: CampaignMember, command: TableToolsCommand): PermissionName | undefined {
   if (member.role === "plugin" || member.role === "ai_assistant") return;
-  if (command.action === "pause.request") return "campaign.read";
+  if (command.action === "pause.request" || command.action === "schedule.reply") return "campaign.read";
   if (command.action === "ready.answer" || command.action === "poll.vote") return member.role === "player" ? "chat.write" : undefined;
-  if (member.role === "owner" || member.role === "gm" || member.role === "assistant_gm") return "combat.manage";
+  if (member.role === "owner" || member.role === "gm" || member.role === "assistant_gm") {
+    return command.action.startsWith("schedule.") ? "campaign.update" : "combat.manage";
+  }
 }
 
 export function registerTableToolsRoutes(app: FastifyInstance, dependencies: Dependencies): void {
@@ -63,13 +67,21 @@ export function registerTableToolsRoutes(app: FastifyInstance, dependencies: Dep
         reply.header("Idempotency-Replayed", "true");
       } else {
         const revision = previous?.updatedAt;
+        const session = "sessionId" in command
+          ? store.state.campaignSessions.find((item) => item.campaignId === campaignId && item.id === command.sessionId)
+          : undefined;
+        const sessionRevision = session?.updatedAt;
+        const before = session?.scheduledFor;
         const updated = applyTableToolsCommand(store.state, member, command);
         updated.receipts = [{ keyHash, inputHash }, ...updated.receipts.slice(0, 127)];
+        const rescheduled = session && session.updatedAt !== sessionRevision;
+        if (rescheduled) dependencies.logScheduledTime(session, before);
         store.save();
         if (revision !== updated.updatedAt) {
           // No sender metadata, even for moderators. Project per recipient after commit.
           broadcast(createEvent({ campaignId, type: "tableTools.updated", payload: { safety } }));
         }
+        if (rescheduled) broadcast(createEvent({ campaignId, type: "campaign.session.updated", actorUserId: userId, targetId: session.id, payload: session }));
       }
       return tableToolsForUser(store.state, campaignId, userId);
     } catch (cause) {

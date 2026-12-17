@@ -1,8 +1,8 @@
-import type { TableClock, TableTimer, TableTools, TableToolsUpdate } from "@open-tabletop/api-contracts";
+import type { TableClock, TableSchedule, TableTimer, TableTools, TableToolsUpdate } from "@open-tabletop/api-contracts";
 import type { Snapshot } from "./api.js";
 
 export type { TableToolsUpdate } from "@open-tabletop/api-contracts";
-export type TableToolsTab = "ready" | "poll" | "timer" | "clocks";
+export type TableToolsTab = "ready" | "poll" | "timer" | "clocks" | "dates";
 export type ReceivedTableTools = TableTools & { receivedAt: number };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -17,10 +17,13 @@ function timestamp(value: unknown): boolean {
 export function isTableToolsUpdate(value: unknown): value is TableToolsUpdate {
   if (!record(value) || typeof value.campaignId !== "string" || !timestamp(value.updatedAt) || !timestamp(value.serverNow)
     || !(value.pauseRequestedAt === null || timestamp(value.pauseRequestedAt))) return false;
-  const { timer, clocks, readyCheck, poll, recentPolls } = value;
+  const { timer, clocks, readyCheck, poll, recentPolls, schedules } = value;
   if (timer !== null && (!record(timer) || typeof timer.seconds !== "number" || !(timestamp(timer.endsAt) || typeof timer.remainingMs === "number"))) return false;
   if (!("clocks" in value)) return Object.keys(value).every((key) => ["campaignId", "updatedAt", "serverNow", "pauseRequestedAt", "timer"].includes(key));
   return Array.isArray(clocks) && Array.isArray(recentPolls)
+    && Array.isArray(schedules) && schedules.every((item) => record(item) && Array.isArray(item.times)
+      && item.times.length && item.times.every(timestamp) && Array.isArray(item.counts)
+      && item.times.length === item.counts.length && item.counts.every(record))
     && (readyCheck === null || (record(readyCheck) && Array.isArray(readyCheck.responses)))
     && (poll === null || (record(poll) && Array.isArray(poll.choices)));
 }
@@ -62,6 +65,15 @@ export function latestClock(clocks: TableClock[]) {
   return clocks.reduce<TableClock | undefined>((latest, clock) => !latest || latest.updatedAt < clock.updatedAt ? clock : latest, undefined);
 }
 
+export function serverTime(tools: ReceivedTableTools): number {
+  return Date.parse(tools.serverNow) + Math.max(0, Date.now() - tools.receivedAt);
+}
+
+export function nextSharedDate(schedules: TableSchedule[], now: number): TableSchedule | undefined {
+  const upcoming = schedules.filter((item) => item.times.some((time) => Date.parse(time) > now));
+  return upcoming.find((item) => !item.myReply) ?? upcoming[0];
+}
+
 interface TableToolsStatus {
   tab: TableToolsTab;
   text: string;
@@ -69,7 +81,7 @@ interface TableToolsStatus {
   tone?: "pause" | "prompt" | "done";
 }
 
-export function tableToolsStatus(tools: TableTools, playerId: string | undefined, playerCount: number, seconds: number): TableToolsStatus {
+export function tableToolsStatus(tools: TableTools, playerId: string | undefined, playerCount: number, seconds: number, now = Date.parse(tools.serverNow)): TableToolsStatus {
   const { readyCheck, poll, timer, clocks } = tools;
   if (tools.pauseRequestedAt) {
     return { tab: "ready", text: "Pause", description: "Pause requested. Check in with the table.", tone: "pause" };
@@ -97,10 +109,16 @@ export function tableToolsStatus(tools: TableTools, playerId: string | undefined
     const text = poll.closedAt ? "Results" : poll.totalVotes + (poll.totalVotes === 1 ? " vote" : " votes");
     return { tab: "poll", text, description: poll.question + " · " + text, tone: poll.closedAt ? "done" : undefined };
   }
+  const next = nextSharedDate(tools.schedules, now);
+  if (next && !next.myReply) {
+    const text = next.times.length === 1 ? "RSVP" : "Dates?";
+    return { tab: "dates", text, description: text + " · " + next.label, tone: "prompt" };
+  }
   const clock = latestClock(clocks);
   if (clock) {
     const text = clock.filled + "/" + clock.segments;
     return { tab: "clocks", text, description: clock.label + " · " + text, tone: clock.filled === clock.segments ? "done" : undefined };
   }
-  return { tab: "ready", text: "", description: "Ready checks, polls, timer, progress clocks and pause requests" };
+  if (next) return { tab: "dates", text: "Dates", description: next.label + " · Reply saved" };
+  return { tab: "ready", text: "", description: "Ready checks, polls, timer, progress clocks, dates and pause requests" };
 }

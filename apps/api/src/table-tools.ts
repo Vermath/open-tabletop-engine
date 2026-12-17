@@ -4,23 +4,11 @@ import {
   type TablePoll, type TableTimer, type TableTools, type TableToolsCommand, type TableToolsUpdate,
 } from "@open-tabletop/core";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
+import { answer, conflict, current, invalid } from "./table-tools-validation.js";
+import { applyScheduleCommand, schedulesForUser } from "./table-schedule.js";
 
 export const TABLE_CLOCK_LIMIT = 24;
 const initialRevision = new Date(0).toISOString();
-
-export class TableToolsError extends Error {
-  constructor(readonly status: 400 | 409, message: string) {
-    super(message);
-  }
-}
-
-function invalid(message: string): never {
-  throw new TableToolsError(400, message);
-}
-
-function conflict(message = "The table changed. Review the latest state and try again."): never {
-  throw new TableToolsError(409, message);
-}
 
 function validText(value: unknown, limit: number): value is string {
   return typeof value === "string" && value.length <= limit && !!value.trim() && !/[\u0000-\u001f\u007f]/.test(value);
@@ -119,6 +107,7 @@ export function tableToolsForUser(state: EngineState, campaignId: string, userId
     recentPolls: entry?.recentPolls ?? [],
     timer: entry?.timer ?? null,
     clocks: state.tableClocks.filter((clock) => clock.campaignId === campaignId),
+    schedules: schedulesForUser(state, entry, userId),
   };
 }
 
@@ -129,11 +118,6 @@ export function tableToolsForEvent(state: EngineState, campaignId: string, userI
     campaignId, updatedAt: entry?.updatedAt ?? initialRevision, serverNow: nowIso(),
     pauseRequestedAt: entry?.pauseRequestedAt ?? null, timer: entry?.timer ?? null,
   };
-}
-
-function current<T extends { id: string; updatedAt: string }>(item: T | undefined, target: { id: string; expectedUpdatedAt: string }): T {
-  if (!item || item.id !== target.id || item.updatedAt !== target.expectedUpdatedAt) conflict();
-  return item;
 }
 
 function freeze(timer: TableTimer, updatedAt: string): TableTimer | undefined {
@@ -149,13 +133,6 @@ function startCountdown(timer: Pick<TableTimer, "id" | "createdAt" | "label" | "
   return { id, createdAt, updatedAt, label, seconds, endsAt: new Date(Date.now() + ms).toISOString() };
 }
 
-function answer<T extends { seatKey: string; updatedAt: string }>(rows: T[], row: T, expectedUpdatedAt: string | null) {
-  const index = rows.findIndex((candidate) => candidate.seatKey === row.seatKey);
-  if ((rows[index]?.updatedAt ?? null) !== expectedUpdatedAt) conflict("Your answer changed elsewhere. Review it and try again.");
-  if (index === -1) rows.push(row);
-  else rows[index] = row;
-}
-
 /** Synchronous inside the durable mutation gate. Validate the target before changing any row. */
 export function applyTableToolsCommand(state: EngineState, member: CampaignMember, command: TableToolsCommand): StoredTableTools {
   const { campaignId } = member;
@@ -168,6 +145,9 @@ export function applyTableToolsCommand(state: EngineState, member: CampaignMembe
   const activity = (prefix: string) => ({ id: createId(prefix), createdAt: updatedAt, updatedAt });
   const { readyCheck, poll, timer } = entry;
   switch (command.action) {
+    case "schedule.publish": case "schedule.reply": case "schedule.confirm": case "schedule.withdraw":
+      applyScheduleCommand(state, member, entry, command, updatedAt);
+      break;
     case "pause.request":
       if (entry.pauseRequestedAt) return entry;
       entry.pauseRequestedAt = updatedAt;

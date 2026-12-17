@@ -1,11 +1,13 @@
-import type { TableTools, TableToolsCommand, TableToolsUpdate } from "@open-tabletop/api-contracts";
-import { ChartPie, CircleCheck, Hand, Pause, Timer, UsersRound, Vote, X } from "lucide-react";
+import type { TableToolsUpdate } from "@open-tabletop/api-contracts";
+import { CalendarDays, ChartPie, CircleCheck, Hand, Pause, Timer, UsersRound, Vote, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { ApiError, apiGet, apiPost, type CampaignMemberInfo } from "./api.js";
+import type { CampaignMemberInfo } from "./api.js";
+import { useTableAction } from "./table-tools-action.js";
 import { PollPanel, ReadyCheckPanel } from "./table-tools-questions.js";
 import { TableClocksPanel, TableTimerPanel } from "./table-tools-time.js";
-import { countdownMs, tableToolsStatus, type ReceivedTableTools, type TableToolsTab } from "./table-tools-state.js";
+import { countdownMs, serverTime, tableToolsStatus, type ReceivedTableTools, type TableToolsTab } from "./table-tools-state.js";
+import { TableDatesPanel } from "./table-schedule-panel.js";
 import "./table-tools.css";
 
 interface TableToolsPanelProps {
@@ -21,17 +23,22 @@ const tabs = {
   poll: { label: "Polls", Icon: Vote },
   timer: { label: "Timer", Icon: Timer },
   clocks: { label: "Clocks", Icon: ChartPie },
+  dates: { label: "Dates", Icon: CalendarDays },
 };
 const tabIds = Object.keys(tabs) as TableToolsTab[];
 
 function useCountdown(tools: ReceivedTableTools) {
   const [, tick] = useReducer((count) => count + 1, 0);
   useEffect(() => {
-    if (!tools.timer?.endsAt) return;
+    const dates = tools.schedules.flatMap((plan) => plan.times.map((time) => Date.parse(time)));
+    if (!tools.timer?.endsAt && !dates.length) return;
     let timeout: number;
     function schedule() {
-      const ms = countdownMs(tools);
-      if (ms > 0) timeout = window.setTimeout(refresh, (ms % 1000 || 1000) + 5);
+      const ms = tools.timer?.endsAt ? countdownMs(tools) : 0;
+      const now = serverTime(tools);
+      const untilDate = Math.min(...dates.filter((date) => date > now)) - now;
+      const delay = Math.min(ms > 0 ? ms % 1000 || 1000 : Infinity, untilDate);
+      if (Number.isFinite(delay)) timeout = window.setTimeout(refresh, Math.min(delay, 86_400_000) + 5);
     }
     function refresh() {
       window.clearTimeout(timeout);
@@ -48,55 +55,6 @@ function useCountdown(tools: ReceivedTableTools) {
   return Math.ceil(countdownMs(tools) / 1000);
 }
 
-/** Keep the retry key in memory only. A lost response must not write a vote to browser storage. */
-function useTableAction(campaignId: string, onUpdate: TableToolsPanelProps["onUpdate"]) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const active = useRef<AbortController | null>(null);
-  const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
-  const path = "/api/v1/campaigns/" + encodeURIComponent(campaignId) + "/table-tools";
-  useEffect(() => () => { active.current?.abort(); }, [campaignId]);
-
-  async function send(command: TableToolsCommand): Promise<boolean> {
-    if (active.current) return false;
-    const controller = new AbortController();
-    active.current = controller;
-    const { signal } = controller;
-    setBusy(true);
-    setError("");
-    try {
-      const fingerprint = JSON.stringify(command);
-      if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, key: crypto.randomUUID() };
-      const result = await apiPost<TableTools>(path, command, { idempotencyKey: attempt.current.key, signal });
-      if (signal.aborted) return false;
-      attempt.current = null;
-      onUpdate(result);
-      return true;
-    } catch (cause) {
-      if (signal.aborted) return false;
-      if (cause instanceof ApiError && cause.status < 500) {
-        attempt.current = null;
-        setError(cause.message);
-        if (cause.status === 409) {
-          try {
-            const current = await apiGet<TableTools>(path, { signal });
-            if (!signal.aborted) onUpdate(current);
-          } catch {
-            if (!signal.aborted) setError("Couldn’t refresh the table. Check your connection and retry.");
-          }
-        }
-      } else {
-        setError("Couldn’t confirm that action. Check your connection and try again.");
-      }
-      return false;
-    } finally {
-      active.current = null;
-      if (!signal.aborted) setBusy(false);
-    }
-  }
-  return { busy, send, error, dismiss: () => setError("") };
-}
-
 export function TableToolsPanel({ tools, currentUserId, members, canManage, onUpdate }: TableToolsPanelProps) {
   const launcher = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -110,12 +68,13 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, onUp
   const players = members.filter((member) => member.campaignId === tools.campaignId && member.role === "player"
     && member.active && member.permissions.includes("chat.write")).map(({ user }) => ({ id: user.id, name: user.displayName }));
   const playerId = players.find((player) => player.id === currentUserId)?.id;
-  const status = tableToolsStatus(tools, playerId, players.length, seconds);
+  const now = serverTime(tools);
+  const status = tableToolsStatus(tools, playerId, players.length, seconds, now);
   const paused = tools.pauseRequestedAt;
   const StatusIcon = paused ? Hand : !status.text ? UsersRound
     : status.tab === "timer" && tools.timer?.remainingMs ? Pause : tabs[status.tab].Icon;
   const active = { ready: !!tools.readyCheck && !tools.readyCheck.closedAt, poll: !!tools.poll,
-    timer: !!tools.timer, clocks: !!tools.clocks.length };
+    timer: !!tools.timer, clocks: !!tools.clocks.length, dates: !!tools.schedules.length };
   const controls = { tools, canManage, busy: operation.busy, send: operation.send };
   const questions = { ...controls, playerId, players };
 
@@ -147,6 +106,7 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, onUp
     poll: <PollPanel {...questions} />,
     timer: <TableTimerPanel {...controls} seconds={seconds} />,
     clocks: <TableClocksPanel {...controls} />,
+    dates: <TableDatesPanel {...controls} now={now} />,
   };
 
   return <div className="table-tools-control">

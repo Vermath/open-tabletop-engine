@@ -4,11 +4,11 @@ import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  createTimestamped, makeArchive, seedState, type EngineEvent, type TableTools, type TableToolsCommand,
+  createTimestamped, makeArchive, seedState, type EngineEvent, type ScheduleAnswer, type TableTools, type TableToolsCommand,
 } from "@open-tabletop/core";
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
-import { archiveWithRegeneratedIds } from "./archive-operations.js";
+import { archiveWithRegeneratedIds, mergeArchive, stateForArchiveMerge } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
 import { SqliteStateStore } from "./sqlite-store.js";
 import { MemoryStateStore, type StateStore } from "./store.js";
@@ -305,6 +305,109 @@ describe("live table tools", () => {
       archive.data.tableClocks[0]!.filled = 0;
       archive.data.tableTools.push(store.state.tableTools[0]!);
       expect(check().ok).toBe(false);
+    } finally { await app.close(); }
+  });
+
+  it("separates a date poll from the private session plan and requests fresh RSVPs for the selected time", async () => {
+    const { app, store, get, post, act, socket } = await harness();
+    const watcher = await socket(peer);
+    try {
+      const plan = await post(gm, { title: "Secret betrayal", notes: "Never reveal the vault", sceneIds: ["scn_vault_entry"] },
+        "plan-session", base + "/sessions");
+      expect(plan.statusCode, plan.body.slice(0, 400)).toBe(200);
+      const session = plan.json();
+      const url = "/api/v1/campaign-sessions/" + session.id;
+      const publish = {
+        action: "schedule.publish" as const, sessionId: session.id, expectedUpdatedAt: session.updatedAt, timeZone: "America/New_York",
+        label: "Friday game", durationMinutes: 180, times: ["2090-03-04T00:00:00.000Z", "2090-03-17T23:00:00.000Z"],
+      };
+      expect((await post(player, publish)).statusCode).toBe(403);
+      expect((await post(observer, publish)).statusCode).toBe(403);
+      expect((await post(gm, { ...publish, expectedUpdatedAt: epoch })).statusCode).toBe(409);
+      expect((await post(gm, { ...publish, sessionId: "other" })).statusCode).toBe(409);
+      for (const patch of [
+        { timeZone: "No/Zone" }, { durationMinutes: 0 }, { times: [] }, { times: [epoch] },
+        { times: [publish.times[0], "2090-03-03T19:00:00-05:00"] }, { times: ["2090-03-04T00:00:59.000Z"] },
+      ]) expect((await post(gm, { ...publish, ...patch })).statusCode).toBe(400);
+      const shared = (await act(gm, publish, "share-dates")).schedules[0]!;
+      expect((await post(gm, publish)).statusCode).toBe(409);
+      expect((await get(gm, url)).json().scheduledFor).toBeUndefined();
+      const reply = { action: "schedule.reply" as const, id: shared.id, expectedUpdatedAt: null, answers: ["yes", "maybe"] as ScheduleAnswer[] };
+      expect((await post(peer, { ...reply, answers: ["yes"] })).statusCode).toBe(400);
+      expect((await post(peer, { ...reply, userId: player })).statusCode).toBe(400);
+      await Promise.all([act(player, reply, "choose-date"), act(observer, { ...reply, answers: ["no", "yes"] })]);
+      await expect.poll(() => watcher.events.length).toBe(3);
+      const wire = JSON.stringify(watcher.events);
+      for (const hidden of [session.id, session.title, session.notes, "scn_vault_entry", player, "replies", "myReply", "actorUserId"]) {
+        expect(wire).not.toContain(hidden);
+      }
+      const mine = (await get(player, base + "/snapshot")).json().tableTools.schedules[0];
+      expect(mine.myReply.answers).toEqual(["yes", "maybe"]);
+      expect(mine).not.toHaveProperty("replies");
+      expect(mine).not.toHaveProperty("sessionId");
+      expect((await post(player, reply)).statusCode).toBe(409);
+      await act(player, { ...reply, expectedUpdatedAt: mine.myReply.updatedAt, answers: ["maybe", "yes"] });
+      const current = (await get(gm)).json<TableTools>().schedules[0]!;
+      expect(current.counts).toEqual([{ yes: 0, no: 1, maybe: 1 }, { yes: 2, no: 0, maybe: 0 }]);
+      expect(current.replies).toEqual(expect.arrayContaining([{ userId: observer, answers: ["no", "yes"] }, { userId: player, answers: ["maybe", "yes"] }]));
+      const confirm = { action: "schedule.confirm" as const, ...target(current), sessionId: session.id, expectedSessionUpdatedAt: session.updatedAt, choice: 1 };
+      expect((await post(player, confirm)).statusCode).toBe(403);
+      expect((await post(gm, { ...confirm, expectedSessionUpdatedAt: epoch })).statusCode).toBe(409);
+      expect((await post(gm, { ...confirm, ...target(shared) })).statusCode).toBe(409);
+      const final = (await act(gm, confirm, "final-time")).schedules[0]!;
+      expect(final.id).not.toBe(current.id);
+      expect(final.times).toEqual([publish.times[1]]);
+      expect(final.replies).toEqual([]);
+      expect((await post(player, reply)).statusCode).toBe(409);
+      const rsvp = await act(player, { ...reply, id: final.id, answers: ["yes"] });
+      expect(rsvp.schedules[0]?.myReply?.answers).toEqual(["yes"]);
+      expect((await post(gm, confirm, "final-time")).json().schedules[0].counts[0].yes).toBe(1);
+      const saved = (await get(gm, url)).json();
+      expect(saved.scheduledFor).toBe(publish.times[1]);
+      expect(saved.notes).toBe(session.notes);
+      expect(saved.updatedAt).not.toBe(session.updatedAt);
+      const archive = makeArchive(store.state, campaignId);
+      expect(archive.data.campaignSessions.find((item) => item.id === saved.id)?.scheduledFor).toBe(saved.scheduledFor);
+      expect(archive.data.tableTools).toEqual([]);
+      const patch = await app.inject({
+        method: "PATCH", url, headers: { "x-user-id": gm, "idempotency-key": "date-edit" },
+        payload: { expectedUpdatedAt: saved.updatedAt, scheduledFor: publish.times[0] },
+      });
+      expect(patch.statusCode).toBe(409);
+      const live = await post(gm, { expectedUpdatedAt: saved.updatedAt }, "begin-game", url + "/start");
+      expect(live.statusCode).toBe(200);
+      expect((await get(player)).json().schedules).toEqual([]);
+      expect((await post(gm, { ...publish, expectedUpdatedAt: live.json().updatedAt })).statusCode).toBe(409);
+      const completed = await post(gm, { expectedUpdatedAt: live.json().updatedAt }, "end-game", url + "/complete");
+      expect(completed.statusCode).toBe(200);
+      expect((await get(player, base + "/snapshot")).json().campaignSessions.some((item: { id: string }) => item.id === saved.id)).toBe(false);
+    } finally { watcher.close(); await app.close(); }
+  });
+
+  it("lets a GM post one date directly, withdraw it without losing the private time, and retire replaced sessions", async () => {
+    const { app, store, get, post, act } = await harness();
+    try {
+      const session = (await post(gm, { title: "Planning" }, "single-date", base + "/sessions")).json();
+      const publish = {
+        action: "schedule.publish" as const, sessionId: session.id, expectedUpdatedAt: session.updatedAt, label: "Game night",
+        timeZone: "Europe/Paris", durationMinutes: 90, times: ["2090-07-10T17:00:00.000Z"],
+      };
+      const shared = (await act(gm, publish)).schedules[0]!;
+      const withdraw = { action: "schedule.withdraw", ...target(shared) } as const;
+      expect((await post(player, withdraw)).statusCode).toBe(403);
+      const response = await act(peer, { action: "schedule.reply", id: shared.id, answers: ["no"], expectedUpdatedAt: null });
+      expect((await post(gm, withdraw)).statusCode).toBe(409);
+      const removed = await act(gm, { ...withdraw, ...target(response.schedules[0]!) });
+      expect(removed.schedules).toEqual([]);
+      const saved = (await get(gm, "/api/v1/campaign-sessions/" + session.id)).json();
+      expect(saved.scheduledFor).toBe(publish.times[0]);
+      await act(gm, { ...publish, expectedUpdatedAt: saved.updatedAt });
+      const archive = makeArchive(store.state, campaignId);
+      archive.data.campaignSessions.find((row) => row.id === session.id)!.scheduledFor = "2090-07-11T17:00:00.000Z";
+      const detached = stateForArchiveMerge(store.state, archive);
+      mergeArchive(detached, archive);
+      expect(tableToolsForUser(detached, campaignId, player).schedules).toEqual([]);
+      expect(tableToolsForUser(store.state, campaignId, player).schedules).toHaveLength(1);
     } finally { await app.close(); }
   });
 

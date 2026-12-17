@@ -1,6 +1,7 @@
 import { campaignCharacterClaimRoster } from "./character-claims.js";
 import { restoreCardDeck } from "./card-deck.js";
 import { TABLE_CLOCK_LIMIT } from "./table-tools.js";
+import { retireSharedDates } from "./table-schedule.js";
 import { createHash } from "node:crypto";
 import { createId, createTimestamped, emptyState, normalizeEngineState, nowIso, type Actor, type Campaign, type CampaignMember, type CampaignArchive, type CampaignArchiveFile, type Combat, type ContentImportAppliedRecord, type ContentImportEntity, type ContentImportEntityKind, type ContentImportSource, type Encounter, type EngineState, type Handout, type Item, type JournalEntry, type MapAsset, type PermissionName, type Proposal, type ProposalChange, type Scene, type Token, type User, type World } from "@open-tabletop/core";
 import { assetStorageKey, type AssetStorage } from "./asset-storage.js";
@@ -1479,6 +1480,11 @@ export function archiveWithoutConflicts(archive: CampaignArchive, conflicts: Arr
 }
 
 export function mergeArchive(state: EngineState, archive: CampaignArchive): Record<keyof EngineState, number> {
+  if (archive.data.campaignSessions?.length && state.tableTools.some((entry) => entry.schedules?.length)) {
+    const dates = new Map(state.campaignSessions.map((session) => [session.id, session.scheduledFor]));
+    retireSharedDates(state, archive.data.campaignSessions.filter((incoming) => incoming.status !== "planned"
+      || dates.get(incoming.id) !== incoming.scheduledFor));
+  }
   const existingDecks = new Map(state.cardDecks.map((deck) => [deck.id, deck]));
   const archivedFileAssetIds = new Set((archive.files ?? []).map((file) => file.assetId));
   const importedAssets = archive.data.assets.map((asset) => {

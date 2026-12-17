@@ -1,6 +1,7 @@
 import { createEvent, createTimestamped, normalizeJournalEntry, type CampaignSession, type EngineEvent, type JournalEntry, type JournalEntryRevision, type PermissionName, type Scene } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
+import { retireSharedDates } from "./table-schedule.js";
 
 interface CampaignSessionCreateBody {
   title?: unknown;
@@ -288,6 +289,10 @@ export function registerCampaignSessionRoutes(
     const userId = dependencies.currentUserId(request.headers);
     const normalized = normalizeCampaignSessionInput(store, session.campaignId, request.body ?? {}, session);
     if (!normalized.ok) return badRequest(reply, normalized.error);
+    if ("scheduledFor" in normalized.value && normalized.value.scheduledFor !== session.scheduledFor
+      && store.state.tableTools.some((entry) => entry.campaignId === session.campaignId && entry.schedules?.some((plan) => plan.sessionId === session.id))) {
+      return conflict(reply, "Withdraw the shared dates before changing the session time.");
+    }
     const before = campaignSessionAuditSummary(session);
     Object.assign(session, normalized.value, { updatedBy: userId, updatedAt: dependencies.nextRevisionTimestamp(session.updatedAt) });
     const synchronizedReports = synchronizeSessionReportJournals(dependencies, session, userId);
@@ -318,9 +323,11 @@ export function registerCampaignSessionRoutes(
     const startedAt = dependencies.nextRevisionTimestamp(session.updatedAt);
     if (scene) dependencies.activateScene(scene, userId, startedAt);
     Object.assign(session, { status: "live" as const, startedAt, endedAt: undefined, updatedBy: userId, updatedAt: startedAt });
+    const retired = retireSharedDates(store.state, [session]);
     const synchronizedReports = synchronizeSessionReportJournals(dependencies, session, userId);
     dependencies.appendAudit(userId, { campaignId: session.campaignId, action: "campaign.session.start", targetType: "campaign_session", targetId: session.id, after: campaignSessionAuditSummary(session) });
     store.save();
+    if (retired) dependencies.broadcast(createEvent({ campaignId: session.campaignId, type: "tableTools.updated", payload: {} }));
     if (scene) dependencies.broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.activated", actorUserId: userId, targetId: scene.id, payload: scene }));
     broadcastSynchronizedSessionReports(dependencies, synchronizedReports, userId);
     dependencies.broadcast(createEvent({ campaignId: session.campaignId, type: "campaign.session.started", actorUserId: userId, targetId: session.id, payload: session }));
@@ -361,8 +368,10 @@ export function registerCampaignSessionRoutes(
     if (session.status !== "planned") return conflict(reply, "Live or completed sessions are auditable records and cannot be deleted");
     const userId = dependencies.currentUserId(request.headers);
     store.state.campaignSessions.splice(index, 1);
+    const retired = retireSharedDates(store.state, [session]);
     dependencies.appendAudit(userId, { campaignId: session.campaignId, action: "campaign.session.delete", targetType: "campaign_session", targetId: session.id, before: campaignSessionAuditSummary(session), after: { deleted: true } });
     store.save();
+    if (retired) dependencies.broadcast(createEvent({ campaignId: session.campaignId, type: "tableTools.updated", payload: {} }));
     dependencies.broadcast(createEvent({ campaignId: session.campaignId, type: "campaign.session.deleted", actorUserId: userId, targetId: session.id, payload: session }));
     return session;
   });

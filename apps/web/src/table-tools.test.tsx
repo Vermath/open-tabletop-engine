@@ -17,7 +17,7 @@ const userId = "player";
 const activity = { id: "activity", createdAt: now, updatedAt: now };
 const initial: ReceivedTableTools = {
   campaignId, serverNow: now, receivedAt: 1000, updatedAt: now, pauseRequestedAt: null,
-  timer: null, readyCheck: null, poll: null, clocks: [], recentPolls: [],
+  timer: null, readyCheck: null, poll: null, clocks: [], schedules: [], recentPolls: [],
 };
 const poll: TablePoll = {
   ...activity, question: "Which path?", choices: ["North", "South"], concealed: true, totalVotes: 1,

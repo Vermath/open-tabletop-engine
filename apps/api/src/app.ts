@@ -3753,6 +3753,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   registerTableToolsRoutes(app, {
     store, broadcast, hashStableJson,
+    logScheduledTime: (session, previousDate) => appendServerAuditLog(store, session.updatedBy, {
+      action: "campaign.session.schedule", campaignId: session.campaignId, targetType: "campaign_session", targetId: session.id,
+      before: { scheduledFor: previousDate }, after: { scheduledFor: session.scheduledFor },
+    }),
     requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
     currentUserId: (headers) => currentUserId(store, headers)!,
   });
