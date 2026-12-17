@@ -11,6 +11,7 @@ import { canonicalSceneIdForWorldFilter, sceneWorldId, selectedSceneForWorldFilt
 import { encounterThreatCounts, encounterThreatFingerprint, savedEncountersForSystem } from "./encounter-builder.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const advancementHookSource = readFileSync(resolve(__dirname, "use-character-advancement.tsx"), "utf8");
 const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8");
 const sceneLibrarySource = readFileSync(resolve(__dirname, "use-scene-library.tsx"), "utf8");
 const archivesSource = readFileSync(resolve(__dirname, "use-campaign-archives.tsx"), "utf8");
@@ -148,13 +149,13 @@ describe("player recovery and chat completion", () => {
     expect(selectNextShortRestHitDie(pools, "Fighter", true)).toEqual({ Fighter: 1 });
     expect(selectNextShortRestHitDie(pools, "Unknown", true)).toEqual({});
     expect(actorPanelSource).toContain("<HitDiceRestCard");
-    expect(appSource).toContain("...(choices.hitPointMode ? { hitPointMode: choices.hitPointMode } : {})");
-    expect(appSource).toContain("{ signal: request.controller.signal, idempotencyKey }");
+    expect(advancementHookSource).toContain("...(choices.hitPointMode ? { hitPointMode: choices.hitPointMode } : {})");
+    expect(advancementHookSource).toContain("{ signal: request.controller.signal, idempotencyKey }");
   });
 
   it("prepares and reviews the exact advancement before an idempotent commit", () => {
-    expect(appSource).toContain("prepare: true");
-    expect(appSource).toContain("preparedPreviewKey");
+    expect(advancementHookSource).toContain("prepare: true");
+    expect(advancementHookSource).toContain("preparedPreviewKey");
     expect(appSource).toContain("onPreviewActor={previewSelectedActorAdvancement}");
     expect(advancementSource).toContain("advancement-preview:${window.crypto.randomUUID()}");
     expect(advancementSource).toContain("advancement-commit:${window.crypto.randomUUID()}");
@@ -164,8 +165,8 @@ describe("player recovery and chat completion", () => {
 
   it("prepares and reviews exact server-rolled rests before an idempotent commit", () => {
     expect(appSource).toContain("onPreviewRestActor={previewSelectedActorRest}");
-    expect(appSource).toContain('operation: "rest"');
-    expect(appSource).toContain("...(preparedPreviewKey ? { preparedPreviewKey }");
+    expect(advancementHookSource).toContain('operation: "rest"');
+    expect(advancementHookSource).toContain("...(preparedPreviewKey ? { preparedPreviewKey }");
     expect(restSource).toContain("-rest-preview:${globalThis.crypto.randomUUID()}");
     expect(restSource).toContain("const preparedPreviewKey = restReview.preview.preparation.preparedPreviewKey ?? restReview.preview.preparation.idempotencyKey");
     expect(restSource).toContain("preparedPreviewKey,");

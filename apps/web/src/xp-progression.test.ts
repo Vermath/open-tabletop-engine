@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const advancementSource = readFileSync(resolve(__dirname, "use-character-advancement.tsx"), "utf8");
 const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8");
 const sheetSource = readFileSync(resolve(__dirname, "use-actor-sheet.ts"), "utf8");
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8");
@@ -15,7 +16,7 @@ describe("xp progression", () => {
     expect(advancementCatalogSource).toContain("interface XpProgressInfo");
     expect(advancementCatalogSource).toContain("xp: result.xp");
     expect(advancementCatalogSource).toContain("input.actor?.updatedAt");
-    expect(appSource).toContain("xp: xpProgress");
+    expect(advancementSource).toContain("xp: xpProgress");
   });
 
   it("lets the GM award xp from the sheet and split from combat", () => {

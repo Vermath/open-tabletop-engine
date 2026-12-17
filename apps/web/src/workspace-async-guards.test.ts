@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { closeWorkspaceDialogState } from "./workspace-ui-constants.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const compendiumSource = readFileSync(resolve(__dirname, "use-actor-compendium.ts"), "utf8").replace(/\r\n/g, "\n");
+const characterCreationSource = readFileSync(resolve(__dirname, "use-character-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
 const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8").replace(/\r\n/g, "\n");
 const sceneFieldsSource = readFileSync(resolve(__dirname, "scene-manager-fields.tsx"), "utf8").replace(/\r\n/g, "\n");
 const accountSource = readFileSync(resolve(__dirname, "use-account-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -68,7 +70,7 @@ describe("workspace-bound async operations", () => {
     expect(appSource).toContain("Reload to reconcile plugin state.");
     const installPluginSource = appSource.slice(appSource.indexOf("async function installPlugin"), appSource.indexOf("async function syncPluginRegistries"));
     expect(installPluginSource).toContain("await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });");
-    expect(appSource).toContain("applyActorToSnapshot(imported.actor);");
+    expect(characterCreationSource).toContain("applyActorToSnapshot(imported.actor);");
     expect(appSource).toContain("Proposal changes reverted; background refresh failed:");
     expect(appSource).toContain('key={`encounter-builder:${selectedCampaign.id}:${currentUserId}:${encounterBuilderSystem.id}`}');
   });
@@ -124,8 +126,8 @@ describe("workspace-bound async operations", () => {
   });
 
   it("guards item-producing compendium imports and purchases across identity changes", () => {
-    const importBody = appSource.slice(appSource.indexOf("async function importCompendiumEntry"), appSource.indexOf("async function purchaseCompendiumEntry"));
-    const purchaseBody = appSource.slice(appSource.indexOf("async function purchaseCompendiumEntry"), appSource.indexOf("async function createCharacterFromTemplate"));
+    const importBody = compendiumSource.slice(compendiumSource.indexOf("async function importCompendiumEntry"), compendiumSource.indexOf("async function purchaseCompendiumEntry"));
+    const purchaseBody = compendiumSource.slice(compendiumSource.indexOf("async function purchaseCompendiumEntry"), compendiumSource.indexOf("function reportCompendiumError"));
     for (const body of [importBody, purchaseBody]) {
       expect(body).toContain("await runWorkspaceBoundAction(");
       expect(body).toContain("request.campaignId");

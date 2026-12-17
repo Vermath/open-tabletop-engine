@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Toolbar } from "./scene-canvas.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const characterCreationSource = readFileSync(resolve(__dirname, "use-character-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
 const campaignSettingsSource = readFileSync(resolve(__dirname, "use-campaign-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
 const sceneCreationSource = readFileSync(resolve(__dirname, "use-scene-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
 const accountSource = readFileSync(resolve(__dirname, "use-account-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -534,7 +535,7 @@ describe("desktop layout regressions", () => {
     expect(appSource).not.toContain("newJournalBody");
     expect(sceneCreationSource).toContain('setNewSceneName((current) => current === submittedName ? "" : current);');
     expect(appSource).toContain('setFogPresetName((current) => current === submittedName ? "" : current);');
-    const importBody = appSource.slice(appSource.indexOf("async function importSystemCharacter"), appSource.indexOf("async function createSystemMonster"));
+    const importBody = characterCreationSource.slice(characterCreationSource.indexOf("async function importSystemCharacter"), characterCreationSource.indexOf("async function createSystemMonster"));
     expect(importBody).toContain("const request = beginWorkspaceBoundRequest();");
     expect(importBody).toContain("if (!workspaceBoundRequestIsCurrent(request)) return outcome;");
     expect(importBody).toContain("`/api/v1/campaigns/${request.campaignId}/systems/${system.id}/characters/import`");

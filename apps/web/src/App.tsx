@@ -1,3 +1,6 @@
+import { useActorCompendium } from "./use-actor-compendium.js";
+import { useCharacterCreation } from "./use-character-creation.js";
+import { useCharacterAdvancement } from "./use-character-advancement.js";
 import { useCombatSession } from "./use-combat-session.js";
 import { useActorRecords } from "./use-actor-records.js";
 import { useActorSheet } from "./use-actor-sheet.js";
@@ -25,7 +28,7 @@ import { annotationTranslationDelta } from "@open-tabletop/core";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
 import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, AuditLog, ChatMessage, Combat, ContentImportBatch, ContentImportEntityKind, ContentImportSource, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, FogHistoryEntry, FogMode, FogPreset, Item, JournalCanonStatus, JournalEntry, MapAsset, MessageType, PermissionName, Proposal, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneTemplateShape, ScimAssignableRole, Token, TokenLayer, User, Visibility, VisionPoint, VisionPointSample, VisionPolygon } from "@open-tabletop/core";
-import type { Dnd5eSrdPendingAdvancement, Dnd5eSrdSpellPreparationMutationResult, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
+import type { Dnd5eSrdSpellPreparationMutationResult, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
 import type { TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
 import { probabilityRange } from "@open-tabletop/dice-engine";
 import { Activity, BookOpen, Bot, Boxes, Brain, BrickWall, Check, ChevronDown, ChevronUp, Circle, Crosshair, Download, Eraser, Eye, Flame, Globe2, Grip, Hand, Image as ImageIcon, KeyRound, Layers, Lightbulb, MapPin, Maximize2, MessageSquare, Minimize2, Moon, Music, Paintbrush, PencilLine, Pentagon, Play, Plus, RefreshCw, RotateCcw, Ruler, ScrollText, Search, Send, Shield, Swords, Timer, Trash2, Triangle, Upload, UserCog, UserPlus, Users, WandSparkles, X, ZoomIn, ZoomOut } from "lucide-react";
@@ -33,7 +36,7 @@ import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as React
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UniversalVttImportResult } from "./api.js";
 import { LazyUniversalVttImportPanel } from "./deferred-panels.js";
-import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionToken, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, verifyDiceRoll, type AdminAssetIntegrityQuarantineResult, type AdminAuthConnectionTestResult, type AdminJob, type AdminJobAlertResult, type AdminStorageBackupResult, type AdminStorageRestoreDrillResult, type AdminStorageRestoreResult, type AiUsageSummary, type CampaignAssetStorageInfo, type CampaignSessionInfo, type CharacterTemplateInfo, type DiceRollVerification, type EncounterPlanInfo, type PluginRuntimeInfo, type Snapshot, type SystemRuntimeInfo } from "./api.js";
+import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionToken, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, verifyDiceRoll, type AdminAssetIntegrityQuarantineResult, type AdminAuthConnectionTestResult, type AdminJob, type AdminJobAlertResult, type AdminStorageBackupResult, type AdminStorageRestoreDrillResult, type AdminStorageRestoreResult, type AiUsageSummary, type CampaignAssetStorageInfo, type CampaignSessionInfo, type DiceRollVerification, type EncounterPlanInfo, type PluginRuntimeInfo, type Snapshot, type SystemRuntimeInfo } from "./api.js";
 import { actorForSelection, adversaryActorsForSceneBoard, isAdversaryActor } from "./actor-rails.js";
 import { assetThumbnailUrl } from "./api.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
@@ -84,7 +87,6 @@ import { CharacterTransferPanel } from "./character-transfer-panel.js";
 import { campaignPeopleCount } from "./campaign-people-state.js";
 import { combatTurnCombatant, CombatPanel } from "./combat-panel.js";
 import { type AppendMutationAttempt } from "./append-mutation-idempotency.js";
-import type { AdvancementChoicePayload, AdvancementPreviewEnvelope } from "./advancement-flow.js";
 import { aiToolCallErrorCode } from "./admin-panel-utils.js";
 import { syncCampaignPluginRegistry } from "./admin-plugin-client.js";
 import { submitTableMutation, type TableMutation } from "./rollable-table-actions.js";
@@ -97,31 +99,27 @@ import { MapSelectionStatus, MapZoomControls, Toolbar, annotationColor, annotati
 import { type CampaignPermissionTemplateId } from "./admin-data.js";
 import { MetricTile } from "./metric-tile.js";
 import { assetMatchesFolderFilter, contentImportEntityData, normalizeAssetFolderPath, type AssetLifecycleStatus, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
-import { systemAdvancementOptionId, systemEncounterThreatId, systemRollId } from "./system-actions.js";
-import type { CharacterCreateInput, CharacterCreatorRulesPreview, CharacterOriginsInfo } from "./character-creator-dialog.js";
-import { CharacterImportDialog, type CharacterImportOutcome } from "./character-import-dialog.js";
-import type { CharacterImportPayload } from "./character-import.js";
+import { systemRollId } from "./system-actions.js";
 import { EncounterBuilderDialog, encounterMonsterPlacementDrafts, prepareEncounterCombatants, type EncounterBuilderThreatSelection } from "./encounter-builder.js";
 import { CombatSetupDialog } from "./combat-setup-dialog.js";
 import { canonicalSceneIdForWorldFilter, selectedSceneForWorldFilter, WorldAtlasPanel, worldFilterMatchesScene, type LoreCollectionLoadState, type WorldAtlasFilter, type WorldAtlasWorld } from "./world-atlas-panel.js";
 import { HandoutLibraryPanel, type HandoutLibraryItem } from "./handout-library-panel.js";
 import { CampaignSearchPanel, campaignSearchAnchorId, campaignSearchDestination, campaignSearchTypeHasRenderedAnchor, type CampaignSearchResult } from "./campaign-search-panel.js";
-import { HitDiceRestCard, type ActorRestOptions, type RestPreviewEnvelope } from "./hit-dice-rest-card.js";
+import { HitDiceRestCard } from "./hit-dice-rest-card.js";
 import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-card.js";
 import { ActorLoadoutPanel, filterActorLoadoutItems, type ActorLoadoutFilter } from "./actor-loadout-panel.js";
 import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween } from "./tactical-map-aids.js";
 import { CalculationExplanationPanel } from "./calculation-explanation-panel.js";
-import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAdvancementFlow, LazyAiPanel, LazyCampaignMemoryPanel, LazyCharacterCreatorDialog, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazyDndInventoryCommercePanel, LazySdkPanel } from "./deferred-panels.js";
+import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAiPanel, LazyCampaignMemoryPanel, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazyDndInventoryCommercePanel, LazySdkPanel } from "./deferred-panels.js";
 
 import type { PartyRollRequest } from "@open-tabletop/api-contracts";
 import { LiveSessionBanner, SessionDeskPanel, sessionReportAllowed } from "./session-desk-panel.js";
 import { sessionRecapJournalPayload } from "./session-recap.js";
-import { useModalAccessibility } from "./modal-accessibility.js";
 import { usePlayerPreview } from "./player-preview.js";
 import { PlayerPreviewPanel } from "./player-preview-panel.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
-import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConditionLabels, actorHitPoints, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, adjustedTemplateDamage, appendActorCondition, deathSaveStatusText, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, quickActorConditionIds, targetConditionLabels, tokenBrightVisionPatch, tokenDimVisionPatch, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type RulesCompendiumEntry, type TokenVisionPatch } from "./actor-sheet-data.js";
-import { actorRailSubtitle, clampNumber, contentImportStatusClass, errorMessage, formatAdminList, formatCost, formatCurrency, formatDuration, formatDurationSeconds, formatFogHistoryEntry, formatGp, formatNumber, formatPercent, formatRollTermDetail, formatRollTermName, formatStorageBytes, formatTime, formatVisionPoint, formatVisionPointSample, jobStatusClass, registryHostLabel, prettyOriginId, readinessStatusClass, recordValue, rollTermTotal, safeProbabilityRange, slugId, stringArrayValue, stringValue, titleCaseLabel } from "./sheet-format.js";
+import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConditionLabels, actorHitPoints, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, adjustedTemplateDamage, appendActorCondition, deathSaveStatusText, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, quickActorConditionIds, targetConditionLabels, tokenBrightVisionPatch, tokenDimVisionPatch, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type TokenVisionPatch } from "./actor-sheet-data.js";
+import { actorRailSubtitle, clampNumber, contentImportStatusClass, errorMessage, formatAdminList, formatCost, formatDuration, formatDurationSeconds, formatFogHistoryEntry, formatNumber, formatPercent, formatRollTermDetail, formatRollTermName, formatStorageBytes, formatTime, formatVisionPoint, formatVisionPointSample, jobStatusClass, registryHostLabel, prettyOriginId, readinessStatusClass, recordValue, rollTermTotal, safeProbabilityRange, slugId, stringArrayValue, stringValue, titleCaseLabel } from "./sheet-format.js";
 import { formatTokenSenses, parseTokenSenses } from "./actor-sheet-data.js";
 import { hasTokenDropData, readTokenDropData, setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
@@ -139,7 +137,6 @@ import { dice3dPreferenceEnvironment, initialSavedDiceFormulas, initialStoredId,
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, openCodexAuthPrompt, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { useConsequenceReview } from "./consequence-review.js";
-import { isAdvancementCatalogVisible, useAdvancementCatalog } from "./advancement-catalog.js";
 import type { Dnd5eSrdWeaponMasteryUse } from "./weapon-mastery-controls.js";
 import { InitiativeStrip } from "./initiative-strip.js";
 import { InspectorResizeHandle, useInspectorWidth } from "./inspector-resize.js";
@@ -447,10 +444,7 @@ export function App() {
   const [encounterPlan, setEncounterPlan] = useState<EncounterPlanInfo>();
   const [encounterBuilderOpen, setEncounterBuilderOpen] = useState(false);
   const [campaignSearchFocus, setCampaignSearchFocus] = useState<CampaignSearchResult>();
-  const [characterImportOpen, setCharacterImportOpen] = useState(false);
   const [universalVttImportOpen, setUniversalVttImportOpen] = useState(false);
-  const [importedActor, setImportedActor] = useState<Actor>();
-  const [createdMonster, setCreatedMonster] = useState<Actor>();
   const [contentImportKind, setContentImportKind] = useState<ContentImportEntityKind>("journal");
   const [contentImportName, setContentImportName] = useState("");
   const [contentImportBody, setContentImportBody] = useState("");
@@ -475,20 +469,13 @@ export function App() {
   const [chatTypeFilter, setChatTypeFilter] = useState<MessageType | "all">("all");
   const [chatVisibilityFilter, setChatVisibilityFilter] = useState<ChatMessage["visibility"] | "all">("all");
   const [controlledCreatureHandoff, setControlledCreatureHandoff] = useState<DndControlledCreatureActionHandoff>();
-  const [compendiumEntries, setCompendiumEntries] = useState<RulesCompendiumEntry[]>([]);
-  const [compendiumSearch, setCompendiumSearch] = useState("");
-  const [compendiumStatus, setCompendiumStatus] = useState("No compendium entry imported this session");
   const [lastDndRulesUndo, setLastDndRulesUndo] = useState<DndRulesMutationUndoDescriptor>();
-  const [advancementModalOpen, setAdvancementModalOpen] = useState(false);
-  const [characterCreatorOpen, setCharacterCreatorOpen] = useState(false);
-  const [characterOrigins, setCharacterOrigins] = useState<CharacterOriginsInfo | undefined>(undefined);
   const [fogPresetName, setFogPresetName] = useState("");
   const [fogPresetMode, setFogPresetMode] = useState<"replace" | "append">("replace");
   const [visionSampleX, setVisionSampleX] = useState("");
   const [visionSampleY, setVisionSampleY] = useState("");
   const [toolReport, setToolReport] = useState("");
   const [toolReportTitle, setToolReportTitle] = useState("Fog and vision");
-  const advancementModalRef = useModalAccessibility<HTMLDivElement>(() => setAdvancementModalOpen(false), { enabled: advancementModalOpen });
   const fogToolPanel = useMovablePanel({ x: 88, y: 24 }, { width: 320, height: 240 }, { minWidth: 280, minHeight: 160 });
   const annotationToolPanel = useMovablePanel({ x: 88, y: 24 }, { width: 312, height: 480 }, { minWidth: 280, minHeight: 280 });
   const [canvasAssetDragging, setCanvasAssetDragging] = useState(false);
@@ -576,8 +563,6 @@ export function App() {
   useLayoutEffect(() => { sceneDraftDirtyRef.current = hasUnsavedSceneDraft; }, [hasUnsavedSceneDraft]);
   const activeSystemId = snapshot.systems.find((system) => system.active)?.id ?? selectedCampaign?.defaultSystemId;
   const selectedActor = actorForSelection(snapshot.actors, selectedActorId, selectedToken, activeSystemId);
-  const advancementCatalog = useAdvancementCatalog({ campaignId, actor: selectedActor, disabled: blankCanvasDemoOpen || !isAdvancementCatalogVisible({ advancementModalOpen, workspaceMode, inspectorVisible, tab }) });
-  const { options: advancementOptions, grantsFeat: advancementGrantsFeat, feats: advancementFeats, multiclassOptions, className: advancementClassName, nextClassLevel: advancementNextClassLevel, requiresSubclass: advancementRequiresSubclass, subclassOptions: advancementSubclassOptions, weaponMastery: advancementWeaponMastery, spellAdvancementPaths, pendingAdvancement, xp: xpProgress, loadState: advancementLoadState, loadError: advancementLoadError, setPendingAdvancement } = advancementCatalog;
   const adversaryActors = adversaryActorsForSceneBoard(snapshot.actors, snapshot.tokens, selectedScene?.id);
   const partyActors = snapshot.actors.filter((actor) => !isAdversaryActor(actor, snapshot.tokens));
   const journalLinkTargets = useMemo<JournalLinkTargetOption[]>(() => [
@@ -641,6 +626,27 @@ export function App() {
   const canUpdateSelectedActor = hasPermission("actor.update") || (selectedActor?.ownerUserId === currentUserId && hasPermission("actor.updateOwned"));
   const actorRecords = useActorRecords({ snapshotRef, setSnapshot, realtimeSelectionRef, invalidateInFlightRefreshes, setStatus });
   const { applyActorToSnapshot, applyItemToSnapshot, applyCombatToSnapshot, reconcileStaleWriteConflict } = actorRecords;
+  const {
+    advancementFields, xpProgress, advancementReady, setAdvancementModalOpen, setPendingAdvancement,
+    resetAdvancementCatalog, previewSelectedActorAdvancement, advanceSelectedActor, cancelSelectedActorPendingAdvancement,
+    restSelectedActor, previewSelectedActorRest, renderAdvancementModal
+  } = useCharacterAdvancement({
+    campaignId, selectedActor, targetSceneId: selectedScene?.id ?? sceneId, blankCanvasDemoOpen, workspaceMode,
+    inspectorVisible, tab, realtimeSelectionRef, requests, refresh, applyActorToSnapshot, setStatus
+  });
+  const {
+    importedActor, createdMonster, setCharacterCreatorOpen, setCharacterImportOpen, openCharacterCreator,
+    createCharacterFromTemplate, createSystemMonster, renderCharacterDialogs
+  } = useCharacterCreation({
+    campaignId, currentUserId, snapshot, realtimeSelectionRef, requests, records: actorRecords, refresh, selectInspectorTab, setStatus
+  });
+  const {
+    compendiumEntries, compendiumSearch, setCompendiumSearch, compendiumStatus,
+    importCompendiumEntry, purchaseCompendiumEntry, clearCompendiumEntries
+  } = useActorCompendium({
+    campaignId, selectedActor, blankCanvasDemoOpen, tab, realtimeSelectionRef,
+    runWorkspaceBoundAction, refresh, reconcileStaleWriteConflict, setStatus
+  });
   const {
     combatSetupOpen, closeCombatSetup, openCombatSetup, openEncounterCombatSetup, startCombat,
     advanceCombatTurn, updateCombatant, addCombatantToActiveCombat, removeCombatantFromActiveCombat,
@@ -1792,21 +1798,6 @@ export function App() {
     if (manageCategory === "serverAdmin" && !snapshot.session.serverAdmin) setManageCategory("account");
   }, [canManageArchives, canManageCampaignSettings, canManagePeople, canManageScenes, manageCategory, snapshot.session?.serverAdmin, snapshot.session?.user.id]);
 
-  useEffect(() => {
-    if (blankCanvasDemoOpen || !selectedActor || tab !== "actors") return;
-    let cancelled = false;
-    apiGet<{ entries: RulesCompendiumEntry[] }>(`/api/v1/campaigns/${campaignId}/systems/${selectedActor.systemId}/compendium`)
-      .then((result) => {
-        if (!cancelled) setCompendiumEntries(result.entries);
-      })
-      .catch((error) => {
-        if (!cancelled) setCompendiumStatus(`Compendium unavailable: ${errorMessage(error)}`);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [blankCanvasDemoOpen, campaignId, selectedActor?.id, selectedActor?.systemId, tab]);
-
   const { renderCampaignSettings } = useCampaignSettings({
     selectedCampaign, sceneId, snapshotRef, setSnapshot, realtimeSelectionRef, runSharedMutation,
     refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus
@@ -1891,8 +1882,8 @@ export function App() {
     setFogBrushMode(null);
     setAnnotationTool(null);
     resetWorkspaceNavigation("prep", "content");
-    setCompendiumEntries([]);
-    advancementCatalog.reset();
+    clearCompendiumEntries();
+    resetAdvancementCatalog();
     setAiAgentOpen(false);
     setAiAgentApprovalModeState("manual");
     setAiAgentMessages([]);
@@ -5190,276 +5181,6 @@ export function App() {
     setStatus(`Typed damage applied atomically to ${formatNumber(result.actors.length)} actor${result.actors.length === 1 ? "" : "s"}`);
   }
 
-  async function importCompendiumEntry(entry: RulesCompendiumEntry) {
-    if (!selectedActor) return;
-    const actor = selectedActor;
-    try {
-      await runWorkspaceBoundAction(
-        (request) => apiPost<{ entry: RulesCompendiumEntry; item?: Item; actor: Actor; resolution: string }>(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/compendium`, {
-          entryId: entry.id,
-          expectedUpdatedAt: actor.updatedAt
-        }, { signal: request.controller.signal, idempotencyKey: `compendium-import:${window.crypto.randomUUID()}` }),
-        async (imported, request) => {
-          setCompendiumStatus(`${imported.entry.name} ${imported.item ? "added to sheet" : "applied to actor"}`);
-          setStatus(`${imported.entry.name} imported`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-        }
-      );
-    } catch (error) {
-      if (reconcileStaleWriteConflict(error)) return;
-      const message = `${errorMessage(error)} Open the standalone Compendium tab to review duplicate or version choices.`;
-      setCompendiumStatus(message);
-      setStatus(message);
-    }
-  }
-
-  async function purchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number) {
-    if (!selectedActor) return;
-    const actor = selectedActor;
-    try {
-      await runWorkspaceBoundAction(
-        (request) => apiPost<{ entry: RulesCompendiumEntry; purchase: { totalCostGp: number; currency: Record<string, number> }; item: Item; actor: Actor; resolution: string }>(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/purchase`, {
-          entryId: entry.id,
-          quantity,
-          expectedUpdatedAt: actor.updatedAt
-        }, { signal: request.controller.signal, idempotencyKey: `compendium-purchase:${window.crypto.randomUUID()}` }),
-        async (purchased, request) => {
-          setCompendiumStatus(`${purchased.entry.name} purchased for ${formatGp(purchased.purchase.totalCostGp)}; ${formatCurrency(purchased.purchase.currency)} remaining`);
-          setStatus(`${purchased.entry.name} purchased`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-        }
-      );
-    } catch (error) {
-      if (reconcileStaleWriteConflict(error)) return;
-      const message = `${errorMessage(error)} Open the standalone Compendium tab to review duplicate or version choices.`;
-      setCompendiumStatus(message);
-      setStatus(message);
-    }
-  }
-
-  async function createCharacterFromTemplate(template: CharacterTemplateInfo) {
-    const payload = {
-      templateId: template.id,
-      name: template.name,
-      ownerUserId: currentUserId
-    };
-    const scope = `system-character:create:${campaignId}`;
-    const attempt = beginAppendMutation(scope, payload);
-    const created = await apiPost<{ actor: Actor }>(`/api/v1/campaigns/${campaignId}/systems/${template.systemId}/characters`, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    setStatus(`${created.actor.name} created`);
-    await refresh();
-  }
-
-  async function openCharacterCreator() {
-    // Resolve origins BEFORE opening so the step list never reshuffles under
-    // the user. Origin catalogs exist only for the D&D SRD runtime; other
-    // systems get the simple name-and-template flow.
-    const request = currentWorkspaceRequestIdentity();
-    const system = snapshot.systems.find((item) => item.active) ?? snapshot.systems[0];
-    if (system) {
-      try {
-        const origins = await apiGet<CharacterOriginsInfo>(`/api/v1/campaigns/${request.campaignId}/systems/${system.id}/character-origins`);
-        if (!workspaceIdentityIsCurrent(request)) return;
-        setCharacterOrigins(origins);
-      } catch {
-        if (workspaceIdentityIsCurrent(request)) setCharacterOrigins(undefined);
-      }
-    } else {
-      setCharacterOrigins(undefined);
-    }
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setCharacterCreatorOpen(true);
-  }
-
-  async function createCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterCreateInput) {
-    const request = currentWorkspaceRequestIdentity();
-    const payload = {
-      templateId: template.id,
-      ...input,
-      name: input.name.trim() || template.name
-    };
-    const scope = `system-character:create:${request.campaignId}`;
-    const attempt = beginAppendMutation(scope, payload);
-    const created = await apiPost<{ actor: Actor }>(`/api/v1/campaigns/${request.campaignId}/systems/${template.systemId}/characters`, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    const successStatus = `${created.actor.name} joined the party`;
-    try {
-      await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      if (!workspaceIdentityIsCurrent(request)) return;
-      setStatus(successStatus);
-    } catch (refreshError) {
-      if (!workspaceIdentityIsCurrent(request)) return;
-      applyActorToSnapshot(created.actor);
-      setStatus(`${successStatus}; background refresh failed: ${errorMessage(refreshError)}. Reload to reconcile the workspace.`);
-    }
-    setCharacterCreatorOpen(false);
-    selectInspectorTab("actors");
-  }
-
-  async function previewCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterCreateInput): Promise<CharacterCreatorRulesPreview> {
-    const request = currentWorkspaceRequestIdentity();
-    const result = await apiPost<{ templateId: string; preview: CharacterCreatorRulesPreview }>(
-      `/api/v1/campaigns/${request.campaignId}/systems/${template.systemId}/characters/preview`,
-      { templateId: template.id, ...input }
-    );
-    if (!workspaceIdentityIsCurrent(request)) throw new Error("Campaign changed while the character preview was loading.");
-    return result.preview;
-  }
-
-  async function importSystemCharacter(input: CharacterImportPayload & { ownerUserId: string }): Promise<CharacterImportOutcome> {
-    const request = beginWorkspaceBoundRequest();
-    const system = snapshot.systems.find((item) => item.active) ?? snapshot.systems[0];
-    try {
-      if (!system) throw new Error("Choose an active rules system before importing a character.");
-      const scope = `system-character:import:${request.campaignId}`;
-      const attempt = beginAppendMutation(scope, input);
-      const imported = await apiPost<{ import: { warnings: string[] }; actor: Actor; items: Item[] }>(`/api/v1/campaigns/${request.campaignId}/systems/${system.id}/characters/import`, input, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey });
-      completeAppendMutation(scope, attempt);
-      const warnings = imported.import.warnings ?? [];
-      const outcome = { actor: imported.actor, warnings, importedItemCount: imported.items.length };
-      if (!workspaceBoundRequestIsCurrent(request)) return outcome;
-      applyActorToSnapshot(imported.actor);
-      imported.items.forEach(applyItemToSnapshot);
-      setImportedActor(imported.actor);
-      const importSuccessStatus = warnings.length > 0 ? `${imported.actor.name} imported with ${warnings.length} normalization warning${warnings.length === 1 ? "" : "s"}` : `${imported.actor.name} imported`;
-      setStatus(importSuccessStatus);
-      try {
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-      } catch (refreshError) {
-        if (workspaceBoundRequestIsCurrent(request)) setStatus(`${importSuccessStatus}; background refresh failed: ${errorMessage(refreshError)}. Reload to reconcile the workspace.`);
-      }
-      return outcome;
-    } finally {
-      finishWorkspaceBoundRequest(request);
-    }
-  }
-
-  async function createSystemMonster() {
-    const system = snapshot.systems.find((item) => item.active) ?? snapshot.systems[0];
-    if (!system) return;
-    const payload = {
-      threatId: systemEncounterThreatId(system.id)
-    };
-    const scope = `system-monster:create:${campaignId}`;
-    const attempt = beginAppendMutation(scope, payload);
-    const created = await apiPost<{ actor: Actor }>(`/api/v1/campaigns/${campaignId}/systems/${system.id}/monsters`, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    setCreatedMonster(created.actor);
-    setStatus(`${created.actor.name} monster created`);
-    await refresh();
-  }
-
-  async function previewSelectedActorAdvancement(optionId: string | undefined, choices: AdvancementChoicePayload, idempotencyKey: string): Promise<AdvancementPreviewEnvelope> {
-    if (!selectedActor) throw new Error("Select an actor before reviewing advancement.");
-    const actor = selectedActor;
-    const request = beginWorkspaceBoundRequest();
-    try {
-      const preview = await apiPost<AdvancementPreviewEnvelope>(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/rules-preview`, {
-        operation: "advancement",
-        prepare: true,
-        optionId: optionId || advancementOptions[0]?.id || systemAdvancementOptionId(actor.systemId),
-        ...(choices.featId ? { featId: choices.featId } : {}),
-        ...(choices.abilityChoices ? { abilityChoices: choices.abilityChoices } : {}),
-        ...(choices.multiclassInto ? { className: choices.multiclassInto } : {}),
-        ...(choices.subclassId ? { subclassId: choices.subclassId } : {}),
-        ...(choices.weaponMasteryChoices ? { weaponMasteryChoices: choices.weaponMasteryChoices } : {}),
-        ...(choices.wizardSpellbookAdditions ? { wizardSpellbookAdditions: choices.wizardSpellbookAdditions } : {}),
-        ...(choices.classPreparedSpellChoices ? { classPreparedSpellChoices: choices.classPreparedSpellChoices } : {}),
-        ...(choices.hitPointMode ? { hitPointMode: choices.hitPointMode } : {})
-      }, { signal: request.controller.signal, idempotencyKey });
-      if (!workspaceBoundRequestIsCurrent(request)) throw new Error("The selected campaign changed while advancement was being reviewed.");
-      setPendingAdvancement(preview.preparation?.pendingAdvancement ?? preview.draft?.pendingAdvancement);
-      return preview;
-    } finally {
-      finishWorkspaceBoundRequest(request);
-    }
-  }
-
-  async function advanceSelectedActor(optionId?: string, choices: AdvancementChoicePayload = {}) {
-    if (!selectedActor) return;
-    const actor = selectedActor;
-    const targetSceneId = selectedScene?.id ?? sceneId;
-    const selectedOptionId = optionId || advancementOptions[0]?.id || systemAdvancementOptionId(actor.systemId);
-    const { idempotencyKey, preparedPreviewKey, ...directChoices } = choices;
-    if (actor.systemId === "dnd-5e-srd" && (!preparedPreviewKey || !idempotencyKey)) {
-      throw new Error("Review and prepare the exact D&D advancement before committing it.");
-    }
-    await runWorkspaceBoundAction(
-      (request) => apiPost<{ advancement: { name: string }; actor?: Actor }>(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/advance`, {
-        expectedUpdatedAt: actor.updatedAt,
-        ...(preparedPreviewKey ? { preparedPreviewKey } : {
-          optionId: selectedOptionId,
-          ...(directChoices.featId ? { featId: directChoices.featId } : {}),
-          ...(directChoices.abilityChoices ? { abilityChoices: directChoices.abilityChoices } : {}),
-          ...(directChoices.multiclassInto ? { multiclassInto: directChoices.multiclassInto } : {}),
-          ...(directChoices.subclassId ? { subclassId: directChoices.subclassId } : {}),
-          ...(directChoices.weaponMasteryChoices ? { weaponMasteryChoices: directChoices.weaponMasteryChoices } : {}),
-          ...(directChoices.hitPointMode ? { hitPointMode: directChoices.hitPointMode } : {})
-        })
-      }, { signal: request.controller.signal, idempotencyKey }),
-      (advanced, request) => {
-        if (advanced.actor) applyActorToSnapshot(advanced.actor);
-        if (actor.systemId === "dnd-5e-srd") setPendingAdvancement(undefined);
-        setStatus(choices.multiclassInto ? `${actor.name} gained a level of ${choices.multiclassInto}` : `${actor.name} advanced to ${advanced.advancement.name}`);
-        void refresh(request.campaignId, targetSceneId, { syncStatus: false });
-      }
-    );
-  }
-
-  async function restSelectedActor(restType: "short" | "long", options: ActorRestOptions = {}) {
-    if (!selectedActor) return;
-    const actor = selectedActor;
-    const { idempotencyKey, preparedPreviewKey, ...restOptions } = options;
-    if (actor.systemId === "dnd-5e-srd" && (!preparedPreviewKey || !idempotencyKey)) {
-      throw new Error("Review and prepare the exact D&D rest before committing it.");
-    }
-    await runWorkspaceBoundAction(
-      (request) => apiPost<{ rest: { summary: string }; actor?: Actor }>(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/rest`, {
-        expectedUpdatedAt: actor.updatedAt,
-        ...(preparedPreviewKey ? { preparedPreviewKey } : { restType, ...restOptions })
-      }, { signal: request.controller.signal, idempotencyKey }),
-      (rested) => {
-        if (rested.actor) applyActorToSnapshot(rested.actor);
-        setStatus(rested.rest.summary);
-      }
-    );
-  }
-
-  async function cancelSelectedActorPendingAdvancement(pending: Dnd5eSrdPendingAdvancement) {
-    if (!selectedActor || selectedActor.id !== pending.actorId) throw new Error("The saved advancement belongs to a different actor.");
-    const actor = selectedActor;
-    const cancelled = await apiDelete<{ cancelled: true; actorId: string; pendingAdvancementId: string }>(
-      `/api/v1/campaigns/${campaignId}/systems/${actor.systemId}/actors/${actor.id}/advancement/pending`,
-      {
-        body: { pendingAdvancementId: pending.id, expectedUpdatedAt: actor.updatedAt },
-        idempotencyKey: `advancement-cancel:${window.crypto.randomUUID()}`
-      }
-    );
-    if (cancelled.pendingAdvancementId === pending.id) setPendingAdvancement(undefined);
-    setStatus(`${actor.name}'s saved advancement cancelled`);
-  }
-
-  async function previewSelectedActorRest(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope> {
-    if (!selectedActor) throw new Error("Select an actor before reviewing a rest.");
-    const actor = selectedActor;
-    const request = beginWorkspaceBoundRequest();
-    try {
-      const preview = await apiPost<RestPreviewEnvelope>(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/rules-preview`, {
-        operation: "rest",
-        prepare: true,
-        restType,
-        ...(restType === "short" && options.hitDice ? { hitDice: options.hitDice } : {}),
-        ...(options.arcaneRecovery ? { arcaneRecovery: options.arcaneRecovery } : {})
-      }, { signal: request.controller.signal, idempotencyKey });
-      if (!workspaceBoundRequestIsCurrent(request)) throw new Error("The selected campaign changed while the rest was being reviewed.");
-      return preview;
-    } finally {
-      finishWorkspaceBoundRequest(request);
-    }
-  }
-
   function updateCampaignSessions(nextSessions: CampaignSessionInfo[]) {
     setSnapshot((current) => ({ ...current, campaignSessions: nextSessions }));
   }
@@ -6780,7 +6501,7 @@ export function App() {
             <WorkspaceInspectorTabs inspectorTabs={liveLayout.docked ? inspectorTabs.filter((item) => item !== "chat") : inspectorTabs} tab={tab} chatUnreadCount={chatUnreadCount} onSelectTab={selectInspectorTab} />
             <InspectorPanelContent key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} tab={tab}>
             <DeferredPanel label={`${tab} panel`}>
-            {tab === "actors" && <ActorPanel key={`actor-panel:${campaignId}:${selectedActor?.id ?? "none"}:${selectedScene?.id ?? "none"}:${activeCombat?.id ?? "none"}`} campaignId={campaignId} actor={selectedActor} token={selectedToken} systemLabel={snapshot.systems.find((system) => system.id === selectedActor?.systemId)?.name ?? selectedActor?.systemId} scene={selectedScene} currentUserId={currentUserId} actors={snapshot.actors} tokens={snapshot.tokens} combat={activeCombat} members={snapshot.members} assets={snapshot.assets} items={snapshot.items} focusItemId={campaignSearchFocus?.type === "item" ? campaignSearchFocus.target.id : undefined} compendiumEntries={compendiumEntries} compendiumSearch={compendiumSearch} setCompendiumSearch={setCompendiumSearch} compendiumStatus={compendiumStatus} updateActorHp={updateActorHp} adjustActorHp={adjustActorHp} awardActorXp={awardActorXp} xpProgress={xpProgress} advancementReady={Boolean(canUpdateSelectedActor && ((xpProgress?.readyToLevel && advancementOptions.length > 0) || advancementLoadError))} onLevelUp={() => setAdvancementModalOpen(true)} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onTypedDamageApplied={applyTypedDamageResult} updateActorData={updateActorData} onActorUpdated={applyActorToSnapshot} toggleActorCondition={toggleActorCondition} updateItemData={updateItemData} changeActorAttunement={changeActorAttunement} assignItemToActor={assignItemToActor} onSpellPreparationApplied={(result) => { const returnedItems = new Map(result.items.map((item) => [item.id, item])); setSnapshot((current) => ({ ...current, actors: current.actors.map((actor) => actor.id === result.actor.id ? result.actor : actor), items: current.items.map((item) => returnedItems.get(item.id) ?? item) })); }} updateToken={updateSelectedToken} onUploadTokenImage={uploadSelectedTokenImage} targetToken={setTokenTarget} targetTokens={setTokenTargets} deleteToken={deleteSelectedToken} deleteActor={deleteActor} updateTokenVision={updateSelectedTokenVision} useActorAction={useActorAction} onImportCompendiumEntry={importCompendiumEntry} onPurchaseCompendiumEntry={purchaseCompendiumEntry} onPlaceActor={placeActorOnSelectedScene} canCreateToken={hasPermission("token.create")} canUpdateActor={canUpdateSelectedActor} canAwardActorXp={hasPermission("actor.update")} canRestActor={canUpdateSelectedActor} canUpdateToken={hasPermission("token.update")} canDeleteToken={hasPermission("token.delete")} canDeleteActor={!blankCanvasDemoOpen && hasPermission("actor.delete")} canUseAction={canUpdateSelectedActor && hasPermission("dice.roll")} />}
+            {tab === "actors" && <ActorPanel key={`actor-panel:${campaignId}:${selectedActor?.id ?? "none"}:${selectedScene?.id ?? "none"}:${activeCombat?.id ?? "none"}`} campaignId={campaignId} actor={selectedActor} token={selectedToken} systemLabel={snapshot.systems.find((system) => system.id === selectedActor?.systemId)?.name ?? selectedActor?.systemId} scene={selectedScene} currentUserId={currentUserId} actors={snapshot.actors} tokens={snapshot.tokens} combat={activeCombat} members={snapshot.members} assets={snapshot.assets} items={snapshot.items} focusItemId={campaignSearchFocus?.type === "item" ? campaignSearchFocus.target.id : undefined} compendiumEntries={compendiumEntries} compendiumSearch={compendiumSearch} setCompendiumSearch={setCompendiumSearch} compendiumStatus={compendiumStatus} updateActorHp={updateActorHp} adjustActorHp={adjustActorHp} awardActorXp={awardActorXp} xpProgress={xpProgress} advancementReady={canUpdateSelectedActor && advancementReady} onLevelUp={() => setAdvancementModalOpen(true)} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onTypedDamageApplied={applyTypedDamageResult} updateActorData={updateActorData} onActorUpdated={applyActorToSnapshot} toggleActorCondition={toggleActorCondition} updateItemData={updateItemData} changeActorAttunement={changeActorAttunement} assignItemToActor={assignItemToActor} onSpellPreparationApplied={(result) => { const returnedItems = new Map(result.items.map((item) => [item.id, item])); setSnapshot((current) => ({ ...current, actors: current.actors.map((actor) => actor.id === result.actor.id ? result.actor : actor), items: current.items.map((item) => returnedItems.get(item.id) ?? item) })); }} updateToken={updateSelectedToken} onUploadTokenImage={uploadSelectedTokenImage} targetToken={setTokenTarget} targetTokens={setTokenTargets} deleteToken={deleteSelectedToken} deleteActor={deleteActor} updateTokenVision={updateSelectedTokenVision} useActorAction={useActorAction} onImportCompendiumEntry={importCompendiumEntry} onPurchaseCompendiumEntry={purchaseCompendiumEntry} onPlaceActor={placeActorOnSelectedScene} canCreateToken={hasPermission("token.create")} canUpdateActor={canUpdateSelectedActor} canAwardActorXp={hasPermission("actor.update")} canRestActor={canUpdateSelectedActor} canUpdateToken={hasPermission("token.update")} canDeleteToken={hasPermission("token.delete")} canDeleteActor={!blankCanvasDemoOpen && hasPermission("actor.delete")} canUseAction={canUpdateSelectedActor && hasPermission("dice.roll")} />}
             {tab === "compendium" && (
               <>
                 <LazyCompendiumPanel
@@ -6891,7 +6612,7 @@ export function App() {
             {tab === "chat" && chatElement}
             {tab === "combat" && <CombatPanel campaignId={campaignId} combat={activeCombat} recentCombats={recentEndedCombats} auditLogs={snapshot.combatAudit} actors={snapshot.actors} tokens={selectedSceneTokens} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onStart={openCombatSetup} onPlanEncounter={planSystemEncounter} onNext={(combat) => advanceCombatTurn(combat, 1)} onPrevious={(combat) => advanceCombatTurn(combat, -1)} onEnd={endCombat} onAwardPartyXp={awardPartyXp} onAwardPartyGold={awardPartyGold} onRecordLoot={recordCombatLoot} canAwardRewards={hasPermission("combat.manage") && hasPermission("actor.update")} onUpdateCombatant={updateCombatant} onConfirmAction={confirmCombatAction} onRejectAction={rejectCombatAction} onCombatUpdated={(combat) => setSnapshot((current) => ({ ...current, combats: current.combats.map((candidate) => candidate.id === combat.id ? combat : candidate) }))} onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} onStatus={setStatus} onRulesMutationApplied={setLastDndRulesUndo} onTypedDamageApplied={applyTypedDamageResult} onAdjustVitals={adjustCombatVitals} onAddCombatant={addCombatantToActiveCombat} onRemoveCombatant={removeCombatantFromActiveCombat} onSpendLegendaryAction={spendLegendaryAction} canManage={hasPermission("combat.manage")} canManageEffects={hasPermission("combat.manage") && hasPermission("actor.update")} canPreviewEffects={hasPermission("actor.readPrivate")} canAdjustVitals={hasPermission("combat.manage") && hasPermission("actor.update")} vitalsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} canManageRoster={hasPermission("combat.manage")} rosterDisabledReason="Requires combat.manage permission" canManageLegendaryActions={hasPermission("combat.manage") && hasPermission("actor.update")} legendaryActionsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} />}
             {tab === "content" && <LazyContentImportPanel assets={snapshot.assets} assetStorage={snapshot.assetStorage} selectedScene={selectedScene} assetSearch={assetSearch} setAssetSearch={setAssetSearch} assetFolder={assetFolder} setAssetFolder={setAssetFolder} assetTags={assetTags} setAssetTags={setAssetTags} assetStatus={assetStatus} failedAssetUpload={failedAssetUpload} onRetryFailedAssetUpload={retryAssetUpload} onDismissFailedAssetUpload={dismissFailedAssetUpload} lifecycleReason={assetLifecycleReason} setLifecycleReason={setAssetLifecycleReason} onUploadAsset={uploadAssetToLibrary} onSetSceneBackground={setSceneBackgroundFromAsset} onPlaceAssetToken={createTokenFromAsset} onUpdateAssetMetadata={updateAssetMetadata} onUpdateAssetLifecycle={updateAssetLifecycle} onCreateAssetDeliveryUrl={createAssetDeliveryUrl} imports={snapshot.contentImports} kind={contentImportKind} setKind={setContentImportKind} name={contentImportName} setName={setContentImportName} body={contentImportBody} setBody={setContentImportBody} status={contentImportStatus} onPreview={previewContentImport} onAnalyzePdf={analyzePdfContentImport} onApply={applyContentImport} onRollback={rollbackContentImport} onDelete={deleteContentImport} canManage={hasPermission("campaign.update")} canProposeAiChanges={hasPermission("ai.proposeChanges")} canCreateAsset={hasPermission("scene.create")} canUpdateScene={hasPermission("scene.update")} canCreateToken={hasPermission("token.create")} />}
-            {tab === "plugins" && <LazySdkPanel systemManagement={selectedCampaign ? { campaign: selectedCampaign, currentUserId, canRegisterSystem: Boolean(snapshot.session?.serverAdmin) && hasPermission("campaign.update"), onChanged: async (actor) => { if (actor) applyActorToSnapshot(actor); await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }, onOpenActorSheet: (actor) => selectActor(actor.id) } : undefined} plugins={snapshot.plugins} systems={snapshot.systems} characterTemplates={snapshot.characterTemplates} actor={selectedActor} advancementOptions={advancementOptions} advancementGrantsFeat={advancementGrantsFeat} advancementFeats={advancementFeats} multiclassOptions={multiclassOptions} advancementClassName={advancementClassName} nextClassLevel={advancementNextClassLevel} requiresSubclass={advancementRequiresSubclass} subclassOptions={advancementSubclassOptions} weaponMastery={advancementWeaponMastery} spellAdvancementPaths={spellAdvancementPaths} pendingAdvancement={pendingAdvancement} importedActor={importedActor} createdMonster={createdMonster} onSyncPluginRegistries={syncPluginRegistries} onInstallPlugin={installPlugin} onInstallSystem={installSystem} onCreateCharacter={createCharacterFromTemplate} onOpenCharacterCreator={() => void openCharacterCreator()} onImportCharacter={() => setCharacterImportOpen(true)} onCreateMonster={createSystemMonster} onPreviewActor={previewSelectedActorAdvancement} onAdvanceActor={advanceSelectedActor} onCancelPendingAdvancement={cancelSelectedActorPendingAdvancement} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onRunCommand={runPluginCommand} onSystemRoll={rollSystemCheck} canInstall={Boolean(snapshot.session?.serverAdmin) && hasPermission("plugin.install")} canInstallSystem={hasPermission("campaign.update")} canCreateActor={hasPermission("actor.create")} canImportActor={hasPermission("actor.create")} canAdvanceActor={canUpdateSelectedActor} canRestActor={canUpdateSelectedActor} canRollSystem={hasPermission("dice.roll")} />}
+            {tab === "plugins" && <LazySdkPanel systemManagement={selectedCampaign ? { campaign: selectedCampaign, currentUserId, canRegisterSystem: Boolean(snapshot.session?.serverAdmin) && hasPermission("campaign.update"), onChanged: async (actor) => { if (actor) applyActorToSnapshot(actor); await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }, onOpenActorSheet: (actor) => selectActor(actor.id) } : undefined} plugins={snapshot.plugins} systems={snapshot.systems} characterTemplates={snapshot.characterTemplates} actor={selectedActor} {...advancementFields} importedActor={importedActor} createdMonster={createdMonster} onSyncPluginRegistries={syncPluginRegistries} onInstallPlugin={installPlugin} onInstallSystem={installSystem} onCreateCharacter={createCharacterFromTemplate} onOpenCharacterCreator={() => void openCharacterCreator()} onImportCharacter={() => setCharacterImportOpen(true)} onCreateMonster={createSystemMonster} onPreviewActor={previewSelectedActorAdvancement} onAdvanceActor={advanceSelectedActor} onCancelPendingAdvancement={cancelSelectedActorPendingAdvancement} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onRunCommand={runPluginCommand} onSystemRoll={rollSystemCheck} canInstall={Boolean(snapshot.session?.serverAdmin) && hasPermission("plugin.install")} canInstallSystem={hasPermission("campaign.update")} canCreateActor={hasPermission("actor.create")} canImportActor={hasPermission("actor.create")} canAdvanceActor={canUpdateSelectedActor} canRestActor={canUpdateSelectedActor} canRollSystem={hasPermission("dice.roll")} />}
             </DeferredPanel>
             </InspectorPanelContent>
             {liveLayout.docked && <>
@@ -6999,50 +6720,7 @@ export function App() {
         />
       )}
       <CommandPalette open={commandPaletteOpen} commands={paletteCommands} onRun={runPaletteCommand} onClose={() => setCommandPaletteOpen(false)} />
-      {advancementModalOpen && selectedActor && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setAdvancementModalOpen(false);
-        }}>
-          <div ref={advancementModalRef} className="modal-dialog advancement-modal" role="dialog" aria-modal="true" aria-label="Level up actor" tabIndex={-1}>
-            <div className="operator-heading">
-              <div>
-                <div className="section-title">Advancement</div>
-                <h2>{selectedActor.name}</h2>
-              </div>
-              <button className="icon-button" type="button" aria-label="Close level up" onClick={() => setAdvancementModalOpen(false)}>
-                <X size={16} />
-              </button>
-            </div>
-            <DeferredPanel label="advancement choices">
-            <LazyAdvancementFlow
-              actor={selectedActor}
-              advancementOptions={advancementOptions}
-              advancementGrantsFeat={advancementGrantsFeat}
-              advancementFeats={advancementFeats}
-              multiclassOptions={multiclassOptions}
-              advancementClassName={advancementClassName}
-              nextClassLevel={advancementNextClassLevel}
-              requiresSubclass={advancementRequiresSubclass}
-              subclassOptions={advancementSubclassOptions}
-              weaponMastery={advancementWeaponMastery}
-              spellAdvancementPaths={spellAdvancementPaths}
-              pendingAdvancement={pendingAdvancement}
-              loadState={advancementLoadState}
-              loadError={advancementLoadError}
-              onRetryLoad={advancementCatalog.retry}
-              onRefreshActor={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
-              onPreviewActor={previewSelectedActorAdvancement}
-              onCancelPendingAdvancement={cancelSelectedActorPendingAdvancement}
-              onAdvanceActor={async (optionId, choices) => {
-                await advanceSelectedActor(optionId, choices);
-                setAdvancementModalOpen(false);
-              }}
-              canAdvanceActor={canUpdateSelectedActor}
-            />
-            </DeferredPanel>
-          </div>
-        </div>
-      )}
+      {renderAdvancementModal(canUpdateSelectedActor)}
       {combatSetupOpen && selectedScene && !activeCombat && (
         <CombatSetupDialog
           key={`combat-setup:${campaignId}:${selectedScene.id}:${currentUserId}`}
@@ -7055,32 +6733,7 @@ export function App() {
           onClose={closeCombatSetup}
         />
       )}
-      {characterCreatorOpen && (
-        <DeferredPanel label="character creator">
-        <LazyCharacterCreatorDialog
-          key={`character-creator:${campaignId}:${currentUserId}`}
-          campaignId={campaignId}
-          templates={snapshot.characterTemplates}
-          origins={characterOrigins}
-          members={snapshot.members}
-          currentUserId={currentUserId}
-          onClose={() => setCharacterCreatorOpen(false)}
-          onCreate={createCharacterFromCreator}
-          onPreview={previewCharacterFromCreator}
-        />
-        </DeferredPanel>
-      )}
-      {characterImportOpen && encounterBuilderSystem && (
-        <CharacterImportDialog
-          systemId={encounterBuilderSystem.id}
-          systemName={encounterBuilderSystem.name}
-          members={snapshot.members}
-          actorNames={snapshot.actors.map((actor) => actor.name)}
-          currentUserId={currentUserId}
-          onClose={() => setCharacterImportOpen(false)}
-          onImport={importSystemCharacter}
-        />
-      )}
+      {renderCharacterDialogs(encounterBuilderSystem)}
       {universalVttImportOpen && selectedCampaign && (
         <DeferredPanel label="map import">
           <LazyUniversalVttImportPanel

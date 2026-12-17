@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const advancementSource = readFileSync(resolve(__dirname, "use-character-advancement.tsx"), "utf8");
 const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
 const sdkPanelSource = readFileSync(resolve(__dirname, "sdk-panel.tsx"), "utf8");
 const advancementFlowPath = resolve(__dirname, "advancement-flow.tsx");
@@ -18,11 +19,12 @@ describe("player seat polish", () => {
     expect(advancementFlowSource).toContain("export type AdvancementFlowProps");
     expect(advancementFlowSource).toContain('aria-label="Actor advancement choices"');
     expect(sdkPanelSource).toContain("<AdvancementFlow");
-    expect(appSource).toContain("advancementModalOpen");
-    expect(appSource).toContain('aria-label="Level up actor"');
-    expect(appSource).toContain("modal-dialog advancement-modal");
+    expect(advancementSource).toContain("advancementModalOpen");
+    expect(advancementSource).toContain('aria-label="Level up actor"');
+    expect(advancementSource).toContain("modal-dialog advancement-modal");
     expect(stylesSource).toContain(".advancement-modal");
     expect(appSource).not.toContain("Ask the GM to run your advancement from the Prep workspace");
+    expect(advancementSource).not.toContain("Ask the GM to run your advancement from the Prep workspace");
   });
 
   it("requires a fresh review and deduplicates advancement submission", () => {
