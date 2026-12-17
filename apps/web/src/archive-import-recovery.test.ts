@@ -5,6 +5,7 @@ import { archiveImportRollbackConfirmationReady, recoverDeletedArchiveImportWork
 
 const componentSource = readFileSync(resolve(__dirname, "archive-import-recovery.tsx"), "utf8");
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const archivesSource = readFileSync(resolve(__dirname, "use-campaign-archives.tsx"), "utf8");
 
 describe("archive import recovery UI", () => {
   it("requires the exact selected operation id before rollback", () => {
@@ -64,10 +65,12 @@ describe("archive import recovery UI", () => {
     expect(componentSource).toContain("Review rollback impact");
     expect(componentSource).toContain("Type operation id to confirm rollback");
     expect(componentSource).toContain("changed or referenced records will be preserved");
-    expect(appSource).toContain("<ArchiveImportRecovery");
-    expect(appSource).toContain("archive-import-operations/${operationId}/preview");
-    expect(appSource).toContain("archive-import-operations/${operationId}/rollback");
-    expect(appSource).toContain("recoverDeletedArchiveImportWorkspace({ fallbackCampaignId");
+    expect(archivesSource).toContain("<ArchiveImportRecovery");
+    expect(archivesSource).toContain("archive-import-operations/${operationId}/preview");
+    expect(archivesSource).toContain("archive-import-operations/${operationId}/rollback");
+    expect(archivesSource).toContain("recoverDeletedArchiveImportWorkspace({ fallbackCampaignId");
+    expect(appSource).toContain("renderArchivesPanel({ snapshot, handouts, reportError })");
+    expect(archivesSource).not.toContain("rollback-before-${file.name}");
     expect(appSource).not.toContain("rollback-before-${file.name}");
   });
 });

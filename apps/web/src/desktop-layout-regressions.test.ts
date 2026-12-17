@@ -6,6 +6,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Toolbar } from "./scene-canvas.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const accountSource = readFileSync(resolve(__dirname, "use-account-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sessionEntrySource = readFileSync(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
+const requestsSource = readFileSync(resolve(__dirname, "use-workspace-requests.ts"), "utf8").replace(/\r\n/g, "\n");
 const navigationSource = readFileSync(resolve(__dirname, "workspace-navigation.tsx"), "utf8").replace(/\r\n/g, "\n");
 const apiSource = readFileSync(resolve(__dirname, "api.ts"), "utf8").replace(/\r\n/g, "\n");
 const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8").replace(/\r\n/g, "\n");
@@ -145,9 +148,9 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain(".manage-scene-filter-panel,\n  .manage-scene-filter-panel .button-row {\n    grid-template-columns: 1fr;");
     expect(stylesSource).toContain(".manage-scene-filter-panel input,\n  .manage-scene-filter-panel select,\n  .manage-scene-filter-panel .ghost-button {\n    width: 100%;");
     expect(stylesSource).toContain(".manage-scene-filter-panel .ghost-button:disabled {\n    display: none;");
-    expect(appSource).not.toContain("{organization.name} - {organization.role} - {organization.campaignCount} campaigns");
-    expect(appSource).toContain("{organization.name}\n                  </option>");
-    expect(appSource).toContain('{activeOrganization && <small className="mini-form-meta">{titleCaseLabel(activeOrganization.role)} - {formatNumber(activeOrganization.campaignCount)} campaigns</small>}');
+    expect(accountSource).not.toContain("{organization.name} - {organization.role} - {organization.campaignCount} campaigns");
+    expect(accountSource).toContain("{organization.name}\n                  </option>");
+    expect(accountSource).toContain('{activeOrganization && <small className="mini-form-meta">{titleCaseLabel(activeOrganization.role)} - {formatNumber(activeOrganization.campaignCount)} campaigns</small>}');
   });
 
   it("does not show token creation chrome to users who cannot create tokens", () => {
@@ -509,9 +512,9 @@ describe("desktop layout regressions", () => {
   });
 
   it("aborts non-agent AI work and suppresses late UI updates after workspace switches", () => {
-    expect(appSource).toContain("const workspaceAbortControllersRef = useRef<Set<AbortController>>(new Set());");
+    expect(requestsSource).toContain("const workspaceAbortControllersRef = useRef<Set<AbortController>>(new Set());");
     expect(appSource).toContain("function cancelWorkspaceBoundRequestsForChange()");
-    expect(appSource).toContain("for (const controller of workspaceAbortControllersRef.current) controller.abort();");
+    expect(requestsSource).toContain("for (const controller of workspaceAbortControllersRef.current) controller.abort();");
     expect(appSource).toContain("aiGenerationLocksRef.current.clear();");
     expect(appSource).toContain("setAiGenerationJobs([]);");
     expect(appSource).toContain("if (!workspaceBoundRequestIsCurrent(request)) return;");
@@ -520,7 +523,7 @@ describe("desktop layout regressions", () => {
   });
 
   it("does not clear current workspace drafts when older form requests finish", () => {
-    expect(appSource).toContain("function currentWorkspaceRequestIdentity(): WorkspaceRequestIdentity");
+    expect(requestsSource).toContain("function currentWorkspaceRequestIdentity(): WorkspaceRequestIdentity");
     expect(appSource).toContain("if (!workspaceIdentityIsCurrent(request)) return;");
     expect(appSource).toContain('setChatBody((current) => current === submittedBody ? "" : current);');
     expect(appSource).toContain('setChatReplyToMessageId((current) => current === submittedReplyToMessageId ? "" : current);');
@@ -641,10 +644,10 @@ describe("desktop layout regressions", () => {
   });
 
   it("shows an actionable offline startup state instead of a stale loading headline", () => {
-    expect(appSource).toContain("function apiOfflineStatus(detail?: unknown): string");
-    expect(appSource).toContain('const suffix = message ? `: ${message}` : "";');
-    expect(appSource).toContain("setStatus(apiOfflineStatus(message));");
-    expect(appSource).toContain("setStatus(apiOfflineStatus(error));");
+    expect(sessionEntrySource).toContain("function apiOfflineStatus(detail?: unknown): string");
+    expect(sessionEntrySource).toContain('const suffix = message ? `: ${message}` : "";');
+    expect(sessionEntrySource).toContain("setStatus(apiOfflineStatus(message));");
+    expect(sessionEntrySource).toContain("setStatus(apiOfflineStatus(error));");
     const startup = readFileSync(resolve(__dirname, "workspace-states.tsx"), "utf8");
     expect(appSource).toContain("<WorkspaceLoading status={status} />");
     expect(startup).toContain('status.startsWith("API offline")');

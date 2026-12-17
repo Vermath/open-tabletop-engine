@@ -11,6 +11,7 @@ import { canonicalSceneIdForWorldFilter, sceneWorldId, selectedSceneForWorldFilt
 import { encounterThreatCounts, encounterThreatFingerprint, savedEncountersForSystem } from "./encounter-builder.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const archivesSource = readFileSync(resolve(__dirname, "use-campaign-archives.tsx"), "utf8");
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8");
 const advancementSource = readFileSync(resolve(__dirname, "advancement-flow.tsx"), "utf8");
 const restSource = readFileSync(resolve(__dirname, "hit-dice-rest-card.tsx"), "utf8");
@@ -196,16 +197,16 @@ describe("portable scoped exports", () => {
   it("offers world and selected-collection exports with required scope parameters", () => {
     expect(archiveWizardSource).toContain('<option value="world">One world</option>');
     expect(archiveWizardSource).toContain('<option value="selected_collections">Selected record collections</option>');
-    expect(appSource).toContain('params.set("scopeId", archiveExportWorldId)');
-    expect(appSource).toContain('params.set("collections", archiveExportCollections.join(","))');
+    expect(archivesSource).toContain('params.set("scopeId", archiveExportWorldId)');
+    expect(archivesSource).toContain('params.set("collections", archiveExportCollections.join(","))');
     expect(archiveWizardSource).toContain('aria-label="Archive export collection selection"');
     expect(stylesSource).toContain(".archive-export-collections");
   });
 
   it("reuses one idempotency key and immutable options when retrying an archive import", () => {
-    expect(appSource).toContain("archive-import:${window.crypto.randomUUID()}");
-    expect(appSource).toContain("{ idempotencyKey: attempt.idempotencyKey }");
-    expect(appSource).toContain("setFailedArchiveImport({ file, message, attempt })");
-    expect(appSource).toContain("failedArchiveImport.file, undefined, failedArchiveImport.attempt");
+    expect(archivesSource).toContain("archive-import:${window.crypto.randomUUID()}");
+    expect(archivesSource).toContain("{ idempotencyKey: attempt.idempotencyKey }");
+    expect(archivesSource).toContain("setFailedArchiveImport({ file, message, attempt })");
+    expect(archivesSource).toContain("failedArchiveImport.file, undefined, failedArchiveImport.attempt");
   });
 });

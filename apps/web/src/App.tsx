@@ -1,3 +1,9 @@
+import { useAccountSettings } from "./use-account-settings.js";
+import { useSessionCredentials } from "./use-session-credentials.js";
+import { useSessionEntry } from "./use-session-entry.js";
+import { useCampaignArchives } from "./use-campaign-archives.js";
+import { useWorkspaceAdmin } from "./use-workspace-admin.js";
+import { useWorkspaceRequests } from "./use-workspace-requests.js";
 import { SceneSettingsForm } from "./scene-settings-form.js";
 import type { CharacterClaimOption } from "@open-tabletop/api-contracts";
 import { CharacterClaimPanel, submitCharacterChoice } from "./character-claim-panel.js";
@@ -8,24 +14,22 @@ import { resolveChatRecipientId } from "./chat-recipient.js";
 import { annotationTranslationDelta } from "@open-tabletop/core";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
-import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, AuditLog, Campaign, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, ContentImportBatch, ContentImportEntityKind, ContentImportSource, DiceRoll, EmailOutboxMessage, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, FogHistoryEntry, FogMode, FogPreset, GridType, Item, JournalCanonStatus, JournalEntry, MapAsset, MessageType, OrganizationMemberRole, OrganizationWorkspace, PermissionName, Proposal, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneDuplicationPlan, SceneDuplicationRequest, SceneDuplicationResult, SceneTemplateShape, ScimAssignableRole, Token, TokenLayer, User, UserRole, Visibility, VisionPoint, VisionPointSample, VisionPolygon } from "@open-tabletop/core";
+import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, AuditLog, Campaign, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, ContentImportBatch, ContentImportEntityKind, ContentImportSource, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, FogHistoryEntry, FogMode, FogPreset, GridType, Item, JournalCanonStatus, JournalEntry, MapAsset, MessageType, PermissionName, Proposal, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneDuplicationPlan, SceneDuplicationRequest, SceneDuplicationResult, SceneTemplateShape, ScimAssignableRole, Token, TokenLayer, User, UserRole, Visibility, VisionPoint, VisionPointSample, VisionPolygon } from "@open-tabletop/core";
 import type { Dnd5eSrdCombatantSyncMutationResult, Dnd5eSrdCombatVitalsKind, Dnd5eSrdCombatVitalsMutationResult, Dnd5eSrdPendingAdvancement, Dnd5eSrdSpellPreparationMutationResult, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
 import type { TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
 import { probabilityRange } from "@open-tabletop/dice-engine";
-import { Activity, BookOpen, Bot, Boxes, Brain, BrickWall, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, Copy, Crosshair, Dices, Download, Eraser, Eye, FileText, Flame, Globe2, Grip, Hand, Image as ImageIcon, KeyRound, Layers, Lightbulb, LockKeyhole, Mail, Map as MapIcon, MapPin, Maximize2, MessageSquare, Minimize2, Moon, Music, Paintbrush, PencilLine, Pentagon, Play, Plus, RefreshCw, RotateCcw, Ruler, ScrollText, Search, Send, Shield, Swords, Timer, Trash2, Triangle, Upload, UserCog, UserPlus, Users, UserX, WandSparkles, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Activity, BookOpen, Bot, Boxes, Brain, BrickWall, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, Copy, Crosshair, Download, Eraser, Eye, FileText, Flame, Globe2, Grip, Hand, Image as ImageIcon, KeyRound, Layers, Lightbulb, MapPin, Maximize2, MessageSquare, Minimize2, Moon, Music, Paintbrush, PencilLine, Pentagon, Play, Plus, RefreshCw, RotateCcw, Ruler, ScrollText, Search, Send, Shield, Swords, Timer, Trash2, Triangle, Upload, UserCog, UserPlus, Users, UserX, WandSparkles, X, ZoomIn, ZoomOut } from "lucide-react";
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { activateDeferredSession } from "./api.js";
 import type { UniversalVttImportResult } from "./api.js";
 import { LazyUniversalVttImportPanel } from "./deferred-panels.js";
-import { acceptInviteSession, ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, bootstrapOwnerSession, changePasswordSession, clearSession, confirmPasswordResetSession, confirmTotpMfa, consumeSsoRedirect, createAdminScimGroupRoleMapping, createOrganizationWorkspace, deleteAdminScimGroupRoleMapping, disableTotpMfa, enrollTotpMfa, getSessionToken, getSessionTransportEpoch, getSessionUserId, loadAdminSnapshot, loadBootstrapStatus, loadMfaStatus, loadOidcConfig, loadOrganizationInvites, loadOrganizationMembers, loadSnapshot, loginPasswordSession, loginSession, logoutSession, registerSession, removeOrganizationMember, requestPasswordReset, revokeInvite, setStatelessDemoApiMode, startOidcLogin, storeSession, switchOrganization, transferCampaignOwnership, updateOrganizationMemberRole, updateWorkspaceDefaults, upsertOrganizationMember, verifyDiceRoll, type AdminAssetIntegrityQuarantineResult, type AdminAuthConnectionTestResult, type AdminJob, type AdminJobAlertResult, type AdminPluginReviewInfo, type AdminScimGroupRoleMapping, type AdminScimGroupRoleMappingInput, type AdminSessionInfo, type AdminSnapshot, type AdminStorageBackupResult, type AdminStorageRestoreDrillResult, type AdminStorageRestoreResult, type AdminUserInfo, type AiUsageSummary, type CampaignAssetStorageInfo, type CampaignSessionInfo, type CharacterTemplateInfo, type DiceRollVerification, type EncounterPlanInfo, type InviteCreateInfo, type MfaInfo, type OrganizationMemberInfo, type PluginReviewStatus, type PluginRuntimeInfo, type SessionLoginInfo, type Snapshot, type SystemRuntimeInfo } from "./api.js";
-import { SessionCredentialCommitQueue } from "./session-credential-commit.js";
+import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionToken, getSessionTransportEpoch, getSessionUserId, loadOrganizationInvites, loadSnapshot, loginSession, logoutSession, revokeInvite, setStatelessDemoApiMode, transferCampaignOwnership, verifyDiceRoll, type AdminAssetIntegrityQuarantineResult, type AdminAuthConnectionTestResult, type AdminJob, type AdminJobAlertResult, type AdminStorageBackupResult, type AdminStorageRestoreDrillResult, type AdminStorageRestoreResult, type AiUsageSummary, type CampaignAssetStorageInfo, type CampaignSessionInfo, type CharacterTemplateInfo, type DiceRollVerification, type EncounterPlanInfo, type InviteCreateInfo, type PluginRuntimeInfo, type Snapshot, type SystemRuntimeInfo } from "./api.js";
 import { actorForSelection, adversaryActorsForSceneBoard, isAdversaryActor } from "./actor-rails.js";
 import { assetThumbnailUrl } from "./api.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
 import { applyActiveSceneIdentity, applyAuthoritativeScene } from "./active-scene-state.js";
 import { applyLocalBoardHistoryAction, boardHistoryStatus, createTokenCopies, type BoardHistoryAction, type BoardHistoryDirection, type BoardTokenFrameChange } from "./board-history.js";
-import { blankCanvasTableRoll, blankCanvasChatMessage, blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot, seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./blank-canvas-demo.js";
+import { blankCanvasTableRoll, blankCanvasChatMessage, blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { scenePointFromClient } from "./board-geometry.js";
 import { boardKeyboardAction } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
@@ -40,14 +44,14 @@ import { useDiceReveal } from "./use-dice-reveal.js";
 import { initialUiTheme, nextUiTheme, uiThemeLabel, uiThemeStorageKey, type UiTheme } from "./ui-theme.js";
 import { applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 import { realtimeConnectionIdentity, realtimeReconnectDelayMs, realtimeUiLabel, startRealtimeConnection, type RealtimeUiState } from "./realtime-connection.js";
-import { boardCaptureRequestDecision, createRealtimeHandlers, workspaceSelectionMatches, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
+import { boardCaptureRequestDecision, createRealtimeHandlers, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
 import { loadRealtimeWorkspaceChanges } from "./realtime-workspace-load.js";
 import { changesRealtimeRecord, removeRealtimeRecord, sameSnapshotValue, upsertBoundedRealtimeRecord, upsertNewestPrependedRealtimeRecord, upsertNewestRealtimeRecord, upsertNewestRealtimeRecords, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
 import { usePlayerPresentation } from "./presentation.js";
 import { applyPresenceEnvelope, parseRealtimePayload, realtimeSequenceDecision } from "./realtime-sequence.js";
 import { settleWorkspaceLoreLoad } from "./workspace-lore-load.js";
-import { settleWorkspaceBoundAction, type WorkspaceBoundRequest, type WorkspaceRequestIdentity } from "./workspace-bound-action.js";
+import { type WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { templateConePoints } from "./scene-annotations.js";
 import { normalizeSceneGridSize, normalizeSceneSizeValue, sceneDimensionsFromCells, sceneSizePresets, type SceneSizePreset } from "./scene-size.js";
 import { sceneDeleteConfirmationMatches, sceneSelectionDestination } from "./scene-tabs.js";
@@ -75,13 +79,10 @@ import { combatRosterPatch, combatTurnCombatant, CombatPanel, nextCombatTurnPosi
 import { recordLegendaryActionSpend } from "./legendary-action-client.js";
 import { combatTurnAdvanceRetryIsSafe, staleWriteCurrentCombat } from "./combat-conflict.js";
 import { combatRewardAttemptForIntent, combatRewardIntentFingerprint, type CombatRewardAttempt } from "./combat-reward-idempotency.js";
-import { appendMutationAttemptForIntent, appendMutationFingerprint, type AppendMutationAttempt } from "./append-mutation-idempotency.js";
+import { type AppendMutationAttempt } from "./append-mutation-idempotency.js";
 import type { AdvancementChoicePayload, AdvancementPreviewEnvelope } from "./advancement-flow.js";
-import { aiToolCallErrorCode, scimMappingLabel } from "./admin-panel-utils.js";
-import { cleanupAdminStoredAssets, migrateAdminStoredAssets, purgeAdminAssetCdnCache, quarantineAdminAssetIntegrityFailures } from "./admin-asset-client.js";
-import { failStaleAdminAiThreads, failStaleAdminAiToolCalls, rejectStaleAdminAiProposals, retryAdminAiToolCall as requestRetryAdminAiToolCall } from "./admin-ai-client.js";
-import { issueAdminPasswordReset as requestAdminPasswordReset, pruneExpiredPasswordResets as requestPruneExpiredPasswordResets, retryAdminEmail as requestRetryAdminEmail, retryAllAdminEmails as requestRetryAllAdminEmails, revokeAdminRiskSessions as requestRevokeAdminRiskSessions, revokeAdminSession as requestRevokeAdminSession, revokeAdminUserSessions as requestRevokeAdminUserSessions, updateAdminUser } from "./admin-identity-client.js";
-import { syncAdminPluginRegistry, syncCampaignPluginRegistry, updateAdminPluginReview } from "./admin-plugin-client.js";
+import { aiToolCallErrorCode } from "./admin-panel-utils.js";
+import { syncCampaignPluginRegistry } from "./admin-plugin-client.js";
 import { submitTableMutation, type TableMutation } from "./rollable-table-actions.js";
 import { PersonalHotbar } from "./personal-hotbar.js";
 import { hotbarStoragePrefix } from "./personal-hotbar-state.js";
@@ -91,11 +92,7 @@ import { templateSpan } from "./projected-grid.js";
 import { MapSelectionStatus, MapZoomControls, Toolbar, annotationColor, annotationGroupKey, annotationToolLabel, annotationToolShowsSettings, battleMapZoomStep, clampBattleMapZoom, defaultAnnotationLayer, isUsableImageAsset, nextTokenLayer, sceneGridOverlayVisible, tokenCenter, tokenCoordinatesFromCenter, tokenFrame, tokenLayer, tokenLayerLabel, tokenLayers, useAnnotationExpiryClock, type TokenFrame, type TokenMovePersistenceChange, type TokenSelectionOptions } from "./scene-canvas.js";
 import { campaignPermissionTemplates, type CampaignPermissionTemplateId } from "./admin-data.js";
 import { MetricTile } from "./metric-tile.js";
-import { assetMatchesFolderFilter, campaignArchiveTargetId, contentImportEntityData, normalizeAssetFolderPath, summarizeImport, type ArchiveImportCollection, type ArchiveImportOperationSummary, type ArchiveImportRollbackPreview, type ArchiveImportRollbackResult, type ArchiveImportScope, type AssetLifecycleStatus, type CampaignImportResult, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
-import { ArchiveImportRecovery, recoverDeletedArchiveImportWorkspace } from "./archive-import-recovery.js";
-import { downloadCampaignArchiveStream, isArchiveTransferAbort, isCampaignArchiveStreamFile, readCampaignArchiveStreamMetadata, uploadCampaignArchiveStream } from "./archive-stream-client.js";
-import { ArchiveTransferProgress, archiveTransferIsBusy, type ArchiveTransferState } from "./archive-transfer-progress.js";
-import type { ArchiveExportCollection, ArchiveExportScope } from "./archive-export-estimate.js";
+import { assetMatchesFolderFilter, contentImportEntityData, normalizeAssetFolderPath, type AssetLifecycleStatus, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
 import { systemAdvancementOptionId, systemEncounterThreatId, systemRollId } from "./system-actions.js";
 import type { CharacterCreateInput, CharacterCreatorRulesPreview, CharacterOriginsInfo } from "./character-creator-dialog.js";
 import { CharacterImportDialog, type CharacterImportOutcome } from "./character-import-dialog.js";
@@ -111,7 +108,7 @@ import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-car
 import { ActorLoadoutPanel, filterActorLoadoutItems, type ActorLoadoutFilter } from "./actor-loadout-panel.js";
 import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween } from "./tactical-map-aids.js";
 import { CalculationExplanationPanel } from "./calculation-explanation-panel.js";
-import { DeferredPanel, LazyArchiveExportWizard, LazyArchiveImportWizard, LazyPartyRollPanel, LazyActorPanel as ActorPanel, LazyAdminPanel, LazyAdvancementFlow, LazyAiPanel, LazyCampaignMemoryPanel, LazyCampaignWebhooksPanel, LazyCharacterCreatorDialog, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazyDndInventoryCommercePanel, LazySdkPanel } from "./deferred-panels.js";
+import { DeferredPanel, LazyPartyRollPanel, LazyActorPanel as ActorPanel, LazyAdvancementFlow, LazyAiPanel, LazyCampaignMemoryPanel, LazyCampaignWebhooksPanel, LazyCharacterCreatorDialog, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazyDndInventoryCommercePanel, LazySdkPanel } from "./deferred-panels.js";
 
 import type { PartyRollRequest } from "@open-tabletop/api-contracts";
 import { LiveSessionBanner, SessionDeskPanel, sessionReportAllowed } from "./session-desk-panel.js";
@@ -121,7 +118,7 @@ import { usePlayerPreview } from "./player-preview.js";
 import { PlayerPreviewPanel } from "./player-preview-panel.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
 import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConditionLabels, actorHitPoints, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, adjustedTemplateDamage, appendActorCondition, deathSaveStatusText, formatActorConditions, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, parseActorConditions, quickActorConditionIds, targetConditionLabels, tokenBrightVisionPatch, tokenDimVisionPatch, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type RulesCompendiumEntry, type TokenVisionPatch } from "./actor-sheet-data.js";
-import { actorRailSubtitle, clampNumber, contentImportStatusClass, downloadJson, errorMessage, formatAdminList, formatCost, formatCurrency, formatDateTime, formatDuration, formatDurationSeconds, formatFogHistoryEntry, formatGp, formatNumber, formatPercent, formatRollTermDetail, formatRollTermName, formatStorageBytes, formatTime, formatVisionPoint, formatVisionPointSample, jobStatusClass, numericValue, registryHostLabel, prettyOriginId, readinessStatusClass, recordValue, rollTermTotal, safeProbabilityRange, slugId, stringArrayValue, stringValue, titleCaseLabel } from "./sheet-format.js";
+import { actorRailSubtitle, clampNumber, contentImportStatusClass, errorMessage, formatAdminList, formatCost, formatCurrency, formatDateTime, formatDuration, formatDurationSeconds, formatFogHistoryEntry, formatGp, formatNumber, formatPercent, formatRollTermDetail, formatRollTermName, formatStorageBytes, formatTime, formatVisionPoint, formatVisionPointSample, jobStatusClass, numericValue, registryHostLabel, prettyOriginId, readinessStatusClass, recordValue, rollTermTotal, safeProbabilityRange, slugId, stringArrayValue, stringValue, titleCaseLabel } from "./sheet-format.js";
 import { formatTokenSenses, parseTokenSenses } from "./actor-sheet-data.js";
 import { hasItemDropData, hasTokenDropData, readItemDropData, readTokenDropData, setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
@@ -135,9 +132,8 @@ import { CommandPalette, KeyboardShortcutDialog, RealtimeSyncGuard, ToastStack }
 import { actorActionConsequenceReview, actorActionRequest, committedActionStatus, preparedActionIsRoutine, typedDamageConsequenceReview, type CommittedActorActionResponse, type PreparedActorActionResponse, type PreparedTypedDamageResponse } from "./actor-action-review.js";
 import { campaignSetupDraftStorageKey, clearCampaignSetupDraft, defaultCampaignSetupDraft, loadCampaignSetupDraft, saveCampaignSetupDraft, type CampaignSetupDraftInput, type CampaignSetupDraftScope, type CampaignSetupIdempotencyKeys, type CampaignSetupProgress } from "./campaign-setup-state.js";
 import { CampaignSetupSteps, FirstSessionSetupChecklist, type FirstSessionSetupStep } from "./campaign-setup-steps.js";
-import { InvitePreview } from "./invite-preview.js";
 import { closeWorkspaceDialogState, isInspectorTabAllowed, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
-import { absoluteInviteUrl, clearJoinUrl, clearResetUrl, dice3dPreferenceEnvironment, initialInviteToken, initialResetMode, initialResetToken, initialSavedDiceFormulas, initialStoredId, initialStoredPanelFlag, mfaCredential, persistSavedDiceFormulas, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
+import { absoluteInviteUrl, dice3dPreferenceEnvironment, initialSavedDiceFormulas, initialStoredId, initialStoredPanelFlag, persistSavedDiceFormulas, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, openCodexAuthPrompt, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { useConsequenceReview } from "./consequence-review.js";
@@ -149,7 +145,7 @@ import { withDomBoardForCapture } from "./board-canvas-layers.js";
 import { CampaignCallControl } from "./call-panel.js";
 import { useStatusToasts } from "./status-toasts.js";
 import { mergeUniversalVttImportResult } from "./universal-vtt-import.js";
-import { assetTagsFromInput, compareScenesForDisplay, type ActiveAnnotationTool, type ActorActionCommitOptions, type AnnotationTool, type ArchiveExportVersion, type ArchiveImportAttempt, type ArchiveImportMode, type ArchiveRedactionMode, type ChatExportFormat, type ChatModerationResolution, type CombatRewardRequestPayload, type FailedArchiveImport, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
+import { assetTagsFromInput, compareScenesForDisplay, type ActiveAnnotationTool, type ActorActionCommitOptions, type AnnotationTool, type ChatExportFormat, type ChatModerationResolution, type CombatRewardRequestPayload, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
 
 const apiBase = import.meta.env.VITE_API_URL ?? "";
 const boardHistoryLimit = 50;
@@ -158,12 +154,6 @@ const aiAgentAuthRetryIntervalMs = 3_000;
 const aiAgentAuthRetryTimeoutMs = 10 * 60_000;
 export function hasUnmodeledMixedDamageType(value: string | undefined): boolean {
   return (value ?? "").split(/[\/,]/).map((part) => part.trim()).filter(Boolean).length > 1;
-}
-
-function apiOfflineStatus(detail?: unknown): string {
-  const message = (typeof detail === "string" ? detail : detail instanceof Error ? detail.message : detail == null ? "" : String(detail)).trim();
-  const suffix = message ? `: ${message}` : "";
-  return `API offline at ${apiBase || "http://127.0.0.1:4000"}${suffix}. Start it with pnpm --filter @open-tabletop/api dev.`;
 }
 
 type AiAgentApprovalMode = "manual" | "auto";
@@ -318,12 +308,12 @@ export function App() {
     characterTemplates: []
   });
   const [currentUserId, setCurrentUserId] = useState(getSessionUserId());
-  const [sessionToken, setSessionToken] = useState(getSessionToken());
-  const [sessionTransportEpoch, setSessionTransportEpoch] = useState(getSessionTransportEpoch());
-  function syncSessionTransportState() {
-    setSessionToken(getSessionToken());
-    setSessionTransportEpoch(getSessionTransportEpoch());
-  }
+  const credentials = useSessionCredentials();
+  const {
+    sessionToken, setSessionToken, sessionTransportEpoch, syncSessionTransportState,
+    sessionSwitchSeqRef, sessionSwitchAbortRef, sessionCredentialCommitQueueRef,
+    invalidatePendingSessionSwitch, commitDeferredCredential
+  } = credentials;
   const [snapshotReady, setSnapshotReady] = useState(false);
   const [campaignId, setCampaignId] = useState(() => initialStoredId("otte:selectedCampaignId", "camp_demo"));
   const [sceneSwitchTarget, setSceneSwitchTarget] = useState("");
@@ -390,7 +380,6 @@ export function App() {
   const [aiGenerationJobs, setAiGenerationJobs] = useState<AiGenerationJob[]>([]);
   const aiGenerationLocksRef = useRef<Set<"map" | "token">>(new Set());
   const aiGenerationControllersRef = useRef<Map<string, AbortController>>(new Map());
-  const workspaceAbortControllersRef = useRef<Set<AbortController>>(new Set());
   const [aiAgentOpen, setAiAgentOpen] = useState(false);
   const [audioSoundboardOpen, setAudioSoundboardOpen] = useState(false);
   const [mapDockOpen, setMapDockOpen] = useState(() => initialStoredPanelFlag(mapDockOpenStorageKey, false));
@@ -432,9 +421,6 @@ export function App() {
   const [aiAgentCodexAuth, setAiAgentCodexAuth] = useState<AiAgentCodexAuthPrompt | null>(null);
   const [aiAgentHiddenProposalIds, setAiAgentHiddenProposalIds] = useState<Set<string>>(() => new Set());
   const aiAgentAbortRef = useRef<AbortController | null>(null);
-  const inviteAcceptAbortRef = useRef<AbortController | null>(null);
-  const inviteAcceptSequenceRef = useRef(0);
-  const inviteAcceptBusyRef = useRef(false);
   const tableFocusToggleRef = useRef<HTMLButtonElement | null>(null);
   const tableFocusRestoreRef = useRef<HTMLElement | null>(null);
   const aiAgentToggleRef = useRef<HTMLButtonElement | null>(null);
@@ -457,49 +443,7 @@ export function App() {
   const [desktopAvailable] = useState(() => Boolean(window.otteDesktop));
   const [desktopStatus, setDesktopStatus] = useState<DesktopStatus | null>(null);
   const [desktopShareBusy, setDesktopShareBusy] = useState(false);
-  const [joinToken, setJoinToken] = useState(initialInviteToken);
-  const [joinFormOpen, setJoinFormOpen] = useState(() => Boolean(initialInviteToken()));
-  const [joinEmail, setJoinEmail] = useState("");
-  const [joinName, setJoinName] = useState("");
-  const [joinPassword, setJoinPassword] = useState("");
-  const [joinMfaCode, setJoinMfaCode] = useState("");
-  const [joinMfaRequired, setJoinMfaRequired] = useState(false);
-  const [isAcceptingInvite, setIsAcceptingInvite] = useState(false);
-  const [ssoEnabled, setSsoEnabled] = useState(false);
-  const [authRequired, setAuthRequired] = useState(false);
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
-  const [publicRegistration, setPublicRegistration] = useState(true);
   const [blankCanvasDemoOpen, setBlankCanvasDemoOpen] = useState(false);
-  const [loginEmail, setLoginEmail] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-  const [loginMfaCode, setLoginMfaCode] = useState("");
-  const [registerEmail, setRegisterEmail] = useState("");
-  const [registerName, setRegisterName] = useState("");
-  const [registerPassword, setRegisterPassword] = useState("");
-  const [authStatus, setAuthStatus] = useState("Sign in required");
-  const [resetMode, setResetMode] = useState(initialResetMode());
-  const [resetEmail, setResetEmail] = useState("");
-  const [resetToken, setResetToken] = useState(initialResetToken());
-  const [resetPassword, setResetPassword] = useState("");
-  const [resetPasswordConfirm, setResetPasswordConfirm] = useState("");
-  const [resetStatus, setResetStatus] = useState("Ready");
-  const [bootstrapRequired, setBootstrapRequired] = useState(false);
-  const [bootstrapEmail, setBootstrapEmail] = useState("");
-  const [bootstrapName, setBootstrapName] = useState("");
-  const [bootstrapPassword, setBootstrapPassword] = useState("");
-  const [bootstrapCampaignName, setBootstrapCampaignName] = useState("First Campaign");
-  const [bootstrapStatus, setBootstrapStatus] = useState("Checking setup");
-  const [accountStatus, setAccountStatus] = useState("Account ready");
-  const [newWorkspaceName, setNewWorkspaceName] = useState("");
-  const [passwordCurrent, setPasswordCurrent] = useState("");
-  const [passwordNext, setPasswordNext] = useState("");
-  const [mfaInfo, setMfaInfo] = useState<MfaInfo>();
-  const [mfaPassword, setMfaPassword] = useState("");
-  const [mfaCode, setMfaCode] = useState("");
-  const [mfaSecret, setMfaSecret] = useState("");
-  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState<string[]>([]);
-  const [adminSnapshot, setAdminSnapshot] = useState<AdminSnapshot>();
-  const [adminStatus, setAdminStatus] = useState("Admin idle");
   const [encounterPlan, setEncounterPlan] = useState<EncounterPlanInfo>();
   const [encounterBuilderOpen, setEncounterBuilderOpen] = useState(false);
   const [campaignSearchFocus, setCampaignSearchFocus] = useState<CampaignSearchResult>();
@@ -509,30 +453,6 @@ export function App() {
   const [universalVttImportOpen, setUniversalVttImportOpen] = useState(false);
   const [importedActor, setImportedActor] = useState<Actor>();
   const [createdMonster, setCreatedMonster] = useState<Actor>();
-  const [importStatus, setImportStatus] = useState("No archive imported this session");
-  const [archiveImportMode, setArchiveImportMode] = useState<ArchiveImportMode>("upsert");
-  const [archiveImportScope, setArchiveImportScope] = useState<ArchiveImportScope>("all");
-  const [archiveImportCollections, setArchiveImportCollections] = useState<ArchiveImportCollection[]>(["assets"]);
-  const archiveImportModeRef = useRef<ArchiveImportMode>("upsert");
-  const archiveImportScopeRef = useRef<ArchiveImportScope>("all");
-  const archiveImportCollectionsRef = useRef<ArchiveImportCollection[]>(["assets"]);
-  const [archiveImportReport, setArchiveImportReport] = useState<CampaignImportResult>();
-  const [archiveImportReportFileName, setArchiveImportReportFileName] = useState("");
-  const [archiveImportOperations, setArchiveImportOperations] = useState<ArchiveImportOperationSummary[]>([]);
-  const [selectedArchiveImportOperationId, setSelectedArchiveImportOperationId] = useState("");
-  const [archiveImportRollbackPreview, setArchiveImportRollbackPreview] = useState<ArchiveImportRollbackPreview>();
-  const [archiveImportRecoveryBusy, setArchiveImportRecoveryBusy] = useState(false);
-  const [archiveExportScope, setArchiveExportScope] = useState<ArchiveExportScope>("campaign");
-  const [archiveExportWorldId, setArchiveExportWorldId] = useState("");
-  const [archiveExportCollections, setArchiveExportCollections] = useState<ArchiveExportCollection[]>(["actors", "items", "journals", "handouts"]);
-  const [archiveExportVersion, setArchiveExportVersion] = useState<ArchiveExportVersion>("0.2.0");
-  const [archiveRedactionMode, setArchiveRedactionMode] = useState<ArchiveRedactionMode>("portable");
-  const [archiveExportStatus, setArchiveExportStatus] = useState("No archive exported this session");
-  const [isImportingArchive, setIsImportingArchive] = useState(false);
-  const [failedArchiveImport, setFailedArchiveImport] = useState<FailedArchiveImport | undefined>();
-  const [archiveTransfer, setArchiveTransfer] = useState<ArchiveTransferState>();
-  const archiveTransferAbortRef = useRef<AbortController | null>(null);
-  const archiveTransferBusy = archiveTransferIsBusy(archiveTransfer);
   const [contentImportKind, setContentImportKind] = useState<ContentImportEntityKind>("journal");
   const [contentImportName, setContentImportName] = useState("");
   const [contentImportBody, setContentImportBody] = useState("");
@@ -560,7 +480,6 @@ export function App() {
   const campaignSetupAbortRef = useRef<AbortController | null>(null);
   const campaignSetupIdempotencyRef = useRef<CampaignSetupIdempotencyKeys | null>(null);
   const combatRewardAttemptRef = useRef<CombatRewardAttempt<CombatRewardRequestPayload> | null>(null);
-  const appendMutationAttemptsRef = useRef(new Map<string, AppendMutationAttempt>());
   const encounterMonsterPlacementAttemptsRef = useRef(new Map<string, { idempotencyKey: string; input: EncounterMonsterPlacementBatchInput }>());
   const campaignSetupProgressRef = useRef<CampaignSetupProgress | null>(null);
   const setupDefaultsAppliedRef = useRef("");
@@ -933,9 +852,6 @@ export function App() {
   }, [blankCanvasDemoOpen, boardClipboardTokens, canDeleteSelectedBoardTokens, playerPreview.open, selectedCurrentAnnotations, selectedOverlay, selectedScene?.id, selectedScene?.gridSize, selectedTokens]);
 
   const refreshSeqRef = useRef(0);
-  const sessionSwitchSeqRef = useRef(0);
-  const sessionSwitchAbortRef = useRef<AbortController | undefined>(undefined);
-  const sessionCredentialCommitQueueRef = useRef(new SessionCredentialCommitQueue());
 
   function blockUnsavedSceneDraft(action: string): boolean {
     if (!hasUnsavedSceneDraft) return false;
@@ -1099,49 +1015,6 @@ export function App() {
     window.requestAnimationFrame(() => aiAgentToggleRef.current?.focus());
   }
 
-  function invalidatePendingSessionSwitch() {
-    sessionSwitchSeqRef.current += 1;
-    sessionSwitchAbortRef.current?.abort();
-    sessionSwitchAbortRef.current = undefined;
-    sessionCredentialCommitQueueRef.current.invalidate();
-  }
-
-  async function discardStaleCredentialActivation() {
-    try {
-      await logoutSession();
-    } catch {
-      clearSession();
-    }
-    syncSessionTransportState();
-  }
-
-  async function commitDeferredCredential(login: SessionLoginInfo, ticket: number, eligible: () => boolean, commit: () => void): Promise<boolean> {
-    const result = await sessionCredentialCommitQueueRef.current.run(ticket, async (credentialIsCurrent) => {
-      if (!credentialIsCurrent() || !eligible()) return false;
-      await activateDeferredSession(login, { persist: false });
-      if (!credentialIsCurrent() || !eligible()) {
-        await discardStaleCredentialActivation();
-        return false;
-      }
-      storeSession(login);
-      syncSessionTransportState();
-      commit();
-      return true;
-    });
-    return result === true;
-  }
-
-  function clearAccountSecurityState() {
-    setPasswordCurrent("");
-    setPasswordNext("");
-    setMfaInfo(undefined);
-    setMfaPassword("");
-    setMfaCode("");
-    setMfaSecret("");
-    setMfaRecoveryCodes([]);
-    setAccountStatus("Account ready");
-  }
-
   function cancelAiAgentForWorkspaceChange() {
     aiAgentPendingAuthRequestRef.current = null;
     if (aiAgentAuthRetryTimerRef.current !== null) window.clearTimeout(aiAgentAuthRetryTimerRef.current);
@@ -1158,17 +1031,8 @@ export function App() {
     setAiAgentStatus("Agent ready");
   }
 
-  function cancelInviteAcceptance() {
-    inviteAcceptSequenceRef.current += 1;
-    inviteAcceptAbortRef.current?.abort();
-    inviteAcceptAbortRef.current = null;
-    inviteAcceptBusyRef.current = false;
-    setIsAcceptingInvite(false);
-  }
-
   function cancelWorkspaceBoundRequestsForChange() {
-    for (const controller of workspaceAbortControllersRef.current) controller.abort();
-    workspaceAbortControllersRef.current.clear();
+    abortWorkspaceRequests();
     for (const pending of hpAdjustRef.current.values()) window.clearTimeout(pending.timer);
     hpAdjustRef.current.clear();
     actorConditionQueueRef.current.clear();
@@ -1187,8 +1051,7 @@ export function App() {
     setAiGenerationJobs([]);
     setAiAgentReferenceAssetId(undefined);
     setAiAgentReferenceUploadStatus("");
-    setAdminSnapshot(undefined);
-    setAdminStatus("Admin idle");
+    clearAdminState();
     setFailedAssetUpload(undefined);
     setAssetStatus("No asset action this session");
   }
@@ -1235,78 +1098,13 @@ export function App() {
     if (nextUserId !== currentUserId) setCurrentUserId(nextUserId);
   }
 
-  function workspaceRequestIsCurrent(requestCampaignId: string, requestUserId: string): boolean {
-    return workspaceSelectionMatches(
-      { campaignId: requestCampaignId, userId: requestUserId },
-      { campaignId: realtimeSelectionRef.current.campaignId, userId: realtimeSelectionRef.current.userId }
-    );
-  }
-
-  function currentWorkspaceRequestIdentity(): WorkspaceRequestIdentity {
-    return {
-      campaignId: realtimeSelectionRef.current.campaignId,
-      userId: realtimeSelectionRef.current.userId
-    };
-  }
-
-  function workspaceIdentityIsCurrent(request: WorkspaceRequestIdentity): boolean {
-    return workspaceRequestIsCurrent(request.campaignId, request.userId);
-  }
-
-  function beginWorkspaceBoundRequest(): WorkspaceBoundRequest {
-    const controller = new AbortController();
-    workspaceAbortControllersRef.current.add(controller);
-    return {
-      campaignId: realtimeSelectionRef.current.campaignId,
-      userId: realtimeSelectionRef.current.userId,
-      campaignUpdatedAt: snapshotRef.current.campaigns.find((candidate) => candidate.id === realtimeSelectionRef.current.campaignId)?.updatedAt ?? "",
-      controller
-    };
-  }
-
-  function beginAppendMutation(scope: string, intent: unknown): AppendMutationAttempt {
-    const attempt = appendMutationAttemptForIntent(appendMutationAttemptsRef.current.get(scope), scope, appendMutationFingerprint(intent), () => window.crypto.randomUUID());
-    appendMutationAttemptsRef.current.set(scope, attempt);
-    return attempt;
-  }
-
-  function completeAppendMutation(scope: string, attempt: AppendMutationAttempt) {
-    if (appendMutationAttemptsRef.current.get(scope)?.idempotencyKey === attempt.idempotencyKey) appendMutationAttemptsRef.current.delete(scope);
-  }
-
-  function workspaceBoundRequestIsCurrent(request: WorkspaceBoundRequest): boolean {
-    return !request.controller.signal.aborted && workspaceRequestIsCurrent(request.campaignId, request.userId);
-  }
-
-  function finishWorkspaceBoundRequest(request: WorkspaceBoundRequest) {
-    workspaceAbortControllersRef.current.delete(request.controller);
-  }
-
-  function cancelWorkspaceBoundRequest(request: WorkspaceBoundRequest) {
-    request.controller.abort();
-    finishWorkspaceBoundRequest(request);
-  }
-
-  async function runWorkspaceBoundAction<T>(task: (request: WorkspaceBoundRequest) => Promise<T>, onCurrentResult: (result: T, request: WorkspaceBoundRequest) => void | Promise<void>) {
-    const request = beginWorkspaceBoundRequest();
-    try {
-      await settleWorkspaceBoundAction(request, workspaceBoundRequestIsCurrent, task, onCurrentResult, finishWorkspaceBoundRequest);
-    } catch (error) {
-      if (!isStaleWriteError(error) || !workspaceRequestIsCurrent(request.campaignId, request.userId)) throw error;
-      await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      throw new Error("This record changed elsewhere. The latest revision is loaded; your draft is preserved. Review and retry.");
-    }
-  }
-
-  async function runSharedMutation<T>(task: () => Promise<T>, targetCampaignId = realtimeSelectionRef.current.campaignId, targetSceneId = realtimeSelectionRef.current.sceneId): Promise<T> {
-    try {
-      return await task();
-    } catch (error) {
-      if (!isStaleWriteError(error) || !workspaceRequestIsCurrent(targetCampaignId, realtimeSelectionRef.current.userId)) throw error;
-      await refresh(targetCampaignId, targetSceneId, { syncStatus: false });
-      throw new Error("This record changed elsewhere. The latest revision is loaded; your draft is preserved. Review and retry.");
-    }
-  }
+  const requests = useWorkspaceRequests(realtimeSelectionRef, snapshotRef, refresh);
+  const {
+    workspaceRequestIsCurrent, currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent,
+    beginWorkspaceBoundRequest, workspaceBoundRequestIsCurrent, finishWorkspaceBoundRequest,
+    cancelWorkspaceBoundRequest, abortWorkspaceRequests, runWorkspaceBoundAction,
+    beginAppendMutation, completeAppendMutation, runSharedMutation
+  } = requests;
 
   async function refresh(nextCampaignId = campaignId, nextSceneId = sceneId, options: { syncStatus?: boolean; selectSceneOnLoad?: () => boolean; sceneWorldId?: string } = {}) {
     if (blankCanvasDemoOpen) {
@@ -1452,119 +1250,6 @@ export function App() {
     setSnapshotReady(false);
     setStatus("Sign in required");
     setAuthStatus(message);
-  }
-
-  async function refreshAdmin() {
-    setAdminStatus("Loading admin operations");
-    await runWorkspaceBoundAction(
-      (request) => loadAdminSnapshot({ signal: request.controller.signal }),
-      (next) => {
-        setAdminSnapshot(next);
-        setAdminStatus("Admin operations synced");
-      }
-    );
-  }
-
-  async function runWorkspaceAdminAction<T>(task: (request: WorkspaceBoundRequest) => Promise<T>, successMessage: (result: T) => string, options: { refreshWorkspace?: boolean } = {}) {
-    await runWorkspaceBoundAction(
-      async (request) => {
-        const result = await task(request);
-        const admin = await loadAdminSnapshot({ signal: request.controller.signal });
-        return { result, admin };
-      },
-      async ({ result, admin }, request) => {
-        setAdminSnapshot(admin);
-        setAdminStatus(successMessage(result));
-        if (options.refreshWorkspace) await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      }
-    );
-  }
-
-  async function updateOrganizationWorkspaceDefaults(input: Partial<OrganizationWorkspace>) {
-    setAdminStatus("Saving workspace defaults");
-    await runWorkspaceBoundAction(
-      (request) => {
-        const workspace = snapshotRef.current.workspaceDefaults;
-        if (!workspace) throw new Error("Reload the workspace before changing its defaults.");
-        const payload = { ...input, expectedUpdatedAt: workspace.updatedAt };
-        return updateWorkspaceDefaults(payload, {
-          signal: request.controller.signal,
-          idempotencyKey: sharedMutationIdempotencyKey(`organization:update:${workspace.id}`, workspace.updatedAt, payload)
-        });
-      },
-      (next) => {
-        setSnapshot((current) => ({ ...current, workspaceDefaults: next, session: current.session ? { ...current.session, organization: next } : current.session }));
-        setAdminStatus("Workspace defaults saved");
-      }
-    );
-  }
-
-  async function addOrganizationMember(input: { email: string; role: Exclude<OrganizationMemberRole, "owner"> }) {
-    setAdminStatus("Adding organization member");
-    await runWorkspaceBoundAction(
-      async (request) => {
-        const workspace = snapshotRef.current.workspaceDefaults;
-        if (!workspace) throw new Error("Reload the workspace before adding a member.");
-        const payload = { ...input, expectedOrganizationUpdatedAt: workspace.updatedAt };
-        const scope = `organization-member:create:${workspace.id}`;
-        const attempt = beginAppendMutation(scope, payload);
-        const member = await upsertOrganizationMember(payload, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey });
-        completeAppendMutation(scope, attempt);
-        const [members, updatedWorkspace] = await Promise.all([
-          loadOrganizationMembers({ signal: request.controller.signal }),
-          apiGet<OrganizationWorkspace>("/api/v1/organization/workspace-defaults", { signal: request.controller.signal })
-        ]);
-        return { member, members, updatedWorkspace };
-      },
-      ({ member, members, updatedWorkspace }) => {
-        setSnapshot((current) => ({
-          ...current,
-          organizationMembers: members,
-          workspaceDefaults: updatedWorkspace,
-          session: current.session ? { ...current.session, organization: updatedWorkspace } : current.session
-        }));
-        setAdminStatus(`Organization member ${member.user.displayName} is ${member.role}`);
-      }
-    );
-  }
-
-  async function updateOrganizationMember(member: OrganizationMemberInfo, role: Exclude<OrganizationMemberRole, "owner">) {
-    setAdminStatus("Updating organization member");
-    await runWorkspaceBoundAction(
-      async (request) => {
-        const latest = snapshotRef.current.organizationMembers.find((candidate) => candidate.id === member.id) ?? member;
-        const payload = { role, expectedUpdatedAt: latest.updatedAt };
-        const updated = await updateOrganizationMemberRole(member.id, role, latest.updatedAt, {
-          signal: request.controller.signal,
-          idempotencyKey: sharedMutationIdempotencyKey(`organization-member:update:${member.id}`, latest.updatedAt, payload)
-        });
-        const members = await loadOrganizationMembers({ signal: request.controller.signal });
-        return { updated, members };
-      },
-      ({ updated, members }) => {
-        setSnapshot((current) => ({ ...current, organizationMembers: members }));
-        setAdminStatus(`Organization member ${updated.user.displayName} is ${updated.role}`);
-      }
-    );
-  }
-
-  async function deleteOrganizationMember(member: OrganizationMemberInfo) {
-    setAdminStatus("Removing organization member");
-    await runWorkspaceBoundAction(
-      async (request) => {
-        const latest = snapshotRef.current.organizationMembers.find((candidate) => candidate.id === member.id) ?? member;
-        const result = await removeOrganizationMember(member.id, latest.updatedAt, {
-          signal: request.controller.signal,
-          idempotencyKey: sharedMutationIdempotencyKey(`organization-member:delete:${member.id}`, latest.updatedAt, {})
-        });
-        const members = await loadOrganizationMembers({ signal: request.controller.signal });
-        return { result, members };
-      },
-      ({ result, members }) => {
-        setSnapshot((current) => ({ ...current, organizationMembers: members }));
-        setAdminStatus(`Organization member ${member.user.displayName} removed; ${result.removedCampaignMemberships} campaign memberships removed`);
-      }
-    );
   }
 
   realtimeRefreshRef.current = async () => {
@@ -1820,19 +1505,10 @@ export function App() {
     setSceneDuplicationBusy(false);
   }, [campaignId]);
 
-  useEffect(() => {
-    setArchiveImportRollbackPreview(undefined);
-    if (!snapshotReady || blankCanvasDemoOpen || !campaignId || !canManageArchives) {
-      setArchiveImportOperations([]);
-      setSelectedArchiveImportOperationId("");
-      return;
-    }
-    void loadArchiveImportOperations(campaignId).catch(() => {
-      if (realtimeSelectionRef.current.campaignId !== campaignId) return;
-      setArchiveImportOperations([]);
-      setSelectedArchiveImportOperationId("");
-    });
-  }, [blankCanvasDemoOpen, campaignId, canManageArchives, snapshotReady]);
+  const { renderArchivesPanel, archiveReportReady } = useCampaignArchives({
+    snapshotRef, snapshotReady, campaignId, selectedCampaign, canManageArchives,
+    worlds, blankCanvasDemoOpen, setStatus, realtimeSelectionRef, refresh, selectWorkspaceContext
+  });
 
   useEffect(() => {
     if (!snapshotReady || blankCanvasDemoOpen || !campaignId) {
@@ -1897,10 +1573,8 @@ export function App() {
   useEffect(() => () => {
     if (aiAgentAuthRetryTimerRef.current !== null) window.clearTimeout(aiAgentAuthRetryTimerRef.current);
     aiAgentAbortRef.current?.abort();
-    inviteAcceptAbortRef.current?.abort();
     revokeBlankCanvasAssetUrls();
-    for (const controller of workspaceAbortControllersRef.current) controller.abort();
-    workspaceAbortControllersRef.current.clear();
+    abortWorkspaceRequests();
   }, []);
 
   useEffect(() => {
@@ -1908,54 +1582,13 @@ export function App() {
     persistStoredId("otte:selectedSceneId", sceneId);
   }, [blankCanvasDemoOpen, sceneId]);
 
-  useEffect(() => {
-    if (blankCanvasDemoOpen || resetMode) return;
-    let cancelled = false;
-    loadBootstrapStatus()
-      .then(async (bootstrap) => {
-        if (cancelled) return;
-        setBootstrapRequired(bootstrap.required);
-        setPublicRegistration(bootstrap.publicRegistration);
-        if (bootstrap.required) {
-          setStatus("Owner setup required");
-          setBootstrapStatus("Create the first owner account");
-          return;
-        }
-        loadOidcConfig()
-          .then((config) => setSsoEnabled(config.enabled))
-          .catch(() => setSsoEnabled(false));
-        const ssoUserId = await consumeSsoRedirect();
-        if (cancelled) return;
-        if (ssoUserId) {
-          selectWorkspaceContext(campaignId, sceneId, ssoUserId);
-          syncSessionTransportState();
-        }
-        if (!ssoUserId && !getSessionToken()) {
-          setAuthRequired(true);
-          setStatus("Sign in required");
-          setAuthStatus(bootstrap.publicRegistration ? "" : "Sign in or use an invite link to join the beta");
-          return;
-        }
-        refresh().catch((error) => {
-          const message = errorMessage(error);
-          if (isSessionAuthError(error)) {
-            requireInteractiveSignIn(bootstrap.publicRegistration ? "Session expired - sign in again to continue." : "Session expired - use an invite link or sign in to continue.");
-            return;
-          }
-          setStatus(apiOfflineStatus(message));
-        });
-      })
-      .catch((error) => {
-        if (!cancelled) setStatus(apiOfflineStatus(error));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [blankCanvasDemoOpen, resetMode]);
-
-  useEffect(() => {
-    if (!publicRegistration && authMode === "register") setAuthMode("login");
-  }, [authMode, publicRegistration]);
+  const {
+    authRequired, setAuthRequired, setAuthMode, setAuthStatus, setBootstrapRequired, publicRegistration,
+    ssoEnabled, startSso, cancelInviteAcceptance, renderSessionEntry, renderJoinDrawer
+  } = useSessionEntry({
+    credentials, requests, campaignId, sceneId, newCampaignSystemId, blankCanvasDemoOpen,
+    setStatus, setSnapshotReady, refresh, selectWorkspaceContext, resetWorkspaceNavigation, requireInteractiveSignIn
+  });
 
   useEffect(() => {
     if (!desktopAvailable || !window.otteDesktop) return;
@@ -2115,10 +1748,10 @@ export function App() {
     };
   }, [realtimeConnectionKey]);
 
-  useEffect(() => {
-    if (blankCanvasDemoOpen || workspaceMode !== "manage" || manageCategory !== "serverAdmin" || !snapshot.session?.serverAdmin) return;
-    refreshAdmin().catch((error) => setAdminStatus(error instanceof Error ? error.message : String(error)));
-  }, [blankCanvasDemoOpen, campaignId, currentUserId, manageCategory, workspaceMode, snapshot.session?.serverAdmin]);
+  const { adminPanel, adminSynced, registryRevision, clearAdminState, clearAdminSnapshot } = useWorkspaceAdmin({
+    snapshot, snapshotRef, setSnapshot, requests, realtimeSelectionRef, refresh,
+    campaignId, currentUserId, manageCategory, workspaceMode, blankCanvasDemoOpen
+  });
 
   useEffect(() => {
     if (workspaceMode === "live" && !isInspectorTabAllowed("live", tab)) setTab("actors");
@@ -2490,14 +2123,10 @@ export function App() {
     if (!sceneFolderOptions.includes(sceneFolderFilter)) setSceneFolderFilter("all");
   }, [sceneFolderFilter, sceneFolderOptions]);
 
-  useEffect(() => {
-    if (blankCanvasDemoOpen || authRequired || !sessionToken || !snapshot.session?.user.id) return;
-    runWorkspaceBoundAction(
-      (request) => loadMfaStatus({ signal: request.controller.signal }),
-      (info) => setMfaInfo(info)
-    )
-      .catch(() => setMfaInfo(undefined));
-  }, [blankCanvasDemoOpen, authRequired, sessionToken, snapshot.session?.user.id]);
+  const { clearAccountSecurityState, renderAccountSettings } = useAccountSettings({
+    credentials, requests, snapshot, setSnapshot, authRequired, blankCanvasDemoOpen, sceneId,
+    setStatus, refresh, selectWorkspaceContext, blockCampaignSetupNavigation, blockUnsavedSceneDraft, cancelInviteAcceptance
+  });
 
   async function switchSession(userId: string) {
     if (blockCampaignSetupNavigation("switching sessions")) return;
@@ -2533,43 +2162,6 @@ export function App() {
     if (!committed) return;
     await refresh(requestedSelection.campaignId, requestedSelection.sceneId);
     if (sessionSwitchAbortRef.current === controller) sessionSwitchAbortRef.current = undefined;
-  }
-
-  async function switchActiveOrganization(organizationId: string) {
-    if (blockCampaignSetupNavigation("switching workspaces")) return;
-    if (blockUnsavedSceneDraft("switching workspaces")) return;
-    cancelInviteAcceptance();
-    const organization = snapshot.organizations.find((item) => item.id === organizationId);
-    setStatus(`Switching to ${organization?.name ?? organizationId}`);
-    setAccountStatus(`Switching workspace to ${organization?.name ?? organizationId}`);
-    await switchOrganization(organizationId);
-    selectWorkspaceContext("", "");
-    await refresh("", "", { syncStatus: false });
-    setStatus(`Workspace switched to ${organization?.name ?? organizationId}`);
-    setAccountStatus(`Workspace switched to ${organization?.name ?? organizationId}`);
-  }
-
-  async function createWorkspace() {
-    if (blockCampaignSetupNavigation("creating a workspace")) return;
-    cancelInviteAcceptance();
-    const name = newWorkspaceName.trim();
-    setStatus(`Creating workspace ${name}`);
-    setAccountStatus(`Creating workspace ${name}`);
-    const scope = "organization:create";
-    const attempt = beginAppendMutation(scope, { name });
-    const result = await createOrganizationWorkspace({ name }, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    setSnapshot((current) => ({
-      ...current,
-      session: current.session ? { ...current.session, organization: result.organization, session: result.session, organizations: result.organizations } : current.session,
-      organizations: result.organizations,
-      workspaceDefaults: result.organization
-    }));
-    setNewWorkspaceName("");
-    selectWorkspaceContext("", "");
-    await refresh("", "", { syncStatus: false });
-    setStatus(`Workspace created: ${result.organization.name}`);
-    setAccountStatus(`Workspace created: ${result.organization.name}`);
   }
 
   function nextBlankCanvasDemoId(prefix: string): string {
@@ -2664,59 +2256,6 @@ export function App() {
     }
   }
 
-  async function submitLogin() {
-    cancelInviteAcceptance();
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await loginPasswordSession({
-      email: loginEmail.trim(),
-      password: loginPassword,
-      ...mfaCredential(loginMfaCode)
-    }, { persist: false });
-    const committed = await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      resetWorkspaceNavigation();
-      selectWorkspaceContext(campaignId, sceneId, login.user.id);
-      setAuthRequired(false);
-      setLoginPassword("");
-      setLoginMfaCode("");
-      setAuthStatus("Signed in");
-      setSnapshotReady(false);
-      setStatus("Signed in");
-    });
-    if (!committed) return;
-    try {
-      await refresh();
-    } catch (error) {
-      setStatus(`Campaign load failed: ${errorMessage(error)}`);
-      throw error;
-    }
-  }
-
-  async function submitRegister() {
-    cancelInviteAcceptance();
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await registerSession({
-      email: registerEmail.trim(),
-      displayName: registerName.trim(),
-      password: registerPassword
-    }, { persist: false });
-    const committed = await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      resetWorkspaceNavigation();
-      selectWorkspaceContext(campaignId, sceneId, login.user.id);
-      setAuthRequired(false);
-      setRegisterPassword("");
-      setAuthStatus("Account created");
-      setSnapshotReady(false);
-      setStatus("Account created");
-    });
-    if (!committed) return;
-    try {
-      await refresh();
-    } catch (error) {
-      setStatus(`Campaign load failed: ${errorMessage(error)}`);
-      throw error;
-    }
-  }
-
   async function submitLogout() {
     invalidateCampaignSetupProgress();
     cancelInviteAcceptance();
@@ -2740,133 +2279,10 @@ export function App() {
       setInviteAcceptUrl("");
       resetWorkspaceNavigation();
       setSnapshot((current) => ({ ...current, session: undefined }));
-      setAdminSnapshot(undefined);
+      clearAdminSnapshot();
       setStatus(remoteLogoutFailed ? "Signed out locally; the server could not be reached" : "Signed out");
       setAuthStatus(remoteLogoutFailed ? "Signed out locally" : "Signed out");
     });
-  }
-
-  async function submitPasswordChange() {
-    cancelInviteAcceptance();
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    await runWorkspaceBoundAction(
-      (request) => changePasswordSession({
-        currentPassword: passwordCurrent,
-        newPassword: passwordNext
-      }, { persist: false, signal: request.controller.signal }),
-      async (login, request) => {
-        if (login.user.id !== request.userId) throw new Error("Password change returned a different user");
-        const committed = await commitDeferredCredential(login, credentialTicket, () => workspaceBoundRequestIsCurrent(request), () => {
-          setPasswordCurrent("");
-          setPasswordNext("");
-          setAccountStatus("Password changed");
-        });
-        if (!committed) return;
-        await refresh(request.campaignId, sceneId);
-      }
-    );
-  }
-
-  async function startMfaEnrollment() {
-    await runWorkspaceBoundAction(
-      (request) => enrollTotpMfa({ currentPassword: mfaPassword }, { signal: request.controller.signal }),
-      (result) => {
-        setMfaInfo(result.mfa);
-        setMfaSecret(result.secret);
-        setMfaRecoveryCodes([]);
-        setAccountStatus("Scan or enter the TOTP secret, then confirm");
-      }
-    );
-  }
-
-  async function confirmMfaEnrollment() {
-    await runWorkspaceBoundAction(
-      (request) => confirmTotpMfa({ code: mfaCode.trim() }, { signal: request.controller.signal }),
-      (result) => {
-        setMfaInfo(result.mfa);
-        setMfaRecoveryCodes(result.recoveryCodes ?? []);
-        setMfaPassword("");
-        setMfaCode("");
-        setMfaSecret("");
-        setAccountStatus("MFA enabled");
-      }
-    );
-  }
-
-  async function disableMfa() {
-    await runWorkspaceBoundAction(
-      (request) => disableTotpMfa({
-        currentPassword: mfaPassword,
-        ...mfaCredential(mfaCode)
-      }, { signal: request.controller.signal }),
-      (result) => {
-        setMfaInfo(result.mfa);
-        setMfaPassword("");
-        setMfaCode("");
-        setMfaSecret("");
-        setMfaRecoveryCodes([]);
-        setAccountStatus("MFA disabled");
-      }
-    );
-  }
-
-  async function startSso() {
-    const login = await startOidcLogin();
-    window.location.href = login.authorizationUrl;
-  }
-
-  async function submitResetRequest() {
-    await requestPasswordReset(resetEmail.trim());
-    setResetStatus("Reset email queued");
-  }
-
-  async function submitResetConfirm() {
-    if (resetPassword !== resetPasswordConfirm) {
-      setResetStatus("Passwords do not match");
-      return;
-    }
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await confirmPasswordResetSession({
-      token: resetToken.trim(),
-      password: resetPassword
-    }, { persist: false });
-    const committed = await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      resetWorkspaceNavigation();
-      selectWorkspaceContext(campaignId, sceneId, login.user.id);
-      setResetToken("");
-      setResetPassword("");
-      setResetPasswordConfirm("");
-      setResetMode(false);
-      setAuthRequired(false);
-      clearResetUrl();
-      setSnapshotReady(false);
-      setStatus("Password reset complete");
-    });
-    if (!committed) return;
-    await refresh();
-  }
-
-  async function submitBootstrapOwner() {
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await bootstrapOwnerSession({
-      email: bootstrapEmail.trim(),
-      displayName: bootstrapName.trim(),
-      password: bootstrapPassword,
-      campaignName: bootstrapCampaignName.trim(),
-      defaultSystemId: newCampaignSystemId
-    }, { persist: false });
-    const committed = await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      resetWorkspaceNavigation("prep", "content");
-      selectWorkspaceContext(login.campaign.id, login.scene.id, login.user.id);
-      setBootstrapPassword("");
-      setBootstrapRequired(false);
-      setAuthRequired(false);
-      setSnapshotReady(false);
-      setBootstrapStatus("Owner account ready");
-      setStatus("Owner setup complete");
-    });
-    if (!committed) return;
-    await refresh(login.campaign.id, login.scene.id);
   }
 
   async function createInvite() {
@@ -2986,67 +2402,6 @@ export function App() {
         setStatus(`Joined the table as ${option.name}`);
       } else if (!claim) setStatus(`${option.name} ${option.offered ? "withdrawn" : "offered to players"}`);
     });
-  }
-
-  async function acceptInvite() {
-    if (inviteAcceptBusyRef.current) return;
-    cancelInviteAcceptance();
-    const requestSequence = inviteAcceptSequenceRef.current;
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const controller = new AbortController();
-    inviteAcceptAbortRef.current = controller;
-    inviteAcceptBusyRef.current = true;
-    setIsAcceptingInvite(true);
-    try {
-      let result: Awaited<ReturnType<typeof acceptInviteSession>>;
-      try {
-        const payload = {
-          token: joinToken.trim(),
-          email: joinEmail.trim(),
-          displayName: joinName.trim() || undefined,
-          password: joinPassword,
-          ...mfaCredential(joinMfaCode)
-        };
-        const scope = "campaign-invite:accept";
-        const attempt = beginAppendMutation(scope, payload);
-        result = await acceptInviteSession(payload, { persist: false, signal: controller.signal, idempotencyKey: attempt.idempotencyKey });
-        completeAppendMutation(scope, attempt);
-      } catch (error) {
-        if (controller.signal.aborted || requestSequence !== inviteAcceptSequenceRef.current) return;
-        const body = error instanceof ApiError && typeof error.body === "object" && error.body !== null ? error.body as { mfaRequired?: unknown } : undefined;
-        if (body?.mfaRequired === true) {
-          setJoinMfaRequired(true);
-          setAuthStatus("Enter your MFA or recovery code to accept this invite");
-          setStatus("Enter your MFA or recovery code to accept this invite");
-          return;
-        }
-        throw error;
-      }
-      if (requestSequence !== inviteAcceptSequenceRef.current) return;
-      const committed = await commitDeferredCredential(result, credentialTicket, () => !controller.signal.aborted && requestSequence === inviteAcceptSequenceRef.current, () => {
-        resetWorkspaceNavigation();
-        selectWorkspaceContext(result.campaign.id, "", result.user.id);
-        setAuthRequired(false);
-        setJoinToken("");
-        setJoinFormOpen(false);
-        setJoinEmail("");
-        setJoinName("");
-        setJoinPassword("");
-        setJoinMfaCode("");
-        setJoinMfaRequired(false);
-        clearJoinUrl();
-        setSnapshotReady(false);
-        setStatus("Invite accepted");
-      });
-      if (!committed) return;
-      await refresh(result.campaign.id, "");
-    } finally {
-      if (inviteAcceptAbortRef.current === controller) inviteAcceptAbortRef.current = null;
-      if (requestSequence === inviteAcceptSequenceRef.current) {
-        inviteAcceptBusyRef.current = false;
-        setIsAcceptingInvite(false);
-      }
-    }
   }
 
   async function createCampaignFromSetup() {
@@ -4057,214 +3412,6 @@ export function App() {
         setStatus(count === 1 ? `${asset.name} placed on scene` : `Placed ${count} ${asset.name} tokens`);
       }
     );
-  }
-
-  function updateArchiveImportMode(value: ArchiveImportMode) {
-    archiveImportModeRef.current = value;
-    setArchiveImportMode(value);
-  }
-
-  function updateArchiveImportScope(value: ArchiveImportScope) {
-    archiveImportScopeRef.current = value;
-    setArchiveImportScope(value);
-  }
-
-  function updateArchiveImportCollection(collection: ArchiveImportCollection, checked: boolean) {
-    const current = archiveImportCollectionsRef.current;
-    const next = checked ? [...new Set([...current, collection])] : current.filter((item) => item !== collection);
-    const safeNext = next.length > 0 ? next : current;
-    archiveImportCollectionsRef.current = safeNext;
-    setArchiveImportCollections(safeNext);
-  }
-
-  function updateArchiveExportCollection(collection: ArchiveExportCollection, checked: boolean) {
-    setArchiveExportCollections((current) => {
-      const next = checked ? [...new Set([...current, collection])] : current.filter((item) => item !== collection);
-      return next.length > 0 ? next : current;
-    });
-  }
-
-  async function loadArchiveImportOperations(targetCampaignId = campaignId) {
-    if (!targetCampaignId || blankCanvasDemoOpen) return;
-    const result = await apiGet<{ items: ArchiveImportOperationSummary[] }>(`/api/v1/campaigns/${targetCampaignId}/archive-import-operations`);
-    if (realtimeSelectionRef.current.campaignId !== targetCampaignId) return;
-    setArchiveImportOperations(result.items);
-    setSelectedArchiveImportOperationId((current) => result.items.some((operation) => operation.id === current) ? current : (result.items[0]?.id ?? ""));
-  }
-
-  async function previewArchiveImportRollback(operationId: string) {
-    if (!campaignId || !operationId) return;
-    setArchiveImportRecoveryBusy(true);
-    try {
-      const preview = await apiGet<ArchiveImportRollbackPreview>(`/api/v1/campaigns/${campaignId}/archive-import-operations/${operationId}/preview`);
-      setArchiveImportRollbackPreview(preview);
-      setStatus(preview.conflicts.length > 0 ? `Rollback review preserves ${preview.conflicts.length} changed records` : "Archive rollback review ready");
-    } finally {
-      setArchiveImportRecoveryBusy(false);
-    }
-  }
-
-  async function rollbackArchiveImport(operationId: string) {
-    const campaign = snapshotRef.current.campaigns.find((candidate) => candidate.id === campaignId);
-    if (!campaign) throw new Error("Campaign is no longer available for rollback");
-    const fallbackCampaignId = snapshotRef.current.campaigns.find((candidate) => candidate.id !== campaign.id)?.id;
-    setArchiveImportRecoveryBusy(true);
-    try {
-      const result = await apiPost<ArchiveImportRollbackResult>(
-        `/api/v1/campaigns/${campaign.id}/archive-import-operations/${operationId}/rollback`,
-        { expectedUpdatedAt: campaign.updatedAt, confirmOperationId: operationId },
-        { idempotencyKey: `archive-import-rollback:${operationId}:${window.crypto.randomUUID()}` }
-      );
-      setArchiveImportRollbackPreview(undefined);
-      setStatus(result.conflicts.length > 0 ? `Rollback preserved ${result.conflicts.length} changed records` : "Archive import rolled back");
-      if (result.campaignUpdatedAt) {
-        await refresh(campaign.id);
-        await loadArchiveImportOperations(campaign.id);
-      } else {
-        await recoverDeletedArchiveImportWorkspace({ fallbackCampaignId, clearRecoveryState: () => { setArchiveImportOperations([]); setSelectedArchiveImportOperationId(""); }, selectWorkspaceContext, refreshWorkspace: (targetCampaignId, targetSceneId) => refresh(targetCampaignId, targetSceneId, { syncStatus: false }) });
-      }
-    } finally {
-      setArchiveImportRecoveryBusy(false);
-    }
-  }
-
-  async function importCampaignArchive(file: File, input?: HTMLInputElement, retryAttempt?: ArchiveImportAttempt) {
-    setIsImportingArchive(true);
-    setImportStatus(`Importing ${file.name}`);
-    setStatus("Importing archive");
-    const attempt: ArchiveImportAttempt = retryAttempt ?? {
-      idempotencyKey: `archive-import:${window.crypto.randomUUID()}`,
-      mode: archiveImportModeRef.current,
-      scope: archiveImportScopeRef.current,
-      collections: [...archiveImportCollectionsRef.current],
-      transport: isCampaignArchiveStreamFile(file) ? "stream" : "json"
-    };
-    let controller: AbortController | undefined;
-    let serverAccepted = false;
-    if (attempt.transport === "stream") {
-      setArchiveTransfer({ direction: "import", phase: "preparing", fileName: file.name, loadedBytes: 0, totalBytes: file.size });
-    } else {
-      setArchiveTransfer(undefined);
-    }
-    try {
-      const currentImportMode = attempt.mode;
-      const currentImportScope = attempt.scope;
-      const currentImportCollections = attempt.collections;
-      let result: CampaignImportResult;
-      if (attempt.transport === "stream") {
-        const metadata = await readCampaignArchiveStreamMetadata(file);
-        const archiveCampaignId = campaignArchiveTargetId(metadata);
-        const existingCampaign = archiveCampaignId
-          ? snapshotRef.current.campaigns.find((candidate) => candidate.id === archiveCampaignId)
-          : undefined;
-        const params = new URLSearchParams({ mode: currentImportMode, scope: currentImportScope });
-        if (currentImportScope === "selected_collections") params.set("collections", currentImportCollections.join(","));
-        if (existingCampaign) params.set("expectedUpdatedAt", existingCampaign.updatedAt);
-        controller = new AbortController();
-        archiveTransferAbortRef.current = controller;
-        setArchiveTransfer({ direction: "import", phase: "transferring", fileName: file.name, loadedBytes: 0, totalBytes: file.size });
-        result = await uploadCampaignArchiveStream<CampaignImportResult>({
-          url: `${apiBase}/api/v1/import/campaign/stream?${params.toString()}`,
-          file,
-          token: getSessionToken(),
-          idempotencyKey: attempt.idempotencyKey,
-          signal: controller.signal,
-          onProgress: (progress) => setArchiveTransfer({
-            direction: "import",
-            phase: progress.phase,
-            fileName: file.name,
-            loadedBytes: progress.loadedBytes,
-            totalBytes: progress.totalBytes ?? file.size
-          })
-        });
-      } else {
-        const archive = JSON.parse(await file.text()) as unknown;
-        const archiveCampaignId = campaignArchiveTargetId(archive);
-        const existingCampaign = archiveCampaignId
-          ? snapshotRef.current.campaigns.find((candidate) => candidate.id === archiveCampaignId)
-          : undefined;
-        result = await apiPost<CampaignImportResult>(
-          "/api/v1/import/campaign",
-          currentImportMode === "upsert" && currentImportScope === "all" && !existingCampaign
-            ? archive
-            : {
-                archive,
-                mode: currentImportMode,
-                scope: currentImportScope,
-                collections: currentImportScope === "selected_collections" ? currentImportCollections : undefined,
-                ...(existingCampaign ? { expectedUpdatedAt: existingCampaign.updatedAt } : {})
-              },
-          { idempotencyKey: attempt.idempotencyKey }
-        );
-      }
-      serverAccepted = true;
-      if (attempt.transport === "stream") {
-        setArchiveTransfer({ direction: "import", phase: "complete", fileName: file.name, loadedBytes: file.size, totalBytes: file.size });
-      }
-      setArchiveImportReport(result);
-      setArchiveImportReportFileName(file.name);
-      if (result.dryRun) {
-        setFailedArchiveImport(undefined);
-        setImportStatus(`${file.name}: dry run ${summarizeImport(result)}; ${result.conflicts.length} conflicts`);
-        setStatus(result.conflicts.length > 0 ? `Archive dry run found ${result.conflicts.length} conflicts` : "Archive dry run passed");
-        return;
-      }
-      const nextCampaignId = result.importedCampaignIds[0] ?? campaignId;
-      setFailedArchiveImport(undefined);
-      const skippedConflicts = result.skippedConflicts?.length ?? 0;
-      const importOutcome = skippedConflicts > 0 ? `Imported non-conflicting records; skipped ${skippedConflicts} conflicts` : result.conflicts.length > 0 ? `Imported with ${result.conflicts.length} conflicts` : "Archive imported";
-      setImportStatus(`${file.name}: ${summarizeImport(result)}; ${importOutcome}`);
-      setStatus(importOutcome);
-      await refresh(nextCampaignId);
-      await loadArchiveImportOperations(nextCampaignId);
-      if (result.operation) setSelectedArchiveImportOperationId(result.operation.id);
-    } catch (error) {
-      const cancelled = attempt.transport === "stream" && isArchiveTransferAbort(error);
-      const detail = error instanceof Error ? error.message : String(error);
-      const message = cancelled
-        ? "Import cancelled before the atomic response commit"
-        : serverAccepted
-          ? `Import committed, but the workspace refresh failed: ${detail}`
-          : detail;
-      if (serverAccepted) {
-        setFailedArchiveImport(undefined);
-        setImportStatus(`${file.name}: ${message}`);
-        setStatus("Archive imported; refresh the workspace to load the committed state");
-      } else {
-        setFailedArchiveImport({ file, message, attempt });
-        setImportStatus(`${file.name}: ${message}`);
-        setStatus(cancelled ? "Archive import cancelled" : "Archive import failed");
-      }
-      if (attempt.transport === "stream") {
-        setArchiveTransfer({
-          direction: "import",
-          phase: cancelled ? "cancelled" : serverAccepted ? "complete" : "failed",
-          fileName: file.name,
-          loadedBytes: serverAccepted ? file.size : archiveTransfer?.loadedBytes ?? 0,
-          totalBytes: file.size,
-          ...(!cancelled && !serverAccepted ? { error: detail } : {})
-        });
-      }
-    } finally {
-      if (archiveTransferAbortRef.current === controller) archiveTransferAbortRef.current = null;
-      setIsImportingArchive(false);
-      if (input) input.value = "";
-    }
-  }
-
-  async function retryArchiveImport() {
-    if (!failedArchiveImport) return;
-    await importCampaignArchive(failedArchiveImport.file, undefined, failedArchiveImport.attempt);
-  }
-
-  function dismissArchiveImportFailure() {
-    setFailedArchiveImport(undefined);
-    setImportStatus("Archive import failure dismissed");
-  }
-
-  function cancelArchiveTransfer() {
-    if (!archiveTransfer || (archiveTransfer.phase !== "transferring" && archiveTransfer.phase !== "validating")) return;
-    archiveTransferAbortRef.current?.abort();
   }
 
   async function updateSelectedTokenVision(patch: TokenVisionPatch) {
@@ -7483,7 +6630,7 @@ export function App() {
     try {
       await runWorkspaceBoundAction(
         (request) => {
-          const expectedRegistryRevision = adminSnapshot?.pluginOperations.registryRevision ?? adminSnapshot?.pluginReviews.registryRevision;
+          const expectedRegistryRevision = registryRevision;
           if (!expectedRegistryRevision) throw new Error("Refresh server administration before synchronizing plugin registries.");
           return syncCampaignPluginRegistry(request.campaignId, expectedRegistryRevision, request.controller.signal);
         },
@@ -8069,243 +7216,6 @@ export function App() {
     setStatus(`Prepared ${formatNumber(tokenIds.length)} combatants (${formatNumber(partyTokens.length)} party, ${formatNumber(placedTokens.length)} hostile); review initiative to start.`);
   }
 
-  async function disableAdminUser(user: AdminUserInfo) {
-    await runWorkspaceAdminAction(
-      (request) => updateAdminUser(user, { disabled: true, disabledReason: "Disabled from admin console" }, request.controller.signal),
-      () => `${user.displayName} disabled`
-    );
-  }
-
-  async function enableAdminUser(user: AdminUserInfo) {
-    await runWorkspaceAdminAction(
-      (request) => updateAdminUser(user, { disabled: false }, request.controller.signal),
-      () => `${user.displayName} enabled`
-    );
-  }
-
-  async function requireAdminPasswordReset(user: AdminUserInfo) {
-    await runWorkspaceAdminAction(
-      (request) => updateAdminUser(user, { passwordResetRequired: true }, request.controller.signal),
-      () => `${user.displayName} must reset password`
-    );
-  }
-
-  async function issueAdminPasswordReset(user: AdminUserInfo) {
-    await runWorkspaceAdminAction(
-      (request) => requestAdminPasswordReset(user, `${window.location.origin}/reset-password`, request.controller.signal),
-      (reset) => `Queued ${reset.email.status} reset email for ${reset.email.to}`
-    );
-  }
-
-  async function revokeAdminUserSessions(user: AdminUserInfo) {
-    await runWorkspaceAdminAction(
-      (request) => requestRevokeAdminUserSessions(user, request.controller.signal),
-      (result) => `Revoked ${result.revoked} sessions for ${user.displayName}`
-    );
-  }
-
-  async function revokeAdminSession(session: AdminSessionInfo) {
-    await runWorkspaceAdminAction(
-      (request) => requestRevokeAdminSession(session, request.controller.signal),
-      () => `Revoked session for ${session.user.displayName}`
-    );
-  }
-
-  async function revokeAdminRiskSessions() {
-    const staleDays = adminSnapshot?.authOperations.sessions.staleDays ?? 30;
-    await runWorkspaceAdminAction(
-      (request) => requestRevokeAdminRiskSessions(staleDays, request.controller.signal),
-      (result) => `Revoked ${result.revoked} of ${result.matched} risk sessions; ${result.remainingRiskSessionCount} remain`
-    );
-  }
-
-  async function pruneExpiredPasswordResets() {
-    await runWorkspaceAdminAction(
-      (request) => requestPruneExpiredPasswordResets(request.controller.signal),
-      (result) => `Pruned ${result.pruned} of ${result.matched} expired password resets; ${result.expiredRemaining} remain`
-    );
-  }
-
-  async function retryAdminEmail(email: EmailOutboxMessage) {
-    await runWorkspaceAdminAction(
-      (request) => requestRetryAdminEmail(email, request.controller.signal),
-      (retried) => `Email to ${retried.to} is ${retried.status}`
-    );
-  }
-
-  async function retryAllAdminEmails() {
-    await runWorkspaceAdminAction(
-      (request) => requestRetryAllAdminEmails(request.controller.signal),
-      (result) => `Retried ${result.retried} emails; ${result.delivered} delivered, ${result.failed} failed, ${result.skipped} skipped`
-    );
-  }
-
-  async function retryAdminAiToolCall(toolCallId: string, toolName: string) {
-    await runWorkspaceAdminAction((request) => requestRetryAdminAiToolCall(toolCallId, request.controller.signal), (result) => `Retried ${result.retried} ${toolName} call; ${result.completed} completed, ${result.failed} failed, ${result.skipped} skipped`);
-  }
-
-  async function failStaleAiThreads() {
-    await runWorkspaceAdminAction((request) => failStaleAdminAiThreads(request.controller.signal), (result) => `Marked ${result.updated} of ${result.matched} stale AI threads failed`);
-  }
-
-  async function failStaleAiToolCalls() {
-    await runWorkspaceAdminAction((request) => failStaleAdminAiToolCalls(request.controller.signal), (result) => `Marked ${result.updated} of ${result.matched} stale AI tool calls failed`);
-  }
-
-  async function rejectStaleAiProposals(includeApproved = false) {
-    await runWorkspaceAdminAction((request) => rejectStaleAdminAiProposals(includeApproved, request.controller.signal), (result) => `Rejected ${result.updated} of ${result.matched} stale ${includeApproved ? "approved" : "pending"} AI proposals`);
-  }
-
-  async function cleanupStoredAssetBytes() {
-    await runWorkspaceAdminAction(
-      (request) => cleanupAdminStoredAssets(request.controller.signal),
-      (result) => `Cleaned ${result.deleted} asset objects, marked ${result.missingMarked} missing, skipped ${result.skipped}, failed ${result.failed}`
-    );
-  }
-
-  async function migrateStoredAssetBytes() {
-    await runWorkspaceAdminAction(
-      (request) => migrateAdminStoredAssets(request.controller.signal),
-      (result) => `Migrated ${result.migrated} assets to ${result.targetProvider}, skipped ${result.skipped}, failed ${result.failed}`
-    );
-  }
-
-  async function purgeAssetCdnCache(assetId: string, assetName: string, assetUpdatedAt: string) {
-    await runWorkspaceAdminAction(
-      (request) => purgeAdminAssetCdnCache(
-        { assetId, updatedAt: assetUpdatedAt },
-        "Purged from admin console",
-        request.controller.signal
-      ),
-      (result) => `${assetName} CDN purge ${result.status}`
-    );
-  }
-
-  async function quarantineAssetIntegrityFailures() {
-    await runWorkspaceAdminAction(
-      (request) => quarantineAdminAssetIntegrityFailures("Archived from admin integrity console", request.controller.signal),
-      (result) => `Archived ${result.archived} broken assets, skipped ${result.skipped}, failed ${result.failed}`,
-      { refreshWorkspace: true }
-    );
-  }
-
-  async function updatePluginReview(review: AdminPluginReviewInfo, status: PluginReviewStatus) {
-    await runWorkspaceAdminAction(
-      (request) => updateAdminPluginReview(review, status, request.controller.signal),
-      () => `${review.plugin.name} ${status}`,
-      { refreshWorkspace: true }
-    );
-  }
-
-  async function syncAdminPluginRegistries() {
-    const expectedRegistryRevision = adminSnapshot?.pluginOperations.registryRevision ?? adminSnapshot?.pluginReviews.registryRevision;
-    if (!expectedRegistryRevision) throw new Error("Refresh server administration before synchronizing plugin registries.");
-    await runWorkspaceAdminAction(
-      (request) => syncAdminPluginRegistry(expectedRegistryRevision, request.controller.signal),
-      (result) => `Synced ${result.registries.length} registries and imported ${result.plugins.length} plugin packages`,
-      { refreshWorkspace: true }
-    );
-  }
-
-  async function createScimGroupRoleMapping(input: AdminScimGroupRoleMappingInput) {
-    const scope = `admin-scim-mapping:create:${input.campaignId}`;
-    const attempt = beginAppendMutation(scope, input);
-    await runWorkspaceAdminAction(
-      async (request) => {
-        const result = await createAdminScimGroupRoleMapping(input, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey });
-        completeAppendMutation(scope, attempt);
-        return result;
-      },
-      (result) => `Mapped ${scimMappingLabel(result.mapping)} with ${result.sync.createdMemberships} created, ${result.sync.updatedMemberships} updated`,
-      { refreshWorkspace: true }
-    );
-  }
-
-  async function deleteScimGroupRoleMapping(mapping: AdminScimGroupRoleMapping) {
-    const scope = `admin-scim-mapping:delete:${mapping.id}`;
-    const attempt = beginAppendMutation(scope, { expectedUpdatedAt: mapping.updatedAt, preparedTargetSetHash: mapping.targetSetHash });
-    await runWorkspaceAdminAction(
-      async (request) => {
-        const result = await deleteAdminScimGroupRoleMapping(mapping, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey });
-        completeAppendMutation(scope, attempt);
-        return result;
-      },
-      (result) => `Removed ${scimMappingLabel(mapping)} and ${result.removedMemberships} sourced memberships`,
-      { refreshWorkspace: true }
-    );
-  }
-
-  function archiveExportScopeLabel() {
-    return archiveExportScope === "world"
-      ? worlds.find((world) => world.id === archiveExportWorldId)?.name ?? "world"
-      : archiveExportScope === "selected_collections"
-        ? "selected-records"
-        : "campaign";
-  }
-
-  function archiveExportParams() {
-    const params = new URLSearchParams({
-      scope: archiveExportScope,
-      version: archiveExportVersion,
-      redaction: archiveRedactionMode
-    });
-    if (archiveExportScope === "world") params.set("scopeId", archiveExportWorldId);
-    if (archiveExportScope === "selected_collections") params.set("collections", archiveExportCollections.join(","));
-    return params;
-  }
-
-  async function exportCampaignStream() {
-    if (archiveTransferBusy) return;
-    const params = archiveExportParams();
-    const scopeLabel = archiveExportScopeLabel();
-    const safeCampaignName = (selectedCampaign?.name ?? "campaign").replace(/[<>:"/\\|?*]/g, "-").trim() || "campaign";
-    const fileName = `${safeCampaignName}-${scopeLabel}.ottx`;
-    const controller = new AbortController();
-    archiveTransferAbortRef.current = controller;
-    setArchiveExportStatus("Choose where to save the large archive");
-    setArchiveTransfer({ direction: "export", phase: "choosing", fileName, loadedBytes: 0 });
-    try {
-      const result = await downloadCampaignArchiveStream({
-        url: `${apiBase}/api/v1/campaigns/${campaignId}/export/stream?${params.toString()}`,
-        fileName,
-        token: getSessionToken(),
-        signal: controller.signal,
-        onProgress: (progress) => setArchiveTransfer({
-          direction: "export",
-          phase: "transferring",
-          fileName,
-          loadedBytes: progress.loadedBytes,
-          totalBytes: progress.totalBytes
-        })
-      });
-      setArchiveTransfer({ direction: "export", phase: "complete", fileName, loadedBytes: result.bytesWritten, totalBytes: result.bytesWritten });
-      setArchiveExportStatus(`${scopeLabel} archive streamed directly to disk as ${archiveExportVersion}`);
-    } catch (error) {
-      const cancelled = isArchiveTransferAbort(error);
-      const message = error instanceof Error ? error.message : String(error);
-      setArchiveTransfer({ direction: "export", phase: cancelled ? "cancelled" : "failed", fileName, loadedBytes: 0, ...(!cancelled ? { error: message } : {}) });
-      setArchiveExportStatus(cancelled ? "Archive export cancelled" : message);
-    } finally {
-      if (archiveTransferAbortRef.current === controller) archiveTransferAbortRef.current = null;
-    }
-  }
-
-  async function exportCampaignJson() {
-    setArchiveTransfer(undefined);
-    setArchiveExportStatus("Preparing small JSON archive export");
-    const params = archiveExportParams();
-    const archive = await apiGet<object>(`/api/v1/campaigns/${campaignId}/export?${params.toString()}`);
-    const scopeLabel = archiveExportScopeLabel();
-    downloadJson(`${selectedCampaign?.name ?? "campaign"}-${scopeLabel}.ottx.json`, archive);
-    setArchiveExportStatus(`${scopeLabel} archive exported as legacy JSON ${archiveExportVersion}`);
-  }
-
-  async function exportDogfoodReportBundle() {
-    const report = await apiGet<object>(`/api/v1/campaigns/${campaignId}/dogfood-report-bundle`);
-    downloadJson(`${selectedCampaign?.name ?? "campaign"}-dogfood-report-bundle.json`, report);
-    setStatus("Dogfood report bundle exported");
-  }
-
   async function previewContentImport(entities?: ContentImportDraftEntity[], source?: ContentImportPreviewSource) {
     const importEntities = entities && entities.length > 0 ? entities : [{ kind: contentImportKind, name: contentImportName, body: contentImportBody }];
     const normalizedEntities = importEntities.map((entity) => ({ ...entity, name: entity.name.trim() })).filter((entity) => entity.name.length > 0);
@@ -8381,288 +7291,33 @@ export function App() {
     await refresh(campaignId, sceneId);
   }
 
-  if (resetMode) {
-    return (
-      <main className="auth-shell">
-        <section className="reset-panel" aria-labelledby="reset-title">
-          <div className="reset-mark">
-            <LockKeyhole size={22} />
-          </div>
-          <div>
-            <div className="eyebrow">Account</div>
-            <h1 id="reset-title">Reset Password</h1>
-          </div>
-          <form
-            className="reset-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              submitResetRequest().catch((error) => setResetStatus(error instanceof Error ? error.message : String(error)));
-            }}
-          >
-            <label>
-              <span>Email</span>
-              <input aria-label="Reset email" type="email" autoComplete="email" required value={resetEmail} placeholder="player@example.com" onChange={(event) => setResetEmail(event.target.value)} />
-            </label>
-            <button className="ghost-button wide" type="submit" disabled={!resetEmail.trim()}>
-              <Send size={16} /> Send
-            </button>
-          </form>
-          <form
-            className="reset-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              submitResetConfirm().catch((error) => setResetStatus(error instanceof Error ? error.message : String(error)));
-            }}
-          >
-            <label>
-              <span>Token</span>
-              <input aria-label="Reset token" autoComplete="one-time-code" required value={resetToken} placeholder="opr_..." onChange={(event) => setResetToken(event.target.value)} />
-            </label>
-            <label>
-              <span>New Password</span>
-              <input aria-label="New password" type="password" autoComplete="new-password" minLength={8} required value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} />
-            </label>
-            <label>
-              <span>Confirm Password</span>
-              <input aria-label="Confirm password" type="password" autoComplete="new-password" minLength={8} required value={resetPasswordConfirm} onChange={(event) => setResetPasswordConfirm(event.target.value)} />
-            </label>
-            <button className="primary-button wide" type="submit" disabled={!resetToken.trim() || resetPassword.length < 8 || !resetPasswordConfirm}>
-              <Check size={16} /> Reset
-            </button>
-          </form>
-          <div className="status reset-status">{resetStatus}</div>
-          <button
-            className="ghost-button wide"
-            type="button"
-            onClick={() => {
-              setResetMode(false);
-              setResetStatus("Ready");
-              clearResetUrl();
-            }}
-          >
-            <ChevronLeft size={16} /> Back to sign in
-          </button>
-        </section>
-      </main>
-    );
-  }
-
-  if (bootstrapRequired) {
-    return (
-      <main className="auth-shell">
-        <section className="reset-panel" aria-labelledby="bootstrap-title">
-          <div className="reset-mark">
-            <Shield size={22} />
-          </div>
-          <div>
-            <div className="eyebrow">First Run</div>
-            <h1 id="bootstrap-title">Create Owner</h1>
-          </div>
-          <form
-            className="reset-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              submitBootstrapOwner().catch((error) => setBootstrapStatus(error instanceof Error ? error.message : String(error)));
-            }}
-          >
-            <label>
-              <span>Email</span>
-              <input aria-label="Owner email" type="email" autoComplete="email" required value={bootstrapEmail} placeholder="gm@example.com" onChange={(event) => setBootstrapEmail(event.target.value)} />
-            </label>
-            <label>
-              <span>Name</span>
-              <input aria-label="Owner display name" autoComplete="name" required value={bootstrapName} placeholder="Game Master" onChange={(event) => setBootstrapName(event.target.value)} />
-            </label>
-            <label>
-              <span>Password</span>
-              <input aria-label="Owner password" type="password" autoComplete="new-password" minLength={8} required value={bootstrapPassword} onChange={(event) => setBootstrapPassword(event.target.value)} />
-            </label>
-            <label>
-              <span>Campaign</span>
-              <input aria-label="Initial campaign name" required value={bootstrapCampaignName} onChange={(event) => setBootstrapCampaignName(event.target.value)} />
-            </label>
-            <button className="primary-button wide" type="submit" disabled={!bootstrapEmail.trim() || !bootstrapName.trim() || bootstrapPassword.length < 8 || !bootstrapCampaignName.trim()}>
-              <Check size={16} /> Create
-            </button>
-          </form>
-          <div className="status reset-status">{bootstrapStatus}</div>
-        </section>
-      </main>
-    );
-  }
-
-  if (authRequired) {
-    return (
-      <main className="auth-shell entry-shell">
-        <div className="entry-brand">
-          <div className="entry-eyebrow"><Dices size={22} aria-hidden="true" /> OpenTabletop</div>
-          <h2>Your table, ready to play.</h2>
-          <p>Build your world, gather your party, and bring the next session to life.</p>
-        </div>
-        <section className="reset-panel auth-panel" aria-labelledby="auth-title">
-          <div className="reset-mark">
-            <KeyRound size={22} />
-          </div>
-          <div>
-            <div className="eyebrow">Account</div>
-            <h1 id="auth-title">{joinFormOpen ? "Accept Invite" : authMode === "login" || !publicRegistration ? "Sign In" : "Register"}</h1>
-          </div>
-          {!joinFormOpen && (
-            <button className="ghost-button wide invite-entry-toggle" type="button" onClick={() => setJoinFormOpen(true)}>
-              <UserPlus size={16} /> Have an invite token?
-            </button>
-          )}
-          {joinFormOpen && (
-            <form
-              className="reset-form invite-accept-form"
-              aria-busy={isAcceptingInvite}
-              onSubmit={(event) => {
-                event.preventDefault();
-                acceptInvite().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)));
-              }}
-            >
-              <InvitePreview token={joinToken} />
-              <label>
-                <span>Invite Token</span>
-                <input aria-label="Public invite token" value={joinToken} placeholder="oti_..." disabled={isAcceptingInvite} onChange={(event) => setJoinToken(event.target.value)} />
-              </label>
-              <label>
-                <span>Email</span>
-                <input aria-label="Join email" type="email" autoComplete="email" required value={joinEmail} placeholder="player@example.com" disabled={isAcceptingInvite} onChange={(event) => setJoinEmail(event.target.value)} />
-              </label>
-              <label>
-                <span>Name <small>(new accounts)</small></span>
-                <input aria-label="Display name" autoComplete="name" value={joinName} placeholder="Defaults to your email name" disabled={isAcceptingInvite} onChange={(event) => setJoinName(event.target.value)} />
-              </label>
-              <label>
-                <span>Password</span>
-                <input aria-label="Join password" type="password" autoComplete="current-password" minLength={8} required value={joinPassword} placeholder="Existing or new password" disabled={isAcceptingInvite} onChange={(event) => setJoinPassword(event.target.value)} />
-              </label>
-              {(joinMfaRequired || joinMfaCode) && (
-                <label>
-                  <span>MFA or Recovery Code</span>
-                  <input aria-label="Invite MFA code or recovery code" autoComplete="one-time-code" value={joinMfaCode} placeholder="6-digit code or recovery code" disabled={isAcceptingInvite} onChange={(event) => setJoinMfaCode(event.target.value)} />
-                </label>
-              )}
-              <button className="primary-button wide" type="submit" disabled={isAcceptingInvite || !joinToken.trim() || !joinEmail.trim() || joinPassword.length < 8 || (joinMfaRequired && !joinMfaCode.trim())}>
-                <UserPlus size={16} /> {isAcceptingInvite ? "Accepting Invite..." : "Accept Invite"}
-              </button>
-              <button className="ghost-button wide" type="button" onClick={() => { cancelInviteAcceptance(); setJoinFormOpen(false); setJoinMfaRequired(false); setJoinMfaCode(""); }}>
-                <ChevronLeft size={16} /> Use sign in instead
-              </button>
-            </form>
-          )}
-          {!joinFormOpen && (
-            <>
-          <div className="auth-mode-tabs" role="group" aria-label="Account mode">
-            <button className={authMode === "login" ? "tab active" : "tab"} type="button" aria-pressed={authMode === "login"} onClick={() => setAuthMode("login")}>
-              <KeyRound size={15} /> Login
-            </button>
-            {publicRegistration && (
-              <button className={authMode === "register" ? "tab active" : "tab"} type="button" aria-pressed={authMode === "register"} onClick={() => setAuthMode("register")}>
-                <UserPlus size={15} /> Register
-              </button>
-            )}
-          </div>
-          {authMode === "login" || !publicRegistration ? (
-            <form
-              className="reset-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                submitLogin().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)));
-              }}
-            >
-              <label>
-                <span>Email</span>
-                <input aria-label="Login email" type="email" autoComplete="email" required value={loginEmail} placeholder="player@example.com" onChange={(event) => setLoginEmail(event.target.value)} />
-              </label>
-              <label>
-                <span>Password</span>
-                <input aria-label="Login password" type="password" autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} />
-              </label>
-              {(Boolean(loginMfaCode) || /mfa/i.test(authStatus)) && (
-                <label>
-                  <span>MFA or Recovery Code</span>
-                  <input aria-label="Login MFA code or recovery code" autoComplete="one-time-code" value={loginMfaCode} placeholder="6-digit code or recovery code" onChange={(event) => setLoginMfaCode(event.target.value)} />
-                </label>
-              )}
-              <button className="primary-button wide" type="submit" disabled={!loginEmail.trim() || !loginPassword}>
-                <KeyRound size={16} /> Login
-              </button>
-            </form>
-          ) : (
-            <form
-              className="reset-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                submitRegister().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)));
-              }}
-            >
-              <label>
-                <span>Email</span>
-                <input aria-label="Register email" type="email" autoComplete="email" required value={registerEmail} placeholder="player@example.com" onChange={(event) => setRegisterEmail(event.target.value)} />
-              </label>
-              <label>
-                <span>Name</span>
-                <input aria-label="Register display name" autoComplete="name" required value={registerName} placeholder="Display name" onChange={(event) => setRegisterName(event.target.value)} />
-              </label>
-              <label>
-                <span>Password</span>
-                <input aria-label="Register password" type="password" autoComplete="new-password" minLength={8} required value={registerPassword} onChange={(event) => setRegisterPassword(event.target.value)} />
-              </label>
-              <button className="primary-button wide" type="submit" disabled={!registerEmail.trim() || !registerName.trim() || registerPassword.length < 8}>
-                <UserPlus size={16} /> Register
-              </button>
-            </form>
-          )}
-          <div className="auth-actions">
-            <div className="auth-actions-heading">Explore without setup</div>
-            {import.meta.env.DEV && (
-              <button className="ghost-button wide" type="button" hidden={authStatus === seededDemoUnavailableMessage} onClick={() => startDemoGmSession().catch((error) => setAuthStatus(seededDemoLoginErrorMessage(error)))}>
-                <Users size={16} /> Explore demo
-              </button>
-            )}
-            <button className="ghost-button wide" type="button" onClick={startBlankCanvasDemo}>
-              <MapIcon size={16} /> Try Blank Canvas
-            </button>
-            <div className="auth-actions-heading">Account help</div>
-            {ssoEnabled && (
-              <button className="ghost-button wide" type="button" onClick={() => startSso().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)))}>
-                <Shield size={16} /> SSO
-              </button>
-            )}
-            <button
-              className="ghost-button wide"
-              type="button"
-              onClick={() => {
-                setResetMode(true);
-                setResetStatus("Ready");
-              }}
-            >
-              <Mail size={16} /> Forgot password?
-            </button>
-          </div>
-            </>
-          )}
-          {authStatus && <div className="status reset-status">{authStatus}</div>}
-        </section>
-      </main>
-    );
-  }
-
+  const sessionEntry = renderSessionEntry({ startBlankCanvasDemo, startDemoGmSession });
+  if (sessionEntry) return sessionEntry;
   if (!snapshotReady) return <WorkspaceLoading status={status} />;
 
+  const characterTransferPanel = (
+    <CharacterTransferPanel
+      campaignId={campaignId}
+      currentUserId={currentUserId}
+      actors={snapshot.actors}
+      members={snapshot.members}
+      canTransferCharacters={hasPermission("actor.update") || hasPermission("actor.updateOwned")}
+      canShareCharacters={hasPermission("actor.update")}
+      refreshSignal={characterTransferRevision}
+      onActorUpdated={applyActorToSnapshot}
+      onPendingCount={setCharacterTransferPendingCount}
+    />
+  );
   const manageCategories = [
     { id: "account", label: "Account", description: "Profile, preferences, security, and character transfers", icon: <UserCog size={16} />, badge: characterTransferPendingCount > 0 ? `${formatNumber(characterTransferPendingCount)} transfer` : snapshot.organizations.length > 0 ? formatNumber(snapshot.organizations.length) : undefined },
     { id: "campaign", label: "Campaign", description: "Create, edit, archive, and permissions", icon: <Shield size={16} />, visible: canManageCampaignSettings, badge: selectedCampaign?.archivedAt ? "archived" : "active" },
     { id: "people", label: "People", description: "Members, invites, and table joining", icon: <UserPlus size={16} />, visible: canManagePeople, badge: formatNumber(campaignPeopleCount(snapshot.members)) },
     { id: "scenes", label: "Scenes", description: "Scene creation, ordering, maps, and activation", icon: <MapPin size={16} />, visible: canManageScenes, badge: formatNumber(accessibleScenes.length) },
-    { id: "archives", label: "Archives", description: "Portable exports, imports, and recovery", icon: <Download size={16} />, visible: canManageArchives, badge: archiveImportReport ? "ready" : undefined },
-    { id: "serverAdmin", label: "Server Admin", description: "Operational admin tools", icon: <UserCog size={16} />, visible: Boolean(snapshot.session?.serverAdmin), badge: adminSnapshot ? "synced" : undefined }
+    { id: "archives", label: "Archives", description: "Portable exports, imports, and recovery", icon: <Download size={16} />, visible: canManageArchives, badge: archiveReportReady ? "ready" : undefined },
+    { id: "serverAdmin", label: "Server Admin", description: "Operational admin tools", icon: <UserCog size={16} />, visible: Boolean(snapshot.session?.serverAdmin), badge: adminSynced ? "synced" : undefined }
   ] satisfies Array<{ id: ManageCategoryId; label: string; description: string; icon: React.ReactNode; badge?: string; visible?: boolean }>;
   const visibleManageCategories = manageCategories.filter((category) => category.visible !== false);
   const activeManageCategory = visibleManageCategories.some((category) => category.id === manageCategory) ? manageCategory : (visibleManageCategories[0]?.id ?? "account");
-  const adminPanel = snapshot.session?.serverAdmin ? <DeferredPanel label="server administration"><LazyAdminPanel admin={adminSnapshot} campaigns={snapshot.campaigns} systems={snapshot.systems} workspaceDefaults={snapshot.workspaceDefaults} organizationMembers={snapshot.organizationMembers} currentUserId={currentUserId} workspaceKey={`${campaignId}:${currentUserId}`} status={adminStatus} onRefresh={refreshAdmin} onDisableUser={disableAdminUser} onEnableUser={enableAdminUser} onRequireReset={requireAdminPasswordReset} onIssueReset={issueAdminPasswordReset} onRevokeUserSessions={revokeAdminUserSessions} onRevokeSession={revokeAdminSession} onRevokeRiskSessions={revokeAdminRiskSessions} onPruneExpiredPasswordResets={pruneExpiredPasswordResets} onRetryEmail={retryAdminEmail} onRetryAllEmails={retryAllAdminEmails} onRetryAiToolCall={retryAdminAiToolCall} onFailStaleAiThreads={failStaleAiThreads} onFailStaleAiToolCalls={failStaleAiToolCalls} onRejectStaleAiProposals={rejectStaleAiProposals} onCleanupStoredAssetBytes={cleanupStoredAssetBytes} onMigrateStoredAssetBytes={migrateStoredAssetBytes} onQuarantineAssetIntegrityFailures={quarantineAssetIntegrityFailures} onPurgeAssetCdnCache={purgeAssetCdnCache} onUpdatePluginReview={updatePluginReview} onSyncPluginRegistries={syncAdminPluginRegistries} onUpdateWorkspaceDefaults={updateOrganizationWorkspaceDefaults} onAddOrganizationMember={addOrganizationMember} onUpdateOrganizationMember={updateOrganizationMember} onRemoveOrganizationMember={deleteOrganizationMember} onCreateScimMapping={createScimGroupRoleMapping} onDeleteScimMapping={deleteScimGroupRoleMapping} /></DeferredPanel> : null;
   const accountOnlyManageMode = visibleManageCategories.length === 1 && visibleManageCategories[0]?.id === "account";
   const manageWorkspaceEyebrow = accountOnlyManageMode ? "Account" : "Manage";
   const manageWorkspaceHeading = accountOnlyManageMode ? (snapshot.session?.user.displayName ?? "Account settings") : (selectedCampaign?.name ?? "Workspace settings");
@@ -9205,97 +7860,13 @@ export function App() {
             {activeManageCategory === "account" && (
               <div className="manage-card-grid">
         {snapshot.session?.user && <ProfilePreferences user={snapshot.session.user} onSave={saveProfilePreferences} />}
-        <CharacterTransferPanel
-          campaignId={campaignId}
-          currentUserId={currentUserId}
-          actors={snapshot.actors}
-          members={snapshot.members}
-          canTransferCharacters={hasPermission("actor.update") || hasPermission("actor.updateOwned")}
-          canShareCharacters={hasPermission("actor.update")}
-          refreshSignal={characterTransferRevision}
-          onActorUpdated={applyActorToSnapshot}
-          onPendingCount={setCharacterTransferPendingCount}
-        />
+                {characterTransferPanel}
         {ssoEnabled && (
           <button className="ghost-button" onClick={() => startSso().catch((error) => reportError(error))}>
             <Shield size={16} /> SSO
           </button>
         )}
-        <section className="account-box">
-          <div className="section-title">Account</div>
-          <div className="account-summary">
-            <strong>{snapshot.session?.user.displayName ?? currentUserId}</strong>
-            <span>{snapshot.session?.user.email ?? currentUserId}</span>
-            {snapshot.session?.serverAdmin && <span>Server admin</span>}
-          </div>
-          {snapshot.organizations.length > 0 && (
-            <label className="mini-form">
-              <span>Workspace</span>
-              <select aria-label="Active organization workspace" value={activeOrganizationId} onChange={(event) => switchActiveOrganization(event.target.value).catch((error) => setAccountStatus(error instanceof Error ? error.message : String(error)))}>
-                {snapshot.organizations.map((organization) => (
-                  <option key={organization.id} value={organization.id}>
-                    {organization.name}
-                  </option>
-                ))}
-              </select>
-              {activeOrganization && <small className="mini-form-meta">{titleCaseLabel(activeOrganization.role)} - {formatNumber(activeOrganization.campaignCount)} campaigns</small>}
-            </label>
-          )}
-          <form
-            className="mini-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              createWorkspace().catch((error) => setAccountStatus(error instanceof Error ? error.message : String(error)));
-            }}
-          >
-            <input aria-label="New workspace name" value={newWorkspaceName} placeholder="New workspace" onChange={(event) => setNewWorkspaceName(event.target.value)} />
-            <button className="ghost-button wide" type="submit" disabled={!newWorkspaceName.trim()}>
-              <Plus size={16} /> Workspace
-            </button>
-          </form>
-          <button className="ghost-button wide" type="button" onClick={() => submitLogout().catch((error) => setAccountStatus(error instanceof Error ? error.message : String(error)))}>
-            <UserX size={16} /> Logout
-          </button>
-          <form
-            className="mini-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              submitPasswordChange().catch((error) => setAccountStatus(error instanceof Error ? error.message : String(error)));
-            }}
-          >
-            <input aria-label="Current password" type="password" autoComplete="current-password" value={passwordCurrent} placeholder="Current password" onChange={(event) => setPasswordCurrent(event.target.value)} />
-            <input aria-label="New password" type="password" autoComplete="new-password" minLength={8} value={passwordNext} placeholder="New password" onChange={(event) => setPasswordNext(event.target.value)} />
-            <button className="ghost-button wide" type="submit" disabled={!passwordCurrent || passwordNext.length < 8}>
-              <KeyRound size={16} /> Password
-            </button>
-          </form>
-          <form
-            className="mini-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (mfaInfo?.totpEnabled) {
-                disableMfa().catch((error) => setAccountStatus(error instanceof Error ? error.message : String(error)));
-              } else if (mfaInfo?.totpPending || Boolean(mfaSecret)) {
-                confirmMfaEnrollment().catch((error) => setAccountStatus(error instanceof Error ? error.message : String(error)));
-              } else {
-                startMfaEnrollment().catch((error) => setAccountStatus(error instanceof Error ? error.message : String(error)));
-              }
-            }}
-          >
-            <div className="account-summary">
-              <span>MFA {mfaInfo?.totpEnabled ? "enabled" : mfaInfo?.totpPending || mfaSecret ? "pending" : "off"}</span>
-              {mfaInfo?.recoveryCodeCount ? <span>{mfaInfo.recoveryCodeCount} recovery codes</span> : null}
-            </div>
-            <input aria-label="MFA password" type="password" autoComplete="current-password" value={mfaPassword} placeholder="Current password" onChange={(event) => setMfaPassword(event.target.value)} />
-            {(mfaInfo?.totpEnabled || mfaInfo?.totpPending || Boolean(mfaSecret)) && <input aria-label={mfaInfo?.totpEnabled ? "MFA code or recovery code" : "MFA code"} inputMode={mfaInfo?.totpEnabled ? undefined : "numeric"} autoComplete="one-time-code" value={mfaCode} placeholder={mfaInfo?.totpEnabled ? "6-digit code or recovery code" : "6-digit MFA code"} onChange={(event) => setMfaCode(event.target.value)} />}
-            {mfaSecret && <input aria-label="MFA secret" readOnly value={mfaSecret} onFocus={(event) => event.currentTarget.select()} />}
-            <button className="ghost-button wide" type="submit" disabled={!mfaPassword || ((mfaInfo?.totpEnabled || mfaInfo?.totpPending || Boolean(mfaSecret)) && !mfaCode.trim())}>
-              <Shield size={16} /> {mfaInfo?.totpEnabled ? "Disable MFA" : mfaInfo?.totpPending || mfaSecret ? "Confirm MFA" : "Enable MFA"}
-            </button>
-            {mfaRecoveryCodes.length > 0 && <textarea aria-label="MFA recovery codes" readOnly value={mfaRecoveryCodes.join("\n")} onFocus={(event) => event.currentTarget.select()} />}
-          </form>
-          <div className="status">{accountStatus}</div>
-        </section>
+                {renderAccountSettings({ currentUserId, activeOrganizationId, activeOrganization, submitLogout })}
         {selectedCampaign && !canManageCampaignSettings && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage={false} canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={0} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
               </div>
             )}
@@ -9410,17 +7981,7 @@ export function App() {
             {activeManageCategory === "people" && (
               <div className="manage-card-grid">
         {currentMember && ["owner", "gm", "assistant_gm"].includes(currentMember.role) && hasPermission("actor.update") && hasPermission("token.update") && <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} managing snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, true)} />}
-        <CharacterTransferPanel
-          campaignId={campaignId}
-          currentUserId={currentUserId}
-          actors={snapshot.actors}
-          members={snapshot.members}
-          canTransferCharacters={hasPermission("actor.update") || hasPermission("actor.updateOwned")}
-          canShareCharacters={hasPermission("actor.update")}
-          refreshSignal={characterTransferRevision}
-          onActorUpdated={applyActorToSnapshot}
-          onPendingCount={setCharacterTransferPendingCount}
-        />
+                {characterTransferPanel}
         <CampaignMembersPanel campaignId={campaignId} currentUserId={currentUserId} members={snapshot.members} canManage={hasPermission("campaign.update")} onMemberUpdated={(member) => setSnapshot((current) => ({ ...current, members: current.members.map((candidate) => candidate.id === member.id ? member : candidate) }))} onMemberRemoved={(memberId) => setSnapshot((current) => ({ ...current, members: current.members.filter((candidate) => candidate.id !== memberId) }))} onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} onStatus={setStatus} />
         {(hasPermission("campaign.update") || canManageActiveOrganization) && (
           <form
@@ -9461,29 +8022,7 @@ export function App() {
             onTransfer={transferSelectedCampaignOwnership}
           />
         )}
-        <details className="account-box create-drawer">
-          <summary><UserPlus size={15} /> Join with an invite token</summary>
-        <form
-          className="create-drawer-form"
-          aria-busy={isAcceptingInvite}
-          onSubmit={(event) => {
-            event.preventDefault();
-            acceptInvite().catch((error) => reportError(error));
-          }}
-        >
-          <div className="section-title">Join</div>
-          <input aria-label="Invite token" value={joinToken} placeholder="oti_..." disabled={isAcceptingInvite} onChange={(event) => setJoinToken(event.target.value)} />
-          <input aria-label="Join email" type="email" autoComplete="email" value={joinEmail} placeholder="player@example.com" disabled={isAcceptingInvite} onChange={(event) => setJoinEmail(event.target.value)} />
-          <input aria-label="Display name" autoComplete="name" value={joinName} placeholder="Name for new accounts (optional)" disabled={isAcceptingInvite} onChange={(event) => setJoinName(event.target.value)} />
-          <input aria-label="Password" type="password" autoComplete="current-password" minLength={8} value={joinPassword} placeholder="Existing or new password" disabled={isAcceptingInvite} onChange={(event) => setJoinPassword(event.target.value)} />
-          {(joinMfaRequired || joinMfaCode) && (
-            <input aria-label="Invite MFA code or recovery code" autoComplete="one-time-code" value={joinMfaCode} placeholder="6-digit code or recovery code" disabled={isAcceptingInvite} onChange={(event) => setJoinMfaCode(event.target.value)} />
-          )}
-          <button className="ghost-button wide" type="submit" disabled={isAcceptingInvite || !joinToken.trim() || !joinEmail.trim() || joinPassword.length < 8 || (joinMfaRequired && !joinMfaCode.trim())}>
-            <ChevronRight size={16} /> {isAcceptingInvite ? "Joining..." : "Join"}
-          </button>
-        </form>
-        </details>
+                {renderJoinDrawer(reportError)}
               </div>
             )}
             {activeManageCategory === "scenes" && (
@@ -9848,62 +8387,7 @@ export function App() {
             )}
             {activeManageCategory === "archives" && (
               <div className="manage-card-grid">
-                <DeferredPanel label="campaign archives">
-                  <LazyArchiveExportWizard
-                    campaignId={campaignId}
-                    snapshot={snapshot}
-                    worlds={worlds}
-                    handouts={handouts}
-                    scope={archiveExportScope}
-                    worldId={archiveExportWorldId}
-                    collections={archiveExportCollections}
-                    version={archiveExportVersion}
-                    redaction={archiveRedactionMode}
-                    status={archiveExportStatus}
-                    busy={archiveTransferBusy}
-                    onScopeChange={setArchiveExportScope}
-                    onWorldChange={setArchiveExportWorldId}
-                    onCollectionChange={updateArchiveExportCollection}
-                    onVersionChange={setArchiveExportVersion}
-                    onRedactionChange={setArchiveRedactionMode}
-                    onStreamExport={() => void exportCampaignStream().catch((error) => setArchiveExportStatus(error instanceof Error ? error.message : String(error)))}
-                    onJsonExport={() => void exportCampaignJson().catch((error) => setArchiveExportStatus(error instanceof Error ? error.message : String(error)))}
-                  />
-                  <button className="ghost-button" onClick={() => exportDogfoodReportBundle().catch((error) => reportError(error))} title="Download a redacted issue report bundle">
-                    <Download size={16} /> Report Bundle
-                  </button>
-                  <ArchiveTransferProgress state={archiveTransfer} onCancel={cancelArchiveTransfer} />
-                  <LazyArchiveImportWizard
-                    mode={archiveImportMode}
-                    scope={archiveImportScope}
-                    collections={archiveImportCollections}
-                    importing={isImportingArchive}
-                    transferBusy={archiveTransferBusy}
-                    report={archiveImportReport}
-                    reportFileName={archiveImportReportFileName}
-                    status={importStatus}
-                    failure={failedArchiveImport}
-                    onModeChange={updateArchiveImportMode}
-                    onScopeChange={updateArchiveImportScope}
-                    onCollectionChange={updateArchiveImportCollection}
-                    onImport={importCampaignArchive}
-                    onRetry={() => void retryArchiveImport().catch(reportError)}
-                    onDismissFailure={dismissArchiveImportFailure}
-                  >
-                    <ArchiveImportRecovery
-                      operations={archiveImportOperations}
-                      selectedOperationId={selectedArchiveImportOperationId}
-                      preview={archiveImportRollbackPreview}
-                      busy={archiveImportRecoveryBusy}
-                      onSelect={(operationId) => {
-                        setSelectedArchiveImportOperationId(operationId);
-                        setArchiveImportRollbackPreview(undefined);
-                      }}
-                      onPreview={(operationId) => void previewArchiveImportRollback(operationId).catch((error) => reportError(error))}
-                      onRollback={(operationId) => void rollbackArchiveImport(operationId).catch((error) => reportError(error))}
-                    />
-                  </LazyArchiveImportWizard>
-                </DeferredPanel>
+                {renderArchivesPanel({ snapshot, handouts, reportError })}
               </div>
             )}
             {activeManageCategory === "serverAdmin" && (
