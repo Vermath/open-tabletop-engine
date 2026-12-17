@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Toolbar } from "./scene-canvas.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sceneCreationSource = readFileSync(resolve(__dirname, "use-scene-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
 const accountSource = readFileSync(resolve(__dirname, "use-account-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
 const sessionEntrySource = readFileSync(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
 const requestsSource = readFileSync(resolve(__dirname, "use-workspace-requests.ts"), "utf8").replace(/\r\n/g, "\n");
@@ -217,7 +218,7 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("function openSceneDeleteReview(targetScene: Scene)");
     expect(appSource).toContain('setManageCategory("scenes");');
     expect(appSource).toContain("onDeleteScene={openSceneDeleteReview}");
-    expect(appSource).toContain("const [newSceneActive, setNewSceneActive] = useState(false);");
+    expect(sceneCreationSource).toContain("const [newSceneActive, setNewSceneActive] = useState(false);");
     expect(appSource).toContain("onTokenLayerCycle={cycleTokenLayer}");
     expect(stylesSource).toContain(".scene-tab-wrap.selectable.deletable {\n  grid-template-columns: 28px minmax(0, auto) 30px;");
     expect(stylesSource).toContain(".scene-tab-add {\n  width: 38px;");
@@ -283,10 +284,10 @@ describe("desktop layout regressions", () => {
   it("keeps dense scene management controls targetable and hides dead bulk actions", () => {
     expect(stylesSource).toContain(".scene-size-presets .ghost-button {\n  min-height: 36px;");
     expect(stylesSource).not.toContain(".scene-size-presets .ghost-button {\n  min-height: 30px;");
-    expect(appSource).toContain('className="admin-form-grid scene-field-grid"');
-    expect(appSource).toContain("<span>Width</span>");
-    expect(appSource).toContain("<span>Height</span>");
-    expect(appSource).toContain('<SceneGridFields mode="create"');
+    expect(sceneCreationSource).toContain('className="admin-form-grid scene-field-grid"');
+    expect(sceneCreationSource).toContain("<span>Width</span>");
+    expect(sceneCreationSource).toContain("<span>Height</span>");
+    expect(sceneCreationSource).toContain('<SceneGridFields mode="create"');
     expect(sceneGridFieldsSource).toContain("<span>Grid type</span>");
     expect(sceneGridFieldsSource).toContain("<span>Grid size</span>");
     expect(stylesSource).toContain(".scene-field-grid {\n  grid-template-columns: repeat(2, minmax(0, 1fr));");
@@ -530,7 +531,7 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain('key={`journal:${campaignId}:${currentUserId}`}');
     expect(appSource).not.toContain("newJournalTitle");
     expect(appSource).not.toContain("newJournalBody");
-    expect(appSource).toContain('setNewSceneName((current) => current === submittedName ? "" : current);');
+    expect(sceneCreationSource).toContain('setNewSceneName((current) => current === submittedName ? "" : current);');
     expect(appSource).toContain('setFogPresetName((current) => current === submittedName ? "" : current);');
     const importBody = appSource.slice(appSource.indexOf("async function importSystemCharacter"), appSource.indexOf("async function createSystemMonster"));
     expect(importBody).toContain("const request = beginWorkspaceBoundRequest();");

@@ -17,8 +17,10 @@ const archiveImportCollectionOptions: Array<{ id: ArchiveImportCollection; label
   { id: "rolls", label: "Rolls" },
   { id: "diceMacros", label: "Dice macros" },
   { id: "rollableTables", label: "Rollable tables" },
+  { id: "cardDecks", label: "Card decks" },
   { id: "encounters", label: "Encounters" },
   { id: "combats", label: "Combats" },
+  { id: "tableClocks", label: "Progress clocks" },
   { id: "contentImports", label: "Import batches" },
   { id: "fogPresets", label: "Fog presets" }
 ];
@@ -76,6 +78,8 @@ export function ArchiveImportWizard({
             ))}
           </div>
         )}
+        {(scope === "all" || (scope === "selected_collections" && collections.includes("cardDecks"))) &&
+          <p>Imported decks start shuffled. Replacing a deck clears its hands, table and discards.</p>}
         <button className="ghost-button wide" type="button" onClick={() => document.getElementById("import-file")?.click()} disabled={importing || transferBusy} aria-describedby="import-status" title="Import a streamed .ottx archive or legacy .ottx.json archive">
           {importing ? <RefreshCw size={16} /> : <Upload size={16} />} {mode === "dry_run" ? "Validate Archive" : "Import Archive"}
         </button>
@@ -191,6 +195,7 @@ export function ArchiveExportWizard(props: ArchiveExportWizardProps) {
         : "Exports the campaign identity shell plus the selected record collections and referenced dependency records; dependency warnings are embedded in the archive.",
     "The displayed count is a conservative minimum because the server can include dependencies and history unavailable in the browser snapshot.",
     "Archive 0.2.0 is accepted by the current v0.3/v1-compatible importer.",
+    ...(props.snapshot.cardDecks?.length ? ["Decks keep their cards and settings. The archive omits live hands and pile order. Public plays stay in exported chat."] : []),
     "Portable redaction strips account secrets, sessions, MFA, SCIM sources, plugin reviews, idempotency records, jobs, and organization records while preserving playable content."
   ];
 

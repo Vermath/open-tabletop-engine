@@ -17,12 +17,14 @@ export const archiveExportCollectionOptions = [
   { id: "rolls", label: "Rolls" },
   { id: "diceMacros", label: "Dice macros" },
   { id: "rollableTables", label: "Rollable tables" },
+  { id: "cardDecks", label: "Card decks" },
   { id: "encounters", label: "Encounters" },
   { id: "combats", label: "Combats" },
   { id: "contentImports", label: "Import batches" },
   { id: "fogPresets", label: "Fog presets" },
   { id: "audioTracks", label: "Audio" },
   { id: "campaignSessions", label: "Sessions" },
+  { id: "tableClocks", label: "Progress clocks" },
   { id: "compendia", label: "Compendia" },
   { id: "proposals", label: "Proposals" },
   { id: "aiThreads", label: "AI threads" },
@@ -40,8 +42,9 @@ type ArchiveEstimateSnapshot = Pick<
   Snapshot,
   | "campaigns" | "members" | "history" | "worldRecords" | "worldRelations" | "scenes" | "fogPresets"
   | "assets" | "tokens" | "actors" | "calculationOverrides" | "items" | "journals" | "chat" | "rolls"
-  | "diceMacros" | "rollableTables" | "audioTracks" | "encounters" | "campaignSessions" | "combats" | "combatAudit" | "proposals"
+  | "diceMacros" | "rollableTables" | "cardDecks" | "audioTracks" | "encounters" | "campaignSessions" | "combats" | "combatAudit" | "proposals"
   | "contentImports" | "memory" | "aiThreads" | "aiToolCalls"
+  | "tableTools"
 >;
 
 export interface ArchiveExportEstimateInput {
@@ -58,7 +61,8 @@ type KnownArchiveCollection = ArchiveExportCollection | "worldRecords" | "worldR
 
 const allKnownArchiveCollections: readonly KnownArchiveCollection[] = [
   "worlds", "worldRecords", "worldRelations", "assets", "scenes", "tokens", "actors", "calculationOverrides",
-  "characterTransfers", "items", "journals", "handouts", "chat", "rolls", "diceMacros", "rollableTables", "audioTracks", "encounters",
+  "tableClocks",
+  "characterTransfers", "items", "journals", "handouts", "chat", "rolls", "diceMacros", "rollableTables", "cardDecks", "audioTracks", "encounters",
   "campaignSessions", "combats", "proposals", "aiThreads", "aiMemory", "aiToolCalls", "auditLogs", "contentImports", "fogPresets"
 ];
 
@@ -95,7 +99,9 @@ function knownCollectionCounts(input: ArchiveExportEstimateInput): Partial<Recor
     rolls: historyTotal("rolls", snapshot.rolls.length),
     diceMacros: snapshot.diceMacros.length,
     rollableTables: snapshot.rollableTables?.length ?? 0,
+    cardDecks: snapshot.cardDecks?.length ?? 0,
     audioTracks: snapshot.audioTracks.length,
+    tableClocks: snapshot.tableTools?.campaignId === input.campaignId ? snapshot.tableTools.clocks.length : 0,
     encounters: snapshot.encounters.length,
     campaignSessions: historyTotal("campaignSessions", snapshot.campaignSessions?.length ?? 0),
     combats: historyTotal("combats", snapshot.combats.length),
@@ -121,6 +127,7 @@ function worldMinimumRecordCount(input: ArchiveExportEstimateInput, shellCount: 
   const actorIds = new Set(actors.map((actor) => actor.id));
   const assetIds = new Set([
     ...scenes.map((scene) => scene.backgroundAssetId),
+    ...scenes.flatMap((scene) => scene.foregroundTiles?.map((tile) => tile.imageAssetId) ?? []),
     ...tokens.map((token) => token.imageAssetId),
     ...actors.map((actor) => actor.imageAssetId),
     ...input.handouts.filter((handout) => handout.worldId === worldId).flatMap((handout) => handout.assetIds)

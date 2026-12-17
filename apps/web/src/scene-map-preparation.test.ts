@@ -21,6 +21,16 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("map preparation", () => {
+  it("sizes an empty scene from video metadata and protects authored foreground and pin positions", async () => {
+    const video: MapAsset = { ...asset, image: undefined, video: { width: 256, height: 144, durationMs: 2000 }, mimeType: "video/webm" };
+    const input = { ...request(), asset: video };
+    const result = await setPreparedSceneMap(input);
+    expect(result.scene).toMatchObject({ width: 256, height: 144 });
+    expect(input.review).not.toHaveBeenCalled();
+    expect(sceneHasMapPreparation({ ...scene, foregroundTiles: [{ id: "roof" }] as Scene["foregroundTiles"] }, [])).toBe(true);
+    expect(sceneHasMapPreparation({ ...scene, mapPins: [{ id: "marker" }] as Scene["mapPins"] }, [])).toBe(true);
+  });
+
   it("places an existing library asset at natural size without uploading again", async () => {
     const input = { ...request(), asset };
     const result = await setPreparedSceneMap(input);

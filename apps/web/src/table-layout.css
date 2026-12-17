@@ -4,13 +4,20 @@
 .rail .rail-quick-actions { flex-shrink: 0; }
 .workspace-heading .eyebrow { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
+.live-table-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.live-table-actions > .party-roll-control { min-width: 0; }
+.live-table-actions > .party-roll-control > button { min-width: 0; }
+.live-table-actions:empty { display: none; }
+@media (max-width: 1099px) {
+  .workspace .topbar > .live-table-actions { grid-column: 1 / -1; justify-content: flex-end; }
+}
 @media (min-width: 1100px) {
-  .shell:not([data-table-focus]) .rail-live + .workspace .topbar:has(> .party-roll-control) {
+  .shell:not([data-table-focus]) .rail-live + .workspace .topbar:has(> .live-table-actions) {
     grid-template-areas: "title scenes rolls actions create";
     grid-template-columns: minmax(200px, .8fr) minmax(80px, 1fr) auto auto auto;
     column-gap: 10px;
   }
-  .rail-live + .workspace .topbar > .party-roll-control {
+  .rail-live + .workspace .topbar > .live-table-actions {
     grid-area: rolls;
     max-width: 15rem;
   }

@@ -1,0 +1,101 @@
+.scene-map-media, .scene-weather {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+}
+.scene-map-media video[hidden], .scene-map-preparation-preview[hidden] { display: none; }
+.map-video-error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 18px;
+  color: var(--paper);
+  background: var(--surface-0);
+}
+.map-upload-hint { color: var(--muted); line-height: 1.4; font-size: var(--type-small); }
+.map-layer-dock .map-motion-controls {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.map-layer-dock .map-motion-controls .map-zoom-control { flex: 1 1 auto; min-width: 0; }
+.map-layer-dock .map-atmosphere-button {
+  flex: none;
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-s);
+  color: var(--paper);
+  background: var(--glass);
+  box-shadow: var(--shadow-1);
+}
+.map-layer-dock .map-atmosphere-button[data-active] { color: var(--accent-strong); border-color: var(--accent-border); }
+.scene-weather-dialog {
+  width: min(29rem, calc(100vw - 24px));
+  max-width: 100vw;
+  max-height: calc(100dvh - 24px);
+  padding: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
+  color: var(--paper);
+  font: var(--type-control)/1.45 var(--font-sans);
+  box-shadow: var(--shadow-3);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.scene-weather-dialog[open] { display: grid; gap: 14px; }
+.scene-weather-dialog::backdrop { background: color-mix(in srgb, var(--color-black) 56%, transparent); }
+.scene-weather-dialog :is(header, footer) { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.scene-weather-dialog h2 { margin: 0; font: 620 var(--type-heading)/1.18 var(--font-display); }
+.scene-weather-dialog p { margin: 0; font-size: var(--type-body); color: var(--muted); overflow-wrap: anywhere; }
+.scene-weather-dialog header p { margin-top: 4px; }
+.scene-weather-dialog [role="alert"] { color: color-mix(in srgb, var(--red) 60%, var(--paper)); }
+.scene-weather-dialog button { min-height: 38px; touch-action: manipulation; }
+.scene-weather-dialog footer button { flex: none; }
+.weather-preview {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-m);
+  aspect-ratio: 3;
+  background: linear-gradient(color-mix(in srgb, var(--teal) 39%, var(--ink)), var(--accent) 75%);
+}
+.weather-preview > :is(img, svg) { width: 100%; height: 100%; display: block; object-fit: cover; }
+.weather-preview > span {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  color: var(--paper);
+  background: var(--surface-0);
+  padding: 3px 8px;
+  font-size: var(--type-small);
+  border-radius: var(--radius-s);
+}
+.weather-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.weather-presets button.ghost-button { justify-content: center; padding: 6px; min-height: 44px; }
+.weather-presets button[aria-pressed="true"] { border-color: var(--accent-border); color: var(--accent-strong); background: var(--accent-soft); }
+.weather-intensity { display: grid; align-items: center; gap: 2px; grid-template-columns: 1fr auto; }
+.weather-intensity output { color: var(--accent-strong); font-variant-numeric: tabular-nums; }
+.weather-intensity input[type="range"] { grid-column: 1 / -1; min-height: 30px; accent-color: var(--accent); width: 100%; margin: 0; padding: 0; }
+.weather-personal { display: grid; gap: 7px; padding-block: 12px; border-block: 1px solid var(--line); }
+.weather-personal .ghost-button { justify-content: center; }
+@media (max-width: 420px) {
+  .scene-weather-dialog { padding: 12px; }
+  .scene-weather-dialog[open] { gap: 10px; }
+  .weather-presets button.ghost-button { flex-direction: column; gap: 3px; }
+  .scene-weather-dialog footer { flex-wrap: wrap; gap: 5px; }
+  .scene-weather-dialog footer button { width: 100%; }
+}
+@media (max-height: 520px) {
+  .weather-preview { aspect-ratio: 5; }
+}

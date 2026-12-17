@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { closeWorkspaceDialogState } from "./workspace-ui-constants.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sceneFieldsSource = readFileSync(resolve(__dirname, "scene-manager-fields.tsx"), "utf8").replace(/\r\n/g, "\n");
 const accountSource = readFileSync(resolve(__dirname, "use-account-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
 const sessionEntrySource = readFileSync(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
 const credentialsSource = readFileSync(resolve(__dirname, "use-session-credentials.ts"), "utf8").replace(/\r\n/g, "\n");
@@ -56,10 +57,10 @@ describe("workspace-bound async operations", () => {
   });
 
   it("binds the map file picker to the named selected scene", () => {
-    expect(appSource).toContain("`Upload map to ${selectedScene.name} and calibrate`");
-    expect(appSource).toContain("`Choose map file for ${selectedScene.name}`");
-    expect(appSource).toContain("data-scene-id={selectedScene?.id}");
-    expect(appSource).toContain('key={`map-upload-file:${selectedScene?.id ?? "none"}`}');
+    expect(sceneFieldsSource).toContain("`Upload map to ${selectedScene.name} and calibrate`");
+    expect(sceneFieldsSource).toContain("`Choose map file for ${selectedScene.name}`");
+    expect(sceneFieldsSource).toContain("data-scene-id={selectedScene?.id}");
+    expect(sceneFieldsSource).toContain('key={`map-upload-file:${selectedScene?.id ?? "none"}`}');
   });
 
   it("reports committed plugin, character-import, and proposal actions separately from reconciliation failures", () => {

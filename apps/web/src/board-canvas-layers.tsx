@@ -1,6 +1,7 @@
 import type { LightSource, Scene } from "@open-tabletop/core";
 import type { ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { hasAnimatedLights } from "./scene-motion.js";
 import { boardCanvasPinsImage, boardCanvasPixelRatio, boardPaddingBox, boardCanvasStretchRange, boardCanvasWindow, boardCanvasWindowCovers, containedImageRect, devicePixelSnapOffset, imageDrawRects, lightGlow, lightGlowIsDrawn, scaleBoardRect, visibleBoardRect, type BoardRect } from "./board-canvas-geometry.js";
 import "./board-canvas-layers.css";
 
@@ -36,6 +37,7 @@ export function preferredMapRenderer(): MapRenderer {
 export function boardCaptureIncludes(node: Node): boolean {
   if (!("classList" in node)) return true;
   const classes = (node as Element).classList;
+  if (classes.contains("scene-map-video")) return !(node as HTMLVideoElement).hidden && (node as HTMLVideoElement).readyState >= 2;
   return !classes.contains("board-map-canvas") && !classes.contains("board-light-animation");
 }
 
@@ -103,6 +105,7 @@ function prepareCanvas(canvas: HTMLCanvasElement, drawn: BoardRect, ratio: numbe
 
 interface BoardCanvasLayerOptions {
   enabled: boolean;
+  motionPaused: boolean;
   viewportRef: RefObject<HTMLElement | null>;
   boardRef: RefObject<HTMLElement | null>;
   imageRef: RefObject<HTMLImageElement | null>;
@@ -283,15 +286,13 @@ function useAnimatedBoardLights(options: BoardCanvasLayerOptions, lightsKey: str
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const latest = useRef(options);
   latest.current = options;
-  const hasAnimation = options.scene.lights.some((light) => light.kind !== "darkness" && (light.animation === "flicker" || light.animation === "pulse"));
-  const enabled = options.enabled && hasAnimation;
+  const enabled = options.enabled && !options.motionPaused && hasAnimatedLights(options.scene);
   useEffect(() => {
     const canvas = canvasRef.current;
     const { viewportRef, boardRef } = latest.current;
     const viewport = viewportRef.current;
     const board = boardRef.current;
     if (!enabled || !canvas || !viewport || !board) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const visibleCanvas = canvas;
     const view = viewport;
     const map = board;
@@ -304,8 +305,7 @@ function useAnimatedBoardLights(options: BoardCanvasLayerOptions, lightsKey: str
     let context: CanvasRenderingContext2D | null = null;
     let glows: { light: LightSource; shape: ReturnType<typeof lightGlow>; phase: number; color: ReturnType<typeof canvasColorChannels> }[] = [];
     let activeGlows = glows;
-    const paused = () => document.hidden || reduced.matches || document.documentElement.dataset.reducedMotion === "true";
-    const schedule = () => { if (!frame && !paused()) frame = window.requestAnimationFrame(tick); };
+    const schedule = () => { if (!frame) frame = window.requestAnimationFrame(tick); };
 
     function updateWindow() {
       geometry ??= { board: measureBoard(map), viewport: view.getBoundingClientRect(), scrollLeft: view.scrollLeft, scrollTop: view.scrollTop };
@@ -334,7 +334,6 @@ function useAnimatedBoardLights(options: BoardCanvasLayerOptions, lightsKey: str
 
     function tick(time: number) {
       frame = 0;
-      if (paused()) return;
       if (needsWindow) updateWindow();
       needsWindow = false;
       visibleCanvas.hidden = activeGlows.length === 0;
@@ -354,28 +353,15 @@ function useAnimatedBoardLights(options: BoardCanvasLayerOptions, lightsKey: str
 
     const onScroll = () => { needsWindow = true; schedule(); };
     const onResize = () => { geometry = undefined; drawn = undefined; onScroll(); };
-    const onPreferenceChange = () => {
-      if (!paused()) { onResize(); return; }
-      window.cancelAnimationFrame(frame);
-      frame = 0;
-      visibleCanvas.hidden = true;
-    };
     const resize = new ResizeObserver(onResize);
     resize.observe(viewport);
     resize.observe(board);
-    const preferences = new MutationObserver(onPreferenceChange);
-    preferences.observe(document.documentElement, { attributes: true, attributeFilter: ["data-reduced-motion"] });
     viewport.addEventListener("scroll", onScroll, { passive: true });
-    document.addEventListener("visibilitychange", onPreferenceChange);
-    reduced.addEventListener("change", onPreferenceChange);
     schedule();
     return () => {
       window.cancelAnimationFrame(frame);
       resize.disconnect();
-      preferences.disconnect();
       viewport.removeEventListener("scroll", onScroll);
-      document.removeEventListener("visibilitychange", onPreferenceChange);
-      reduced.removeEventListener("change", onPreferenceChange);
     };
   }, [enabled, lightsKey, options.scene.width, options.scene.height]);
   return enabled ? <canvas ref={canvasRef} className="board-light-animation" aria-hidden="true" hidden /> : null;

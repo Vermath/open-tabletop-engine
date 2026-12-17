@@ -4,6 +4,8 @@ import { Boxes, Check, ChevronDown, ChevronRight, Download, Eye, FileText, Image
 import { useEffect, useMemo, useState } from "react";
 import { assetFolderBreadcrumbsFor, assetFolderPathOptions, assetMatchesFolderFilter, childAssetFolderOptions, contentImportAdapterEntities, contentImportAdapterPresets, contentImportPreviewSource, type AssetLifecycleStatus, type ContentImportAdapterPresetId, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
 import { assetThumbnailUrl, type CampaignAssetStorageInfo } from "./api.js";
+import { MapThumbnail } from "./animated-map.js";
+import { isMapBackground, isVideoMap, mapAccept } from "./map-media.js";
 import { formatPercent, formatStorageBytes, contentImportStatusClass, formatDateTime, formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { setTokenDropPreview, writeTokenDropData } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
@@ -388,7 +390,7 @@ export function ContentImportPanel(props: {
           id={uploadInputId}
           type="file"
           aria-label="Upload asset file"
-          accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,application/pdf,text/plain,application/json"
+          accept={`${mapAccept},application/pdf,text/plain,application/json`}
           hidden
           onChange={(event) => {
             const input = event.currentTarget;
@@ -407,7 +409,7 @@ export function ContentImportPanel(props: {
           aria-label={props.selectedScene ? `Upload background file for ${props.selectedScene.name}` : "Upload background file"}
           data-scene-id={props.selectedScene?.id}
           disabled={!props.canCreateAsset || !props.canUpdateScene || !props.selectedScene}
-          accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+          accept={mapAccept}
           hidden
           onChange={(event) => {
             const input = event.currentTarget;
@@ -442,14 +444,17 @@ export function ContentImportPanel(props: {
               const lifecycle = asset.lifecycle?.status ?? "active";
               const isDeleted = lifecycle === "deleted";
               const isImage = asset.mimeType.startsWith("image/");
+              const isBackground = isMapBackground(asset);
               const selected = selectedAssetIds.includes(asset.id);
-              const assetKind = isImage ? "Image" : asset.mimeType.includes("pdf") ? "PDF" : "File";
+              const assetKind = isVideoMap(asset)
+                ? `Video map · ${asset.video.width} × ${asset.video.height} · ${Math.ceil(asset.video.durationMs / 1000)} s`
+                : isImage ? "Image" : asset.mimeType.includes("pdf") ? "PDF" : "File";
               const folderLabel = asset.folder || "Unfiled";
               const tagPreview = (asset.tags ?? []).slice(0, 3);
               const hiddenTagCount = Math.max(0, (asset.tags?.length ?? 0) - tagPreview.length);
               return (
                 <article className={selected ? "asset-card asset-card-clean selected" : "asset-card asset-card-clean"} key={asset.id}>
-                  <div className="asset-thumb">{isImage && !isDeleted ? <img src={assetThumbnailUrl(asset)} alt="" /> : <FileText size={24} />}</div>
+                  <div className="asset-thumb">{isBackground ? <MapThumbnail asset={asset} /> : <FileText size={24} />}</div>
                   <div className="asset-detail">
                     <div className="asset-card-main">
                       <div>
@@ -487,7 +492,7 @@ export function ContentImportPanel(props: {
                       >
                         <MapPin size={16} /> Place
                       </button>
-                      <button className="ghost-button" type="button" disabled={!props.canUpdateScene || !props.selectedScene || isDeleted || !isImage} onClick={() => void action.runAction(`Set ${asset.name} as the scene background`, () => props.onSetSceneBackground(asset))}>
+                      <button className="ghost-button" type="button" disabled={!props.canUpdateScene || !props.selectedScene || !isBackground} onClick={() => void action.runAction(`Set ${asset.name} as the scene background`, () => props.onSetSceneBackground(asset))}>
                         <Eye size={16} /> Background
                       </button>
                       {lifecycle === "active" ? (

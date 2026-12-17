@@ -1,5 +1,5 @@
 import { EmptyState } from "./workspace-states.js";
-import type { ChatMessage, DiceRoll, RollableTable } from "@open-tabletop/core";
+import type { CardDeck, ChatMessage, DiceRoll, RollableTable } from "@open-tabletop/core";
 import { Activity, Check, ChevronDown, Dices, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { verifyDiceRoll, type DiceRollVerification, type Snapshot } from "./api.js";
@@ -10,11 +10,15 @@ import { addDieToFormula, adjustDiceModifier, diceQuickPresets, diceTraySides, r
 import { errorMessage, formatDateTime, formatNumber, formatRollTermDetail, formatRollTermName, rollTermTotal, safeProbabilityRange, titleCaseLabel } from "./sheet-format.js";
 import { RollableTablesPanel } from "./rollable-tables-panel.js";
 import type { TableMutation } from "./rollable-table-actions.js";
+import type { MutateCardDeck } from "./card-deck-actions.js";
+import { CardDeckLauncher } from "./card-deck-launcher.js";
 
 export type ChatRailProps = {
   docked?: boolean;
   onPin?(): void;
   tables?: RollableTable[];
+  cardDecks?: CardDeck[];
+  onCardDeckMutation?: MutateCardDeck;
   canManageTables?: boolean;
   onTableMutation?(action: TableMutation): Promise<void>;
   campaignId: string;
@@ -66,7 +70,7 @@ export function ChatRail(props: ChatRailProps) {
 }
 
 export const MemoizedChatRail = memoWithEventProps(ChatRail, [
-  "onPin", "onTableMutation", "setCommand", "setDiceFormula", "setDiceVisibility", "onRollDice", "onSaveDiceFormula", "onSubmitCommand",
+  "onPin", "onTableMutation", "onCardDeckMutation", "setCommand", "setDiceFormula", "setDiceVisibility", "onRollDice", "onSaveDiceFormula", "onSubmitCommand",
   "onClearReply", "onReplyToMessage", "onEditMessage", "onDeleteMessage", "onModerateMessage", "onToggleDice3d",
 ]);
 
@@ -146,7 +150,12 @@ function CampaignChatRail(props: ChatRailProps) {
           </button>}
         </div>
         {!props.docked && <span>{props.notificationPreference === "all" ? "All message alerts" : props.notificationPreference === "mentions" ? "Mention & whisper alerts" : "Alerts muted"}</span>}
-        {!props.docked && props.tables && props.onTableMutation && <RollableTablesPanel key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables)])} tables={props.tables.filter((table) => table.campaignId === props.campaignId && (props.canManageTables || table.visibility === "public"))} canManage={Boolean(props.canManageTables)} canDraw={Boolean(props.canRollDice && props.canWrite)} mutate={props.onTableMutation} />}
+        {!props.docked && <div className="chat-collections">
+          {props.tables && props.onTableMutation && <RollableTablesPanel key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables)])} tables={props.tables.filter((table) => table.campaignId === props.campaignId && (props.canManageTables || table.visibility === "public"))} canManage={Boolean(props.canManageTables)} canDraw={Boolean(props.canRollDice && props.canWrite)} mutate={props.onTableMutation} />}
+          {props.cardDecks && props.onCardDeckMutation && <CardDeckLauncher key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables), props.canRollDice, props.canWrite])}
+            decks={props.cardDecks.filter((deck) => deck.campaignId === props.campaignId && deck.viewerUserId === props.currentUserId && (props.canManageTables || deck.visibility === "public"))}
+            members={props.members} canManage={Boolean(props.canManageTables)} canPlay={Boolean(props.canRollDice && props.canWrite)} mutate={props.onCardDeckMutation} />}
+        </div>}
       </div>
       <form
         className="dice-box chat-dice-box"
@@ -246,7 +255,7 @@ export function ChatMessageItem(props: { campaignId: string; message: ChatMessag
         {props.message.moderationStatus && props.message.moderationStatus !== "open" && <span className="chat-visibility"><ShieldCheck size={12} aria-hidden="true" /> {props.message.moderationStatus === "follow_up" ? "Follow up" : "Reviewed"}</span>}
         <span className="chat-message-actions">
           {props.onReplyToMessage && <button className="chat-message-action" type="button" aria-label={`Reply to message from ${author}`} title="Reply" onClick={() => props.onReplyToMessage?.(props.message)}><Reply size={12} /></button>}
-          {props.canEdit && !editing && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={() => { setEditBody(props.message.body); setEditing(true); }}><PencilLine size={12} /></button>}
+          {props.canEdit && !props.message.cardDeckId && !editing && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={() => { setEditBody(props.message.body); setEditing(true); }}><PencilLine size={12} /></button>}
         </span>
         {props.canModerate && (props.onDeleteMessage || props.onModerateMessage) && (
           <ActionMenu label={"More actions for message from " + author} className="chat-message-action" onDismiss={() => setDeleteConfirmation(false)} trigger={<MoreHorizontal size={14} aria-hidden="true" />}>

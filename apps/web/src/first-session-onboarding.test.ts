@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const sceneFieldsSource = readFileSync(resolve(__dirname, "scene-manager-fields.tsx"), "utf8");
 const setupFlowSource = readFileSync(resolve(__dirname, "use-campaign-setup.tsx"), "utf8");
 const peopleSource = readFileSync(resolve(__dirname, "use-campaign-people.tsx"), "utf8");
 const setupSource = readFileSync(resolve(__dirname, "campaign-setup-steps.tsx"), "utf8");
@@ -81,8 +82,8 @@ describe("first-session onboarding", () => {
     expect(appSource).toContain("finishSceneBackgroundChange(result.scene");
     expect(backgroundCalibrationSource).toContain('mapCalibrationComplete: scene.gridType === "gridless" && Boolean(scene.backgroundAssetId)');
     expect(appSource).toContain('mapCalibrationComplete: Boolean(targetScene.backgroundAssetId)');
-    expect(appSource).toContain('Map upload failed: ${errorMessage(error)}');
-    expect(appSource).toContain('finally(() => { input.value = ""; })');
-    expect(appSource).toContain('disabled={!selectedScene || !hasPermission("scene.create") || !hasPermission("scene.update")}');
+    expect(sceneFieldsSource).toContain('Map upload failed: ${errorMessage(error)}');
+    expect(sceneFieldsSource).toContain('finally(() => { input.value = ""; })');
+    expect(sceneFieldsSource).toContain('disabled={!selectedScene || !hasPermission("scene.create") || !hasPermission("scene.update")}');
   });
 });

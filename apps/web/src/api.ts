@@ -1,5 +1,10 @@
 import type { Actor, AiEvaluationRun, AiMemoryFact, AiThread, AiToolCall, AiUsageMetrics, AudioTrack, AuditLog, CalculationOverride, Campaign, CampaignMember, CampaignPresence, ChatMessage, Combat, ContentImportBatch, RollableTable, DiceMacro, DiceRoll, DiceRollFairness, EmailOutboxMessage, Encounter, FogPreset, Item, JobStatus, JobType, JournalEntry, MapAsset, OrganizationMember, OrganizationMemberRole, OrganizationWorkspace, PermissionName, Proposal, Scene, SystemManifestSchemas, SystemManifestIdentity, DeclarativeSystemDefinition, ScimAssignableRole, ScimGroup, ScimGroupRoleMapping, Token, User, UserRole, UserSession, VisionSnapshot, WorldRecord, WorldRelation } from "@open-tabletop/core";
+import type { TableTools } from "@open-tabletop/api-contracts";
+import type { ReceivedTableTools } from "./table-tools-state.js";
+import type { CardDeck } from "@open-tabletop/core";
 import { ApiCompatibilityError, apiBuildFingerprintIssue, apiCompatibilityIssue, type ApiHealthIdentity } from "./api-compatibility.js";
+import { assetFileType } from "./map-media.js";
+import { isMapVideoMimeType, mapVideoLimits } from "@open-tabletop/core";
 import type { PartyRollRequest, AdminAiThreadSummary, AdminAiToolCallSummary, UniversalVttImportInput, UniversalVttImportResult } from "@open-tabletop/api-contracts";
 
 export type { UniversalVttImportInput, UniversalVttImportResult } from "@open-tabletop/api-contracts";
@@ -721,9 +726,11 @@ export interface Snapshot {
   rolls: DiceRoll[];
   diceMacros: DiceMacro[];
   rollableTables?: RollableTable[];
+  cardDecks?: CardDeck[];
   audioTracks: AudioTrack[];
   encounters: Encounter[];
   partyRollRequests?: PartyRollRequest[];
+  tableTools?: ReceivedTableTools;
   campaignSessions?: CampaignSessionInfo[];
   combats: Combat[];
   combatAudit: AuditLog[];
@@ -768,8 +775,10 @@ interface CampaignSnapshotPayload {
   rolls: DiceRoll[];
   diceMacros: DiceMacro[];
   rollableTables?: RollableTable[];
+  cardDecks?: CardDeck[];
   encounters: Encounter[];
   partyRollRequests?: PartyRollRequest[];
+  tableTools?: TableTools;
   campaignSessions?: CampaignSessionInfo[];
   combats: Combat[];
   proposals: Proposal[];
@@ -3413,6 +3422,22 @@ function managedAssetIdFromUrl(url: string | undefined): string | undefined {
   return match?.[1];
 }
 
+/** One authorized local copy can loop, seek and pause without renewing expiring delivery URLs. */
+export async function apiMapVideoBlob(assetId: string, signal: AbortSignal, tableDisplay = false): Promise<Blob> {
+  const response = await apiFetch(`${baseUrl}/api/v1/assets/${encodeURIComponent(assetId)}/blob${tableDisplay ? "?tableDisplay=true" : ""}`, {
+    headers: await sessionHeaders(), signal, cache: "no-store",
+  });
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  const type = response.headers.get("content-type")?.split(";")[0];
+  if (!isMapVideoMimeType(type) || Number(response.headers.get("content-length")) > mapVideoLimits.bytes) {
+    await response.body?.cancel();
+    throw new Error("The map video is unavailable.");
+  }
+  const data = await response.blob();
+  if (!data.size || data.size > mapVideoLimits.bytes) throw new Error("The video exceeds the map limit.");
+  return data;
+}
+
 export async function apiUploadAsset(input: { campaignId: string; sceneId?: string; expectedSceneUpdatedAt?: string; file: File; setAsBackground?: boolean; folder?: string; tags?: string[] }, options: ApiRequestOptions & { idempotencyKey: string }): Promise<{ asset: MapAsset; scene?: Scene }> {
   const params = new URLSearchParams();
   if (input.sceneId) params.set("sceneId", input.sceneId);
@@ -3424,7 +3449,7 @@ export async function apiUploadAsset(input: { campaignId: string; sceneId?: stri
   const response = await apiFetch(`${baseUrl}/api/v1/campaigns/${input.campaignId}/assets/upload?${params.toString()}`, {
     method: "POST",
     headers: {
-      "content-type": input.file.type || "application/octet-stream",
+      "content-type": assetFileType(input.file),
       "x-asset-name": encodeURIComponent(input.file.name),
       ...(input.folder ? { "x-asset-folder": encodeURIComponent(input.folder) } : {}),
       ...(input.tags && input.tags.length > 0 ? { "x-asset-tags": encodeURIComponent(input.tags.join(",")) } : {}),
@@ -3434,7 +3459,7 @@ export async function apiUploadAsset(input: { campaignId: string; sceneId?: stri
     body: input.file,
     signal: options.signal
   });
-  if (!response.ok) throw new Error(await response.text());
+  if (!response.ok) throw await apiErrorFromResponse(response);
   return response.json() as Promise<{ asset: MapAsset; scene?: Scene }>;
 }
 
@@ -3503,6 +3528,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
   const snapshotQuery = new URLSearchParams();
   if (sceneId) snapshotQuery.set("sceneId", sceneId);
   const campaignSnapshot = await snapshotGet<CampaignSnapshotPayload>(`/api/v1/campaigns/${selectedCampaignId}/snapshot${snapshotQuery.size > 0 ? `?${snapshotQuery.toString()}` : ""}`);
+  const tableTools = campaignSnapshot.tableTools && { ...campaignSnapshot.tableTools, receivedAt: Date.now() };
   const hasBundledResources = campaignSnapshot.bundled !== undefined;
   const bundled = campaignSnapshot.bundled ?? {};
   const members = campaignSnapshot.members;
@@ -3565,9 +3591,11 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
     rolls: campaignSnapshot.rolls,
     diceMacros: campaignSnapshot.diceMacros,
     rollableTables: campaignSnapshot.rollableTables ?? [],
+    cardDecks: campaignSnapshot.cardDecks ?? [],
     audioTracks: displayAudioTracks,
     encounters: campaignSnapshot.encounters,
     partyRollRequests: campaignSnapshot.partyRollRequests ?? [],
+    tableTools,
     campaignSessions: campaignSnapshot.campaignSessions ?? [],
     combats: campaignSnapshot.combats,
     combatAudit,

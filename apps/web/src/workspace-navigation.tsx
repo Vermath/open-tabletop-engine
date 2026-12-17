@@ -1,8 +1,9 @@
 import type { Campaign, MapAsset, Scene } from "@open-tabletop/core";
 import { BookOpen, Boxes, Brain, ChevronDown, ChevronLeft, ChevronRight, Eye, FileText, Globe2, Map as MapIcon, MessageSquare, PencilLine, Plus, ScrollText, Search, Shield, Swords, Timer, Trash2, Upload, Users } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { assetThumbnailUrl } from "./api.js";
-import { isUsableImageAsset, TabButton } from "./scene-canvas.js";
+import { MapThumbnail } from "./animated-map.js";
+import { isMapBackground } from "./map-media.js";
+import { TabButton } from "./scene-canvas.js";
 import { sceneQuickCreateIndex, sceneTabWrapClass, showTrailingSceneCreate } from "./scene-tabs.js";
 import { ActionMenu } from "./action-menu.js";
 import "./inspector-tabs.css";
@@ -99,7 +100,7 @@ export function WorkspaceSceneTabs({
   return (
     <div className="scene-tabs">
       {visibleScenes.map((scene, index) => {
-        const backgroundAsset = assets.find((asset) => asset.id === scene.backgroundAssetId && isUsableImageAsset(asset));
+        const backgroundAsset = assets.find((asset) => asset.id === scene.backgroundAssetId && isMapBackground(asset));
         const sceneSelected = canSelectPrepScenes && selectedPrepSceneIds.includes(scene.id);
         return (
           <Fragment key={scene.id}>
@@ -119,7 +120,7 @@ export function WorkspaceSceneTabs({
                 />
               )}
               <button className={scene.id === sceneId ? "scene-tab active" : "scene-tab"} onClick={() => onSelectScene(scene.id)} aria-pressed={scene.id === sceneId}>
-                <span className="scene-tab-thumb">{backgroundAsset ? <img src={assetThumbnailUrl(backgroundAsset)} alt="" /> : scene.active ? <Eye size={14} /> : <FileText size={14} />}</span>
+                <span className="scene-tab-thumb">{backgroundAsset ? <MapThumbnail asset={backgroundAsset} /> : scene.active ? <Eye size={14} /> : <FileText size={14} />}</span>
                 <span>{scene.name}</span>
                 {scene.folder && <small>{scene.folder}</small>}
               </button>

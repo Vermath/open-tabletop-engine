@@ -10,4 +10,9 @@ import "./form-controls.css";
 import "./interface-motion.css";
 import "./table-layout.css";
 
-createRoot(document.getElementById("root")!).render(<App />);
+const root = createRoot(document.getElementById("root")!);
+if (new URLSearchParams(window.location.search).has("table-display")) {
+  void import("./table-display-screen.js").then(({ TableDisplayScreen }) => root.render(<TableDisplayScreen />));
+} else {
+  root.render(<App />);
+}

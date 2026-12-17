@@ -1,0 +1,39 @@
+.deck-dialog {
+  padding: 0;
+  color: var(--paper);
+  font-size: var(--type-body);
+  width: min(960px, calc(100vw - 32px));
+  max-height: 92dvh;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-3);
+  background: var(--surface-1);
+}
+.deck-dialog::backdrop { background: color-mix(in srgb, var(--color-black) 66%, transparent); }
+.deck-dialog h2, .deck-dialog p { margin: 0; }
+.deck-header, .deck-footer, .deck-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.deck-header, .deck-footer {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: var(--space-4);
+  background: var(--surface-2);
+}
+.deck-header h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-display);
+  font-size: var(--type-heading);
+}
+.deck-header h2 svg { color: var(--accent-strong); }
+.card-art {
+  display: block;
+  position: relative;
+  width: 80px;
+  aspect-ratio: 5/7;
+}
+.card-art > svg { display: block; width: 100%; }

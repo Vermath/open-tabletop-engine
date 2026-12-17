@@ -1,6 +1,8 @@
 import type { Campaign, MapAsset, Scene, Token } from "@open-tabletop/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl } from "./api.js";
+import { AnimatedMap } from "./animated-map.js";
+import { isVideoMap } from "./map-media.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
 import { sceneMapCalibrationResetMetadata } from "./scene-background-calibration.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -16,18 +18,19 @@ export interface SceneMapPreparationReview {
 export function sceneHasMapPreparation(scene: Scene, tokens: readonly Token[]): boolean {
   return Boolean(scene.backgroundAssetId || tokens.some((token) => token.sceneId === scene.id)
     || scene.walls?.length || scene.lights?.length || scene.annotations?.length || scene.fog?.length
+    || scene.foregroundTiles?.length || scene.mapPins?.length
     || scene.difficultTerrain?.length || scene.coverOverrides?.length);
 }
 
-export function sceneMapNativeDimensions(asset: Pick<MapAsset, "image">): { width: number; height: number } | undefined {
-  const image = asset.image;
-  return image && Number.isFinite(image.width) && image.width > 0 && Number.isFinite(image.height) && image.height > 0
-    ? { width: image.width, height: image.height } : undefined;
+export function sceneMapNativeDimensions(asset: Pick<MapAsset, "image" | "video">): { width: number; height: number } | undefined {
+  const media = asset.video ?? asset.image;
+  return media && Number.isFinite(media.width) && media.width > 0 && Number.isFinite(media.height) && media.height > 0
+    ? { width: media.width, height: media.height } : undefined;
 }
 
 export async function readSceneMapDimensions(asset: MapAsset, file?: File): Promise<{ width: number; height: number } | undefined> {
   const dimensions = sceneMapNativeDimensions(asset);
-  if (dimensions || typeof Image === "undefined") return dimensions;
+  if (dimensions || asset.mimeType?.startsWith("video/") || typeof Image === "undefined") return dimensions;
   if (file && typeof URL.createObjectURL !== "function") return undefined;
   const url = file ? URL.createObjectURL(file) : assetBlobUrl(asset);
   try {
@@ -69,7 +72,7 @@ export function newPreparedSceneMapPayload(scene: Scene, asset: MapAsset, dimens
 }
 
 export async function createPreparedSceneMap(input: Pick<SceneMapPreparationInput, "scene" | "canCreateScene" | "signal" | "idempotencyKey"> & { asset: MapAsset; dimensions?: { width: number; height: number } }): Promise<Scene> {
-  if (!input.canCreateScene || !input.dimensions) throw new Error("Creating a map-sized scene requires scene.create permission and readable image dimensions.");
+  if (!input.canCreateScene || !input.dimensions) throw new Error("Creating a map-sized scene requires scene.create permission and readable map dimensions.");
   const scenes = await apiGet<Scene[]>(`/api/v1/campaigns/${input.scene.campaignId}/scenes`, { signal: input.signal });
   const existing = scenes.find((scene) => scene.backgroundAssetId === input.asset.id && scene.metadata.mapPreparationAttemptId === input.idempotencyKey);
   if (existing) return existing;
@@ -94,21 +97,26 @@ export async function uploadPreparedSceneMap(input: SceneMapPreparationInput & {
 
 export function SceneMapPreparationDialog({ request, onChoice }: { request: SceneMapPreparationReview; onChoice(choice: SceneMapPreparationChoice): void }) {
   const dialogRef = useModalAccessibility<HTMLDivElement>(() => onChoice("cancel"));
+  const video = isVideoMap(request.asset);
+  const kind = video ? "video" : "image";
   return <div className="modal-backdrop" role="presentation">
     <div ref={dialogRef} className="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="scene-map-preparation-title" tabIndex={-1}>
       <h2 id="scene-map-preparation-title">Place {request.asset.name}</h2>
       <p>{request.scene.name} already has a map or prepared content. Choose where this map belongs.</p>
-      <img className="scene-map-preparation-preview" src={assetBlobUrl(request.asset)} alt={`Full map: ${request.asset.name}`} />
-      <p>Current canvas: {request.scene.width} × {request.scene.height} px. {request.dimensions ? `Image: ${request.dimensions.width} × ${request.dimensions.height} px.` : "Image dimensions are unavailable."}</p>
+      {video
+        ? <AnimatedMap key={request.asset.id} asset={request.asset} preview paused />
+        : <img className="scene-map-preparation-preview" src={assetBlobUrl(request.asset)} alt={`Full map: ${request.asset.name}`} />}
+      <p>Current canvas: {request.scene.width} × {request.scene.height} px. {request.dimensions ? `${video ? "Video" : "Image"}: ${request.dimensions.width} × ${request.dimensions.height} px.` : "Map dimensions are unavailable."}</p>
+      {video && <p>This map loops silently. Each person can pause it independently.</p>}
       <div className="operator-section">
         <button className="primary-button" type="button" onClick={() => onChoice("keep-canvas")}>Keep canvas and replace map</button>
-        <p>Fit the entire image into this canvas with its aspect ratio preserved. Tokens, walls, lights, and other content keep their exact positions. Recalibrate the grid for this map.</p>
+        <p>Fit the entire {kind} into this canvas with its aspect ratio preserved. Tokens, walls, lights, and other content keep their exact positions. Recalibrate the grid for this map.</p>
       </div>
       {request.canCreateScene && request.dimensions && <div className="operator-section">
-        <button className="ghost-button" type="button" onClick={() => onChoice("new-scene")}>Create new scene at image size</button>
+        <button className="ghost-button" type="button" onClick={() => onChoice("new-scene")}>Create new scene at {kind} size</button>
         <p>Prepare a separate empty scene at {request.dimensions.width} × {request.dimensions.height} px. The existing scene and the players’ active scene stay unchanged.</p>
       </div>}
-      <button className="ghost-button" type="button" onClick={() => onChoice("cancel")}>Keep image in library only</button>
+      <button className="ghost-button" type="button" onClick={() => onChoice("cancel")}>Keep {kind} in library only</button>
     </div>
   </div>;
 }
