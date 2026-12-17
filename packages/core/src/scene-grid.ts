@@ -2,6 +2,15 @@ import type { GridType, Scene, VisionPoint } from "./types.js";
 
 type SceneGrid = Pick<Scene, "width" | "height"> & Partial<Pick<Scene, "gridType" | "gridSize" | "gridOrigin">>;
 
+/** Resolve the legacy generated-map default without sending the prompt to a shared screen. */
+export function sceneGridOverlayVisible(scene: Pick<Scene, "gridType" | "metadata">): boolean {
+  if (scene.gridType === "gridless") return false;
+  const explicit = scene.metadata?.gridOverlayVisible;
+  if (typeof explicit === "boolean") return explicit;
+  const prompt = scene.metadata?.generatedBackgroundPrompt;
+  return typeof prompt !== "string" || !prompt.trim() || prompt.toLowerCase().includes("gridless virtual tabletop background");
+}
+
 /** Retain fractional cell sizes; invalid legacy values use a one-pixel cell. */
 export function sceneGridSize(scene: Partial<Pick<Scene, "gridSize">>): number {
   return typeof scene.gridSize === "number" && Number.isFinite(scene.gridSize) && scene.gridSize >= 1 ? scene.gridSize : 1;

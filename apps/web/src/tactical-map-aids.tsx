@@ -1,3 +1,4 @@
+import { gridPathLength, isProjectedGrid } from "@open-tabletop/core";
 import type { Combat, CoverLevel, Scene, SceneCoverOverride, ScenePathMeasurement, Token, VisionPoint } from "@open-tabletop/core";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
@@ -303,11 +304,14 @@ function newIdempotencyKey(): string {
 }
 
 function tokenIsAdjacent(scene: Scene, source: Token, candidate: Token): boolean {
-  if (scene.gridType !== "square" || scene.gridSize <= 0) return false;
+  if (scene.gridType === "gridless" || scene.gridSize <= 0) return false;
   const sourceX = source.x + source.width / 2;
   const sourceY = source.y + source.height / 2;
   const candidateX = candidate.x + candidate.width / 2;
   const candidateY = candidate.y + candidate.height / 2;
+  if (isProjectedGrid(scene.gridType)) {
+    return gridPathLength(scene, { x: sourceX, y: sourceY }, { x: candidateX, y: candidateY }) <= scene.gridSize * 1.5;
+  }
   const gridDistance = Math.max(Math.abs(sourceX - candidateX), Math.abs(sourceY - candidateY)) / scene.gridSize;
   return gridDistance <= 1.5;
 }

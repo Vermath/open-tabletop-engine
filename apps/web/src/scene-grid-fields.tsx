@@ -1,8 +1,18 @@
-import type { GridType, Scene } from "@open-tabletop/core";
+import { isGridType, isHexGrid, isProjectedGrid, sceneGridTypes, type GridType, type Scene } from "@open-tabletop/core";
+import { ProjectedGridOverlay } from "./projected-grid.js";
 import { sceneGridCellSummary } from "./scene-size.js";
 
+export const gridLabels: Record<GridType, string> = {
+  square: "Square grid",
+  gridless: "Gridless",
+  "hex-flat": "Flat-top hex",
+  "hex-pointy": "Pointy-top hex",
+  isometric: "Isometric",
+  dimetric: "Dimetric (2:1)",
+};
+
 export function normalizeSceneGridType(value: unknown): GridType {
-  return value === "gridless" ? "gridless" : "square";
+  return isGridType(value) ? value : "square";
 }
 
 export function normalizeSceneVisibilityMode(value: unknown): NonNullable<Scene["visibilityMode"]> {
@@ -23,12 +33,14 @@ export function SceneVisibilityField(props: { mode: "create" | "edit"; value: No
 }
 
 export function sceneGridSummary(scene: Pick<Scene, "width" | "height" | "gridType" | "gridSize">): string {
+  if (isProjectedGrid(scene.gridType)) return `${scene.width} × ${scene.height} / ${gridLabels[scene.gridType]} · ${scene.gridSize} px`;
   return scene.gridType === "gridless"
     ? `${scene.width} x ${scene.height} / gridless`
     : `${scene.width} x ${scene.height} / grid ${scene.gridSize}`;
 }
 
 export function sceneGridFormSummary(gridType: GridType, width: number, height: number, gridSize: number): string {
+  if (isProjectedGrid(gridType)) return `${gridLabels[gridType]} · ${gridSize} px ${isHexGrid(gridType) ? "across flats" : "wide"}`;
   return gridType === "gridless" ? `${width} x ${height} px canvas` : sceneGridCellSummary(width, height, gridSize);
 }
 
@@ -53,11 +65,10 @@ export function SceneGridFields(props: {
           value={props.gridType}
           onChange={(event) => props.onGridTypeChange(normalizeSceneGridType(event.target.value))}
         >
-          <option value="square">Square grid</option>
-          <option value="gridless">Gridless</option>
+          {sceneGridTypes.map((kind) => <option key={kind} value={kind}>{gridLabels[kind]}</option>)}
         </select>
       </label>
-      {props.gridType === "square" ? (
+      {props.gridType !== "gridless" ? (
         <label>
           <span>Grid size</span>
           <input
@@ -75,7 +86,13 @@ export function SceneGridFields(props: {
           Gridless uses free token placement. Distance, reach, and area placement require a manual ruling.
         </p>
       )}
-      {props.gridType === "square" && props.onOverlayVisibleChange && (
+      {isProjectedGrid(props.gridType) && <div className="grid-type-guide span-full">
+        <ProjectedGridOverlay preview scene={{ gridType: props.gridType, gridSize: 20, width: 80, height: 44 }} />
+        <small>{isHexGrid(props.gridType)
+          ? "Set the distance between opposite flat sides in pixels. Use Page Up and Page Down for the other two hex directions."
+          : "Set the width of a diamond in pixels. Arrow keys follow the four edges of the grid."}</small>
+      </div>}
+      {props.gridType !== "gridless" && props.onOverlayVisibleChange && (
         <label className="inline-check span-full">
           <input
             type="checkbox"

@@ -1,3 +1,4 @@
+import { gridLabels } from "./scene-grid-fields.js";
 import { AlertTriangle, Check, FileJson, LoaderCircle, MapPinPlus, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, apiImportUniversalVtt, getSessionTransportEpoch, type UniversalVttImportInput, type UniversalVttImportResult } from "./api.js";
@@ -223,6 +224,7 @@ export function UniversalVttImportPanel(props: UniversalVttImportPanelProps) {
                       }} />
                     </label>
                     <dl className="universal-vtt-metrics">
+                      <div><dt>Grid type</dt><dd>{gridLabels[currentReview.plan.gridType ?? "square"]}</dd></div>
                       <div><dt>Grid size</dt><dd>{formatNumber(currentReview.plan.gridSize)} px</dd></div>
                       <div><dt>Walls</dt><dd>{formatNumber(walls)}</dd></div>
                       <div><dt>Doors</dt><dd>{formatNumber(doors)}</dd></div>

@@ -1,4 +1,4 @@
-import type { Campaign, GridType, Scene, UserRole } from "@open-tabletop/core";
+import { isGridType, type Campaign, type GridType, type Scene, type UserRole } from "@open-tabletop/core";
 import type { InviteCreateInfo } from "./api.js";
 
 export const campaignSetupDraftVersion = 1;
@@ -148,7 +148,7 @@ function parseCampaignSetupDraft(value: unknown): CampaignSetupDraftInput | unde
   if (!value || typeof value !== "object") return undefined;
   const draft = value as Partial<CampaignSetupDraftInput>;
   const visibilityValid = draft.visibility === "private" || draft.visibility === "invite_only" || draft.visibility === "public";
-  const gridTypeValid = draft.sceneGridType === "square" || draft.sceneGridType === "gridless";
+  const gridTypeValid = isGridType(draft.sceneGridType);
   const roleValid = draft.inviteRole === "player" || draft.inviteRole === "observer" || draft.inviteRole === "assistant_gm" || draft.inviteRole === "gm";
   const routeValid = draft.route && campaignSetupSteps.includes(draft.route.step) && Array.isArray(draft.route.skipped) && draft.route.skipped.every((step) => campaignSetupSteps.includes(step));
   if (draft.starterAdventure !== undefined && (draft.starterAdventure !== "ember-vault" || draft.systemId !== "dnd-5e-srd" || !draft.starterContent)) return undefined;
