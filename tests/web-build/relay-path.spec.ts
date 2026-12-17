@@ -98,7 +98,16 @@ test("published desktop links keep login, navigation, media and realtime on thei
     });
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto(first + "#/c/camp_demo/live/journal/jnl_hook");
-    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+    // The production bundle omits the dev-only Explore demo button. Use the
+    // disposable campaign's login API through the same path as a real client.
+    const login = await page.request.post(first + "/api/v1/auth/login", { data: { email: "gm@example.test" } });
+    expect(login.ok()).toBe(true);
+    await page.evaluate(({ path, userId }) => {
+      localStorage.setItem(path + ":otte:userId", userId);
+      localStorage.setItem(path + ":otte:sessionTransport", "cookie");
+    }, { path: "/t/" + publications[0], userId: (await login.json()).user.id as string });
+    await page.reload();
     const journal = page.getByRole("article", { name: "Journal entry Session Hook" });
     await expect(journal).toBeFocused();
     await journal.getByRole("button", { name: "Copy journal link for Session Hook" }).click();
