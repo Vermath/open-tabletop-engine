@@ -65,6 +65,7 @@ import { settleWorkspaceLoreLoad } from "./workspace-lore-load.js";
 import { type WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { sceneSelectionDestination } from "./scene-tabs.js";
 import { inspectorPanelNames, useWorkspacePanelVisibility, WorkspaceCampaignSwitcher, WorkspaceHeading, WorkspaceInspectorTabs, WorkspaceSceneTabs, WorkspaceViewControls, type InspectorTab } from "./workspace-navigation.js";
+import { useWorkspaceHistory } from "./use-workspace-history.js";
 import { placeMissingPartyTokens, ScenePartyPlacementControl } from "./scene-party-placement.js";
 import { assetFileType, isMapBackground, readLocalMapVideo } from "./map-media.js";
 import { SceneAtmosphere } from "./scene-atmosphere.js";
@@ -4709,6 +4710,33 @@ export function App() {
   }
 
   const sessionEntry = renderSessionEntry({ startBlankCanvasDemo, startDemoGmSession });
+  const { selectedJournalId, selectJournal } = useWorkspaceHistory({
+    ready: snapshotReady && !sessionEntry && !blankCanvasDemoOpen, signedOut: authRequired && !blankCanvasDemoOpen,
+    snapshot, currentUserId, campaignId, workspace: workspaceMode, sceneId: selectedScene?.id ?? "", sceneSwitchTarget,
+    actorId: selectedActor?.id === selectedActorId ? selectedActorId : undefined, tab, inspectorVisible,
+    accessibleScenes, canUsePrepWorkspace, canUseAiStudioWorkspace,
+    blocked: () => blockCampaignSetupNavigation("following a link") || blockUnsavedSceneDraft("following a link"),
+    denied: () => pushToast("This link is unavailable or you don’t have access.", "error"),
+    selectCampaign(next) {
+      selectWorkspaceContext(next);
+      void refresh(next, "").catch(() => {
+        if (workspaceRequestIsCurrent(next, currentUserId)) selectWorkspaceContext(campaignId, sceneId);
+      });
+    },
+    selectScene(id) { resetSceneFilters(); selectScene(id, "all"); },
+    openRoute({ workspace, target }, restoring) {
+      playerPreview.close();
+      setWorkspaceMode(workspace);
+      if (workspace !== "live" && workspace !== "prep") return;
+      if (target?.kind === "actor") selectActor(target.id);
+      else if (target) selectInspectorTab(target.kind === "panel" ? target.id : "journal");
+      else {
+        if (restoring) selectSingleToken("");
+        setTab("actors");
+        if (workspace === "prep" || shortPhone) showScene();
+      }
+    }
+  });
   if (sessionEntry) return sessionEntry;
   if (!snapshotReady) return <WorkspaceLoading status={status} />;
 
@@ -4843,6 +4871,8 @@ export function App() {
         return;
       }
       selectActor(targetActor.id);
+    } else if (result.type === "journal") {
+      selectJournal(result.id);
     } else if (result.type === "compendium") {
       setCompendiumSearch(result.title);
     }
@@ -4934,7 +4964,8 @@ export function App() {
     }
     if (commandId.startsWith("journal:")) {
       if (sceneEditorNavigationBlocked()) return;
-      if (workspaceMode !== "prep") setWorkspaceMode("prep");
+      setWorkspaceMode(canUsePrepWorkspace ? "prep" : "live");
+      selectJournal(commandId.slice("journal:".length));
       selectInspectorTab("journal");
       return;
     }
@@ -5740,6 +5771,8 @@ export function App() {
               <JournalPanel
                 key={`journal:${campaignId}:${currentUserId}`}
                 campaignId={campaignId}
+                activeJournalId={selectedJournalId}
+                onOpenJournal={blankCanvasDemoOpen ? undefined : selectJournal}
                 currentUserId={currentUserId}
                 journals={snapshot.journals}
                 members={snapshot.members}

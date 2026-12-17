@@ -6,6 +6,7 @@ import { isMapBackground } from "./map-media.js";
 import { TabButton } from "./scene-canvas.js";
 import { sceneQuickCreateIndex, sceneTabWrapClass, showTrailingSceneCreate } from "./scene-tabs.js";
 import { ActionMenu } from "./action-menu.js";
+import { WorkspaceLinkButton } from "./workspace-link.js";
 import "./inspector-tabs.css";
 import { formatNumber } from "./sheet-format.js";
 
@@ -130,6 +131,7 @@ export function WorkspaceSceneTabs({
                 </button>
               )}
             </div>
+            {scene.id === sceneId && <WorkspaceLinkButton campaignId={scene.campaignId} kind="scene" id={scene.id} label="Copy scene link" />}
           </Fragment>
         );
       })}

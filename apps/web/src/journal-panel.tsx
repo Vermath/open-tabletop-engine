@@ -14,6 +14,8 @@ import { BookOpenCheck, Folder, History, Link2, PencilLine, Plus, Save, ScrollTe
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiDelete, apiGet, apiPatch, type CampaignSessionInfo, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
+import { WorkspaceLinkButton } from "./workspace-link.js";
+import { workspaceSharePath } from "./workspace-route.js";
 import { DraftPersistenceNotice, draftPersistenceStatus, type DraftPersistenceStatus } from "./draft-persistence-notice.js";
 import { localDraftKey, readLocalDraft, removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
@@ -173,6 +175,8 @@ function toggleTarget(values: string[], value: string, checked: boolean): string
 
 interface JournalPanelProps {
   campaignId: string;
+  activeJournalId?: string;
+  onOpenJournal?(id: string): void;
   currentUserId: string;
   journals: JournalEntry[];
   members: Snapshot["members"];
@@ -368,6 +372,8 @@ export function JournalPanel(props: JournalPanelProps) {
           <JournalEntryCard
             key={journal.id}
             campaignId={props.campaignId}
+            current={props.activeJournalId === journal.id}
+            onOpenJournal={props.onOpenJournal}
             currentUserId={props.currentUserId}
             journal={journal}
             depth={depth}
@@ -437,6 +443,8 @@ function JournalLinksEditor({ links, setLinks, targets, disabled = false }: Jour
 
 interface JournalEntryCardProps {
   campaignId: string;
+  current: boolean;
+  onOpenJournal?(id: string): void;
   currentUserId: string;
   journal: JournalEntry;
   depth: number;
@@ -454,6 +462,13 @@ interface JournalEntryCardProps {
 }
 
 function JournalEntryCard(props: JournalEntryCardProps) {
+  const article = useRef<HTMLElement>(null);
+  const path = workspaceSharePath(props.campaignId, "journal", props.journal.id);
+  useEffect(() => {
+    if (!props.current) return;
+    article.current?.focus({ preventScroll: true });
+    article.current?.scrollIntoView({ block: "start", inline: "nearest" });
+  }, [props.current]);
   const [editing, setEditing] = useState(false);
   const [deleteArmed, setDeleteArmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -530,9 +545,15 @@ function JournalEntryCard(props: JournalEntryCardProps) {
   }
 
   return (
-    <article draggable={props.canUpdate && kind !== "folder" && !editing} onDragStart={(event) => writePinDrag(event.dataTransfer, { targetType: "journal", targetId: props.journal.id })} id={campaignSearchAnchorId("journal", props.journal.id)} className="journal-entry" data-depth={Math.min(props.depth, 6)} aria-label={`Journal ${kind} ${props.journal.title}`} tabIndex={-1}>
+    <article ref={article} data-current={props.current || undefined} draggable={props.canUpdate && kind !== "folder" && !editing} onDragStart={(event) => writePinDrag(event.dataTransfer, { targetType: "journal", targetId: props.journal.id })} id={campaignSearchAnchorId("journal", props.journal.id)} className="journal-entry" data-depth={Math.min(props.depth, 6)} aria-label={`Journal ${kind} ${props.journal.title}`} tabIndex={-1}>
       <div className="operator-heading"><span>{kind === "folder" ? <><Folder size={14} /> Folder</> : props.journal.visibility}</span><strong>{(props.journal.canonStatus ?? "draft").replace("_", " ")}</strong></div>
-      <h3>{props.journal.title}</h3>
+      <h3>{props.onOpenJournal && path ? (
+        <a href={path} draggable={false} aria-current={props.current ? "location" : undefined} onClick={(event) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          props.onOpenJournal?.(props.journal.id);
+        }}>{props.journal.title}</a>
+      ) : props.journal.title}</h3>
       {props.journal.body && <p>{props.journal.body}</p>}
       {outgoingLinks.length > 0 && (
         <section className="journal-knowledge-graph" aria-label={`Knowledge graph links from ${props.journal.title}`}>
@@ -544,6 +565,7 @@ function JournalEntryCard(props: JournalEntryCardProps) {
       )}
       <p className="muted-copy">Revision {formatNumber(props.journal.revision ?? 1)} · Updated {formatDateTime(props.journal.updatedAt)}</p>
       <div className="button-row wrap journal-entry-actions">
+        <WorkspaceLinkButton campaignId={props.journal.campaignId} kind="journal" id={props.journal.id} label={`Copy journal link for ${props.journal.title}`} />
         <button className="ghost-button" type="button" disabled={busy} aria-expanded={backlinks !== null} onClick={() => backlinks === null ? void loadBacklinks() : setBacklinks(null)}><Link2 size={14} /> {backlinks === null ? "Backlinks" : "Hide backlinks"}</button>
         {props.canReadHistory && <button className="ghost-button" type="button" disabled={busy} aria-expanded={history !== null} onClick={() => history === null ? void loadHistory() : setHistory(null)}><History size={14} /> {history === null ? "History" : "Hide history"}</button>}
         {props.canUpdate && <button className="ghost-button" type="button" disabled={busy} onClick={() => { setEditing((open) => !open); setDeleteArmed(false); }}><PencilLine size={14} /> {editing ? "Close edit" : "Edit"}</button>}

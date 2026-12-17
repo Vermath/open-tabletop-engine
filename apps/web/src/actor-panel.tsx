@@ -4,6 +4,7 @@ import { Boxes, Check, ChevronRight, ChevronUp, Crosshair, Dices, Eraser, Eye, F
 import { useEffect, useReducer, useRef, useState, type ComponentProps } from "react";
 import { apiGet, apiPost, type Snapshot } from "./api.js";
 import { isAdversaryActor } from "./actor-rails.js";
+import { WorkspaceLinkButton } from "./workspace-link.js";
 import { memoWithEventProps } from "./memo-with-event-props.js";
 import { useStructurallyStable } from "./board-render-stability.js";
 import { OfflineSheetControl } from "./offline-sheet-control.js";
@@ -1133,6 +1134,7 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
             {!props.token && <span>No linked token</span>}
           </div>
         </div>
+        <WorkspaceLinkButton campaignId={props.actor.campaignId} kind="actor" id={props.actor.id} label={adversary ? "Copy NPC link" : "Copy character link"} />
         {standardSheet && <button className="ghost-button actor-sheet-open" type="button" onClick={() => setFullSheetOpen(true)}>
           <FileText size={16} /> Sheet
         </button>}
