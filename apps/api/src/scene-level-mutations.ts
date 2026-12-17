@@ -33,6 +33,35 @@ function replaceEndpoint(scene: Scene, id: string, next?: SceneLevelLink): Scene
   return { ...scene, levels: links.length ? { links, arrivals: scene.levels?.arrivals } : undefined };
 }
 
+/** Cover and template targets belong to a particular map. Keep a reversible
+ * copy of just the affected lists, never stale references on the source. */
+function detachMapReferences(scene: Scene, ids: Set<string>, at: string, inverse?: SceneLevelTransfer): void {
+  const covers = scene.coverOverrides?.filter((cover) => !ids.has(cover.sourceTokenId) && !ids.has(cover.targetTokenId));
+  if (covers && covers.length !== scene.coverOverrides?.length) {
+    if (inverse) inverse.priorCoverOverrides = scene.coverOverrides;
+    scene.coverOverrides = covers;
+  }
+  scene.annotations = scene.annotations.map((annotation) => {
+    if (!annotation.affectedTokenIds?.some((id) => ids.has(id))) return annotation;
+    if (inverse) (inverse.priorTemplateTargets ??= []).push({ annotationId: annotation.id, tokenIds: annotation.affectedTokenIds });
+    return { ...annotation, affectedTokenIds: annotation.affectedTokenIds.filter((id) => !ids.has(id)), updatedAt: at };
+  });
+}
+
+function restoreMapReferences(scene: Scene, tokens: Token[], at: string, inverse: SceneLevelTransfer): void {
+  if (!inverse.priorCoverOverrides && !inverse.priorTemplateTargets) return;
+  const present = new Set(tokens.filter((token) => token.sceneId === scene.id).map((token) => token.id));
+  if (inverse.priorCoverOverrides) scene.coverOverrides = inverse.priorCoverOverrides.filter((cover) =>
+    present.has(cover.sourceTokenId) && present.has(cover.targetTokenId));
+  for (const previous of inverse.priorTemplateTargets ?? []) {
+    const annotation = scene.annotations.find((item) => item.id === previous.annotationId);
+    if (annotation) {
+      annotation.affectedTokenIds = previous.tokenIds.filter((id) => present.has(id));
+      annotation.updatedAt = at;
+    }
+  }
+}
+
 function editPassage(context: LevelContext, command: Extract<SceneLevelCommand, { action: "connect" | "remove" }>): Change {
   const { scene, state } = context;
   const { linkId } = command;
@@ -111,7 +140,7 @@ function transfer(context: LevelContext, command: Extract<SceneLevelCommand, { a
   if (activate && !undo && state.tokens.some((token) => token.sceneId === from.id && isPlayer(token) && !ids.has(token.id))) {
     return conflict("Choose the whole party to switch the table, or leave the current floor active.");
   }
-  if (activate && !undo && state.campaignSessions.some((session) => session.campaignId === scene.campaignId &&
+  if (activate && state.campaignSessions.some((session) => session.campaignId === scene.campaignId &&
     session.status === "live" && session.sceneIds.includes(from.id) && !session.sceneIds.includes(to.id))) {
     return conflict("Link this floor to the live session before switching the table, or leave the current floor active.");
   }
@@ -145,6 +174,8 @@ function transfer(context: LevelContext, command: Extract<SceneLevelCommand, { a
   from.updatedAt = to.updatedAt = at;
   const byId = new Map(moves.map((token) => [token.id, { ...token, updatedAt: at }]));
   state.tokens = state.tokens.map((token) => byId.get(token.id) ?? token);
+  detachMapReferences(from, ids, at, record);
+  if (undo) restoreMapReferences(to, state.tokens, at, undo);
   if (activate) context.activate(to, at);
   return {
     result: { action: command.action, movedCount: moves.length },

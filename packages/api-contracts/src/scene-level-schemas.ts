@@ -21,7 +21,9 @@ export const sceneLevelSchemas = {
     undo: object({
       id, fromSceneId: id, toSceneId: id, at: timestamp, activated: bool,
       tokens: { ...party, items: object({ id, x: position, y: position, admitted: bool }) },
-    }),
+      priorCoverOverrides: { type: "array", items: { $ref: "#/components/schemas/SceneCoverOverride" } },
+      priorTemplateTargets: { type: "array", items: object({ annotationId: id, tokenIds: { type: "array", items: id } }) },
+    }, ["id", "fromSceneId", "toSceneId", "at", "activated", "tokens"]),
   }, ["links"]),
   SceneLevelOffer: object({ linkId, tokenId: id, kind, label }),
   SceneLevelCommand: {

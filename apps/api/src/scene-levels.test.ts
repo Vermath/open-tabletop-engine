@@ -92,6 +92,8 @@ describe("linked floors", () => {
     expect((await post(ground, command, player)).statusCode).toBe(403);
     const missing = await app.inject({ method: "POST", url: path + ground + "/levels", headers: { "x-user-id": gm }, payload: command });
     expect(missing.statusCode).toBe(400);
+    const empty = await app.inject({ method: "POST", url: path + ground + "/levels", headers: { "x-user-id": gm, "idempotency-key": crypto.randomUUID() } });
+    expect(empty.statusCode).toBe(400);
     if (command.action !== "connect") throw new Error("Missing connect command");
     expect((await post(ground, { ...command, expectedDestinationUpdatedAt: "2000-01-01T00:00:00.000Z" })).statusCode).toBe(409);
     expect((await post(ground, { ...command, exit: { ...exit, width: 1_000 } })).statusCode).toBe(400);
@@ -118,6 +120,14 @@ describe("linked floors", () => {
 
   it("moves the same token on consent, splits simultaneous seats and never sends the destination to the waiting seat", async () => {
     await connectFloors();
+    const pingKey = crypto.randomUUID();
+    const pingAt = scene().updatedAt;
+    const ping = (id: string, key: string = crypto.randomUUID()) => app.inject({ method: "POST", url: path + id + "/annotations",
+      headers: { "x-user-id": player, "idempotency-key": key }, payload: { kind: "ping", points: [{ x: 80, y: 80 }], expectedUpdatedAt: pingAt } });
+    const offFloorPing = await ping(cellar);
+    expect(offFloorPing.statusCode, offFloorPing.body).toBe(404);
+    const onFloorPing = await ping(ground, pingKey);
+    expect(onFloorPing.statusCode, onFloorPing.body).toBe(200);
     const outside = await snapshot();
     for (const secret of [cellar, privateArt, "secret-wall", "secret-light", "tok_secret", "tok_prepared", exit.label]) expect(outside.body).not.toContain(secret);
     expect(outside.json().vision.levelOffers).toEqual([{ linkId, tokenId: hero, label: entry.label, kind: "stairs" }]);
@@ -144,6 +154,14 @@ describe("linked floors", () => {
     expect(inside.scenes[0].levels).toBeUndefined();
     expect(inside.vision.levelOffers).toEqual([{ linkId, tokenId: hero, label: exit.label, kind: "stairs" }]);
     expect((await get(path + ground)).statusCode).toBe(404);
+    const oldPing = await ping(ground, pingKey);
+    expect(oldPing.statusCode, oldPing.body).toBe(404);
+    expect(oldPing.headers["idempotency-replayed"]).toBeUndefined();
+    const offFloorPatch = await app.inject({ method: "PATCH", url: "/api/v1/tokens/" + hero,
+      headers: { "x-user-id": other, "idempotency-key": crypto.randomUUID() },
+      payload: { x: 85, expectedUpdatedAt: "2025-01-01T00:00:00.000Z" } });
+    expect(offFloorPatch.statusCode).toBe(404);
+    expect(offFloorPatch.body).not.toContain(token().updatedAt);
     const waiting = await snapshot(other);
     for (const secret of [cellar, hero, privateArt, "secret-wall", "secret-light", "tok_secret", "tok_prepared", exit.label, linkId]) expect(waiting.body).not.toContain(secret);
     const preview = await get(path + cellar + "/player-preview?userId=" + player, gm);
@@ -172,7 +190,7 @@ describe("linked floors", () => {
     expect((await vision()).levelOffers).toBeUndefined();
     scene().lights = [{ id: "torch", x: 150, y: 225, radius: 175, color: "#f2e1bb" }];
     expect((await vision()).levelOffers).toHaveLength(1);
-    scene().fog = [{ id: "mask", x: 125, y: 225, radius: 80, mode: "hide", hidden: true }];
+    scene().fog = [{ id: "mask", x: 125, y: 225, radius: 80, mode: "hide", hidden: false }];
     expect((await vision()).levelOffers).toBeUndefined();
     expect((await post(ground, travel(), player)).statusCode).toBe(403);
     expect(token().sceneId).toBe(ground);
@@ -180,6 +198,10 @@ describe("linked floors", () => {
 
   it("moves a party and active table atomically, supports one guarded inverse, and retains live session and combat links", async () => {
     await connectFloors("gm");
+    const cover = createTimestamped("cover", { sceneId: ground, sourceTokenId: hero, targetTokenId: companion, level: "half" as const, createdByUserId: gm });
+    scene().coverOverrides = [cover];
+    scene().annotations = [createTimestamped("ann", { sceneId: ground, kind: "template" as const, createdByUserId: gm,
+      points: [{ x: 100, y: 200 }], affectedTokenIds: [hero, companion], color: "#f2d1ab" })];
     store.state.combats.push(createTimestamped("combat", {
       campaignId: scene().campaignId, active: true, round: 1, turnIndex: 0,
       combatants: [{ id: "a", tokenId: hero, name: "Hero", initiative: 11, defeated: false }],
@@ -201,6 +223,9 @@ describe("linked floors", () => {
     expect(response.json().movedCount).toBe(2);
     expect(scene(cellar).active).toBe(true);
     expect(scene().active).toBe(false);
+    expect(scene().coverOverrides).toEqual([]);
+    expect(scene().annotations[0]!.affectedTokenIds).toEqual([]);
+    expect((await snapshot()).body).not.toContain(cover.id);
     expect(token().sceneId).toBe(cellar);
     expect(token(companion).sceneId).toBe(cellar);
     expect([token().x, token().y]).not.toEqual([token(companion).x, token(companion).y]);
@@ -211,6 +236,8 @@ describe("linked floors", () => {
     expect(token()).toMatchObject({ sceneId: ground, x: 100, y: 200 });
     expect(token(companion)).toMatchObject({ sceneId: ground, x: 250, y: 200 });
     expect(scene().active).toBe(true);
+    expect(scene().coverOverrides).toEqual([cover]);
+    expect(scene().annotations[0]!.affectedTokenIds).toEqual([hero, companion]);
     expect(scene().levels?.undo).toBeUndefined();
     expect((await post(ground, inverse)).statusCode).toBe(409);
     expect((await post(ground, party())).statusCode).toBe(200);
@@ -236,9 +263,49 @@ describe("linked floors", () => {
       for (const secret of [cellar, hero, linkId, entry.label, exit.label, privateArt]) expect(events.join("")).not.toContain(secret);
       expect((await get(campaign + "/presence", other)).body).not.toContain(cellar);
       expect((await get(campaign + "/presence", gm)).body).toContain(cellar);
+      const after: string[] = [];
+      visitor.on("message", (message: unknown) => after.push(String(message)));
+      const conceal = await app.inject({ method: "PATCH", url: "/api/v1/tokens/" + hero,
+        headers: { "x-user-id": gm, "idempotency-key": crypto.randomUUID() },
+        payload: { x: 450, hidden: true, expectedUpdatedAt: token().updatedAt } });
+      expect(conceal.statusCode, conceal.body).toBe(200);
+      await expect.poll(() => after.some((message) => JSON.parse(message).type === "scene.levels.changed")).toBe(true);
+      expect((await get(path + cellar)).statusCode).toBe(404);
+      expect((await snapshot()).body).not.toContain(privateArt);
     } finally {
       watcher.terminate(); visitor.terminate(); socketA.destroy(); socketB.destroy();
     }
+  });
+
+  it("keeps initiative and session links scoped to each seat and revokes access after reassignment", async () => {
+    await connectFloors();
+    expect((await post(ground, travel(), player)).statusCode).toBe(200);
+    store.state.campaignSessions.push(createTimestamped("session", {
+      campaignId: scene().campaignId, sceneIds: [ground, cellar], encounterIds: [], title: "At the tower", status: "live" as const,
+      agenda: "", notes: "", number: 2, createdBy: gm, updatedBy: gm,
+    }));
+    store.state.combats.push(createTimestamped("combat", {
+      campaignId: scene().campaignId, active: true, round: 2, turnIndex: 0,
+      combatants: [
+        { id: "a", tokenId: hero, name: "Cellar explorer", initiative: 14, defeated: false },
+        { id: "b", tokenId: companion, name: "Watch captain", initiative: 11, defeated: false },
+      ],
+    }));
+    const waiting = await snapshot(other);
+    expect(waiting.body).not.toContain("Cellar explorer");
+    expect(waiting.body).not.toContain(hero);
+    expect(waiting.body).not.toContain(cellar);
+    expect(waiting.json().combats[0].turnPresentation).toEqual({ nextCombatantId: "b" });
+    expect(waiting.json().campaignSessions[0].sceneIds).toEqual([ground]);
+    const inside = (await snapshot()).json();
+    expect(inside.combats[0].turnPresentation).toEqual({ currentCombatantId: "a" });
+    expect(inside.campaignSessions[0].sceneIds).toEqual([cellar]);
+    token().ownerUserIds = [other];
+    token().actorId = undefined;
+    expect((await get(path + cellar)).statusCode).toBe(404);
+    expect((await get(path + cellar, other)).statusCode).toBe(200);
+    store.state.members.find((member) => member.userId === other)!.role = "observer";
+    expect((await get(path + cellar, other)).statusCode).toBe(404);
   });
 
   it("copies only complete pairs and round-trips a split party with new scene and token IDs and no live undo", async () => {

@@ -41,9 +41,9 @@ export function validArchivedLevels(value: unknown, width: unknown, height: unkn
 export { pairedLink } from "@open-tabletop/core";
 
 export function levelParty(state: EngineState, campaignId: string, userId?: string): (token: Token) => boolean {
+  const active = new Set(state.users.filter((user) => !user.disabledAt).map((user) => user.id));
   const members = new Set(state.members.filter((member) => member.campaignId === campaignId && member.role === "player" &&
-    (!userId || userId === member.userId)).map((member) => member.userId));
-  for (const user of state.users) if (user.disabledAt) members.delete(user.id);
+    active.has(member.userId) && (!userId || userId === member.userId)).map((member) => member.userId));
   return levelPartyMember(state.actors, campaignId, members);
 }
 

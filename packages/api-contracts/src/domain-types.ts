@@ -333,6 +333,9 @@ export interface SceneLevelTransfer {
   at: string;
   activated: boolean;
   tokens: Array<{ id: ID; x: number; y: number; admitted: boolean }>;
+  /** Temporary map-local references restored only by an unchanged inverse. */
+  priorCoverOverrides?: SceneCoverOverride[];
+  priorTemplateTargets?: Array<{ annotationId: ID; tokenIds: ID[] }>;
 }
 
 /** The GM edits paired links. Each floor is a complete scene with its own vision model. */

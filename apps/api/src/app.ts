@@ -4659,6 +4659,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
     const manager = canManageLevels(store, userId, campaignId);
     const command = request.body;
+    if (!command || !["connect", "remove", "travel", "undo"].includes(command.action) ||
+      (command.action === "travel" && !Array.isArray(command.tokens))) return badRequest(reply, "Choose a valid level command");
     if (!manager && command.action !== "travel") return forbidden(reply, "Only the GM can edit passages or undo a crossing");
     const activates = command.action === "travel" ? command.activate : command.action === "undo" && scene.levels?.undo?.activated;
     if (activates && (!manager || !canCampaign(store, userId, campaignId, "scene.activate"))) return forbidden(reply, "Switching the table requires scene.activate");
@@ -5199,6 +5201,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const requiredPermission: PermissionName = kind === "ping" || kind === "ruler" ? "scene.read" : "scene.update";
     const allowed = requiredPermission === "scene.update" ? requireScenePermission(store, reply, request.headers, scene, "scene.update") : requireCampaignPermissionForUser(store, reply, request.headers, userId, campaignId, requiredPermission);
     if (allowed !== true) return allowed;
+    if (requiredPermission === "scene.read" && !canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
     if (body.visibility === "gm" && !canCampaign(store, userId, campaignId, "token.reveal")) return forbidden(reply, "GM annotations require token.reveal permission");
     const normalized = normalizeSceneAnnotationInput(scene, userId, body, kind);
     if ("error" in normalized) return badRequest(reply, normalized.error);
@@ -5609,6 +5612,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
+    if (scene.levels && !canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
     const campaign = store.state.campaigns.find((item) => item.id === campaignId)!;
     const linkedActor = typeof request.body.actorId === "string" ? store.state.actors.find((actor) => actor.id === request.body.actorId && actor.campaignId === campaignId) : undefined;
     if (linkedActor && !dndCharacterIsApproved(campaign, linkedActor, actorItems(store, linkedActor))) {
@@ -5772,7 +5776,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     Object.assign(token, patch, { updatedAt: nowIso() });
     store.save();
     if (scene) {
-      broadcast(createEvent({ campaignId: scene.campaignId, type: moved ? "token.moved" : "token.updated", targetId: token.id, payload: token }));
+      const changesAccess = scene.levels && ["actorId", "ownerUserIds", "hidden", "layer"].some((key) => key in patch);
+      broadcast(createEvent({ campaignId: scene.campaignId, type: moved && !changesAccess ? "token.moved" : "token.updated", targetId: token.id, payload: token }));
     }
     return token;
   });
@@ -18388,6 +18393,7 @@ function proposalChangePayloadVisibleToUser(state: EngineState, userId: string, 
   if (change.entity === "world") return permissions.includes("world.read") && canViewPrep;
   if (change.entity === "scene") {
     const existing = changeId ? state.scenes.find((scene) => scene.id === changeId && scene.campaignId === campaignId) : undefined;
+    if (existing?.levels && !canViewPrep) return seatFloors(state, campaignId, userId)?.has(existing.id) ?? existing.active;
     const active = typeof change.data.active === "boolean" ? change.data.active : (existing?.active ?? false);
     return canViewPrep || active;
   }
@@ -18395,8 +18401,9 @@ function proposalChangePayloadVisibleToUser(state: EngineState, userId: string, 
     const existing = changeId ? state.tokens.find((token) => token.id === changeId) : undefined;
     const sceneId = typeof change.data.sceneId === "string" ? change.data.sceneId : existing?.sceneId;
     const scene = sceneId ? state.scenes.find((candidate) => candidate.id === sceneId && candidate.campaignId === campaignId) : undefined;
-    if (!scene || (!scene.active && !canViewPrep)) return false;
+    if (!scene) return false;
     if (canViewPrep) return true;
+    if (!(scene.levels ? seatFloors(state, campaignId, userId)?.has(scene.id) ?? scene.active : scene.active)) return false;
     const hidden = typeof change.data.hidden === "boolean" ? change.data.hidden : (existing?.hidden ?? false);
     const layer = change.data.layer === "map" || change.data.layer === "player" || change.data.layer === "gm" ? change.data.layer : (existing?.layer ?? "player");
     return !hidden && layer === "player";
@@ -20675,6 +20682,7 @@ function sharedMutationCallerMayMutate(store: StateStore, userId: string, pathna
   if (world) return campaignPermission(world.campaignId, method === "DELETE" ? "world.delete" : "world.update");
   const scene = store.state.scenes.find((candidate) => candidate.id === record.id);
   if (scene) {
+    if (scene.levels && !canReadSceneRecord(store, userId, scene)) return false;
     if (/\/compendium-monster-placements(?:\/[^/]+\/history)?$/.test(pathname)) {
       const undo = pathname.endsWith("/history") && isRecord(body) && body.direction === "undo";
       return canReadSceneRecord(store, userId, scene) && campaignPermission(scene.campaignId, undo ? "actor.delete" : "actor.create") && campaignPermission(scene.campaignId, undo ? "token.delete" : "token.create");
@@ -20688,7 +20696,9 @@ function sharedMutationCallerMayMutate(store: StateStore, userId: string, pathna
   }
   const token = store.state.tokens.find((candidate) => candidate.id === record.id);
   if (token) {
-    const campaignId = store.state.scenes.find((candidate) => candidate.id === token.sceneId)?.campaignId;
+    const floor = store.state.scenes.find((candidate) => candidate.id === token.sceneId);
+    if (floor?.levels && (!canReadSceneRecord(store, userId, floor) || !isTokenVisibleToUser(store, userId, floor.campaignId, token))) return false;
+    const campaignId = floor?.campaignId;
     if (/\/target$/.test(pathname)) return campaignPermission(campaignId, "token.read");
     if (method === "DELETE") return campaignPermission(campaignId, "token.delete");
     const patch = isRecord(body) ? body : {};
@@ -21304,6 +21314,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     const authorizationHash = idempotencyAuthorizationHash(store, request.headers, record.userId);
     if (!authorizationHash || authorizationHash !== record.authorizationHash) return false;
     if (record.userId && !cardDeckReplayAllowed(store, request, record.userId)) return false;
+    if (record.userId && !sceneReplayAllowed(store, request, record.userId)) return false;
     Reflect.set(request, idempotencyReplaySymbol, true);
     const replayHeaders = scimReplayResponseHeaders(record.path, record.responseBody, record.statusCode);
     for (const [name, value] of Object.entries(replayHeaders)) reply.header(name, value);
@@ -21583,7 +21594,7 @@ function createTokenVisibilityCache(): TokenVisibilityCache {
 }
 
 function visibleTokensForUser(store: StateStore, userId: string, campaignId: string, tokens: Token[], cache?: TokenVisibilityCache): Token[] {
-  if (canReadHiddenTokens(store, userId, campaignId)) return tokens;
+  if (canReadHiddenTokens(store, userId, campaignId) && canAccessPreparedScenes(store, userId, campaignId)) return tokens;
   const visibilityCache = cache ?? createTokenVisibilityCache();
   return tokens.filter((token) => isTokenVisibleToUser(store, userId, campaignId, token, tokens, visibilityCache));
 }
@@ -21599,9 +21610,8 @@ function canMoveToken(store: StateStore, userId: string, campaignId: string, tok
 }
 
 function isTokenVisibleToUser(store: StateStore, userId: string, campaignId: string, token: Token, sceneTokens?: Token[], cache?: TokenVisibilityCache): boolean {
-  if (canReadHiddenTokens(store, userId, campaignId)) return true;
-  if (tokenLayer(token) === "gm") return false;
-  if (token.hidden) return false;
+  const canReveal = canReadHiddenTokens(store, userId, campaignId);
+  if (!canReveal && (tokenLayer(token) === "gm" || token.hidden)) return false;
   const scene = store.state.scenes.find((item) => item.id === token.sceneId);
   if (!scene) return false;
   if (scene.levels) {
@@ -21614,6 +21624,7 @@ function isTokenVisibleToUser(store: StateStore, userId: string, campaignId: str
     }
     if (!access.has(scene.id)) return false;
   }
+  if (canReveal) return true;
   if (isTokenOwnedByUser(store, userId, token)) return true;
   return isScenePositionVisible(store, userId, scene, centerOfToken(token), cache, sceneTokens);
 }
@@ -22564,6 +22575,10 @@ function realtimeClientAuthorizationIsCurrent(store: StateStore, client: Realtim
   return !campaign.organizationId || activeOrganizationIdForUser(store, client.userId, session.activeOrganizationId) === campaign.organizationId;
 }
 
+function levelRefreshEvent(event: EngineEvent): EngineEvent {
+  return { ...event, type: "scene.levels.changed", targetId: event.campaignId, actorUserId: undefined, payload: { refreshRequired: true } };
+}
+
 function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: string | undefined, visibilityCache?: TokenVisibilityCache): EngineEvent | undefined {
   if (!userId || !canCampaign(store, userId, event.campaignId, "campaign.read")) return undefined;
   if (event.type === "scene.levels.changed") return canCampaign(store, userId, event.campaignId, "scene.read")
@@ -22685,6 +22700,11 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
   if (event.type.startsWith("actor.")) {
     if (!canCampaign(store, userId, event.campaignId, "actor.read")) return undefined;
     const actor = actorFromRealtimeEvent(store, event);
+    if (actor && event.type === "actor.updated" && !canAccessPreparedScenes(store, userId, event.campaignId) &&
+      store.state.tokens.some((token) => token.actorId === actor.id && store.state.scenes.some((floor) => floor.id === token.sceneId && floor.levels))) {
+      // Actor ownership can change which seats follow a token between floors.
+      return levelRefreshEvent(event);
+    }
     if (!actor) return canReadActorPrivateData(store, userId, event.campaignId) ? event : redactedRealtimeEvent(event, redactedTargetPayload(event.targetId));
     if (canReadActorPrivateData(store, userId, actor.campaignId, actor)) return event;
     return redactedRealtimeEvent(event, redactedActorPayload(actor));
@@ -22721,9 +22741,11 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
     const scene = event.payload as Partial<Scene> | undefined;
     const storedScene = store.state.scenes.find((candidate) => candidate.id === (scene?.id ?? event.targetId) && candidate.campaignId === event.campaignId);
     const readableScene = storedScene ?? (scene?.campaignId === event.campaignId && typeof scene.active === "boolean" ? (scene as Scene) : undefined);
-    if (readableScene && !canReadSceneRecord(store, userId, readableScene)) return undefined;
+    if (readableScene && !canReadSceneRecord(store, userId, readableScene)) {
+      return event.type === "scene.activated" && readableScene.levels ? levelRefreshEvent(event) : undefined;
+    }
     if (!readableScene && !canAccessPreparedScenes(store, userId, event.campaignId)) return undefined;
-    if (scene && (Array.isArray(scene.annotations) || Array.isArray(scene.foregroundTiles))) return redactedRealtimeEvent(event, scenePayloadForUser(store, userId, scene as Scene));
+    if (scene && (Array.isArray(scene.annotations) || Array.isArray(scene.foregroundTiles) || scene.levels)) return redactedRealtimeEvent(event, scenePayloadForUser(store, userId, scene as Scene));
     if (scene && "fogHistory" in scene && !canCampaign(store, userId, event.campaignId, "token.reveal")) {
       const { fogHistory: _fogHistory, ...playerScene } = scene;
       return { ...event, payload: withoutSceneEditHistory(playerScene as Scene) };
@@ -22750,6 +22772,11 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
   const campaignId = campaignIdForScene(store, token.sceneId) ?? event.campaignId;
   if (!canCampaign(store, userId, campaignId, "campaign.read")) return undefined;
   const scene = store.state.scenes.find((candidate) => candidate.id === token.sceneId && candidate.campaignId === campaignId);
+  // A creation, assignment or deletion can grant or revoke a whole floor.
+  // Refresh the old seat too, even when it can no longer read that floor.
+  if (scene?.levels && event.type !== "token.moved" && !canAccessPreparedScenes(store, userId, campaignId)) {
+    return canCampaign(store, userId, campaignId, "scene.read") ? levelRefreshEvent(event) : undefined;
+  }
   if (!scene || !canReadSceneRecord(store, userId, scene)) return undefined;
   if (isTokenVisibleToUser(store, userId, campaignId, token as Token, undefined, visibilityCache)) return event;
   return { ...event, type: "scene.updated", targetId: token.sceneId, payload: { id: token.sceneId, redacted: true } };
@@ -22911,17 +22938,36 @@ function nextCombatantInTurnOrder(combat: Combat): Combat["combatants"][number] 
   return undefined;
 }
 
+/** Splitting a location must not disclose another floor's token IDs through
+ * initiative. Standalone scene combat keeps its existing campaign semantics. */
+function hiddenCombatTokensOnLevels(store: StateStore, userId: string, campaignId: string, ids: string[]): Set<string> {
+  const floors = new Set(store.state.scenes.filter((scene) => scene.campaignId === campaignId && scene.levels).map((scene) => scene.id));
+  const hidden = new Set<string>();
+  if (!floors.size || !ids.length) return hidden;
+  const targets = new Set(ids);
+  const cache = createTokenVisibilityCache();
+  for (const token of store.state.tokens) {
+    if (targets.has(token.id) && floors.has(token.sceneId) && !isTokenVisibleToUser(store, userId, campaignId, token, undefined, cache)) hidden.add(token.id);
+  }
+  return hidden;
+}
+
 function combatPayloadForUser(store: StateStore, userId: string, combat: Combat): Combat {
   const canManage = canCampaign(store, userId, combat.campaignId, "combat.manage");
   const activeCombatant = combat.combatants[combat.turnIndex];
   const activeCombatantId = activeCombatant?.id;
   const nextCombatant = nextCombatantInTurnOrder(combat);
-  const canPresent = (combatant: Combat["combatants"][number] | undefined) => combatant && (canManage || combatant.hidden !== true);
+  const hidden = canManage ? new Set<string>() : hiddenCombatTokensOnLevels(store, userId, combat.campaignId, combat.combatants.map((item) => item.tokenId));
+  const canPresent = (combatant: Combat["combatants"][number] | undefined) => combatant && (canManage || (combatant.hidden !== true && !hidden.has(combatant.tokenId)));
+  if (hidden.size && combat.actions) {
+    const actors = new Set(combat.combatants.filter((item) => hidden.has(item.tokenId)).map((item) => item.actorId));
+    combat = { ...combat, actions: combat.actions.filter((action) => !actors.has(action.actorId) && !action.targetActorIds.some((id) => actors.has(id))) };
+  }
   const turnPresentation: NonNullable<Combat["turnPresentation"]> = {
     ...(canPresent(activeCombatant) ? { currentCombatantId: activeCombatant!.id } : {}),
     ...(canPresent(nextCombatant) ? { nextCombatantId: nextCombatant!.id } : {}),
   };
-  const visibleCombatants = combat.combatants.filter((combatant) => canManage || combatant.hidden !== true);
+  const visibleCombatants = combat.combatants.filter(canPresent);
   const visibleTurnIndex = activeCombatantId
     ? Math.max(
         0,
@@ -23009,9 +23055,12 @@ function combatAuditLogPayloadForUser(store: StateStore, userId: string, campaig
 
 function combatAuditValueForUser(store: StateStore, userId: string, campaignId: string, value: unknown): unknown {
   if (!isRecord(value) || !Array.isArray(value.combatants)) return value;
+  const hidden = canCampaign(store, userId, campaignId, "combat.manage") ? new Set<string>() :
+    hiddenCombatTokensOnLevels(store, userId, campaignId, value.combatants.flatMap((combatant) =>
+      isRecord(combatant) && typeof combatant.tokenId === "string" ? [combatant.tokenId] : []));
   return {
     ...value,
-    combatants: value.combatants.map((combatant) => {
+    combatants: value.combatants.filter((combatant) => !isRecord(combatant) || typeof combatant.tokenId !== "string" || !hidden.has(combatant.tokenId)).map((combatant) => {
       if (!isRecord(combatant) || typeof combatant.actorId !== "string" || canReadActorPrivateDataById(store, userId, campaignId, combatant.actorId)) return combatant;
       const redacted = { ...combatant };
       delete redacted.conditions;
@@ -24852,10 +24901,13 @@ function undoSceneEdit(scene: Scene, tokens: Token[]): SceneEditSnapshot | undef
   scene.fog = restored.fog;
   scene.walls = restored.walls;
   scene.lights = restored.lights;
-  scene.annotations = restored.annotations;
+  // An older snapshot can predate a crossing, deletion or token replacement.
+  const present = new Set(tokens.filter((token) => token.sceneId === scene.id).map((token) => token.id));
+  scene.annotations = restored.annotations.map((annotation) => annotation.affectedTokenIds ?
+    { ...annotation, affectedTokenIds: annotation.affectedTokenIds.filter((id) => present.has(id)) } : annotation);
   scene.foregroundTiles = restored.foregroundTiles;
   scene.difficultTerrain = restored.difficultTerrain ?? [];
-  scene.coverOverrides = restored.coverOverrides ?? [];
+  scene.coverOverrides = (restored.coverOverrides ?? []).filter((cover) => present.has(cover.sourceTokenId) && present.has(cover.targetTokenId));
   scene.metadata = restored.metadata;
   scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
   return last;
@@ -24933,11 +24985,12 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
   const { fogHistory: _fogHistory, ...playerScene } = result;
   const privateIds = new Set((scene.annotations ?? []).filter((annotation) => !sceneAnnotationIsPublic(annotation)).map((annotation) => annotation.id));
   const publicAnnotations = (scene.annotations ?? []).filter(sceneAnnotationIsPublic);
-  const visibleTokenIds = publicAnnotations.some((annotation) => annotation.affectedTokenIds?.length)
+  const visibleTokenIds = scene.coverOverrides?.length || publicAnnotations.some((annotation) => annotation.affectedTokenIds?.length)
     ? new Set(visibleTokensForUser(store, userId, scene.campaignId, store.state.tokens.filter((token) => token.sceneId === scene.id)).map((token) => token.id))
     : new Set<string>();
   return {
     ...playerScene,
+    ...(scene.coverOverrides ? { coverOverrides: scene.coverOverrides.filter((cover) => visibleTokenIds.has(cover.sourceTokenId) && visibleTokenIds.has(cover.targetTokenId)) } : {}),
     annotations: publicAnnotations.map((annotation) => annotation.affectedTokenIds ? { ...annotation, affectedTokenIds: annotation.affectedTokenIds.filter((id) => visibleTokenIds.has(id)) } : annotation),
     ...(scene.annotationHistory ? { annotationHistory: scene.annotationHistory.filter((entry) => sceneAnnotationIsPublic(entry) && !privateIds.has(entry.annotationId)).map((entry) => entry.affectedTokenIds ? { ...entry, affectedTokenIds: entry.affectedTokenIds.filter((id) => visibleTokenIds.has(id)) } : entry) } : {}),
   };
@@ -25316,6 +25369,25 @@ function canReadSceneRecord(store: StateStore, userId: string, scene: Scene): bo
   if (!canScenePermission(store, userId, scene, "scene.read")) return false;
   if (canAccessPreparedScenes(store, userId, scene.campaignId) || hasDelegatedScenePermission(scene, userId, "scene.read")) return true;
   return scene.levels ? seatFloors(store.state, scene.campaignId, userId)?.has(scene.id) ?? scene.active : scene.active;
+}
+
+/** A membership hash cannot encode changes of floor, token control or sight.
+ * Level acknowledgements contain no map data and remain safe after a crossing. */
+function sceneReplayAllowed(store: StateStore, request: FastifyRequest, userId: string): boolean {
+  const route = request.routeOptions.url;
+  if (!route || !isRecord(request.params)) return true;
+  if (route.startsWith("/api/v1/scenes/:sceneId") && route !== "/api/v1/scenes/:sceneId/levels") {
+    const { sceneId } = request.params;
+    const scene = store.state.scenes.find((floor) => floor.id === sceneId);
+    return !scene || canReadSceneRecord(store, userId, scene);
+  }
+  if (route.startsWith("/api/v1/tokens/:tokenId")) {
+    const { tokenId } = request.params;
+    const token = store.state.tokens.find((piece) => piece.id === tokenId);
+    const scene = token && store.state.scenes.find((floor) => floor.id === token.sceneId);
+    if (scene?.levels) return canReadSceneRecord(store, userId, scene) && isTokenVisibleToUser(store, userId, scene.campaignId, token!);
+  }
+  return true;
 }
 
 function readableScenesForUser(store: StateStore, userId: string, campaignId: string): Scene[] {
