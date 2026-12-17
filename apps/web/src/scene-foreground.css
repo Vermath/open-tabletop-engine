@@ -268,9 +268,29 @@
 .foreground-entry > div { flex: 1; min-width: 0; }
 .foreground-entry strong { color: var(--accent-strong); font: 650 var(--type-title) var(--font-display); }
 .foreground-entry p { white-space: pre-wrap; margin: var(--space-1) 0 0; line-height: 1.4; }
-@media (max-width: 1260px), (max-height: 720px) {
+@media (max-width: 1499px), (max-height: 720px) {
   .scene-canvas-tools > .ghost-button { width: 40px; min-height: 40px; padding: 0; justify-content: center; }
   .scene-canvas-tools > .ghost-button > span { display: none; }
+}
+/* The collapsed zoom dock reserves a 104px margin at desktop sizes. Keep
+   compact tools in it when the inspector leaves room for only one column. */
+@media (min-width: 901px) and (max-width: 1250px) {
+  .scene-canvas-tools:has(> .ghost-button):not(:has(.foreground-placement-bar)) {
+    display: grid;
+    grid-template-columns: repeat(2, 40px);
+  }
+  .map-play-surface > .scene-canvas-tools:has(> .level-offers) {
+    top: 14px;
+    bottom: auto;
+    left: 112px;
+    max-width: calc(100% - 126px);
+  }
+  .scene-canvas-tools > .level-offers { max-width: 100%; }
+}
+@media (max-width: 900px) {
+  .map-play-surface > .scene-canvas-tools,
+  .map-play-surface:has(> .personal-hotbar) > .scene-canvas-tools { bottom: 72px; }
+  .scene-canvas-tools > .ghost-button { width: 44px; min-height: 44px; }
 }
 @media (max-width: 500px) {
   .foreground-editor fieldset { padding: var(--space-3); }
