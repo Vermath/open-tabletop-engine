@@ -1,0 +1,89 @@
+import { expect, type Page } from "@playwright/test";
+import { test } from "./active-scene-fixture.js";
+import { tableSeat } from "./table-seats.js";
+
+const palette = "Reactions and effects";
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+async function panel(page: Page) {
+  await button(page, palette).click();
+  const dialog = page.getByRole("dialog", { name: palette });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+const messages = (page: Page) => page.locator(".signal-toasts");
+
+test("two seats can react, aim by drag or keyboard and quiet a table without marking the map", async ({ page, browser, baseURL, activeTestScene }, info) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1366, height: 810 });
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
+  const player = await context.newPage();
+  const failures: string[] = [];
+  for (const client of [page, player]) client.on("pageerror", (error) => failures.push(error.message));
+  const cast = (client: Page) => client.locator(".signal-layer");
+  async function evidence(client: Page, name: string) {
+    if (process.env.OTTE_E2E_EVIDENCE) await client.screenshot({ path: info.outputPath(name + ".png") });
+  }
+  try {
+    await Promise.all([tableSeat(page, "gm"), tableSeat(player, "player")]);
+    for (const client of [page, player]) {
+      await expect(client.locator(".scene-board")).toHaveAccessibleName(activeTestScene.name + " interactive battle map");
+      await expect(client.locator('.session-pulse[data-connection-state="connected"]')).toBeVisible();
+      await expect(cast(client)).toBeAttached();
+    }
+    const board = page.locator(".scene-board");
+    const original = await board.locator(".token").count();
+    const choices = await panel(player);
+    await expect(choices.getByRole("button", { name: "Cheer" })).toBeEnabled();
+    await evidence(player, "player-effects");
+    await choices.getByRole("button", { name: "Cheer" }).tap();
+    await expect(messages(page)).toContainText("cheers!");
+    await expect(messages(player)).toContainText("cheers!");
+    await evidence(page, "reaction");
+    const gmPanel = await panel(page);
+    await evidence(page, "effects");
+    await gmPanel.getByRole("button", { name: "Lightning" }).click();
+    const target = button(page, "Aim map effect");
+    await expect(target).toBeFocused();
+    const bounds = (await target.boundingBox())!;
+    const x = bounds.x + bounds.width * .4;
+    const y = bounds.y + bounds.height * .4;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + bounds.width * .25, y + bounds.height * .17, { steps: 3 });
+    await expect(target.locator("line")).toBeAttached();
+    await evidence(page, "aim");
+    await page.mouse.up();
+    await expect(target).toHaveCount(0);
+    await expect(cast(player)).toHaveAttribute("data-still", "true");
+    await expect(cast(player)).toHaveAttribute("data-cast", "lightning");
+    await expect(messages(player)).toContainText("casts Lightning");
+    await evidence(player, "still-lightning");
+    await expect(cast(player)).not.toHaveAttribute("data-cast", "lightning");
+    await (await panel(player)).getByRole("button", { name: "Healing" }).tap();
+    const playerAim = button(player, "Aim map effect");
+    await expect(playerAim).toBeFocused();
+    await playerAim.press("ArrowLeft");
+    await playerAim.press("Space");
+    await playerAim.press("ArrowRight");
+    await playerAim.press("Enter");
+    await expect(cast(page)).toHaveAttribute("data-cast", "bloom");
+    await expect(messages(page)).toContainText("casts Healing");
+    await expect(cast(page)).not.toHaveAttribute("data-cast", "bloom");
+    await (await panel(page)).getByRole("button", { name: "Fireball" }).click();
+    await target.press("Escape");
+    await expect(target).toHaveCount(0);
+    await expect(board.locator(".token")).toHaveCount(original);
+    const quiet = await panel(player);
+    await quiet.getByRole("checkbox").check();
+    await expect(quiet.getByRole("button", { name: "Wow" })).toBeDisabled();
+    await button(player, "Close reactions and effects").tap();
+    await (await panel(page)).getByRole("button", { name: "Love" }).click();
+    await expect(messages(page)).toContainText("sends love");
+    await expect(messages(player)).toBeEmpty();
+    await player.reload();
+    await expect((await panel(player)).getByRole("checkbox")).toBeChecked();
+    expect(failures).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});

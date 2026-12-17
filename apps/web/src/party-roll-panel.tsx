@@ -87,8 +87,8 @@ export function PartyRollPanel({ campaignId, currentUserId, canManage, requests,
   return <div className="party-roll-control">
     {!canManage && first && <button type="button" className="primary-button" disabled={busy}
       onClick={() => void answer(first.entry.id, first.row.actorId)}>Roll {first.entry.label} · {first.row.actorName}</button>}
-    <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={() => { setError(""); setOpen(true); }}>
-      <Dices size={16} aria-hidden="true" /> {canManage ? "Party rolls" : "My rolls"}
+    <button type="button" className="ghost-button" aria-haspopup="dialog" title={canManage ? "Party rolls" : "My rolls"} onClick={() => { setError(""); setOpen(true); }}>
+      <Dices size={16} aria-hidden="true" /> <span className="party-roll-label">{canManage ? "Party rolls" : "My rolls"}</span>
       {pending.length > 0 && <span aria-label={`${pending.length} pending`}>{pending.length}</span>}
     </button>
     {!open && error && <span role="alert">{error}</span>}

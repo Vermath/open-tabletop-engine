@@ -4446,6 +4446,7 @@ export function App() {
           {workspaceMode === "live" && liveMember && <LiveTableActions
             key={`${campaignId}:${currentUserId}:${liveMember.role}`}
             member={liveMember} snapshot={snapshot} canManage={canManagePartyRolls}
+            table={tableSignals} sceneId={selectedScene?.id} showMap={sceneWorkspaceHidden ? toggleInspector : undefined}
             canRoll={hasPermission("dice.roll") && hasPermission("actor.read")}
             onUpdate={applyTableTools}
             onRefresh={async () => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
@@ -4571,6 +4572,7 @@ export function App() {
             <div className="map-play-surface">
               {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
               {selectedScene ? <LiveSceneCanvas
+                tableSignals={workspaceMode === "live" && !sceneWorkspaceHidden && liveMember?.permissions.includes("chat.read") ? tableSignals : undefined}
                 {...(!blankCanvasDemoOpen && !playerPreview.open && sceneLevelControls({ requests, refresh, selectScene, createScene, hasPermission, scenes: orderedScenes, currentSceneId: () => realtimeSelectionRef.current.sceneId }))}
                 onSaveForeground={hasPermission("campaign.update") && hasPermission("scene.update") && hasPermission("token.reveal") && !blankCanvasDemoOpen && !playerPreview.open
                   ? async (scene, foregroundTile) => {

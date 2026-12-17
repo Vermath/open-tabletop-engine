@@ -6,10 +6,36 @@
 
 .live-table-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .live-table-actions > .party-roll-control { min-width: 0; }
+.live-table-actions:has(.signal-launcher) .party-roll-control > .ghost-button { min-width: 36px; min-height: 36px; padding-inline: 8px; }
+.live-table-actions:has(.signal-launcher) .party-roll-control > .ghost-button svg { flex: none; }
 .live-table-actions > .party-roll-control > button { min-width: 0; }
 .live-table-actions:empty { display: none; }
 @media (max-width: 1099px) {
   .workspace .topbar > .live-table-actions { grid-column: 1 / -1; justify-content: flex-end; }
+  .rail-live + .workspace .topbar:has(> .live-table-actions):not(:has(.party-roll-control > .primary-button)) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "title rolls actions" "scenes scenes create" "filters filters filters";
+    column-gap: 6px;
+  }
+  .rail-live + .workspace .topbar:not(:has(.party-roll-control > .primary-button)) > .live-table-actions { grid-area: rolls; }
+  .rail-live + .workspace .topbar .live-table-actions :is(.signal-launcher, .table-tools-launcher, .party-roll-control > .ghost-button),
+  .rail-live + .workspace .topbar:has(.live-table-actions) .workspace-view-actions .inspector-toggle {
+    min-width: 42px;
+    min-height: 44px;
+    padding-inline: 6px;
+    justify-content: center;
+  }
+  .rail-live + .workspace .topbar:has(.live-table-actions) .inspector-toggle-label { display: none; }
+  .live-table-actions .party-roll-label { position: absolute; height: 1px; width: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .live-table-actions .party-roll-control > .primary-button { white-space: normal; overflow-wrap: anywhere; }
+  .live-table-actions .table-tools-control .table-tools-launcher { max-width: 82px; }
+}
+@media (max-width: 470px) {
+  .rail-live + .workspace .topbar:has(> .live-table-actions) { padding-inline: 8px; }
+  .rail-live + .workspace .topbar:has(> .live-table-actions) .session-pulse { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .rail-live + .workspace .topbar .live-table-actions { gap: 4px; }
+  .rail-live + .workspace .topbar .inspector-toggle .inspector-unread-badge { position: absolute; inset: auto 2px -6px; }
+  .rail-live + .workspace .topbar .inspector-toggle { position: relative; }
 }
 @media (min-width: 1100px) {
   .shell:not([data-table-focus]) .rail-live + .workspace .topbar:has(> .live-table-actions) {
