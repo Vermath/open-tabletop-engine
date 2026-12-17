@@ -1,4 +1,5 @@
 import type { Dice3dPreferenceEnvironment } from "./dice-3d.js";
+import { tableInviteUrl, tableRoot, tableStorageKey } from "./table-path.js";
 
 export function initialResetToken(): string {
   return new URLSearchParams(window.location.search).get("token") ?? "";
@@ -22,24 +23,24 @@ export function initialResetMode(): boolean {
 }
 
 export function clearResetUrl(): void {
-  const nextPath = window.location.pathname.endsWith("/reset-password") ? "/" : window.location.pathname;
+  const nextPath = window.location.pathname.endsWith("/reset-password") ? tableRoot : window.location.pathname;
   window.history.replaceState(null, "", nextPath || "/");
 }
 
 export function clearJoinUrl(): void {
   if (window.location.pathname.endsWith("/join") || new URLSearchParams(window.location.search).has("invite")) {
-    window.history.replaceState(null, "", "/");
+    window.history.replaceState(null, "", tableRoot);
   }
 }
 
 export function absoluteInviteUrl(acceptUrl: string): string {
-  return new URL(acceptUrl, window.location.origin).toString();
+  return tableInviteUrl(acceptUrl, window.location.origin);
 }
 
 export function initialSavedDiceFormulas(): string[] {
   const fallback = ["1d20+5", "2d20kh1+5", "2d20kl1+5", "1d8+3", "2d6"];
   try {
-    const parsed = JSON.parse(localStorage.getItem("otte:savedDiceFormulas") ?? "[]") as unknown;
+    const parsed = JSON.parse(localStorage.getItem(tableStorageKey("otte:savedDiceFormulas")) ?? "[]") as unknown;
     if (!Array.isArray(parsed)) return fallback;
     const formulas = parsed.filter((value): value is string => typeof value === "string" && value.trim().length > 0).map((value) => value.trim()).slice(0, 12);
     return formulas.length > 0 ? formulas : fallback;
@@ -49,12 +50,12 @@ export function initialSavedDiceFormulas(): string[] {
 }
 
 export function persistSavedDiceFormulas(formulas: string[]): void {
-  localStorage.setItem("otte:savedDiceFormulas", JSON.stringify(formulas.slice(0, 12)));
+  localStorage.setItem(tableStorageKey("otte:savedDiceFormulas"), JSON.stringify(formulas.slice(0, 12)));
 }
 
 export function initialStoredId(key: string, fallback: string): string {
   try {
-    return localStorage.getItem(key) || fallback;
+    return localStorage.getItem(tableStorageKey(key)) || fallback;
   } catch {
     return fallback;
   }
@@ -62,8 +63,8 @@ export function initialStoredId(key: string, fallback: string): string {
 
 export function persistStoredId(key: string, value: string): void {
   try {
-    if (value) localStorage.setItem(key, value);
-    else localStorage.removeItem(key);
+    if (value) localStorage.setItem(tableStorageKey(key), value);
+    else localStorage.removeItem(tableStorageKey(key));
   } catch {
     // Selection persistence is a convenience; private-mode storage failures should not block the table.
   }

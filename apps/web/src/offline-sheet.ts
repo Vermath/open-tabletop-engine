@@ -1,7 +1,8 @@
 import type { Actor } from "@open-tabletop/core";
 import type { ActorCoreStatistics } from "./actor-sheet-data.js";
+import { tableStorageKey } from "./table-path.js";
 
-const key = "otte:offline-sheet:1";
+const key = tableStorageKey("otte:offline-sheet:1");
 
 export interface OfflineSheet {
   actorId: string;
@@ -60,7 +61,7 @@ function validSheet(value: unknown): value is OfflineSheet {
 }
 
 function activeUser(userId: string) {
-  return localStorage.getItem("otte:userId") === userId && localStorage.getItem("otte:sessionTransport") === "cookie";
+  return localStorage.getItem(tableStorageKey("otte:userId")) === userId && localStorage.getItem(tableStorageKey("otte:sessionTransport")) === "cookie";
 }
 
 export function saveOfflineSheet(card: OfflineSheet) {

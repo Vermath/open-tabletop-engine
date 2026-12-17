@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ExternalLink, Grip, Hand, Phone, PhoneOff, X } from "lucide-react";
 import { apiGet } from "./api.js";
+import { tableStorageKey } from "./table-path.js";
 import { useMovablePanel } from "./movable-panel.js";
 import { InterfaceSurface } from "./interface-surfaces.js";
 import "./call-panel.css";
@@ -50,7 +51,7 @@ export function validatedCampaignCall(response: unknown): CampaignCall | null {
 }
 
 export function callConsentStorageKey(origin: string): string {
-  return `otte:callConsent:${origin}`;
+  return tableStorageKey(`otte:callConsent:${origin}`);
 }
 
 type ConsentStorage = Pick<Storage, "getItem" | "setItem">;

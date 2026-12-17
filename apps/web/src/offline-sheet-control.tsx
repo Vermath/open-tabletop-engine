@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { CloudDownload } from "lucide-react";
+import { tableMount } from "./table-path.js";
 import { clearOfflineSheet, personalSheet, readOfflineSheet, saveOfflineSheet, type SheetSource } from "./offline-sheet.js";
 
 export function OfflineSheetControl(source: SheetSource) {
@@ -7,7 +8,7 @@ export function OfflineSheetControl(source: SheetSource) {
   const [saved, setSaved] = useState(readOfflineSheet);
   const [notice, setNotice] = useState("");
   useEffect(() => {
-    if (!import.meta.env.PROD || window.otteDesktop || !navigator.serviceWorker) return;
+    if (!import.meta.env.PROD || window.otteDesktop || tableMount || !navigator.serviceWorker) return;
     let current = true;
     void navigator.serviceWorker.ready.then(registration => {
       if (current && registration.active?.scriptURL === new URL("/table-worker.js", location.href).href) setReady(true);

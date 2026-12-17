@@ -1,10 +1,11 @@
 import type { DndControlledCreatureActionHandoff } from "@open-tabletop/core";
 
 import type { LifecycleDraft } from "./controlled-creatures-panel.js";
+import { tableStorageKey } from "./table-path.js";
 
 export const controlledCreatureHandoffStateVersion = 1;
 export const controlledCreatureHandoffLifetimeMs = 24 * 60 * 60 * 1_000;
-const controlledCreatureHandoffPrefix = "otte:controlled-creature-handoff";
+const controlledCreatureHandoffPrefix = tableStorageKey("otte:controlled-creature-handoff");
 
 export interface ControlledCreatureHandoffScope {
   campaignId: string;

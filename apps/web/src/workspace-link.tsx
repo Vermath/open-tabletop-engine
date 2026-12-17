@@ -2,6 +2,7 @@ import { Check, Link } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { blankCanvasDemoCampaignId } from "./blank-canvas-demo.js";
 import { workspaceSharePath } from "./workspace-route.js";
+import { recordShareUrl } from "./table-path.js";
 import "./workspace-link.css";
 
 interface WorkspaceLinkProps {
@@ -29,7 +30,8 @@ export function WorkspaceLinkButton({ campaignId, kind, id, label }: WorkspaceLi
   if (!path || campaignId === blankCanvasDemoCampaignId) return null;
 
   async function copy() {
-    const url = window.location.origin + path;
+    const relay = window.otteDesktop && await window.otteDesktop.getDesktopStatus().then((status) => status.relay).catch(() => undefined);
+    const url = recordShareUrl(window.location.origin, path, relay);
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);

@@ -2,6 +2,7 @@ import type { PartyRollChoice, PartyRollRequest } from "@open-tabletop/api-contr
 import { Dices, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { apiGet, apiPost } from "./api.js";
+import { tableStorageKey } from "./table-path.js";
 import { errorMessage } from "./sheet-format.js";
 import "./party-roll-panel.css";
 
@@ -21,7 +22,7 @@ export function PartyRollPanel({ campaignId, currentUserId, canManage, requests,
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const requestPath = `/api/v1/campaigns/${encodeURIComponent(campaignId)}/party-roll-requests`;
-  const storageKey = `otte:party-roll-attempt:${campaignId}:${currentUserId}`;
+  const storageKey = tableStorageKey(`otte:party-roll-attempt:${campaignId}:${currentUserId}`);
 
   useEffect(() => {
     if (!open) return;

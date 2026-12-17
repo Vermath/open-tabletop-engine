@@ -345,6 +345,11 @@ const apiProxyTarget = devApiProxyTarget();
 
 export default defineConfig({
   plugins: [restartDevServerOnApiSourceChange(), guardCompatibleDevApi(apiProxyTarget), react(), copyDiceBoxAssets(), enforceEntryChunkBudget(), offlineShell(projectDir)],
+  // Desktop can serve the same bundle under a relay mount. Only the HTML
+  // entry needs rebasing when fonts and lazy chunks resolve beside their importer.
+  experimental: {
+    renderBuiltUrl: (_filename, { hostType }) => ({ relative: hostType !== "html" })
+  },
   define: {
     "import.meta.env.VITE_EXPECTED_API_BUILD_FINGERPRINT": JSON.stringify(devApiSourceFingerprint)
   },

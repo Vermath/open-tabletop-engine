@@ -1,6 +1,7 @@
 import type { InspectorTab } from "./workspace-navigation.js";
 import type { WorkspaceMode } from "./workspace-types.js";
 import { isInspectorTabAllowed } from "./workspace-ui-constants.js";
+import { relayMount, tableRoot } from "./table-path.js";
 
 export interface WorkspaceRoute {
   campaignId: string;
@@ -14,7 +15,8 @@ type Address = Pick<Location, "pathname" | "search" | "hash">;
 /** Leave sign-in callbacks, invitations, recovery and the projector to their own entry points. */
 export function isWorkspaceAddress(location: Address) {
   const query = new URLSearchParams(location.search);
-  return (location.pathname === "/" || location.pathname === "/index.html")
+  const page = location.pathname.slice(relayMount(location.pathname).length);
+  return (page === "/" || page === "/index.html" || page === "")
     && !query.has("invite") && !query.has("token") && !query.has("table-display")
     && (!location.hash || location.hash.startsWith("#/c/"));
 }
@@ -61,7 +63,7 @@ export function workspaceSharePath(campaignId: string, kind: "scene" | "actor" |
   const hash = workspaceHash(kind === "scene"
     ? { campaignId, workspace: "live", sceneId: id }
     : { campaignId, workspace: "live", target: { kind, id } });
-  return hash ? "/" + hash : "";
+  return hash ? tableRoot + hash : "";
 }
 
 interface WorkspaceAccess {

@@ -1,6 +1,7 @@
 import "./design-tokens.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.js";
+import { tableMount } from "./table-path.js";
 // Bundled variable fonts (SIL Open Font License 1.1) so the interface looks the same on every
 // operating system and works offline in the desktop app. Alegreya is the display face, Figtree the interface face.
 import "@fontsource-variable/alegreya/wght.css";
@@ -15,7 +16,7 @@ if (new URLSearchParams(window.location.search).has("table-display")) {
   void import("./table-display-screen.js").then(({ TableDisplayScreen }) => root.render(<TableDisplayScreen />));
 } else {
   root.render(<App />);
-  if (import.meta.env.PROD && !window.otteDesktop && "serviceWorker" in navigator) {
+  if (import.meta.env.PROD && !window.otteDesktop && !tableMount && "serviceWorker" in navigator) {
     navigator.serviceWorker.register("/table-worker.js", { updateViaCache: "none" }).catch(() => {
       // Restricted browsing modes can disable workers. Live play is independent.
     });

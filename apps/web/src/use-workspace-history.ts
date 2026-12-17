@@ -3,6 +3,7 @@ import type { Snapshot } from "./api.js";
 import type { InspectorTab } from "./workspace-navigation.js";
 import { isWorkspaceAddress, parseWorkspaceHash, resolveWorkspaceRoute, workspaceHash, type WorkspaceRoute } from "./workspace-route.js";
 import { isInspectorTabAllowed } from "./workspace-ui-constants.js";
+import { relayMount, tableMount, tableRoot } from "./table-path.js";
 
 interface WorkspaceHistoryOptions {
   ready: boolean;
@@ -43,7 +44,7 @@ function position(): number | undefined {
 
 function writeAddress(hash: string, index: number, replace: boolean) {
   try {
-    window.history[replace ? "replaceState" : "pushState"]({ ottePosition: index }, "", "/" + hash);
+    window.history[replace ? "replaceState" : "pushState"]({ ottePosition: index }, "", tableRoot + hash);
   } catch {
     // Embedded browsers and private windows may prohibit writes. The board remains usable.
   }
@@ -78,6 +79,7 @@ export function useWorkspaceHistory(options: WorkspaceHistoryOptions) {
 
   useLayoutEffect(() => {
     const previous = committed.current;
+    if (relayMount(window.location.pathname) !== tableMount) return;
     if (options.signedOut && previous) {
       if (isWorkspaceAddress(window.location)) writeAddress("", 0, true);
       committed.current = undefined;

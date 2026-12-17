@@ -1,5 +1,6 @@
 import type { TableDisplayResponse } from "@open-tabletop/api-contracts";
 import { createPlayerPreviewRefresh } from "./player-preview.js";
+import { tableStorageKey } from "./table-path.js";
 import { displayReady, tableDisplayState, type DisplayMessage, type DisplayReport, type DisplayState, type DisplayViewport } from "./table-display.js";
 
 /** Coalesce realtime changes. A scene or session change disposes the old request immediately. */
@@ -73,7 +74,7 @@ export function openTableDisplay(callbacks: {
     callbacks.disconnected();
   };
   const checkIdentity = (event: StorageEvent) => {
-    if (event.key === null || event.key === "otte:userId" || event.key === "otte:sessionTransport") disconnect();
+    if (event.key === null || event.key === tableStorageKey("otte:userId") || event.key === tableStorageKey("otte:sessionTransport")) disconnect();
   };
   function connect(event: MessageEvent) {
     if (closed || event.origin !== window.location.origin || event.source !== popup || event.data !== displayReady || !event.ports?.[0]) return;

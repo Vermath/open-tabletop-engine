@@ -1,3 +1,5 @@
+import { tableStorageKey } from "./table-path.js";
+
 export interface LocalDraftEnvelope<T> {
   version: 1;
   savedAt: string;
@@ -13,7 +15,7 @@ export type LocalDraftReadResult<T> =
   | { status: "corrupt"; rawValue: string };
 
 export function localDraftKey(kind: string, ...scope: string[]): string {
-  return `otte:draft:${kind}:v1:${scope.map((part) => encodeURIComponent(part)).join(":")}`;
+  return tableStorageKey(`otte:draft:${kind}:v1:${scope.map((part) => encodeURIComponent(part)).join(":")}`);
 }
 
 export function readLocalDraft<T>(key: string, storage: DraftStorage | undefined = browserStorage()): T | undefined {

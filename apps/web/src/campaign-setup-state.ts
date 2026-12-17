@@ -1,9 +1,10 @@
 import { isGridType, type Campaign, type GridType, type Scene, type UserRole } from "@open-tabletop/core";
 import type { InviteCreateInfo } from "./api.js";
+import { tableStorageKey } from "./table-path.js";
 
 export const campaignSetupDraftVersion = 1;
 export const campaignSetupDraftLifetimeMs = 7 * 24 * 60 * 60 * 1_000;
-const campaignSetupDraftPrefix = "otte:campaign-setup-draft";
+const campaignSetupDraftPrefix = tableStorageKey("otte:campaign-setup-draft");
 
 export type CampaignSetupStepId = "campaign" | "scene" | "invitation" | "review";
 

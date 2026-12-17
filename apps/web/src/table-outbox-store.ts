@@ -1,11 +1,12 @@
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
+import { tableStorageKey } from "./table-path.js";
 
 export type OutboundAction =
   | { kind: "chat"; data: Pick<ChatMessage, "campaignId" | "visibility" | "body" | "type" | "recipientUserIds" | "replyToMessageId"> }
   | { kind: "roll"; data: Pick<DiceRoll, "campaignId" | "visibility" | "formula" | "label"> };
 export type PendingPost = OutboundAction & { idempotencyKey: string; userId: string; queuedAt: number };
 
-const prefix = "otte:outbox:1:";
+const prefix = tableStorageKey("otte:outbox:1:");
 export const outboxLimit = 50;
 export const outboxMaxAge = 24 * 60 * 60 * 1000;
 const key = (campaignId: string, userId: string) => prefix + JSON.stringify([campaignId, userId]);

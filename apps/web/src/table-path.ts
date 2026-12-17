@@ -1,0 +1,39 @@
+import type { DesktopShareStatus } from "./desktop-api.js";
+
+/** A desktop table is published at /t/<public table slug>. Never infer a mount from a query or fragment. */
+export function relayMount(pathname: string): string {
+  return /^\/t\/tbl_[a-zA-Z0-9_-]{20,128}(?=\/|$)/.exec(pathname)?.[0] ?? "";
+}
+
+// A new publication is a different app instance, even if its campaign and user IDs match.
+export const tableMount = relayMount(globalThis.location?.pathname ?? "/");
+export const tableRoot = tableMount + "/";
+
+export function tableStorageKey(key: string, mount = tableMount) {
+  return mount ? mount + ":" + key : key;
+}
+
+export function tableApiBase(configured: string | undefined, location: Pick<Location, "origin" | "pathname"> = globalThis.location) {
+  const mount = relayMount(location?.pathname ?? "/");
+  return mount ? location.origin + mount : configured ?? "";
+}
+
+/** Keep the current public table path when the API returns a root-relative invite. */
+export function tableInviteUrl(acceptUrl: string, origin: string, mount = tableMount) {
+  const url = new URL(acceptUrl, origin);
+  if (mount && url.pathname === "/join") return origin + mount + url.pathname + url.search;
+  return url.toString();
+}
+
+/** Desktop sharing must use the verified public table, never an invitation with a token. */
+export function recordShareUrl(origin: string, path: string, relay?: DesktopShareStatus) {
+  if (relay?.state === "connected" && relay.tableSlug && relay.publicUrl) {
+    try {
+      const remote = new URL(relay.publicUrl);
+      const mount = relayMount(remote.pathname);
+      if (remote.protocol === "https:" && remote.origin === new URL(relay.relayBaseUrl).origin
+        && mount === "/t/" + relay.tableSlug && remote.pathname === mount) return remote.origin + mount + path;
+    } catch { /* Local links still work when the desktop cannot resolve the current relay. */ }
+  }
+  return origin + path;
+}

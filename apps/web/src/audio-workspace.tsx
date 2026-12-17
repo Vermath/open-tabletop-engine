@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { activeAudioCount, desiredAudioStates, shouldReplaceAudioSource } from "./audio-sync.js";
 import { clampFloatingPanel, useMovablePanel } from "./movable-panel.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
+import { tableApiBase } from "./table-path.js";
 
-const apiBase = import.meta.env.VITE_API_URL ?? "";
+const apiBase = tableApiBase(import.meta.env.VITE_API_URL);
 
 export function audioTrackNameFromFile(file: File): string {
   return file.name.replace(/\.[^.]+$/, "").trim() || file.name || "Uploaded audio";

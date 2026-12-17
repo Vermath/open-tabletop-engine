@@ -3,6 +3,7 @@ import type { TableTools } from "@open-tabletop/api-contracts";
 import type { ReceivedTableTools } from "./table-tools-state.js";
 import type { CardDeck } from "@open-tabletop/core";
 import { clearOutboxes } from "./table-outbox-store.js";
+import { tableApiBase, tableMount, tableStorageKey } from "./table-path.js";
 import { clearOfflineSheet, reconcileOfflineSheet } from "./offline-sheet.js";
 import { ApiCompatibilityError, apiBuildFingerprintIssue, apiCompatibilityIssue, type ApiHealthIdentity } from "./api-compatibility.js";
 import { assetFileType } from "./map-media.js";
@@ -13,7 +14,7 @@ export type { UniversalVttImportInput, UniversalVttImportResult } from "@open-ta
 
 export { ApiCompatibilityError, apiBuildFingerprintIssue, apiCompatibilityIssue } from "./api-compatibility.js";
 
-export const baseUrl = import.meta.env.VITE_API_URL ?? "";
+export const baseUrl = tableApiBase(import.meta.env.VITE_API_URL);
 
 export async function assertApiCompatibility(
   fetchHealth: typeof fetch = fetch
@@ -42,9 +43,10 @@ export async function assertApiCompatibility(
   if (buildIssue) throw new ApiCompatibilityError(`${buildIssue} Restart the API from this checkout or point the web dev server at the intended current API.`);
 }
 
-const legacySessionTokenKey = "otte:sessionToken";
-const legacySessionTokenUserKey = "otte:sessionTokenUser";
-const sessionTransportKey = "otte:sessionTransport";
+const legacySessionTokenKey = tableStorageKey("otte:sessionToken");
+const legacySessionTokenUserKey = tableStorageKey("otte:sessionTokenUser");
+const sessionTransportKey = tableStorageKey("otte:sessionTransport");
+const sessionUserKey = tableStorageKey("otte:userId");
 const cookieSessionMarker = "otte-cookie-session";
 let inMemorySessionToken = "";
 let legacySessionMigrated = false;
@@ -71,7 +73,7 @@ export class ApiError extends Error {
 }
 
 export function getSessionUserId(): string {
-  return localStorage.getItem("otte:userId") ?? "usr_demo_gm";
+  return localStorage.getItem(sessionUserKey) ?? "usr_demo_gm";
 }
 
 export function getSessionToken(): string {
@@ -95,7 +97,7 @@ function useBrowserIdentity(userId: string) {
   inMemorySessionToken = cookieSessionMarker;
   sessionTransportEpoch += 1;
   legacySessionUpgradePending = false;
-  localStorage.setItem("otte:userId", userId);
+  localStorage.setItem(sessionUserKey, userId);
   localStorage.setItem(sessionTransportKey, "cookie");
   localStorage.removeItem(legacySessionTokenKey);
   localStorage.removeItem(legacySessionTokenUserKey);
@@ -3406,6 +3408,9 @@ async function assetDeliveryUrl(assetId: string): Promise<{ url: string; expires
 }
 
 async function withAssetDeliveryUrls(assets: MapAsset[]): Promise<MapAsset[]> {
+  // The desktop's signed delivery origin is local to the host. Relay media uses
+  // the session-protected blob path under the current table instead.
+  if (tableMount) return assets;
   return Promise.all(
     assets.map(async (asset) => {
       if (!asset.url.startsWith("/api/v1/assets/")) return asset;
@@ -3420,6 +3425,7 @@ async function withAssetDeliveryUrls(assets: MapAsset[]): Promise<MapAsset[]> {
 }
 
 async function withAudioDeliveryUrls(audioTracks: AudioTrack[]): Promise<AudioTrack[]> {
+  if (tableMount) return audioTracks;
   return Promise.all(
     audioTracks.map(async (track) => {
       const assetId = managedAssetIdFromUrl(track.url);

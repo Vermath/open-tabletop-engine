@@ -2,6 +2,7 @@ import type { CampaignSearchMatchKind, CampaignSearchResult, CampaignSearchResul
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiGet } from "./api.js";
+import { tableStorageKey } from "./table-path.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 import type { WorldAtlasWorld } from "./world-atlas-panel.js";
 
@@ -189,7 +190,7 @@ export function CampaignSearchPanel(props: {
   useEffect(() => {
     if (!props.storageKey || typeof window === "undefined") return;
     try {
-      window.sessionStorage.setItem(props.storageKey, JSON.stringify({ query, type, worldId: scopedWorldId }));
+      window.sessionStorage.setItem(tableStorageKey(props.storageKey), JSON.stringify({ query, type, worldId: scopedWorldId }));
     } catch {
       // Search remains usable when browser storage is unavailable.
     }
@@ -299,7 +300,7 @@ function readCampaignSearchState(storageKey: string | undefined, worlds: Readonl
   const fallback = { query: "", type: "all" as const, worldId: "" };
   if (!storageKey || typeof window === "undefined") return fallback;
   try {
-    const value = JSON.parse(window.sessionStorage.getItem(storageKey) ?? "null") as Record<string, unknown> | null;
+    const value = JSON.parse(window.sessionStorage.getItem(tableStorageKey(storageKey)) ?? "null") as Record<string, unknown> | null;
     const type = typeof value?.type === "string" && campaignSearchTypeOptions.some((option) => option.id === value.type) ? value.type as CampaignSearchInput["type"] : "all";
     return { query: typeof value?.query === "string" ? value.query : "", type, worldId: campaignSearchWorldScope(typeof value?.worldId === "string" ? value.worldId : "", worlds) };
   } catch {

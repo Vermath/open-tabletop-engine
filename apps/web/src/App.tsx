@@ -141,7 +141,7 @@ import { useStatusToasts } from "./status-toasts.js";
 import { mergeUniversalVttImportResult } from "./universal-vtt-import.js";
 import { assetTagsFromInput, compareScenesForDisplay, type ActorActionCommitOptions, type ChatExportFormat, type ChatModerationResolution, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
 
-const apiBase = import.meta.env.VITE_API_URL ?? "";
+import { baseUrl as apiBase } from "./api.js";
 const aiAgentAuthRetryIntervalMs = 3_000;
 const aiAgentAuthRetryTimeoutMs = 10 * 60_000;
 
@@ -4336,7 +4336,8 @@ export function App() {
       if (target?.kind === "actor") selectActor(target.id);
       else if (target) selectInspectorTab(target.kind === "panel" ? target.id : "journal");
       else {
-        if (restoring) selectSingleToken("");
+        if (restoring && selectedActorId) selectSingleToken("");
+        liveLayout.setFullPanel(false);
         setTab("actors");
         if (workspace === "prep" || shortPhone) showScene();
       }

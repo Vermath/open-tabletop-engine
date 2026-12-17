@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import { EventEmitter } from "node:events";
+import { verifiedRelayMount } from "./relay-mount.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   boundedWebSocketCloseReason,
@@ -91,9 +92,9 @@ describe("desktop relay tunnel client", () => {
     }
     const socket = new FakeSocket();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      slug: "tbl_test",
+      slug: "tbl_desktop_test_publication",
       hostToken: "ott_host_test",
-      publicUrl: "https://relay.test/t/tbl_test",
+      publicUrl: "https://relay.test/t/tbl_desktop_test_publication",
       expiresAt: "2030-01-01T00:00:00.000Z"
     }), { status: 201, headers: { "content-type": "application/json" } })));
     const session = new RelayTunnelSession({
@@ -205,6 +206,10 @@ describe("desktop relay tunnel client", () => {
     }));
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
     const session = new RelayTunnelSession({ relayBaseUrl: "https://relay.test", localWebBaseUrl: "http://127.0.0.1:3000" });
+    Object.assign(session, { mount: verifiedRelayMount(
+      { relayBaseUrl: "https://relay.test", localWebBaseUrl: "http://127.0.0.1:3000" },
+      { slug: "tbl_desktop_test_publication", publicUrl: "https://relay.test/t/tbl_desktop_test_publication" }
+    ) });
     (session as unknown as { relaySocket: { readyState: number; send(value: string, callback?: (error?: Error) => void): void } }).relaySocket = {
       readyState: 1,
       send: (_value, callback) => callback?.()
