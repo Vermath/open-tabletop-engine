@@ -1,3 +1,5 @@
+import { useBoardHistory } from "./use-board-history.js";
+import { useBoardSync } from "./use-board-sync.js";
 import { useJournalActions } from "./use-journal-actions.js";
 import { useSoundboard } from "./use-soundboard.js";
 import { useTokenMutations } from "./use-token-mutations.js";
@@ -24,18 +26,16 @@ import { useWorkspaceAdmin } from "./use-workspace-admin.js";
 import { useWorkspaceRequests } from "./use-workspace-requests.js";
 import type { CharacterClaimOption } from "@open-tabletop/api-contracts";
 import { CharacterClaimPanel, submitCharacterChoice } from "./character-claim-panel.js";
-import { tokenRestorePayload } from "./token-restore.js";
-import { compendiumPlacementActions, type BoardAction, type PlacementAttempts } from "./compendium-placement-client.js";
+import { compendiumPlacementActions, type PlacementAttempts } from "./compendium-placement-client.js";
 import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceScene, retrySceneSwitch } from "./workspace-states.js";
 import { resolveChatRecipientId } from "./chat-recipient.js";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
 import type { Actor, AiMemoryFact, AiThread, AiToolCall, ChatMessage, Combat, ContentImportBatch, ContentImportEntityKind, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, User, VisionPoint } from "@open-tabletop/core";
 import type { DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
-import type { TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
 import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RefreshCw, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
-import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UniversalVttImportResult } from "./api.js";
 import { LazyUniversalVttImportPanel } from "./deferred-panels.js";
 import { ApiError, apiAnalyzePdfContentImport, apiChatExport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type PluginRuntimeInfo, type Snapshot, type SystemRuntimeInfo } from "./api.js";
@@ -43,9 +43,8 @@ import { actorForSelection, adversaryActorsForSceneBoard, isAdversaryActor } fro
 import { assetThumbnailUrl } from "./api.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
 import { applyActiveSceneIdentity, applyAuthoritativeScene } from "./active-scene-state.js";
-import { applyLocalBoardHistoryAction, boardHistoryStatus, createTokenCopies, type BoardHistoryAction, type BoardHistoryDirection, type BoardTokenFrameChange } from "./board-history.js";
 import { blankCanvasTableRoll, blankCanvasChatMessage, blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
-import { boardKeyboardAction } from "./board-keyboard.js";
+import { dispatchBoardShortcut } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
 import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
 import { parseChatCommand } from "./chat-command.js";
@@ -92,7 +91,7 @@ import { PersonalHotbar } from "./personal-hotbar.js";
 import { hotbarStoragePrefix } from "./personal-hotbar-state.js";
 import { prepareDeclarativeRoll, rollDeclarativeActor } from "./declarative-system-client.js";
 import { LiveMapLayerStack, LiveSceneCanvas } from "./live-scene-canvas.js";
-import { MapSelectionStatus, MapZoomControls, Toolbar, battleMapZoomStep, clampBattleMapZoom, isUsableImageAsset, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, useAnnotationExpiryClock, type TokenFrame, type TokenMovePersistenceChange, type TokenSelectionOptions } from "./scene-canvas.js";
+import { MapSelectionStatus, MapZoomControls, Toolbar, battleMapZoomStep, clampBattleMapZoom, isUsableImageAsset, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, useAnnotationExpiryClock, type TokenSelectionOptions } from "./scene-canvas.js";
 import { MetricTile } from "./metric-tile.js";
 import { assetMatchesFolderFilter, contentImportEntityData, normalizeAssetFolderPath, type AssetLifecycleStatus, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
 import { systemRollId } from "./system-actions.js";
@@ -143,7 +142,6 @@ import { mergeUniversalVttImportResult } from "./universal-vtt-import.js";
 import { assetTagsFromInput, compareScenesForDisplay, type ActorActionCommitOptions, type ChatExportFormat, type ChatModerationResolution, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
 
 const apiBase = import.meta.env.VITE_API_URL ?? "";
-const boardHistoryLimit = 50;
 const aiAgentAuthRetryIntervalMs = 3_000;
 const aiAgentAuthRetryTimeoutMs = 10 * 60_000;
 
@@ -316,10 +314,6 @@ export function App() {
   const [selectedBoardAssetId, setSelectedBoardAssetId] = useState("");
   const [activeTokenLayer, setActiveTokenLayer] = useState<TokenLayer>("player");
   const monsterPlacementAttempts = useRef<PlacementAttempts>(new Map());
-  const boardUndoStack = useRef<BoardAction[]>([]);
-  const boardRedoStack = useRef<BoardAction[]>([]);
-  const [boardClipboardTokens, setBoardClipboardTokens] = useState<Token[]>([]);
-  const boardSyncQueueRef = useRef(Promise.resolve());
   const [battleMapZoom, setBattleMapZoom] = useState(1);
   const [gridCalibrationOpen, setGridCalibrationOpen] = useState(false);
   const [gridCalibrationPoints, setGridCalibrationPoints] = useState<VisionPoint[]>([]);
@@ -634,45 +628,6 @@ export function App() {
     setGridCalibrationPoints([]);
   }, [selectedScene?.id]);
 
-  useEffect(() => {
-    const handleBoardKeyboard = (event: KeyboardEvent) => {
-      if (playerPreview.open) return;
-      if ((event.key === "Delete" || event.key === "Backspace") && selectedOverlay && selectedTokens.length === 0 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        const target = event.target as HTMLElement | null;
-        if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
-        event.preventDefault();
-        const overlayTask =
-          selectedOverlay.type === "wall" ? deleteSceneWall(selectedOverlay.id) :
-          selectedOverlay.type === "light" ? deleteSceneLight(selectedOverlay.id) :
-          (() => {
-            const annotation = selectedCurrentAnnotations.find((item) => item.id === selectedOverlay.id);
-            return annotation ? deleteSceneAnnotation(annotation) : Promise.resolve();
-          })();
-        overlayTask.then(() => setSelectedOverlay(null)).catch((error) => reportError(error));
-        return;
-      }
-      const action = boardKeyboardAction(event, {
-        selectedCount: selectedTokens.length,
-        canDelete: canDeleteSelectedBoardTokens,
-        canCopy: selectedTokens.length > 0,
-        canPaste: boardClipboardTokens.length > 0 && hasPermission("token.create"),
-        undoCount: boardUndoStack.current.length,
-        redoCount: boardRedoStack.current.length
-      });
-      if (!action) return;
-      event.preventDefault();
-      const task =
-        action === "delete-selected" ? deleteSelectedBoardTokens() :
-        action === "undo" ? undoBoardAction() :
-        action === "redo" ? redoBoardAction() :
-        action === "copy" ? copySelectedBoardTokens() :
-        pasteBoardClipboardTokens();
-      task.catch((error) => reportError(error));
-    };
-    window.addEventListener("keydown", handleBoardKeyboard);
-    return () => window.removeEventListener("keydown", handleBoardKeyboard);
-  }, [blankCanvasDemoOpen, boardClipboardTokens, canDeleteSelectedBoardTokens, playerPreview.open, selectedCurrentAnnotations, selectedOverlay, selectedScene?.id, selectedScene?.gridSize, selectedTokens]);
-
   const refreshSeqRef = useRef(0);
 
   function blockUnsavedSceneDraft(action: string): boolean {
@@ -746,11 +701,9 @@ export function App() {
     clearActorQueues();
     clearTokenQueues();
     sceneSwitchRef.current = undefined; setSceneSwitchTarget("");
-    boardSyncQueueRef.current = Promise.resolve();
+    boardSync.reset();
     monsterPlacementAttempts.current.clear();
-    boardUndoStack.current = [];
-    boardRedoStack.current = [];
-    setBoardClipboardTokens([]);
+    boardHistory.clear();
     aiGenerationControllersRef.current.clear();
     aiGenerationLocksRef.current.clear();
     setAiGenerationJobs([]);
@@ -1653,6 +1606,50 @@ export function App() {
     snapshotRef, setSnapshot, realtimeSelectionRef, requests, refresh, invalidateInFlightRefreshes,
     setStatus, setQuietStatus, setActiveTokenLayer, selectSingleToken
   });
+  const boardSync = useBoardSync({
+    campaignId, currentUserId, blankCanvasDemoOpen, snapshotRef, setSnapshot, realtimeSelectionRef,
+    requests, refresh, latestAuthoritativeToken, applyTokensToSnapshot, applySceneToSnapshot, setStatus
+  });
+  const { persistSceneCanvasTokenResize } = boardSync;
+  const boardHistory = useBoardHistory({
+    sync: boardSync, snapshotRef, setSnapshot, status, setStatus, setQuietStatus, selectCanvasTokens,
+    clearTokenSelection, invalidateInFlightRefreshes,
+    changePlacement: (action, direction): Promise<boolean> => monsterPlacement.change(action, direction)
+  });
+  const { pushBoardHistoryAction, persistSceneCanvasTokenMove, recordTokenResizeAction } = boardHistory;
+
+  async function deleteSelectedToken() {
+    if (selectedToken) await boardHistory.deleteTokens([selectedToken], "Token deleted");
+  }
+
+  const handleBoardKeyboard = useEffectEvent((event: KeyboardEvent) => {
+    const canCreate = hasPermission("token.create");
+    dispatchBoardShortcut(event, {
+      previewOpen: playerPreview.open, selectedCount: selectedTokens.length,
+      canDelete: canDeleteSelectedBoardTokens, canCopy: selectedTokens.length > 0,
+      ...boardHistory.shortcuts(canCreate)
+    }, {
+      "delete-selected": () => boardHistory.deleteTokens(selectedTokens),
+      undo: boardHistory.undo,
+      redo: boardHistory.redo,
+      copy: () => boardHistory.copy(selectedTokens),
+      paste: () => boardHistory.paste(selectedScene, canCreate),
+      deleteOverlay: selectedOverlay ? async () => {
+        if (selectedOverlay.type === "wall") await deleteSceneWall(selectedOverlay.id);
+        else if (selectedOverlay.type === "light") await deleteSceneLight(selectedOverlay.id);
+        else {
+          const annotation = selectedCurrentAnnotations.find((item) => item.id === selectedOverlay.id);
+          if (annotation) await deleteSceneAnnotation(annotation);
+        }
+        setSelectedOverlay(null);
+      } : undefined
+    }).catch(reportError);
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", handleBoardKeyboard);
+    return () => window.removeEventListener("keydown", handleBoardKeyboard);
+  }, []);
+
   const {
     clearActorQueues, adjustActorHp, updateActorHp, updateActorData, awardActorXp,
     toggleActorCondition, adjustCombatVitals, deleteActor
@@ -1821,9 +1818,7 @@ export function App() {
     setSelectedTokenIdState("");
     setSelectedTokenIds([]);
     setSelectedBoardAssetId("");
-    boardUndoStack.current = [];
-    boardRedoStack.current = [];
-    setBoardClipboardTokens([]);
+    boardHistory.clear();
     setActiveTokenLayer("player");
     setBattleMapZoom(1);
     setFogBrushMode(null);
@@ -1859,9 +1854,7 @@ export function App() {
     selectWorkspaceContext(restoredCampaignId, restoredSceneId, restoredUserId);
     setSelectedTokenIdState("tok_valen");
     setSelectedTokenIds(["tok_valen"]);
-    boardUndoStack.current = [];
-    boardRedoStack.current = [];
-    setBoardClipboardTokens([]);
+    boardHistory.clear();
     resetWorkspaceNavigation();
     setAiAgentMessages(initialAiAgentMessages(aiAgentHistoryStorageKey(restoredCampaignId, restoredUserId)));
     setStatus("Sign in required");
@@ -2153,9 +2146,7 @@ export function App() {
       setSnapshot((current) => ({ ...current, actors: current.actors.filter((actor) => actor.id !== actorId), tokens: current.tokens.filter((token) => token.id !== tokenId) }));
       selectSingleToken("");
     },
-    remember: (action) => {
-      if (!boardUndoStack.current.some((entry) => entry.kind === "monster.place" && entry.placementId === action.placementId)) pushBoardHistoryAction(action);
-    },
+    remember: boardHistory.rememberPlacement,
   });
 
   async function createTokenFromDrop(payload: TokenDropPayload, point: VisionPoint) {
@@ -2312,234 +2303,6 @@ export function App() {
     );
   }
 
-  function pushBoardHistoryAction(action: BoardAction) {
-    const size = action.kind === "monster.place" ? 1 : action.kind === "tokens.move" || action.kind === "tokens.resize" ? action.changes.length : action.tokens.length;
-    if (size === 0) return;
-    boardUndoStack.current = [...boardUndoStack.current, action].slice(-boardHistoryLimit);
-    boardRedoStack.current = [];
-  }
-
-
-  async function persistSceneCanvasTokenMove(changes: TokenMovePersistenceChange[]) {
-    if (changes.length === 0) return;
-    if (blankCanvasDemoOpen) {
-      const timestamp = new Date().toISOString();
-      const positions = new Map(changes.map(({ token, position }) => [token.id, position]));
-      setSnapshot((current) => ({
-        ...current,
-        tokens: current.tokens.map((token) => {
-          const position = positions.get(token.id);
-          return position ? { ...token, ...position, updatedAt: timestamp } : token;
-        })
-      }));
-      recordTokenMoveAction(changes);
-      return;
-    }
-    if (changes.some(({ token }) => !latestAuthoritativeToken(token.id, token)?.updatedAt)) await boardSyncQueueRef.current;
-    if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
-    const sceneId = changes[0]!.token.sceneId;
-    const scene = snapshotRef.current.scenes.find((candidate) => candidate.id === sceneId);
-    if (!scene) throw new Error("Scene is unavailable for token movement");
-    const payload: TokenMoveBatchRequest = {
-      expectedSceneUpdatedAt: scene.updatedAt,
-      changes: changes.map(({ token, position }) => {
-        const latest = latestAuthoritativeToken(token.id, token)!;
-        return { tokenId: latest.id, ...position, expectedUpdatedAt: latest.updatedAt };
-      }).sort((left, right) => left.tokenId.localeCompare(right.tokenId))
-    };
-    const aggregateRevision = `${payload.expectedSceneUpdatedAt}|${payload.changes.map((change) => `${change.tokenId}:${change.expectedUpdatedAt}`).join("|")}`;
-
-    await runWorkspaceBoundAction(
-      (request) => apiPost<TokenMoveBatchResult>(
-        `/api/v1/scenes/${sceneId}/tokens/move`,
-        payload,
-        {
-          signal: request.controller.signal,
-          idempotencyKey: sharedMutationIdempotencyKey(`token:move-batch:${sceneId}`, aggregateRevision, payload)
-        }
-      ),
-      (result) => {
-        applyTokensToSnapshot(result.tokens);
-        recordTokenMoveAction(changes);
-      }
-    );
-  }
-
-  async function persistSceneCanvasTokenResize(token: Token, frame: TokenFrame) {
-    if (blankCanvasDemoOpen) {
-      const timestamp = new Date().toISOString();
-      setSnapshot((current) => ({
-        ...current,
-        tokens: current.tokens.map((item) => (item.id === token.id ? { ...item, ...frame, updatedAt: timestamp } : item))
-      }));
-      return;
-    }
-
-    await runWorkspaceBoundAction(
-      async (request) => {
-        if (!latestAuthoritativeToken(token.id, token)?.updatedAt) await boardSyncQueueRef.current;
-        const latest = latestAuthoritativeToken(token.id, token)!;
-        const payload = { ...frame, expectedUpdatedAt: latest.updatedAt };
-        return apiPatch<Token>(`/api/v1/tokens/${token.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:resize:${token.id}`, latest.updatedAt, payload) });
-      },
-      (updated) => applyTokensToSnapshot([updated])
-    );
-  }
-
-  async function createTokensOnServer(tokens: Token[], request: WorkspaceBoundRequest) {
-    const sceneRevisions = new Map<string, Scene>();
-    for (const token of tokens) {
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      const scene = sceneRevisions.get(token.sceneId) ?? await apiGet<Scene>(`/api/v1/scenes/${token.sceneId}`, { signal: request.controller.signal });
-      const payload = { ...tokenRestorePayload(token), expectedUpdatedAt: scene.updatedAt };
-      const created = await apiPost<Token>(`/api/v1/scenes/${token.sceneId}/tokens`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:restore:${token.id}`, scene.updatedAt, payload) });
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      applyTokensToSnapshot([created]);
-      const updatedScene = await apiGet<Scene>(`/api/v1/scenes/${token.sceneId}`, { signal: request.controller.signal });
-      sceneRevisions.set(token.sceneId, updatedScene);
-      if (workspaceBoundRequestIsCurrent(request) && updatedScene.updatedAt > (snapshotRef.current.scenes.find((item) => item.id === updatedScene.id)?.updatedAt ?? "")) applySceneToSnapshot(updatedScene);
-    }
-  }
-
-  async function deleteTokensOnServer(tokens: Token[], request: WorkspaceBoundRequest) {
-    for (const token of tokens) {
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      const latest = snapshotRef.current.tokens.find((candidate) => candidate.id === token.id) ?? token;
-      await apiDelete<Token>(`/api/v1/tokens/${token.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:delete:${token.id}`, latest.updatedAt, {}) });
-    }
-  }
-
-  function enqueueBoardSync(task: (request: WorkspaceBoundRequest) => Promise<void>) {
-    const request = beginWorkspaceBoundRequest();
-    const previous = boardSyncQueueRef.current;
-    const run = previous.then(async () => {
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      await task(request);
-    }, async () => {
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      await task(request);
-    });
-    boardSyncQueueRef.current = run.catch((error) => {
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      setStatus(`Board sync failed: ${error instanceof Error ? error.message : String(error)}`);
-      refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(() => undefined);
-    }).finally(() => finishWorkspaceBoundRequest(request));
-  }
-
-  async function persistBoardHistoryAction(action: BoardHistoryAction, direction: BoardHistoryDirection, request: WorkspaceBoundRequest) {
-    if (action.kind === "tokens.move" || action.kind === "tokens.resize") {
-      const target = direction === "undo" ? "before" : "after";
-      for (const change of action.changes) {
-        if (!workspaceBoundRequestIsCurrent(request)) return;
-        const latest = snapshotRef.current.tokens.find((token) => token.id === change.tokenId);
-        if (!latest) throw new Error("The token no longer exists. The board will refresh.");
-        const payload = { ...change[target], expectedUpdatedAt: latest.updatedAt };
-        const updated = await apiPatch<Token>(`/api/v1/tokens/${change.tokenId}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:history:${direction}:${change.tokenId}`, latest.updatedAt, payload) });
-        applyTokensToSnapshot([updated]);
-      }
-      return;
-    }
-
-    const shouldDeleteTokens = action.kind === "tokens.create" ? direction === "undo" : direction === "redo";
-    if (shouldDeleteTokens) {
-      await deleteTokensOnServer(action.tokens, request);
-      return;
-    }
-
-    await createTokensOnServer(action.tokens, request);
-  }
-
-  function applyLocalBoardHistory(action: BoardHistoryAction, direction: BoardHistoryDirection) {
-    const result = applyLocalBoardHistoryAction(snapshot.tokens, action, direction);
-    setSnapshot((current) => ({
-      ...current,
-      tokens: applyLocalBoardHistoryAction(current.tokens, action, direction).tokens
-    }));
-    selectCanvasTokens(result.selectedTokenIds);
-    setStatus(boardHistoryStatus(action, direction));
-    if (!blankCanvasDemoOpen) enqueueBoardSync((request) => persistBoardHistoryAction(action, direction, request));
-  }
-
-  async function deleteTokens(tokensToDelete: Token[], options: { recordHistory: boolean; statusLabel?: string }) {
-    if (tokensToDelete.length === 0) {
-      setStatus("No selected token to delete");
-      return;
-    }
-    const ids = new Set(tokensToDelete.map((token) => token.id));
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => ({ ...current, tokens: current.tokens.filter((token) => !ids.has(token.id)) }));
-    if (options.recordHistory) pushBoardHistoryAction({ kind: "tokens.delete", tokens: tokensToDelete });
-    clearTokenSelection();
-    setStatus(options.statusLabel ?? `${formatNumber(tokensToDelete.length)} token${tokensToDelete.length === 1 ? "" : "s"} deleted`);
-    if (!blankCanvasDemoOpen) enqueueBoardSync((request) => deleteTokensOnServer(tokensToDelete, request));
-  }
-
-  async function deleteSelectedToken() {
-    if (!selectedToken) return;
-    await deleteTokens([selectedToken], { recordHistory: true, statusLabel: "Token deleted" });
-  }
-
-  async function deleteSelectedBoardTokens() {
-    await deleteTokens(selectedTokens, { recordHistory: true });
-  }
-
-  function recordTokenMoveAction(changes: TokenMovePersistenceChange[]) {
-    const positions = changes.map(({ token, position }) => ({ tokenId: token.id, before: { x: token.x, y: token.y }, after: position }));
-    pushBoardHistoryAction({ kind: "tokens.move", changes: positions });
-    const label = `${formatNumber(changes.length)} token${changes.length === 1 ? "" : "s"} moved`;
-    if (status !== label) setQuietStatus(label);
-  }
-
-  function recordTokenResizeAction(changes: BoardTokenFrameChange[]) {
-    pushBoardHistoryAction({ kind: "tokens.resize", changes });
-    setQuietStatus(`${formatNumber(changes.length)} token${changes.length === 1 ? "" : "s"} resized`);
-  }
-
-  async function changeBoardHistory(direction: BoardHistoryDirection) {
-    const from = direction === "undo" ? boardUndoStack : boardRedoStack;
-    const to = direction === "undo" ? boardRedoStack : boardUndoStack;
-    const action = from.current.at(-1);
-    if (!action) return setStatus("Nothing to " + direction);
-    if (action.kind === "monster.place") {
-      await boardSyncQueueRef.current;
-      if (from.current.at(-1) !== action || !await monsterPlacement.change(action, direction)) return;
-    } else {
-      applyLocalBoardHistory(action, direction);
-    }
-    const wasLast = from.current.at(-1) === action;
-    from.current = from.current.filter((entry) => entry !== action);
-    if (wasLast) to.current = [...to.current, action].slice(-boardHistoryLimit);
-  }
-  function undoBoardAction() { return changeBoardHistory("undo"); }
-  function redoBoardAction() { return changeBoardHistory("redo"); }
-
-  async function copySelectedBoardTokens() {
-    if (selectedTokens.length === 0) {
-      setStatus("No selected token to copy");
-      return;
-    }
-    setBoardClipboardTokens(selectedTokens);
-    setStatus(`${formatNumber(selectedTokens.length)} token${selectedTokens.length === 1 ? "" : "s"} copied`);
-  }
-
-  async function pasteBoardClipboardTokens() {
-    if (!selectedScene) return;
-    if (boardClipboardTokens.length === 0) {
-      setStatus("No copied token to paste");
-      return;
-    }
-    if (!hasPermission("token.create")) {
-      setStatus("Missing token.create permission");
-      return;
-    }
-    const pasteSources = boardClipboardTokens.map((token) => ({ ...token, sceneId: selectedScene.id }));
-    const pastedTokens = createTokenCopies(pasteSources, { scene: selectedScene, offset: Math.max(16, Math.round(selectedScene.gridSize / 2)), pendingServerRevision: !blankCanvasDemoOpen });
-    setSnapshot((current) => ({ ...current, tokens: [...current.tokens, ...pastedTokens] }));
-    selectCanvasTokens(pastedTokens.map((token) => token.id));
-    pushBoardHistoryAction({ kind: "tokens.create", tokens: pastedTokens });
-    setQuietStatus(`${formatNumber(pastedTokens.length)} token${pastedTokens.length === 1 ? "" : "s"} pasted`);
-    if (!blankCanvasDemoOpen) enqueueBoardSync((request) => createTokensOnServer(pastedTokens, request));
-  }
 
   function finishSceneBackgroundChange(scene: Scene, assetName: string, options: { navigateToPrep?: boolean; selected?: boolean } = {}) {
     applySceneToSnapshot(scene);

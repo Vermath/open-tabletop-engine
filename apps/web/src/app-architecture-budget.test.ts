@@ -33,12 +33,14 @@ const workspaceHooks = [
   ["use-scene-tools.tsx", "useSceneTools"],
   ["use-token-mutations.ts", "useTokenMutations"],
   ["use-journal-actions.ts", "useJournalActions"],
-  ["use-soundboard.ts", "useSoundboard"]
+  ["use-soundboard.ts", "useSoundboard"],
+  ["use-board-history.ts", "useBoardHistory"],
+  ["use-board-sync.ts", "useBoardSync"]
 ] as const;
 
 describe("App shell architecture budget", () => {
   it("keeps the application shell below the decomposition budget", () => {
-    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(6_110);
+    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(5_885);
   });
 
   it.each(workspaceHooks)("keeps %s independent of the shell", (file, hook) => {

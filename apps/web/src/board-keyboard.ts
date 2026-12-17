@@ -15,6 +15,7 @@ export interface BoardKeyboardEventLike {
   ctrlKey?: boolean;
   metaKey?: boolean;
   shiftKey?: boolean;
+  altKey?: boolean;
   target?: unknown;
 }
 
@@ -30,6 +31,25 @@ export function boardKeyboardAction(event: BoardKeyboardEventLike, state: BoardK
   if (modKey && (key === "v" || code === "keyv") && state.canPaste) return "paste";
   if (!modKey && event.key === "Delete" && state.canDelete && state.selectedCount > 0) return "delete-selected";
   return null;
+}
+
+type BoardCommands = Record<BoardKeyboardAction, () => Promise<void>> & { deleteOverlay?(): Promise<void> };
+
+export async function dispatchBoardShortcut(
+  event: BoardKeyboardEventLike & { preventDefault(): void },
+  state: BoardKeyboardState & { previewOpen: boolean },
+  commands: BoardCommands
+): Promise<void> {
+  if (state.previewOpen) return;
+  if (commands.deleteOverlay && state.selectedCount === 0 && (event.key === "Delete" || event.key === "Backspace")
+    && !event.ctrlKey && !event.metaKey && !event.altKey && !isEditableShortcutTarget(event.target)) {
+    event.preventDefault();
+    return commands.deleteOverlay();
+  }
+  const action = boardKeyboardAction(event, state);
+  if (!action) return;
+  event.preventDefault();
+  return commands[action]();
 }
 
 function isEditableShortcutTarget(target: unknown): boolean {

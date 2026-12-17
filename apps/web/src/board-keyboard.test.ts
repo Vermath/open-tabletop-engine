@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { stripTypeScriptTypes } from "node:module";
 import { describe, expect, it, vi } from "vitest";
-import { boardKeyboardAction } from "./board-keyboard";
+import { boardKeyboardAction, dispatchBoardShortcut } from "./board-keyboard";
 
 function event(input: { key: string; code?: string; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; target?: Partial<HTMLElement> }) {
   return {
@@ -48,33 +48,29 @@ function appKeyboardHandler(name: string, scope: Record<string, unknown>) {
 }
 
 describe("player preview keyboard isolation", () => {
-  it("blocks hidden GM token and overlay mutations while preserving normal board shortcuts after exit", () => {
-    const mutations = {
-      deleteSelectedBoardTokens: vi.fn(async () => undefined),
-      undoBoardAction: vi.fn(async () => undefined),
-      redoBoardAction: vi.fn(async () => undefined),
-      copySelectedBoardTokens: vi.fn(async () => undefined),
-      pasteBoardClipboardTokens: vi.fn(async () => undefined),
-      deleteSceneWall: vi.fn(async () => undefined),
+  it("blocks hidden GM token and overlay mutations while preserving normal board shortcuts after exit", async () => {
+    const commands = {
+      "delete-selected": vi.fn(async () => undefined),
+      undo: vi.fn(async () => undefined),
+      redo: vi.fn(async () => undefined),
+      copy: vi.fn(async () => undefined),
+      paste: vi.fn(async () => undefined),
+      deleteOverlay: vi.fn(async () => undefined)
     };
-    const scope = {
-      ...mutations, boardKeyboardAction, playerPreview: { open: true },
-      selectedOverlay: null, selectedTokens: [{ id: "gm-token" }], canDeleteSelectedBoardTokens: true,
-      boardClipboardTokens: [{}], boardUndoStack: { current: [{}] }, boardRedoStack: { current: [{}] },
-      hasPermission: () => true, setStatus: vi.fn(), setSelectedOverlay: vi.fn(),
-    };
+    const state = { previewOpen: true, selectedCount: 1, canDelete: true, canCopy: true, canPaste: true, undoCount: 1, redoCount: 1 };
     const keys = [{ key: "Delete" }, ...["z", "y", "c", "v"].map((key) => ({ key, ctrlKey: true }))];
-    const previewHandler = appKeyboardHandler("handleBoardKeyboard", scope);
-    for (const input of keys) previewHandler({ ...event(input), preventDefault: vi.fn() });
-    const overlayHandler = appKeyboardHandler("handleBoardKeyboard", { ...scope, selectedOverlay: { type: "wall", id: "gm-wall" }, selectedTokens: [] });
-    overlayHandler({ ...event({ key: "Delete" }), preventDefault: vi.fn() });
-    for (const mutation of Object.values(mutations)) expect(mutation).not.toHaveBeenCalled();
+    const preventDefault = vi.fn();
+    for (const input of keys) await dispatchBoardShortcut({ ...event(input), preventDefault }, state, commands);
+    await dispatchBoardShortcut({ ...event({ key: "Delete" }), preventDefault }, { ...state, selectedCount: 0 }, commands);
+    expect(preventDefault).not.toHaveBeenCalled();
+    for (const mutation of Object.values(commands)) expect(mutation).not.toHaveBeenCalled();
 
-    const gmHandler = appKeyboardHandler("handleBoardKeyboard", { ...scope, playerPreview: { open: false } });
-    for (const input of keys) gmHandler({ ...event(input), preventDefault: vi.fn() });
-    for (const [name, mutation] of Object.entries(mutations)) {
-      if (name !== "deleteSceneWall") expect(mutation).toHaveBeenCalledOnce();
-    }
+    const gm = { ...state, previewOpen: false };
+    for (const input of keys) await dispatchBoardShortcut({ ...event(input), preventDefault }, gm, commands);
+    expect(commands.deleteOverlay).not.toHaveBeenCalled();
+    await dispatchBoardShortcut({ ...event({ key: "Delete" }), preventDefault }, { ...gm, selectedCount: 0 }, commands);
+    for (const mutation of Object.values(commands)) expect(mutation).toHaveBeenCalledOnce();
+    expect(preventDefault).toHaveBeenCalledTimes(6);
   });
 
   it("keeps the command palette and GM tool selection unchanged during player preview", () => {
