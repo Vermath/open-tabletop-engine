@@ -1,6 +1,7 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { UniversalVttImportResult } from "@open-tabletop/core";
 import sharp from "sharp";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
@@ -13,8 +14,7 @@ afterEach(async () => {
   for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true });
 });
 
-async function fixture() {
-  const store = new MemoryStateStore();
+async function fixture(store = new MemoryStateStore()) {
   const uploadDir = await mkdtemp(join(tmpdir(), "otte-uvtt-review-"));
   directories.push(uploadDir);
   const app = await buildApp({ store, uploadDir });
@@ -25,7 +25,7 @@ async function fixture() {
     name: "Imported vault", sourceFileName: "vault.dd2vtt", expectedCampaignUpdatedAt: campaign.updatedAt,
     document: JSON.stringify({ format: 0.3, resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: 1, y: 1 }, pixels_per_grid: 100 }, image: image.toString("base64"), line_of_sight: [[{ x: 0, y: 0 }, { x: 1, y: 0 }]] })
   };
-  return { app, store, payload, url: `/api/v1/campaigns/${campaign.id}/scenes/import-universal-vtt` };
+  return { app, uploadDir, store, payload, url: `/api/v1/campaigns/${campaign.id}/scenes/import-universal-vtt` };
 }
 
 describe("registered Universal VTT import", () => {
@@ -48,6 +48,74 @@ describe("registered Universal VTT import", () => {
     const response = await app.inject({ method: "POST", url, headers: { "x-user-id": "usr_demo_player", "idempotency-key": "uvtt-denied" }, payload });
     expect(response.statusCode).toBe(403);
     expect({ scenes: store.state.scenes.length, assets: store.state.assets.length }).toEqual(before);
+  });
+
+  it("keeps prepared scenes and images out of player reads until activation, including after an archive round trip", async () => {
+    const { app, store, payload, url } = await fixture();
+    const gm = { "x-user-id": "usr_demo_gm" };
+    const player = { "x-user-id": "usr_demo_player" };
+    const request = { method: "POST" as const, url, headers: { ...gm, "idempotency-key": "private-map" }, payload };
+    const imported = await app.inject(request);
+    expect(imported.statusCode, imported.body).toBe(201);
+    const { scene, asset } = imported.json<UniversalVttImportResult>();
+    const scenePath = "/api/v1/scenes/" + scene.id;
+    const snapshot = async () => app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/snapshot", headers: player });
+    const before = await snapshot();
+    expect(before.statusCode).toBe(200);
+    expect(before.body).not.toContain(scene.id);
+    expect(before.body).not.toContain(asset.id);
+    for (const path of [scenePath, asset.url]) {
+      const denied = await app.inject({ method: "GET", url: path, headers: player });
+      expect([403, 404]).toContain(denied.statusCode);
+    }
+
+    const archive = await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/export", headers: gm });
+    expect(archive.statusCode).toBe(200);
+    const restore = await app.inject({
+      method: "POST", url: "/api/v1/import/campaign", headers: { ...gm, "idempotency-key": "restore-map" },
+      payload: { archive: archive.json(), regenerateIds: true },
+    });
+    expect(restore.statusCode, restore.body.slice(0, 300)).toBe(200);
+    const copyId = restore.json().importedCampaignIds[0];
+    const copy = store.state.scenes.find((candidate) => candidate.campaignId === copyId && candidate.name === scene.name)!;
+    expect(copy).toMatchObject({ active: false, gridSize: scene.gridSize, visibilityMode: scene.visibilityMode, metadata: { universalVtt: { format: .3 } } });
+    expect(copy.walls[0]).toMatchObject({ kind: "wall", x2: 100 });
+    expect(copy.backgroundAssetId).not.toBe(asset.id);
+    const copiedAsset = store.state.assets.find((candidate) => candidate.id === copy.backgroundAssetId)!;
+    expect(copiedAsset).toMatchObject({ campaignId: copyId, checksum: asset.checksum });
+    const roundTrip = await app.inject({ method: "GET", url: "/api/v1/assets/" + copiedAsset.id + "/blob", headers: gm });
+    expect(roundTrip.rawPayload.toString("base64")).toBe(JSON.parse(payload.document).image);
+
+    const activate = await app.inject({ method: "PATCH", url: scenePath, headers: { ...gm, "idempotency-key": "activate-map" },
+      payload: { active: true, expectedUpdatedAt: scene.updatedAt } });
+    expect(activate.statusCode, activate.body.slice(0, 300)).toBe(200);
+    expect((await snapshot()).body).toContain(scene.id);
+    expect((await app.inject({ method: "GET", url: asset.url, headers: player })).statusCode).toBe(200);
+    const late = await app.inject(request);
+    expect(late.statusCode).toBe(409);
+    expect(late.json()).toMatchObject({ error: "import_already_applied" });
+  });
+
+  it("rolls back the image, renditions, scene and receipt after a durable save failure", async () => {
+    class FailingMapStore extends MemoryStateStore {
+      fail = true;
+      override flush() {
+        if (this.fail && this.state.auditLogs.some((entry) => entry.action === "scene.importUniversalVtt")) {
+          this.fail = false;
+          throw new Error("Simulated map storage failure");
+        }
+        super.flush();
+      }
+    }
+    const { app, store, payload, url, uploadDir } = await fixture(new FailingMapStore());
+    const before = structuredClone({ scenes: store.state.scenes, assets: store.state.assets });
+    const request = { method: "POST" as const, url, headers: { "x-user-id": "usr_demo_gm", "idempotency-key": "retry-map" }, payload };
+    expect((await app.inject(request)).statusCode).toBe(500);
+    expect({ scenes: store.state.scenes, assets: store.state.assets }).toEqual(before);
+    expect(store.state.auditLogs.some((entry) => entry.action === "scene.importUniversalVtt")).toBe(false);
+    expect((await readdir(uploadDir, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())).toEqual([]);
+    expect((await app.inject(request)).statusCode).toBe(201);
+    expect(store.state.scenes).toHaveLength(before.scenes.length + 1);
   });
 
   it("registers a rotated and scaled image with matching geometry, layer choices and a durable receipt", async () => {

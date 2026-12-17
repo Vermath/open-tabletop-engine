@@ -200,6 +200,9 @@ export function layoutUniversalVtt(source: UniversalVttPlan, options: UniversalV
   const originalHeight = quarter ? source.width : source.height;
   const width = Math.round(originalWidth * scale), height = Math.round(originalHeight * scale);
   validateDimensions(width, height, "options.gridSize");
+  if (source.image.contentType === "image/webp" && Math.max(width, height) > 16383) {
+    fail("options.gridSize", "WebP maps allow up to 16,383 pixels per side. Reduce the cell size.");
+  }
   const warnings = source.warnings.filter((warning) =>
     (warning !== openPortalWarning || settings.portals === "doors") && (warning !== bakedLightWarning || settings.includeLights));
   if (quarter && (gridType === "isometric" || gridType === "dimetric")) warnings.push("Diamond grids stay horizontal after a quarter turn. Check the grid alignment before play.");

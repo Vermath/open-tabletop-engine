@@ -142,7 +142,7 @@ test("review a local Universal VTT map, adjust the grid and layers and recover a
     await expect(dialog.getByText(/Lighting is baked/)).toBeVisible();
     await dialog.getByLabel("Lights (2)").uncheck();
     await expect(dialog.getByText(/Lighting is baked/)).toHaveCount(0);
-    await dialog.getByLabel("Walls (10)").uncheck();
+    await dialog.getByLabel("Walls (11)").uncheck();
     await expect(map.locator('[data-segments="wall"]')).toHaveCount(0);
     await dialog.getByLabel("Grid type").selectOption("hex-pointy");
     await expect(map.locator(".grid-swatch")).toHaveAttribute("data-grid", "hex-pointy");

@@ -137,6 +137,8 @@ describe("reviewed Universal VTT layout", () => {
     for (const gridSize of [0, -1, NaN, 1.25, 4097]) expect(() => layoutUniversalVtt(parseUniversalVtt(file), { gridSize })).toThrow(UniversalVttError);
     const large = parseUniversalVtt({ ...fixture(), resolution: { ...fixture().resolution, map_size: { x: 100, y: 100 }, pixels_per_grid: 1 } });
     expect(() => layoutUniversalVtt(large, { gridSize: 128 })).toThrow(/40 million/);
+    const wide = { ...large, height: 1, image: { ...large.image, contentType: "image/webp" as const } };
+    expect(() => layoutUniversalVtt(wide, { gridSize: 164 })).toThrow(/WebP maps/);
     const bright = parseUniversalVtt({ ...file, lights: [{ ...light(), range: 10_000 }] });
     expect(() => layoutUniversalVtt(bright, { gridSize: 200 })).toThrow(/light/);
     expect(layoutUniversalVtt(bright, { gridSize: 200, includeLights: false }).lights).toEqual([]);

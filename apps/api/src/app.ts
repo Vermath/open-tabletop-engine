@@ -21287,6 +21287,9 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     flight.resolve(record);
   };
   const replayRecord = (request: FastifyRequest, reply: FastifyReply, record: IdempotencyRecord): boolean => {
+    // A map may have been edited or deleted since the first response. Its compact
+    // import receipt verifies both the scene and its asset before confirming a retry.
+    if (request.routeOptions.url === "/api/v1/campaigns/:campaignId/scenes/import-universal-vtt") return false;
     const authorizationHash = idempotencyAuthorizationHash(store, request.headers, record.userId);
     if (!authorizationHash || authorizationHash !== record.authorizationHash) return false;
     if (record.userId && !cardDeckReplayAllowed(store, request, record.userId)) return false;
