@@ -11,7 +11,7 @@ test("the campaign loading shell settles below 0.05 cumulative layout shift", as
 
   try {
     await page.goto("/");
-    await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
     const loading = page.locator(".workspace-loading");
     await expect(loading).toHaveAttribute("aria-busy", "true");
     await expect(loading.getByRole("heading", { name: "Loading campaign" })).toBeVisible();
@@ -52,7 +52,7 @@ async function gmApi<T>(page: Page, method: "GET" | "POST" | "PATCH", path: stri
 
 async function sceneSwitchFixture(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   const campaign = await gmApi<{ updatedAt: string }>(page, "GET", "/api/v1/campaigns/camp_demo");
   const scene = await gmApi<{ id: string; name: string }>(page, "POST", "/api/v1/campaigns/camp_demo/scenes", {
@@ -120,7 +120,7 @@ test("a scene draft edited while the destination loads stays on the original sce
 
 test("a search result opens the requested scene across worlds", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   const campaignPath = "/api/v1/campaigns/camp_demo";
   const revision = async () => (await gmApi<{ updatedAt: string }>(page, "GET", campaignPath)).updatedAt;
@@ -158,7 +158,7 @@ test("a search result opens the requested scene across worlds", async ({ page })
 
 test("the empty saved-encounter action is disabled during the first save", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   const campaign = await gmApi<{ name: string }>(page, "POST", "/api/v1/campaigns", {
     name: "Encounter test " + crypto.randomUUID().slice(0, 8)

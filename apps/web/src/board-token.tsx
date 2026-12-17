@@ -122,7 +122,7 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
       onLostPointerCapture={(event) => handlers.lostPointerCapture(id, event)}
     >
       <span className="token-visual" style={{ transform: `rotate(${props.rotation}deg)` }} aria-hidden="true">
-        {props.imageUrl && <img className="token-image" src={props.imageUrl} alt="" draggable={false} />}
+        {props.imageUrl && <img className="token-image" key={props.imageUrl} src={props.imageUrl} onError={(event) => { event.currentTarget.hidden = true; }} alt="" draggable={false} />}
         <span className="token-label">{props.name.slice(0, 2).toUpperCase()}</span>
       </span>
       <span className="token-nameplate" aria-hidden="true">{props.name}</span>

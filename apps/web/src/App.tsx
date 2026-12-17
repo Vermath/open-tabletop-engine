@@ -8739,7 +8739,7 @@ export function App() {
           <div className="auth-actions">
             <div className="auth-actions-heading">Explore without setup</div>
             {import.meta.env.DEV && (
-              <button className="ghost-button wide" type="button" aria-label={["Demo", "GM"].join(" ")} hidden={authStatus === seededDemoUnavailableMessage} onClick={() => startDemoGmSession().catch((error) => setAuthStatus(seededDemoLoginErrorMessage(error)))}>
+              <button className="ghost-button wide" type="button" hidden={authStatus === seededDemoUnavailableMessage} onClick={() => startDemoGmSession().catch((error) => setAuthStatus(seededDemoLoginErrorMessage(error)))}>
                 <Users size={16} /> Explore demo
               </button>
             )}
@@ -9013,7 +9013,7 @@ export function App() {
     }
   };
   const campaignSystemName = snapshot.systems.find((system) => system.id === selectedCampaign?.defaultSystemId)?.name ?? selectedCampaign?.defaultSystemId ?? "No system";
-  const workspaceEyebrow = workspaceMode === "ai" ? "AI Studio" : workspaceMode === "prep" ? "Prep" : workspaceMode === "manage" ? manageWorkspaceEyebrow : campaignSystemName;
+  const workspaceEyebrow = workspaceMode === "ai" ? "AI Studio" : workspaceMode === "prep" ? ["Prep", selectedScene?.name].filter(Boolean).join(" · ") : workspaceMode === "manage" ? manageWorkspaceEyebrow : campaignSystemName;
   const workspaceHeading = workspaceMode === "manage" ? (visibleManageCategories.find((category) => category.id === activeManageCategory)?.label ?? manageWorkspaceHeading) : workspaceMode === "live" ? (selectedScene?.name ?? "Your live table") : workspaceMode === "prep" ? inspectorPanelNames[tab] : "AI Studio";
   const showTableWorkspace = workspaceMode === "live" || workspaceMode === "prep";
   const contentWorkspace = workspaceMode === "prep" && ["sessions", "worlds", "handouts", "journal", "memory", "search", "compendium", "plugins"].includes(tab);
@@ -9276,7 +9276,7 @@ export function App() {
                 </span>
               </button>
             ))}
-            {adversaryActors.length === 0 && <EmptyState icon={<Swords size={17} />} text="No adversaries yet." action={hasPermission("actor.create") ? { label: "Add from compendium", run: () => selectInspectorTab("compendium") } : undefined} />}
+            {adversaryActors.length === 0 && <EmptyState icon={<Swords size={17} />} text={hasPermission("actor.create") ? "No adversaries yet." : "No visible adversaries."} action={hasPermission("actor.create") ? { label: "Add from compendium", run: () => selectInspectorTab("compendium") } : undefined} />}
           </div>
         </section>
         </>}

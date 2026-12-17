@@ -123,7 +123,7 @@ for (const viewport of viewportCases) {
       await page.goto("/");
 
       await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
-      await page.getByRole("button", { name: "Demo GM" }).click();
+      await page.getByRole("button", { name: "Explore demo" }).click();
 
       const workspaceBox = await page.getByRole("main", { name: "OpenTabletop workspace" }).boundingBox();
       expect(workspaceBox).not.toBeNull();
@@ -249,7 +249,7 @@ test.describe("phone keyboard board movement", () => {
 
   test("moves a focused seeded token without a pointer", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Demo GM" }).click();
+    await page.getByRole("button", { name: "Explore demo" }).click();
     await page.locator(".toolbar").getByRole("button", { name: "Select", exact: true }).click();
 
     const token = page.locator(".scene-board > .token.active-layer").first();
@@ -272,7 +272,7 @@ test.describe("short phone viewport", () => {
 
   test("opens reachable campaign choices and switches campaigns on a short phone", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
     const currentCampaign = page.getByLabel("Current campaign", { exact: true });
     await expect(currentCampaign).toHaveText("The Ember Vault");
     const campaignName = `Phone switch ${randomUUID().slice(0, 8)}`;
@@ -327,7 +327,7 @@ test.describe("short phone viewport", () => {
   });
   test("keeps the Prep inspector reachable above the mobile rail", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Demo GM" }).click();
+    await page.getByRole("button", { name: "Explore demo" }).click();
     await page.getByRole("button", { name: "Prep", exact: true }).click();
     await openInspectorPanel(page, "Assets");
 

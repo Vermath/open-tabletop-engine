@@ -24,7 +24,7 @@ async function json<T = SavedRecord>(pending: Promise<Pick<APIResponse, "ok" | "
 
 async function loginDemoGm(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
 }

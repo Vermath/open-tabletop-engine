@@ -57,7 +57,7 @@ async function apiJson<T>(
 
 async function loginAsDemoGm(page: Page): Promise<void> {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expectCampaignReady(page);
   const cookies = await page.context().cookies(apiBaseUrl);
   expect(cookies.some((cookie) => cookie.name === "otte_session" || cookie.name === "__Host-otte_session")).toBe(true);

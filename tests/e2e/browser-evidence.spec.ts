@@ -100,7 +100,7 @@ async function closeManage(page: Page) {
 
 async function loginAsDemoGm(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expectCampaignReady(page);
 }
 

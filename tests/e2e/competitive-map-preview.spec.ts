@@ -34,7 +34,7 @@ async function createToken(page: Page, sceneId: string, data: Partial<Token>): P
 async function login(page: Page, role: "Demo GM" | "Demo Player") {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   if (role === "Demo Player") {
     const userSelector = page.getByRole("combobox", { name: "Session user", exact: true });
     await expect(userSelector).toBeVisible();

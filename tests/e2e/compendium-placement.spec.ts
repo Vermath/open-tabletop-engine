@@ -6,7 +6,7 @@ test("place a compendium monster by keyboard and drag, retry a lost response, an
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   const inspector = page.getByRole("button", { name: "Show inspector", exact: true });
   if (await inspector.isVisible()) await inspector.click();

@@ -18,7 +18,7 @@ async function gmApi<T>(page: Page, method: "GET" | "POST" | "PATCH", path: stri
 
 test("changing manual fog updates the player's tokens without reloading the campaign", async ({ page, browser }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   const original = (await gmApi<Scene[]>(page, "GET", campaignPath + "/scenes")).find((scene) => scene.active);
   const campaign = await gmApi<Campaign>(page, "GET", campaignPath);

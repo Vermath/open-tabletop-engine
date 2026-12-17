@@ -111,7 +111,7 @@ describe("blank canvas demo", () => {
 
   it("separates demos, invite entry, and account recovery into clear paths", () => {
     expect(appSource).toContain("Explore without setup");
-    expect(appSource).toMatch(/import\.meta\.env\.DEV && \(\s*<button[^>]+aria-label=\{\["Demo", "GM"\]/);
+    expect(appSource).toMatch(/import\.meta\.env\.DEV && \(\s*<button[^\n]+startDemoGmSession\(\)[^\n]+>\s*<Users [^>]+> Explore demo/);
     expect(appSource).toContain("Account help");
     expect(appSource).toContain("Forgot password?");
     expect(appSource).toContain("Back to sign in");

@@ -30,7 +30,7 @@ function snapshot(page: Page, sceneId: string) {
 async function login(page: Page) {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   const cookies = await page.context().cookies(apiBaseUrl);
   expect(cookies.some((cookie) => cookie.name === "otte_session" || cookie.name === "__Host-otte_session")).toBe(true);

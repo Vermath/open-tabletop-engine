@@ -385,7 +385,7 @@ async function actorSheet(page: Page, actorId: string): Promise<ActorSheet> {
 
 async function loginAsDemoGm(page: Page): Promise<void> {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expectCampaignReady(page);
 }
 

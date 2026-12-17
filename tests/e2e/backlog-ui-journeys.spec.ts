@@ -12,7 +12,7 @@ async function expectDemoCampaign(page: Page): Promise<void> {
 
 async function loginAsDemoGm(page: Page): Promise<void> {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expectDemoCampaign(page);
 }
 

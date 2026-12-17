@@ -34,7 +34,7 @@ test("competitive advancement loads for visible actor Stats, not Chat token inte
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
 
   const created = await api<{ actor: Actor }>(page, "POST", `/api/v1/campaigns/${campaignId}/systems/dnd-5e-srd/characters`, {

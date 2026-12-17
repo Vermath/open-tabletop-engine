@@ -933,7 +933,7 @@ async function deleteNewestTokenByName(page: Page, name: string, options: { miss
 test("GM can switch selected-token permission presets", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
 
@@ -1055,7 +1055,7 @@ test("GM can switch selected-token permission presets", async ({ page }) => {
 
 test("token inspector surfaces a rejected edit", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   await openInspectorPanel(page, "Actors");
@@ -1085,7 +1085,7 @@ test("token inspector surfaces a rejected edit", async ({ page }) => {
 
 test("GM can box-select and drag multiple scene tokens", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
 
@@ -1171,7 +1171,7 @@ test("legacy raw session migrates across reload, logout clears access, and serve
   expect(await page.evaluate(async (baseUrl) => (await fetch(`${baseUrl}/api/v1/auth/session`, { credentials: "include" })).status, apiBaseUrl)).toBe(401);
   expect(await page.evaluate(() => localStorage.getItem("otte:sessionTransport"))).toBeNull();
 
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   const currentSessionId = await page.evaluate(async (baseUrl) => {
@@ -1200,7 +1200,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await page.goto("/");
 
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
 
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
@@ -1801,7 +1801,7 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
   let originalWorldId: string | undefined;
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
 
@@ -1960,7 +1960,7 @@ test("World and handout panels reconcile realtime changes made by another client
 
   await page.goto("/");
   const realtimeConnected = page.waitForEvent("websocket");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await realtimeConnected;
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
@@ -2049,7 +2049,7 @@ test("failed AI proposal actions remain available for retry", async ({ page }) =
 
   try {
     await page.goto("/");
-    await page.getByRole("button", { name: "Demo GM" }).click();
+    await page.getByRole("button", { name: "Explore demo" }).click();
     await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
     const aiAgent = await openAiAgent(page);
@@ -2087,7 +2087,7 @@ test("failed AI proposal actions remain available for retry", async ({ page }) =
 
 test("AI auto-apply consent is scoped to the current user and campaign", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   const aiAgent = await openAiAgent(page);
@@ -2161,14 +2161,14 @@ test("blank canvas opens in actionable prep and accepts a local map", async ({ p
 
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   await page.getByRole("region", { name: "Demo mode" }).getByRole("button", { name: "Exit" }).click();
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByRole("button", { name: "Live Table", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("GM can create a campaign through the setup wizard", async ({ page }) => {
   await page.goto("/");
 
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await openManageCategory(page, "Campaign");
   await openCreateDrawer(page, "New campaign");
   await expect(page.getByText("Campaign Setup", { exact: true })).toBeVisible();
@@ -2277,7 +2277,7 @@ test("campaign setup locks duplicate submits and resumes after a failed follow-u
   });
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await openManageCategory(page, "Campaign");
   await openCreateDrawer(page, "New campaign");
   const campaignName = page.getByRole("textbox", { name: "Campaign name", exact: true });
@@ -2318,7 +2318,7 @@ test("campaign setup locks duplicate submits and resumes after a failed follow-u
 test("GM can export and safely re-import a campaign archive", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   await openManageCategory(page, "Archives");
@@ -2466,7 +2466,7 @@ test("GM can run the browser combat tracker lifecycle", async ({ page }) => {
     await route.continue();
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   expect(demoLoginAttempts).toBe(2);
@@ -2620,7 +2620,7 @@ test("GM can run the browser combat tracker lifecycle", async ({ page }) => {
 
 test("actor sheet surfaces a rejected edit", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   await openInspectorPanel(page, "Actors");
@@ -2655,7 +2655,7 @@ test("player combat action requires GM confirmation and completes the browser fl
   const suffix = Date.now().toString(36);
 
   await gmPage.goto("/");
-  await gmPage.getByRole("button", { name: "Demo GM" }).click();
+  await gmPage.getByRole("button", { name: "Explore demo" }).click();
   await expect(gmPage.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(gmPage.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
 
@@ -2795,7 +2795,7 @@ test("player combat action requires GM confirmation and completes the browser fl
 
 test("GM can draft and apply an AI proposal from the browser", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
 
@@ -3100,7 +3100,7 @@ test("GM can draft and apply an AI proposal from the browser", async ({ page }) 
 test("GM can run SDK plugin and system workflows from the browser", async ({ page }) => {
   test.setTimeout(300_000);
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
 
@@ -3370,7 +3370,7 @@ test("GM can run SDK plugin and system workflows from the browser", async ({ pag
 test("GM can apply broader D&D SRD action effects from the browser", async ({ page }) => {
   test.setTimeout(600_000);
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
 
@@ -3773,7 +3773,7 @@ test("SDK marketplace blocks trust-policy failures in the browser", async ({ pag
   });
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
 
@@ -3803,7 +3803,7 @@ test("SDK marketplace blocks trust-policy failures in the browser", async ({ pag
 
 test("SDK marketplace is hidden from players in the browser", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   await page.getByLabel("Session user").selectOption("usr_demo_player");
@@ -3866,7 +3866,7 @@ test("closing a delayed invite cannot replace a newer login", async ({ page }) =
   await inviteStarted;
 
   await page.getByRole("button", { name: "Use sign in instead" }).click();
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   releaseInvite();
@@ -3946,7 +3946,7 @@ test("a delayed invite cannot replace a newer session switch", async ({ page }) 
   });
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await openManageCategory(page, "People");
   await openDetails(page.locator("details", { hasText: "Join with an invite token" }));
   const joinButton = page.getByRole("button", { name: "Join", exact: true });
@@ -3971,7 +3971,7 @@ test("a delayed invite cannot replace a newer session switch", async ({ page }) 
 test("delayed GM actor and token mutations cannot apply after switching to a player", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
 
@@ -4071,7 +4071,7 @@ test("delayed GM actor and token mutations cannot apply after switching to a pla
 
 test("closing Encounter Builder retries the same atomic monster placement", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
 
@@ -4206,7 +4206,7 @@ test("closing Encounter Builder retries the same atomic monster placement", asyn
 test("player can accept an invite from a private browser session", async ({ browser, page }) => {
   test.setTimeout(120_000);
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   await openManageCategory(page, "People");
@@ -4363,7 +4363,7 @@ test("player can accept an invite from a private browser session", async ({ brow
 
 test("quick scene creation stays draft and dirty scene edits block navigation", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await openManageCategory(page, "Scenes");
   await openCreateDrawer(page, "New scene");
 
@@ -4449,7 +4449,7 @@ test("quick scene creation stays draft and dirty scene edits block navigation", 
 
 test("GM can bulk duplicate selected prep scenes", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await openManageCategory(page, "Scenes");
   await expect(page.getByText("Scene Manager")).toBeVisible();
 
@@ -4495,7 +4495,7 @@ test("GM can bulk duplicate selected prep scenes", async ({ page }) => {
 test("failed prep scene duplication leaves no partial copies", async ({ page }) => {
   await page.goto("/");
   const manageButton = page.getByRole("button", { name: "Manage", exact: true });
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(manageButton).toBeVisible();
   await openManageCategory(page, "Scenes");
 
@@ -4536,7 +4536,7 @@ test("failed prep scene duplication leaves no partial copies", async ({ page }) 
 test("character at 0 HP resolves Death Saving Throws from the sheet to a terminal state", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
 

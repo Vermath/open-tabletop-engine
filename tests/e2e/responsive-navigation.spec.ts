@@ -36,7 +36,7 @@ for (const viewport of [
   test(`navigation labels fit and remain reachable at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto("/");
-    await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
     const tabs = page.getByRole("tablist", { name: "Inspector panels" });
     await expect(tabs.getByRole("tab", { name: "Actors" })).toBeVisible();
     await expect(page.getByRole("button", { name: "More inspector panels" })).toBeVisible();
@@ -74,7 +74,7 @@ test("the inspector menu toggles closed and Escape preserves the active canvas t
   });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   const more = page.getByRole("button", { name: "More inspector panels" });
   const menu = page.getByRole("menu", { name: "More inspector panels" });
   const ruler = page.getByRole("button", { name: "Ruler", exact: true });
@@ -94,7 +94,7 @@ test("the inspector menu toggles closed and Escape preserves the active canvas t
 test("desktop Prep content keeps measured inspector tabs in one row", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await page.getByRole("button", { name: "Prep", exact: true }).click();
   await selectInspectorPanel(page, "Sessions");
   await expect(page.getByRole("region", { name: "Session Desk" })).toBeVisible();
@@ -126,7 +126,7 @@ test("desktop Prep content keeps measured inspector tabs in one row", async ({ p
 
 test("chat replies and edits open directly from the message", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await selectInspectorPanel(page, "Chat");
   const text = "Direct chat actions " + randomUUID();
   await page.getByRole("textbox", { name: "Chat message", exact: true }).fill(text);
@@ -165,7 +165,7 @@ test.describe("320px touch navigation", () => {
 
   test("Soundboard stays in the fixed rail and opens on tap", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
     await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
     await page.evaluate(() => document.fonts.ready);
     const soundboard = page.getByRole("button", { name: "Soundboard", exact: true });
@@ -182,7 +182,7 @@ test("desktop workspaces emphasize the scene and give preparation its own readin
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   await expect(page.getByRole("heading", { level: 1, name: "Vault Entry", exact: true })).toBeVisible();
 
@@ -264,7 +264,7 @@ test("desktop workspaces emphasize the scene and give preparation its own readin
 test("actor details stay compact until the player opens the relevant controls", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   const apiBase = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}`;
   const response = await page.request.get(`${apiBase}/api/v1/campaigns/camp_demo/snapshot`);
@@ -333,7 +333,7 @@ test.describe("short phone scene view", () => {
 
   test("gives the scene unobstructed pointer space and restores the selected inspector", async ({ page }, testInfo) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
     await page.getByRole("button", { name: "Prep", exact: true }).click();
     const inspector = page.locator("#workspace-inspector");
     const actors = page.getByRole("tablist", { name: "Inspector panels" }).getByRole("tab", { name: "Actors", exact: true });
@@ -410,7 +410,7 @@ test.describe("short phone scene view", () => {
 
 test("a hidden chat inspector reports new messages and clears unread only when reopened", async ({ browser, page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   const manage = page.getByRole("region", { name: "Manage workspace panel" });
   await manage.locator(".manage-category-button", { hasText: "Account" }).click();
@@ -428,7 +428,7 @@ test("a hidden chat inspector reports new messages and clears unread only when r
   const player = await browser.newPage();
   try {
     await player.goto("/");
-    await player.getByRole("button", { name: "Demo GM", exact: true }).click();
+    await player.getByRole("button", { name: "Explore demo", exact: true }).click();
     await player.getByLabel("Session user", { exact: true }).selectOption("usr_demo_player");
     await expect(player.getByLabel("Session user", { exact: true })).toHaveValue("usr_demo_player");
     await player.locator("#inspector-tab-chat").click();

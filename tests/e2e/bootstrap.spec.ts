@@ -108,7 +108,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   let managePanel = await openManageCategory(page, "Campaign");
   await expect(managePanel.getByText("Campaign Settings")).toBeVisible();
   await expect(managePanel.locator(".manage-category-button", { hasText: "Server Admin" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Demo GM" })).not.toBeVisible();
+  await expect(page.getByRole("button", { name: "Explore demo" })).not.toBeVisible();
 
   managePanel = await openManageCategory(page, "Account");
   await managePanel.getByRole("button", { name: "Logout", exact: true }).click();

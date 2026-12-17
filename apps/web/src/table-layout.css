@@ -1,0 +1,30 @@
+.rail:not(:has(> .ai-agent-toggle, > .desktop-host-panel)) .rail-utilities-heading { display: none; }
+.rail .brand-block { gap: 4px; justify-content: space-between; }
+.rail .brand { font-size: var(--type-title); }
+.rail .rail-quick-actions { flex-shrink: 0; }
+.workspace-heading .eyebrow { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+@media (min-width: 1100px) {
+  .shell:not([data-table-focus]) .rail-live + .workspace .topbar:has(> .party-roll-control) {
+    grid-template-areas: "title scenes rolls actions create";
+    grid-template-columns: minmax(200px, .8fr) minmax(80px, 1fr) auto auto auto;
+    column-gap: 10px;
+  }
+  .rail-live + .workspace .topbar > .party-roll-control {
+    grid-area: rolls;
+    max-width: 15rem;
+  }
+  .party-roll-control > button { white-space: normal; overflow-wrap: anywhere; }
+  .workspace .workspace-scene-tools .scene-management-disclosure[open] { margin-block: 0; }
+  .workspace .topbar .scene-management-disclosure[open] .workspace-scene-filter-panel { padding: 6px 8px; margin-top: 4px; }
+}
+@media (min-width: 1200px) {
+  .workspace .topbar .workspace-scene-tools:has(.scene-management-disclosure[open]) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 4px 8px;
+  }
+  .workspace .topbar .scene-management-disclosure[open] { display: contents; }
+  .workspace .topbar .scene-management-disclosure[open] .workspace-scene-filter-panel { grid-column: 1 / -1; }
+}

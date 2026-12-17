@@ -8,5 +8,6 @@ import "@fontsource-variable/figtree/wght.css";
 import "./styles.css";
 import "./form-controls.css";
 import "./interface-motion.css";
+import "./table-layout.css";
 
 createRoot(document.getElementById("root")!).render(<App />);

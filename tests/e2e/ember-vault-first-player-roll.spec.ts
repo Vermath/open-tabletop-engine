@@ -7,7 +7,7 @@ const budgetMs = 5 * 60_000;
 async function openOwnerWorkspace(gm: Page) {
   await gm.goto("/");
   const createOwner = gm.getByRole("heading", { name: "Create Owner", exact: true });
-  const demoGm = gm.getByRole("button", { name: "Demo GM", exact: true });
+  const demoGm = gm.getByRole("button", { name: "Explore demo", exact: true });
   await expect(createOwner.or(demoGm)).toBeVisible();
   if (await createOwner.isVisible()) {
     await gm.getByRole("textbox", { name: "Owner email" }).fill("first-roll-owner@example.test");

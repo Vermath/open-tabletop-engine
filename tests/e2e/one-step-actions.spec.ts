@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 
 async function openValenActions(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM" }).click();
+  await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
   await expect(page.locator(".scene-board")).toBeVisible();
   await page.locator("#inspector-tab-actors").click();

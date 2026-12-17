@@ -5,7 +5,7 @@ test.use({ video: process.env.OTTE_RECORD_MOTION === "1" ? "on" : "off" });
 test("an outgoing tab and floating panel fade without retaining interactive controls", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   const tabs = page.getByRole("tablist", { name: "Inspector panels" });
   await expect(tabs.getByRole("tab", { name: "Actors", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.evaluate(() => {

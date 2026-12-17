@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("Explore demo opens the illustrated vault and gives its monsters playable sheets", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Demo GM", exact: true }).click();
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   const board = page.getByRole("group", { name: "Vault Entry interactive battle map", exact: true });
   await expect(board.locator(".scene-map")).toBeVisible();
   await expect(board.locator(".token-image")).toHaveCount(5);
