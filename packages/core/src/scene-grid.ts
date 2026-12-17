@@ -97,7 +97,11 @@ export function gridMetrics(grid: Grid) {
       : kind === "isometric" || kind === "dimetric"
         ? [{ x: size / 2, y: height / 2 }, { x: -size / 2, y: height / 2 }]
         : [{ x: size, y: 0 }, { x: 0, y: size }];
-  return { center, width, height, q, r };
+  // Every projected lattice consists of two identical sets of rows offset
+  // by half a tile in each direction. Reuse the same period for SVG, map
+  // cropping and placement, even for negative or fractional origins.
+  const repeat = { x: width * (kind === "hex-flat" ? 1.5 : 1), y: height * (kind === "hex-pointy" ? 1.5 : 1) };
+  return { center, width, height, q, r, repeat };
 }
 
 export function gridCellCenter(grid: Grid, cell: GridCell): VisionPoint {

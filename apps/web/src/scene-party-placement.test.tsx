@@ -1,4 +1,4 @@
-import type { Actor, Scene, Token } from "@open-tabletop/core";
+import { gridCellAt, gridCellCenter, type Actor, type Scene, type Token } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ScenePartyPlacementControl, placeMissingPartyTokens, planMissingPartyTokenPlacements, type MissingPartyTokenCreateOptions } from "./scene-party-placement.js";
@@ -62,6 +62,30 @@ function token(input: Partial<Token> & Pick<Token, "id" | "actorId" | "x" | "y">
 }
 
 describe("selected-scene party placement", () => {
+  it("searches a huge board by occupied edges even when only one corner is free", () => {
+    const huge = { ...scene, width: 100_000, height: 100_000, gridSize: 1 };
+    const blockers = [
+      token({ id: "top", actorId: undefined, x: 0, y: 0, width: 100_000, height: 99_999 }),
+      token({ id: "bottom", actorId: undefined, x: 0, y: 99_999, width: 99_999, height: 1 }),
+    ];
+    const plan = planMissingPartyTokenPlacements(huge, [actor("first"), actor("second")], blockers);
+    expect(plan.placements).toMatchObject([{ centerX: 99_999.5, centerY: 99_999.5 }]);
+    expect(plan.blockedActorIds).toEqual(["second"]);
+  });
+
+  it.each(["hex-flat", "hex-pointy", "dimetric", "isometric"] as const)("finds non-overlapping centers on a calibrated %s map", (gridType) => {
+    const board = { ...scene, width: 620, height: 490, gridType, gridOrigin: { x: 8.25, y: -11 }, gridSize: 37.5 };
+    const party = Array.from({ length: 8 }, (_, i) => actor("actor-" + i));
+    const plan = planMissingPartyTokenPlacements(board, party, []);
+    expect(plan.blockedActorIds).toEqual([]);
+    const centers = plan.placements.map((p) => ({ x: p.centerX, y: p.centerY }));
+    for (const [i, p] of centers.entries()) {
+      const snapped = gridCellCenter(board, gridCellAt(board, p));
+      expect(p.x).toBeCloseTo(snapped.x);
+      expect(p.y).toBeCloseTo(snapped.y);
+      for (const q of centers.slice(0, i)) expect(Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y))).toBeGreaterThanOrEqual(37.5 - 1e-8);
+    }
+  });
   it("plans only missing actors and never overlaps or relocates existing tokens", () => {
     const aric = actor("act-aric", "Aric");
     const maelin = actor("act-maelin", "Maelin");

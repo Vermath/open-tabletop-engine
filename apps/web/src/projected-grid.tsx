@@ -16,7 +16,7 @@ export function ProjectedGridOverlay({ scene, preview = false }: {
   preview?: boolean;
 }) {
   const id = "grid-" + useId().replace(/:/g, "");
-  const { width: w, height: h } = gridMetrics(scene);
+  const { width: w, height: h, repeat } = gridMetrics(scene);
   const { x, y } = sceneGridOrigin(scene);
   const pointy = scene.gridType === "hex-pointy";
   const flat = scene.gridType === "hex-flat";
@@ -25,7 +25,7 @@ export function ProjectedGridOverlay({ scene, preview = false }: {
     <svg className={preview ? "grid-swatch" : "grid-lines projected-grid"} data-grid={scene.gridType} width="100%" height="100%"
       style={{ backgroundImage: "none" }} viewBox={`0 0 ${scene.width} ${scene.height}`} preserveAspectRatio="none" aria-hidden="true">
       <defs>
-        <pattern id={id} width={flat ? w * 1.5 : w} height={pointy ? h * 1.5 : h} patternTransform={`translate(${x} ${y})`} patternUnits="userSpaceOnUse">
+        <pattern id={id} width={repeat.x} height={repeat.y} patternTransform={`translate(${x} ${y})`} patternUnits="userSpaceOnUse">
           <path d={"M" + corners(scene).join("L") + "Z" + tail} fill="none" stroke={preview ? "currentColor" : "var(--paper)"}
             opacity={preview ? .8 : .32} strokeWidth={preview ? 1.25 : 1} vectorEffect="non-scaling-stroke" />
         </pattern>

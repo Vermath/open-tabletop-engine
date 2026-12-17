@@ -163,8 +163,8 @@ export function parseUniversalVtt(input: unknown): UniversalVttPlan {
     return Math.abs(result) < 0.000001 || Math.abs(result - period) < 0.000001 ? 0 : result;
   };
   const gridOrigin = {
-    x: offset(origin.x, metrics.width * (gridType === "hex-flat" ? 1.5 : 1)),
-    y: offset(origin.y, metrics.height * (gridType === "hex-pointy" ? 1.5 : 1)),
+    x: offset(origin.x, metrics.repeat.x),
+    y: offset(origin.y, metrics.repeat.y),
   };
   return { format, width, height, gridSize, ...(gridType !== "square" ? { gridType } : {}), ...(gridOrigin.x || gridOrigin.y ? { gridOrigin } : {}), image, walls, lights, provenance, warnings: [...warnings] };
 }
