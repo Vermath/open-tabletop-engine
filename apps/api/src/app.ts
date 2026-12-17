@@ -495,6 +495,7 @@ interface AgentThreadBody {
 
 interface ChatMessageCreateBody {
   campaignId: string;
+  expectedUserId?: string;
   body: string;
   sceneId?: string;
   type?: MessageType;
@@ -7065,11 +7066,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return handout;
   });
 
-  app.post<{ Body: { campaignId: string; formula: string; visibility?: "public" | "gm_only" | "whisper"; label?: string; clientSeed?: string } }>("/api/v1/dice/roll", async (request, reply) => {
+  app.post<{ Body: { campaignId: string; expectedUserId?: string; formula: string; visibility?: "public" | "gm_only" | "whisper"; label?: string; clientSeed?: string } }>("/api/v1/dice/roll", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.body.campaignId, "dice.roll");
     if (allowed !== true) return allowed;
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Dice rolls require an Idempotency-Key header");
     const userId = currentUserId(store, request.headers)!;
+    if (request.body.expectedUserId !== undefined && request.body.expectedUserId !== userId) return forbidden(reply, "The signed-in player changed. Reopen the table to roll.");
     let rolled: ReturnType<typeof rollFormula>;
     let fairness: DiceRollFairness;
     try {
@@ -7391,6 +7393,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Chat message creation requires an Idempotency-Key header");
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
+    if (body.expectedUserId !== undefined && body.expectedUserId !== userId) return forbidden(reply, "The signed-in player changed. Reopen the table to send this message.");
     const visibility = body.type === "whisper" ? "whisper" : (body.visibility ?? "public");
     const recipientUserIds = normalizeChatRecipients(store, body.campaignId, userId, visibility, body.recipientUserIds, reply);
     if (!Array.isArray(recipientUserIds)) return recipientUserIds;
@@ -24216,6 +24219,10 @@ function parseChatMessageCreateBody(value: unknown, reply: FastifyReply): { ok: 
   }
 
   const body: ChatMessageCreateBody = { campaignId, body: input.body };
+  if (input.expectedUserId !== undefined) {
+    if (typeof input.expectedUserId !== "string" || !input.expectedUserId) return { ok: false, reply: badRequest(reply, "Expected user must be a player ID") };
+    body.expectedUserId = input.expectedUserId;
+  }
   if (input.sceneId !== undefined) {
     if (typeof input.sceneId !== "string") return { ok: false, reply: badRequest(reply, "Chat sceneId must be a string") };
     const sceneId = input.sceneId.trim();

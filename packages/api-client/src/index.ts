@@ -4036,6 +4036,7 @@ export class OpenTabletopClient {
   async sendChat(
     input: {
       campaignId: string;
+      expectedUserId?: string;
       body: string;
       type?: ChatMessage["type"];
       visibility?: ChatMessage["visibility"];
@@ -4112,6 +4113,7 @@ export class OpenTabletopClient {
   async roll(
     input: {
       campaignId: string;
+      expectedUserId?: string;
       formula: string;
       visibility?: DiceRoll["visibility"];
       label?: string;

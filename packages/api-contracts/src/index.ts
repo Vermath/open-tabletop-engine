@@ -6870,6 +6870,7 @@ const componentSchemas = {
     required: ["campaignId", "body"],
     properties: {
       campaignId: idSchema,
+      expectedUserId: { ...idSchema, description: "Reject a queued message if the signed-in player has changed." },
       sceneId: idSchema,
       type: {
         type: "string",
@@ -7013,6 +7014,7 @@ const componentSchemas = {
     required: ["campaignId", "formula"],
     properties: {
       campaignId: idSchema,
+      expectedUserId: { ...idSchema, description: "Reject a queued roll if the signed-in player has changed." },
       formula: stringSchema,
       visibility: { type: "string", enum: ["public", "gm_only", "whisper"] },
       label: stringSchema,
