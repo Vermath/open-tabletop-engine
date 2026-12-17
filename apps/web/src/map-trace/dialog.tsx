@@ -60,7 +60,7 @@ function Review({ scene, initial, prepared, source, onSave, onClose, tool, onToo
   }
 
   function edit(item: ProposalItem) {
-    change({ ...draft, items: draft.items.map((old) => old.id === item.id ? item : old) }, item.id);
+    change({ ...draft, items: draft.items.map((old) => old.id === item.id ? { ...item, score: 1 } : old) }, item.id);
   }
 
   function split(item: ProposedLine) {
@@ -162,7 +162,7 @@ export default function TraceDialog({ scene, asset, onSave, launcher, onClose }:
     }}>
     <header>
       <ScanLine size={24} aria-hidden="true" />
-      <div><h2>Trace map</h2><p>Local preview · {scene.name}</p></div>
+      <div><h2>Trace map</h2><p>Local preview · {source.scene.name} · {source.scene.width} × {source.scene.height} px</p></div>
       <button type="button" className="icon-button" aria-label="Close map trace" disabled={pending} onClick={onClose}>
         <X size={18} aria-hidden="true" />
       </button>

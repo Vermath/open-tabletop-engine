@@ -62,6 +62,21 @@ export function TraceStage({ scene, prepared, draft, items, selected, tool, onTo
 
   useLayoutEffect(() => { setAnchor(undefined); setCursor(undefined); setDrag(undefined); }, [tool]);
 
+  // Keep the next reviewed feature visible when stepping through a
+  // magnified map. Leave scrolling alone for edits to the current feature.
+  useLayoutEffect(() => {
+    const viewport = scroll.current;
+    const active = svg.current?.querySelector<SVGGElement>('[data-active="true"]');
+    if (!viewport || !active || zoom === 1 || tool !== "select") return;
+    const bounds = viewport.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    const x = item.left + item.width / 2 - bounds.left;
+    const y = item.top + item.height / 2 - bounds.top;
+    if (x < 0 || x > bounds.width || y < 0 || y > bounds.height) {
+      viewport.scrollBy({ left: x - bounds.width / 2, top: y - bounds.height / 2 });
+    }
+  }, [selected?.id, tool, zoom]);
+
   function scaleTo(next: number) {
     const viewport = scroll.current;
     if (!viewport) return;
@@ -144,6 +159,7 @@ export function TraceStage({ scene, prepared, draft, items, selected, tool, onTo
         <div ref={host} className="trace-map-image" aria-hidden="true" />
         <svg ref={svg} viewBox={`0 0 ${frame.width} ${frame.height}`} data-mode={tool} aria-hidden="true"
           onClick={place} onPointerMove={pointerMove} onPointerCancel={() => setDrag(undefined)}
+          onLostPointerCapture={() => setDrag(undefined)}
           onPointerUp={(event) => {
             if (!drag || event.pointerId !== drag.pointer) return;
             const target = point(event);

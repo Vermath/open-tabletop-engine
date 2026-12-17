@@ -16,7 +16,11 @@ function analyze(request: TraceRequest, signal: AbortSignal): Promise<TraceResul
     const abort = () => reject(signal.reason);
     signal.addEventListener("abort", abort, { once: true });
     worker.onmessage = (event: MessageEvent<TraceResult>) => { signal.removeEventListener("abort", abort); resolve(event.data); };
-    worker.onerror = () => { signal.removeEventListener("abort", abort); reject(new Error("The map could not be analysed. Try another image.")); };
+    worker.onerror = (event) => {
+      event.preventDefault();
+      signal.removeEventListener("abort", abort);
+      reject(new Error("The map could not be analysed. Try another image."));
+    };
     worker.postMessage(request, [request.pixels.buffer]);
   }).finally(() => worker.terminate());
 }

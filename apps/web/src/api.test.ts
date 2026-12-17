@@ -1,5 +1,5 @@
 import type { MapAsset } from "@open-tabletop/core";
-import { apiMapVideoBlob } from "./api.js";
+import { apiMapImageBlob, apiMapVideoBlob } from "./api.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { acceptInviteSession, apiChatExport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, assetThumbnailUrl, consumeSsoRedirect, loadSnapshot, loginPasswordSession, loginSession, logoutSession, removeCampaignMember, transferCampaignOwnership, updateCampaignMember, type CampaignMemberInfo } from "./api.js";
 
@@ -31,6 +31,19 @@ describe("abortable API requests", () => {
       fetchMock.mockResolvedValueOnce(new Response("map", { headers }));
       await expect(apiMapVideoBlob("map", controller.signal)).rejects.toThrow("unavailable");
     }
+  });
+
+  it("reads only the authenticated original for local image analysis and detects a changed media type", async () => {
+    const signal = new AbortController().signal;
+    const fetchMock = vi.fn(async (_path: RequestInfo | URL, _init?: RequestInit) => new Response("map", { headers: { "content-type": "image/webp" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const asset = { id: "map/1", mimeType: "image/webp", url: "https://invalid.example/foreign" } as MapAsset;
+    expect((await apiMapImageBlob(asset, signal)).type).toBe("image/webp");
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/v1/assets/map%2F1/blob", expect.objectContaining({
+      signal, cache: "no-store", credentials: "include", headers: { authorization: expect.stringMatching(/^Bearer /) },
+    }));
+    fetchMock.mockResolvedValueOnce(new Response("not an image", { headers: { "content-type": "text/plain" } }));
+    await expect(apiMapImageBlob(asset, signal)).rejects.toThrow("changed");
   });
 
   it.each(["json", "ndjson"] as const)("downloads the %s chat projection from the active session", async (format) => {
