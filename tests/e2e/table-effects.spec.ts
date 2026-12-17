@@ -25,6 +25,8 @@ test("two seats can react, aim by drag or keyboard and quiet a table without mar
   }
   try {
     await Promise.all([tableSeat(page, "gm"), tableSeat(player, "player")]);
+    // A GM can reopen a different prepared scene. Players follow the live one.
+    await page.locator(".scene-tab").filter({ hasText: activeTestScene.name }).click();
     for (const client of [page, player]) {
       await expect(client.locator(".scene-board")).toHaveAccessibleName(activeTestScene.name + " interactive battle map");
       await expect(client.locator('.session-pulse[data-connection-state="connected"]')).toBeVisible();
