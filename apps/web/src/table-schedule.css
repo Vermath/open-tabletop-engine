@@ -19,7 +19,7 @@
 .table-date-card .table-tools-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .table-date-card .table-tools-buttons button { padding-inline: 4px; gap: 4px; }
 .table-date-best { display: inline-flex; align-items: center; gap: 6px; color: var(--teal); font-size: var(--type-body); font-weight: 700; }
-.table-date-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.table-date-card > button[aria-pressed="true"] { border-color: var(--accent-strong); color: var(--accent-strong); background: var(--accent-soft); }
 .table-date-name-list { display: grid; gap: 6px; margin-top: 6px; }
 .table-date-name-list p strong { color: var(--paper); }
 .table-date-card summary { cursor: pointer; color: var(--muted); font-size: var(--type-body); }

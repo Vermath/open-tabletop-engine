@@ -99,6 +99,7 @@ export function TableSchedulePlanner({ session, tools, members, onUpdate, onSess
   const [reloadError, setReloadError] = useState("");
   const abort = useRef<AbortController | null>(null);
   const schedule = tools.schedules.find((item) => item.sessionId === session.id);
+  const [composing, setComposing] = useState(!schedule);
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -130,11 +131,13 @@ export function TableSchedulePlanner({ session, tools, members, onUpdate, onSess
 
   async function onSend(command: ScheduleCommand) {
     const ok = await action.send(command);
+    if (ok && command.action === "schedule.publish") setComposing(false);
     if (command.action !== "schedule.withdraw" && dialog.current?.isConnected) await refreshSession();
     return ok;
   }
 
-  const controls = { session, onClose, onSend, busy: action.busy || fetching, now: serverTime(tools) };
+  const conflict = !!schedule && composing && !action.busy;
+  const controls = { session, onClose, onSend, busy: action.busy || fetching || conflict, now: serverTime(tools) };
   return createPortal(<dialog className="table-tools-dialog table-schedule-dialog" aria-label="Session dates" aria-modal="true" ref={dialog}
     onCancel={onClose} onKeyDown={(event) => event.stopPropagation()}>
     <header><CalendarDays aria-hidden="true" size={20} /><h2>Session dates</h2>
@@ -145,7 +148,12 @@ export function TableSchedulePlanner({ session, tools, members, onUpdate, onSess
       {reloadError ? <button type="button" className="ghost-button" onClick={() => void refreshSession()}>Reload plan</button>
         : <button type="button" className="icon-button" aria-label="Dismiss error" onClick={action.dismiss}><X size={16} /></button>}
     </div>}
-    {schedule ? <PlannerReview {...controls} key={schedule.id} schedule={schedule} members={members} />
-      : <ScheduleComposer {...controls} />}
+    {conflict && <div className="table-tools-error" role="alert">
+      <span>Another GM shared dates. Your draft is still here.</span>
+      <button type="button" className="ghost-button" onClick={() => { setComposing(false); action.dismiss(); }}>Discard draft and review</button>
+    </div>}
+    {composing ? <ScheduleComposer {...controls} /> : schedule
+      ? <PlannerReview {...controls} key={schedule.id} schedule={schedule} members={members} />
+      : <div className="table-tools-content"><p role="status">These dates are no longer shared.</p></div>}
   </dialog>, document.body);
 }
