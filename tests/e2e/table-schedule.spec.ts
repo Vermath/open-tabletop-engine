@@ -37,7 +37,7 @@ test("the GM can resolve a repeated hour and collect RSVPs across time zones wit
     const planner = page.getByRole("dialog", { name: "Session dates" });
     await expect(planner.getByLabel("Public name")).not.toHaveValue(secret);
     await planner.getByLabel("Public name").fill(label);
-    await planner.getByLabel("Time zone", { exact: true }).selectOption("America/New_York");
+    await planner.getByRole("combobox", { name: "Time zone", exact: true }).selectOption("America/New_York");
     const option = (index: number) => planner.getByLabel("Option " + index, { exact: true });
     const share = planner.getByRole("button", { name: "Ask availability" });
     await option(1).fill(day(2, 2) + "T02:30");

@@ -56,6 +56,14 @@ Open **Live**. Have the invited player open the same campaign using their own ac
 
 If a player cannot move a token, check its owner, lock, visibility, and active scene before changing their campaign role. Invite roles and character/token ownership are separate settings.
 
+## Bookmark and share a view
+
+Use **Back** and **Forward** to revisit a campaign, scene, inspector panel or record. Select a journal title to focus that entry. Bookmark the resulting address to return to it later. Save or discard pending Scene Manager changes before navigating away.
+
+To send a link to a player, choose the chain icon beside the selected scene, on a character card or in a journal entry’s actions. If your browser blocks clipboard access, copy the selected address in the dialog. Use the table’s reachable web address when sharing remotely.
+
+These links open **Live Table**. A record link leaves your current prep scene out of the address. The recipient signs in with their own account and needs existing access. A scene link never activates the scene. Players can follow it only when the scene is active. Private or missing records produce the same unavailable message.
+
 ## Show the map on a TV or projector
 
 Use **Table display** for in-person play with an extended desktop. The second window runs on your signed-in computer. Keep control of that computer and show only the display window to the table. Its address alone cannot pair a screen.
