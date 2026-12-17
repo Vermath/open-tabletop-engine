@@ -314,6 +314,8 @@ import { assertDeclarativeSystemRecord, assertDeclarativeSystemStateCandidate, D
 import { advanceDeclarativeBindingRevisions, advanceImportedDeclarativeBindingRevisions, declarativeRuntimeForActor, initialDeclarativeBinding, installedDeclarativeIdentity, isDeclarativeSystem, sameSystemIdentity } from "./declarative-system-host.js";
 import { PRESENTATION_TTL_MS, type RealtimePresentation } from "@open-tabletop/core";
 import { RealtimeHub, type RealtimeClient } from "./realtime.js";
+import { receiveTableSignal } from "./table-signals.js";
+import { castFitsScene, type MapCast } from "@open-tabletop/core";
 import { createRequestLoggerOptions, type RequestLogStream } from "./request-logging.js";
 import { FileStateStore, MemoryStateStore, demoSeedEnabled, type StateStore } from "./store.js";
 import { buildEmberVaultStarter, seedDemoPresentation } from "./demo-presentation.js";
@@ -3387,6 +3389,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         return;
       }
       if (!isRecord(message)) return;
+      if (message.type === "table.signal") {
+        receiveTableSignal(hub, {
+          allowed: (user, campaign, permission) => canCampaign(store, user, campaign, permission),
+          authorized: (seat) => realtimeClientAuthorizationIsCurrent(store, seat),
+          name: (campaign, user) => presenceForUser(campaign, user)?.displayName,
+          castAudience: (campaign, cast) => mapCastAudience(store, campaign, cast),
+        }, client, message.signal);
+        return;
+      }
       if (message.type === "presentation.dismiss" && client.presentation?.id === message.id) {
         delete client.presentation;
         return;
@@ -21604,9 +21615,22 @@ function isTokenVisibleToUser(store: StateStore, userId: string, campaignId: str
     if (!access.has(scene.id)) return false;
   }
   if (isTokenOwnedByUser(store, userId, token)) return true;
+  return isScenePositionVisible(store, userId, scene, centerOfToken(token), cache, sceneTokens);
+}
+
+function mapCastAudience(store: StateStore, campaignId: string, cast: MapCast) {
+  const scene = store.state.scenes.find((candidate) => candidate.campaignId === campaignId && candidate.id === cast.sceneId);
+  if (!scene || !castFitsScene(cast, scene)) return () => false;
+  const cache = createTokenVisibilityCache();
+  return (userId: string) => canReadSceneRecord(store, userId, scene) && (
+    canReadHiddenTokens(store, userId, campaignId) ||
+    (isScenePositionVisible(store, userId, scene, cast.from, cache) && isScenePositionVisible(store, userId, scene, cast.to, cache))
+  );
+}
+
+function isScenePositionVisible(store: StateStore, userId: string, scene: Scene, center: VisionPoint, cache?: TokenVisibilityCache, sceneTokens?: Token[]) {
   const visibility = sceneVisibilityForCache(store, scene, cache);
   if ("overBudget" in visibility) return false;
-  const center = centerOfToken(token);
   if (foregroundForUser(store, userId, scene, visibility)?.covered.some((tile) => foregroundContains(tile, center))) return false;
   return isPointVisibleInSceneVision(center, {
     visibilityMode: scene.visibilityMode,

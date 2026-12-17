@@ -7,6 +7,7 @@ export interface RealtimeClient {
   connectedAt?: string;
   lastSeenAt?: string;
   activeSceneId?: string;
+  nextSignalAt?: number;
   isOpen?(): boolean;
   presentation?: { id: string; expiresAt: number; handoutId?: string; assetIds: Set<string> };
   send(data: string): void;
@@ -69,6 +70,15 @@ export class RealtimeHub {
     return removed;
   }
 
+  deliver(client: RealtimeClient, serialized: string) {
+    try {
+      client.send(serialized);
+    } catch {
+      // A socket can disappear during a broadcast. Continue to the other seats.
+      if (this.clients.delete(client)) this.observeLifecycle?.("send_failure");
+    }
+  }
+
   broadcastPresence(
     envelope: RealtimePresenceEnvelope,
     filter?: (client: RealtimeClient) => boolean,
@@ -77,12 +87,8 @@ export class RealtimeHub {
     const serialized = JSON.stringify(envelope);
     for (const client of this.clients) {
       if (client.campaignId !== envelope.campaignId || (filter && !filter(client))) continue;
-      try {
-        const visible = project?.(client, envelope) ?? envelope;
-        client.send(visible === envelope ? serialized : JSON.stringify(visible));
-      } catch {
-        if (this.clients.delete(client)) this.observeLifecycle?.("send_failure");
-      }
+      const visible = project?.(client, envelope) ?? envelope;
+      this.deliver(client, visible === envelope ? serialized : JSON.stringify(visible));
     }
   }
 
@@ -91,14 +97,7 @@ export class RealtimeHub {
       if (client.campaignId === event.campaignId) {
         const filtered = filter ? filter(event, client) : event;
         if (!filtered) continue;
-        const serialized = JSON.stringify(filtered);
-        try {
-          client.send(serialized);
-        } catch {
-          // A socket can close between route dispatch and broadcast. Do not let
-          // one stale connection abort delivery to the rest of the campaign.
-          if (this.clients.delete(client)) this.observeLifecycle?.("send_failure");
-        }
+        this.deliver(client, JSON.stringify(filtered));
       }
     }
   }
