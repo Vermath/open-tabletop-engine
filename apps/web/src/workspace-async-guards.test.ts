@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { closeWorkspaceDialogState } from "./workspace-ui-constants.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const pluginSource = readFileSync(resolve(__dirname, "campaign-plugin-actions.ts"), "utf8").replace(/\r\n/g, "\n");
 const actorActionsSource = readFileSync(resolve(__dirname, "use-actor-actions.ts"), "utf8").replace(/\r\n/g, "\n");
 const soundboardSource = readFileSync(resolve(__dirname, "use-soundboard.ts"), "utf8").replace(/\r\n/g, "\n");
 const tokenSource = readFileSync(resolve(__dirname, "use-token-mutations.ts"), "utf8").replace(/\r\n/g, "\n");
@@ -56,8 +57,10 @@ describe("workspace-bound async operations", () => {
     expect(audioBody).toContain("expectedUpdatedAt: latest.updatedAt");
     expect(audioBody).toContain("signal: request.controller.signal");
     expect(audioBody).toContain("idempotencyKey:");
-    expect(appSource).toContain("`/api/v1/campaigns/${request.campaignId}/plugins/${plugin.id}/install`");
-    expect(appSource).toContain("syncCampaignPluginRegistry(request.campaignId, expectedRegistryRevision, request.controller.signal)");
+    expect(pluginSource).toContain("`/api/v1/campaigns/${request.campaignId}/plugins/${plugin.id}/install`");
+    expect(pluginSource).toContain("syncCampaignPluginRegistry(request.campaignId, expectedRegistryRevision, request.controller.signal)");
+    expect(pluginSource).toContain("idempotencyKey: attempt.idempotencyKey");
+    expect(pluginSource).toContain("signal: request.controller.signal");
     expect(adminPluginClientSource).toContain('"/api/v1/plugins/registry/sync"');
     expect(adminPluginClientSource).toContain('"plugin-registry-sync"');
     expect(appSource).toContain("idempotencyKey: attempt.idempotencyKey");
@@ -71,8 +74,8 @@ describe("workspace-bound async operations", () => {
   });
 
   it("reports committed plugin, character-import, and proposal actions separately from reconciliation failures", () => {
-    expect(appSource).toContain("Reload to reconcile plugin state.");
-    const installPluginSource = appSource.slice(appSource.indexOf("async function installPlugin"), appSource.indexOf("async function syncPluginRegistries"));
+    expect(pluginSource).toContain("Reload to reconcile plugin state.");
+    const installPluginSource = pluginSource.slice(pluginSource.indexOf("async function installPlugin"), pluginSource.indexOf("async function syncPluginRegistries"));
     expect(installPluginSource).toContain("await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });");
     expect(characterCreationSource).toContain("applyActorToSnapshot(imported.actor);");
     expect(appSource).toContain("Proposal changes reverted; background refresh failed:");

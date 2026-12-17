@@ -10,7 +10,7 @@ const campaignSetupSource = source("campaign-setup-state.ts");
 const workspaceConstantsSource = source("workspace-ui-constants.ts");
 const startupStateSource = source("startup-state.ts");
 const sessionRecapSource = source("session-recap.ts");
-const workspaceHooks = [
+const workspaceModules = [
   ["use-workspace-requests.ts", "useWorkspaceRequests"],
   ["use-workspace-admin.tsx", "useWorkspaceAdmin"],
   ["use-campaign-archives.tsx", "useCampaignArchives"],
@@ -36,18 +36,19 @@ const workspaceHooks = [
   ["use-soundboard.ts", "useSoundboard"],
   ["use-board-history.ts", "useBoardHistory"],
   ["use-board-sync.ts", "useBoardSync"],
-  ["use-actor-actions.ts", "useActorActions"]
+  ["use-actor-actions.ts", "useActorActions"],
+  ["campaign-plugin-actions.ts", "campaignPluginActions"]
 ] as const;
 
 describe("App shell architecture budget", () => {
   it("keeps the application shell below the decomposition budget", () => {
-    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(5_680);
+    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(5_586);
   });
 
-  it.each(workspaceHooks)("keeps %s independent of the shell", (file, hook) => {
+  it.each(workspaceModules)("keeps %s independent of the shell", (file, entry) => {
     const implementation = source(file);
-    expect(appSource).toContain(`${hook}(`);
-    expect(implementation).toContain(`export function ${hook}(`);
+    expect(appSource).toContain(`${entry}(`);
+    expect(implementation).toContain(`export function ${entry}(`);
     expect(implementation).not.toMatch(/from ["']\.\/App(?:\.js)?["']/);
     expect(implementation.trimEnd().split("\n").length).toBeLessThanOrEqual(3_500);
   });

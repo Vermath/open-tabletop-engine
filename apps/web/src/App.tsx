@@ -1,3 +1,4 @@
+import { campaignPluginActions } from "./campaign-plugin-actions.js";
 import { useActorActions } from "./use-actor-actions.js";
 import { useBoardHistory } from "./use-board-history.js";
 import { useBoardSync } from "./use-board-sync.js";
@@ -38,7 +39,7 @@ import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent }
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UniversalVttImportResult } from "./api.js";
 import { LazyUniversalVttImportPanel } from "./deferred-panels.js";
-import { ApiError, apiAnalyzePdfContentImport, apiChatExport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type PluginRuntimeInfo, type Snapshot, type SystemRuntimeInfo } from "./api.js";
+import { ApiError, apiAnalyzePdfContentImport, apiChatExport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
 import { actorForSelection, adversaryActorsForSceneBoard, isAdversaryActor } from "./actor-rails.js";
 import { assetThumbnailUrl } from "./api.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
@@ -85,7 +86,6 @@ import { campaignSurpriseEnabled } from "./campaign-rules-profile.js";
 import { CharacterTransferPanel } from "./character-transfer-panel.js";
 import { campaignPeopleCount } from "./campaign-people-state.js";
 import { combatTurnCombatant, CombatPanel } from "./combat-panel.js";
-import { syncCampaignPluginRegistry } from "./admin-plugin-client.js";
 import { submitTableMutation, type TableMutation } from "./rollable-table-actions.js";
 import { PersonalHotbar } from "./personal-hotbar.js";
 import { hotbarStoragePrefix } from "./personal-hotbar-state.js";
@@ -1337,6 +1337,9 @@ export function App() {
   const { adminPanel, adminSynced, registryRevision, clearAdminState, clearAdminSnapshot } = useWorkspaceAdmin({
     snapshot, snapshotRef, setSnapshot, requests, realtimeSelectionRef, refresh,
     campaignId, currentUserId, manageCategory, workspaceMode, blankCanvasDemoOpen
+  });
+  const { installPlugin, syncPluginRegistries, installSystem, runPluginCommand } = campaignPluginActions({
+    registryRevision, requests, realtimeSelectionRef, refresh, setStatus
   });
 
   useEffect(() => {
@@ -3805,99 +3808,6 @@ export function App() {
     await apiDelete(`/api/v1/ai/memory/${fact.id}?expectedUpdatedAt=${encodeURIComponent(fact.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`ai-memory:delete:${fact.id}`, fact.updatedAt, {}) });
     setStatus("Memory deleted");
     await refresh();
-  }
-
-  async function installPlugin(plugin: PluginRuntimeInfo, version: string, permissions: string[]) {
-    const action = plugin.installed ? (version === plugin.distribution.latestVersion ? "upgraded" : "rolled back") : "installed";
-    await runWorkspaceBoundAction(
-      (request) => {
-        const campaign = snapshotRef.current.campaigns.find((candidate) => candidate.id === request.campaignId);
-        if (!campaign) throw new Error("Reload the campaign before installing a plugin.");
-        const payload = { permissions, version, expectedUpdatedAt: campaign.updatedAt };
-        const scope = `plugin:install:${campaign.id}:${plugin.id}`;
-        const attempt = beginAppendMutation(scope, payload);
-        return apiPost(`/api/v1/campaigns/${request.campaignId}/plugins/${plugin.id}/install`, payload, {
-          signal: request.controller.signal,
-          idempotencyKey: attempt.idempotencyKey
-        }).then((result) => {
-          completeAppendMutation(scope, attempt);
-          return result;
-        });
-      },
-      async (_result, request) => {
-        const successStatus = `${plugin.name} ${action}`;
-        setStatus(successStatus);
-        try {
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-        } catch (refreshError) {
-          if (workspaceBoundRequestIsCurrent(request)) {
-            setStatus(`${successStatus}; background refresh failed: ${errorMessage(refreshError)}. Reload to reconcile plugin state.`);
-          }
-        }
-      }
-    );
-  }
-
-  async function syncPluginRegistries() {
-    try {
-      await runWorkspaceBoundAction(
-        (request) => {
-          const expectedRegistryRevision = registryRevision;
-          if (!expectedRegistryRevision) throw new Error("Refresh server administration before synchronizing plugin registries.");
-          return syncCampaignPluginRegistry(request.campaignId, expectedRegistryRevision, request.controller.signal);
-        },
-        async (result, request) => {
-          setStatus(`Plugin registries synced: ${result.registries.length} registries, ${result.plugins.length} packages`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-        }
-      );
-    } catch (error) {
-      setStatus(`Plugin registry sync failed: ${errorMessage(error)}`);
-    }
-  }
-
-  async function installSystem(system: SystemRuntimeInfo) {
-    await runWorkspaceBoundAction(
-      (request) => {
-        const campaign = snapshotRef.current.campaigns.find((candidate) => candidate.id === request.campaignId);
-        if (!campaign) throw new Error("Reload the campaign before activating a rules system.");
-        const payload = { expectedUpdatedAt: campaign.updatedAt };
-        const scope = `system:install:${campaign.id}:${system.id}`;
-        const attempt = beginAppendMutation(scope, payload);
-        return apiPost(`/api/v1/campaigns/${request.campaignId}/systems/${system.id}/install`, payload, {
-          signal: request.controller.signal,
-          idempotencyKey: attempt.idempotencyKey
-        }).then((result) => {
-          completeAppendMutation(scope, attempt);
-          return result;
-        });
-      },
-      async (_result, request) => {
-        setStatus(`${system.name} activated`);
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-      }
-    );
-  }
-
-  async function runPluginCommand(plugin: PluginRuntimeInfo, command: string) {
-    await runWorkspaceBoundAction(
-      (request) => {
-        const payload = { command, args: "from the browser tabletop" };
-        const scope = `plugin-command:${request.campaignId}:${plugin.id}`;
-        const attempt = beginAppendMutation(scope, payload);
-        return apiPost<{ proposal?: Proposal; approvalRequired: boolean }>(`/api/v1/campaigns/${request.campaignId}/plugins/${plugin.id}/chat-command`, payload, {
-          signal: request.controller.signal,
-          idempotencyKey: attempt.idempotencyKey
-        }).then((result) => {
-          completeAppendMutation(scope, attempt);
-          return result;
-        });
-      },
-      async (result, request) => {
-        setStatus(result.approvalRequired ? `${plugin.name} command awaiting approval` : `${plugin.name} command ran`);
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-      }
-    );
   }
 
   function updateCampaignSessions(nextSessions: CampaignSessionInfo[]) {
