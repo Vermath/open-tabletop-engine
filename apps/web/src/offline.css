@@ -4,7 +4,7 @@ body {
   margin: 0;
   background: radial-gradient(ellipse at top left, var(--accent-soft), transparent 38rem), var(--surface-0);
   color: var(--paper);
-  font: 1rem/1.4 var(--font-sans);
+  font: var(--type-title)/1.4 var(--font-sans);
   color-scheme: dark;
 }
 main { width: min(100%, 44rem); margin: auto; padding: 0 1rem 2rem; overflow-wrap: anywhere; }
@@ -18,13 +18,13 @@ header {
   border-block-end: 1px solid var(--line);
 }
 header div { flex: 1; }
-header span, footer span, dt, p { color: var(--muted); font-size: 0.91rem; }
+header span, footer span, dt, p { color: var(--muted); font-size: var(--type-control); }
 header span { display: block; color: var(--teal); }
 footer { flex-wrap: wrap; padding-block: 1rem; }
 section { padding-block: 1rem; border-bottom: 1px solid var(--line); }
 h1, h2, p, dl, dd, ol { margin: 0; }
-h1, h2 { font: 650 2.2rem/1.2 var(--font-display); }
-h2 { font-size: 1.5rem; }
+h1, h2 { font: 650 var(--type-display)/1.2 var(--font-display); }
+h2 { font-size: var(--type-heading); }
 p, section > input { margin-block-start: 0.45rem; }
 p[role="alert"] { color: var(--red); }
 button, input, a {
@@ -45,11 +45,11 @@ button:disabled { opacity: 0.65; cursor: default; color: var(--muted); }
 dl, .rolls { display: grid; gap: 0.45rem; margin-block-start: 0.8rem; }
 dl { grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr)); }
 dl div { display: grid; align-content: space-between; text-align: center; padding: 0.5rem 0.25rem; border-radius: var(--radius-m); background: var(--surface-2); }
-dd { font-size: 1.22rem; font-weight: 700; }
+dd { font-size: var(--type-heading); font-weight: 700; }
 .tags { flex-wrap: wrap; justify-content: start; }
 .tags span { border: 1px solid var(--line); padding: 0.15rem 0.55rem; border-radius: var(--radius-l); }
 .rolls { grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); }
 .rolls button { text-align: left; color: var(--paper); }
-.rolls strong { display: block; font: 0.9rem var(--font-mono); color: var(--teal); }
+.rolls strong { display: block; font: var(--type-control) var(--font-mono); color: var(--teal); }
 ol { padding: 0; margin-block: 0.8rem; }
 li { padding-block: 0.4rem; border-top: 1px solid var(--line); }
