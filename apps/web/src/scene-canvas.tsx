@@ -2129,7 +2129,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       </button>}
       {props.onSaveForeground && <ForegroundTools key={props.scene.id + props.boardCurrentUserId} scene={props.scene} boardRef={boardRef}
         images={tokenImageAssets} onSave={props.onSaveForeground} />}
-      {props.onLevelCommand && <SceneLevelTools key={props.scene.id + props.boardCurrentUserId} {...props}
+      {props.onLevelCommand && <SceneLevelTools key={"levels:" + props.scene.id + ":" + props.boardCurrentUserId} {...props}
         onLevelCommand={props.onLevelCommand} offers={vision?.levelOffers} />}
     </div>}
     <ForegroundMessages key={props.scene.id + props.boardCurrentUserId} entries={vision?.foreground?.entries} readOnly={Boolean(props.readOnly)} />

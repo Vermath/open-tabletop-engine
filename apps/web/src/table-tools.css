@@ -82,7 +82,8 @@
 .table-tools-dialog footer { border-top: 1px solid var(--line); background: var(--surface-2); }
 .table-tools-dialog footer :is(button, svg) { flex-shrink: 0; }
 .table-tools-dialog footer > svg { color: var(--accent-strong); }
-.table-tools-dialog footer button { margin-left: auto; background: var(--surface-1); }
+.table-tools-dialog footer button { margin-left: auto; }
+.table-tools-dialog footer .ghost-button:not(:hover) { background: var(--surface-1); }
 .table-tools-error, .table-tools-dialog footer[data-paused] {
   color: var(--tool-alert);
   border-color: var(--red);
