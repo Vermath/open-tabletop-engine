@@ -28,7 +28,9 @@ const responseValidatorPool = AjvCompiler();
 const responseCompiler = responseValidatorPool({}, {
   customOptions: { coerceTypes: false, removeAdditional: false },
 });
-const responseValidators = new Map<string, ReturnType<ReturnType<ReturnType<typeof AjvCompiler>>>>();
+type CompiledValidator = ReturnType<typeof responseCompiler>;
+const responseValidators = new Map<string, CompiledValidator>();
+const requestValidators = new Map<string, CompiledValidator>();
 
 /**
  * Makes the published OpenAPI request contract executable at the Fastify
@@ -36,7 +38,8 @@ const responseValidators = new Map<string, ReturnType<ReturnType<ReturnType<type
  * idempotency decisions; this hook rejects structurally malformed input first.
  */
 export function registerOpenApiRuntimeValidation(app: FastifyInstance): void {
-  installLocationAwareValidatorCompiler(app);
+  const published = new WeakMap<object, string>();
+  installLocationAwareValidatorCompiler(app, published);
   app.addHook("onRoute", (routeOptions) => {
     const openApiPath = fastifyPathToOpenApiPath(routeOptions.url);
     if (isRuntimeValidationException(openApiPath)) return;
@@ -44,6 +47,9 @@ export function registerOpenApiRuntimeValidation(app: FastifyInstance): void {
     if (!operation) return;
     const runtimeSchema = runtimeSchemaForOperation(operation);
     if (Object.keys(runtimeSchema).length === 0) return;
+    for (const part of Object.values(runtimeSchema)) {
+      if (isRecord(part)) published.set(part, JSON.stringify(part));
+    }
     routeOptions.schema = mergeRouteSchemas(routeOptions.schema, runtimeSchema);
   });
   app.addHook("onSend", async (request, reply, payload) => {
@@ -79,7 +85,7 @@ export function registerOpenApiRuntimeValidation(app: FastifyInstance): void {
   });
 }
 
-function installLocationAwareValidatorCompiler(app: FastifyInstance): void {
+function installLocationAwareValidatorCompiler(app: FastifyInstance, published: WeakMap<object, string>): void {
   const validatorPool = AjvCompiler();
   const externalSchemas = app.getSchemas() as Parameters<typeof validatorPool>[0];
   const strictBodyCompiler = validatorPool(externalSchemas, {
@@ -89,11 +95,28 @@ function installLocationAwareValidatorCompiler(app: FastifyInstance): void {
     customOptions: { coerceTypes: "array", removeAdditional: false },
   });
   const defaultCompiler = validatorPool(externalSchemas, { customOptions: {} });
+  const standalone = Object.keys(externalSchemas).length === 0;
+  // The generated contracts are finite, plain JSON and are identical across
+  // hosts. Keep application schemas, external refs and later onRoute changes
+  // local. Coercion differs between JSON bodies and URL/header parameters.
+  function compile(route: Parameters<typeof strictBodyCompiler>[0]) {
+    const body = route.httpPart === "body";
+    const compiler = body ? strictBodyCompiler : parameterCompiler;
+    const signature = standalone && isRecord(route.schema) && published.get(route.schema);
+    if (!signature || signature !== JSON.stringify(route.schema)) return compiler(route);
+    const key = (body ? "body:" : "parameter:") + signature;
+    const cached = requestValidators.get(key);
+    if (cached) return cached;
+    const validate = compiler(route);
+    requestValidators.set(key, validate);
+    return validate;
+  }
   app.setValidatorCompiler((route) => {
-    if (isRuntimeValidationException(fastifyPathToOpenApiPath(route.url))) return defaultCompiler(route);
-    if (route.httpPart !== "body") return parameterCompiler(route);
-    const validate = strictBodyCompiler(route);
-    const operation = operationForRoute(fastifyPathToOpenApiPath(route.url), route.method);
+    const path = fastifyPathToOpenApiPath(route.url);
+    if (isRuntimeValidationException(path)) return defaultCompiler(route);
+    const validate = compile(route);
+    if (route.httpPart !== "body") return validate;
+    const operation = operationForRoute(path, route.method);
     if (operation?.requestBody?.required !== false) return validate;
     const optionalValidate = ((data: unknown) => {
       if (data === undefined || data === null) {
