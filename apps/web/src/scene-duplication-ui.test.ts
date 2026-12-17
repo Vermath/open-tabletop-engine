@@ -3,14 +3,19 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const campaignSource = readFileSync(resolve(__dirname, "use-campaign-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
 
-function functionSource(name: string, nextName: string): string {
-  return appSource.slice(appSource.indexOf(`  async function ${name}`), appSource.indexOf(`  async function ${nextName}`));
+function functionSource(name: string, nextName: string, module = appSource): string {
+  const start = module.indexOf(`  async function ${name}`);
+  const end = module.indexOf(`  async function ${nextName}`);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(end).toBeGreaterThan(start);
+  return module.slice(start, end);
 }
 
 describe("scene and campaign duplication UI", () => {
   it("uses the dedicated campaign duplication command instead of browser export/import", () => {
-    const source = functionSource("duplicateSelectedCampaign", "deleteSelectedCampaign");
+    const source = functionSource("duplicateSelectedCampaign", "deleteSelectedCampaign", campaignSource);
     expect(source).toContain("/duplicate");
     expect(source).toContain("expectedUpdatedAt: sourceCampaign.updatedAt");
     expect(source).not.toContain("/export?");
