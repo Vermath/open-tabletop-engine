@@ -1,6 +1,6 @@
 import type { CardDeck, CardDeckAction } from "@open-tabletop/core";
 import { Pencil, Plus, Spade, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { CardDeckMutation } from "./card-deck-actions.js";
 import { CardDeckEditor } from "./card-deck-editor.js";
 import type { CardDeckPanelProps } from "./card-deck-launcher.js";
@@ -24,7 +24,7 @@ export default function CardDeckDialog({ decks, members, canManage, canPlay, mut
   const [busy, setBusy] = useState(false);
   const deck = decks.find((item) => item.id === selected) ?? decks[0];
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
     return () => element?.close();
