@@ -155,6 +155,7 @@ describe("calculation explanation and campaign compatibility API", () => {
         "compendium.version_drift"
       ]));
       expect(report.issues[0]?.severity).toBe("blocking");
+      expect(new Set(report.issues.map((issue) => issue.id)).size).toBe(report.issues.length);
       expect(report.validation.repairPreview.automaticChanges).toBeGreaterThan(0);
 
       const repeated = await app.inject({ method: "GET", url, headers: gmHeaders });

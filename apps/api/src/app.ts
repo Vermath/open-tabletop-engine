@@ -27325,12 +27325,17 @@ function buildCampaignCompatibilityReport(store: StateStore, campaign: Campaign)
   const manifestById = new Map(manifests.map((manifest) => [manifest.id, manifest]));
   const referencedSystemIds = new Set<string>([campaign.defaultSystemId, ...(campaign.systemBindings ?? []).map((binding) => binding.systemId), ...actors.map((actor) => actor.systemId), ...items.map((item) => item.systemId)].filter(Boolean));
   const issues: CampaignCompatibilityIssue[] = [];
-  const pushIssue = (issue: Omit<CampaignCompatibilityIssue, "id">) => {
+  const occurrences = new Map<string, number>();
+  const pushIssue = (issue: Omit<CampaignCompatibilityIssue, "id">, fieldId?: string) => {
     const digest = createHash("sha256")
-      .update(`${issue.group}:${issue.code}:${issue.entityType ?? ""}:${issue.entityId ?? ""}:${issue.detail}`)
+      .update(JSON.stringify([issue.group, issue.code, issue.entityType, issue.entityId, fieldId, issue.detail]))
       .digest("hex")
       .slice(0, 12);
-    issues.push({ id: `compat-${issue.group}-${digest}`, ...issue });
+    // Multiple fields on one character can share an explanation. Even an
+    // identical validation message must retain a distinct row in the report.
+    const count = (occurrences.get(digest) ?? 0) + 1;
+    occurrences.set(digest, count);
+    issues.push({ id: `compat-${issue.group}-${digest}${count > 1 ? "-" + count : ""}`, ...issue });
   };
   const countValues = (values: string[]): Record<string, number> =>
     values
@@ -27396,7 +27401,7 @@ function buildCampaignCompatibilityReport(store: StateStore, campaign: Campaign)
         if (field.flags.ambiguous) calculationFlags.ambiguousFields += 1;
         if (!field.flags.manual && !field.flags.override && !field.flags.unsupported && !field.flags.ambiguous) continue;
         const code = field.flags.unsupported ? "calculation.unsupported" : field.flags.manual ? "calculation.manual" : field.flags.override ? "calculation.override" : "calculation.ambiguous";
-        pushIssue({ group: "manual", severity: "warning", code, title: `${field.label} needs review`, detail: field.flags.reasons.join(" ") || "The calculation carries a manual, override, unsupported, or ambiguous flag.", action: "Open the actor calculation explanation and review the ordered source terms. No value is changed by this report.", entityType: "actor", entityId: actor.id });
+        pushIssue({ group: "manual", severity: "warning", code, title: `${field.label} needs review`, detail: field.flags.reasons.join(" ") || "The calculation carries a manual, override, unsupported, or ambiguous flag.", action: "Open the actor calculation explanation and review the ordered source terms. No value is changed by this report.", entityType: "actor", entityId: actor.id }, field.id);
       }
     } catch {
       calculationFlags.unsupportedFields += 1;
