@@ -49,10 +49,10 @@ test("two seats coordinate a ready check, private vote, safety pause and shared 
 
     await gm.tab("Polls").click();
     await gm.dialog.getByLabel("Question", { exact: true }).fill("Which route leads to the Ember Vault?");
-    await gm.dialog.getByLabel("Option 1").fill("Windward trail");
-    await gm.dialog.getByLabel("Option 2").fill("The drowned pass");
+    await gm.dialog.getByLabel("Option 1", { exact: true }).fill("Windward trail");
+    await gm.dialog.getByLabel("Option 2", { exact: true }).fill("The drowned pass");
     await gm.button("Add option").click();
-    await gm.dialog.getByLabel("Option 3").fill("Smugglers’ tunnel");
+    await gm.dialog.getByLabel("Option 3", { exact: true }).fill("Smugglers’ tunnel");
     await gm.dialog.getByRole("checkbox", { name: "Conceal votes" }).check();
     await gm.button("Start poll").click();
     await expect(player.launcher).toHaveText("Vote");

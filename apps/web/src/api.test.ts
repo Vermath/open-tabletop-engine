@@ -1,4 +1,5 @@
 import type { MapAsset } from "@open-tabletop/core";
+import { apiMapVideoBlob } from "./api.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { acceptInviteSession, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, assetThumbnailUrl, consumeSsoRedirect, loadSnapshot, loginPasswordSession, loginSession, logoutSession, removeCampaignMember, transferCampaignOwnership, updateCampaignMember, type CampaignMemberInfo } from "./api.js";
 
@@ -9,6 +10,27 @@ describe("abortable API requests", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("uses abortable credentialed video reads with the dedicated display projection", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.fn(async (_path: RequestInfo | URL, _init?: RequestInit) => new Response("map", { headers: { "content-type": "video/webm" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await apiMapVideoBlob("map/1", controller.signal)).size).toBe(3);
+    await apiMapVideoBlob("map/1", controller.signal, true);
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(["/api/v1/assets/map%2F1/blob", "/api/v1/assets/map%2F1/blob?tableDisplay=true"]);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init?.signal).toBe(controller.signal);
+      expect(init?.credentials).toBe("include");
+      expect(init?.cache).toBe("no-store");
+    }
+    for (const headers of [
+      new Headers({ "content-type": "image/webp" }),
+      new Headers({ "content-type": "video/mp4", "content-length": "26214401" }),
+    ]) {
+      fetchMock.mockResolvedValueOnce(new Response("map", { headers }));
+      await expect(apiMapVideoBlob("map", controller.signal)).rejects.toThrow("unavailable");
+    }
   });
 
   it("forwards AbortSignal through GET, PATCH, and DELETE requests", async () => {
