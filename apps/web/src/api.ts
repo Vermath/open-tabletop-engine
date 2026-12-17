@@ -3440,12 +3440,27 @@ function managedAssetIdFromUrl(url: string | undefined): string | undefined {
   return match?.[1];
 }
 
-/** One authorized local copy can loop, seek and pause without renewing expiring delivery URLs. */
-export async function apiMapVideoBlob(assetId: string, signal: AbortSignal, tableDisplay = false): Promise<Blob> {
+async function mapBlobResponse(assetId: string, signal: AbortSignal, tableDisplay = false): Promise<Response> {
   const response = await apiFetch(`${baseUrl}/api/v1/assets/${encodeURIComponent(assetId)}/blob${tableDisplay ? "?tableDisplay=true" : ""}`, {
     headers: await sessionHeaders(), signal, cache: "no-store",
   });
   if (!response.ok) throw await apiErrorFromResponse(response);
+  return response;
+}
+
+/** Use the authorized original for local pixel analysis, independent of CDN CORS. */
+export async function apiMapImageBlob(asset: MapAsset, signal: AbortSignal): Promise<Blob> {
+  const response = await mapBlobResponse(asset.id, signal);
+  if (response.headers.get("content-type")?.split(";")[0] !== asset.mimeType || !asset.mimeType.startsWith("image/")) {
+    await response.body?.cancel();
+    throw new Error("The map image has changed. Reload the scene and try again.");
+  }
+  return response.blob();
+}
+
+/** One authorized local copy can loop, seek and pause without renewing expiring delivery URLs. */
+export async function apiMapVideoBlob(assetId: string, signal: AbortSignal, tableDisplay = false): Promise<Blob> {
+  const response = await mapBlobResponse(assetId, signal, tableDisplay);
   const type = response.headers.get("content-type")?.split(";")[0];
   if (!isMapVideoMimeType(type) || Number(response.headers.get("content-length")) > mapVideoLimits.bytes) {
     await response.body?.cancel();

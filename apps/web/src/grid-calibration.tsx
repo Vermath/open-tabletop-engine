@@ -1,4 +1,6 @@
-import { gridMetrics, isProjectedGrid, type GridType, type Scene, type VisionPoint } from "@open-tabletop/core";
+import { gridMetrics, isProjectedGrid, type GridType, type MapAsset, type Scene, type VisionPoint } from "@open-tabletop/core";
+import { canTraceImage } from "./map-trace/frame.js";
+import { FindPrintedGrid } from "./map-trace/find-grid.js";
 import { gridLabels } from "./scene-grid-fields.js";
 import { Check, Crosshair, RotateCcw, X } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -40,6 +42,7 @@ export function appendGridCalibrationPoint(points: VisionPoint[], point: VisionP
 
 export function GridCalibrationPanel(props: {
   scene: Scene;
+  asset?: MapAsset;
   points: VisionPoint[];
   onPointsChange(points: VisionPoint[]): void;
   onApply(result: GridCalibrationResult): Promise<void>;
@@ -113,7 +116,12 @@ export function GridCalibrationPanel(props: {
       </div>
       {error && <p className="creator-error" role="alert">Calibration failed: {error}</p>}
       <div className="button-row wrap">
-        <button className="ghost-button" type="button" disabled={busy || props.points.length === 0} onClick={() => props.onPointsChange([])}><RotateCcw size={14} /> Clear points</button>
+        {gridType === "square" && !props.points.length && canTraceImage(props.asset)
+          ? <FindPrintedGrid key={`${props.scene.id}:${props.asset.id}:${props.scene.width}:${props.scene.height}`}
+              scene={props.scene} asset={props.asset} onError={setError}
+              onFound={(points, steps) => { setCellsBetween(String(steps)); props.onPointsChange(points); }} />
+          : <button className="ghost-button" type="button" disabled={busy || props.points.length === 0}
+              onClick={() => { setError(""); props.onPointsChange([]); }}><RotateCcw size={14} /> Clear points</button>}
         <button className="primary-button" type="button" disabled={busy || !result} onClick={() => void apply()}><Check size={14} /> {busy ? "Applying..." : projected ? `Apply ${gridLabels[gridType]}` : "Apply square grid"}</button>
       </div>
     </section>

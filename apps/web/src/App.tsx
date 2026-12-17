@@ -73,6 +73,8 @@ import { assetFileType, isMapBackground, readLocalMapVideo } from "./map-media.j
 import { SceneAtmosphere } from "./scene-atmosphere.js";
 import { newPreparedSceneMapPayload, readSceneMapDimensions, reviewSceneMapPreparation, sceneMapBackgroundPayload, setPreparedSceneMap, uploadPreparedSceneMap, useSceneMapPreparation } from "./scene-map-preparation.js";
 import { appendGridCalibrationPoint, GridCalibrationPanel, type GridCalibrationResult } from "./grid-calibration.js";
+import { TraceMapControl } from "./map-trace/control.js";
+import { saveMapTrace } from "./map-trace/save.js";
 import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { SceneDelegationPanel } from "./scene-delegation-panel.js";
 import { applyProfilePreferences, applyProfileUserToSnapshot, mostRecentProfileUser, ProfilePreferences, resolvedUserPreferences, updateUserProfile, type ProfileUpdateInput } from "./profile-preferences.js";
@@ -2011,6 +2013,10 @@ export function App() {
         },
         expectedUpdatedAt: targetScene.updatedAt
         };
+        if (blankCanvasDemoOpen) {
+          const { expectedUpdatedAt: _revision, ...updates } = payload;
+          return Promise.resolve({ ...targetScene, ...updates, updatedAt: new Date().toISOString() });
+        }
         return apiPatch<Scene>(`/api/v1/scenes/${targetScene.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:grid-calibration:${targetScene.id}`, targetScene.updatedAt, payload) });
       },
       (scene) => {
@@ -5263,6 +5269,14 @@ export function App() {
                   <Crosshair size={14} /> Calibrate grid
                 </button>
               )}
+              {selectedScene && hasPermission("scene.update") && <TraceMapControl
+                key={`${currentUserId}:${selectedScene.id}:${selectedMapAsset?.id}`}
+                scene={selectedScene} asset={selectedMapAsset} disabled={sceneEditDirty}
+                onSave={(base, patch) => runWorkspaceBoundAction(
+                  (request) => saveMapTrace(base, patch, blankCanvasDemoOpen, request.controller.signal),
+                  (scene) => { applySceneToSnapshot(scene); setStatus(`Map trace added to ${scene.name}`); }
+                )}
+              />}
             </div>
             <details className="scene-management-disclosure" open={sceneManagementOpen} onToggle={(event) => setSceneManagementOpen(event.currentTarget.open)}>
               <summary aria-controls="scene-management-tools">
@@ -5388,6 +5402,7 @@ export function App() {
             {gridCalibrationOpen && selectedScene && selectedScene.gridType !== "gridless" && (
               <GridCalibrationPanel
                 scene={selectedScene}
+                asset={selectedMapAsset}
                 points={gridCalibrationPoints}
                 onPointsChange={setGridCalibrationPoints}
                 onApply={applySceneGridCalibration}
