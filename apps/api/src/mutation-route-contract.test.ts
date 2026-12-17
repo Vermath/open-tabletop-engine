@@ -291,11 +291,11 @@ describe("non-AI mutation route contract", () => {
   const centralDescriptors = extractCentralGuardDescriptors(appSource);
 
   it("keeps the current mutation inventory explicit and classified", () => {
-    expect(routes).toHaveLength(272);
+    expect(routes).toHaveLength(273);
     expect(routes.filter((route) => route.sourceName === "card-deck-routes.ts")).toHaveLength(3);
     expect(routes.filter((route) => route.sourceName === "table-tools-routes.ts")).toHaveLength(1);
     expect(routes.filter((route) => route.sourceName === "party-roll-routes.ts")).toHaveLength(2);
-    expect(routes.filter((route) => route.sourceName === "app.ts")).toHaveLength(221);
+    expect(routes.filter((route) => route.sourceName === "app.ts")).toHaveLength(222);
     expect(routes.filter((route) => route.sourceName === "calculation-override-routes.ts")).toHaveLength(2);
     expect(routes.filter((route) => route.sourceName === "archive-operations.ts")).toHaveLength(0);
     expect(routes.filter((route) => route.sourceName === "asset-operations.ts")).toHaveLength(0);

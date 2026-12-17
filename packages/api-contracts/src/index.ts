@@ -1,4 +1,5 @@
 import { tableToolsSchemas } from "./table-tools.js";
+import { sceneLevelSchemas } from "./scene-level-schemas.js";
 
 import { cardDeckSchemas } from "./card-deck-schemas.js";
 export { cardBacks, cardSymbols, cardDeckLimits } from "./card-deck-schemas.js";
@@ -174,6 +175,8 @@ export const routes = {
     `/api/v1/world-relations/${pathPart(relationId)}`,
   scenes: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/scenes`,
+  importUniversalVtt: (campaignId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/scenes/import-universal-vtt`,
   sceneDuplications: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/scene-duplications`,
   campaignCall: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/call`,
@@ -200,6 +203,7 @@ export const routes = {
   sceneDelegation: (sceneId: string, userId: string) =>
     `/api/v1/scenes/${pathPart(sceneId)}/delegations/${pathPart(userId)}`,
   scenePlayerPreview: (sceneId: string) => `/api/v1/scenes/${pathPart(sceneId)}/player-preview`,
+  sceneLevels: (sceneId: string) => `/api/v1/scenes/${pathPart(sceneId)}/levels`,
   sceneVision: (sceneId: string) =>
     `/api/v1/scenes/${pathPart(sceneId)}/vision`,
   sceneVisionSample: (sceneId: string) =>
@@ -854,6 +858,7 @@ const endpointSpecs = [
   ["DELETE", "/api/v1/world-relations/{relationId}"],
   ["GET", "/api/v1/campaigns/{campaignId}/scenes"],
   ["POST", "/api/v1/campaigns/{campaignId}/scenes"],
+  ["POST", "/api/v1/campaigns/{campaignId}/scenes/import-universal-vtt"],
   ["POST", "/api/v1/campaigns/{campaignId}/scene-duplications"],
   ["GET", "/api/v1/campaigns/{campaignId}/call"],
   ["GET", "/api/v1/campaigns/{campaignId}/table-display"],
@@ -875,6 +880,7 @@ const endpointSpecs = [
   ["DELETE", "/api/v1/scenes/{sceneId}"],
   ["POST", "/api/v1/scenes/{sceneId}/ai-edits/apply-to-target"],
   ["GET", "/api/v1/scenes/{sceneId}/player-preview"],
+  ["POST", "/api/v1/scenes/{sceneId}/levels"],
   ["GET", "/api/v1/scenes/{sceneId}/vision"],
   ["GET", "/api/v1/scenes/{sceneId}/vision/sample"],
   ["POST", "/api/v1/scenes/{sceneId}/path-measurement"],
@@ -1570,6 +1576,7 @@ export const campaignWebhookEventTypeValues = [
   "scene.updated",
   "scene.deleted",
   "scene.activated",
+  "scene.levels.changed",
   "token.created",
   "token.updated",
   "token.moved",
@@ -1613,6 +1620,7 @@ const campaignWebhookEnvelopeEventTypeValues = [
 
 const componentSchemas = {
   ...tableToolsSchemas,
+  ...sceneLevelSchemas,
   ErrorResponse: {
     type: "object",
     additionalProperties: true,
@@ -6016,6 +6024,44 @@ const componentSchemas = {
       intensity: { type: "integer", minimum: 1, maximum: 100, description: "Effect strength in percent." },
     },
   },
+  UniversalVttImportOptions: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      rotation: { type: "integer", enum: [0, 90, 180, 270], description: "Clockwise degrees." },
+      gridSize: { type: "integer", minimum: 1, maximum: 4096, description: "Target pixels per source unit. Scales the whole map and geometry." },
+      gridType: { type: "string", enum: ["square", "gridless", "hex-flat", "hex-pointy", "isometric", "dimetric"] },
+      showGrid: { type: "boolean" },
+      includeWalls: { type: "boolean" },
+      portals: { type: "string", enum: ["doors", "open_as_windows", "omit"] },
+      includeLights: { type: "boolean" },
+      visibilityMode: { type: "string", enum: ["dynamic", "fog"] },
+    },
+  },
+  UniversalVttImportInput: {
+    type: "object",
+    additionalProperties: false,
+    required: ["name", "sourceFileName", "document", "expectedCampaignUpdatedAt"],
+    properties: {
+      name: { type: "string", minLength: 1, maxLength: 160 },
+      sourceFileName: { type: "string", minLength: 1, maxLength: 255 },
+      document: { type: "string", minLength: 1, maxLength: 8388608, description: "Classic Universal VTT JSON with an embedded PNG or WebP. Maximum 8 MiB UTF-8." },
+      options: schemaRef("UniversalVttImportOptions"),
+      expectedCampaignUpdatedAt: { type: "string", format: "date-time" },
+    },
+  },
+  UniversalVttImportResult: {
+    type: "object",
+    additionalProperties: false,
+    required: ["campaignUpdatedAt", "scene", "asset", "warnings", "deduplicated"],
+    properties: {
+      campaignUpdatedAt: { type: "string", format: "date-time" },
+      scene: schemaRef("Scene"),
+      asset: schemaRef("MapAsset"),
+      warnings: arrayOf(stringSchema),
+      deduplicated: { type: "boolean" },
+    },
+  },
   Scene: {
     type: "object",
     additionalProperties: true,
@@ -6064,6 +6110,8 @@ const componentSchemas = {
       annotationHistory: arrayOf(schemaRef("SceneAnnotationHistoryEntry")),
       mapPins: arrayOf(schemaRef("SceneMapPin")),
       foregroundTiles: arrayOf(schemaRef("SceneForegroundTile")),
+      levels: schemaRef("SceneLevels"),
+      occupiedLevel: { type: "boolean", readOnly: true },
       walls: arrayOf(schemaRef("Wall")),
       lights: arrayOf(schemaRef("LightSource")),
       annotations: arrayOf(schemaRef("SceneAnnotation")),
@@ -6510,6 +6558,7 @@ const componentSchemas = {
       visibleTokenAssets: arrayOf(schemaRef("MapAsset")),
       foreground: schemaRef("SceneForegroundView"),
       visibleForegroundAssets: arrayOf(schemaRef("MapAsset")),
+      levelOffers: arrayOf(schemaRef("SceneLevelOffer")),
     },
   },
   VisionPointSample: {
@@ -14685,6 +14734,18 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
       "200": jsonResponse("Created scene", schemaRef("Scene")),
     },
   },
+  "POST /api/v1/campaigns/{campaignId}/scenes/import-universal-vtt": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("UniversalVttImportInput")),
+    responses: {
+      "201": jsonResponse("Imported an inactive scene with its background and reviewed geometry", schemaRef("UniversalVttImportResult")),
+      "400": errorResponse("Invalid document or map settings"),
+      "403": errorResponse("Scene creation is not permitted"),
+      "409": errorResponse("Campaign revision or request identity changed"),
+      "413": errorResponse("Map exceeds the file, image or storage limit"),
+      "422": errorResponse("Map asset rejected by upload policy"),
+    },
+  },
   "POST /api/v1/campaigns/{campaignId}/scene-duplications": {
     parameters: [{ ...idempotencyKeyParameter, required: true }],
     requestBody: jsonRequestBody(schemaRef("SceneDuplicationRequest")),
@@ -14752,6 +14813,13 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     requestBody: jsonRequestBody(schemaRef("ScenePatchRequest")),
     responses: {
       "200": jsonResponse("Updated scene", schemaRef("Scene")),
+    },
+  },
+  "POST /api/v1/scenes/{sceneId}/levels": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("SceneLevelCommand")),
+    responses: {
+      "200": jsonResponse("Passage or transfer saved. Refresh the seat's snapshot for its current floor.", schemaRef("SceneLevelResult")),
     },
   },
   "DELETE /api/v1/scenes/{sceneId}": {

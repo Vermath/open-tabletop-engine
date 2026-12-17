@@ -311,6 +311,66 @@ export interface SceneForegroundView {
   entries: Array<{ tileId: ID; label: string; text: string }>;
 }
 
+/** One end of a two-way passage. The landing on the other floor uses its own map coordinates. */
+export interface SceneLevelArea extends VisionPoint {
+  label: string;
+  width: number;
+  height: number;
+}
+
+export interface SceneLevelLink extends SceneLevelArea {
+  id: ID;
+  kind: "stairs" | "portal";
+  audience: "players" | "gm";
+  destinationSceneId: ID;
+}
+
+/** A GM can undo the latest crossing until either floor or any traveller changes. */
+export interface SceneLevelTransfer {
+  id: ID;
+  fromSceneId: ID;
+  toSceneId: ID;
+  at: string;
+  activated: boolean;
+  tokens: Array<{ id: ID; x: number; y: number; admitted: boolean }>;
+}
+
+/** The GM edits paired links. Each floor is a complete scene with its own vision model. */
+export interface SceneLevels {
+  links: SceneLevelLink[];
+  /** Only tokens that actually arrived may grant a seat access to a different floor. */
+  arrivals?: ID[];
+  undo?: SceneLevelTransfer;
+}
+
+/** No destination details go to a player before a crossing. */
+export interface SceneLevelOffer {
+  linkId: ID;
+  tokenId: ID;
+  label: string;
+  kind: SceneLevelLink["kind"];
+}
+
+export type SceneLevelCommand = { expectedUpdatedAt: string } & (
+  | {
+      action: "connect"; linkId: ID; kind: SceneLevelLink["kind"]; audience: SceneLevelLink["audience"];
+      destinationSceneId: ID; expectedDestinationUpdatedAt: string;
+      entry: SceneLevelArea; exit: SceneLevelArea;
+    }
+  | { action: "remove"; linkId: ID; expectedDestinationUpdatedAt: string }
+  | {
+      action: "travel"; linkId: ID; tokens: Array<{ id: ID; expectedUpdatedAt: string }>;
+      /** Only GMs can request a change to the table's active floor. */
+      activate?: boolean; expectedDestinationUpdatedAt?: string;
+    }
+  | { action: "undo"; transferId: ID }
+);
+
+export interface SceneLevelResult {
+  action: SceneLevelCommand["action"];
+  movedCount: number;
+}
+
 export interface Scene extends Timestamps {
   id: ID;
   campaignId: ID;
@@ -339,6 +399,10 @@ export interface Scene extends Timestamps {
   mapPins?: SceneMapPin[];
   /** Ordered from back to front. Missing on legacy scenes means no overhead layer. */
   foregroundTiles?: SceneForegroundTile[];
+  /** Omitted on standalone maps and never included in the player scene projection. */
+  levels?: SceneLevels;
+  /** Response only. This player controls an arrival on an otherwise inactive floor. */
+  occupiedLevel?: boolean;
   /** Explicitly authored movement-cost areas. Missing on legacy scenes. */
   difficultTerrain?: DifficultTerrainRegion[];
   /** GM-authored cover rulings between a source and target token. Missing on legacy scenes. */
@@ -657,6 +721,7 @@ export interface VisionSnapshot {
   visibleTokenAssets?: MapAsset[];
   foreground?: SceneForegroundView;
   visibleForegroundAssets?: MapAsset[];
+  levelOffers?: SceneLevelOffer[];
 }
 
 /** Active map as seen by an observer with no owned tokens, without workspace or character data. */
@@ -3507,11 +3572,24 @@ export interface WorkerJobRecord extends Timestamps {
   logs: JobLogEntry[];
 }
 
+/** Optional adjustments applied identically by the local preview and the server. */
+export interface UniversalVttImportOptions {
+  rotation?: 0 | 90 | 180 | 270;
+  gridSize?: number;
+  gridType?: GridType;
+  showGrid?: boolean;
+  includeWalls?: boolean;
+  portals?: "doors" | "open_as_windows" | "omit";
+  includeLights?: boolean;
+  visibilityMode?: "fog" | "dynamic";
+}
+
 /** User-supplied Universal VTT document and the campaign revision authorizing import. */
 export interface UniversalVttImportInput {
   name: string;
   sourceFileName: string;
   document: string;
+  options?: UniversalVttImportOptions;
   expectedCampaignUpdatedAt: string;
 }
 

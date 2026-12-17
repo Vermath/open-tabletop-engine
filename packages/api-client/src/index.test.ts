@@ -2000,6 +2000,11 @@ describe("OpenTabletopClient", () => {
         { name: "Scene", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" },
         "scene-create-client",
       ),
+      client.importUniversalVtt(
+        campaignId,
+        { name: "Vault", sourceFileName: "vault.uvtt", document: "{}", options: { rotation: 90 }, expectedCampaignUpdatedAt: "2026-07-13T00:00:00.000Z" },
+        "scene-map-import-client",
+      ),
       client.duplicateScenes(
         campaignId,
         {
@@ -2023,6 +2028,12 @@ describe("OpenTabletopClient", () => {
         sceneId,
         { name: "Scene 2", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" },
         "scene-update-client",
+      ),
+      client.updateSceneLevels(
+        sceneId,
+        { action: "travel", linkId: "stairs", expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
+          tokens: [{ id: tokenId, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }] },
+        "scene-levels-client",
       ),
       client.deleteScene(
         sceneId,

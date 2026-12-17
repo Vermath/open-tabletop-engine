@@ -944,6 +944,8 @@ function deleteSceneWithDomainSemantics(
   );
   if (!scene)
     throw new Error(`Proposal target not found: scene:${change.id ?? ""}`);
+  if (scene.levels?.links.length)
+    throw new Error("Remove linked passages before deleting a floor");
   const replacementScene = scene.active
     ? state.scenes
         .filter(

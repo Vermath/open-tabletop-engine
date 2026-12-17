@@ -437,8 +437,10 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path === "/api/v1/campaigns/{campaignId}/presence") return { tools: ["read_campaign"] };
   if (path === "/api/v1/campaigns/{campaignId}/call") return { excluded: "human_voice_video_handoff" };
   if (method === "GET" && path === "/api/v1/campaigns/{campaignId}/table-display") return { excluded: "gm_table_display_projection" };
+  if (path === "/api/v1/campaigns/{campaignId}/table-tools") return { excluded: "human_session_votes_and_safety_signals" };
   if (path === "/api/v1/campaigns/{campaignId}/duplicate") return { excluded: "campaign_lifecycle" };
   if (path.endsWith("/scene-duplications")) return { excluded: "human_confirmed_scene_duplication" };
+  if (path.endsWith("/scenes/import-universal-vtt")) return { excluded: "human_reviewed_map_import" };
   if (path.includes("/archive-import-operations")) return { excluded: "human_confirmed_archive_recovery" };
   if (path.endsWith("/character-claims") || path.endsWith("/claim-offer") || path.endsWith("/actors/{actorId}/claim")) return { excluded: "human_character_ownership_lifecycle" };
   if (path.includes("/character-transfers")) return { excluded: "human_character_ownership_lifecycle" };
@@ -447,6 +449,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.includes("/webhooks")) return { excluded: "human_campaign_integration_admin" };
   if (path === "/api/v1/campaigns/{campaignId}/snapshot") return { excluded: "client_state_aggregation" };
   if (method === "GET" && path === "/api/v1/scenes/{sceneId}/player-preview") return { excluded: "gm_player_view_client_aggregation" };
+  if (method === "POST" && path === "/api/v1/scenes/{sceneId}/levels") return { excluded: "human_confirmed_floor_transitions" };
   if (path.includes("/members")) return method === "GET" && path.endsWith("/members") ? { tools: ["read_campaign"] } : { excluded: "campaign_member_admin" };
   if (path.includes("/campaign-sessions/") || path.endsWith("/sessions")) return method === "GET" ? { tools: ["read_campaign_session"] } : { excluded: "campaign_session_preparation" };
   if (path.endsWith("/search")) return { tools: ["search_campaign"] };
@@ -497,6 +500,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.includes("/dice/roll")) return { tools: ["roll_dice"] };
   if (path.includes("/rolls")) return { tools: ["read_roll"] };
   if (path.includes("/rollable-tables")) return { excluded: "human_table_authoring_and_chat_draws" };
+  if (path.includes("/card-decks")) return { excluded: "human_card_decks_and_private_hands" };
   if (path.includes("/dice-macros")) return method === "GET" ? { tools: ["read_dice_macro"] } : { tools: ["draft_dice_macro", "create_proposal"] };
   if (path.includes("/campaigns/{campaignId}/audio") || path.includes("/audio/{trackId}")) return { excluded: "audio_soundboard" };
   if (path.includes("/campaigns/{campaignId}/encounters") || path.includes("/encounters/{encounterId}")) return method === "GET" ? { tools: ["read_encounter"] } : { tools: ["draft_encounter", "create_proposal"] };
@@ -12303,6 +12307,11 @@ describe("api", () => {
       createdAt: "2026-05-01T00:00:00.000Z",
       updatedAt: "2026-05-01T00:00:00.000Z"
     } satisfies Scene;
+    const authMatrixDeck = createTimestamped("deck", {
+      id: "deck_auth_matrix", campaignId: "camp_demo",
+      input: { name: "Cards", visibility: "public", back: "jade", contents: { kind: "standard", jokers: false }, allowPlayerDraw: true } as const,
+    });
+    store.state.cardDecks.push(authMatrixDeck);
     store.state.rollableTables.push(createTimestamped("tbl", {
       id: "tbl_auth_matrix", campaignId: "camp_demo", name: "Dice treasure", category: "loot" as const, visibility: "public" as const,
       entries: [{ text: "Gold", weight: 1 }],
@@ -12417,6 +12426,8 @@ describe("api", () => {
       { method: "GET", url: "/api/v1/campaigns/camp_demo/presence" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/call" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/table-display" },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/table-tools" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/table-tools", headers: { "idempotency-key": "auth-matrix-table-tools" }, payload: { action: "ready.start", expectedUpdatedAt: "1970-01-01T00:00:00.000Z" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/world-records" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/world-records", headers: { "idempotency-key": "auth-matrix-world-record-create" }, payload: { kind: "npc", name: "Blocked record", expectedCampaignUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === "camp_demo")!.updatedAt } },
       { method: "PATCH", url: "/api/v1/world-records/wrec_auth_matrix_one", headers: { "idempotency-key": "auth-matrix-world-record-update" }, payload: { summary: "Blocked", expectedUpdatedAt: authMatrixWorldRecordOne.updatedAt } },
@@ -12477,6 +12488,7 @@ describe("api", () => {
       { method: "DELETE", url: "/api/v1/worlds/world_auth_matrix" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/scenes" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/scenes", payload: { name: "No Auth Scene", width: 640, height: 480, gridSize: 40 } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/scenes/import-universal-vtt", headers: { "idempotency-key": "auth-matrix-map-import" }, payload: { name: "Map", sourceFileName: "map.uvtt", document: "{}", expectedCampaignUpdatedAt: "2000-01-01T00:00:00.000Z" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/fog-presets" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/fog-presets", payload: { name: "No Auth Preset", sceneId: "scn_vault_entry" } },
       { method: "DELETE", url: "/api/v1/campaigns/camp_demo/fog-presets/fogp_missing?expectedUpdatedAt=2026-07-13T00%3A00%3A00.000Z" },
@@ -12493,6 +12505,7 @@ describe("api", () => {
       { method: "PATCH", url: "/api/v1/scenes/scn_vault_entry/delegations/usr_demo_player", headers: { "idempotency-key": "auth-matrix-scene-delegation" }, payload: { permissions: ["scene.read"] } },
       { method: "GET", url: "/api/v1/scenes/scn_vault_entry/vision" },
       { method: "GET", url: "/api/v1/scenes/scn_vault_entry/player-preview?userId=usr_demo_player" },
+      { method: "POST", url: "/api/v1/scenes/scn_vault_entry/levels", headers: { "idempotency-key": "auth-matrix-levels" }, payload: { action: "undo", transferId: "no-crossing", expectedUpdatedAt: scene.updatedAt } },
       { method: "GET", url: "/api/v1/scenes/scn_vault_entry/vision/sample?x=100&y=100" },
       { method: "POST", url: "/api/v1/scenes/scn_vault_entry/path-measurement", payload: { points: [{ x: 0, y: 0 }, { x: 100, y: 100 }] } },
       { method: "POST", url: "/api/v1/scenes/scn_vault_entry/difficult-terrain", payload: { label: "No Auth Terrain", points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }] } },
@@ -12589,6 +12602,10 @@ describe("api", () => {
       { method: "POST", url: "/api/v1/dice/roll", payload: { campaignId: "camp_demo", formula: "1d20" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/rolls" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/rolls/roll_auth_matrix/verify" },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/card-decks" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/card-decks", headers: { "idempotency-key": "auth-matrix-card-deck-create" }, payload: authMatrixDeck.input },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/card-decks/deck_auth_matrix/actions", headers: { "idempotency-key": "auth-matrix-card-deck-action" }, payload: { expectedUpdatedAt: authMatrixDeck.updatedAt, action: { type: "shuffle" } } },
+      { method: "DELETE", url: "/api/v1/campaigns/camp_demo/card-decks/deck_auth_matrix?expectedUpdatedAt=" + encodeURIComponent(authMatrixDeck.updatedAt), headers: { "idempotency-key": "auth-matrix-card-deck-delete" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/rollable-tables" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/rollable-tables", payload: { name: "Loot", category: "loot", visibility: "gm_only", entries: [{ text: "Gold", weight: 1 }] } },
       { method: "PATCH", url: "/api/v1/campaigns/camp_demo/rollable-tables/tbl_auth_matrix", payload: { name: "Loot edit", expectedUpdatedAt: "2026-05-01T00:00:00.000Z" } },
@@ -13370,6 +13387,7 @@ describe("api", () => {
       ["DELETE /api/v1/campaigns/{campaignId}/fog-presets/{presetId}", 404],
       ["POST /api/v1/scenes/{sceneId}/annotations", 400],
       ["PATCH /api/v1/scenes/{sceneId}/difficult-terrain/{regionId}", 404],
+      ["POST /api/v1/scenes/{sceneId}/levels", 409], // The fixture has no previous crossing to undo.
       ["DELETE /api/v1/scenes/{sceneId}/difficult-terrain/{regionId}", 404],
       ["POST /api/v1/scenes/{sceneId}/cover-overrides", 400],
       ["DELETE /api/v1/scenes/{sceneId}/cover-overrides/{overrideId}", 404],
@@ -13382,6 +13400,7 @@ describe("api", () => {
       ["DELETE /api/v1/campaign-sessions/{sessionId}", 409],
       ["POST /api/v1/campaigns/{campaignId}/duplicate", 201],
       ["POST /api/v1/campaigns/{campaignId}/scene-duplications", 409],
+      ["POST /api/v1/campaigns/{campaignId}/scenes/import-universal-vtt", 409],
       ["POST /api/v1/scenes/{sceneId}/compendium-monster-placements", 409],
       ["POST /api/v1/scenes/{sceneId}/compendium-monster-placements/{placementId}/history", 409],
       ["POST /api/v1/scenes/{sceneId}/encounter-monster-placements", 409],
@@ -13477,6 +13496,7 @@ describe("api", () => {
 
       const campaignChild = /^\/api\/v1\/campaigns\/([^/]+)\/(?:worlds|scenes|actors|items|handouts|encounters|combats(?:\/start)?)$/.exec(pathname);
       const rollableTableMutation = /^\/api\/v1\/campaigns\/[^/]+\/rollable-tables\/([^/]+)$/.exec(pathname);
+      const cardDeckMutation = /^\/api\/v1\/campaigns\/[^/]+\/card-decks\/([^/]+)(?:\/actions)?$/.exec(pathname);
       const campaignVersionedCreate = /^\/api\/v1\/campaigns\/([^/]+)\/(?:world-records|world-relations)$/.exec(pathname);
       const campaignMutation = /^\/api\/v1\/campaigns\/([^/]+)(?:\/(?:archive|restore))?$/.exec(pathname);
       const campaignOwnershipOrCopy = /^\/api\/v1\/campaigns\/([^/]+)\/(?:ownership-transfer|duplicate)$/.exec(pathname);
@@ -13484,7 +13504,7 @@ describe("api", () => {
       const campaignAiMutation = /^\/api\/v1\/campaigns\/([^/]+)\/ai\/(?:threads|memory(?:\/extract)?|session-recap|encounter-design|generate-map-asset|generate-token-asset)$/.exec(pathname);
       const campaignPluginInstall = /^\/api\/v1\/campaigns\/([^/]+)\/plugins\/[^/]+\/install$/.exec(pathname);
       const actorTransfer = /^\/api\/v1\/campaigns\/[^/]+\/actors\/([^/]+)\/transfers$/.exec(pathname);
-      const sceneMutation = /^\/api\/v1\/scenes\/([^/]+)(?:\/(?:tokens|undo|fog(?:\/[^/]+)?|annotations(?:\/[^/]+)?|walls(?:\/[^/]+)?|lights(?:\/[^/]+)?|difficult-terrain(?:\/[^/]+)?|cover-overrides(?:\/[^/]+)?|delegations(?:\/[^/]+)?))?$/.exec(pathname);
+      const sceneMutation = /^\/api\/v1\/scenes\/([^/]+)(?:\/(?:tokens|undo|levels|fog(?:\/[^/]+)?|annotations(?:\/[^/]+)?|walls(?:\/[^/]+)?|lights(?:\/[^/]+)?|difficult-terrain(?:\/[^/]+)?|cover-overrides(?:\/[^/]+)?|delegations(?:\/[^/]+)?))?$/.exec(pathname);
       const tokenMutation = /^\/api\/v1\/tokens\/([^/]+)(?:\/target)?$/.exec(pathname);
       const worldMutation = /^\/api\/v1\/worlds\/([^/]+)$/.exec(pathname);
       const worldRecordMutation = /^\/api\/v1\/world-records\/([^/]+)(?:\/lifecycle)?$/.exec(pathname);
@@ -13501,6 +13521,7 @@ describe("api", () => {
 
       if (campaignChild?.[1]) revision = store.state.campaigns.find((record) => record.id === campaignChild[1])?.updatedAt;
       else if (rollableTableMutation?.[1]) revision = store.state.rollableTables.find((record) => record.id === rollableTableMutation[1])?.updatedAt;
+      else if (cardDeckMutation?.[1]) revision = store.state.cardDecks.find((record) => record.id === cardDeckMutation[1])?.updatedAt;
       else if (pathname.endsWith("/presentations")) revision = store.state.handouts.find((record) => record.id === authMatrixHandout.id)?.updatedAt;
       else if (campaignVersionedCreate?.[1]) {
         revision = store.state.campaigns.find((record) => record.id === campaignVersionedCreate[1])?.updatedAt;

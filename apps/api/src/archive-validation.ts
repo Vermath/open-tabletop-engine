@@ -4,6 +4,8 @@ import { validMapPinCollection } from "./scene-map-pins.js";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, mapVideoLimits } from "@open-tabletop/core";
 import { validArchivedTableClock } from "./table-tools.js";
 import { validForegroundCollection } from "./scene-foreground.js";
+import { pairedLink, validArchivedLevels } from "./scene-levels.js";
+import type { Scene } from "@open-tabletop/core";
 import { createHash } from "node:crypto";
 import { sceneGridTypes, emptyState, type Actor, type CampaignArchive, type EngineState, type Item } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID, validateDnd5eSrdActor, validateDnd5eSrdItem } from "@open-tabletop/system-sdk";
@@ -299,7 +301,20 @@ export function validateCampaignArchiveShape(
       return { ok: false, error: "Archive actor and token images cannot reference video maps" };
     }
   }
-  for (const scene of Array.isArray(data.scenes) ? data.scenes.filter(isRecord) : []) {
+  const sceneRecords = Array.isArray(data.scenes) ? data.scenes.filter(isRecord) : [];
+  if (sceneRecords.some((scene) => scene.levels)) {
+    const scenes = new Map((sceneRecords as unknown as Scene[]).map((scene) => [scene.id, scene]));
+    const tokens = new Map((Array.isArray(data.tokens) ? data.tokens.filter(isRecord) : []).map((token) => [token.id, token.sceneId]));
+    for (const scene of scenes.values()) {
+      if (!scene.levels) continue;
+      for (const link of scene.levels.links) {
+        const other = scenes.get(link.destinationSceneId);
+        if (!other || !pairedLink(scene, link, other)) return { ok: false, error: "Each passage must join two floors in the same campaign with matching endpoints" };
+      }
+      if (scene.levels.arrivals?.some((id) => tokens.get(id) !== scene.id)) return { ok: false, error: "Each traveller must be on the floor it entered" };
+    }
+  }
+  for (const scene of sceneRecords) {
     for (const tile of sceneStates(scene).flatMap((state) => Array.isArray(state.foregroundTiles) ? state.foregroundTiles : [])) {
       if (!tile.imageAssetId) continue;
       const image = assetsById.get(tile.imageAssetId);
@@ -441,6 +456,9 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
     }
   }
   if (collection === "scenes") {
+    if (record.occupiedLevel !== undefined || (record.levels !== undefined && !validArchivedLevels(record.levels, record.width, record.height))) {
+      return "levels must contain valid, distinct passages inside the map and no private undo record";
+    }
     if (record.mapPins !== undefined && !validMapPinCollection(record.mapPins)) return "mapPins must contain valid distinct journal or handout pins";
     for (const gridState of sceneStates(record)) {
       if (gridState.weather !== undefined && !isSceneWeather(gridState.weather)) return "weather needs a supported effect and intensity from 1 to 100";

@@ -244,6 +244,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     changed = add("worldRelations", relatedRelationIds) || changed;
 
     const sceneIds = [
+      ...data.scenes.flatMap((scene) => scene.levels?.links.map((link) => link.destinationSceneId) ?? []),
       ...data.tokens.map((record) => record.sceneId),
       ...data.chat.map((record) => record.sceneId),
       ...data.fogPresets.map((record) => record.sourceSceneId),
@@ -252,6 +253,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     changed = add("scenes", sceneIds) || changed;
 
     const tokenIds = [
+      ...data.scenes.flatMap((scene) => scene.levels?.arrivals ?? []),
       ...data.encounters.flatMap((record) => record.tokenIds),
       ...data.combats.flatMap((record) => record.combatants.map((combatant) => combatant.tokenId))
     ];
@@ -383,6 +385,12 @@ export function archiveForExportScope(
   );
   data.scenes = archive.data.scenes.filter((scene) => scene.worldId === worldId);
   const sceneIds = new Set(data.scenes.map((scene) => scene.id));
+  // A world-only export must not smuggle another world through a portal.
+  data.scenes = data.scenes.map((scene) => {
+    if (!scene.levels) return scene;
+    const links = scene.levels.links.filter((link) => sceneIds.has(link.destinationSceneId));
+    return { ...scene, levels: links.length ? { ...scene.levels, links } : undefined };
+  });
   data.tokens = archive.data.tokens.filter((token) => sceneIds.has(token.sceneId));
   const tokenIds = new Set(data.tokens.map((token) => token.id));
   data.encounters = archive.data.encounters.filter((encounter) => encounter.worldId === worldId || encounter.tokenIds.some((id) => tokenIds.has(id)));
@@ -1208,6 +1216,10 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: { u
   // A card name or description can happen to equal a campaign record ID.
   for (const [index, deck] of data.cardDecks.entries()) remappedData.cardDecks[index]!.input = deck.input;
   for (const [index, scene] of data.scenes.entries()) {
+    if (scene.levels) remappedData.scenes[index]!.levels = {
+      links: scene.levels.links.map((link) => ({ ...link, destinationSceneId: idMap.get(link.destinationSceneId) ?? link.destinationSceneId })),
+      arrivals: scene.levels.arrivals?.map((id) => idMap.get(id) ?? id),
+    };
     if (scene.foregroundTiles) remappedData.scenes[index]!.foregroundTiles = scene.foregroundTiles.map((tile) => ({
       ...tile, ...(tile.imageAssetId ? { imageAssetId: idMap.get(tile.imageAssetId) ?? tile.imageAssetId } : {}),
     }));
@@ -1737,6 +1749,10 @@ export function archiveReferenceProtection(
   }
 
   for (const scene of archive.data.scenes) {
+    for (const link of scene.levels?.links ?? []) {
+      const error = validateReference(scene.campaignId, "scenes", link.destinationSceneId, `Passage ${link.id}`, true);
+      if (error) return { ok: false, error };
+    }
     for (const tile of scene.foregroundTiles ?? []) {
       const error = validateReference(scene.campaignId, "assets", tile.imageAssetId, `Foreground ${tile.id}`, true);
       if (error) return { ok: false, error };

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { createTimestamped, nowIso, type MapAsset } from "@open-tabletop/core";
+import { createTimestamped, nowIso, UNIVERSAL_VTT_LIMITS, type MapAsset } from "@open-tabletop/core";
+import sharp from "sharp";
 import { checksumForBuffer } from "./archive-operations.js";
 import { assetQuotaExceeded, defaultAssetLifecycle, isAssetDeliverable, scanUploadedAsset } from "./asset-operations.js";
 import { buildAssetImageRenditions, type AssetRenditionBuildWarning } from "./asset-renditions.js";
@@ -24,18 +25,39 @@ export async function prepareUploadedAsset(input: {
   mimeType: string;
   body: Buffer;
   requiredImageDimensions: { width: number; height: number };
+  transform?: { rotation: 0 | 90 | 180 | 270 };
   beforeObjectWrite(asset: MapAsset): void;
 }): Promise<{ asset: MapAsset; deduplicated: boolean; renditionWarnings: AssetRenditionBuildWarning[] }> {
-  const { store, storage, campaignId, name, mimeType, body } = input;
-  if (!body.length) throw new AssetUploadError(400, { error: "empty_upload", message: "Asset upload body is empty" });
-  if (body.length > input.maxAssetBytes) throw new AssetUploadError(413, { error: "asset_too_large", message: `Asset exceeds ${input.maxAssetBytes} bytes` });
-  const checksum = checksumForBuffer(body);
-  const duplicate = store.state.assets.find((asset) => asset.campaignId === campaignId && asset.checksum === checksum && asset.sizeBytes === body.length && asset.mimeType === mimeType && asset.lifecycle?.status !== "archived" && asset.lifecycle?.status !== "deleted" && asset.security?.status === "clean" && Boolean(asset.storage) && isAssetDeliverable(asset) && asset.image?.width === input.requiredImageDimensions.width && asset.image?.height === input.requiredImageDimensions.height);
-  // Reject uploads that cannot fit before any external scanner sees the bytes.
-  const quotaPrecheck = duplicate ? undefined : assetQuotaExceeded(store, campaignId, body.length);
-  if (quotaPrecheck) throw new AssetUploadError(413, quotaPrecheck);
-  const scan = await scanUploadedAsset(body, mimeType, name, { externalTransport: input.scannerTransport });
-  if (scan.blocked) throw new AssetUploadError(422, { error: "asset_security_blocked", message: "Asset upload failed security scan", scanner: scan.scanner, findings: scan.findings });
+  const { store, storage, campaignId, name, mimeType } = input;
+  const { width, height } = input.requiredImageDimensions;
+  async function inspect(body: Buffer) {
+    if (!body.length) throw new AssetUploadError(400, { error: "empty_upload", message: "Asset upload body is empty" });
+    if (body.length > input.maxAssetBytes) throw new AssetUploadError(413, { error: "asset_too_large", message: `Map exceeds ${input.maxAssetBytes} bytes. Reduce the map scale before retrying.` });
+    const checksum = checksumForBuffer(body);
+    const duplicate = store.state.assets.find((asset) => asset.campaignId === campaignId && asset.checksum === checksum &&
+      asset.sizeBytes === body.length && asset.mimeType === mimeType && asset.lifecycle?.status !== "archived" &&
+      asset.lifecycle?.status !== "deleted" && asset.security?.status === "clean" && Boolean(asset.storage) &&
+      isAssetDeliverable(asset) && asset.image?.width === width && asset.image.height === height);
+    // Reject uploads that cannot fit before any external scanner sees the bytes.
+    const quotaPrecheck = duplicate ? undefined : assetQuotaExceeded(store, campaignId, body.length);
+    if (quotaPrecheck) throw new AssetUploadError(413, quotaPrecheck);
+    const scan = await scanUploadedAsset(body, mimeType, name, { externalTransport: input.scannerTransport });
+    if (scan.blocked) throw new AssetUploadError(422, { error: "asset_security_blocked", message: "Asset upload failed security scan", scanner: scan.scanner, findings: scan.findings });
+    return { checksum, duplicate, scan };
+  }
+  let body = input.body;
+  if (input.transform) {
+    // Scan the source before decoding and the final bytes before storage.
+    await inspect(body);
+    try {
+      const image = sharp(body, { failOn: "warning", limitInputPixels: UNIVERSAL_VTT_LIMITS.imagePixels, animated: false })
+        .autoOrient().rotate(input.transform.rotation).resize(width, height, { fit: "fill" });
+      body = await (mimeType === "image/png" ? image.png() : image.webp({ lossless: true })).toBuffer();
+    } catch {
+      throw new AssetUploadError(400, { error: "invalid_universal_vtt_image", message: "Cannot rotate or resize the embedded image. Check its format and dimensions." });
+    }
+  }
+  const { checksum, duplicate, scan } = await inspect(body);
   if (duplicate) {
     const original = await storage.read(duplicate);
     if (original?.equals(body)) return { asset: duplicate, deduplicated: true, renditionWarnings: [] };

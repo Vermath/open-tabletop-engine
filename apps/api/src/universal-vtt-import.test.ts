@@ -50,6 +50,68 @@ describe("registered Universal VTT import", () => {
     expect({ scenes: store.state.scenes.length, assets: store.state.assets.length }).toEqual(before);
   });
 
+  it("registers a rotated and scaled image with matching geometry, layer choices and a durable receipt", async () => {
+    const { app, store, payload, url } = await fixture();
+    // The red quadrant starts on the upper left and must land on the upper right.
+    const pixels = Buffer.alloc(160 * 80 * 3);
+    for (let y = 0; y < 80; y++) for (let x = 0; x < 160; x++) pixels[(y * 160 + x) * 3 + (x < 80 && y < 40 ? 0 : 2)] = 255;
+    const image = await sharp(pixels, { raw: { width: 160, height: 80, channels: 3 } }).png().toBuffer();
+    const document = JSON.stringify({
+      format: 0.2, resolution: { map_origin: { x: 1.25, y: 2.5 }, map_size: { x: 2, y: 1 }, pixels_per_grid: 80 },
+      image: image.toString("base64"), line_of_sight: [[{ x: 1.25, y: 2.5 }, { x: 1.25, y: 3.5 }]],
+      portals: [{ bounds: [{ x: 1.75, y: 3 }, { x: 2.25, y: 3 }], closed: false }],
+      lights: [{ position: { x: 2.75, y: 3.25 }, range: 2, color: "80ff8800", shadows: false }],
+    });
+    const options = { rotation: 90, gridSize: 40, portals: "open_as_windows", visibilityMode: "fog", showGrid: false };
+    const headers = { "x-user-id": "usr_demo_gm", "idempotency-key": "reviewed-map-import" };
+    const request = { method: "POST" as const, url, headers, payload: { ...payload, document, options } };
+    const imported = await app.inject(request);
+    expect(imported.statusCode, imported.body).toBe(201);
+    const result = imported.json();
+    expect(result.scene).toMatchObject({
+      width: 40, height: 80, gridSize: 40, gridOrigin: { x: 20, y: 30 }, visibilityMode: "fog", active: false,
+      backgroundAssetId: result.asset.id, metadata: { gridOverlayVisible: false, universalVtt: { settings: options } },
+      walls: [
+        { x1: 40, y1: 0, x2: 0, y2: 0, kind: "wall" },
+        { x1: 20, y1: 20, x2: 20, y2: 40, kind: "window", blocksVision: false, blocksMovement: true },
+      ],
+      lights: [{ x: 10, y: 60, radius: 80, color: "#ff880080", shadows: false }],
+    });
+    const blob = await app.inject({ method: "GET", url: result.asset.url, headers: { "x-user-id": "usr_demo_gm" } });
+    expect(blob.statusCode).toBe(200);
+    const rendered = await sharp(blob.rawPayload).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    expect(rendered.info).toMatchObject({ width: 40, height: 80, channels: 3 });
+    const sample = (x: number, y: number) => [...rendered.data.subarray((40 * y + x) * 3, (40 * y + x) * 3 + 3)];
+    expect(sample(30, 20)).toEqual([255, 0, 0]);
+    expect(sample(10, 20)).toEqual([0, 0, 255]);
+    expect(sample(30, 60)).toEqual([0, 0, 255]);
+    const audit = store.state.auditLogs.find((entry) => entry.action === "scene.importUniversalVtt");
+    expect(audit?.after).toMatchObject({ wallCount: 2, lightCount: 1, settings: options });
+    expect(JSON.stringify(audit)).not.toContain(image.toString("base64"));
+    store.state.idempotencyRecords = [];
+    store.save();
+    store.flush();
+    const replayed = await app.inject(request);
+    expect(replayed.headers["idempotency-replayed"]).toBe("true");
+    expect(replayed.json()).toEqual(result);
+    expect((await app.inject({ ...request, payload: { ...request.payload, name: "Changed" } })).statusCode).toBe(409);
+    expect(store.state.scenes.filter((item) => item.id === result.scene.id)).toHaveLength(1);
+  });
+
+  it("rejects invalid options and transformed images before creating records", async () => {
+    const { app, store, payload, url } = await fixture();
+    const before = structuredClone({ scenes: store.state.scenes, assets: store.state.assets });
+    for (const options of [{ rotation: 45 }, { gridSize: 0 }, { gridSize: 2.5 }, { includeWalls: "false" }, { portals: "door" }, { map: "remote" }]) {
+      const response = await app.inject({ method: "POST", url, headers: { "x-user-id": "usr_demo_gm", "idempotency-key": "invalid-uvtt-options" }, payload: { ...payload, options } });
+      expect(response.statusCode, response.body).toBe(400);
+    }
+    const document = JSON.stringify({ ...JSON.parse(payload.document), resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: 100, y: 100 }, pixels_per_grid: 1 } });
+    const tooLarge = await app.inject({ method: "POST", url, headers: { "x-user-id": "usr_demo_gm", "idempotency-key": "invalid-uvtt-layout" }, payload: { ...payload, document, options: { gridSize: 100 } } });
+    expect(tooLarge.statusCode).toBe(400);
+    expect(tooLarge.json()).toMatchObject({ error: "invalid_universal_vtt", path: "options.gridSize" });
+    expect({ scenes: store.state.scenes, assets: store.state.assets }).toEqual(before);
+  });
+
   it("rejects a stale campaign revision without creating a scene or asset", async () => {
     const { app, store, payload, url } = await fixture();
     const before = { scenes: store.state.scenes.length, assets: store.state.assets.length };

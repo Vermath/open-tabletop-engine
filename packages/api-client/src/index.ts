@@ -130,10 +130,14 @@ import type {
   RulesEffectScheduleEvent,
   RulesEffectScheduleTiming,
   Scene,
+  SceneLevelCommand,
+  SceneLevelResult,
   SceneAnnotation,
   SceneAnnotationKind,
   SceneDuplicationRequest,
   SceneDuplicationResult,
+  UniversalVttImportInput,
+  UniversalVttImportResult,
   ScenePathMeasurement,
   SystemCapability,
   SystemManifestData,
@@ -3264,6 +3268,14 @@ export class OpenTabletopClient {
     });
   }
 
+  async importUniversalVtt(
+    campaignId: string,
+    input: UniversalVttImportInput,
+    idempotencyKey: string,
+  ): Promise<UniversalVttImportResult> {
+    return this.post(routes.importUniversalVtt(campaignId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
   async duplicateScenes(
     campaignId: string,
     input: SceneDuplicationRequest,
@@ -3406,7 +3418,7 @@ export class OpenTabletopClient {
 
   async updateScene(
     sceneId: string,
-    input: Omit<Partial<Scene>, "worldId" | "mapPins" | "foregroundTiles" | "weather" | "backgroundAssetId"> & {
+    input: Omit<Partial<Scene>, "worldId" | "mapPins" | "foregroundTiles" | "levels" | "occupiedLevel" | "weather" | "backgroundAssetId"> & {
       worldId?: string | null;
       weather?: Scene["weather"] | null;
       backgroundAssetId?: string | null;
@@ -3601,6 +3613,10 @@ export class OpenTabletopClient {
 
   async sceneEdits(sceneId: string): Promise<SceneEditHistory> {
     return this.get(routes.sceneEdits(sceneId));
+  }
+
+  async updateSceneLevels(sceneId: string, input: SceneLevelCommand, idempotencyKey: string): Promise<SceneLevelResult> {
+    return this.post(routes.sceneLevels(sceneId), input, { "Idempotency-Key": idempotencyKey });
   }
 
   async undoScene(

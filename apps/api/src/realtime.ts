@@ -69,12 +69,17 @@ export class RealtimeHub {
     return removed;
   }
 
-  broadcastPresence(envelope: RealtimePresenceEnvelope, filter?: (client: RealtimeClient) => boolean): void {
+  broadcastPresence(
+    envelope: RealtimePresenceEnvelope,
+    filter?: (client: RealtimeClient) => boolean,
+    project?: (client: RealtimeClient, envelope: RealtimePresenceEnvelope) => RealtimePresenceEnvelope,
+  ): void {
     const serialized = JSON.stringify(envelope);
     for (const client of this.clients) {
       if (client.campaignId !== envelope.campaignId || (filter && !filter(client))) continue;
       try {
-        client.send(serialized);
+        const visible = project?.(client, envelope) ?? envelope;
+        client.send(visible === envelope ? serialized : JSON.stringify(visible));
       } catch {
         if (this.clients.delete(client)) this.observeLifecycle?.("send_failure");
       }

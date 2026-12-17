@@ -1,5 +1,8 @@
-import { randomUUID } from "node:crypto";
-import { createEvent, createTimestamped, parseUniversalVtt, UniversalVttError, type EngineEvent, type EngineState, type Scene } from "@open-tabletop/core";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  createEvent, createTimestamped, layoutUniversalVtt, parseUniversalVtt, UniversalVttError,
+  type EngineEvent, type EngineState, type Scene, type UniversalVttImportInput, type UniversalVttImportResult,
+} from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
 import { AssetUploadError, prepareUploadedAsset } from "./asset-upload.js";
@@ -24,26 +27,57 @@ function invalid(reply: FastifyReply, message: string, path?: string) {
   return reply.code(400).send({ error: "invalid_universal_vtt", message, ...(path ? { path } : {}) });
 }
 
+const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+// Large wall networks can exceed the general response replay budget. A compact
+// receipt lets a retry recover the exact unmodified scene without writing a second map.
+interface ImportReceipt {
+  keyHash: string;
+  inputHash: string;
+  sceneUpdatedAt: string;
+  assetUpdatedAt: string;
+  campaignUpdatedAt: string;
+  deduplicated: boolean;
+  warnings: string[];
+}
+
+function replayImport(state: EngineState, campaignId: string, userId: string, keyHash: string, inputHash: string, reply: FastifyReply) {
+  const audit = state.auditLogs.find((entry) => entry.campaignId === campaignId && entry.actorUserId === userId &&
+    entry.action === "scene.importUniversalVtt" && (entry.after as ImportReceipt | undefined)?.keyHash === keyHash);
+  if (!audit) return;
+  const receipt = audit.after as ImportReceipt;
+  if (receipt.inputHash !== inputHash) return reply.code(409).send({ error: "conflict", message: "That import key was already used for a different map." });
+  const scene = state.scenes.find((item) => item.id === audit.targetId && item.campaignId === campaignId);
+  const asset = scene && state.assets.find((item) => item.id === scene.backgroundAssetId && item.campaignId === campaignId);
+  if (!scene || !asset || scene.updatedAt !== receipt.sceneUpdatedAt || asset.updatedAt !== receipt.assetUpdatedAt) {
+    return reply.code(409).send({ error: "import_already_applied", message: "The import completed, then the map changed. Check your campaign scenes." });
+  }
+  const { campaignUpdatedAt, warnings, deduplicated } = receipt;
+  return reply.code(201).header("Idempotency-Replayed", "true").send({ scene, asset, campaignUpdatedAt, warnings, deduplicated } satisfies UniversalVttImportResult);
+}
+
 export function registerUniversalVttImportRoute(app: FastifyInstance, dependencies: UniversalVttImportDependencies): void {
   const { store, assetStorage } = dependencies;
-  app.post<{ Params: { campaignId: string }; Body: unknown }>("/api/v1/campaigns/:campaignId/scenes/import-universal-vtt", { bodyLimit: 16 * 1024 * 1024 + 65536 }, async (request, reply) => {
+  app.post<{ Params: { campaignId: string }; Body: UniversalVttImportInput }>("/api/v1/campaigns/:campaignId/scenes/import-universal-vtt", { bodyLimit: 16 * 1024 * 1024 + 65536 }, async (request, reply) => {
     const allowed = dependencies.requireSceneCreate(reply, request.headers, request.params.campaignId);
     if (allowed !== true) return allowed;
     if (typeof request.headers["idempotency-key"] !== "string" || !request.headers["idempotency-key"].trim()) return invalid(reply, "Universal VTT import requires an Idempotency-Key header.");
     const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
     if (!campaign) return reply.code(404).send({ error: "not_found", message: "Campaign not found" });
-    const body = request.body;
-    if (!body || typeof body !== "object" || Array.isArray(body)) return invalid(reply, "Universal VTT import request must be an object.");
-    const input = body as Record<string, unknown>;
-    if (Object.keys(input).some((key) => !["name", "sourceFileName", "document", "expectedCampaignUpdatedAt"].includes(key))) return invalid(reply, "Unexpected Universal VTT import request field.");
+    const input = request.body;
     if (typeof input.name !== "string" || !input.name.trim() || input.name.trim().length > 160) return invalid(reply, "Scene name must be 1-160 characters.", "/name");
     if (typeof input.sourceFileName !== "string" || !input.sourceFileName.trim() || input.sourceFileName.length > 255 || /[\u0000-\u001f\u007f]/.test(input.sourceFileName)) return invalid(reply, "Source filename must be 1-255 printable characters.", "/sourceFileName");
+    const userId = dependencies.currentUserId(request.headers);
+    const keyHash = digest([campaign.id, userId, request.headers["idempotency-key"].trim()]);
+    const inputHash = digest([input.name, input.sourceFileName, input.expectedCampaignUpdatedAt, input.document, Object.entries(input.options ?? {}).sort()]);
+    const replay = replayImport(store.state, campaign.id, userId, keyHash, inputHash, reply);
+    if (replay) return replay;
     const revision = dependencies.requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: input.expectedCampaignUpdatedAt, current: campaign, label: "Universal VTT import" });
     if (revision !== true) return revision;
-    if (typeof input.document !== "string") return invalid(reply, "Universal VTT document must be a JSON string.", "/document");
-    let plan;
+    let plan, layout;
     try {
       plan = parseUniversalVtt(input.document);
+      layout = layoutUniversalVtt(plan, input.options);
     } catch (error) {
       if (error instanceof UniversalVttError) return invalid(reply, error.message, error.path);
       throw error;
@@ -67,23 +101,48 @@ export function registerUniversalVttImportRoute(app: FastifyInstance, dependenci
     };
     dependencies.attachAssetTransaction(request, transaction, before);
     try {
-      const prepared = await prepareUploadedAsset({ store, storage: assetStorage, maxAssetBytes: dependencies.maxAssetBytes, scannerTransport: dependencies.scannerTransport, campaignId: campaign.id, name: `${input.name.trim()}.${plan.image.contentType === "image/png" ? "png" : "webp"}`, mimeType: plan.image.contentType, body: Buffer.from(plan.image.dataBase64, "base64"), requiredImageDimensions: { width: plan.image.width, height: plan.image.height }, beforeObjectWrite: (asset) => writtenObjects.push(asset) });
-      const userId = dependencies.currentUserId(request.headers);
+      const { settings, width, height, gridOrigin } = layout;
+      const prepared = await prepareUploadedAsset({
+        store, storage: assetStorage, maxAssetBytes: dependencies.maxAssetBytes, scannerTransport: dependencies.scannerTransport,
+        campaignId: campaign.id, name: `${input.name.trim()}.${plan.image.contentType === "image/png" ? "png" : "webp"}`,
+        mimeType: plan.image.contentType, body: Buffer.from(plan.image.dataBase64, "base64"), requiredImageDimensions: { width, height },
+        transform: settings.rotation || width !== plan.width || height !== plan.height ? { rotation: settings.rotation } : undefined,
+        beforeObjectWrite: (asset) => writtenObjects.push(asset),
+      });
       const scene: Scene = createTimestamped("scn", {
-        id: `scn_${randomUUID()}`, campaignId: campaign.id, name: input.name.trim(), width: plan.width, height: plan.height, gridType: plan.gridType ?? "square", gridSize: plan.gridSize,
-        ...(plan.gridOrigin ? { gridOrigin: plan.gridOrigin } : {}), visibilityMode: "dynamic" as const, backgroundAssetId: prepared.asset.id,
+        id: `scn_${randomUUID()}`, campaignId: campaign.id, name: input.name.trim(), width, height, gridType: settings.gridType, gridSize: settings.gridSize,
+        ...(gridOrigin ? { gridOrigin } : {}), visibilityMode: settings.visibilityMode, backgroundAssetId: prepared.asset.id,
         active: false, sortOrder: Math.max(0, ...store.state.scenes.filter((candidate) => candidate.campaignId === campaign.id).map((candidate) => candidate.sortOrder)) + 1,
-        fog: [], fogHistory: [], walls: plan.walls.map((wall) => ({ ...wall, id: `wall_${randomUUID()}` })), lights: plan.lights.map((light) => ({ ...light, id: `light_${randomUUID()}` })),
-        annotations: [], difficultTerrain: [], coverOverrides: [], metadata: { universalVtt: { format: plan.format, sourceFileName: input.sourceFileName, ...plan.provenance, provenanceSource: "user-provided", importedByUserId: userId } },
+        fog: [], fogHistory: [], walls: layout.walls.map((wall) => ({ ...wall, id: `wall_${randomUUID()}` })),
+        lights: layout.lights.map((light) => ({ ...light, id: `light_${randomUUID()}` })),
+        annotations: [], difficultTerrain: [], coverOverrides: [], metadata: {
+          gridOverlayVisible: settings.showGrid,
+          universalVtt: { format: plan.format, sourceFileName: input.sourceFileName, ...plan.provenance, provenanceSource: "user-provided", importedByUserId: userId, settings },
+        },
       });
       const updatedCampaign = { ...campaign, updatedAt: dependencies.nextRevisionTimestamp(campaign.updatedAt) };
-      const warnings = [...plan.warnings, ...prepared.renditionWarnings.map((warning) => warning.message)];
-      const next: EngineState = { ...before, campaigns: before.campaigns.map((candidate) => candidate.id === campaign.id ? updatedCampaign : candidate), scenes: [...before.scenes, scene], assets: prepared.deduplicated ? before.assets : [...before.assets, prepared.asset], auditLogs: [...before.auditLogs, createTimestamped("audit", { campaignId: campaign.id, actorUserId: userId, actorType: "user" as const, action: "scene.importUniversalVtt", targetType: "scene", targetId: scene.id, after: { sourceFileName: input.sourceFileName, format: plan.format, assetId: prepared.asset.id, checksum: prepared.asset.checksum, deduplicated: prepared.deduplicated, wallCount: scene.walls.length, lightCount: scene.lights.length, warnings, active: false, provenanceSource: "user-provided" } })] };
+      const warnings = [...layout.warnings, ...prepared.renditionWarnings.map((warning) => warning.message)];
+      const receipt: ImportReceipt = {
+        keyHash, inputHash, sceneUpdatedAt: scene.updatedAt, assetUpdatedAt: prepared.asset.updatedAt,
+        campaignUpdatedAt: updatedCampaign.updatedAt, warnings, deduplicated: prepared.deduplicated,
+      };
+      const audit = createTimestamped("audit", {
+        campaignId: campaign.id, actorUserId: userId, actorType: "user" as const, action: "scene.importUniversalVtt",
+        targetType: "scene", targetId: scene.id, after: {
+          ...receipt, settings, sourceFileName: input.sourceFileName, format: plan.format, assetId: prepared.asset.id,
+          checksum: prepared.asset.checksum, wallCount: scene.walls.length, lightCount: scene.lights.length, active: false, provenanceSource: "user-provided",
+        },
+      });
+      const next: EngineState = {
+        ...before, campaigns: before.campaigns.map((candidate) => candidate.id === campaign.id ? updatedCampaign : candidate),
+        scenes: [...before.scenes, scene], assets: prepared.deduplicated ? before.assets : [...before.assets, prepared.asset],
+        auditLogs: [...before.auditLogs, audit],
+      };
       if (request.raw.aborted) throw new Error("Universal VTT import request was aborted before commit.");
       store.replace(next);
-        if (!prepared.deduplicated) dependencies.broadcast(createEvent({ campaignId: campaign.id, type: "asset.created", actorUserId: userId, targetId: prepared.asset.id, payload: prepared.asset }));
-        dependencies.broadcast(createEvent({ campaignId: campaign.id, type: "scene.created", actorUserId: userId, targetId: scene.id, payload: scene }));
-        dependencies.broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: updatedCampaign }));
+      if (!prepared.deduplicated) dependencies.broadcast(createEvent({ campaignId: campaign.id, type: "asset.created", actorUserId: userId, targetId: prepared.asset.id, payload: prepared.asset }));
+      dependencies.broadcast(createEvent({ campaignId: campaign.id, type: "scene.created", actorUserId: userId, targetId: scene.id, payload: scene }));
+      dependencies.broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: updatedCampaign }));
       return reply.code(201).send({ scene, asset: prepared.asset, campaignUpdatedAt: updatedCampaign.updatedAt, warnings, deduplicated: prepared.deduplicated });
     } catch (error) {
       store.state = before;
