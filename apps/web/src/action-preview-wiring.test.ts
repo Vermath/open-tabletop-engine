@@ -5,6 +5,7 @@ import { changesRealtimeRecord } from "./realtime-snapshot-delta.js";
 
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8");
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const actorActionsSource = readFileSync(resolve(__dirname, "use-actor-actions.ts"), "utf8");
 const recordsSource = readFileSync(resolve(__dirname, "use-actor-records.ts"), "utf8");
 
 describe("actor action preview wiring", () => {
@@ -29,7 +30,7 @@ describe("actor action preview wiring", () => {
     expect(actorPanelSource).toContain("const tokenActionTargetOptions = sceneTargetTokens");
     expect(actorPanelSource).toContain("actorActionTargetLabel(actor, actionTargetActors, tokenContext)");
     expect(actorPanelSource).toContain("reviewActorNames: actionTargetNameOverrides");
-    expect(appSource).toContain("options.reviewActorNames?.[candidate.id] ?? candidate.name");
+    expect(actorActionsSource).toContain("options.reviewActorNames?.[candidate.id] ?? candidate.name");
     expect(actorPanelSource).not.toContain("props.actionTargetActorId");
     expect(actorPanelSource).not.toContain("props.actionApplyEffect");
     expect(appSource).toContain('key={`actor-panel:${campaignId}:${selectedActor?.id ?? "none"}:${selectedScene?.id ?? "none"}:${activeCombat?.id ?? "none"}`}');
@@ -41,11 +42,11 @@ describe("actor action preview wiring", () => {
     expect(actorPanelSource).toContain('aria-label="Continue to final review"');
     // One-step use is opt-in per click, and only skips the dialog for a result the server resolved completely.
     expect(actorPanelSource).toContain("props.useActorAction(previewAction.rollId, { ...previewActionCommitOptions, oneStep: true })");
-    expect(appSource).toContain("committedWithoutReview = Boolean(options.oneStep) && preparedActionIsRoutine(prepared, review);");
-    expect(appSource).toContain("if (!await consequenceReview.review(review)) return { cancelled: true };");
-    expect(appSource).toContain("final exact-action review open; nothing committed yet");
-    expect(appSource).toContain("preparedPreviewKey: prepared.preparation.preparedPreviewKey");
-    expect(appSource).toContain("action pending GM confirmation");
+    expect(actorActionsSource).toContain("committedWithoutReview = Boolean(options.oneStep) && preparedActionIsRoutine(prepared, review);");
+    expect(actorActionsSource).toContain("if (!await consequenceReview.review(review)) return { cancelled: true };");
+    expect(actorActionsSource).toContain("final exact-action review open; nothing committed yet");
+    expect(actorActionsSource).toContain("preparedPreviewKey: prepared.preparation.preparedPreviewKey");
+    expect(actorActionsSource).toContain("action pending GM confirmation");
   });
 
   it("binds commits to one current authoritative preview and continuation", () => {
@@ -60,7 +61,7 @@ describe("actor action preview wiring", () => {
     expect(actorPanelSource).toContain("Preview did not bind to the selected committed attack");
     expect(actorPanelSource).toContain("Bound to exact server ticket");
     expect(actorPanelSource).toContain("Retry preview");
-    expect(appSource).toContain("actorActionRequest(rollId, actor.updatedAt, { ...options, consumeResources }, diceVisibility)");
+    expect(actorActionsSource).toContain("actorActionRequest(rollId, actor.updatedAt, { ...options, consumeResources }, diceVisibility)");
     expect(readFileSync(resolve(__dirname, "actor-action-review.ts"), "utf8")).toContain("continuationId: options.continuationId");
   });
 

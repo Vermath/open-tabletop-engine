@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { closeWorkspaceDialogState } from "./workspace-ui-constants.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const actorActionsSource = readFileSync(resolve(__dirname, "use-actor-actions.ts"), "utf8").replace(/\r\n/g, "\n");
 const soundboardSource = readFileSync(resolve(__dirname, "use-soundboard.ts"), "utf8").replace(/\r\n/g, "\n");
 const tokenSource = readFileSync(resolve(__dirname, "use-token-mutations.ts"), "utf8").replace(/\r\n/g, "\n");
 const compendiumSource = readFileSync(resolve(__dirname, "use-actor-compendium.ts"), "utf8").replace(/\r\n/g, "\n");
@@ -98,10 +99,10 @@ describe("workspace-bound async operations", () => {
   });
 
   it("guards actor actions and non-abortable board rendering across workspace switches", () => {
-    expect(appSource).toContain("async function rollSystemCheck()");
-    expect(appSource).toContain("async function useActorAction(rollId: string");
-    expect(appSource).toContain("`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/roll`");
-    expect(appSource).toContain("}, { signal: request.controller.signal })");
+    expect(actorActionsSource).toContain("async function rollSystemCheck()");
+    expect(actorActionsSource).toContain("async function commitActorAction(rollId: string");
+    expect(actorActionsSource).toContain("`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/roll`");
+    expect(actorActionsSource).toContain("}, { signal: request.controller.signal })");
     expect(appSource).toContain("const dataUrl = await withDomBoardForCapture(board, (filter) => toPng(board");
     expect(appSource).toContain('if (!workspaceBoundRequestIsCurrent(request)) return "stale" as const;');
     expect(appSource).toContain("setAiAgentStatus(\"Agent ready\");");

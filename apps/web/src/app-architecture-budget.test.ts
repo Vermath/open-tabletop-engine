@@ -35,12 +35,13 @@ const workspaceHooks = [
   ["use-journal-actions.ts", "useJournalActions"],
   ["use-soundboard.ts", "useSoundboard"],
   ["use-board-history.ts", "useBoardHistory"],
-  ["use-board-sync.ts", "useBoardSync"]
+  ["use-board-sync.ts", "useBoardSync"],
+  ["use-actor-actions.ts", "useActorActions"]
 ] as const;
 
 describe("App shell architecture budget", () => {
   it("keeps the application shell below the decomposition budget", () => {
-    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(5_885);
+    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(5_680);
   });
 
   it.each(workspaceHooks)("keeps %s independent of the shell", (file, hook) => {
@@ -53,7 +54,7 @@ describe("App shell architecture budget", () => {
 
   it("keeps extracted non-AI concerns behind explicit module boundaries", () => {
     expect(appSource).toContain('from "./audio-workspace.js"');
-    expect(appSource).toContain('from "./actor-action-review.js"');
+    expect(source("use-actor-actions.ts")).toContain('from "./actor-action-review.js"');
     expect(source("use-campaign-setup.tsx")).toContain('from "./campaign-setup-state.js"');
     expect(appSource).toContain('from "./workspace-ui-constants.js"');
     expect(appSource).toContain('from "./startup-state.js"');

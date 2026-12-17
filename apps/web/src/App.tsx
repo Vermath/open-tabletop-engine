@@ -1,3 +1,4 @@
+import { useActorActions } from "./use-actor-actions.js";
 import { useBoardHistory } from "./use-board-history.js";
 import { useBoardSync } from "./use-board-sync.js";
 import { useJournalActions } from "./use-journal-actions.js";
@@ -32,7 +33,6 @@ import { resolveChatRecipientId } from "./chat-recipient.js";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
 import type { Actor, AiMemoryFact, AiThread, AiToolCall, ChatMessage, Combat, ContentImportBatch, ContentImportEntityKind, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, User, VisionPoint } from "@open-tabletop/core";
-import type { DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
 import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RefreshCw, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -94,13 +94,11 @@ import { LiveMapLayerStack, LiveSceneCanvas } from "./live-scene-canvas.js";
 import { MapSelectionStatus, MapZoomControls, Toolbar, battleMapZoomStep, clampBattleMapZoom, isUsableImageAsset, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, useAnnotationExpiryClock, type TokenSelectionOptions } from "./scene-canvas.js";
 import { MetricTile } from "./metric-tile.js";
 import { assetMatchesFolderFilter, contentImportEntityData, normalizeAssetFolderPath, type AssetLifecycleStatus, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
-import { systemRollId } from "./system-actions.js";
 import { EncounterBuilderDialog, encounterMonsterPlacementDrafts, prepareEncounterCombatants, type EncounterBuilderThreatSelection } from "./encounter-builder.js";
 import { CombatSetupDialog } from "./combat-setup-dialog.js";
 import { canonicalSceneIdForWorldFilter, selectedSceneForWorldFilter, WorldAtlasPanel, worldFilterMatchesScene, type LoreCollectionLoadState, type WorldAtlasFilter, type WorldAtlasWorld } from "./world-atlas-panel.js";
 import { HandoutLibraryPanel, type HandoutLibraryItem } from "./handout-library-panel.js";
 import { CampaignSearchPanel, campaignSearchAnchorId, campaignSearchDestination, campaignSearchTypeHasRenderedAnchor, type CampaignSearchResult } from "./campaign-search-panel.js";
-import { type TypedDamageApplyResult } from "./typed-damage-card.js";
 import { TacticalMapAids } from "./tactical-map-aids.js";
 import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAiPanel, LazyCampaignMemoryPanel, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazySdkPanel } from "./deferred-panels.js";
 
@@ -109,7 +107,7 @@ import { LiveSessionBanner, SessionDeskPanel, sessionReportAllowed } from "./ses
 import { usePlayerPreview } from "./player-preview.js";
 import { PlayerPreviewPanel } from "./player-preview-panel.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
-import { actorHitPoints, actorSaveFormula, adjustedTemplateDamage, appendActorCondition, deathSaveStatusText } from "./actor-sheet-data.js";
+import { actorHitPoints, actorSaveFormula, adjustedTemplateDamage, appendActorCondition } from "./actor-sheet-data.js";
 import { actorRailSubtitle, downloadBlob, errorMessage, formatDuration, formatNumber, formatStorageBytes, recordValue, slugId, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
 import { setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
@@ -120,13 +118,11 @@ import { clampFloatingPanel, useMovablePanel, type FloatingPanelPosition, type F
 import { useInterfaceSounds, type InterfaceSoundSave } from "./interface-sounds.js";
 import { DiceTableStage } from "./dice-table-stage.js";
 import { CommandPalette, KeyboardShortcutDialog, RealtimeSyncGuard, ToastStack } from "./tabletop-overlays.js";
-import { actorActionConsequenceReview, actorActionRequest, committedActionStatus, preparedActionIsRoutine, typedDamageConsequenceReview, type CommittedActorActionResponse, type PreparedActorActionResponse, type PreparedTypedDamageResponse } from "./actor-action-review.js";
 import { FirstSessionSetupChecklist, type FirstSessionSetupStep } from "./campaign-setup-steps.js";
 import { closeWorkspaceDialogState, isInspectorTabAllowed, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
 import { dice3dPreferenceEnvironment, initialSavedDiceFormulas, initialStoredId, initialStoredPanelFlag, persistSavedDiceFormulas, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, openCodexAuthPrompt, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
-import { useConsequenceReview } from "./consequence-review.js";
 import { InitiativeStrip } from "./initiative-strip.js";
 import { InspectorResizeHandle, useInspectorWidth } from "./inspector-resize.js";
 import { withDomBoardForCapture } from "./board-canvas-layers.js";
@@ -139,7 +135,7 @@ import { isTableToolsUpdate, withTableTools, type TableToolsUpdate } from "./tab
 import { CampaignCallControl } from "./call-panel.js";
 import { useStatusToasts } from "./status-toasts.js";
 import { mergeUniversalVttImportResult } from "./universal-vtt-import.js";
-import { assetTagsFromInput, compareScenesForDisplay, type ActorActionCommitOptions, type ChatExportFormat, type ChatModerationResolution, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
+import { assetTagsFromInput, compareScenesForDisplay, type ChatExportFormat, type ChatModerationResolution, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
 
 import { baseUrl as apiBase } from "./api.js";
 const aiAgentAuthRetryIntervalMs = 3_000;
@@ -259,7 +255,6 @@ function initialAiAgentPanelPosition(): FloatingPanelPosition {
 
 export function App() {
   boardRenderCounts.app += 1;
-  const consequenceReview = useConsequenceReview();
   const sceneMapPreparation = useSceneMapPreparation();
   const [snapshot, setSnapshot] = useState<Snapshot>({
     campaigns: [],
@@ -334,6 +329,8 @@ export function App() {
   const [characterTransferRevision, setCharacterTransferRevision] = useState(0);
   const [characterTransferPendingCount, setCharacterTransferPendingCount] = useState(0);
   const [status, setStatus] = useState("Loading campaign");
+  const notifications = useStatusToasts({ status, setStatus, ready: snapshotReady, suppressedStatus: blankCanvasDemoNotice });
+  const { toasts, pushToast, dismissToast, dismissActionableToasts, setQuietStatus, reportError } = notifications;
   const campaignAction = useRetryableAction(`${campaignId}:${currentUserId}`);
   const [realtimeUiState, setRealtimeUiState] = useState<RealtimeUiState>("idle");
   const [diceFormula, setDiceFormula] = useState("1d20+5");
@@ -429,8 +426,6 @@ export function App() {
   const [newTokenDisposition, setNewTokenDisposition] = useState<Token["disposition"]>("neutral");
   const [newTokenFootprintCells, setNewTokenFootprintCells] = useState(1);
   const [chatReplyToMessageId, setChatReplyToMessageId] = useState("");
-  const [controlledCreatureHandoff, setControlledCreatureHandoff] = useState<DndControlledCreatureActionHandoff>();
-  const [lastDndRulesUndo, setLastDndRulesUndo] = useState<DndRulesMutationUndoDescriptor>();
   const [canvasAssetDragging, setCanvasAssetDragging] = useState(false);
   const tokenDropHandledRef = useRef(false);
   const blankCanvasDemoIdRef = useRef(0);
@@ -527,7 +522,7 @@ export function App() {
   const currentTurnCombatant = combatTurnCombatant(activeCombat, "current");
   const nextTurnCombatant = combatTurnCombatant(activeCombat, "next");
   const { audioSoundboardOpen, setAudioSoundboardOpen, playback, controls: soundboardControls } = useSoundboard({
-    campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus, reportError: (error) => reportError(error)
+    campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus, reportError
   });
   const { settings: interfaceSounds, toggle: toggleInterfaceSounds, play: playInterfaceCue, applySavedSettings: applySavedInterfaceSounds, readToggleVersion: readSoundToggleVersion } = useInterfaceSounds({ preferences: snapshot.session?.user.preferences?.interfaceSounds, ...playback, scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant, tokens: snapshot.tokens, actors: snapshot.actors, onSettingsChange: (settings, save) => persistQuickPreferences({ interfaceSounds: settings }, "Set interface sounds", save) });
   const currentTurnTokenIds = useMemo(() => currentTurnCombatant?.tokenId ? [currentTurnCombatant.tokenId] : [], [currentTurnCombatant?.tokenId]);
@@ -565,6 +560,13 @@ export function App() {
   const actorRecords = useActorRecords({ snapshotRef, setSnapshot, realtimeSelectionRef, invalidateInFlightRefreshes, setStatus });
   const { applyActorToSnapshot, applyItemToSnapshot, applyCombatToSnapshot, reconcileStaleWriteConflict } = actorRecords;
   const {
+    reviewDialog, controlledCreatureHandoff, setControlledCreatureHandoff, lastDndRulesUndo, setLastDndRulesUndo,
+    rollSystemCheck, commitActorAction, undoLastDndRulesMutation, applyTypedDamageResult, prepareAndApplyDndTypedDamage
+  } = useActorActions({
+    campaignId, currentUserId, selectedActor, diceVisibility, snapshotRef, setSnapshot, realtimeSelectionRef,
+    requests, records: actorRecords, notifications, refresh, selectInspectorTab, setStatus
+  });
+  const {
     advancementFields, xpProgress, advancementReady, setAdvancementModalOpen, setPendingAdvancement,
     resetAdvancementCatalog, previewSelectedActorAdvancement, advanceSelectedActor, cancelSelectedActorPendingAdvancement,
     restSelectedActor, previewSelectedActorRest, renderAdvancementModal
@@ -592,7 +594,7 @@ export function App() {
   } = useCombatSession({
     activeCombat, selectedScene, snapshotRef, setSnapshot, realtimeSelectionRef, requests, records: actorRecords,
     refresh, invalidateInFlightRefreshes, hasPermission, selectInspectorTab, selectSingleToken,
-    setLastDndRulesUndo, setStatus, reportError: (error) => reportError(error)
+    setLastDndRulesUndo, setStatus, reportError
   });
   const activeOrganization = snapshot.organizations.find((organization) => organization.id === activeOrganizationId);
   const canManageActiveOrganization = activeOrganization?.role === "owner" || activeOrganization?.role === "admin";
@@ -1505,7 +1507,6 @@ export function App() {
   }, [tableFocusMode]);
 
   const inspectorWidth = useInspectorWidth();
-  const { toasts, pushToast, dismissToast, dismissToastAction, dismissActionableToasts, setQuietStatus, reportError } = useStatusToasts({ status, setStatus, ready: snapshotReady, suppressedStatus: blankCanvasDemoNotice });
   const {
     objects: sceneObjects, fogBrushMode, setFogBrushMode, annotationTool, setAnnotationTool, setAnnotationPanelOpen,
     visibleAnnotationLayers, templateShape, setAnnotationLayerVisible, toggleAnnotationTool, createSceneAnnotation,
@@ -2719,39 +2720,6 @@ export function App() {
     await refresh(campaignId, sceneId, { syncStatus: false });
   }
 
-  async function prepareAndApplyDndTypedDamage(targets: Actor[], amount: number, damageType: string | undefined, reviewLabel: string, request: WorkspaceBoundRequest, targetAmounts?: Map<string, number>): Promise<TypedDamageApplyResult | undefined> {
-    const uniqueTargets = [...new Map(targets.map((actor) => [actor.id, actor])).values()];
-    const primary = uniqueTargets[0];
-    if (!primary) return undefined;
-    const path = `/api/v1/campaigns/${request.campaignId}/systems/dnd-5e-srd/actors/${primary.id}`;
-    const prepared = await apiPost<PreparedTypedDamageResponse>(`${path}/rules-preview`, {
-      operation: "typed-damage",
-      prepare: true,
-      amount,
-      damageType: damageType?.trim() || "untyped",
-      targetActorIds: uniqueTargets.slice(1).map((actor) => actor.id),
-      ...(targetAmounts ? { targetDamages: uniqueTargets.map((actor) => ({ actorId: actor.id, amount: targetAmounts.get(actor.id) ?? amount })) } : {})
-    }, {
-      signal: request.controller.signal,
-      idempotencyKey: `template-damage-preview:${globalThis.crypto.randomUUID()}`
-    });
-    if (prepared.status !== "ready" || !prepared.preparation) throw new Error(prepared.blockers[0]?.message ?? "Template damage is not ready to apply.");
-    if (!await consequenceReview.review(typedDamageConsequenceReview({ label: reviewLabel, damageType: damageType?.trim() || "untyped", amount, prepared, ...(targetAmounts ? { targetAmounts } : {}) }))) {
-      throw new Error("Template damage cancelled after review.");
-    }
-    const applied = await apiPost<TypedDamageApplyResult>(`${path}/typed-damage/apply`, {
-      preparedPreviewKey: prepared.preparation.preparedPreviewKey,
-      expectedActorUpdatedAt: prepared.preparation.actorUpdatedAt,
-      expectedItemUpdatedAt: prepared.preparation.itemUpdatedAt,
-      ...(prepared.preparation.combatUpdatedAt ? { expectedCombatUpdatedAt: prepared.preparation.combatUpdatedAt } : {})
-    }, {
-      signal: request.controller.signal,
-      idempotencyKey: `template-damage-commit:${globalThis.crypto.randomUUID()}`
-    });
-    if (workspaceBoundRequestIsCurrent(request)) applyTypedDamageResult(applied);
-    return applied;
-  }
-
   async function applyDamageToAffectedToken(token: Token, amount: number, damageType: string | undefined, outcomeLabel: string | undefined, actorOverrides: Map<string, Actor>, request: WorkspaceBoundRequest): Promise<boolean> {
     if (!workspaceBoundRequestIsCurrent(request)) return false;
     const actor = token.actorId ? actorOverrides.get(token.actorId) ?? snapshot.actors.find((item) => item.id === token.actorId) : undefined;
@@ -3932,131 +3900,6 @@ export function App() {
     );
   }
 
-  async function rollSystemCheck() {
-    if (!selectedActor) return;
-    const actor = selectedActor;
-    await runWorkspaceBoundAction(
-      (request) => {
-        const payload = { rollId: systemRollId(actor.systemId) };
-        const scope = `system-roll:${request.campaignId}:${actor.id}`;
-        const attempt = beginAppendMutation(scope, payload);
-        return apiPost(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/roll`, payload, {
-          signal: request.controller.signal,
-          idempotencyKey: attempt.idempotencyKey
-        }).then((result) => {
-          completeAppendMutation(scope, attempt);
-          return result;
-        });
-      },
-      async (_result, request) => {
-        setStatus("System roll posted");
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-      }
-    );
-  }
-  async function useActorAction(rollId: string, options: ActorActionCommitOptions = {}, actor = selectedActor) {
-    if (!actor) return;
-    const consumeResources = options.consumeResources ?? true;
-    const initiallyConsequentialDndAction = actor.systemId === "dnd-5e-srd" && Boolean(consumeResources || options.applyEffect || options.weaponMastery?.use);
-    const actionRequest = actorActionRequest(rollId, actor.updatedAt, { ...options, consumeResources }, diceVisibility);
-    let committedWithoutReview = false;
-    try {
-      await runWorkspaceBoundAction(
-        async (request): Promise<CommittedActorActionResponse | { cancelled: true } | { handoff: DndControlledCreatureActionHandoff }> => {
-          const path = `/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/roll`;
-          let consequentialDndAction = initiallyConsequentialDndAction;
-          if (actor.systemId === "dnd-5e-srd" && !consequentialDndAction) {
-            const preview = await apiPost<{ resolution?: { action?: { kind?: "action" | "bonusAction" | "reaction" | "free" } } }>(path, { ...actionRequest, commit: false }, { signal: request.controller.signal });
-            consequentialDndAction = preview.resolution?.action?.kind !== "free";
-          }
-          if (!consequentialDndAction) {
-            return apiPost<CommittedActorActionResponse>(path, actionRequest, { signal: request.controller.signal });
-          }
-          const prepared = await apiPost<PreparedActorActionResponse>(path, {
-            ...actionRequest,
-            prepare: true,
-            commit: false
-          }, {
-            signal: request.controller.signal,
-            idempotencyKey: `dnd-action-preview:${window.crypto.randomUUID()}`
-          });
-          if (prepared.controlledCreatureHandoff) return { handoff: prepared.controlledCreatureHandoff };
-          const review = actorActionConsequenceReview(actor.name, prepared, { actorNames: new Map(snapshotRef.current.actors.map((candidate) => [candidate.id, options.reviewActorNames?.[candidate.id] ?? candidate.name])), applyEffect: Boolean(options.applyEffect || options.weaponMastery?.use) });
-          committedWithoutReview = Boolean(options.oneStep) && preparedActionIsRoutine(prepared, review);
-          if (!committedWithoutReview) {
-            setStatus(`${actor.name}: final exact-action review open; nothing committed yet`);
-            if (!await consequenceReview.review(review)) return { cancelled: true };
-          }
-          return apiPost<CommittedActorActionResponse>(path, {
-            preparedPreviewKey: prepared.preparation.preparedPreviewKey,
-            expectedUpdatedAt: actor.updatedAt
-          }, {
-            signal: request.controller.signal,
-            idempotencyKey: `dnd-action-commit:${window.crypto.randomUUID()}`
-          });
-        },
-        async (used, request) => {
-          if ("handoff" in used) { setControlledCreatureHandoff(used.handoff); selectInspectorTab("compendium"); setStatus(`${actor.name} action ready for controlled-creature review; nothing spent yet`); return; }
-          if ("cancelled" in used) {
-            setStatus(`${actor.name} action cancelled after review`);
-            return;
-          }
-          if (used.combatAction?.status === "pending_gm") {
-            if (used.undo) setLastDndRulesUndo(used.undo);
-            setStatus(`${actor.name} action pending GM confirmation`);
-            await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-            return;
-          }
-          const updatedActors = used.updatedActors && used.updatedActors.length > 0 ? used.updatedActors : used.actor ? [used.actor] : [];
-          if (updatedActors.length > 0) {
-            const updates = new Map(updatedActors.map((updatedActor) => [updatedActor.id, updatedActor]));
-            setSnapshot((current) => ({ ...current, actors: current.actors.map((currentActor) => updates.get(currentActor.id) ?? currentActor) }));
-          }
-          const undo = used.undo;
-          if (undo) setLastDndRulesUndo(undo);
-          const committedStatus = committedActionStatus(actor.name, used, deathSaveStatusText);
-          if (committedWithoutReview && undo) {
-            setQuietStatus(committedStatus);
-            pushToast(committedStatus, "info", 12000, { id: undo.mutationId, label: "Undo", run: () => void undoLastDndRulesMutation(undo) });
-          } else setStatus(committedStatus);
-        }
-      );
-    } catch (error) {
-      if (!reconcileStaleWriteConflict(error)) reportError(error);
-    }
-  }
-
-  async function undoLastDndRulesMutation(undo = lastDndRulesUndo) {
-    if (!undo || !workspaceRequestIsCurrent(campaignId, currentUserId)) return;
-    try {
-      const result = await apiPost<DndRulesMutationUndoResult>(`/api/v1/campaigns/${campaignId}/dnd/rules-mutations/${undo.mutationId}/undo`, {
-        expectedActorUpdatedAt: undo.expectedActorUpdatedAt,
-        expectedItemUpdatedAt: undo.expectedItemUpdatedAt,
-        ...(undo.expectedCombatUpdatedAt ? { expectedCombatUpdatedAt: undo.expectedCombatUpdatedAt } : {})
-      }, { idempotencyKey: `dnd-rules-undo:${undo.mutationId}` });
-      if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return; dismissToastAction(undo.mutationId);
-      const actors = new Map(result.actors.map((actor) => [actor.id, actor]));
-      const items = new Map(result.items.map((item) => [item.id, item]));
-      setSnapshot((current) => ({
-        ...current,
-        actors: current.actors.map((actor) => actors.get(actor.id) ?? actor),
-        items: current.items.map((item) => items.get(item.id) ?? item),
-        combats: result.combat ? current.combats.map((combat) => combat.id === result.combat!.id ? result.combat! : combat) : current.combats
-      }));
-      setLastDndRulesUndo((current) => current?.mutationId === undo.mutationId ? undefined : current);
-      setStatus("Last D&D rules change undone");
-    } catch (error) {
-      if (workspaceRequestIsCurrent(campaignId, currentUserId) && !reconcileStaleWriteConflict(error)) setStatus(`Undo blocked: ${errorMessage(error)}`);
-    }
-  }
-
-  function applyTypedDamageResult(result: TypedDamageApplyResult) {
-    for (const actor of result.actors) applyActorToSnapshot(actor);
-    if (result.combat) applyCombatToSnapshot(result.combat);
-    setLastDndRulesUndo(result.undo);
-    setStatus(`Typed damage applied atomically to ${formatNumber(result.actors.length)} actor${result.actors.length === 1 ? "" : "s"}`);
-  }
-
   function updateCampaignSessions(nextSessions: CampaignSessionInfo[]) {
     setSnapshot((current) => ({ ...current, campaignSessions: nextSessions }));
   }
@@ -4642,7 +4485,7 @@ export function App() {
 
   return (
     <>
-    {consequenceReview.dialog}
+    {reviewDialog}
     {sceneMapPreparation.dialog}
     {playerPresentation.dialog}
     <RetryableActionNotice
@@ -5108,7 +4951,7 @@ export function App() {
               {workspaceMode === "live" && !sceneWorkspaceHidden && !playerPreview.open && !blankCanvasDemoOpen && selectedScene?.campaignId === campaignId && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId &&
                 <PersonalHotbar key={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} storagePrefix={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} campaignId={campaignId} userId={currentUserId}
                   actors={snapshot.actors} selectedActorId={selectedActor?.id} sceneId={selectedScene.id} tokens={snapshot.tokens} selectedTokenId={selectedToken?.id} items={snapshot.items} permissions={currentMember.permissions} savedFormulas={savedDiceFormulas} macros={snapshot.diceMacros} tables={snapshot.rollableTables ?? []} onDrawTable={(tableId, visibility) => mutateRollableTable({ kind: "draw", tableId, visibility })}
-                  onDiceRoll={rollDice} onActorRoll={useActorAction} onError={reportError} onDeclarativeRoll={(sheet, rollId) => runWorkspaceBoundAction(
+                  onDiceRoll={rollDice} onActorRoll={commitActorAction} onError={reportError} onDeclarativeRoll={(sheet, rollId) => runWorkspaceBoundAction(
                     (request) => rollDeclarativeActor(prepareDeclarativeRoll(request.campaignId, sheet, rollId, crypto.randomUUID()), request.controller.signal),
                     (result) => { applyActorToSnapshot(result.actor); setStatus(`${result.quickRoll.label}: ${result.roll.total}`); })} />}
             </div>
@@ -5249,7 +5092,7 @@ export function App() {
             <WorkspaceInspectorTabs inspectorTabs={liveLayout.docked ? inspectorTabs.filter((item) => item !== "chat") : inspectorTabs} tab={tab} chatUnreadCount={chatUnreadCount} onSelectTab={selectInspectorTab} />
             <InspectorPanelContent key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} tab={tab}>
             <DeferredPanel label={`${tab} panel`}>
-            {tab === "actors" && <ActorPanel key={`actor-panel:${campaignId}:${selectedActor?.id ?? "none"}:${selectedScene?.id ?? "none"}:${activeCombat?.id ?? "none"}`} campaignId={campaignId} actor={selectedActor} token={selectedToken} systemLabel={snapshot.systems.find((system) => system.id === selectedActor?.systemId)?.name ?? selectedActor?.systemId} scene={selectedScene} currentUserId={currentUserId} actors={snapshot.actors} tokens={snapshot.tokens} combat={activeCombat} members={snapshot.members} assets={snapshot.assets} items={snapshot.items} focusItemId={campaignSearchFocus?.type === "item" ? campaignSearchFocus.target.id : undefined} compendiumEntries={compendiumEntries} compendiumSearch={compendiumSearch} setCompendiumSearch={setCompendiumSearch} compendiumStatus={compendiumStatus} updateActorHp={updateActorHp} adjustActorHp={adjustActorHp} awardActorXp={awardActorXp} xpProgress={xpProgress} advancementReady={canUpdateSelectedActor && advancementReady} onLevelUp={() => setAdvancementModalOpen(true)} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onTypedDamageApplied={applyTypedDamageResult} updateActorData={updateActorData} onActorUpdated={applyActorToSnapshot} toggleActorCondition={toggleActorCondition} updateItemData={updateItemData} changeActorAttunement={changeActorAttunement} assignItemToActor={assignItemToActor} onSpellPreparationApplied={(result) => { const returnedItems = new Map(result.items.map((item) => [item.id, item])); setSnapshot((current) => ({ ...current, actors: current.actors.map((actor) => actor.id === result.actor.id ? result.actor : actor), items: current.items.map((item) => returnedItems.get(item.id) ?? item) })); }} updateToken={updateSelectedToken} onUploadTokenImage={uploadSelectedTokenImage} targetToken={setTokenTarget} targetTokens={setTokenTargets} deleteToken={deleteSelectedToken} deleteActor={deleteActor} updateTokenVision={updateSelectedTokenVision} useActorAction={useActorAction} onImportCompendiumEntry={importCompendiumEntry} onPurchaseCompendiumEntry={purchaseCompendiumEntry} onPlaceActor={placeActorOnSelectedScene} canCreateToken={hasPermission("token.create")} canUpdateActor={canUpdateSelectedActor} canAwardActorXp={hasPermission("actor.update")} canRestActor={canUpdateSelectedActor} canUpdateToken={hasPermission("token.update")} canDeleteToken={hasPermission("token.delete")} canDeleteActor={!blankCanvasDemoOpen && hasPermission("actor.delete")} canUseAction={canUpdateSelectedActor && hasPermission("dice.roll")} />}
+            {tab === "actors" && <ActorPanel key={`actor-panel:${campaignId}:${selectedActor?.id ?? "none"}:${selectedScene?.id ?? "none"}:${activeCombat?.id ?? "none"}`} campaignId={campaignId} actor={selectedActor} token={selectedToken} systemLabel={snapshot.systems.find((system) => system.id === selectedActor?.systemId)?.name ?? selectedActor?.systemId} scene={selectedScene} currentUserId={currentUserId} actors={snapshot.actors} tokens={snapshot.tokens} combat={activeCombat} members={snapshot.members} assets={snapshot.assets} items={snapshot.items} focusItemId={campaignSearchFocus?.type === "item" ? campaignSearchFocus.target.id : undefined} compendiumEntries={compendiumEntries} compendiumSearch={compendiumSearch} setCompendiumSearch={setCompendiumSearch} compendiumStatus={compendiumStatus} updateActorHp={updateActorHp} adjustActorHp={adjustActorHp} awardActorXp={awardActorXp} xpProgress={xpProgress} advancementReady={canUpdateSelectedActor && advancementReady} onLevelUp={() => setAdvancementModalOpen(true)} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onTypedDamageApplied={applyTypedDamageResult} updateActorData={updateActorData} onActorUpdated={applyActorToSnapshot} toggleActorCondition={toggleActorCondition} updateItemData={updateItemData} changeActorAttunement={changeActorAttunement} assignItemToActor={assignItemToActor} onSpellPreparationApplied={(result) => { const returnedItems = new Map(result.items.map((item) => [item.id, item])); setSnapshot((current) => ({ ...current, actors: current.actors.map((actor) => actor.id === result.actor.id ? result.actor : actor), items: current.items.map((item) => returnedItems.get(item.id) ?? item) })); }} updateToken={updateSelectedToken} onUploadTokenImage={uploadSelectedTokenImage} targetToken={setTokenTarget} targetTokens={setTokenTargets} deleteToken={deleteSelectedToken} deleteActor={deleteActor} updateTokenVision={updateSelectedTokenVision} useActorAction={commitActorAction} onImportCompendiumEntry={importCompendiumEntry} onPurchaseCompendiumEntry={purchaseCompendiumEntry} onPlaceActor={placeActorOnSelectedScene} canCreateToken={hasPermission("token.create")} canUpdateActor={canUpdateSelectedActor} canAwardActorXp={hasPermission("actor.update")} canRestActor={canUpdateSelectedActor} canUpdateToken={hasPermission("token.update")} canDeleteToken={hasPermission("token.delete")} canDeleteActor={!blankCanvasDemoOpen && hasPermission("actor.delete")} canUseAction={canUpdateSelectedActor && hasPermission("dice.roll")} />}
             {tab === "compendium" && (
               <>
                 <LazyCompendiumPanel
