@@ -8,6 +8,7 @@ import { HpBar, resolveHitPointEdit } from "./hp-bar.js";
 
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sheetSource = readFileSync(resolve(__dirname, "use-actor-sheet.ts"), "utf8").replace(/\r\n/g, "\n");
 
 describe("authoritative Hit Point controls", () => {
   it("routes D&D damage to reviewed typed damage instead of rendering unsafe generic damage steppers", () => {
@@ -57,7 +58,7 @@ describe("authoritative Hit Point controls", () => {
     expect(actorPanelSource).toContain("input.value = String(decision.value);");
     expect(actorPanelSource).toContain('decision.kind === "review-damage"');
     expect(actorPanelSource).toContain('aria-label="Reviewed typed damage"');
-    expect(appSource).toContain('if (actor.systemId === "dnd-5e-srd" && delta < 0)');
+    expect(sheetSource).toContain('if (actor.systemId === "dnd-5e-srd" && delta < 0)');
     expect(appSource).toContain("for (const actor of result.actors) applyActorToSnapshot(actor);");
     expect(appSource).toContain("if (result.combat) applyCombatToSnapshot(result.combat);");
   });

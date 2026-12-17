@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
 const sdkPanelSource = readFileSync(resolve(__dirname, "sdk-panel.tsx"), "utf8");
 const advancementFlowPath = resolve(__dirname, "advancement-flow.tsx");
 const advancementFlowSource = existsSync(advancementFlowPath) ? readFileSync(advancementFlowPath, "utf8") : "";
@@ -48,8 +49,8 @@ describe("player seat polish", () => {
     expect(appSource).toContain('canUpdateSelectedActor = hasPermission("actor.update") || (selectedActor?.ownerUserId === currentUserId && hasPermission("actor.updateOwned"))');
     expect(appSource).toContain("canUpdateActor={canUpdateSelectedActor}");
     expect(appSource).toContain('canAwardRewards={hasPermission("combat.manage") && hasPermission("actor.update")}');
-    expect(appSource).toContain("function canAssignItemFromSheet(item: Item)");
-    expect(appSource).toContain("if (!canAssignItemFromSheet(item)) return;");
+    expect(inventorySource).toContain("function canAssignItemFromSheet(item: Item)");
+    expect(inventorySource).toContain("if (!canAssignItemFromSheet(item)) return;");
     expect(journalPanelSource).toContain("{props.canCreate &&");
     expect(appSource).toContain('canCreate={hasPermission("journal.create")}');
   });

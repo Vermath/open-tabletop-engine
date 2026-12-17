@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
+const recordsSource = readFileSync(resolve(__dirname, "use-actor-records.ts"), "utf8");
 const actorLoadoutSource = readFileSync(resolve(__dirname, "actor-loadout-panel.tsx"), "utf8");
 const tokenDragSource = readFileSync(resolve(__dirname, "token-drag.ts"), "utf8");
 const combatPanelSource = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8");
@@ -10,8 +12,8 @@ const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
 
 describe("loot flow", () => {
   it("applies item mutation responses locally", () => {
-    expect(appSource).toContain("function applyItemToSnapshot");
-    expect(appSource).toContain("applyItemToSnapshot(updated)");
+    expect(recordsSource).toContain("function applyItemToSnapshot");
+    expect(inventorySource).toContain("applyItemToSnapshot(updated)");
   });
 
   it("lets party and adversary rail rows accept item drops", () => {

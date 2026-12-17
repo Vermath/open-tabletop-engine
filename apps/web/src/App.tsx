@@ -1,3 +1,6 @@
+import { useActorRecords } from "./use-actor-records.js";
+import { useActorSheet } from "./use-actor-sheet.js";
+import { useInventoryActions } from "./use-inventory-actions.js";
 import { useSceneLibrary } from "./use-scene-library.js";
 import { useSceneEditor } from "./use-scene-editor.js";
 import { useSceneCreation, type DemoSceneInput } from "./use-scene-creation.js";
@@ -21,7 +24,7 @@ import { annotationTranslationDelta } from "@open-tabletop/core";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
 import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, AuditLog, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, ContentImportBatch, ContentImportEntityKind, ContentImportSource, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, FogHistoryEntry, FogMode, FogPreset, Item, JournalCanonStatus, JournalEntry, MapAsset, MessageType, PermissionName, Proposal, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneTemplateShape, ScimAssignableRole, Token, TokenLayer, User, Visibility, VisionPoint, VisionPointSample, VisionPolygon } from "@open-tabletop/core";
-import type { Dnd5eSrdCombatantSyncMutationResult, Dnd5eSrdCombatVitalsKind, Dnd5eSrdCombatVitalsMutationResult, Dnd5eSrdPendingAdvancement, Dnd5eSrdSpellPreparationMutationResult, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
+import type { Dnd5eSrdCombatantSyncMutationResult, Dnd5eSrdPendingAdvancement, Dnd5eSrdSpellPreparationMutationResult, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
 import type { TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
 import { probabilityRange } from "@open-tabletop/dice-engine";
 import { Activity, BookOpen, Bot, Boxes, Brain, BrickWall, Check, ChevronDown, ChevronUp, Circle, Crosshair, Download, Eraser, Eye, Flame, Globe2, Grip, Hand, Image as ImageIcon, KeyRound, Layers, Lightbulb, MapPin, Maximize2, MessageSquare, Minimize2, Moon, Music, Paintbrush, PencilLine, Pentagon, Play, Plus, RefreshCw, RotateCcw, Ruler, ScrollText, Search, Send, Shield, Swords, Timer, Trash2, Triangle, Upload, UserCog, UserPlus, Users, WandSparkles, X, ZoomIn, ZoomOut } from "lucide-react";
@@ -120,10 +123,10 @@ import { useModalAccessibility } from "./modal-accessibility.js";
 import { usePlayerPreview } from "./player-preview.js";
 import { PlayerPreviewPanel } from "./player-preview-panel.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
-import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConditionLabels, actorHitPoints, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, adjustedTemplateDamage, appendActorCondition, deathSaveStatusText, formatActorConditions, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, parseActorConditions, quickActorConditionIds, targetConditionLabels, tokenBrightVisionPatch, tokenDimVisionPatch, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type RulesCompendiumEntry, type TokenVisionPatch } from "./actor-sheet-data.js";
-import { actorRailSubtitle, clampNumber, contentImportStatusClass, errorMessage, formatAdminList, formatCost, formatCurrency, formatDuration, formatDurationSeconds, formatFogHistoryEntry, formatGp, formatNumber, formatPercent, formatRollTermDetail, formatRollTermName, formatStorageBytes, formatTime, formatVisionPoint, formatVisionPointSample, jobStatusClass, numericValue, registryHostLabel, prettyOriginId, readinessStatusClass, recordValue, rollTermTotal, safeProbabilityRange, slugId, stringArrayValue, stringValue, titleCaseLabel } from "./sheet-format.js";
+import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConditionLabels, actorHitPoints, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, adjustedTemplateDamage, appendActorCondition, deathSaveStatusText, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, quickActorConditionIds, targetConditionLabels, tokenBrightVisionPatch, tokenDimVisionPatch, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type RulesCompendiumEntry, type TokenVisionPatch } from "./actor-sheet-data.js";
+import { actorRailSubtitle, clampNumber, contentImportStatusClass, errorMessage, formatAdminList, formatCost, formatCurrency, formatDuration, formatDurationSeconds, formatFogHistoryEntry, formatGp, formatNumber, formatPercent, formatRollTermDetail, formatRollTermName, formatStorageBytes, formatTime, formatVisionPoint, formatVisionPointSample, jobStatusClass, registryHostLabel, prettyOriginId, readinessStatusClass, recordValue, rollTermTotal, safeProbabilityRange, slugId, stringArrayValue, stringValue, titleCaseLabel } from "./sheet-format.js";
 import { formatTokenSenses, parseTokenSenses } from "./actor-sheet-data.js";
-import { hasItemDropData, hasTokenDropData, readItemDropData, readTokenDropData, setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
+import { hasTokenDropData, readTokenDropData, setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { isStaleWriteError, sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { KeyedMutationQueue } from "./keyed-mutation-queue.js";
@@ -495,7 +498,6 @@ export function App() {
   const fogToolPanel = useMovablePanel({ x: 88, y: 24 }, { width: 320, height: 240 }, { minWidth: 280, minHeight: 160 });
   const annotationToolPanel = useMovablePanel({ x: 88, y: 24 }, { width: 312, height: 480 }, { minWidth: 280, minHeight: 280 });
   const [canvasAssetDragging, setCanvasAssetDragging] = useState(false);
-  const [partyDropTargetActorId, setPartyDropTargetActorId] = useState("");
   const tokenDropHandledRef = useRef(false);
   const blankCanvasDemoIdRef = useRef(0);
   const realtimeSelectionRef = useRef({ campaignId, sceneId, userId: currentUserId });
@@ -506,10 +508,6 @@ export function App() {
   const realtimeSequenceRef = useRef(snapshot.eventSequence);
   const [visionStore] = useState(createVisionReconciliation);
   const visionRequestRef = useRef(0);
-  const hpAdjustRef = useRef<Map<string, { current: number; max: number; timer: number; actor: Actor; request: WorkspaceBoundRequest }>>(new Map());
-  const actorConditionQueueRef = useRef<Map<string, Promise<Actor | undefined>>>(new Map());
-  const actorSheetMutationQueueRef = useRef(new KeyedMutationQueue());
-  const actorSheetAuthoritativeRef = useRef<Map<string, Actor>>(new Map());
   const tokenMutationQueueRef = useRef(new KeyedMutationQueue());
   const profilePreferenceQueueRef = useRef(new KeyedMutationQueue());
   const savedProfileRef = useRef<User | undefined>(undefined);
@@ -647,6 +645,8 @@ export function App() {
   const latestAreaTemplate = [...selectedCurrentAnnotations].reverse().find((annotation) => annotation.kind === "template");
   const latestAreaTemplateHasMixedDamage = hasUnmodeledMixedDamageType(latestAreaTemplate?.templateDamageType);
   const canUpdateSelectedActor = hasPermission("actor.update") || (selectedActor?.ownerUserId === currentUserId && hasPermission("actor.updateOwned"));
+  const actorRecords = useActorRecords({ snapshotRef, setSnapshot, realtimeSelectionRef, invalidateInFlightRefreshes, setStatus });
+  const { applyActorToSnapshot, applyItemToSnapshot, applyCombatToSnapshot, reconcileStaleWriteConflict } = actorRecords;
   const activeOrganization = snapshot.organizations.find((organization) => organization.id === activeOrganizationId);
   const canManageActiveOrganization = activeOrganization?.role === "owner" || activeOrganization?.role === "admin";
   const canManageCampaignSettings = hasPermission("campaign.update") || hasPermission("campaign.delete") || canManageActiveOrganization;
@@ -794,11 +794,7 @@ export function App() {
 
   function cancelWorkspaceBoundRequestsForChange() {
     abortWorkspaceRequests();
-    for (const pending of hpAdjustRef.current.values()) window.clearTimeout(pending.timer);
-    hpAdjustRef.current.clear();
-    actorConditionQueueRef.current.clear();
-    actorSheetMutationQueueRef.current.clear();
-    actorSheetAuthoritativeRef.current.clear();
+    clearActorQueues();
     tokenMutationQueueRef.current.clear();
     tokenAuthoritativeRef.current.clear();
     sceneSwitchRef.current = undefined; setSceneSwitchTarget("");
@@ -967,27 +963,12 @@ export function App() {
     setSnapshot((current) => withTableTools(current, update, currentUserId));
   }
 
-  function applyCombatToSnapshot(combat: Combat) {
-    if (combat.campaignId !== realtimeSelectionRef.current.campaignId) return;
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => ({ ...current, combats: upsertNewestRealtimeRecord(current.combats, combat) }));
-  }
-
   function removeEncounterFromSnapshot(encounter: Encounter) {
     if (encounter.campaignId !== realtimeSelectionRef.current.campaignId) return;
     invalidateInFlightRefreshes();
     setSnapshot((current) => ({
       ...current,
       encounters: current.encounters.filter((item) => item.id !== encounter.id)
-    }));
-  }
-
-  function applyItemToSnapshot(item: Item) {
-    if (item.campaignId !== realtimeSelectionRef.current.campaignId) return;
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => ({
-      ...current,
-      items: upsertNewestRealtimeRecord(current.items, item)
     }));
   }
 
@@ -1720,6 +1701,26 @@ export function App() {
 
   const inspectorWidth = useInspectorWidth();
   const { toasts, pushToast, dismissToast, dismissToastAction, dismissActionableToasts, setQuietStatus, reportError } = useStatusToasts({ status, setStatus, ready: snapshotReady, suppressedStatus: blankCanvasDemoNotice });
+  const {
+    clearActorQueues, adjustActorHp, updateActorHp, updateActorData, awardActorXp,
+    toggleActorCondition, adjustCombatVitals, deleteActor
+  } = useActorSheet({
+    snapshotRef, realtimeSelectionRef, requests, records: actorRecords, refresh, selectedActor,
+    nextLevelXp: xpProgress?.nextLevelXp, setLastDndRulesUndo, setStatus, reportError,
+    onDeleted(nextActorId) {
+      setSelectedActorId(nextActorId);
+      setSelectedTokenIdState("");
+      setSelectedTokenIds([]);
+      setSelectedBoardAssetId("");
+    }
+  });
+  const {
+    updateItemData, changeActorAttunement, assignItemToActor, partyDropTargetActorId,
+    handleRailItemDragOver, handleRailItemDragLeave, giveDroppedItemToActor
+  } = useInventoryActions({
+    snapshot, snapshotRef, selectedActor, canUpdateSelectedActor, hasPermission,
+    runWorkspaceBoundAction, records: actorRecords, setStatus, reportError
+  });
 
   useEffect(() => {
     try {
@@ -2206,7 +2207,7 @@ export function App() {
       setSelectedActorId(actor.id);
     },
     removePair: (actorId, tokenId) => {
-      actorSheetAuthoritativeRef.current.delete(actorId);
+      actorRecords.forgetActor(actorId);
       tokenAuthoritativeRef.current.delete(tokenId);
       setSnapshot((current) => ({ ...current, actors: current.actors.filter((actor) => actor.id !== actorId), tokens: current.tokens.filter((token) => token.id !== tokenId) }));
       selectSingleToken("");
@@ -3623,194 +3624,6 @@ export function App() {
     void refresh(campaignId, selectedScene.id, { syncStatus: false });
   }
 
-  function applyActorToSnapshot(actor: Actor) {
-    if (actor.campaignId !== realtimeSelectionRef.current.campaignId) return;
-    const queuedActor = actorSheetAuthoritativeRef.current.get(actor.id);
-    const snapshotActor = snapshotRef.current.actors.find((candidate) => candidate.id === actor.id);
-    const knownActor = queuedActor && snapshotActor
-      ? (queuedActor.updatedAt >= snapshotActor.updatedAt ? queuedActor : snapshotActor)
-      : queuedActor ?? snapshotActor;
-    if (!changesRealtimeRecord(knownActor, actor)) return;
-    actorSheetAuthoritativeRef.current.set(actor.id, actor);
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => {
-      const actors = upsertNewestRealtimeRecord(current.actors, actor);
-      return actors === current.actors ? current : { ...current, actors };
-    });
-  }
-
-  function latestAuthoritativeActor(actor: Actor): Actor {
-    const snapshotActor = snapshotRef.current.actors.find((candidate) => candidate.id === actor.id && candidate.campaignId === actor.campaignId);
-    const queuedActor = actorSheetAuthoritativeRef.current.get(actor.id);
-    if (!queuedActor || queuedActor.campaignId !== actor.campaignId) return snapshotActor ?? actor;
-    if (!snapshotActor || queuedActor.updatedAt >= snapshotActor.updatedAt) return queuedActor;
-    return snapshotActor;
-  }
-
-  function reconcileStaleWriteConflict(error: unknown): boolean {
-    if (!(error instanceof ApiError) || error.status !== 409) return false;
-    const body = recordValue(error.body);
-    if (body.code !== "stale_write") return false;
-    const current = recordValue(body.current);
-    if (body.resourceType === "actor" && typeof current.id === "string" && typeof current.campaignId === "string" && typeof current.updatedAt === "string") {
-      applyActorToSnapshot(current as unknown as Actor);
-    } else if (body.resourceType === "item" && typeof current.id === "string" && typeof current.campaignId === "string" && typeof current.updatedAt === "string") {
-      applyItemToSnapshot(current as unknown as Item);
-    } else if (body.resourceType === "combat" && typeof current.id === "string" && typeof current.campaignId === "string" && typeof current.updatedAt === "string" && Array.isArray(current.combatants)) {
-      const combat = current as unknown as Combat;
-      if (combat.campaignId === realtimeSelectionRef.current.campaignId) {
-        invalidateInFlightRefreshes();
-        setSnapshot((snapshot) => ({
-          ...snapshot,
-          combats: snapshot.combats.some((item) => item.id === combat.id)
-            ? snapshot.combats.map((item) => (item.id === combat.id ? combat : item))
-            : [...snapshot.combats, combat]
-        }));
-      }
-    }
-    setStatus(`${error.message} Latest state loaded; review and retry.`);
-    return true;
-  }
-
-  function applyActorHpToSnapshot(actorId: string, hp: { current: number; max: number }) {
-    if (!snapshotRef.current.actors.some((actor) => actor.id === actorId && actor.campaignId === realtimeSelectionRef.current.campaignId)) return;
-    invalidateInFlightRefreshes();
-    setSnapshot((current) => ({
-      ...current,
-      actors: current.actors.map((item) => (item.id === actorId ? { ...item, data: { ...item.data, hp } } : item))
-    }));
-  }
-
-  async function persistActorHp(actor: Actor, hp: { current: number; max: number }, request: WorkspaceBoundRequest) {
-    try {
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      const latest = latestAuthoritativeActor(actor);
-      if (latest.systemId === "dnd-5e-srd") {
-        const current = actorHitPoints(latest)?.current ?? 0;
-        if (hp.current < current) throw new Error("D&D damage is rules-managed. Open Stats, then use Reviewed typed damage to review damage type, defenses, temporary HP, death saves, and combat state before applying it.");
-        if (hp.current > current) await commitDndCombatVitals(latest, "healing", hp.current - current, undefined, request.controller.signal);
-        return;
-      }
-      const payload = {
-        data: { ...latest.data, hp },
-        expectedUpdatedAt: latest.updatedAt
-      };
-      const updated = await apiPatch<Actor>(`/api/v1/actors/${actor.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`actor:hp:${actor.id}`, latest.updatedAt, payload) });
-      if (workspaceBoundRequestIsCurrent(request)) applyActorToSnapshot(updated);
-    } catch (error) {
-      if (workspaceBoundRequestIsCurrent(request)) {
-        if (!reconcileStaleWriteConflict(error)) reportError(error);
-        void refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      }
-    } finally {
-      if (hpAdjustRef.current.get(actor.id)?.request === request) hpAdjustRef.current.delete(actor.id);
-      finishWorkspaceBoundRequest(request);
-    }
-  }
-
-  // Steppers accumulate a running total in a ref (so rapid clicks add up even
-  // before React re-renders), apply optimistically for instant feedback, and
-  // debounce a single PATCH instead of one blocking full refresh per click.
-  function adjustActorHp(actor: Actor, delta: number) {
-    if (actor.systemId === "dnd-5e-srd" && delta < 0) { setStatus("D&D damage is rules-managed. Open Stats, then use Reviewed typed damage."); return; }
-    const pending = hpAdjustRef.current.get(actor.id);
-    const base = pending ?? actorHitPoints(actor) ?? { current: 0, max: 0 };
-    const max = base.max > 0 ? base.max : Number.MAX_SAFE_INTEGER;
-    const nextCurrent = Math.max(0, Math.min(max, base.current + delta));
-    const next = { current: nextCurrent, max: base.max };
-    if (actor.systemId !== "dnd-5e-srd") applyActorHpToSnapshot(actor.id, next);
-    if (pending) {
-      window.clearTimeout(pending.timer);
-      cancelWorkspaceBoundRequest(pending.request);
-    }
-    const request = beginWorkspaceBoundRequest();
-    const timer = window.setTimeout(() => {
-      void actorSheetMutationQueueRef.current.enqueue(actor.id, async () => {
-        if (!workspaceBoundRequestIsCurrent(request)) return;
-        await persistActorHp(actor, next, request);
-      }).finally(() => {
-        if (hpAdjustRef.current.get(actor.id)?.request === request) hpAdjustRef.current.delete(actor.id);
-        finishWorkspaceBoundRequest(request);
-      });
-    }, 220);
-    hpAdjustRef.current.set(actor.id, { ...next, timer, actor, request });
-  }
-
-  async function updateActorHp(actor: Actor, current: number) {
-    // Clearing the number input yields Number("")/Number("-") === NaN; ignore
-    // non-finite values so we never persist a null hit-point total.
-    if (!Number.isFinite(current)) return;
-    const hp = actorHitPoints(actor);
-    const safeCurrent = Math.max(0, Math.floor(current));
-    const next = { current: safeCurrent, max: hp?.max ?? safeCurrent };
-    if (actor.systemId !== "dnd-5e-srd") applyActorHpToSnapshot(actor.id, next);
-    const queuedRequest = beginWorkspaceBoundRequest();
-    try {
-      await actorSheetMutationQueueRef.current.enqueue(actor.id, async () => {
-        if (!workspaceBoundRequestIsCurrent(queuedRequest)) return;
-        await persistActorHp(actor, next, beginWorkspaceBoundRequest());
-      });
-    } finally {
-      finishWorkspaceBoundRequest(queuedRequest);
-    }
-  }
-
-  async function updateActorData(actor: Actor, patch: Record<string, unknown>) {
-    // Apply the authoritative response immediately so sheet edits (conditions,
-    // attributes) reflect on the board without waiting on a snapshot reload.
-    const queuedRequest = beginWorkspaceBoundRequest();
-    try {
-      await actorSheetMutationQueueRef.current.enqueue(actor.id, async () => {
-        if (!workspaceBoundRequestIsCurrent(queuedRequest)) return;
-        await runWorkspaceBoundAction(
-          (request) => {
-            const latest = latestAuthoritativeActor(actor);
-            const payload = {
-              data: { ...latest.data, ...patch },
-              expectedUpdatedAt: latest.updatedAt,
-              ...(latest.systemId === "dnd-5e-srd" ? { manualOverrideReason: "Manual character-sheet state correction" } : {})
-            };
-            return apiPatch<Actor>(`/api/v1/actors/${actor.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`actor:data:${actor.id}`, latest.updatedAt, payload) });
-          },
-          (updated) => {
-            applyActorToSnapshot(updated);
-            setStatus(`${actor.name} sheet updated`);
-          }
-        );
-      });
-    } catch (error) {
-      if (workspaceBoundRequestIsCurrent(queuedRequest)) reportError(error);
-    } finally {
-      finishWorkspaceBoundRequest(queuedRequest);
-    }
-  }
-
-  async function awardActorXp(actor: Actor, amount: number) {
-    if (!Number.isFinite(amount) || amount === 0) return;
-    const latestActor = snapshotRef.current.actors.find((candidate) => candidate.id === actor.id) ?? actor;
-    const currentXp = Math.max(0, Math.floor(numericValue(latestActor.data.xp, 0)));
-    const nextXp = Math.max(0, currentXp + Math.floor(amount));
-    await runWorkspaceBoundAction(
-      (request) => {
-        const latest = snapshotRef.current.actors.find((candidate) => candidate.id === actor.id) ?? latestActor;
-        const payload = {
-          data: { ...latest.data, xp: nextXp },
-          expectedUpdatedAt: latest.updatedAt,
-          ...(latest.systemId === "dnd-5e-srd" ? { manualOverrideReason: "Manual character-sheet XP adjustment" } : {})
-        };
-        return apiPatch<Actor>(`/api/v1/actors/${actor.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`actor:xp:${actor.id}`, latest.updatedAt, payload) });
-      },
-      (updated) => {
-        applyActorToSnapshot(updated);
-        if (actor.id === selectedActor?.id && xpProgress?.nextLevelXp !== undefined && nextXp >= xpProgress.nextLevelXp) {
-          setStatus(`${actor.name} has enough XP to level up!`);
-        } else {
-          setStatus(`${actor.name} ${amount > 0 ? "gained" : "lost"} ${formatNumber(Math.abs(Math.floor(amount)))} XP`);
-        }
-      }
-    );
-  }
-
   async function awardCombatRewards(input: { totalXp?: number; totalGp?: number; loot?: string[]; note?: string }) {
     const current = snapshotRef.current;
     const combat = current.combats.find((candidate) => candidate.active);
@@ -3877,131 +3690,6 @@ export function App() {
     const entries = loot.split(/\r?\n|,/).map((entry) => entry.trim()).filter(Boolean);
     if (entries.length === 0) return Promise.reject(new Error("Enter at least one loot item"));
     return awardCombatRewards({ loot: entries, note: note?.trim() || undefined });
-  }
-
-  // Condition toggles queue per actor and recompute from the latest known
-  // actor revision at execution time. Applications use a stable retry key;
-  // removals carry the same optimistic revision in the query string.
-  function toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }) {
-    const previous = actorConditionQueueRef.current.get(actor.id) ?? Promise.resolve(undefined);
-    const request = beginWorkspaceBoundRequest();
-    const run = previous.then(async (previousActor) => {
-      if (!workspaceBoundRequestIsCurrent(request)) return undefined;
-      const latest = previousActor ?? snapshotRef.current.actors.find((item) => item.id === actor.id) ?? actor;
-      const active = parseActorConditions(formatActorConditions(latest));
-      const removing = active.includes(conditionId);
-      const conditionPath = `/api/v1/campaigns/${latest.campaignId}/systems/${latest.systemId}/actors/${latest.id}/conditions`;
-      const idempotencyKey = `condition:${latest.id}:${conditionId}:${removing ? "remove" : options?.overrideReason ? "override" : "apply"}:${latest.updatedAt}`;
-      const result = removing
-        ? await apiDelete<{ actor: Actor }>(`${conditionPath}/${encodeURIComponent(conditionId)}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { signal: request.controller.signal, idempotencyKey })
-        : await apiPost<{ actor: Actor }>(conditionPath, {
-            conditionId,
-            expectedUpdatedAt: latest.updatedAt,
-            ...(options?.overrideReason ? { overrideReason: options.overrideReason } : {})
-          }, { signal: request.controller.signal, idempotencyKey });
-      const updated = result.actor;
-      if (!workspaceBoundRequestIsCurrent(request)) return undefined;
-      applyActorToSnapshot(updated);
-      setStatus(`${updated.name} conditions updated`);
-      return updated;
-    });
-    const settled = run.catch((error) => {
-      if (workspaceBoundRequestIsCurrent(request) && !reconcileStaleWriteConflict(error)) reportError(error);
-      return undefined;
-    }).finally(() => {
-      finishWorkspaceBoundRequest(request);
-      if (actorConditionQueueRef.current.get(actor.id) === settled) actorConditionQueueRef.current.delete(actor.id);
-    });
-    actorConditionQueueRef.current.set(actor.id, settled);
-  }
-
-  async function updateItemData(item: Item, patch: Record<string, unknown>) {
-    await runWorkspaceBoundAction(
-      (request) => {
-        const latest = snapshotRef.current.items.find((candidate) => candidate.id === item.id) ?? item;
-        const payload = {
-          data: { ...latest.data, ...patch },
-          expectedUpdatedAt: latest.updatedAt,
-          ...(latest.systemId === "dnd-5e-srd" ? { manualOverrideReason: "Manual character-sheet item state correction" } : {})
-        };
-        return apiPatch<Item>(`/api/v1/items/${item.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`item:data:${item.id}`, latest.updatedAt, payload) });
-      },
-      (updated) => {
-        applyItemToSnapshot(updated);
-        setStatus(`${item.name} updated`);
-      }
-    );
-  }
-
-  async function changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: { breakCurse?: boolean; overrideReason?: string }) {
-    await runWorkspaceBoundAction(
-      (request) => {
-        const latest = snapshotRef.current.actors.find((candidate) => candidate.id === actor.id) ?? actor;
-        return apiPost<{ actor: Actor; item: Item }>(`/api/v1/campaigns/${request.campaignId}/systems/${latest.systemId}/actors/${latest.id}/attunement`, {
-          itemId: item.id,
-          attuned,
-          expectedUpdatedAt: latest.updatedAt,
-          ...(options?.breakCurse ? { breakCurse: true } : {}),
-          ...(options?.overrideReason ? { overrideReason: options.overrideReason } : {})
-        }, {
-          signal: request.controller.signal,
-          idempotencyKey: `attunement:${latest.id}:${item.id}:${attuned}:${options?.breakCurse ? "break-curse" : "standard"}:${latest.updatedAt}`
-        });
-      },
-      (updated) => {
-        applyActorToSnapshot(updated.actor);
-        applyItemToSnapshot(updated.item);
-        setStatus(`${item.name} ${attuned ? "attuned" : options?.breakCurse ? "curse broken and unattuned" : "unattuned"}`);
-      }
-    );
-  }
-
-  async function assignItemToActor(item: Item, actor: Actor) {
-    await runWorkspaceBoundAction(
-      (request) => {
-        const latest = snapshotRef.current.items.find((candidate) => candidate.id === item.id) ?? item;
-        const payload = {
-          actorId: actor.id,
-          expectedUpdatedAt: latest.updatedAt,
-          ...(latest.systemId === "dnd-5e-srd" ? { manualOverrideReason: "Manual inventory reassignment" } : {})
-        };
-        return apiPatch<Item>(`/api/v1/items/${item.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`item:assign:${item.id}`, latest.updatedAt, payload) });
-      },
-      (updated) => {
-        applyItemToSnapshot(updated);
-        setStatus(`Gave ${item.name} to ${actor.name}`);
-      }
-    );
-  }
-
-  function canAssignItemFromSheet(item: Item) {
-    return hasPermission("actor.update") || (item.actorId === selectedActor?.id && canUpdateSelectedActor);
-  }
-
-  function handleRailItemDragOver(event: ReactDragEvent<HTMLButtonElement>, actor: Actor) {
-    if (!hasItemDropData(event.dataTransfer)) return;
-    const itemId = readItemDropData(event.dataTransfer);
-    const item = snapshot.items.find((candidate) => candidate.id === itemId);
-    if (!item) return;
-    if (!canAssignItemFromSheet(item)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-    setPartyDropTargetActorId(actor.id);
-  }
-
-  function handleRailItemDragLeave(event: ReactDragEvent<HTMLButtonElement>, actor: Actor) {
-    if (partyDropTargetActorId !== actor.id) return;
-    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-    setPartyDropTargetActorId("");
-  }
-
-  function giveDroppedItemToActor(event: ReactDragEvent<HTMLButtonElement>, actor: Actor) {
-    setPartyDropTargetActorId("");
-    const itemId = readItemDropData(event.dataTransfer);
-    const item = snapshot.items.find((candidate) => candidate.id === itemId);
-    if (!item || !canAssignItemFromSheet(item)) return;
-    event.preventDefault();
-    void assignItemToActor(item, actor).catch((error) => reportError(error));
   }
 
   async function createAudioTrack(input: { name: string; url: string; kind: AudioTrack["kind"]; loop: boolean }) {
@@ -4753,28 +4441,6 @@ export function App() {
     }
   }
 
-  async function deleteActor(actor: Actor) { const request = currentWorkspaceRequestIdentity(); await import("./actor-lifecycle-client.js").then(({ deleteCampaignActor }) => deleteCampaignActor({ actor, actors: snapshotRef.current.actors, sceneId: realtimeSelectionRef.current.sceneId, runMutation: runSharedMutation, isCurrent: () => workspaceIdentityIsCurrent(request), onDeleted: (nextActorId) => { actorSheetAuthoritativeRef.current.delete(actor.id); setSelectedActorId(nextActorId); setSelectedTokenIdState(""); setSelectedTokenIds([]); setSelectedBoardAssetId(""); setStatus(`${actor.name} deleted; linked records cleaned up`); }, onError: (error) => reportError(error), refresh: () => refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }) })); }
-  async function commitDndCombatVitals(actor: Actor, kind: Dnd5eSrdCombatVitalsKind, amount: number, combat?: Combat, signal?: AbortSignal): Promise<Dnd5eSrdCombatVitalsMutationResult> {
-    const latestActor = snapshotRef.current.actors.find((candidate) => candidate.id === actor.id) ?? actor;
-    const latestCombat = snapshotRef.current.combats.find((candidate) => candidate.active && candidate.combatants.some((entry) => entry.actorId === actor.id)) ?? combat;
-    const payload = { kind, amount, expectedActorUpdatedAt: latestActor.updatedAt, ...(latestCombat ? { expectedCombatUpdatedAt: latestCombat.updatedAt } : {}) };
-    const result = await apiPost<Dnd5eSrdCombatVitalsMutationResult>(`/api/v1/campaigns/${latestActor.campaignId}/systems/${latestActor.systemId}/actors/${latestActor.id}/combat-vitals`, payload, { idempotencyKey: `combat-vitals:${window.crypto.randomUUID()}`, signal });
-    applyActorToSnapshot(result.actor);
-    if (result.combat) applyCombatToSnapshot(result.combat);
-    setLastDndRulesUndo(result.undo);
-    return result;
-  }
-  async function adjustCombatVitals(actor: Actor, kind: Dnd5eSrdCombatVitalsKind, amount: number, combat: Combat): Promise<void> {
-    const request = currentWorkspaceRequestIdentity();
-    try {
-      const result = await commitDndCombatVitals(actor, kind, amount, combat);
-      if (!workspaceIdentityIsCurrent(request)) return;
-      setStatus(kind === "healing" ? `${actor.name} healed ${formatNumber(result.adjustment.appliedAmount)} HP` : `${actor.name} temporary HP set to ${formatNumber(result.adjustment.after)}`);
-    } catch (error) {
-      if (workspaceIdentityIsCurrent(request) && !reconcileStaleWriteConflict(error)) setStatus(`Combat vitals failed: ${errorMessage(error)}`);
-      throw error;
-    }
-  }
   async function addCombatantToActiveCombat(combat: Combat, token: Token, initiative: number): Promise<void> {
     const latest = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id) ?? combat;
     if (latest.combatants.some((combatant) => combatant.tokenId === token.id)) return;

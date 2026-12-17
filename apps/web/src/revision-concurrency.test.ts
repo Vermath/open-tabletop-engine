@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { upsertNewestRealtimeRecord } from "./realtime-snapshot-delta.js";
 
 const appSource = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+const recordsSource = readFileSync(new URL("./use-actor-records.ts", import.meta.url), "utf8");
 
 describe("combat-critical revision wiring", () => {
   it("sends reviewed actor and combat revisions on critical mutations", () => {
@@ -14,8 +15,8 @@ describe("combat-critical revision wiring", () => {
   });
 
   it("loads the authoritative conflict resource and surfaces a retry message", () => {
-    expect(appSource).toContain('body.code !== "stale_write"');
-    expect(appSource).toContain("Latest state loaded; review and retry.");
+    expect(recordsSource).toContain('body.code !== "stale_write"');
+    expect(recordsSource).toContain("Latest state loaded; review and retry.");
     expect(appSource).toContain("reconcileStaleWriteConflict(error)");
   });
 

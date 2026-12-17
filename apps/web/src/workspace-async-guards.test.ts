@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { closeWorkspaceDialogState } from "./workspace-ui-constants.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8").replace(/\r\n/g, "\n");
 const sceneFieldsSource = readFileSync(resolve(__dirname, "scene-manager-fields.tsx"), "utf8").replace(/\r\n/g, "\n");
 const accountSource = readFileSync(resolve(__dirname, "use-account-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
 const sessionEntrySource = readFileSync(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -111,8 +112,8 @@ describe("workspace-bound async operations", () => {
   });
 
   it("routes item mutations through abortable workspace-bound requests", () => {
-    const updateItemBody = appSource.slice(appSource.indexOf("async function updateItemData"), appSource.indexOf("async function assignItemToActor"));
-    const assignItemBody = appSource.slice(appSource.indexOf("async function assignItemToActor"), appSource.indexOf("function canAssignItemFromSheet"));
+    const updateItemBody = inventorySource.slice(inventorySource.indexOf("async function updateItemData"), inventorySource.indexOf("async function assignItemToActor"));
+    const assignItemBody = inventorySource.slice(inventorySource.indexOf("async function assignItemToActor"), inventorySource.indexOf("function canAssignItemFromSheet"));
     for (const body of [updateItemBody, assignItemBody]) {
       expect(body).toContain("await runWorkspaceBoundAction(");
       expect(body).toContain("signal: request.controller.signal");
