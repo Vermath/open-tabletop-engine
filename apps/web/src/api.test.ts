@@ -1,7 +1,7 @@
 import type { MapAsset } from "@open-tabletop/core";
 import { apiMapVideoBlob } from "./api.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { acceptInviteSession, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, assetThumbnailUrl, consumeSsoRedirect, loadSnapshot, loginPasswordSession, loginSession, logoutSession, removeCampaignMember, transferCampaignOwnership, updateCampaignMember, type CampaignMemberInfo } from "./api.js";
+import { acceptInviteSession, apiChatExport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, assetThumbnailUrl, consumeSsoRedirect, loadSnapshot, loginPasswordSession, loginSession, logoutSession, removeCampaignMember, transferCampaignOwnership, updateCampaignMember, type CampaignMemberInfo } from "./api.js";
 
 describe("abortable API requests", () => {
   beforeEach(() => {
@@ -31,6 +31,23 @@ describe("abortable API requests", () => {
       fetchMock.mockResolvedValueOnce(new Response("map", { headers }));
       await expect(apiMapVideoBlob("map", controller.signal)).rejects.toThrow("unavailable");
     }
+  });
+
+  it.each(["json", "ndjson"] as const)("downloads the %s chat projection from the active session", async (format) => {
+    const signal = new AbortController().signal;
+    const body = format === "json" ? '{"messages":[]}' : '{"id":"one"}\n{"id":"two"}\n';
+    const type = format === "json" ? "application/json" : "application/x-ndjson";
+    const fetchMock = vi.fn(async () => new Response(body, { headers: { "content-type": type + "; charset=utf-8" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const blob = await apiChatExport("one/two", format, signal);
+    expect(await blob.text()).toBe(body);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/v1/campaigns/one%2Ftwo/chat/export?format=" + format, expect.objectContaining({
+      signal, cache: "no-store", credentials: "include", headers: { authorization: expect.stringMatching(/^Bearer /) }
+    }));
+    fetchMock.mockResolvedValueOnce(new Response("Sign in", { headers: { "content-type": "text/html" } }));
+    await expect(apiChatExport("one", format, signal)).rejects.toThrow("Unexpected chat export format");
+    fetchMock.mockResolvedValueOnce(new Response('{"error":"Forbidden"}', { status: 403 }));
+    await expect(apiChatExport("one", format, signal)).rejects.toMatchObject({ status: 403 });
   });
 
   it("forwards AbortSignal through GET, PATCH, and DELETE requests", async () => {

@@ -1,0 +1,66 @@
+.chat-log-dialog {
+  width: min(680px, calc(100vw - 24px));
+  height: min(690px, 90dvh);
+  max-width: none;
+  max-height: 96dvh;
+  padding: var(--space-4);
+  color: var(--paper);
+  background: var(--surface-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  font-size: var(--type-body);
+  box-shadow: var(--shadow-3);
+}
+.chat-log-dialog[open] {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(76px, 1fr) auto;
+  gap: var(--space-2);
+}
+.chat-log-dialog::backdrop { background: color-mix(in srgb, var(--color-black) 66%, transparent); }
+.chat-log-dialog :is(header, h2, footer, footer > span), .chat-log-count, .chat-log-byline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.chat-log-dialog header, .chat-log-count { justify-content: space-between; }
+.chat-log-dialog h2 { margin: 0; font: 700 var(--type-title)/1.2 var(--font-display); }
+.chat-log-filters {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr;
+  gap: var(--space-2);
+}
+.chat-log-filters :is(input, select) { min-width: 0; min-height: 36px; padding: 6px 8px; }
+.chat-log-results {
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chat-log-results button {
+  display: grid;
+  width: 100%;
+  padding: var(--space-3);
+  gap: var(--space-1);
+  border: none;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--paper);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.chat-log-results button:is(:hover, :focus-visible) { background: var(--accent-soft); outline-offset: -2px; }
+.chat-log-byline, .chat-log-count, .chat-log-dialog footer { color: var(--muted); font-size: var(--type-small); }
+.chat-log-byline strong { color: var(--accent-strong); }
+.chat-log-byline time { margin-left: auto; }
+.chat-log-snippet { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.chat-log-dialog footer { border-top: 1px solid var(--line-strong); padding-top: var(--space-3); }
+.chat-log-dialog footer > span { flex: 1 1 220px; }
+.chat-log-dialog footer p { width: 100%; margin: 0; overflow-wrap: anywhere; }
+.chat-log-dialog [role="alert"] { color: var(--red); }
+@media (max-width: 560px) {
+  .chat-log-dialog { padding: var(--space-3); }
+  .chat-log-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chat-log-filters input { grid-column: 1 / -1; }
+}

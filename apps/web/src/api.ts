@@ -580,6 +580,18 @@ export async function apiGet<T>(path: string, options: ApiRequestOptions = {}): 
   return response.json() as Promise<T>;
 }
 
+export async function apiChatExport(campaignId: string, format: "json" | "ndjson", signal: AbortSignal): Promise<Blob> {
+  const response = await apiFetch(`${baseUrl}/api/v1/campaigns/${encodeURIComponent(campaignId)}/chat/export?format=${format}`, {
+    headers: await sessionHeaders(),
+    signal,
+    cache: "no-store"
+  });
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  const type = format === "json" ? "application/json" : "application/x-ndjson";
+  if (response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== type) throw new Error("Unexpected chat export format.");
+  return response.blob();
+}
+
 export async function apiPost<T>(path: string, body: unknown, options: ApiRequestOptions & { onReplay?: () => void } = {}): Promise<T> {
   const response = await apiFetch(`${baseUrl}${path}`, {
     method: "POST",

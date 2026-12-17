@@ -267,9 +267,10 @@ export function registryHostLabel(registryUrl: string): string {
 
 
 export function downloadJson(fileName: string, payload: unknown): void {
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
-    type: "application/json"
-  });
+  downloadBlob(fileName, new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
+}
+
+export function downloadBlob(fileName: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;

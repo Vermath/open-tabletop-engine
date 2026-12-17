@@ -36,7 +36,7 @@ import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent }
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UniversalVttImportResult } from "./api.js";
 import { LazyUniversalVttImportPanel } from "./deferred-panels.js";
-import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionToken, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, verifyDiceRoll, type AdminAssetIntegrityQuarantineResult, type AdminAuthConnectionTestResult, type AdminJob, type AdminJobAlertResult, type AdminStorageBackupResult, type AdminStorageRestoreDrillResult, type AdminStorageRestoreResult, type AiUsageSummary, type CampaignAssetStorageInfo, type CampaignSessionInfo, type DiceRollVerification, type EncounterPlanInfo, type PluginRuntimeInfo, type Snapshot, type SystemRuntimeInfo } from "./api.js";
+import { ApiError, apiAnalyzePdfContentImport, apiChatExport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type PluginRuntimeInfo, type Snapshot, type SystemRuntimeInfo } from "./api.js";
 import { actorForSelection, adversaryActorsForSceneBoard, isAdversaryActor } from "./actor-rails.js";
 import { assetThumbnailUrl } from "./api.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
@@ -3466,21 +3466,13 @@ export function App() {
   }
 
   async function exportChatHistory(format: ChatExportFormat) {
-    const response = await fetch(`${apiBase}/api/v1/campaigns/${campaignId}/chat/export?format=${format}`, {
-      headers: { authorization: `Bearer ${getSessionToken()}` },
-      credentials: "include"
-    });
-    if (!response.ok) throw new Error(await response.text());
-    const body = await response.text();
-    const payload = format === "json" ? JSON.stringify(JSON.parse(body), null, 2) : body;
-    const blob = new Blob([payload], { type: format === "json" ? "application/json" : "application/x-ndjson" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `chat-${campaignId}-${new Date().toISOString().slice(0, 10)}.${format}`;
-    link.click();
-    URL.revokeObjectURL(url);
-    setStatus(`Exported chat history as ${format}`);
+    await runWorkspaceBoundAction(
+      (request) => apiChatExport(request.campaignId, format, request.controller.signal),
+      (blob, request) => {
+        downloadBlob(`chat-${request.campaignId}-${new Date().toISOString().slice(0, 10)}.${format}`, blob);
+        setStatus(`Exported chat history as ${format.toUpperCase()}`);
+      }
+    );
   }
 
   function applyJournalToSnapshot(journal: JournalEntry) {
@@ -5021,6 +5013,7 @@ export function App() {
     snapshot.session?.user.id === currentUserId ? currentMember : undefined;
   const chatElement = <ChatRail
     outbox={liveMember ? outbox : undefined}
+    onExportHistory={liveMember?.permissions.includes("chat.read") ? exportChatHistory : undefined}
     cardDecks={liveMember ? snapshot.cardDecks : undefined}
     onCardDeckMutation={mutateCardDeck}
     docked={liveLayout.docked}

@@ -13,12 +13,15 @@ import { errorMessage, formatDateTime, formatNumber, formatRollTermDetail, forma
 import { RollableTablesPanel } from "./rollable-tables-panel.js";
 import type { TableMutation } from "./rollable-table-actions.js";
 import type { MutateCardDeck } from "./card-deck-actions.js";
+import { ChatLogLauncher } from "./chat-log-launcher.js";
+import type { ChatExportFormat } from "./workspace-types.js";
 import { CardDeckLauncher } from "./card-deck-launcher.js";
 
 export type ChatRailProps = {
   outbox?: TableOutbox;
   docked?: boolean;
   onPin?(): void;
+  onExportHistory?(format: ChatExportFormat): Promise<void>;
   tables?: RollableTable[];
   cardDecks?: CardDeck[];
   onCardDeckMutation?: MutateCardDeck;
@@ -73,7 +76,7 @@ export function ChatRail(props: ChatRailProps) {
 }
 
 export const MemoizedChatRail = memoWithEventProps(ChatRail, [
-  "onPin", "onTableMutation", "onCardDeckMutation", "setCommand", "setDiceFormula", "setDiceVisibility", "onRollDice", "onSaveDiceFormula", "onSubmitCommand",
+  "onPin", "onExportHistory", "onTableMutation", "onCardDeckMutation", "setCommand", "setDiceFormula", "setDiceVisibility", "onRollDice", "onSaveDiceFormula", "onSubmitCommand",
   "onClearReply", "onReplyToMessage", "onEditMessage", "onDeleteMessage", "onModerateMessage", "onToggleDice3d",
 ]);
 
@@ -155,6 +158,14 @@ function CampaignChatRail(props: ChatRailProps) {
         </div>
         {!props.docked && <span>{props.notificationPreference === "all" ? "All message alerts" : props.notificationPreference === "mentions" ? "Mention & whisper alerts" : "Alerts muted"}</span>}
         {!props.docked && <div className="chat-collections">
+          {props.onExportHistory && <ChatLogLauncher key={props.currentUserId} campaignId={props.campaignId}
+            messages={props.messages} memberNames={memberNames} concealedRollIds={props.concealedRollIds} onExport={props.onExportHistory}
+            onJump={(messageId) => {
+              const id = campaignSearchAnchorId("chat", messageId);
+              const article = streamRef.current?.querySelector<HTMLElement>("#" + CSS.escape(id));
+              article?.focus({ preventScroll: true });
+              article?.scrollIntoView({ block: "center" });
+            }} />}
           {props.tables && props.onTableMutation && <RollableTablesPanel key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables)])} tables={props.tables.filter((table) => table.campaignId === props.campaignId && (props.canManageTables || table.visibility === "public"))} canManage={Boolean(props.canManageTables)} canDraw={Boolean(props.canRollDice && props.canWrite)} mutate={props.onTableMutation} />}
           {props.cardDecks && props.onCardDeckMutation && <CardDeckLauncher key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables), props.canRollDice, props.canWrite])}
             decks={props.cardDecks.filter((deck) => deck.campaignId === props.campaignId && deck.viewerUserId === props.currentUserId && (props.canManageTables || deck.visibility === "public"))}
