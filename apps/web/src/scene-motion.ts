@@ -1,3 +1,4 @@
+import { tableStorageKey } from "./table-path.js";
 import { isSceneWeather, type MapAsset, type Scene } from "@open-tabletop/core";
 import { useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import { interfaceMotionReduced } from "./interface-presence.js";
@@ -15,7 +16,7 @@ const motionChange = "otte:map-motion";
 const temporaryChoices = new Map<string, boolean>();
 
 function motionKey(userId: string): string {
-  return `otte:pause-map-motion:${userId}`;
+  return tableStorageKey(`otte:pause-map-motion:${userId}`);
 }
 
 export function setMapMotionPaused(userId: string, paused: boolean): void {

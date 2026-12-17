@@ -39,12 +39,13 @@ const workspaceModules = [
   ["use-actor-actions.ts", "useActorActions"],
   ["campaign-plugin-actions.ts", "campaignPluginActions"],
   ["use-board-selection.ts", "useBoardSelection"],
-  ["use-live-connection.ts", "useLiveConnection"]
+  ["use-live-connection.ts", "useLiveConnection"],
+  ["use-profile-preferences.ts", "useProfilePreferences"]
 ] as const;
 
 describe("App shell architecture budget", () => {
   it("keeps the application shell below the decomposition budget", () => {
-    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(5_323);
+    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(5_266);
   });
 
   it.each(workspaceModules)("keeps %s independent of the shell", (file, entry) => {

@@ -1,3 +1,4 @@
+import { tableStorageKey } from "./table-path.js";
 import { rollHighlight, type RollHighlight, type RollTermLike } from "./dice-insights.js";
 
 export interface DiceCastRollLike {
@@ -43,7 +44,7 @@ export interface Dice3dPreferenceEnvironment {
 
 export const diceCastMaxDice = 8;
 export const physicsDiceMaxDice = 6;
-export const dice3dStorageKey = "otte:dice3d";
+export const dice3dStorageKey = tableStorageKey("otte:dice3d");
 
 const dieDelayStepMs = 60;
 const dieSettleBaseMs = 900;

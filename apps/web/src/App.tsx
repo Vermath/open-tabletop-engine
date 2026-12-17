@@ -1,3 +1,4 @@
+import { useProfilePreferences } from "./use-profile-preferences.js";
 import { useBoardSelection } from "./use-board-selection.js";
 import { campaignPluginActions } from "./campaign-plugin-actions.js";
 import { useActorActions } from "./use-actor-actions.js";
@@ -34,7 +35,7 @@ import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceSce
 import { resolveChatRecipientId } from "./chat-recipient.js";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
-import type { Actor, AiMemoryFact, AiThread, AiToolCall, ChatMessage, Combat, ContentImportBatch, ContentImportEntityKind, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, User, VisionPoint } from "@open-tabletop/core";
+import type { Actor, AiMemoryFact, AiThread, AiToolCall, ChatMessage, Combat, ContentImportBatch, ContentImportEntityKind, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
 import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RefreshCw, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -52,10 +53,8 @@ import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
 import { parseChatCommand } from "./chat-command.js";
 import { campaignRecordPaletteCommands, type PaletteCommand } from "./command-palette.js";
 import type { DesktopStatus } from "./desktop-api.js";
-import { dice3dStorageKey, initialDice3dEnabled } from "./dice-3d.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
 import { useTableOutbox } from "./use-table-outbox.js";
-import { initialUiTheme, nextUiTheme, uiThemeLabel, uiThemeStorageKey, type UiTheme } from "./ui-theme.js";
 import { applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 import { realtimeConnectionIdentity, realtimeUiLabel } from "./realtime-connection.js";
 import { useLiveConnection } from "./use-live-connection.js";
@@ -78,7 +77,7 @@ import { TraceMapControl } from "./map-trace/control.js";
 import { saveMapTrace } from "./map-trace/save.js";
 import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { SceneDelegationPanel } from "./scene-delegation-panel.js";
-import { applyProfilePreferences, applyProfileUserToSnapshot, mostRecentProfileUser, ProfilePreferences, resolvedUserPreferences, updateUserProfile, type ProfileUpdateInput } from "./profile-preferences.js";
+import { ProfilePreferences, resolvedUserPreferences } from "./profile-preferences.js";
 import { saveScenePin } from "./scene-pin-client.js";
 import { JournalPanel } from "./journal-panel.js";
 import { ChatSplitter, PhonePanels, useLiveLayout } from "./live-layout.js";
@@ -113,15 +112,13 @@ import { actorRailSubtitle, downloadBlob, errorMessage, formatNumber, formatStor
 import { setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { isStaleWriteError, sharedMutationIdempotencyKey } from "./shared-mutation.js";
-import { KeyedMutationQueue } from "./keyed-mutation-queue.js";
 import { InspectorPanelContent, InterfaceSurface } from "./interface-surfaces.js";
 import { clampFloatingPanel, useMovablePanel, type FloatingPanelPosition, type FloatingPanelSize } from "./movable-panel.js";
-import { useInterfaceSounds, type InterfaceSoundSave } from "./interface-sounds.js";
 import { DiceTableStage } from "./dice-table-stage.js";
 import { CommandPalette, KeyboardShortcutDialog, RealtimeSyncGuard, ToastStack } from "./tabletop-overlays.js";
 import { FirstSessionSetupChecklist, type FirstSessionSetupStep } from "./campaign-setup-steps.js";
 import { closeWorkspaceDialogState, isInspectorTabAllowed, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
-import { dice3dPreferenceEnvironment, initialSavedDiceFormulas, initialStoredId, initialStoredPanelFlag, persistSavedDiceFormulas, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
+import { initialSavedDiceFormulas, initialStoredId, initialStoredPanelFlag, persistSavedDiceFormulas, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, openCodexAuthPrompt, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { InitiativeStrip } from "./initiative-strip.js";
@@ -333,9 +330,7 @@ export function App() {
   const [chatBody, setChatBody] = useState("");
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const seenChatMessageIdsRef = useRef<Set<string> | null>(null);
-  const [uiTheme, setUiTheme] = useState<UiTheme>(() => initialUiTheme((key) => window.localStorage.getItem(key)));
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [dice3dEnabled, setDice3dEnabled] = useState(() => initialDice3dEnabled((key) => window.localStorage.getItem(key), dice3dPreferenceEnvironment()));
   const [aiPrompt, setAiPrompt] = useState("Draft a balanced vault guardian encounter for this party.");
   const [aiMapPrompt, setAiMapPrompt] = useState("Generate a gridless top-down ember vault battlemap with broken pillars, lava-lit channels, and clear tactical lanes. Do not draw square grids, coordinates, tokens, labels, or UI overlays.");
   const [aiTokenPrompt, setAiTokenPrompt] = useState("Generate token art for this character with a clean silhouette, readable equipment, and no text.");
@@ -426,8 +421,6 @@ export function App() {
   const realtimeSequenceRef = useRef(snapshot.eventSequence);
   const [visionStore] = useState(createVisionReconciliation);
   const visionRequestRef = useRef(0);
-  const profilePreferenceQueueRef = useRef(new KeyedMutationQueue());
-  const savedProfileRef = useRef<User | undefined>(undefined);
   const snapshotRef = useRef(snapshot);
   useLayoutEffect(() => { snapshotRef.current = snapshot; }, [snapshot]);
   realtimeSelectionRef.current = { campaignId, sceneId, userId: currentUserId };
@@ -517,7 +510,16 @@ export function App() {
   const { audioSoundboardOpen, setAudioSoundboardOpen, playback, controls: soundboardControls } = useSoundboard({
     campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus, reportError
   });
-  const { settings: interfaceSounds, toggle: toggleInterfaceSounds, play: playInterfaceCue, applySavedSettings: applySavedInterfaceSounds, readToggleVersion: readSoundToggleVersion } = useInterfaceSounds({ preferences: snapshot.session?.user.preferences?.interfaceSounds, ...playback, scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant, tokens: snapshot.tokens, actors: snapshot.actors, onSettingsChange: (settings, save) => persistQuickPreferences({ interfaceSounds: settings }, "Set interface sounds", save) });
+  const {
+    uiTheme, themeTitle, themeActionLabel, toggleTheme, dice3dEnabled, dice3dActionLabel, toggleDice3d,
+    interfaceSounds, toggleInterfaceSounds, playInterfaceCue, saveProfilePreferences
+  } = useProfilePreferences({
+    signedInUser: snapshot.session?.user, snapshotRef, setSnapshot, realtimeSelectionRef, runAction: campaignAction.runAction, setStatus,
+    sounds: {
+      ...playback, scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant,
+      tokens: snapshot.tokens, actors: snapshot.actors
+    }
+  });
   const currentTurnTokenIds = useMemo(() => currentTurnCombatant?.tokenId ? [currentTurnCombatant.tokenId] : [], [currentTurnCombatant?.tokenId]);
   const nextTurnTokenIds = useMemo(() => nextTurnCombatant?.tokenId && nextTurnCombatant.id !== currentTurnCombatant?.id ? [nextTurnCombatant.tokenId] : [], [nextTurnCombatant?.tokenId, nextTurnCombatant?.id, currentTurnCombatant?.id]);
   const recentEndedCombats = snapshot.combats.filter((combat) => !combat.active).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).slice(0, 3);
@@ -1258,62 +1260,6 @@ export function App() {
     return () => window.removeEventListener("beforeunload", warnBeforeUnload);
   }, [campaignSetupRecoveryPending, hasUnsavedSceneDraft, isCreatingCampaignSetup]);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = uiTheme;
-    try {
-      window.localStorage.setItem(uiThemeStorageKey, uiTheme);
-    } catch {
-      /* storage unavailable */
-    }
-  }, [uiTheme]);
-
-  function applyPreferenceRuntime(user: User): void { applyProfilePreferences(user, setUiTheme, setDice3dEnabled); }
-  function applyAuthenticatedUser(user: User, soundToggleVersion?: number): void {
-    if (user.id !== realtimeSelectionRef.current.userId) return;
-    if (mostRecentProfileUser(user, savedProfileRef.current) !== user) return;
-    savedProfileRef.current = user;
-    if (soundToggleVersion !== undefined) applySavedInterfaceSounds(user.id, user.preferences?.interfaceSounds, soundToggleVersion);
-    applyPreferenceRuntime(user);
-    setSnapshot((current) => applyProfileUserToSnapshot(current, user));
-    setStatus("Profile preferences synced");
-  }
-  function saveProfilePreferences(input: ProfileUpdateInput): Promise<void> {
-    const soundToggleVersion = readSoundToggleVersion();
-    return profilePreferenceQueueRef.current.enqueue(input.user.id, async () => {
-      if (input.user.id !== realtimeSelectionRef.current.userId) throw new Error("The signed-in account changed before the profile could be saved.");
-      const user = mostRecentProfileUser(input.user, savedProfileRef.current);
-      const result = await updateUserProfile({ ...input, user, idempotencyKey: `${input.idempotencyKey}:${user.updatedAt}` });
-      applyAuthenticatedUser(result.user, soundToggleVersion);
-    });
-  }
-  function persistQuickPreferences(patch: Partial<NonNullable<User["preferences"]>>, label: string, save?: InterfaceSoundSave): void {
-    const signedIn = snapshotRef.current.session?.user;
-    if (!signedIn) return;
-    const { id } = signedIn;
-    const attemptKey = `profile-quick-preference:${id}:${globalThis.crypto.randomUUID()}`;
-    if (!save) applyPreferenceRuntime({ ...signedIn, preferences: { ...resolvedUserPreferences(signedIn), ...patch } });
-    void campaignAction.runAction(label, () => profilePreferenceQueueRef.current.enqueue(id, async () => {
-      const active = snapshotRef.current.session?.user;
-      if (active?.id !== id || realtimeSelectionRef.current.userId !== id || (save && !save.isCurrent())) return;
-      const user = mostRecentProfileUser(active, savedProfileRef.current);
-      const previous = resolvedUserPreferences(user);
-      const preferences = { ...previous, ...patch };
-      if (save && patch.interfaceSounds) preferences.interfaceSounds = { ...(previous.interfaceSounds ?? patch.interfaceSounds), enabled: patch.interfaceSounds.enabled };
-      try {
-        const result = await updateUserProfile({ user, displayName: user.displayName, preferences, idempotencyKey: `${attemptKey}:${user.updatedAt}` });
-        applyAuthenticatedUser(result.user);
-        save?.onSaved();
-      } catch (failure) {
-        if (!save && realtimeSelectionRef.current.userId === id) applyPreferenceRuntime({ ...user, preferences: previous });
-        throw failure;
-      }
-    }));
-  }
-
-  useEffect(() => {
-    if (snapshot.session?.user) applyPreferenceRuntime(snapshot.session.user);
-  }, [snapshot.session?.user.id, snapshot.session?.user.updatedAt]);
-
   function enterTableFocusMode() {
     if (!window.matchMedia("(min-width: 1041px)").matches) return;
     tableFocusRestoreRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -1454,14 +1400,6 @@ export function App() {
     snapshot, snapshotRef, selectedActor, canUpdateSelectedActor, hasPermission,
     runWorkspaceBoundAction, records: actorRecords, setStatus, reportError
   });
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(dice3dStorageKey, dice3dEnabled ? "on" : "off");
-    } catch {
-      /* storage unavailable */
-    }
-  }, [dice3dEnabled]);
 
   const outbox = useTableOutbox({
     campaignId, userId: currentUserId, epoch: sessionTransportEpoch, setStatus,
@@ -3951,8 +3889,8 @@ export function App() {
     if (canUseAiAgent) commands.push({ id: "action:ai-agent", label: aiAgentOpen ? "Close AI Agent" : "Open AI Agent", section: "Actions", keywords: "assistant bot help" });
     commands.push({ id: "action:campaign-search", label: "Search this campaign", section: "Actions", keywords: "find anything world scene actor item journal handout encounter canon chat roll" });
     if (hasPermission("combat.manage")) commands.push({ id: "action:encounter-builder", label: "Open Encounter Builder", section: "Actions", keywords: "prep combat monsters difficulty initiative" });
-    commands.push({ id: "action:theme", label: `Switch theme to ${uiThemeLabel(nextUiTheme(uiTheme))}`, section: "Actions", keywords: "appearance midnight ember dark colors look" });
-    commands.push({ id: "action:dice3d", label: dice3dEnabled ? "Use text-only dice" : "Enable 3D dice", section: "Actions", keywords: "dice animation roll tray three text only" });
+    commands.push({ id: "action:theme", label: themeActionLabel, section: "Actions", keywords: "appearance midnight ember dark colors look" });
+    commands.push({ id: "action:dice3d", label: dice3dActionLabel, section: "Actions", keywords: "dice animation roll tray three text only" });
     for (const scene of accessibleScenes) {
       commands.push({ id: `scene:${scene.id}`, label: `Open scene: ${scene.name}`, section: "Scenes", hint: scene.folder || undefined, keywords: "map board jump" });
     }
@@ -4032,12 +3970,11 @@ export function App() {
       return;
     }
     if (commandId === "action:dice3d") {
-      persistQuickPreferences({ dice3dEnabled: !dice3dEnabled }, dice3dEnabled ? "Use text-only dice" : "Enable 3D dice");
+      toggleDice3d();
       return;
     }
     if (commandId === "action:theme") {
-      const nextTheme = nextUiTheme(uiTheme);
-      persistQuickPreferences({ theme: nextTheme }, `Switch theme to ${uiThemeLabel(nextTheme)}`);
+      toggleTheme();
     }
   };
   const campaignSystemName = snapshot.systems.find((system) => system.id === selectedCampaign?.defaultSystemId)?.name ?? selectedCampaign?.defaultSystemId ?? "No system";
@@ -4076,7 +4013,7 @@ export function App() {
       selectInspectorTab(liveLayout.docked ? "chat" : "actors");
       window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".chat-pin:not([inert] *)")?.focus());
     } : undefined}
-    campaignId={campaignId} currentUserId={currentUserId} command={chatBody} setCommand={setChatBody} replyTarget={chatReplyTarget} messages={snapshot.chat} rolls={snapshot.rolls} concealedRollIds={concealedRollIds} members={snapshot.members} presences={snapshot.presences} scenes={snapshot.scenes} diceFormula={diceFormula} setDiceFormula={setDiceFormula} diceVisibility={diceVisibility} setDiceVisibility={setDiceVisibility} savedDiceFormulas={savedDiceFormulas} diceMacros={snapshot.diceMacros} tables={blankCanvasDemoOpen || currentMember?.campaignId !== campaignId || snapshot.session?.user.id !== currentUserId ? undefined : snapshot.rollableTables} canManageTables={hasPermission("campaign.update")} onTableMutation={mutateRollableTable} onRollDice={rollDice} onSaveDiceFormula={saveCurrentDiceFormula} onSubmitCommand={submitChatCommand} onReplyToMessage={(message) => setChatReplyToMessageId(message.id)} onEditMessage={editChatMessage} onDeleteMessage={deleteChatMessage} onModerateMessage={moderateChatMessage} onClearReply={() => setChatReplyToMessageId("")} canWrite={hasPermission("chat.write")} canModerate={hasPermission("chat.moderate")} canRollDice={hasPermission("dice.roll")} dice3dEnabled={dice3dEnabled} onToggleDice3d={() => persistQuickPreferences({ dice3dEnabled: !dice3dEnabled }, dice3dEnabled ? "Use text-only dice" : "Enable 3D dice")} notificationPreference={resolvedUserPreferences(snapshot.session?.user ?? {}).chatNotifications} connectionState={realtimeUiState} />;
+    campaignId={campaignId} currentUserId={currentUserId} command={chatBody} setCommand={setChatBody} replyTarget={chatReplyTarget} messages={snapshot.chat} rolls={snapshot.rolls} concealedRollIds={concealedRollIds} members={snapshot.members} presences={snapshot.presences} scenes={snapshot.scenes} diceFormula={diceFormula} setDiceFormula={setDiceFormula} diceVisibility={diceVisibility} setDiceVisibility={setDiceVisibility} savedDiceFormulas={savedDiceFormulas} diceMacros={snapshot.diceMacros} tables={blankCanvasDemoOpen || currentMember?.campaignId !== campaignId || snapshot.session?.user.id !== currentUserId ? undefined : snapshot.rollableTables} canManageTables={hasPermission("campaign.update")} onTableMutation={mutateRollableTable} onRollDice={rollDice} onSaveDiceFormula={saveCurrentDiceFormula} onSubmitCommand={submitChatCommand} onReplyToMessage={(message) => setChatReplyToMessageId(message.id)} onEditMessage={editChatMessage} onDeleteMessage={deleteChatMessage} onModerateMessage={moderateChatMessage} onClearReply={() => setChatReplyToMessageId("")} canWrite={hasPermission("chat.write")} canModerate={hasPermission("chat.moderate")} canRollDice={hasPermission("dice.roll")} dice3dEnabled={dice3dEnabled} onToggleDice3d={toggleDice3d} notificationPreference={resolvedUserPreferences(snapshot.session?.user ?? {}).chatNotifications} connectionState={realtimeUiState} />;
   const aiPanelElement = (
     <DeferredPanel label="AI Studio"><LazyAiPanel
       campaignId={selectedCampaign?.id}
@@ -4153,7 +4090,7 @@ export function App() {
             <button className="icon-button" type="button" title="Command palette (Ctrl+K)" aria-label="Open command palette" onClick={() => setCommandPaletteOpen(true)}>
               <Search size={15} />
             </button>
-            <button className="icon-button" type="button" title={`Theme: ${uiThemeLabel(uiTheme)} - switch to ${uiThemeLabel(nextUiTheme(uiTheme))}`} aria-label="Switch color theme" onClick={() => { const nextTheme = nextUiTheme(uiTheme); persistQuickPreferences({ theme: nextTheme }, `Switch theme to ${uiThemeLabel(nextTheme)}`); }}>
+            <button className="icon-button" type="button" title={themeTitle} aria-label="Switch color theme" onClick={toggleTheme}>
               {uiTheme === "midnight" ? <Moon size={15} /> : <Flame size={15} />}
             </button>
           </div>

@@ -1,0 +1,145 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
+import * as profile from "./profile-preferences.js";
+import { useProfilePreferences } from "./use-profile-preferences.js";
+
+function browser() {
+  const data = new Map<string, string>();
+  const localStorage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => data.set(key, value),
+    removeItem: (key: string) => data.delete(key)
+  };
+  vi.stubGlobal("window", { localStorage, matchMedia: () => ({ matches: false }), dispatchEvent: vi.fn() });
+  vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
+  vi.stubGlobal("document", { documentElement: { dataset: {} }, hidden: false });
+  return data;
+}
+
+function fixture(signedIn = true) {
+  browser();
+  const snapshot = createBlankCanvasDemoSnapshot("2026-07-17T12:00:00.000Z");
+  const user = snapshot.session!.user;
+  if (!signedIn) delete snapshot.session;
+  const signedInUser = snapshot.session?.user;
+  const realtimeSelectionRef = {
+    current: { campaignId: snapshot.campaigns[0]!.id, sceneId: snapshot.scenes[0]!.id, userId: user.id }
+  };
+  const pending: Promise<void>[] = [];
+  const runAction = vi.fn((_label: string, action: () => Promise<void>) => {
+    const task = action();
+    pending.push(task);
+    return task;
+  });
+  const setStatus = vi.fn();
+  let rendered = snapshot;
+  let controls!: ReturnType<typeof useProfilePreferences>;
+  function Probe() {
+    controls = useProfilePreferences({
+      signedInUser, realtimeSelectionRef, runAction, setStatus,
+      // No intermediate renders. Queued requests must use each response's revision.
+      snapshotRef: { current: snapshot },
+      setSnapshot(change) { rendered = typeof change === "function" ? change(rendered) : change; },
+      sounds: { masterVolume: 1, muted: false, userId: user.id, actors: [], tokens: [] }
+    });
+    return null;
+  }
+  renderToStaticMarkup(<Probe />);
+  let revision = 0;
+  const save = vi.spyOn(profile, "updateUserProfile").mockImplementation(async ({ user, displayName, preferences }) => ({
+    user: { ...user, displayName, preferences, updatedAt: new Date(Date.parse(user.createdAt) + ++revision * 1000).toISOString() }
+  }));
+  const input = {
+    user, displayName: "Robin", idempotencyKey: "profile-form",
+    preferences: { ...profile.defaultUserPreferences, interfaceSounds: { enabled: true, volume: 0.84 } }
+  };
+  return { controls, input, pending, runAction, save, setStatus, realtimeSelectionRef, rendered: () => rendered };
+}
+
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.resetModules(); });
+
+describe("profile form and shortcuts", () => {
+  it("merges queued shortcut changes into the latest profile revision and name", async () => {
+    const { controls, input, pending, save, rendered, runAction } = fixture();
+    const form = controls.saveProfilePreferences(input);
+    controls.toggleTheme();
+    controls.toggleDice3d();
+    controls.toggleInterfaceSounds();
+    await Promise.all([form, ...pending]);
+
+    expect(runAction.mock.calls.map(([label]) => label)).toEqual(["Switch theme to Ember", "Use text-only dice", "Set interface sounds"]);
+    expect(save.mock.calls.map(([request]) => request.user.updatedAt)).toEqual([
+      "2026-07-17T12:00:00.000Z", "2026-07-17T12:00:01.000Z", "2026-07-17T12:00:02.000Z", "2026-07-17T12:00:03.000Z"
+    ]);
+    for (const [request] of save.mock.calls) expect(request.idempotencyKey.endsWith(":" + request.user.updatedAt)).toBe(true);
+    expect(rendered().session?.user.preferences).toEqual({
+      ...input.preferences, theme: "ember", dice3dEnabled: false, interfaceSounds: { enabled: false, volume: 0.84 }
+    });
+    expect(rendered().members[0]?.user.displayName).toBe("Robin");
+    expect(rendered().organizationMembers[0]?.user.displayName).toBe("Robin");
+  });
+
+  it("skips superseded sound toggles before writing them", async () => {
+    const { controls, pending, save } = fixture();
+    controls.toggleInterfaceSounds();
+    controls.toggleInterfaceSounds();
+    await Promise.all(pending);
+    expect(save).toHaveBeenCalledOnce();
+    expect(save.mock.calls[0]![0].preferences.interfaceSounds?.enabled).toBe(true);
+  });
+
+  it("discards a returned profile and queued updates when the account changes", async () => {
+    const { controls, input, pending, save, rendered, setStatus, realtimeSelectionRef } = fixture();
+    save.mockImplementationOnce(async () => {
+      realtimeSelectionRef.current.userId = "new-account";
+      return { user: { ...input.user, displayName: "Robin" } };
+    });
+    const form = controls.saveProfilePreferences(input);
+    controls.toggleDice3d();
+    await Promise.all([form, ...pending]);
+    await expect(controls.saveProfilePreferences(input)).rejects.toThrow("signed-in account changed");
+    expect(save).toHaveBeenCalledOnce();
+    expect(setStatus).not.toHaveBeenCalled();
+    expect(rendered().session?.user).toEqual(input.user);
+  });
+
+  it("allows a signed-out shell without attempting profile updates", () => {
+    const { controls, runAction } = fixture(false);
+    controls.toggleDice3d();
+    controls.toggleTheme();
+    expect(runAction).not.toHaveBeenCalled();
+  });
+
+  it("keeps a published table's appearance, dice and personal motion choices separate from the host and other tables", async () => {
+    const data = browser();
+    data.set("otte:uiTheme", "ember");
+    data.set("otte:dice3d", "off");
+    data.set("otte:pause-map-motion:gm", "true");
+
+    async function open(mount: string) {
+      vi.stubGlobal("location", new URL("https://relay.test" + mount));
+      vi.resetModules();
+      const { uiThemeStorageKey, initialUiTheme } = await import("./ui-theme.js");
+      const { dice3dStorageKey, initialDice3dEnabled } = await import("./dice-3d.js");
+      const { mapMotionMode, setMapMotionPaused } = await import("./scene-motion.js");
+      const read = (key: string) => data.get(key) ?? null;
+      return {
+        current: () => [initialUiTheme(read), initialDice3dEnabled(read), mapMotionMode("gm")],
+        uiThemeStorageKey, dice3dStorageKey, setMapMotionPaused
+      };
+    }
+
+    const first = await open("/t/tbl_synthetic_public_table_A");
+    expect(first.current()).toEqual(["midnight", true, "playing"]);
+    data.set(first.uiThemeStorageKey, "ember");
+    data.set(first.dice3dStorageKey, "off");
+    first.setMapMotionPaused("gm", true);
+    const second = await open("/t/tbl_synthetic_public_table_B");
+    expect(second.current()).toEqual(["midnight", true, "playing"]);
+    expect(first.current()).toEqual(["ember", false, "paused"]);
+    first.setMapMotionPaused("gm", false);
+    expect(first.current()).toEqual(["ember", false, "playing"]);
+    expect((await open("/")).current()).toEqual(["ember", false, "paused"]);
+  });
+});
