@@ -52,7 +52,7 @@ export function preloadWorkspaceScene(snapshot: Pick<Snapshot, "scenes" | "asset
   const background = snapshot.assets.find((asset) => asset.id === scene.backgroundAssetId);
   // Video maps fetch their own authenticated stream. Passing them through
   // Image.decode first can download an entire video twice on a scene change.
-  if (background?.mimeType.startsWith("image/")) await preloadSceneImage(assetBlobUrl(background));
+  return preloadSceneImage(background?.mimeType.startsWith("image/") ? assetBlobUrl(background) : undefined);
 }
 
 async function preloadSceneImage(url: string | undefined): Promise<void> {
