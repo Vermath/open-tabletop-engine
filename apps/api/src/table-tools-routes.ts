@@ -22,6 +22,7 @@ function actionPermission(member: CampaignMember, command: TableToolsCommand): P
 export function registerTableToolsRoutes(app: FastifyInstance, dependencies: Dependencies): void {
   const { store, currentUserId, requirePermission, broadcast, hashStableJson } = dependencies;
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/table-tools", async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
     const { campaignId } = request.params;
     const allowed = requirePermission(reply, request.headers, campaignId, "campaign.read");
     if (allowed !== true) return allowed;
@@ -29,6 +30,7 @@ export function registerTableToolsRoutes(app: FastifyInstance, dependencies: Dep
   });
 
   app.post<{ Params: { campaignId: string }; Body: TableToolsCommand }>("/api/v1/campaigns/:campaignId/table-tools", async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
     const { campaignId } = request.params;
     const allowed = requirePermission(reply, request.headers, campaignId, "campaign.read");
     if (allowed !== true) return allowed;

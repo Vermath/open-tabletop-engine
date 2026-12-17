@@ -118,7 +118,10 @@ describe("live table tools", () => {
       expect((await post(gm, vote)).statusCode).toBe(403);
       const selected = (await act(player, vote, "player-ballot")).poll!;
       expect(selected.myVote?.choice).toBe(1);
-      expect((await get(player, base + "/snapshot")).json().tableTools.poll).toEqual(selected);
+      const snapshot = await get(player, base + "/snapshot");
+      expect(snapshot.headers["cache-control"]).toBe("private, no-store");
+      expect((await get(player)).headers["cache-control"]).toBe("private, no-store");
+      expect(snapshot.json().tableTools.poll).toEqual(selected);
       await expect.poll(() => host.events.length).toBe(2);
       await expect.poll(() => watcher.events.length).toBe(2);
       for (const events of [host.events, watcher.events]) {
