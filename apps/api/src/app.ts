@@ -296,7 +296,8 @@ import { runtimeApiBuildFingerprint } from "./build-fingerprint.js";
 import { createManagedAssetSnapshot, pruneUnreferencedManagedAssetSnapshots, removeManagedAssetSnapshot, restoreManagedAssetSnapshot, sameAssetInventory, verifyManagedAssetSnapshot } from "./paired-storage-backup.js";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, mapVideoLimits } from "@open-tabletop/core";
 import { inspectMapVideo } from "./map-video.js";
-import { buildAssetImageRenditions, type AssetRenditionBuildWarning, type BuiltAssetRendition } from "./asset-renditions.js";
+import { starterRenditions } from "./starter-renditions.js";
+import { buildAssetImageRenditions, type AssetRenditionBuildResult, type AssetRenditionBuildWarning, type BuiltAssetRendition } from "./asset-renditions.js";
 import { ArchiveAssetRestoreError, restoreArchivedAssetFiles, restoreStagedArchivedAssetFiles, type ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
 import { registerDndMonsterVariantRoutes } from "./dnd-monster-variant-routes.js";
 import { campaignArchiveAssetMaxFiles, campaignArchiveEmbeddedAssetMaxBytes, campaignArchiveImportMaxBytes, validateCampaignArchiveShape } from "./archive-validation.js";
@@ -13674,7 +13675,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const checksum = checksumForBuffer(body);
     const duplicate = reusableUploadedAsset(target, campaignId, checksum, body.length, mimeType);
     if (duplicate) return duplicate;
-    const persisted = await persistUploadedMapAsset(target, writer, { campaignId, body, mimeType, sourceName, checksum, folder: `${kind}/ember-vault`, tags: [kind], security: scan.security });
+    const persisted = await persistUploadedMapAsset(target, writer, { campaignId, body, mimeType, sourceName, checksum, folder: `${kind}/ember-vault`, tags: [kind], security: scan.security, prepared: await starterRenditions(checksum) });
     if (persisted.quotaExceeded) throw Object.assign(new Error(persisted.quotaExceeded.message), { statusCode: 413 });
     if (kind === "starter" && persisted.renditionWarnings.length) throw new Error(persisted.renditionWarnings[0]!.message);
     return persisted.asset;
@@ -28238,9 +28239,10 @@ async function persistUploadedMapAsset(store: StateStore, storage: Pick<AssetSto
   tags: string[];
   security?: AssetSecurityScan;
   video?: MapAsset["video"];
+  prepared?: AssetRenditionBuildResult;
 }) {
   const { campaignId, body, mimeType, sourceName, checksum, folder, tags, security, video } = input;
-  const renditionBuild = video ? { image: undefined, renditions: [], warnings: [] } : await buildAssetImageRenditions({ mimeType, name: sourceName }, body);
+  const renditionBuild = video ? { image: undefined, renditions: [], warnings: [] } : input.prepared ?? await buildAssetImageRenditions({ mimeType, name: sourceName }, body);
   const plannedRenditionBytes = renditionBuild.renditions.reduce((total, rendition) => total + rendition.sizeBytes, 0);
   const quotaExceeded = assetQuotaExceeded(store, campaignId, body.length + plannedRenditionBytes);
   if (quotaExceeded) return { quotaExceeded };

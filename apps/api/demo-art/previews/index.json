@@ -1,0 +1,113 @@
+{
+  "sha256:1b3bcc8a947e2faa5147b95a996b9424d54206d714dac4beda96d21d6966f578": {
+    "image": {
+      "width": 512,
+      "height": 512
+    },
+    "renditions": [
+      {
+        "file": "elemental-thumbnail.webp",
+        "kind": "thumbnail",
+        "mimeType": "image/webp",
+        "sizeBytes": 28816,
+        "checksum": "sha256:b621642c04d6c05421af43ee538af29ab7b86d17e14763761764491639c335c6",
+        "width": 320,
+        "height": 320
+      }
+    ]
+  },
+  "sha256:14f62d649813501788e99960fb8f8efab163e1d16899fd88f740cd641f68f7a4": {
+    "image": {
+      "width": 2800,
+      "height": 2100
+    },
+    "renditions": [
+      {
+        "file": "ember-vault-thumbnail.webp",
+        "kind": "thumbnail",
+        "mimeType": "image/webp",
+        "sizeBytes": 10766,
+        "checksum": "sha256:4c5f5a13d3904b4bd95466a0040adc58e1903b617b4d024420bacc143fec2bf7",
+        "width": 320,
+        "height": 240
+      },
+      {
+        "file": "ember-vault-optimized.webp",
+        "kind": "optimized",
+        "mimeType": "image/webp",
+        "sizeBytes": 311032,
+        "checksum": "sha256:4fee794ad8d25904604518611d7dc0cf8490e16ef4011b4cdf50eac8b6ce6778",
+        "width": 2048,
+        "height": 1536
+      }
+    ]
+  },
+  "sha256:93a84855274323fec978b15477db8d8d68de4467113368a3c1f32e8516ffacad": {
+    "image": {
+      "width": 512,
+      "height": 512
+    },
+    "renditions": [
+      {
+        "file": "mira-thumbnail.webp",
+        "kind": "thumbnail",
+        "mimeType": "image/webp",
+        "sizeBytes": 25220,
+        "checksum": "sha256:1ba28d4c396881f0435405da7edfecca0d79fb754577bf37f6b7165b5b84864d",
+        "width": 320,
+        "height": 320
+      }
+    ]
+  },
+  "sha256:4f6a5df127cbda9151da554483cbe262907ceb6784ddd522e899192e2e93c00a": {
+    "image": {
+      "width": 512,
+      "height": 512
+    },
+    "renditions": [
+      {
+        "file": "scout-thumbnail.webp",
+        "kind": "thumbnail",
+        "mimeType": "image/webp",
+        "sizeBytes": 24394,
+        "checksum": "sha256:7802534ec80e1927de68edea0cf0a68c961802b58d0bc0dec9c199f252249cd1",
+        "width": 320,
+        "height": 320
+      }
+    ]
+  },
+  "sha256:bf5fb5d38fc3b444ca3e735729a69a64cf5a055981acdc111463ebf6aa1120cf": {
+    "image": {
+      "width": 512,
+      "height": 512
+    },
+    "renditions": [
+      {
+        "file": "sentry-thumbnail.webp",
+        "kind": "thumbnail",
+        "mimeType": "image/webp",
+        "sizeBytes": 23654,
+        "checksum": "sha256:4b398a2359ff890a18bcd15c59f28667c4c019e32a9b36401bf5a41332658c49",
+        "width": 320,
+        "height": 320
+      }
+    ]
+  },
+  "sha256:f68b3779dd988e540b26b0d3c3247916bcb3605f3ff6e12af2ec2c457fef2249": {
+    "image": {
+      "width": 512,
+      "height": 512
+    },
+    "renditions": [
+      {
+        "file": "valen-thumbnail.webp",
+        "kind": "thumbnail",
+        "mimeType": "image/webp",
+        "sizeBytes": 26268,
+        "checksum": "sha256:a8a93bd908c918bc526197149a2c8c4e00c544886603df9e4af42000972bd032",
+        "width": 320,
+        "height": 320
+      }
+    ]
+  }
+}
