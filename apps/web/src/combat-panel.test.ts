@@ -8,6 +8,7 @@ import { boundedCombatCounter, combatRosterPatch, combatTurnCombatant, CombatVit
 
 const source = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8").replace(/\r\n/g, "\n");
 const sheetSource = readFileSync(resolve(__dirname, "use-actor-sheet.ts"), "utf8").replace(/\r\n/g, "\n");
 const legendaryClientSource = readFileSync(resolve(__dirname, "legendary-action-client.ts"), "utf8").replace(/\r\n/g, "\n");
 const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8").replace(/\r\n/g, "\n");
@@ -155,8 +156,8 @@ describe("combatant draft editing", () => {
     expect(legendaryClientSource).toContain("expectedActorUpdatedAt: latestActor.updatedAt");
     expect(legendaryClientSource).toContain("expectedCombatUpdatedAt: latestCombat.updatedAt");
     expect(legendaryClientSource).toContain("legendary-action:${latestPrompt.id}:${window.crypto.randomUUID()}");
-    expect(appSource).toContain("applyActorToSnapshot(result.actor)");
-    expect(appSource).toContain("applyCombatToSnapshot(result.combat)");
+    expect(combatSource).toContain("applyActorToSnapshot(result.actor)");
+    expect(combatSource).toContain("applyCombatToSnapshot(result.combat)");
   });
 });
 

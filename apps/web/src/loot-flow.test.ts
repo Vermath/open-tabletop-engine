@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8");
 const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
 const recordsSource = readFileSync(resolve(__dirname, "use-actor-records.ts"), "utf8");
 const actorLoadoutSource = readFileSync(resolve(__dirname, "actor-loadout-panel.tsx"), "utf8");
@@ -27,7 +28,7 @@ describe("loot flow", () => {
   });
 
   it("splits party gold from combat", () => {
-    expect(appSource).toContain("function awardPartyGold");
+    expect(combatSource).toContain("function awardPartyGold");
     expect(combatPanelSource).toContain('aria-label="Party gold award"');
     expect(combatPanelSource).toContain("Split GP");
   });

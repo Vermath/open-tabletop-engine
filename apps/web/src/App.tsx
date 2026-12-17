@@ -1,3 +1,4 @@
+import { useCombatSession } from "./use-combat-session.js";
 import { useActorRecords } from "./use-actor-records.js";
 import { useActorSheet } from "./use-actor-sheet.js";
 import { useInventoryActions } from "./use-inventory-actions.js";
@@ -23,8 +24,8 @@ import { resolveChatRecipientId } from "./chat-recipient.js";
 import { annotationTranslationDelta } from "@open-tabletop/core";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
-import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, AuditLog, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, ContentImportBatch, ContentImportEntityKind, ContentImportSource, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, FogHistoryEntry, FogMode, FogPreset, Item, JournalCanonStatus, JournalEntry, MapAsset, MessageType, PermissionName, Proposal, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneTemplateShape, ScimAssignableRole, Token, TokenLayer, User, Visibility, VisionPoint, VisionPointSample, VisionPolygon } from "@open-tabletop/core";
-import type { Dnd5eSrdCombatantSyncMutationResult, Dnd5eSrdPendingAdvancement, Dnd5eSrdSpellPreparationMutationResult, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
+import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, AuditLog, ChatMessage, Combat, ContentImportBatch, ContentImportEntityKind, ContentImportSource, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, FogHistoryEntry, FogMode, FogPreset, Item, JournalCanonStatus, JournalEntry, MapAsset, MessageType, PermissionName, Proposal, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneTemplateShape, ScimAssignableRole, Token, TokenLayer, User, Visibility, VisionPoint, VisionPointSample, VisionPolygon } from "@open-tabletop/core";
+import type { Dnd5eSrdPendingAdvancement, Dnd5eSrdSpellPreparationMutationResult, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
 import type { TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
 import { probabilityRange } from "@open-tabletop/dice-engine";
 import { Activity, BookOpen, Bot, Boxes, Brain, BrickWall, Check, ChevronDown, ChevronUp, Circle, Crosshair, Download, Eraser, Eye, Flame, Globe2, Grip, Hand, Image as ImageIcon, KeyRound, Layers, Lightbulb, MapPin, Maximize2, MessageSquare, Minimize2, Moon, Music, Paintbrush, PencilLine, Pentagon, Play, Plus, RefreshCw, RotateCcw, Ruler, ScrollText, Search, Send, Shield, Swords, Timer, Trash2, Triangle, Upload, UserCog, UserPlus, Users, WandSparkles, X, ZoomIn, ZoomOut } from "lucide-react";
@@ -81,10 +82,7 @@ import { MemoizedChatRail as ChatRail } from "./chat-rail.js";
 import { campaignSurpriseEnabled } from "./campaign-rules-profile.js";
 import { CharacterTransferPanel } from "./character-transfer-panel.js";
 import { campaignPeopleCount } from "./campaign-people-state.js";
-import { combatRosterPatch, combatTurnCombatant, CombatPanel, nextCombatTurnPosition } from "./combat-panel.js";
-import { recordLegendaryActionSpend } from "./legendary-action-client.js";
-import { combatTurnAdvanceRetryIsSafe, staleWriteCurrentCombat } from "./combat-conflict.js";
-import { combatRewardAttemptForIntent, combatRewardIntentFingerprint, type CombatRewardAttempt } from "./combat-reward-idempotency.js";
+import { combatTurnCombatant, CombatPanel } from "./combat-panel.js";
 import { type AppendMutationAttempt } from "./append-mutation-idempotency.js";
 import type { AdvancementChoicePayload, AdvancementPreviewEnvelope } from "./advancement-flow.js";
 import { aiToolCallErrorCode } from "./admin-panel-utils.js";
@@ -105,7 +103,6 @@ import { CharacterImportDialog, type CharacterImportOutcome } from "./character-
 import type { CharacterImportPayload } from "./character-import.js";
 import { EncounterBuilderDialog, encounterMonsterPlacementDrafts, prepareEncounterCombatants, type EncounterBuilderThreatSelection } from "./encounter-builder.js";
 import { CombatSetupDialog } from "./combat-setup-dialog.js";
-import type { CombatSetupSubmission } from "./combat-setup.js";
 import { canonicalSceneIdForWorldFilter, selectedSceneForWorldFilter, WorldAtlasPanel, worldFilterMatchesScene, type LoreCollectionLoadState, type WorldAtlasFilter, type WorldAtlasWorld } from "./world-atlas-panel.js";
 import { HandoutLibraryPanel, type HandoutLibraryItem } from "./handout-library-panel.js";
 import { CampaignSearchPanel, campaignSearchAnchorId, campaignSearchDestination, campaignSearchTypeHasRenderedAnchor, type CampaignSearchResult } from "./campaign-search-panel.js";
@@ -155,7 +152,7 @@ import { isTableToolsUpdate, withTableTools, type TableToolsUpdate } from "./tab
 import { CampaignCallControl } from "./call-panel.js";
 import { useStatusToasts } from "./status-toasts.js";
 import { mergeUniversalVttImportResult } from "./universal-vtt-import.js";
-import { assetTagsFromInput, compareScenesForDisplay, type ActiveAnnotationTool, type ActorActionCommitOptions, type AnnotationTool, type ChatExportFormat, type ChatModerationResolution, type CombatRewardRequestPayload, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
+import { assetTagsFromInput, compareScenesForDisplay, type ActiveAnnotationTool, type ActorActionCommitOptions, type AnnotationTool, type ChatExportFormat, type ChatModerationResolution, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
 
 const apiBase = import.meta.env.VITE_API_URL ?? "";
 const boardHistoryLimit = 50;
@@ -450,8 +447,6 @@ export function App() {
   const [encounterPlan, setEncounterPlan] = useState<EncounterPlanInfo>();
   const [encounterBuilderOpen, setEncounterBuilderOpen] = useState(false);
   const [campaignSearchFocus, setCampaignSearchFocus] = useState<CampaignSearchResult>();
-  const [combatSetupOpen, setCombatSetupOpen] = useState(false);
-  const combatSetupEncounterRef = useRef<string | undefined>(undefined);
   const [characterImportOpen, setCharacterImportOpen] = useState(false);
   const [universalVttImportOpen, setUniversalVttImportOpen] = useState(false);
   const [importedActor, setImportedActor] = useState<Actor>();
@@ -470,7 +465,6 @@ export function App() {
   const [canvasAssetFolder, setCanvasAssetFolder] = useState("all");
   const [canvasAssetSearch, setCanvasAssetSearch] = useState("");
   const [canvasAssetPlacementCount, setCanvasAssetPlacementCount] = useState(1);
-  const combatRewardAttemptRef = useRef<CombatRewardAttempt<CombatRewardRequestPayload> | null>(null);
   const encounterMonsterPlacementAttemptsRef = useRef(new Map<string, { idempotencyKey: string; input: EncounterMonsterPlacementBatchInput }>());
   const [newTokenName, setNewTokenName] = useState("");
   const [newTokenActorId, setNewTokenActorId] = useState("");
@@ -647,6 +641,15 @@ export function App() {
   const canUpdateSelectedActor = hasPermission("actor.update") || (selectedActor?.ownerUserId === currentUserId && hasPermission("actor.updateOwned"));
   const actorRecords = useActorRecords({ snapshotRef, setSnapshot, realtimeSelectionRef, invalidateInFlightRefreshes, setStatus });
   const { applyActorToSnapshot, applyItemToSnapshot, applyCombatToSnapshot, reconcileStaleWriteConflict } = actorRecords;
+  const {
+    combatSetupOpen, closeCombatSetup, openCombatSetup, openEncounterCombatSetup, startCombat,
+    advanceCombatTurn, updateCombatant, addCombatantToActiveCombat, removeCombatantFromActiveCombat,
+    spendLegendaryAction, endCombat, confirmCombatAction, rejectCombatAction, awardPartyXp, awardPartyGold, recordCombatLoot
+  } = useCombatSession({
+    activeCombat, selectedScene, snapshotRef, setSnapshot, realtimeSelectionRef, requests, records: actorRecords,
+    refresh, invalidateInFlightRefreshes, hasPermission, selectInspectorTab, selectSingleToken,
+    setLastDndRulesUndo, setStatus, reportError: (error) => reportError(error)
+  });
   const activeOrganization = snapshot.organizations.find((organization) => organization.id === activeOrganizationId);
   const canManageActiveOrganization = activeOrganization?.role === "owner" || activeOrganization?.role === "admin";
   const canManageCampaignSettings = hasPermission("campaign.update") || hasPermission("campaign.delete") || canManageActiveOrganization;
@@ -676,14 +679,10 @@ export function App() {
 
   useEffect(() => {
     setSelectedOverlay(null);
-    setCombatSetupOpen(false);
+    closeCombatSetup();
     setGridCalibrationOpen(false);
     setGridCalibrationPoints([]);
   }, [selectedScene?.id]);
-
-  useEffect(() => {
-    if (activeCombat) setCombatSetupOpen(false);
-  }, [activeCombat?.id]);
 
   useEffect(() => {
     const handleBoardKeyboard = (event: KeyboardEvent) => {
@@ -813,7 +812,7 @@ export function App() {
     setAssetStatus("No asset action this session");
   }
 
-  function closeWorkspaceDialogs() { closeWorkspaceDialogState(() => setControlledCreatureHandoff(undefined), setCharacterCreatorOpen, setCharacterImportOpen, setUniversalVttImportOpen, setAdvancementModalOpen, setEncounterBuilderOpen, setCombatSetupOpen, setCommandPaletteOpen, setShortcutOverlayOpen, setAudioSoundboardOpen); }
+  function closeWorkspaceDialogs() { closeWorkspaceDialogState(() => setControlledCreatureHandoff(undefined), setCharacterCreatorOpen, setCharacterImportOpen, setUniversalVttImportOpen, setAdvancementModalOpen, setEncounterBuilderOpen, closeCombatSetup, setCommandPaletteOpen, setShortcutOverlayOpen, setAudioSoundboardOpen); }
 
   function clearLoreWorkspaceState() {
     loreRealtimeRefreshPendingRef.current = false;
@@ -2656,11 +2655,6 @@ export function App() {
     setQuietStatus(`${formatNumber(changes.length)} token${changes.length === 1 ? "" : "s"} resized`);
   }
 
-  function selectCombatantToken(combatant?: Combat["combatants"][number]) {
-    if (!combatant?.tokenId) return;
-    selectSingleToken(combatant.tokenId);
-  }
-
   async function changeBoardHistory(direction: BoardHistoryDirection) {
     const from = direction === "undo" ? boardUndoStack : boardRedoStack;
     const to = direction === "undo" ? boardRedoStack : boardUndoStack;
@@ -3624,74 +3618,6 @@ export function App() {
     void refresh(campaignId, selectedScene.id, { syncStatus: false });
   }
 
-  async function awardCombatRewards(input: { totalXp?: number; totalGp?: number; loot?: string[]; note?: string }) {
-    const current = snapshotRef.current;
-    const combat = current.combats.find((candidate) => candidate.active);
-    if (!combat) throw new Error("Start combat before recording encounter rewards");
-    const party = current.actors.filter((actor) => !isAdversaryActor(actor, current.tokens));
-    const awardsCurrency = (input.totalXp ?? 0) > 0 || (input.totalGp ?? 0) > 0;
-    if (awardsCurrency && party.length === 0) throw new Error("No party actors to award rewards");
-    const actorRevisions = party.map((actor): [string, string] => [actor.id, actor.updatedAt]);
-    const fingerprint = combatRewardIntentFingerprint({
-      combatId: combat.id,
-      recipientActorIds: party.map((actor) => actor.id),
-      ...input
-    });
-    const attempt = combatRewardAttemptForIntent(combatRewardAttemptRef.current, fingerprint, () => window.crypto.randomUUID(), () => ({
-      recipientActorIds: party.map((actor) => actor.id),
-      totalXp: input.totalXp,
-      totalGp: input.totalGp,
-      loot: input.loot,
-      note: input.note,
-      expectedUpdatedAt: combat.updatedAt,
-      expectedActorUpdatedAt: Object.fromEntries(actorRevisions)
-    }));
-    combatRewardAttemptRef.current = attempt;
-    try {
-      await runWorkspaceBoundAction(
-        (request) => apiPost<{ combat: Combat; actors: Actor[]; reward: NonNullable<Combat["rewards"]>[number] }>(`/api/v1/combats/${combat.id}/rewards`, attempt.request, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey }),
-        (result) => {
-          invalidateInFlightRefreshes();
-          const actorsById = new Map(result.actors.map((actor) => [actor.id, actor]));
-          setSnapshot((snapshot) => ({
-            ...snapshot,
-            actors: snapshot.actors.map((actor) => actorsById.get(actor.id) ?? actor),
-            combats: snapshot.combats.map((candidate) => (candidate.id === result.combat.id ? result.combat : candidate))
-          }));
-          const parts = [
-            result.reward.totalXp > 0 ? `${formatNumber(result.reward.totalXp)} XP (${formatNumber(result.reward.xpPerActor)} each)` : "",
-            result.reward.totalGp > 0 ? `${formatNumber(result.reward.totalGp)} gp (${formatNumber(result.reward.gpPerActor)} each)` : "",
-            result.reward.loot.length > 0 ? `${formatNumber(result.reward.loot.length)} loot ${result.reward.loot.length === 1 ? "entry" : "entries"}` : ""
-          ].filter(Boolean);
-          setStatus(`Encounter rewards recorded: ${parts.join(", ")}`);
-          if (combatRewardAttemptRef.current?.idempotencyKey === attempt.idempotencyKey) combatRewardAttemptRef.current = null;
-        }
-      );
-    } catch (error) {
-      if (error instanceof ApiError && error.status >= 400 && error.status < 500 && combatRewardAttemptRef.current?.idempotencyKey === attempt.idempotencyKey) {
-        combatRewardAttemptRef.current = null;
-      }
-      if (!reconcileStaleWriteConflict(error)) reportError(error);
-      throw error;
-    }
-  }
-
-  function awardPartyXp(total: number): Promise<void> {
-    if (!Number.isFinite(total) || total <= 0) return Promise.reject(new Error("XP award must be greater than zero"));
-    return awardCombatRewards({ totalXp: Math.floor(total) });
-  }
-
-  function awardPartyGold(totalGp: number): Promise<void> {
-    if (!Number.isFinite(totalGp) || totalGp <= 0) return Promise.reject(new Error("Gold award must be greater than zero"));
-    return awardCombatRewards({ totalGp: Math.floor(totalGp) });
-  }
-
-  function recordCombatLoot(loot: string, note?: string): Promise<void> {
-    const entries = loot.split(/\r?\n|,/).map((entry) => entry.trim()).filter(Boolean);
-    if (entries.length === 0) return Promise.reject(new Error("Enter at least one loot item"));
-    return awardCombatRewards({ loot: entries, note: note?.trim() || undefined });
-  }
-
   async function createAudioTrack(input: { name: string; url: string; kind: AudioTrack["kind"]; loop: boolean }) {
     const attemptScope = "audio-track:url";
     const attempt = beginAppendMutation(attemptScope, { campaignId, ...input });
@@ -4308,205 +4234,6 @@ export function App() {
     if (!workspaceIdentityIsCurrent(request)) return;
     applyJournalToSnapshot(journal);
     setStatus("Session recap added to the journal");
-  }
-
-  async function openCombatSetup() {
-    if (activeCombat) {
-      selectInspectorTab("combat");
-      setStatus("End the active combat before starting another");
-      return;
-    }
-    if (!selectedScene) {
-      setStatus("Select a scene before starting combat");
-      return;
-    }
-    selectInspectorTab("combat");
-    combatSetupEncounterRef.current = undefined;
-    setCombatSetupOpen(true);
-  }
-
-  async function startCombat(input: CombatSetupSubmission) {
-    const request = currentWorkspaceRequestIdentity();
-    const requestSceneId = realtimeSelectionRef.current.sceneId;
-    const latest = await refresh(request.campaignId, requestSceneId, { syncStatus: false });
-    if (!workspaceIdentityIsCurrent(request) || realtimeSelectionRef.current.sceneId !== requestSceneId) {
-      throw new Error("The active scene changed. Review combatants again.");
-    }
-    const requestedTokenIds = new Set(input.tokenIds);
-    const participantTokens = latest.tokens.filter((token) => token.sceneId === requestSceneId && token.layer !== "map" && requestedTokenIds.has(token.id));
-    if (participantTokens.length !== requestedTokenIds.size) {
-      throw new Error("One or more selected tokens changed. Review combatants again.");
-    }
-    const tokenById = new Map(participantTokens.map((token) => [token.id, token]));
-    const surprisedTokenIds = new Set(input.surprisedTokenIds);
-    const participants = input.tokenIds.map((tokenId) => {
-      const initiative = input.manualInitiatives[tokenId];
-      if (Number.isFinite(initiative)) return { tokenId, initiativeMode: "manual" as const, initiative, ...(input.surpriseEnabled ? { surprised: surprisedTokenIds.has(tokenId) } : {}) };
-      if (!input.rollNpcInitiative) throw new Error(`Initiative is required for ${tokenById.get(tokenId)?.name ?? tokenId}.`);
-      return { tokenId, initiativeMode: "server" as const, ...(input.surpriseEnabled ? { surprised: surprisedTokenIds.has(tokenId) } : {}) };
-    });
-    const campaign = latest.campaigns.find((candidate) => candidate.id === request.campaignId);
-    if (!campaign) throw new Error("Campaign changed while combat setup was open. Review and retry.");
-    const combatPayload = {
-      sceneId: requestSceneId,
-      ...(combatSetupEncounterRef.current ? { encounterId: combatSetupEncounterRef.current } : {}),
-      participants,
-      manualTurnOrder: input.manualTurnOrder,
-      expectedUpdatedAt: campaign.updatedAt
-    };
-    const result = await apiPost<{ combat: Combat; rolls: DiceRoll[]; chatMessages: ChatMessage[] }>(`/api/v1/campaigns/${request.campaignId}/combats/start`, combatPayload, { idempotencyKey: input.idempotencyKey });
-    if (!workspaceIdentityIsCurrent(request)) return;
-    const startedCombat = result.combat;
-    setCombatSetupOpen(false);
-    selectInspectorTab("combat");
-    try {
-      await refresh(request.campaignId, requestSceneId, { syncStatus: false });
-    } catch (error) {
-      setStatus(`Combat started; refresh failed: ${errorMessage(error)}`);
-      return;
-    }
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setStatus(`Combat started with ${formatNumber(startedCombat.combatants.length)} confirmed combatants`);
-    selectCombatantToken(startedCombat.combatants[startedCombat.turnIndex] ?? startedCombat.combatants[0]);
-  }
-
-  async function updateCombat(combat: Combat, patch: Partial<Combat>) {
-    const request = currentWorkspaceRequestIdentity();
-    try {
-      const snapshotCombat = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id);
-      // Prefer whichever revision is newer: a stale-write retry passes a combat
-      // fresher than the snapshot, which only reconciles after the next render.
-      const latest = snapshotCombat && snapshotCombat.updatedAt > combat.updatedAt ? snapshotCombat : combat;
-      const payload = { ...patch, expectedUpdatedAt: latest.updatedAt };
-      const updated = await apiPatch<Combat>(`/api/v1/combats/${combat.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`combat:update:${combat.id}`, latest.updatedAt, payload) });
-      if (!workspaceIdentityIsCurrent(request)) return;
-      applyCombatToSnapshot(updated);
-      setStatus("Combat updated");
-      await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      if (!workspaceIdentityIsCurrent(request)) return;
-      selectCombatantToken(updated.combatants[updated.turnIndex] ?? updated.combatants[0]);
-    } catch (error) {
-      if (workspaceIdentityIsCurrent(request) && !reconcileStaleWriteConflict(error)) reportError(error);
-      throw error;
-    }
-  }
-  async function advanceCombatTurn(combat: Combat, direction: 1 | -1) {
-    if (combat.combatants.length === 0) return;
-    const snapshotCombat = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id);
-    const attempted = snapshotCombat && snapshotCombat.updatedAt > combat.updatedAt ? snapshotCombat : combat;
-    const next = nextCombatTurnPosition(attempted, direction);
-    try {
-      await updateCombat(attempted, {
-        turnIndex: next.turnIndex,
-        round: next.round
-      });
-    } catch (error) {
-      // A concurrent server write (rules progression, sheet sync, another
-      // client) can bump the combat revision without moving the turn. Rebase
-      // on the authoritative state from the structured conflict and retry the
-      // advance exactly once when the turn position is unchanged; any other
-      // conflict keeps the reconciled state for explicit review.
-      const refreshed = staleWriteCurrentCombat(error, combat.id);
-      if (!refreshed || !combatTurnAdvanceRetryIsSafe(attempted, refreshed)) throw error;
-      const retryNext = nextCombatTurnPosition(refreshed, direction);
-      await updateCombat(refreshed, {
-        turnIndex: retryNext.turnIndex,
-        round: retryNext.round
-      });
-    }
-  }
-
-  async function updateCombatant(combat: Combat, combatantId: string, patch: Partial<Combat["combatants"][number]>) {
-    const request = currentWorkspaceRequestIdentity();
-    const combatant = combat.combatants.find((candidate) => candidate.id === combatantId);
-    const syncActorSheet = Boolean(
-      combatant?.actorId &&
-        hasPermission("actor.update") &&
-        (patch.readiness !== undefined || patch.defeated !== undefined || patch.conditions !== undefined || patch.deathSaveSuccesses !== undefined || patch.deathSaveFailures !== undefined || patch.resourceUsed !== undefined)
-    );
-    try {
-      const latest = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id) ?? combat;
-      const actor = combatant?.actorId ? snapshotRef.current.actors.find((candidate) => candidate.id === combatant.actorId) : undefined;
-      const payload = { ...patch, syncActorSheet, expectedUpdatedAt: latest.updatedAt, ...(syncActorSheet && actor ? { expectedActorUpdatedAt: actor.updatedAt } : {}) };
-      const updated = await apiPatch<Combat | Dnd5eSrdCombatantSyncMutationResult>(`/api/v1/combats/${combat.id}/combatants/${combatantId}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`combat:combatant:${combat.id}:${combatantId}`, latest.updatedAt, payload) });
-      if (!workspaceIdentityIsCurrent(request)) return;
-      const updatedCombat = "combat" in updated ? updated.combat : updated;
-      applyCombatToSnapshot(updatedCombat);
-      if ("combat" in updated) { applyActorToSnapshot(updated.actor); setLastDndRulesUndo(updated.undo); }
-      setStatus("Combatant updated");
-      selectCombatantToken(updatedCombat.combatants.find((candidate) => candidate.id === combatantId));
-    } catch (error) {
-      if (workspaceIdentityIsCurrent(request) && !reconcileStaleWriteConflict(error)) reportError(error);
-      throw error;
-    }
-  }
-
-  async function addCombatantToActiveCombat(combat: Combat, token: Token, initiative: number): Promise<void> {
-    const latest = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id) ?? combat;
-    if (latest.combatants.some((combatant) => combatant.tokenId === token.id)) return;
-    const actor = token.actorId ? snapshotRef.current.actors.find((candidate) => candidate.id === token.actorId) : undefined;
-    const combatant: Combat["combatants"][number] = { id: `cmbt_${window.crypto.randomUUID()}`, tokenId: token.id, ...(actor ? { actorId: actor.id } : {}), name: token.name, initiative, defeated: false, readiness: "normal", conditions: [] };
-    await updateCombat(latest, combatRosterPatch(latest, [...latest.combatants, combatant]));
-  }
-  async function removeCombatantFromActiveCombat(combat: Combat, combatantId: string): Promise<void> {
-    const latest = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id) ?? combat;
-    if (!latest.combatants.some((combatant) => combatant.id === combatantId)) return;
-    await updateCombat(latest, combatRosterPatch(latest, latest.combatants.filter((combatant) => combatant.id !== combatantId)));
-  }
-  async function spendLegendaryAction(combat: Combat, prompt: CombatLegendaryActionPrompt, optionName: string, cost: number): Promise<void> {
-    const request = currentWorkspaceRequestIdentity();
-    await recordLegendaryActionSpend({
-      snapshot: snapshotRef.current, combat, prompt, optionName, cost,
-      isCurrent: () => workspaceIdentityIsCurrent(request),
-      onApplied: (result, status) => { applyActorToSnapshot(result.actor); applyCombatToSnapshot(result.combat); setStatus(status); },
-      onError: (error) => { if (!reconcileStaleWriteConflict(error)) setStatus(`Legendary action failed: ${errorMessage(error)}`); }
-    });
-  }
-  async function endCombat(combat: Combat) {
-    const request = currentWorkspaceRequestIdentity();
-    const latest = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id) ?? combat;
-    await runSharedMutation(() => apiDelete<Combat>(`/api/v1/combats/${combat.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`combat:end:${combat.id}`, latest.updatedAt, {}) }), request.campaignId, realtimeSelectionRef.current.sceneId);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setStatus("Combat ended");
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-  }
-  async function confirmCombatAction(combat: Combat, action: CombatAction) {
-    const request = currentWorkspaceRequestIdentity();
-    if (!action.preparedPreviewKey || !action.expectedCombatUpdatedAt || !action.expectedActorUpdatedAt || !action.expectedItemUpdatedAt) {
-      setStatus("This legacy pending action must be reviewed and prepared again before it can be confirmed.");
-      return;
-    }
-    try {
-      const result = await apiPost<CommittedActorActionResponse>(`/api/v1/combats/${combat.id}/actions/${action.id}/confirm`, {
-        expectedUpdatedAt: action.expectedCombatUpdatedAt,
-        expectedActorUpdatedAt: action.expectedActorUpdatedAt,
-        expectedItemUpdatedAt: action.expectedItemUpdatedAt
-      }, { idempotencyKey: `pending-action-confirm:${action.id}` });
-      if (!workspaceIdentityIsCurrent(request)) return;
-      if (result.undo) setLastDndRulesUndo(result.undo);
-    } catch (error) {
-      if (workspaceIdentityIsCurrent(request) && !reconcileStaleWriteConflict(error)) reportError(error);
-      throw error;
-    }
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setStatus(`${action.actionLabel} confirmed`);
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-  }
-  async function rejectCombatAction(combat: Combat, action: CombatAction) {
-    const request = currentWorkspaceRequestIdentity();
-    const latest = snapshotRef.current.combats.find((candidate) => candidate.id === combat.id) ?? combat;
-    const payload = { expectedUpdatedAt: latest.updatedAt };
-    try {
-      await apiPost(`/api/v1/combats/${combat.id}/actions/${action.id}/reject`, payload, {
-        idempotencyKey: sharedMutationIdempotencyKey(`combat-action:reject:${combat.id}:${action.id}`, latest.updatedAt, payload)
-      });
-    } catch (error) {
-      if (workspaceIdentityIsCurrent(request) && !reconcileStaleWriteConflict(error)) reportError(error);
-      throw error;
-    }
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setStatus(`${action.actionLabel} rejected`);
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
   }
 
   async function runWorkspaceBoundAiRequest<T>(label: string, task: (request: WorkspaceBoundRequest) => Promise<T>, successMessage: (result: T) => string) {
@@ -5860,9 +5587,7 @@ export function App() {
     const tokenIds = [...new Set([...partyTokens.flatMap((token) => token ? [token.id] : []), ...placedTokens.map((token) => token.id)])];
     selectCanvasTokens(tokenIds);
     setEncounterBuilderOpen(false);
-    selectInspectorTab("combat");
-    combatSetupEncounterRef.current = encounterId;
-    setCombatSetupOpen(true);
+    openEncounterCombatSetup(encounterId);
     setStatus(`Prepared ${formatNumber(tokenIds.length)} combatants (${formatNumber(partyTokens.length)} party, ${formatNumber(placedTokens.length)} hostile); review initiative to start.`);
   }
 
@@ -7327,7 +7052,7 @@ export function App() {
           initialSelectedTokenIds={selectedTokenIds}
           surpriseEnabled={selectedCampaign ? campaignSurpriseEnabled(selectedCampaign) : false}
           onConfirm={startCombat}
-          onClose={() => setCombatSetupOpen(false)}
+          onClose={closeCombatSetup}
         />
       )}
       {characterCreatorOpen && (

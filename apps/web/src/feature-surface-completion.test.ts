@@ -11,6 +11,7 @@ import { canonicalSceneIdForWorldFilter, sceneWorldId, selectedSceneForWorldFilt
 import { encounterThreatCounts, encounterThreatFingerprint, savedEncountersForSystem } from "./encounter-builder.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8");
 const sceneLibrarySource = readFileSync(resolve(__dirname, "use-scene-library.tsx"), "utf8");
 const archivesSource = readFileSync(resolve(__dirname, "use-campaign-archives.tsx"), "utf8");
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8");
@@ -125,7 +126,8 @@ describe("saved encounter builder lifecycle", () => {
     expect(builderSource).toContain("Place & review combat");
     expect(builderSource).toContain("onLaunchThreats");
     expect(appSource).toContain("launchEncounterThreatTokens");
-    expect(appSource).toContain("setCombatSetupOpen(true)");
+    expect(appSource).toContain("openEncounterCombatSetup(encounterId)");
+    expect(combatSource).toContain("setCombatSetupOpen(true)");
     expect(appSource).toContain("/encounter-monster-placements");
     expect(appSource).toContain("encounterMonsterPlacementAttemptsRef");
   });

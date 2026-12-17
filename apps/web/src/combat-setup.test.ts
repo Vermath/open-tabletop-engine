@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { initialCombatSetupTokenIds, isNpcInitiativeActor, moveCombatSetupToken, validateCombatSetup } from "./combat-setup.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8");
 const dialogSource = readFileSync(resolve(__dirname, "combat-setup-dialog.tsx"), "utf8");
 
 const tokens = [
@@ -110,23 +111,26 @@ describe("combat setup", () => {
     expect(dialogSource).toContain("Surprised");
     expect(dialogSource).toContain("Surprise is disabled by this campaign's saved rules profile");
     expect(appSource).toContain("campaignSurpriseEnabled(selectedCampaign)");
-    expect(appSource).toContain("...(input.surpriseEnabled ? { surprised:");
-    expect(appSource).toContain("surprised: surprisedTokenIds.has(tokenId)");
+    expect(combatSource).toContain("...(input.surpriseEnabled ? { surprised:");
+    expect(combatSource).toContain("surprised: surprisedTokenIds.has(tokenId)");
   });
 
   it("wires reviewed participants to one idempotent atomic combat-start API", () => {
-    expect(appSource).toContain("const requestedTokenIds = new Set(input.tokenIds)");
-    expect(appSource).toContain("/combats/start");
-    expect(appSource).toContain("idempotencyKey: input.idempotencyKey");
+    expect(combatSource).toContain("const requestedTokenIds = new Set(input.tokenIds)");
+    expect(combatSource).toContain("/combats/start");
+    expect(combatSource).toContain("idempotencyKey: input.idempotencyKey");
     expect(appSource).not.toContain("/initiative/roll-npcs");
+    expect(combatSource).not.toContain("/initiative/roll-npcs");
     expect(appSource).not.toContain("initiative: initiative ?? 0");
+    expect(combatSource).not.toContain("initiative: initiative ?? 0");
     expect(appSource).not.toContain("initiative: 20 - index");
+    expect(combatSource).not.toContain("initiative: 20 - index");
     expect(dialogSource).toContain("combat-start:${globalThis.crypto.randomUUID()}");
     expect(dialogSource).toContain("{ ...validation.submission, idempotencyKey }");
     expect(dialogSource).toContain("Only checked tokens join combat");
     expect(dialogSource).toContain("Board selections are prechecked");
     expect(dialogSource).toContain("Hidden from players");
     expect(dialogSource).toContain("Use the reviewed order instead of automatic initiative sorting");
-    expect(appSource).toContain("manualTurnOrder: input.manualTurnOrder");
+    expect(combatSource).toContain("manualTurnOrder: input.manualTurnOrder");
   });
 });
