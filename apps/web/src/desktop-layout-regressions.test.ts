@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Toolbar } from "./scene-canvas.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sceneToolsSource = readFileSync(resolve(__dirname, "use-scene-tools.tsx"), "utf8").replace(/\r\n/g, "\n");
 const characterCreationSource = readFileSync(resolve(__dirname, "use-character-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
 const campaignSettingsSource = readFileSync(resolve(__dirname, "use-campaign-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
 const sceneCreationSource = readFileSync(resolve(__dirname, "use-scene-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -438,17 +439,17 @@ describe("desktop layout regressions", () => {
     expect(movablePanelSource.match(/event\.target instanceof Element/g)?.length).toBeGreaterThanOrEqual(2);
     expect(movablePanelSource).toContain("onDoubleClick: toggleCollapsed");
     expect(movablePanelSource).toContain("resizeHandleProps:");
-    expect(appSource).toContain('aria-label="Close fog and vision panel"');
-    expect(appSource).toContain('aria-label="Resize fog and vision panel"');
-    expect(appSource).toContain('aria-label="Resize annotation panel"');
+    expect(sceneToolsSource).toContain('aria-label="Close fog and vision panel"');
+    expect(sceneToolsSource).toContain('aria-label="Resize fog and vision panel"');
+    expect(sceneToolsSource).toContain('aria-label="Resize annotation panel"');
     expect(appSource).toContain('aria-label="Resize AI Agent panel"');
     expect(movablePanelSource).toContain("if (event) updateDragPosition(drag, event.clientX, event.clientY);");
     expect(appSource).toContain("setFogBrushMode(null);");
-    expect(appSource).toContain("setToolReport(\"\");\n    setToolReportTitle(\"Fog and vision\");");
-    expect(appSource).toContain("async function showFogHistory() {\n    if (!selectedScene) return;\n    setAnnotationPanelOpen(false);\n    setAnnotationTool(null);");
-    expect(appSource).toContain("setToolReportTitle(\"Fog history\");");
-    expect(appSource).toContain('className="table-tool-panel movable-panel"');
-    expect(appSource).toContain('className="table-tool-panel annotation-panel movable-panel"');
+    expect(sceneToolsSource).toContain("setToolReport(\"\");\n    setToolReportTitle(\"Fog and vision\");");
+    expect(sceneToolsSource).toContain("async function showFogHistory() {\n    if (!selectedScene) return;\n    setAnnotationPanelOpen(false);\n    setAnnotationTool(null);");
+    expect(sceneToolsSource).toContain("setToolReportTitle(\"Fog history\");");
+    expect(sceneToolsSource).toContain('className="table-tool-panel movable-panel"');
+    expect(sceneToolsSource).toContain('className="table-tool-panel annotation-panel movable-panel"');
     expect(stylesSource).toContain(".tool-more {\n  position: static;");
     expect(stylesSource).toContain(".tool-more-panel {\n  position: absolute;\n  top: 0;\n  left: 46px;\n  z-index: 10;");
     expect(stylesSource).toContain(".table-tool-panel.movable-panel {\n  top: var(--floating-panel-y, 24px);");
@@ -534,7 +535,7 @@ describe("desktop layout regressions", () => {
     expect(appSource).not.toContain("newJournalTitle");
     expect(appSource).not.toContain("newJournalBody");
     expect(sceneCreationSource).toContain('setNewSceneName((current) => current === submittedName ? "" : current);');
-    expect(appSource).toContain('setFogPresetName((current) => current === submittedName ? "" : current);');
+    expect(sceneToolsSource).toContain('setFogPresetName((current) => current === submittedName ? "" : current);');
     const importBody = characterCreationSource.slice(characterCreationSource.indexOf("async function importSystemCharacter"), characterCreationSource.indexOf("async function createSystemMonster"));
     expect(importBody).toContain("const request = beginWorkspaceBoundRequest();");
     expect(importBody).toContain("if (!workspaceBoundRequestIsCurrent(request)) return outcome;");
@@ -570,14 +571,14 @@ describe("desktop layout regressions", () => {
   });
 
   it("keeps ping annotations transient instead of leaving them on the board", () => {
-    expect(appSource).toContain("const pingAnnotationTtlSeconds = 5;");
-    expect(appSource).toContain('expiresInSeconds: kind === "ping" ? pingAnnotationTtlSeconds : undefined');
+    expect(sceneToolsSource).toContain("const pingAnnotationTtlSeconds = 5;");
+    expect(sceneToolsSource).toContain('expiresInSeconds: kind === "ping" ? pingAnnotationTtlSeconds : undefined');
     expect(sceneCanvasSource).toContain("function useAnnotationExpiryClock(");
     expect(sceneCanvasSource).toContain("window.setTimeout(() => setNowMs(Date.now()), delayMs)");
     expect(sceneCanvasSource).toContain("activeSceneAnnotations(props.scene.annotations, annotationExpiryNow)");
     expect(sceneCanvasSource).toContain("activeSceneAnnotations(props.scene?.annotations, annotationExpiryNow).length");
-    expect(appSource).toContain("const annotations = selectedCurrentAnnotations;");
-    expect(appSource).toContain("annotationToolShowsSettings(next)");
+    expect(sceneToolsSource).toContain("const annotations = selectedCurrentAnnotations;");
+    expect(sceneToolsSource).toContain("annotationToolShowsSettings(next)");
     expect(sceneCanvasSource).toContain("function annotationToolShowsSettings(kind: ActiveAnnotationTool): boolean");
     expect(sceneCanvasSource).toContain('return kind === "drawing" || kind === "template";');
   });

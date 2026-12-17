@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { formatTokenSenses, parseTokenSenses, tokenBrightVisionPatch, tokenDimVisionPatch } from "./actor-sheet-data.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sceneCommandsSource = readFileSync(resolve(__dirname, "scene-edit-commands.ts"), "utf8").replace(/\r\n/g, "\n");
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const sceneCanvasSource = readFileSync(resolve(__dirname, "scene-canvas.tsx"), "utf8").replace(/\r\n/g, "\n");
 const boardLayersSource = readFileSync(resolve(__dirname, "board-layers.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -53,7 +54,7 @@ describe("token vision editing", () => {
   it("wires portal controls, typed darkness masks, and player-vision preview affordances", () => {
     expect(appSource).toContain("onCyclePlayerVisionPreview={playerPreview.show}");
     expect(appSource).toContain("onTogglePortal={toggleScenePortal}");
-    expect(appSource).toContain('kind: "darkness"');
+    expect(sceneCommandsSource).toContain('kind: "darkness"');
     expect(boardLayersSource).toContain('onDoubleClick={(event) => {');
     expect(boardLayersSource).toContain('if ((wall.kind === "door" && !wall.locked) || wall.kind === "window") props.handlers.togglePortal(wall.id);');
     expect(sceneCanvasSource).toContain("if (wall) void props.onTogglePortal(wall, toggleLock);");

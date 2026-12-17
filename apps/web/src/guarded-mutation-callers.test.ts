@@ -4,8 +4,14 @@ import { describe, expect, it } from "vitest";
 
 const source = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
 
-function body(start: string, end: string): string {
-  return source.slice(source.indexOf(start), source.indexOf(end));
+const sceneToolsSource = readFileSync(resolve(__dirname, "use-scene-tools.tsx"), "utf8");
+
+function body(start: string, end: string, module = source): string {
+  const from = module.indexOf(start);
+  const to = module.indexOf(end, from);
+  expect(from).toBeGreaterThanOrEqual(0);
+  expect(to).toBeGreaterThan(from);
+  return module.slice(from, to);
 }
 
 describe("guarded tabletop mutation callers", () => {
@@ -29,8 +35,8 @@ describe("guarded tabletop mutation callers", () => {
     for (const section of [
       body("async function updateAssetMetadata", "async function setSceneBackgroundFromAsset"),
       body("async function updateAssetLifecycle", "async function createAssetDeliveryUrl"),
-      body("async function saveFogPreset", "async function applyFogPreset"),
-      body("async function deleteFogPreset", "async function addWall"),
+      body("async function saveFogPreset", "async function applyFogPreset", sceneToolsSource),
+      body("async function deleteFogPreset", "function renderFogPanel", sceneToolsSource),
       body("async function createAudioTrack", "async function uploadAudioTrack"),
       body("async function toggleAudioTrack", "async function deleteAudioTrack"),
       body("async function deleteAudioTrack", "function createBlankCanvasDemoRoll"),
@@ -38,7 +44,7 @@ describe("guarded tabletop mutation callers", () => {
     ]) expect(section).toContain("idempotencyKey:");
     expect(body("async function updateAssetMetadata", "async function setSceneBackgroundFromAsset")).toContain("expectedUpdatedAt: latest.updatedAt");
     expect(body("async function updateAssetLifecycle", "async function createAssetDeliveryUrl")).toContain("expectedUpdatedAt: latest.updatedAt");
-    expect(body("async function deleteFogPreset", "async function addWall")).toContain("?expectedUpdatedAt=");
+    expect(body("async function deleteFogPreset", "function renderFogPanel", sceneToolsSource)).toContain("?expectedUpdatedAt=");
     expect(body("async function toggleAudioTrack", "async function deleteAudioTrack")).toContain("expectedUpdatedAt: latest.updatedAt");
     expect(body("async function deleteAudioTrack", "function createBlankCanvasDemoRoll")).toContain("?expectedUpdatedAt=");
   });

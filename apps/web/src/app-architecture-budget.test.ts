@@ -29,12 +29,13 @@ const workspaceHooks = [
   ["use-combat-session.ts", "useCombatSession"],
   ["use-actor-compendium.ts", "useActorCompendium"],
   ["use-character-creation.tsx", "useCharacterCreation"],
-  ["use-character-advancement.tsx", "useCharacterAdvancement"]
+  ["use-character-advancement.tsx", "useCharacterAdvancement"],
+  ["use-scene-tools.tsx", "useSceneTools"]
 ] as const;
 
 describe("App shell architecture budget", () => {
   it("keeps the application shell below the decomposition budget", () => {
-    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(7_098);
+    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(6_470);
   });
 
   it.each(workspaceHooks)("keeps %s independent of the shell", (file, hook) => {

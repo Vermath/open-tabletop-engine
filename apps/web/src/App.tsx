@@ -1,3 +1,4 @@
+import { useSceneTools } from "./use-scene-tools.js";
 import { useActorCompendium } from "./use-actor-compendium.js";
 import { useCharacterCreation } from "./use-character-creation.js";
 import { useCharacterAdvancement } from "./use-character-advancement.js";
@@ -24,10 +25,9 @@ import { tokenRestorePayload } from "./token-restore.js";
 import { compendiumPlacementActions, type BoardAction, type PlacementAttempts } from "./compendium-placement-client.js";
 import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceScene, retrySceneSwitch } from "./workspace-states.js";
 import { resolveChatRecipientId } from "./chat-recipient.js";
-import { annotationTranslationDelta } from "@open-tabletop/core";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
-import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, AuditLog, ChatMessage, Combat, ContentImportBatch, ContentImportEntityKind, ContentImportSource, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, FogHistoryEntry, FogMode, FogPreset, Item, JournalCanonStatus, JournalEntry, MapAsset, MessageType, PermissionName, Proposal, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneTemplateShape, ScimAssignableRole, Token, TokenLayer, User, Visibility, VisionPoint, VisionPointSample, VisionPolygon } from "@open-tabletop/core";
+import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, AuditLog, ChatMessage, Combat, ContentImportBatch, ContentImportEntityKind, ContentImportSource, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, FogPreset, Item, JournalCanonStatus, JournalEntry, MapAsset, MessageType, PermissionName, Proposal, Scene, SceneAnnotation, ScimAssignableRole, Token, TokenLayer, User, Visibility, VisionPoint, VisionPolygon } from "@open-tabletop/core";
 import type { Dnd5eSrdSpellPreparationMutationResult, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
 import type { TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
 import { probabilityRange } from "@open-tabletop/dice-engine";
@@ -94,8 +94,7 @@ import { PersonalHotbar } from "./personal-hotbar.js";
 import { hotbarStoragePrefix } from "./personal-hotbar-state.js";
 import { prepareDeclarativeRoll, rollDeclarativeActor } from "./declarative-system-client.js";
 import { LiveMapLayerStack, LiveSceneCanvas } from "./live-scene-canvas.js";
-import { templateSpan } from "./projected-grid.js";
-import { MapSelectionStatus, MapZoomControls, Toolbar, annotationColor, annotationGroupKey, annotationToolLabel, annotationToolShowsSettings, battleMapZoomStep, clampBattleMapZoom, defaultAnnotationLayer, isUsableImageAsset, nextTokenLayer, tokenCenter, tokenCoordinatesFromCenter, tokenFrame, tokenLayer, tokenLayerLabel, tokenLayers, useAnnotationExpiryClock, type TokenFrame, type TokenMovePersistenceChange, type TokenSelectionOptions } from "./scene-canvas.js";
+import { MapSelectionStatus, MapZoomControls, Toolbar, battleMapZoomStep, clampBattleMapZoom, isUsableImageAsset, nextTokenLayer, tokenCoordinatesFromCenter, tokenFrame, tokenLayer, tokenLayerLabel, tokenLayers, useAnnotationExpiryClock, type TokenFrame, type TokenMovePersistenceChange, type TokenSelectionOptions } from "./scene-canvas.js";
 import { type CampaignPermissionTemplateId } from "./admin-data.js";
 import { MetricTile } from "./metric-tile.js";
 import { assetMatchesFolderFilter, contentImportEntityData, normalizeAssetFolderPath, type AssetLifecycleStatus, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
@@ -119,7 +118,7 @@ import { usePlayerPreview } from "./player-preview.js";
 import { PlayerPreviewPanel } from "./player-preview-panel.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
 import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConditionLabels, actorHitPoints, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, adjustedTemplateDamage, appendActorCondition, deathSaveStatusText, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, quickActorConditionIds, targetConditionLabels, tokenBrightVisionPatch, tokenDimVisionPatch, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type TokenVisionPatch } from "./actor-sheet-data.js";
-import { actorRailSubtitle, clampNumber, contentImportStatusClass, errorMessage, formatAdminList, formatCost, formatDuration, formatDurationSeconds, formatFogHistoryEntry, formatNumber, formatPercent, formatRollTermDetail, formatRollTermName, formatStorageBytes, formatTime, formatVisionPoint, formatVisionPointSample, jobStatusClass, registryHostLabel, prettyOriginId, readinessStatusClass, recordValue, rollTermTotal, safeProbabilityRange, slugId, stringArrayValue, stringValue, titleCaseLabel } from "./sheet-format.js";
+import { actorRailSubtitle, clampNumber, contentImportStatusClass, errorMessage, formatAdminList, formatCost, formatDuration, formatDurationSeconds, formatNumber, formatPercent, formatRollTermDetail, formatRollTermName, formatStorageBytes, formatTime, formatVisionPoint, jobStatusClass, registryHostLabel, prettyOriginId, readinessStatusClass, recordValue, rollTermTotal, safeProbabilityRange, slugId, stringArrayValue, stringValue, titleCaseLabel } from "./sheet-format.js";
 import { formatTokenSenses, parseTokenSenses } from "./actor-sheet-data.js";
 import { hasTokenDropData, readTokenDropData, setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
@@ -149,16 +148,14 @@ import { isTableToolsUpdate, withTableTools, type TableToolsUpdate } from "./tab
 import { CampaignCallControl } from "./call-panel.js";
 import { useStatusToasts } from "./status-toasts.js";
 import { mergeUniversalVttImportResult } from "./universal-vtt-import.js";
-import { assetTagsFromInput, compareScenesForDisplay, type ActiveAnnotationTool, type ActorActionCommitOptions, type AnnotationTool, type ChatExportFormat, type ChatModerationResolution, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
+import { assetTagsFromInput, compareScenesForDisplay, type ActorActionCommitOptions, type ChatExportFormat, type ChatModerationResolution, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
 
 const apiBase = import.meta.env.VITE_API_URL ?? "";
 const boardHistoryLimit = 50;
-const pingAnnotationTtlSeconds = 5;
 const aiAgentAuthRetryIntervalMs = 3_000;
 const aiAgentAuthRetryTimeoutMs = 10 * 60_000;
-export function hasUnmodeledMixedDamageType(value: string | undefined): boolean {
-  return (value ?? "").split(/[\/,]/).map((part) => part.trim()).filter(Boolean).length > 1;
-}
+
+export { hasUnmodeledMixedDamageType } from "./use-scene-tools.js";
 
 type AiAgentApprovalMode = "manual" | "auto";
 type AiGenerationJobKind = "map" | "token" | "tokenBatch";
@@ -185,8 +182,6 @@ interface AiAgentCodexAuthPrompt extends CodexAuthStart {
   message: string;
   opened: boolean;
 }
-
-const annotationLayers: SceneAnnotationLayer[] = ["measurement", "effects", "drawings", "notes"];
 
 function aiAgentApprovalModeStorageKey(campaignId: string, userId: string | null): string {
   return `otte:aiAgentApprovalMode:${campaignId || "none"}:${userId ?? "anonymous"}`;
@@ -334,22 +329,8 @@ export function App() {
   const [boardClipboardTokens, setBoardClipboardTokens] = useState<Token[]>([]);
   const boardSyncQueueRef = useRef(Promise.resolve());
   const [battleMapZoom, setBattleMapZoom] = useState(1);
-  const [fogBrushMode, setFogBrushMode] = useState<FogMode | null>(null);
-  const [annotationTool, setAnnotationTool] = useState<AnnotationTool>(null);
-  const [annotationPanelOpen, setAnnotationPanelOpen] = useState(false);
   const [gridCalibrationOpen, setGridCalibrationOpen] = useState(false);
   const [gridCalibrationPoints, setGridCalibrationPoints] = useState<VisionPoint[]>([]);
-  const [annotationLayer, setAnnotationLayer] = useState<SceneAnnotationLayer>("measurement");
-  const [annotationVisibility, setAnnotationVisibility] = useState<"public" | "gm">("public");
-  const [visibleAnnotationLayers, setVisibleAnnotationLayers] = useState<Record<SceneAnnotationLayer, boolean>>({ measurement: true, effects: true, drawings: true, notes: true });
-  const [annotationGroupLabel, setAnnotationGroupLabel] = useState("Session prep");
-  const [annotationGroupColor, setAnnotationGroupColor] = useState("#f97316");
-  const [templateShape, setTemplateShape] = useState<SceneTemplateShape>("circle");
-  const [templateSaveAbility, setTemplateSaveAbility] = useState("dexterity");
-  const [templateSaveDc, setTemplateSaveDc] = useState("");
-  const [templateDamageFormula, setTemplateDamageFormula] = useState("");
-  const [templateDamageType, setTemplateDamageType] = useState("");
-  const [annotationSnapToGrid, setAnnotationSnapToGrid] = useState(true);
   const [tab, setTab] = useState<InspectorTab>("actors");
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("live");
   const { inspectorOpen, setInspectorOpen, prepScenePreview, setPrepScenePreview, shortPhone, showScene } = useWorkspacePanelVisibility();
@@ -470,14 +451,6 @@ export function App() {
   const [chatVisibilityFilter, setChatVisibilityFilter] = useState<ChatMessage["visibility"] | "all">("all");
   const [controlledCreatureHandoff, setControlledCreatureHandoff] = useState<DndControlledCreatureActionHandoff>();
   const [lastDndRulesUndo, setLastDndRulesUndo] = useState<DndRulesMutationUndoDescriptor>();
-  const [fogPresetName, setFogPresetName] = useState("");
-  const [fogPresetMode, setFogPresetMode] = useState<"replace" | "append">("replace");
-  const [visionSampleX, setVisionSampleX] = useState("");
-  const [visionSampleY, setVisionSampleY] = useState("");
-  const [toolReport, setToolReport] = useState("");
-  const [toolReportTitle, setToolReportTitle] = useState("Fog and vision");
-  const fogToolPanel = useMovablePanel({ x: 88, y: 24 }, { width: 320, height: 240 }, { minWidth: 280, minHeight: 160 });
-  const annotationToolPanel = useMovablePanel({ x: 88, y: 24 }, { width: 312, height: 480 }, { minWidth: 280, minHeight: 280 });
   const [canvasAssetDragging, setCanvasAssetDragging] = useState(false);
   const tokenDropHandledRef = useRef(false);
   const blankCanvasDemoIdRef = useRef(0);
@@ -610,19 +583,6 @@ export function App() {
   const selectedSceneTokensNeedingArt = selectedSceneTokens.filter((token) => !token.imageAssetId && !pendingTokenArtProposalTokenIds.has(token.id));
   const isAiGeneratingMap = aiGenerationJobs.some((job) => job.kind === "map");
   const isAiGeneratingTokenArt = aiGenerationJobs.some((job) => job.kind === "token" || job.kind === "tokenBatch");
-  const sceneAnnotationHistory = [...(selectedScene?.annotationHistory ?? [])].sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-  const annotationLayerCounts = selectedCurrentAnnotations.reduce<Record<string, number>>((counts, annotation) => {
-    const layer = annotation.layer ?? defaultAnnotationLayer(annotation.kind);
-    counts[layer] = (counts[layer] ?? 0) + 1;
-    return counts;
-  }, {});
-  const annotationGroupCounts = selectedCurrentAnnotations.reduce<Record<string, number>>((counts, annotation) => {
-    const group = annotationGroupKey(annotation);
-    counts[group] = (counts[group] ?? 0) + 1;
-    return counts;
-  }, {});
-  const latestAreaTemplate = [...selectedCurrentAnnotations].reverse().find((annotation) => annotation.kind === "template");
-  const latestAreaTemplateHasMixedDamage = hasUnmodeledMixedDamageType(latestAreaTemplate?.templateDamageType);
   const canUpdateSelectedActor = hasPermission("actor.update") || (selectedActor?.ownerUserId === currentUserId && hasPermission("actor.updateOwned"));
   const actorRecords = useActorRecords({ snapshotRef, setSnapshot, realtimeSelectionRef, invalidateInFlightRefreshes, setStatus });
   const { applyActorToSnapshot, applyItemToSnapshot, applyCombatToSnapshot, reconcileStaleWriteConflict } = actorRecords;
@@ -1706,6 +1666,22 @@ export function App() {
 
   const inspectorWidth = useInspectorWidth();
   const { toasts, pushToast, dismissToast, dismissToastAction, dismissActionableToasts, setQuietStatus, reportError } = useStatusToasts({ status, setStatus, ready: snapshotReady, suppressedStatus: blankCanvasDemoNotice });
+  const {
+    objects: sceneObjects, fogBrushMode, setFogBrushMode, annotationTool, setAnnotationTool, setAnnotationPanelOpen,
+    visibleAnnotationLayers, templateShape, setAnnotationLayerVisible, toggleAnnotationTool, createSceneAnnotation,
+    deleteLatestAnnotation, deleteSceneAnnotation, moveSceneAnnotation, toggleFogBrush, paintFogStroke,
+    revealFog, hideFog, revealFogPolygon, undoFog, undoSceneEdit, showFogHistory, sampleVisionPoint,
+    saveFogPreset, applyFogPreset, deleteFogPreset, renderFogPanel, renderAnnotationPanel
+  } = useSceneTools({
+    selectedScene, selectedToken, selectedCurrentAnnotations, campaignId, sceneId, currentUserId,
+    snapshotRef, snapshot, realtimeSelectionRef, requests, refresh, hasPermission, applySceneToSnapshot,
+    setQuietStatus, setStatus, reportError,
+    closeCalibration() { setGridCalibrationOpen(false); setGridCalibrationPoints([]); }
+  });
+  const {
+    currentSceneForMutation, patchSceneChildMutation, deleteSceneWall, deleteSceneLight, toggleScenePortal,
+    addWall, addTerrainWall, addDoor, addWindow, addLight, addDarkness
+  } = sceneObjects;
   const {
     clearActorQueues, adjustActorHp, updateActorHp, updateActorData, awardActorXp,
     toggleActorCondition, adjustCombatVitals, deleteActor
@@ -3075,89 +3051,6 @@ export function App() {
     );
   }
 
-  function currentSceneForMutation(scene: Scene): Scene {
-    const candidate = snapshotRef.current.scenes.find((item) => item.id === scene.id);
-    return candidate && candidate.updatedAt > scene.updatedAt ? candidate : scene;
-  }
-
-  async function postSceneMutation(scene: Scene, path: string, input: Record<string, unknown>, scope: string): Promise<Scene> {
-    const latest = currentSceneForMutation(scene);
-    const payload = { ...input, expectedUpdatedAt: latest.updatedAt };
-    return runSharedMutation(() => apiPost<Scene>(path, payload, { idempotencyKey: sharedMutationIdempotencyKey(`${scope}:${latest.id}`, latest.updatedAt, payload) }), latest.campaignId, latest.id);
-  }
-
-  async function patchSceneChildMutation(scene: Scene, path: string, input: Record<string, unknown>, scope: string): Promise<Scene> {
-    const latest = currentSceneForMutation(scene);
-    const payload = { ...input, expectedUpdatedAt: latest.updatedAt };
-    return runSharedMutation(() => apiPatch<Scene>(path, payload, { idempotencyKey: sharedMutationIdempotencyKey(`${scope}:${latest.id}`, latest.updatedAt, payload) }), latest.campaignId, latest.id);
-  }
-
-  async function deleteSceneChildMutation(scene: Scene, path: string, scope: string): Promise<Scene> {
-    const latest = currentSceneForMutation(scene);
-    const separator = path.includes("?") ? "&" : "?";
-    return runSharedMutation(() => apiDelete<Scene>(`${path}${separator}expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`${scope}:${latest.id}`, latest.updatedAt, {}) }), latest.campaignId, latest.id);
-  }
-
-  async function revealFog() {
-    if (!selectedScene) return;
-    const center = selectedToken ? tokenCenter(selectedToken) : { x: selectedScene.width / 2, y: selectedScene.height / 2 };
-    const scene = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog`, {
-      x: center.x,
-      y: center.y,
-      radius: 160,
-      mode: "reveal",
-      hidden: false
-    }, "scene:fog:reveal");
-    applySceneToSnapshot(scene);
-    setQuietStatus("Fog updated");
-    await refresh();
-  }
-
-  async function hideFog() {
-    if (!selectedScene) return;
-    const center = selectedToken ? tokenCenter(selectedToken) : { x: selectedScene.width / 2, y: selectedScene.height / 2 };
-    const scene = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog`, {
-      x: center.x,
-      y: center.y,
-      radius: 95,
-      mode: "hide",
-      hidden: false
-    }, "scene:fog:hide");
-    applySceneToSnapshot(scene);
-    setQuietStatus("Fog hidden");
-    await refresh();
-  }
-
-  async function revealFogPolygon() {
-    if (!selectedScene) return;
-    const center = selectedToken ? tokenCenter(selectedToken) : { x: selectedScene.width / 2, y: selectedScene.height / 2 };
-    const radius = selectedScene.gridSize * 3;
-    const scene = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog`, {
-      shape: "polygon",
-      mode: "reveal",
-      points: [
-        { x: center.x, y: center.y - radius },
-        { x: center.x + radius, y: center.y },
-        { x: center.x, y: center.y + radius },
-        { x: center.x - radius, y: center.y }
-      ]
-    }, "scene:fog:polygon");
-    applySceneToSnapshot(scene);
-    setQuietStatus("Fog polygon revealed");
-    await refresh();
-  }
-
-  function toggleFogBrush(mode: FogMode) {
-    setGridCalibrationOpen(false); setGridCalibrationPoints([]);
-    setAnnotationTool(null);
-    setAnnotationPanelOpen(false);
-    setFogBrushMode((current) => {
-      const next = current === mode ? null : mode;
-      setQuietStatus(next ? `${next === "hide" ? "Hide" : "Reveal"} smooth fog brush active` : "Fog brush inactive");
-      return next;
-    });
-  }
-
   function selectCanvasTool() {
     setFogBrushMode(null);
     setAnnotationTool(null);
@@ -3259,354 +3152,6 @@ export function App() {
     setCanvasAssetId(assetId);
     const asset = snapshot.assets.find((item) => item.id === assetId);
     setQuietStatus(`${asset?.name ?? "Map"} selected`);
-  }
-
-  function setAnnotationLayerVisible(layer: SceneAnnotationLayer, visible: boolean) {
-    setVisibleAnnotationLayers((current) => ({ ...current, [layer]: visible }));
-    setQuietStatus(`${titleCaseLabel(layer)} annotations ${visible ? "shown" : "hidden"}`);
-  }
-
-  function toggleAnnotationTool(kind: ActiveAnnotationTool) {
-    setGridCalibrationOpen(false); setGridCalibrationPoints([]);
-    setFogBrushMode(null);
-    setToolReport("");
-    setToolReportTitle("Fog and vision");
-    const next = annotationTool === kind ? null : kind;
-    setAnnotationTool(next);
-    setAnnotationPanelOpen(Boolean(next && annotationToolShowsSettings(next)));
-    setQuietStatus(next ? `${annotationToolLabel(next)} tool active` : "Annotation tool inactive");
-  }
-
-  async function createSceneAnnotation(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number) {
-    if (!selectedScene || points.length === 0) return;
-    const scene = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations`, {
-      kind,
-      points,
-      radius,
-      color: annotationColor(kind),
-      label: annotationToolLabel(kind),
-      layer: annotationLayer,
-      visibility: hasPermission("token.reveal") ? annotationVisibility : "public",
-      groupLabel: annotationGroupLabel.trim() || undefined,
-      templateShape: kind === "template" ? templateShape : undefined,
-      templateSaveAbility: kind === "template" && templateSaveAbility !== "none" ? templateSaveAbility : undefined,
-      templateSaveDc: kind === "template" && templateSaveDc.trim() ? Number(templateSaveDc) : undefined,
-      templateDamageFormula: kind === "template" ? templateDamageFormula.trim() || undefined : undefined,
-      templateDamageType: kind === "template" ? templateDamageType.trim() || undefined : undefined,
-      snapToGrid: selectedScene.gridType !== "gridless" && kind !== "ruler" ? annotationSnapToGrid : false,
-      expiresInSeconds: kind === "ping" ? pingAnnotationTtlSeconds : undefined
-    }, `scene:annotation:create:${kind}`);
-    // Pings render locally the instant they are placed; skip the reconcile.
-    if (kind === "ping") {
-      setQuietStatus("Ping sent");
-      return;
-    }
-    applySceneToSnapshot(scene);
-    setQuietStatus(`${annotationToolLabel(kind)} added`);
-  }
-
-  async function deleteLatestAnnotation() {
-    if (!selectedScene) return;
-    const annotations = selectedCurrentAnnotations;
-    const annotation = annotations.at(-1);
-    if (!annotation) {
-      setStatus("No annotation to delete");
-      return;
-    }
-    applySceneToSnapshot(await deleteSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`, `scene:annotation:delete:${annotation.id}`));
-    setQuietStatus(`${annotationToolLabel(annotation.kind)} deleted`);
-  }
-
-  async function deleteAnnotationGroup(group: string) {
-    if (!selectedScene) return;
-    const annotations = selectedCurrentAnnotations.filter((annotation) => annotationGroupKey(annotation) === group);
-    if (annotations.length === 0) {
-      setStatus(`No annotations in ${group}`);
-      return;
-    }
-    let scene: Scene | undefined;
-    for (const annotation of annotations) {
-      scene = await deleteSceneChildMutation(scene ?? selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`, `scene:annotation:delete:${annotation.id}`);
-      applySceneToSnapshot(scene);
-    }
-    if (scene) applySceneToSnapshot(scene);
-    setStatus(`Deleted ${annotations.length} annotations in ${group}`);
-  }
-
-  async function nudgeAnnotationGroup(group: string) {
-    if (!selectedScene) return;
-    const annotations = selectedCurrentAnnotations.filter((annotation) => annotationGroupKey(annotation) === group);
-    if (annotations.length === 0) {
-      setStatus(`No annotations in ${group}`);
-      return;
-    }
-    const delta = Math.max(1, selectedScene.gridSize || 25);
-    let scene: Scene | undefined;
-    for (const annotation of annotations) {
-      scene = await patchSceneChildMutation(scene ?? selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`, {
-        points: annotation.points.map((point) => ({ x: point.x + delta, y: point.y }))
-      }, `scene:annotation:nudge:${annotation.id}`);
-      applySceneToSnapshot(scene);
-    }
-    if (scene) applySceneToSnapshot(scene);
-    setStatus(`Moved ${annotations.length} annotations in ${group}`);
-  }
-
-  async function recolorAnnotationGroup(group: string) {
-    if (!selectedScene) return;
-    const annotations = selectedCurrentAnnotations.filter((annotation) => annotationGroupKey(annotation) === group);
-    if (annotations.length === 0) {
-      setStatus(`No annotations in ${group}`);
-      return;
-    }
-    let scene: Scene | undefined;
-    for (const annotation of annotations) {
-      scene = await patchSceneChildMutation(scene ?? selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`, { color: annotationGroupColor }, `scene:annotation:recolor:${annotation.id}`);
-      applySceneToSnapshot(scene);
-    }
-    if (scene) applySceneToSnapshot(scene);
-    setStatus(`Recolored ${annotations.length} annotations in ${group}`);
-  }
-
-  async function setSceneAnnotationVisibility(annotation: SceneAnnotation, visibility: "public" | "gm") {
-    if (!selectedScene || !hasPermission("token.reveal")) return;
-    applySceneToSnapshot(await patchSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`, { visibility }, `scene:annotation:visibility:${annotation.id}`));
-    setStatus(`${annotationToolLabel(annotation.kind)} is now visible to ${visibility === "gm" ? "the GM only" : "everyone at the table"}`);
-  }
-
-  async function deleteSceneAnnotation(annotation: SceneAnnotation) {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await deleteSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`, `scene:annotation:delete:${annotation.id}`));
-    setQuietStatus(`${annotationToolLabel(annotation.kind)} deleted`);
-  }
-
-  async function deleteSceneWall(wallId: string) {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await deleteSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/walls/${wallId}`, `scene:wall:delete:${wallId}`));
-    setQuietStatus("Wall deleted");
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  async function toggleScenePortal(wall: Scene["walls"][number], toggleLock = false) {
-    if (!selectedScene || !hasPermission("scene.update") || (wall.kind !== "door" && wall.kind !== "window")) return;
-    if (toggleLock ? wall.kind !== "door" : wall.locked) return;
-    const patch = toggleLock ? { locked: !wall.locked } : { open: !wall.open };
-    const updated = await patchSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/walls/${wall.id}`, patch, `scene:wall:toggle:${wall.id}`).catch((error: unknown) => { reportError(error); return undefined; });
-    if (!updated) return;
-    applySceneToSnapshot(updated);
-    setQuietStatus(`${wall.kind === "door" ? "Door" : "Window"} ${toggleLock ? (patch.locked ? "locked" : "unlocked") : (patch.open ? "opened" : "closed")}`);
-    void refresh(campaignId, selectedScene.id, { syncStatus: false });
-  }
-
-  async function deleteSceneLight(lightId: string) {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await deleteSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/lights/${lightId}`, `scene:light:delete:${lightId}`));
-    setQuietStatus("Light deleted");
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  async function moveSceneAnnotation(annotation: SceneAnnotation, points: VisionPoint[]) {
-    if (!selectedScene || points.length === 0) return;
-    const patch: { points: VisionPoint[]; radius?: number } = { points };
-    if (annotation.kind === "template" && points.length >= 2 && !annotationTranslationDelta(annotation.points, points)) {
-      patch.radius = templateSpan(selectedScene, annotation.templateShape, points[0]!, points[1]!);
-    }
-    applySceneToSnapshot(await patchSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`, patch, `scene:annotation:move:${annotation.id}`));
-    setQuietStatus(`Moved ${annotationToolLabel(annotation.kind)} annotation`);
-  }
-
-  async function paintFogStroke(mode: FogMode, points: VisionPoint[]) {
-    if (!selectedScene || points.length === 0) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog`, {
-      shape: "brush",
-      mode,
-      brushRadius: Math.max(28, Math.min(110, selectedScene.gridSize * 1.35)),
-      points
-    }, `scene:fog:brush:${mode}`));
-    setQuietStatus(`${mode === "hide" ? "Hide" : "Reveal"} fog brush applied`);
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  async function undoFog() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog/undo`, {}, "scene:fog:undo"));
-    setStatus("Fog change undone");
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  async function undoSceneEdit() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/undo`, {}, "scene:undo"));
-    setStatus("Scene edit undone");
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  function closeFogToolPanel() {
-    setToolReport("");
-    setToolReportTitle("Fog and vision");
-    setFogBrushMode(null);
-    setQuietStatus("Fog tools closed");
-  }
-
-  async function showFogHistory() {
-    if (!selectedScene) return;
-    setAnnotationPanelOpen(false);
-    setAnnotationTool(null);
-    const history = await apiGet<FogHistoryEntry[]>(`/api/v1/scenes/${selectedScene.id}/fog/history`);
-    const recent = history.slice(-8).reverse();
-    setToolReportTitle("Fog history");
-    setToolReport(recent.length ? recent.map(formatFogHistoryEntry).join("\n") : "No fog history for this scene.");
-    setStatus("Fog history loaded");
-  }
-
-  async function sampleVisionPoint() {
-    if (!selectedScene) return;
-    setAnnotationPanelOpen(false);
-    setAnnotationTool(null);
-    const fallbackPoint = selectedToken ? tokenCenter(selectedToken) : { x: selectedScene.width / 2, y: selectedScene.height / 2 };
-    const point = {
-      x: visionSampleX.trim() ? Number(visionSampleX) : fallbackPoint.x,
-      y: visionSampleY.trim() ? Number(visionSampleY) : fallbackPoint.y
-    };
-    if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || point.x < 0 || point.y < 0 || point.x > selectedScene.width || point.y > selectedScene.height) {
-      setToolReportTitle("Vision sample");
-      setToolReport(`Point must be inside 0,0 to ${selectedScene.width},${selectedScene.height}.`);
-      return;
-    }
-    const sample = await apiGet<VisionPointSample>(`/api/v1/scenes/${selectedScene.id}/vision/sample?x=${Math.round(point.x)}&y=${Math.round(point.y)}`);
-    setToolReportTitle("Vision sample");
-    setToolReport(formatVisionPointSample(sample));
-    setStatus("Vision sample loaded");
-  }
-
-  async function saveFogPreset() {
-    if (!selectedScene) return;
-    const request = currentWorkspaceRequestIdentity();
-    const submittedName = fogPresetName;
-    const name = submittedName.trim() || `${selectedScene.name} fog preset`;
-    const payload = {
-      name,
-      sceneId: selectedScene.id,
-      expectedSceneUpdatedAt: (snapshotRef.current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene).updatedAt
-    };
-    const attemptScope = `fog-preset:${selectedScene.id}`;
-    const attempt = beginAppendMutation(attemptScope, payload);
-    await apiPost(`/api/v1/campaigns/${request.campaignId}/fog-presets`, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(attemptScope, attempt);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setFogPresetName((current) => current === submittedName ? "" : current);
-    setStatus("Fog preset saved");
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-  }
-
-  async function applyFogPreset() {
-    if (!selectedScene) return;
-    const preset = snapshot.fogPresets[0];
-    if (!preset) return;
-    const scene = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog/apply-preset`, {
-      presetId: preset.id,
-      mode: fogPresetMode
-    }, `scene:fog:preset:${preset.id}`);
-    applySceneToSnapshot(scene);
-    setStatus(`${fogPresetMode === "append" ? "Appended" : "Applied"} ${preset.name}`);
-    await refresh();
-  }
-
-  async function deleteFogPreset() {
-    const preset = snapshot.fogPresets[0];
-    if (!preset) return;
-    const latest = snapshotRef.current.fogPresets.find((candidate) => candidate.id === preset.id) ?? preset;
-    await runSharedMutation(() => apiDelete(`/api/v1/campaigns/${campaignId}/fog-presets/${preset.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, {
-      idempotencyKey: sharedMutationIdempotencyKey(`fog-preset:delete:${preset.id}`, latest.updatedAt, {})
-    }));
-    setStatus(`Deleted ${preset.name}`);
-    await refresh();
-  }
-
-  async function addWall() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/walls`, {
-      x1: Math.round(selectedScene.width * 0.25),
-      y1: Math.round(selectedScene.height * 0.28),
-      x2: Math.round(selectedScene.width * 0.75),
-      y2: Math.round(selectedScene.height * 0.28),
-      blocksVision: true
-    }, "scene:wall:add"));
-    setQuietStatus("Wall added");
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  async function addTerrainWall() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/walls`, {
-      x1: Math.round(selectedScene.width * 0.28),
-      y1: Math.round(selectedScene.height * 0.42),
-      x2: Math.round(selectedScene.width * 0.72),
-      y2: Math.round(selectedScene.height * 0.42),
-      blocksVision: true,
-      blocksMovement: false,
-      kind: "terrain"
-    }, "scene:wall:add-terrain"));
-    setQuietStatus("Terrain wall added");
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  async function addDoor() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/walls`, {
-      x1: Math.round(selectedScene.width * 0.42),
-      y1: Math.round(selectedScene.height * 0.34),
-      x2: Math.round(selectedScene.width * 0.58),
-      y2: Math.round(selectedScene.height * 0.34),
-      kind: "door",
-      open: false
-    }, "scene:wall:add-door"));
-    setStatus("Closed door added; double-click its handle to open it");
-    void refresh(campaignId, selectedScene.id, { syncStatus: false });
-  }
-
-  async function addWindow() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/walls`, {
-      x1: Math.round(selectedScene.width * 0.42),
-      y1: Math.round(selectedScene.height * 0.5),
-      x2: Math.round(selectedScene.width * 0.58),
-      y2: Math.round(selectedScene.height * 0.5),
-      kind: "window",
-      open: false
-    }, "scene:wall:add-window"));
-    setStatus("Closed window added; double-click its handle to open it");
-    void refresh(campaignId, selectedScene.id, { syncStatus: false });
-  }
-
-  async function addLight() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/lights`, {
-      x: selectedToken ? selectedToken.x + selectedToken.width / 2 : selectedScene.width / 2,
-      y: selectedToken ? selectedToken.y + selectedToken.height / 2 : selectedScene.height / 2,
-      radius: 210,
-      brightRadius: 80,
-      dimRadius: 210,
-      color: "#38bdf8",
-      intensity: 0.32
-    }, "scene:light:add"));
-    setStatus("Dual-zone light added");
-    void refresh(campaignId, selectedScene?.id ?? sceneId, { syncStatus: false });
-  }
-
-  async function addDarkness() {
-    if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/lights`, {
-      x: selectedToken ? selectedToken.x + selectedToken.width / 2 : selectedScene.width / 2,
-      y: selectedToken ? selectedToken.y + selectedToken.height / 2 : selectedScene.height / 2,
-      radius: 180,
-      color: "#111827",
-      intensity: 0.86,
-      kind: "darkness",
-      magical: true
-    }, "scene:light:add-darkness"));
-    setQuietStatus("Magical darkness added");
-    void refresh(campaignId, selectedScene.id, { syncStatus: false });
   }
 
   async function createAudioTrack(input: { name: string; url: string; kind: AudioTrack["kind"]; loop: boolean }) {
@@ -6238,178 +5783,8 @@ export function App() {
               {mapDockOpen && <LiveMapLayerStack visionStore={visionStore} vision={snapshot.vision} userId={currentUserId} scene={selectedScene} tokens={snapshot.tokens} activeTokenLayer={activeTokenLayer} visibleAnnotationLayers={visibleAnnotationLayers} onSelectTokenLayer={selectTokenLayer} onToggleAnnotationLayer={setAnnotationLayerVisible} />}
               {mapDockOpen && selectedScene && <TacticalMapAids key={`tactical:${selectedScene.id}`} scene={selectedScene} tokens={snapshot.tokens} canManage={hasPermission("scene.update")} canMoveTokens={hasPermission("token.move")} combat={activeCombat} onSceneChange={applySceneToSnapshot} onTokenChange={(token) => applyTokensToSnapshot([token])} onStatus={setStatus} />}
             </div>
-            {hasPermission("token.reveal") && <InterfaceSurface key={`fog:${campaignId}:${currentUserId}:${sceneId}`} open={Boolean(fogBrushMode || toolReport)} render={(closing) => (
-              <section className="table-tool-panel movable-panel" data-interface-exit={closing || undefined} inert={closing} aria-label="Fog and vision tools" style={fogToolPanel.style} {...fogToolPanel.panelProps}>
-                <header className="floating-panel-header table-tool-panel-header" title="Drag panel" {...fogToolPanel.dragHandleProps}>
-                  <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
-                  <div>
-                    <strong>{toolReport ? toolReportTitle : "Fog tools"}</strong>
-                    <span>{toolReport ? "Report output" : fogBrushMode ? `${titleCaseLabel(fogBrushMode)} brush active` : "Presets and vision samples"}</span>
-                  </div>
-                  <button className="icon-button" type="button" aria-label="Close fog and vision panel" title="Close" onClick={closeFogToolPanel}>
-                    <X size={15} />
-                  </button>
-                </header>
-                <input aria-label="Fog preset name" value={fogPresetName} placeholder="Preset name" onChange={(event) => setFogPresetName(event.target.value)} />
-                <select aria-label="Fog preset mode" value={fogPresetMode} onChange={(event) => setFogPresetMode(event.target.value as "replace" | "append")}>
-                  <option value="replace">Replace</option>
-                  <option value="append">Append</option>
-                </select>
-                <input aria-label="Vision sample x" value={visionSampleX} placeholder="X" onChange={(event) => setVisionSampleX(event.target.value)} />
-                <input aria-label="Vision sample y" value={visionSampleY} placeholder="Y" onChange={(event) => setVisionSampleY(event.target.value)} />
-                {toolReport && <pre>{toolReport}</pre>}
-                <button className="floating-panel-resize-handle" type="button" aria-label="Resize fog and vision panel" title="Resize panel" {...fogToolPanel.resizeHandleProps}>
-                  <Grip size={13} aria-hidden="true" />
-                </button>
-              </section>
-            )} />}
-            <InterfaceSurface key={`annotations:${campaignId}:${currentUserId}:${sceneId}`} open={Boolean(annotationPanelOpen && !fogBrushMode && annotationTool && annotationToolShowsSettings(annotationTool))} render={(closing) => (
-            <section className="table-tool-panel annotation-panel movable-panel" data-interface-exit={closing || undefined} inert={closing} aria-label="Annotation layers and history" style={annotationToolPanel.style} {...annotationToolPanel.panelProps}>
-              <header className="annotation-panel-header floating-panel-header" title="Drag panel" {...annotationToolPanel.dragHandleProps}>
-                <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
-                <div>
-                  <strong>Annotations</strong>
-                  <span>{annotationTool ? annotationToolLabel(annotationTool) + " settings" : ""}</span>
-                </div>
-                <button className="icon-button" type="button" aria-label="Close annotation settings" onClick={() => setAnnotationPanelOpen(false)}>
-                  <X size={15} />
-                </button>
-              </header>
-              <div className="annotation-panel-grid">
-              <select aria-label="Annotation layer" value={annotationLayer} onChange={(event) => setAnnotationLayer(event.target.value as SceneAnnotationLayer)}>
-                <option value="measurement">Measurement</option>
-                <option value="effects">Effects</option>
-                <option value="drawings">Drawings</option>
-                <option value="notes">Notes</option>
-              </select>
-              {hasPermission("token.reveal") && <label>Visible to <select aria-label="Annotation visibility" value={annotationVisibility} onChange={(event) => setAnnotationVisibility(event.target.value as "public" | "gm")}><option value="public">Everyone at the table</option><option value="gm">GM only</option></select></label>}
-              <input aria-label="Annotation group label" value={annotationGroupLabel} placeholder="Group label" onChange={(event) => setAnnotationGroupLabel(event.target.value)} />
-              <input aria-label="Annotation group color" type="color" value={annotationGroupColor} onChange={(event) => setAnnotationGroupColor(event.target.value)} />
-              <select aria-label="Template shape" value={templateShape} onChange={(event) => setTemplateShape(event.target.value as SceneTemplateShape)}>
-                <option value="circle">Circle</option>
-                <option value="line">Line</option>
-                <option value="cone">Cone</option>
-              </select>
-              <select aria-label="Template save ability" value={templateSaveAbility} onChange={(event) => setTemplateSaveAbility(event.target.value)}>
-                <option value="none">No save</option>
-                <option value="strength">Strength</option>
-                <option value="dexterity">Dexterity</option>
-                <option value="constitution">Constitution</option>
-                <option value="intelligence">Intelligence</option>
-                <option value="wisdom">Wisdom</option>
-                <option value="charisma">Charisma</option>
-              </select>
-              <input aria-label="Template save DC" type="number" min={1} max={40} value={templateSaveDc} placeholder="DC" onChange={(event) => setTemplateSaveDc(event.target.value)} />
-              <input aria-label="Template damage formula" value={templateDamageFormula} placeholder="Damage" onChange={(event) => setTemplateDamageFormula(event.target.value)} />
-              <input aria-label="Template damage type" value={templateDamageType} placeholder="Type" onChange={(event) => setTemplateDamageType(event.target.value)} />
-              {selectedScene?.gridType !== "gridless" ? <label className="inline-check">
-                <input type="checkbox" checked={annotationSnapToGrid} onChange={(event) => setAnnotationSnapToGrid(event.target.checked)} />
-                <span>Snap templates to grid</span>
-              </label> : <p className="account-summary">Gridless scene: template snapping and distance automation are off.</p>}
-              </div>
-              {hasPermission("token.reveal") && selectedOverlay?.type === "annotation" && selectedCurrentAnnotations.filter((annotation) => annotation.id === selectedOverlay.id).map((annotation) => (
-                <label key={annotation.id}>Selected {annotationToolLabel(annotation.kind)} visible to
-                  <select aria-label="Selected annotation visibility" value={annotation.visibility ?? "public"} onChange={(event) => setSceneAnnotationVisibility(annotation, event.target.value as "public" | "gm").catch((error) => reportError(error))}>
-                    <option value="public">Everyone at the table</option>
-                    <option value="gm">GM only</option>
-                  </select>
-                </label>
-              ))}
-              {hasUnmodeledMixedDamageType(templateDamageType) && <p className="admin-status" role="alert">Area templates automate one damage type. Add this template, roll the total, then use Reviewed typed damage for each mixed component.</p>}
-              <details className="annotation-panel-section">
-                <summary>Layer visibility</summary>
-              <div className="asset-pressure-list" role="group" aria-label="Annotation layer visibility">
-                {annotationLayers.map((layer) => (
-                  <label className="inline-check" key={layer}>
-                    <input type="checkbox" checked={visibleAnnotationLayers[layer]} onChange={(event) => setAnnotationLayerVisible(layer, event.target.checked)} />
-                    <span>Show {titleCaseLabel(layer)} annotations</span>
-                  </label>
-                ))}
-              </div>
-              <div className="asset-pressure-list" role="region" aria-label="Annotation layer summary">
-                {Object.keys(annotationLayerCounts).length === 0 ? (
-                  <span className="panel-empty">No annotations yet</span>
-                ) : (
-                  Object.entries(annotationLayerCounts).map(([layer, count]) => (
-                    <div className="operator-row tool-call-row" key={layer}>
-                      <span>{titleCaseLabel(layer)}</span>
-                      <strong>{formatNumber(count)}</strong>
-                    </div>
-                  ))
-                )}
-              </div>
-              </details>
-              <details className="annotation-panel-section">
-                <summary>Groups</summary>
-              <div className="asset-pressure-list" role="region" aria-label="Annotation group summary">
-                {Object.entries(annotationGroupCounts).slice(0, 4).map(([group, count]) => (
-                  <div className="operator-row tool-call-row" key={group}>
-                    <span>{group}</span>
-                    <strong>{formatNumber(count)}</strong>
-                    <button className="ghost-button" type="button" aria-label={`Nudge annotation group ${group}`} disabled={!hasPermission("scene.update")} onClick={() => nudgeAnnotationGroup(group).catch((error) => reportError(error))}>
-                      Nudge group
-                    </button>
-                    <button className="ghost-button" type="button" aria-label={`Recolor annotation group ${group}`} disabled={!hasPermission("scene.update")} onClick={() => recolorAnnotationGroup(group).catch((error) => reportError(error))}>
-                      Recolor group
-                    </button>
-                    <button className="ghost-button" type="button" aria-label={`Delete annotation group ${group}`} disabled={!hasPermission("scene.update")} onClick={() => deleteAnnotationGroup(group).catch((error) => reportError(error))}>
-                      Delete group
-                    </button>
-                  </div>
-                ))}
-              </div>
-              </details>
-              <details className="annotation-panel-section">
-                <summary>History</summary>
-              <div className="asset-pressure-list" role="region" aria-label="Annotation history">
-                {sceneAnnotationHistory.length === 0 ? (
-                  <span className="panel-empty">No annotation history yet</span>
-                ) : (
-                  sceneAnnotationHistory.slice(0, 3).map((entry) => (
-                    <div className="operator-row tool-call-row" key={entry.id}>
-                      <span>{titleCaseLabel(entry.action)} {annotationToolLabel(entry.kind)}{entry.visibility === "gm" ? " · GM only" : ""}</span>
-                      <strong>{entry.groupLabel ?? entry.groupId ?? titleCaseLabel(entry.layer ?? defaultAnnotationLayer(entry.kind))}</strong>
-                    </div>
-                  ))
-                )}
-              </div>
-              </details>
-              <details className="annotation-panel-section" open={Boolean(latestAreaTemplate)}>
-                <summary>Area template</summary>
-              <div className="asset-pressure-list" role="region" aria-label="Area template automation">
-                {latestAreaTemplate ? (
-                  <div className="operator-row tool-call-row">
-                    <span>{latestAreaTemplate.snapToGrid ? "Snapped" : "Free"} {titleCaseLabel(latestAreaTemplate.templateShape ?? "circle")} template</span>
-                    <strong>{formatNumber(latestAreaTemplate.affectedTokenIds?.length ?? 0)} affected - {latestAreaTemplate.rulesSystemId ?? "generic"}</strong>
-                  </div>
-                ) : (
-                  <span className="panel-empty">No area template automation yet</span>
-                )}
-                {latestAreaTemplate?.effectHint && <p className="account-summary">{latestAreaTemplate.effectHint}</p>}
-                {latestAreaTemplateHasMixedDamage && <p className="admin-status" role="alert">This template has an unmodeled mixed-damage rider. Rolling is available, but automatic apply is blocked so components are not flattened; use Reviewed typed damage.</p>}
-                {latestAreaTemplate ? (
-                  <div className="button-row">
-                    <button className="ghost-button" type="button" onClick={() => setTokenTargets(latestAreaTemplate.affectedTokenIds ?? [], true)}>
-                      Target affected
-                    </button>
-                    <button className="ghost-button" type="button" disabled={!latestAreaTemplate.templateDamageFormula} onClick={() => rollTemplateDamage(latestAreaTemplate).catch((error) => reportError(error))}>
-                      Roll damage
-                    </button>
-                    <button className="ghost-button" type="button" disabled={!latestAreaTemplate.templateDamageFormula || latestAreaTemplateHasMixedDamage || (latestAreaTemplate.affectedTokenIds?.length ?? 0) === 0 || (!hasPermission("actor.update") && !hasPermission("token.update"))} onClick={() => applyTemplateDamage(latestAreaTemplate).catch((error) => reportError(error))}>
-                      Apply damage
-                    </button>
-                    <button className="ghost-button" type="button" disabled={!latestAreaTemplate.templateDamageFormula || latestAreaTemplateHasMixedDamage || !latestAreaTemplate.templateSaveDc || !latestAreaTemplate.templateSaveAbility || latestAreaTemplate.templateSaveAbility === "none" || (latestAreaTemplate.affectedTokenIds?.length ?? 0) === 0 || (!hasPermission("actor.update") && !hasPermission("token.update"))} onClick={() => resolveTemplateSaves(latestAreaTemplate).catch((error) => reportError(error))}>
-                      Resolve saves
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-              </details>
-              <button className="floating-panel-resize-handle" type="button" aria-label="Resize annotation panel" title="Resize panel" {...annotationToolPanel.resizeHandleProps}>
-                <Grip size={13} aria-hidden="true" />
-              </button>
-            </section>
-            )} />
+            {hasPermission("token.reveal") && renderFogPanel()}
+            {renderAnnotationPanel({ selectedOverlay, setTokenTargets, rollTemplateDamage, applyTemplateDamage, resolveTemplateSaves })}
             {workspaceMode === "prep" && !fogBrushMode && tab === "content" && (
             <section className="table-tool-panel canvas-asset-dock" aria-label="Canvas asset picker">
               <details>
