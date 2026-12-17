@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Toolbar } from "./scene-canvas.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const campaignSettingsSource = readFileSync(resolve(__dirname, "use-campaign-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
 const sceneCreationSource = readFileSync(resolve(__dirname, "use-scene-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
 const accountSource = readFileSync(resolve(__dirname, "use-account-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
 const sessionEntrySource = readFileSync(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -69,7 +70,7 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain(".manage-scene-filter-panel {\n  position: sticky;");
     expect(stylesSource).toContain("grid-template-columns: minmax(180px, 0.8fr) minmax(220px, 1fr) auto auto;");
     expect(campaignSetupStepsSource).toContain('<textarea aria-label="Campaign description"');
-    expect(appSource).toContain('<textarea aria-label="Edit campaign description"');
+    expect(campaignSettingsSource).toContain('<textarea aria-label="Edit campaign description"');
     expect(stylesSource).toContain(".account-box textarea {\n  min-height: 82px;");
   });
 

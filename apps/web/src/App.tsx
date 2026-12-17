@@ -1,6 +1,7 @@
+import { useSceneLibrary } from "./use-scene-library.js";
+import { useSceneEditor } from "./use-scene-editor.js";
 import { useSceneCreation, type DemoSceneInput } from "./use-scene-creation.js";
-import { SceneBackgroundOptions, SceneSizePresets, SceneMapUpload } from "./scene-manager-fields.js";
-import { SceneComparisonPanel } from "./scene-comparison-panel.js";
+import { SceneMapUpload } from "./scene-manager-fields.js";
 import { useCampaignSettings } from "./use-campaign-settings.js";
 import { useCampaignSetup } from "./use-campaign-setup.js";
 import { useCampaignPeople } from "./use-campaign-people.js";
@@ -10,7 +11,6 @@ import { useSessionEntry } from "./use-session-entry.js";
 import { useCampaignArchives } from "./use-campaign-archives.js";
 import { useWorkspaceAdmin } from "./use-workspace-admin.js";
 import { useWorkspaceRequests } from "./use-workspace-requests.js";
-import { SceneSettingsForm } from "./scene-settings-form.js";
 import type { CharacterClaimOption } from "@open-tabletop/api-contracts";
 import { CharacterClaimPanel, submitCharacterChoice } from "./character-claim-panel.js";
 import { tokenRestorePayload } from "./token-restore.js";
@@ -20,11 +20,11 @@ import { resolveChatRecipientId } from "./chat-recipient.js";
 import { annotationTranslationDelta } from "@open-tabletop/core";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
-import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, AuditLog, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, ContentImportBatch, ContentImportEntityKind, ContentImportSource, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, FogHistoryEntry, FogMode, FogPreset, GridType, Item, JournalCanonStatus, JournalEntry, MapAsset, MessageType, PermissionName, Proposal, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneDuplicationPlan, SceneDuplicationRequest, SceneDuplicationResult, SceneTemplateShape, ScimAssignableRole, Token, TokenLayer, User, Visibility, VisionPoint, VisionPointSample, VisionPolygon } from "@open-tabletop/core";
+import type { Actor, AiMemoryFact, AiThread, AiToolCall, AudioTrack, AuditLog, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, ContentImportBatch, ContentImportEntityKind, ContentImportSource, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, FogHistoryEntry, FogMode, FogPreset, Item, JournalCanonStatus, JournalEntry, MapAsset, MessageType, PermissionName, Proposal, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneTemplateShape, ScimAssignableRole, Token, TokenLayer, User, Visibility, VisionPoint, VisionPointSample, VisionPolygon } from "@open-tabletop/core";
 import type { Dnd5eSrdCombatantSyncMutationResult, Dnd5eSrdCombatVitalsKind, Dnd5eSrdCombatVitalsMutationResult, Dnd5eSrdPendingAdvancement, Dnd5eSrdSpellPreparationMutationResult, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
 import type { TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
 import { probabilityRange } from "@open-tabletop/dice-engine";
-import { Activity, BookOpen, Bot, Boxes, Brain, BrickWall, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, Crosshair, Download, Eraser, Eye, FileText, Flame, Globe2, Grip, Hand, Image as ImageIcon, KeyRound, Layers, Lightbulb, MapPin, Maximize2, MessageSquare, Minimize2, Moon, Music, Paintbrush, PencilLine, Pentagon, Play, Plus, RefreshCw, RotateCcw, Ruler, ScrollText, Search, Send, Shield, Swords, Timer, Trash2, Triangle, Upload, UserCog, UserPlus, Users, UserX, WandSparkles, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Activity, BookOpen, Bot, Boxes, Brain, BrickWall, Check, ChevronDown, ChevronUp, Circle, Crosshair, Download, Eraser, Eye, Flame, Globe2, Grip, Hand, Image as ImageIcon, KeyRound, Layers, Lightbulb, MapPin, Maximize2, MessageSquare, Minimize2, Moon, Music, Paintbrush, PencilLine, Pentagon, Play, Plus, RefreshCw, RotateCcw, Ruler, ScrollText, Search, Send, Shield, Swords, Timer, Trash2, Triangle, Upload, UserCog, UserPlus, Users, WandSparkles, X, ZoomIn, ZoomOut } from "lucide-react";
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UniversalVttImportResult } from "./api.js";
@@ -59,18 +59,14 @@ import { applyPresenceEnvelope, parseRealtimePayload, realtimeSequenceDecision }
 import { settleWorkspaceLoreLoad } from "./workspace-lore-load.js";
 import { type WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { templateConePoints } from "./scene-annotations.js";
-import { normalizeSceneGridSize, normalizeSceneSizeValue, sceneDimensionsFromCells, type SceneSizePreset } from "./scene-size.js";
-import { sceneDeleteConfirmationMatches, sceneSelectionDestination } from "./scene-tabs.js";
-import { SceneManagerTabs } from "./scene-manager-tabs.js";
+import { sceneSelectionDestination } from "./scene-tabs.js";
 import { inspectorPanelNames, useWorkspacePanelVisibility, WorkspaceCampaignSwitcher, WorkspaceHeading, WorkspaceInspectorTabs, WorkspaceSceneTabs, WorkspaceViewControls, type InspectorTab } from "./workspace-navigation.js";
 import { placeMissingPartyTokens, ScenePartyPlacementControl } from "./scene-party-placement.js";
 import { assetFileType, isMapBackground, readLocalMapVideo } from "./map-media.js";
 import { SceneAtmosphere } from "./scene-atmosphere.js";
-import { MapThumbnail } from "./animated-map.js";
-import { createPreparedSceneMap, newPreparedSceneMapPayload, readSceneMapDimensions, reviewSceneMapPreparation, sceneMapBackgroundPayload, setPreparedSceneMap, uploadPreparedSceneMap, useSceneMapPreparation } from "./scene-map-preparation.js";
+import { newPreparedSceneMapPayload, readSceneMapDimensions, reviewSceneMapPreparation, sceneMapBackgroundPayload, setPreparedSceneMap, uploadPreparedSceneMap, useSceneMapPreparation } from "./scene-map-preparation.js";
 import { appendGridCalibrationPoint, GridCalibrationPanel, type GridCalibrationResult } from "./grid-calibration.js";
-import { sceneBackgroundChangePlan, sceneMapConfigurationChanged, sceneMapConfigurationMetadata } from "./scene-background-calibration.js";
-import { normalizeSceneGridType, normalizeSceneVisibilityMode, SceneGridFields, SceneVisibilityField, sceneGridSummary } from "./scene-grid-fields.js";
+import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { SceneDelegationPanel } from "./scene-delegation-panel.js";
 import { applyProfilePreferences, applyProfileUserToSnapshot, mostRecentProfileUser, ProfilePreferences, resolvedUserPreferences, updateUserProfile, type ProfileUpdateInput } from "./profile-preferences.js";
 import { HpBar } from "./hp-bar.js";
@@ -95,7 +91,7 @@ import { hotbarStoragePrefix } from "./personal-hotbar-state.js";
 import { prepareDeclarativeRoll, rollDeclarativeActor } from "./declarative-system-client.js";
 import { LiveMapLayerStack, LiveSceneCanvas } from "./live-scene-canvas.js";
 import { templateSpan } from "./projected-grid.js";
-import { MapSelectionStatus, MapZoomControls, Toolbar, annotationColor, annotationGroupKey, annotationToolLabel, annotationToolShowsSettings, battleMapZoomStep, clampBattleMapZoom, defaultAnnotationLayer, isUsableImageAsset, nextTokenLayer, sceneGridOverlayVisible, tokenCenter, tokenCoordinatesFromCenter, tokenFrame, tokenLayer, tokenLayerLabel, tokenLayers, useAnnotationExpiryClock, type TokenFrame, type TokenMovePersistenceChange, type TokenSelectionOptions } from "./scene-canvas.js";
+import { MapSelectionStatus, MapZoomControls, Toolbar, annotationColor, annotationGroupKey, annotationToolLabel, annotationToolShowsSettings, battleMapZoomStep, clampBattleMapZoom, defaultAnnotationLayer, isUsableImageAsset, nextTokenLayer, tokenCenter, tokenCoordinatesFromCenter, tokenFrame, tokenLayer, tokenLayerLabel, tokenLayers, useAnnotationExpiryClock, type TokenFrame, type TokenMovePersistenceChange, type TokenSelectionOptions } from "./scene-canvas.js";
 import { type CampaignPermissionTemplateId } from "./admin-data.js";
 import { MetricTile } from "./metric-tile.js";
 import { assetMatchesFolderFilter, contentImportEntityData, normalizeAssetFolderPath, type AssetLifecycleStatus, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
@@ -472,25 +468,6 @@ export function App() {
   const [canvasAssetPlacementCount, setCanvasAssetPlacementCount] = useState(1);
   const combatRewardAttemptRef = useRef<CombatRewardAttempt<CombatRewardRequestPayload> | null>(null);
   const encounterMonsterPlacementAttemptsRef = useRef(new Map<string, { idempotencyKey: string; input: EncounterMonsterPlacementBatchInput }>());
-  const [sceneEditName, setSceneEditName] = useState("");
-  const [sceneEditFolder, setSceneEditFolder] = useState("");
-  const [sceneEditWidth, setSceneEditWidth] = useState(1200);
-  const [sceneEditHeight, setSceneEditHeight] = useState(800);
-  const [sceneEditGridType, setSceneEditGridType] = useState<GridType>("square");
-  const [sceneEditGridSize, setSceneEditGridSize] = useState(50);
-  const [sceneEditVisibilityMode, setSceneEditVisibilityMode] = useState<NonNullable<Scene["visibilityMode"]>>("fog");
-  const [sceneEditActive, setSceneEditActive] = useState(false);
-  const [sceneEditBackgroundAssetId, setSceneEditBackgroundAssetId] = useState("");
-  const [sceneEditGridOverlayVisible, setSceneEditGridOverlayVisible] = useState(true);
-  const [sceneEditDirty, setSceneEditDirty] = useState(false);
-  const [sceneDuplicateName, setSceneDuplicateName] = useState("");
-  const [sceneFolderFilter, setSceneFolderFilter] = useState("all");
-  const [sceneSearch, setSceneSearch] = useState("");
-  const [bulkSceneFolder, setBulkSceneFolder] = useState("");
-  const [selectedPrepSceneIds, setSelectedPrepSceneIds] = useState<string[]>([]);
-  const [sceneDuplicationReview, setSceneDuplicationReview] = useState<{ request: SceneDuplicationRequest; plan: SceneDuplicationPlan }>();
-  const [sceneDuplicationBusy, setSceneDuplicationBusy] = useState(false);
-  const [sceneDeleteConfirm, setSceneDeleteConfirm] = useState("");
   const [newTokenName, setNewTokenName] = useState("");
   const [newTokenActorId, setNewTokenActorId] = useState("");
   const [newTokenDisposition, setNewTokenDisposition] = useState<Token["disposition"]>("neutral");
@@ -547,29 +524,42 @@ export function App() {
   const canManagePartyRolls = Boolean(currentMember && ["owner", "gm", "assistant_gm"].includes(currentMember.role) && currentMember.permissions.includes("combat.manage"));
   const playerPresentation = usePlayerPresentation(snapshot, campaignId, currentUserId, sessionTransportEpoch, realtimeConnectionKey);
   const hasPermission = (permission: PermissionName) => currentMember?.permissions.includes(permission) ?? false;
-  const orderedScenes = [...snapshot.scenes].sort(compareScenesForDisplay);
-  const accessibleScenes = hasPermission("scene.update") ? orderedScenes : orderedScenes.filter((scene) => scene.active);
-  const sceneFolderOptions = useMemo(() => [...new Set(accessibleScenes.map((scene) => scene.folder?.trim()).filter((folder): folder is string => Boolean(folder)))].sort((left, right) => left.localeCompare(right)), [accessibleScenes]);
-  const sceneFolderCounts = accessibleScenes.reduce<Record<string, number>>((counts, scene) => {
-    const folder = scene.folder?.trim() || "Unfiled";
-    counts[folder] = (counts[folder] ?? 0) + 1;
-    return counts;
-  }, {});
-  const normalizedSceneSearch = sceneSearch.trim().toLocaleLowerCase();
-  const visibleScenes = accessibleScenes
-    .filter((scene) => workspaceMode !== "prep" || worldFilterMatchesScene(scene, selectedWorldId))
-    .filter((scene) => sceneFolderFilter === "all" || scene.folder === sceneFolderFilter)
-    .filter((scene) => !normalizedSceneSearch || [scene.name, scene.folder ?? "", scene.id].some((value) => value.toLocaleLowerCase().includes(normalizedSceneSearch)));
-  const selectedPrepScenes = visibleScenes.filter((scene) => selectedPrepSceneIds.includes(scene.id));
+  const requests = useWorkspaceRequests(realtimeSelectionRef, snapshotRef, refresh);
+  const {
+    workspaceRequestIsCurrent, currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent,
+    beginWorkspaceBoundRequest, workspaceBoundRequestIsCurrent, finishWorkspaceBoundRequest,
+    cancelWorkspaceBoundRequest, abortWorkspaceRequests, runWorkspaceBoundAction,
+    beginAppendMutation, completeAppendMutation, runSharedMutation
+  } = requests;
+
+  const orderedScenes = useMemo(() => [...snapshot.scenes].sort(compareScenesForDisplay), [snapshot.scenes]);
+  const canUpdateScenes = hasPermission("scene.update");
+  const accessibleScenes = useMemo(() => canUpdateScenes ? orderedScenes : orderedScenes.filter((scene) => scene.active), [canUpdateScenes, orderedScenes]);
   const selectedScene = workspaceMode === "prep" && !sceneSwitchTarget
     ? selectedSceneForWorldFilter(accessibleScenes, sceneId, selectedWorldId)
     : accessibleScenes.find((scene) => scene.id === sceneId) ?? accessibleScenes.find((scene) => scene.active);
+  const sceneLibrary = useSceneLibrary({
+    campaignId, sceneId, selectedScene, orderedScenes, accessibleScenes, workspaceMode, selectedWorldId,
+    snapshotRef, runSharedMutation, refresh, hasPermission, setStatus, setSceneId
+  });
+  const {
+    visibleScenes, selectedPrepScenes, selectedPrepSceneIds, togglePrepSceneSelection,
+    resetSceneFilters, renderSceneFilters
+  } = sceneLibrary;
+  const { sceneEditDirty, clearSceneDeleteConfirm, renderSceneEditor } = useSceneEditor({
+    selectedScene, campaignId, sceneId, orderedScenes, accessibleScenes, snapshotRef, requests, refresh,
+    library: sceneLibrary, blankCanvasDemoOpen, sceneMapPreparation, createDemoScene, hasPermission,
+    applySceneToSnapshot, finishSceneBackgroundChange, setSceneId, setStatus,
+    onGridless() {
+      setGridCalibrationOpen(false);
+      setGridCalibrationPoints([]);
+    }
+  });
   const canPreviewPlayer = hasPermission("campaign.update") && hasPermission("actor.readPrivate") && (hasPermission("scene.update") || selectedScene?.permissions?.[currentUserId]?.includes("scene.update") === true);
   const playerPreview = usePlayerPreview({ campaignId, sceneId: selectedScene?.id, viewerId: currentUserId, canPreview: canPreviewPlayer, members: snapshot.members, revision: snapshot });
   const canonicalPrepSceneId = workspaceMode === "prep"
     ? canonicalSceneIdForWorldFilter(accessibleScenes, sceneId, selectedWorldId)
     : sceneId;
-  const selectedSceneIndex = orderedScenes.findIndex((scene) => scene.id === selectedScene?.id);
   const campaignMapAssets = snapshot.assets.filter(isMapBackground).sort((left, right) => left.name.localeCompare(right.name));
   const campaignImageAssets = campaignMapAssets.filter(isUsableImageAsset);
   const canvasAssetFolderOptions = [...new Set(campaignImageAssets.map((asset) => normalizeAssetFolderPath(asset.folder)).filter(Boolean))].sort((left, right) => left.localeCompare(right));
@@ -616,17 +606,6 @@ export function App() {
   const recentEndedCombats = snapshot.combats.filter((combat) => !combat.active).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).slice(0, 3);
   const chatRecipientOptions = snapshot.members.filter((member) => member.user.id !== currentUserId);
   const chatReplyTarget = snapshot.chat.find((message) => message.id === chatReplyToMessageId);
-  const sceneDeleteImpact = selectedScene
-    ? {
-        tokens: snapshot.tokens.filter((token) => token.sceneId === selectedScene.id).length,
-        sceneChatMessages: snapshot.chat.filter((message) => message.sceneId === selectedScene.id).length,
-        fogRegions: selectedScene.fog.length,
-        walls: selectedScene.walls.length,
-        lights: selectedScene.lights.length
-      }
-    : undefined;
-  const sceneDeleteTarget = selectedScene;
-  const sceneDeleteConfirmed = sceneDeleteConfirmationMatches(sceneDeleteTarget?.name, sceneDeleteConfirm);
   const activeScene = accessibleScenes.find((scene) => scene.active);
   const comparedSceneAnnotations = useMemo<SceneAnnotation[]>(() => {
     const annotations = [...(selectedScene?.annotations ?? [])];
@@ -873,14 +852,6 @@ export function App() {
     setSceneId(nextSceneId);
     if (nextUserId !== currentUserId) setCurrentUserId(nextUserId);
   }
-
-  const requests = useWorkspaceRequests(realtimeSelectionRef, snapshotRef, refresh);
-  const {
-    workspaceRequestIsCurrent, currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent,
-    beginWorkspaceBoundRequest, workspaceBoundRequestIsCurrent, finishWorkspaceBoundRequest,
-    cancelWorkspaceBoundRequest, abortWorkspaceRequests, runWorkspaceBoundAction,
-    beginAppendMutation, completeAppendMutation, runSharedMutation
-  } = requests;
 
   async function refresh(nextCampaignId = campaignId, nextSceneId = sceneId, options: { syncStatus?: boolean; selectSceneOnLoad?: () => boolean; sceneWorldId?: string } = {}) {
     if (blankCanvasDemoOpen) {
@@ -1254,11 +1225,6 @@ export function App() {
     if (blankCanvasDemoOpen) return;
     persistStoredId("otte:selectedCampaignId", campaignId);
   }, [blankCanvasDemoOpen, campaignId]);
-
-  useEffect(() => {
-    setSceneDuplicationReview(undefined);
-    setSceneDuplicationBusy(false);
-  }, [campaignId]);
 
   const { renderArchivesPanel, archiveReportReady } = useCampaignArchives({
     snapshotRef, snapshotReady, campaignId, selectedCampaign, canManageArchives,
@@ -1848,34 +1814,6 @@ export function App() {
     }
   });
 
-  // Hydrate clean fields before the browser can deliver another edit.
-  useLayoutEffect(() => {
-    if (!selectedScene) return;
-    if (sceneEditDirty) return;
-    setSceneEditName(selectedScene.name);
-    setSceneEditFolder(selectedScene.folder ?? "");
-    setSceneEditWidth(selectedScene.width);
-    setSceneEditHeight(selectedScene.height);
-    setSceneEditGridType(normalizeSceneGridType(selectedScene.gridType));
-    setSceneEditGridSize(selectedScene.gridSize);
-    setSceneEditVisibilityMode(normalizeSceneVisibilityMode(selectedScene.visibilityMode));
-    setSceneEditActive(selectedScene.active);
-    setSceneEditBackgroundAssetId(selectedScene.backgroundAssetId ?? "");
-    setSceneEditGridOverlayVisible(sceneGridOverlayVisible(selectedScene));
-    setSceneDuplicateName(`${selectedScene.name} Copy`);
-    if (selectedScene.gridType === "gridless") { setGridCalibrationOpen(false); setGridCalibrationPoints([]); }
-  }, [sceneEditDirty, selectedScene?.id, selectedScene?.name, selectedScene?.folder, selectedScene?.width, selectedScene?.height, selectedScene?.gridType, selectedScene?.gridSize, selectedScene?.visibilityMode, selectedScene?.active, selectedScene?.backgroundAssetId, selectedScene?.metadata]);
-
-  useEffect(() => {
-    setSceneEditDirty(false);
-    setSceneDeleteConfirm("");
-  }, [selectedScene?.id]);
-
-  useEffect(() => {
-    if (sceneFolderFilter === "all") return;
-    if (!sceneFolderOptions.includes(sceneFolderFilter)) setSceneFolderFilter("all");
-  }, [sceneFolderFilter, sceneFolderOptions]);
-
   const { clearAccountSecurityState, renderAccountSettings } = useAccountSettings({
     credentials, requests, snapshot, setSnapshot, authRequired, blankCanvasDemoOpen, sceneId,
     setStatus, refresh, selectWorkspaceContext, blockCampaignSetupNavigation, blockUnsavedSceneDraft, cancelInviteAcceptance
@@ -2092,26 +2030,6 @@ export function App() {
     });
   }
 
-  function applySceneEditSizePreset(preset: SceneSizePreset): void {
-    const gridSize = normalizeSceneGridSize(sceneEditGridSize, selectedScene?.gridSize ?? 50);
-    const dimensions = sceneDimensionsFromCells(preset, gridSize);
-    setSceneEditDirty(true);
-    setSceneEditWidth(dimensions.width);
-    setSceneEditHeight(dimensions.height);
-  }
-
-  function sceneFormValue(form: HTMLFormElement | undefined, name: string, fallback: string): string {
-    const field = form?.elements.namedItem(name) as { value?: unknown } | null;
-    if (typeof field?.value === "string") return field.value;
-    return fallback;
-  }
-
-  function sceneFormChecked(form: HTMLFormElement | undefined, name: string, fallback: boolean): boolean {
-    const field = form?.elements.namedItem(name) as { checked?: unknown } | null;
-    if (typeof field?.checked === "boolean") return field.checked;
-    return fallback;
-  }
-
   function createDemoScene(input: DemoSceneInput): Scene {
     const timestamp = new Date().toISOString();
     return { ...input, id: nextBlankCanvasDemoId("scn_demo"), campaignId, sortOrder: input.sortOrder ?? (Math.max(0, ...snapshotRef.current.scenes.map((scene) => scene.sortOrder)) + 1), walls: [], lights: [], fog: [], annotations: [], createdAt: timestamp, updatedAt: timestamp };
@@ -2122,100 +2040,13 @@ export function App() {
     invalidateInFlightRefreshes();
     setSnapshot((current) => ({ ...current, ...mergeUniversalVttImportResult(current, result) }));
     setUniversalVttImportOpen(false);
-    setSceneFolderFilter("all");
-    setSceneSearch("");
+    resetSceneFilters();
     setSelectedWorldId("all");
     realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: result.scene.id };
     setSceneId(result.scene.id);
     setWorkspaceMode("prep");
     showScene();
     setStatus(`${result.scene.name} ${result.deduplicated ? "import confirmed" : "imported"}; ready in preparation${result.warnings.length ? ` · ${result.warnings.length} import notes reviewed` : ""}`);
-  }
-
-  async function saveSceneSettings(form?: HTMLFormElement) {
-    if (!selectedScene) return;
-    const targetScene = selectedScene;
-    const draftName = sceneFormValue(form, "sceneEditName", sceneEditName);
-    const draftFolder = sceneFormValue(form, "sceneEditFolder", sceneEditFolder);
-    const draftWidth = Number(sceneFormValue(form, "sceneEditWidth", String(sceneEditWidth)));
-    const draftHeight = Number(sceneFormValue(form, "sceneEditHeight", String(sceneEditHeight)));
-    const draftGridType = normalizeSceneGridType(sceneFormValue(form, "sceneEditGridType", sceneEditGridType));
-    const draftGridSize = Number(sceneFormValue(form, "sceneEditGridSize", String(sceneEditGridSize)));
-    const draftVisibilityMode = normalizeSceneVisibilityMode(sceneFormValue(form, "sceneEditVisibilityMode", sceneEditVisibilityMode));
-    const draftBackgroundAssetId = sceneFormValue(form, "sceneEditBackgroundAssetId", sceneEditBackgroundAssetId);
-    const draftActive = sceneFormChecked(form, "sceneEditActive", sceneEditActive);
-    const draftGridOverlayVisible = sceneFormChecked(form, "sceneEditGridOverlayVisible", sceneEditGridOverlayVisible);
-    const normalizedDraftGridSize = normalizeSceneGridSize(draftGridSize, targetScene.gridSize);
-    const mapConfiguration = { backgroundAssetId: draftBackgroundAssetId || null, gridType: draftGridType, gridSize: normalizedDraftGridSize, width: Math.max(1, normalizeSceneSizeValue(draftWidth, targetScene.width)), height: Math.max(1, normalizeSceneSizeValue(draftHeight, targetScene.height)) };
-    const backgroundChanged = Boolean(draftBackgroundAssetId && draftBackgroundAssetId !== targetScene.backgroundAssetId);
-    const scope = `scene-settings-map:${targetScene.id}`;
-    const attempt = beginAppendMutation(scope, { sceneId: targetScene.id, assetId: draftBackgroundAssetId });
-    await runWorkspaceBoundAction(
-      async (request) => {
-        let gridOrigin: Scene["gridOrigin"];
-        if (backgroundChanged) {
-          const asset = snapshotRef.current.assets.find((candidate) => candidate.id === draftBackgroundAssetId);
-          if (!asset) throw new Error("Reload the selected background asset before saving scene settings.");
-          const input = { scene: targetScene, tokens: snapshotRef.current.tokens, asset, canCreateScene: hasPermission("scene.create"), signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey, review: sceneMapPreparation.review };
-          const preparation = await reviewSceneMapPreparation(input);
-          if (preparation.choice === "cancel") return undefined;
-          if (preparation.choice === "new-scene") {
-            if (!input.canCreateScene || !preparation.dimensions) throw new Error("Creating a map-sized scene requires scene.create permission and readable map dimensions.");
-            const scene = blankCanvasDemoOpen ? createDemoScene(newPreparedSceneMapPayload(targetScene, asset, preparation.dimensions, attempt.idempotencyKey)) : await createPreparedSceneMap({ ...input, dimensions: preparation.dimensions });
-            return { scene, created: true };
-          }
-          const dimensions = preparation.prepared ? targetScene : preparation.dimensions;
-          if (dimensions) { mapConfiguration.width = dimensions.width; mapConfiguration.height = dimensions.height; }
-          if (!preparation.prepared) gridOrigin = { x: 0, y: 0 };
-        }
-        const payload = {
-          name: draftName.trim() || targetScene.name,
-          folder: draftFolder.trim() || null,
-          width: mapConfiguration.width,
-          height: mapConfiguration.height,
-          gridType: draftGridType,
-          visibilityMode: draftVisibilityMode,
-          ...(draftGridType !== "gridless" ? { gridSize: normalizedDraftGridSize } : {}),
-          ...(gridOrigin ? { gridOrigin } : {}),
-          backgroundAssetId: draftBackgroundAssetId || null,
-          active: draftActive,
-          metadata: sceneMapConfigurationMetadata(targetScene, mapConfiguration, draftGridOverlayVisible),
-          expectedUpdatedAt: targetScene.updatedAt
-        };
-        if (blankCanvasDemoOpen) {
-          const { expectedUpdatedAt: _revision, ...changes } = payload;
-          return { scene: { ...targetScene, ...changes, folder: changes.folder ?? undefined, backgroundAssetId: changes.backgroundAssetId ?? undefined, updatedAt: new Date().toISOString() }, created: false };
-        }
-        return { scene: await apiPatch<Scene>(`/api/v1/scenes/${targetScene.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:update:${targetScene.id}`, targetScene.updatedAt, payload) }), created: false };
-      },
-      async (result, request) => {
-        completeAppendMutation(scope, attempt);
-        if (!result) { setStatus("The map is kept in the library. Scene settings are still unsaved."); return; }
-        const scene = result.scene;
-        if (result.created) {
-          applySceneToSnapshot(scene);
-          await refresh(request.campaignId, targetScene.id, { syncStatus: false });
-          setStatus(`${scene.name} created at map size. Your existing scene settings are still unsaved.`);
-          return;
-        }
-        applySceneToSnapshot(scene);
-        setSceneEditDirty(false);
-        setSceneId(scene.id);
-        setSceneEditName(scene.name);
-        setSceneEditFolder(scene.folder ?? "");
-        setSceneEditWidth(scene.width);
-        setSceneEditHeight(scene.height);
-        setSceneEditGridType(normalizeSceneGridType(scene.gridType));
-        setSceneEditGridSize(scene.gridSize);
-        setSceneEditVisibilityMode(normalizeSceneVisibilityMode(scene.visibilityMode));
-        setSceneEditActive(scene.active);
-        setSceneEditBackgroundAssetId(scene.backgroundAssetId ?? "");
-        setSceneEditGridOverlayVisible(sceneGridOverlayVisible(scene));
-        setSceneDuplicateName(`${scene.name} Copy`);
-        if (sceneMapConfigurationChanged(targetScene, mapConfiguration)) finishSceneBackgroundChange(scene, snapshotRef.current.assets.find((asset) => asset.id === scene.backgroundAssetId)?.name ?? "Scene map", { navigateToPrep: false }); else setStatus(`${scene.name} updated`);
-        await refresh(request.campaignId, scene.id, { syncStatus: false });
-      }
-    );
   }
 
   async function applySceneGridCalibration(calibration: GridCalibrationResult): Promise<void> {
@@ -2246,267 +2077,6 @@ export function App() {
     );
   }
 
-  function discardSceneEdits() {
-    if (!selectedScene) return;
-    setSceneEditName(selectedScene.name);
-    setSceneEditFolder(selectedScene.folder ?? "");
-    setSceneEditWidth(selectedScene.width);
-    setSceneEditHeight(selectedScene.height);
-    setSceneEditGridType(normalizeSceneGridType(selectedScene.gridType));
-    setSceneEditGridSize(selectedScene.gridSize);
-    setSceneEditActive(selectedScene.active);
-    setSceneEditBackgroundAssetId(selectedScene.backgroundAssetId ?? "");
-    setSceneEditGridOverlayVisible(sceneGridOverlayVisible(selectedScene));
-    setSceneEditDirty(false);
-    setStatus("Unsaved scene changes discarded");
-  }
-
-  async function moveVisibleScenesToFolder() {
-    if (sceneEditDirty) {
-      setStatus("Save or discard scene changes before moving scenes");
-      return;
-    }
-    if (visibleScenes.length === 0) {
-      setStatus("No visible scenes to move");
-      return;
-    }
-    const folder = bulkSceneFolder.trim();
-    const nextSceneId = selectedScene?.id ?? visibleScenes[0]?.id ?? "";
-    for (const scene of visibleScenes) {
-      const payload = { folder: folder || null, expectedUpdatedAt: scene.updatedAt };
-      await runSharedMutation(() => apiPatch<Scene>(`/api/v1/scenes/${scene.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:folder:${scene.id}`, scene.updatedAt, payload) }), scene.campaignId, scene.id);
-    }
-    setSceneFolderFilter(folder || "all");
-    setSceneSearch("");
-    setStatus(`Moved ${visibleScenes.length} visible scenes to ${folder || "Unfiled"}`);
-    await refresh(campaignId, nextSceneId);
-  }
-
-  function togglePrepSceneSelection(sceneIdToToggle: string, checked: boolean) {
-    setSceneDuplicationReview(undefined);
-    setSelectedPrepSceneIds((current) => {
-      if (checked) return current.includes(sceneIdToToggle) ? current : [...current, sceneIdToToggle];
-      return current.filter((id) => id !== sceneIdToToggle);
-    });
-  }
-
-  function selectVisiblePrepScenes() {
-    const nextIds = visibleScenes.map((scene) => scene.id);
-    setSceneDuplicationReview(undefined);
-    setSelectedPrepSceneIds(nextIds);
-    setStatus(`Selected ${nextIds.length} visible scenes`);
-  }
-
-  function clearPrepSceneSelection() {
-    setSceneDuplicationReview(undefined);
-    setSelectedPrepSceneIds([]);
-    setStatus("Cleared scene selection");
-  }
-
-  async function moveSelectedPrepScenesToFolder() {
-    if (sceneEditDirty) {
-      setStatus("Save or discard scene changes before moving scenes");
-      return;
-    }
-    if (selectedPrepScenes.length === 0) {
-      setStatus("No selected scenes to move");
-      return;
-    }
-    const folder = bulkSceneFolder.trim();
-    const nextSceneId = selectedScene?.id ?? selectedPrepScenes[0]?.id ?? "";
-    for (const scene of selectedPrepScenes) {
-      const payload = { folder: folder || null, expectedUpdatedAt: scene.updatedAt };
-      await runSharedMutation(() => apiPatch<Scene>(`/api/v1/scenes/${scene.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:folder:${scene.id}`, scene.updatedAt, payload) }), scene.campaignId, scene.id);
-    }
-    setSceneFolderFilter(folder || "all");
-    setSceneSearch("");
-    setSelectedPrepSceneIds(selectedPrepScenes.map((scene) => scene.id));
-    setStatus(`Moved ${selectedPrepScenes.length} selected scenes to ${folder || "Unfiled"}`);
-    await refresh(campaignId, nextSceneId);
-  }
-
-  async function duplicateSelectedPrepScenes() {
-    if (sceneEditDirty) {
-      setStatus("Save or discard scene changes before duplicating scenes");
-      return;
-    }
-    if (selectedPrepScenes.length === 0) {
-      setStatus("No selected scenes to duplicate");
-      return;
-    }
-    const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === campaignId);
-    if (!targetCampaign) throw new Error("Campaign is unavailable. Refresh and try again.");
-    const currentSources = selectedPrepScenes.map((scene) => snapshotRef.current.scenes.find((candidate) => candidate.id === scene.id && candidate.campaignId === campaignId));
-    if (currentSources.some((scene) => !scene)) throw new Error("A selected scene is unavailable. Refresh and try again.");
-    const operationId = `scene-duplication:${window.crypto.randomUUID()}`;
-    const request: SceneDuplicationRequest = {
-      operationId,
-      expectedUpdatedAt: targetCampaign.updatedAt,
-      sources: currentSources.map((scene) => ({ sceneId: scene!.id, expectedUpdatedAt: scene!.updatedAt })),
-    };
-    setSceneDuplicationBusy(true);
-    try {
-      const result = await runSharedMutation(
-        () => apiPost<SceneDuplicationResult>(`/api/v1/campaigns/${campaignId}/scene-duplications`, { ...request, dryRun: true }, { idempotencyKey: `${operationId}:preview` }),
-        campaignId,
-        selectedScene?.id,
-      );
-      setSceneDuplicationReview({ request, plan: result.plan });
-      setStatus(`Reviewed ${result.plan.counts.scenes} scene copies and ${result.plan.skippedReferences.length} skipped references`);
-    } finally {
-      setSceneDuplicationBusy(false);
-    }
-  }
-
-  async function confirmSelectedPrepSceneDuplication() {
-    if (!sceneDuplicationReview || sceneDuplicationBusy) return;
-    const { request } = sceneDuplicationReview;
-    setSceneDuplicationBusy(true);
-    try {
-      const result = await runSharedMutation(
-        () => apiPost<SceneDuplicationResult>(`/api/v1/campaigns/${campaignId}/scene-duplications`, { ...request, dryRun: false }, { idempotencyKey: `${request.operationId}:commit` }),
-        campaignId,
-        selectedScene?.id,
-      );
-      const nextScene = result.scenes.at(-1);
-      setSceneFolderFilter("all");
-      setSceneSearch("");
-      setSelectedPrepSceneIds(result.scenes.map((scene) => scene.id));
-      setSceneDuplicationReview(undefined);
-      if (nextScene) setSceneId(nextScene.id);
-      setStatus(`Duplicated ${result.plan.counts.scenes} scenes, ${result.plan.counts.tokens} tokens, and ${result.plan.counts.actors} actors atomically`);
-      await refresh(campaignId, nextScene?.id ?? selectedScene?.id ?? sceneId);
-    } finally {
-      setSceneDuplicationBusy(false);
-    }
-  }
-
-  function renderSceneDuplicationReview() {
-    if (!sceneDuplicationReview) return null;
-    const sceneCopies = sceneDuplicationReview.plan.copies.filter((copy) => copy.collection === "scenes");
-    return (
-      <section className="asset-pressure-list" aria-label="Scene duplication review">
-        <div className="operator-row tool-call-row">
-          <span>Atomic copy plan</span>
-          <strong>{formatNumber(sceneDuplicationReview.plan.counts.scenes)} scenes / {formatNumber(sceneDuplicationReview.plan.counts.tokens)} tokens / {formatNumber(sceneDuplicationReview.plan.counts.actors)} actors</strong>
-        </div>
-        <ul aria-label="Planned scene copies">
-          {sceneCopies.map((copy) => <li key={copy.targetId}>{copy.sourceName ?? copy.sourceId} to {copy.targetName ?? copy.targetId}</li>)}
-        </ul>
-        {sceneDuplicationReview.plan.skippedReferences.length > 0 && (
-          <>
-            <p className="account-summary">Skipped references are left unchanged:</p>
-            <ul aria-label="Skipped scene duplication references">
-              {sceneDuplicationReview.plan.skippedReferences.map((reference) => <li key={`${reference.collection}:${reference.id}`}>{reference.collection} {reference.id}: {reference.reason.replaceAll("_", " ")}</li>)}
-            </ul>
-          </>
-        )}
-        <div className="button-row">
-          <button className="ghost-button" type="button" disabled={sceneDuplicationBusy} onClick={() => confirmSelectedPrepSceneDuplication().catch((error) => reportError(error))}>
-            Confirm duplicate selected scenes
-          </button>
-          <button className="ghost-button" type="button" disabled={sceneDuplicationBusy} onClick={() => setSceneDuplicationReview(undefined)}>
-            Cancel duplication
-          </button>
-        </div>
-      </section>
-    );
-  }
-
-  async function moveSelectedScene(direction: "up" | "down") {
-    if (!selectedScene) return;
-    const currentIndex = orderedScenes.findIndex((scene) => scene.id === selectedScene.id);
-    const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
-    const targetScene = orderedScenes[targetIndex];
-    if (currentIndex < 0 || !targetScene) return;
-    const targetPayload = { sortOrder: currentIndex + 1, expectedUpdatedAt: targetScene.updatedAt };
-    await runSharedMutation(() => apiPatch<Scene>(`/api/v1/scenes/${targetScene.id}`, targetPayload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:sort:${targetScene.id}`, targetScene.updatedAt, targetPayload) }), campaignId, targetScene.id);
-    const selectedPayload = { sortOrder: targetIndex + 1, expectedUpdatedAt: selectedScene.updatedAt };
-    const scene = await runSharedMutation(() => apiPatch<Scene>(`/api/v1/scenes/${selectedScene.id}`, selectedPayload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:sort:${selectedScene.id}`, selectedScene.updatedAt, selectedPayload) }), campaignId, selectedScene.id);
-    setStatus(`${scene.name} moved ${direction}`);
-    await refresh(campaignId, scene.id);
-  }
-
-  async function activateSelectedScene() {
-    if (!selectedScene) return;
-    const payload = { active: true, expectedUpdatedAt: selectedScene.updatedAt };
-    const scene = await runSharedMutation(() => apiPatch<Scene>(`/api/v1/scenes/${selectedScene.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:activate:${selectedScene.id}`, selectedScene.updatedAt, payload) }), campaignId, selectedScene.id);
-    applySceneToSnapshot(scene);
-    setSceneId(scene.id);
-    setSceneEditActive(true);
-    setStatus(`${scene.name} activated`);
-    await refresh(campaignId, scene.id);
-  }
-
-  async function duplicateSelectedScene() {
-    if (!selectedScene || sceneDuplicationBusy) return;
-    if (sceneEditDirty) {
-      setStatus("Save or discard scene changes before duplicating this scene");
-      return;
-    }
-    const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedScene.campaignId);
-    if (!targetCampaign) throw new Error("Campaign is unavailable. Refresh and try again.");
-    const sourceScene = snapshotRef.current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene;
-    const operationId = `scene-duplication:${window.crypto.randomUUID()}`;
-    const request: SceneDuplicationRequest = {
-      operationId,
-      expectedUpdatedAt: targetCampaign.updatedAt,
-      sources: [{
-        sceneId: sourceScene.id,
-        expectedUpdatedAt: sourceScene.updatedAt,
-        name: sceneDuplicateName.trim() || `${sourceScene.name} Copy`,
-      }],
-    };
-    setSceneDuplicationBusy(true);
-    try {
-      const result = await runSharedMutation(
-        () => apiPost<SceneDuplicationResult>(`/api/v1/campaigns/${sourceScene.campaignId}/scene-duplications`, request, { idempotencyKey: `${operationId}:commit` }),
-        campaignId,
-        sourceScene.id,
-      );
-      const scene = result.scenes[0];
-      if (!scene) throw new Error("Scene duplication completed without returning the copied scene.");
-      setSceneId(scene.id);
-      setSceneDuplicateName(`${scene.name} Copy`);
-      setStatus(`${scene.name} duplicated with its scene graph`);
-      await refresh(campaignId, scene.id);
-    } finally {
-      setSceneDuplicationBusy(false);
-    }
-  }
-
-  async function deleteScene(targetScene: Scene) {
-    const previousSceneId = sceneId;
-    const deletingSelectedScene = targetScene.id === selectedScene?.id || targetScene.id === sceneId;
-    const nextScene = accessibleScenes.find((scene) => scene.id !== targetScene.id);
-    const nextSceneId = deletingSelectedScene ? nextScene?.id ?? "" : previousSceneId;
-    setSceneDeleteConfirm("");
-    if (deletingSelectedScene) setSceneEditDirty(false);
-    setSelectedPrepSceneIds((current) => current.filter((id) => id !== targetScene.id));
-    setSceneId(nextSceneId);
-    if (deletingSelectedScene && nextScene) {
-      setSceneEditName(nextScene.name);
-      setSceneEditFolder(nextScene.folder ?? "");
-      setSceneEditWidth(nextScene.width);
-      setSceneEditHeight(nextScene.height);
-      setSceneEditGridType(normalizeSceneGridType(nextScene.gridType));
-      setSceneEditGridSize(nextScene.gridSize);
-      setSceneEditActive(nextScene.active);
-      setSceneEditBackgroundAssetId(nextScene.backgroundAssetId ?? "");
-      setSceneEditGridOverlayVisible(sceneGridOverlayVisible(nextScene));
-      setSceneDuplicateName(`${nextScene.name} Copy`);
-    }
-    try {
-      await runSharedMutation(() => apiDelete<Scene>(`/api/v1/scenes/${targetScene.id}?expectedUpdatedAt=${encodeURIComponent(targetScene.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`scene:delete:${targetScene.id}`, targetScene.updatedAt, {}) }), campaignId, targetScene.id);
-      await refresh(campaignId, nextSceneId, { syncStatus: false });
-      setStatus(targetScene.active && nextScene ? `${targetScene.name} deleted; ${nextScene.name} is now live` : `${targetScene.name} deleted; audit logged`);
-    } catch (error) {
-      setSceneId(previousSceneId);
-      await refresh(campaignId, previousSceneId, { syncStatus: false }).catch(() => undefined);
-      throw error;
-    }
-  }
-
   function openSceneDeleteReview(targetScene: Scene) {
     if (accessibleScenes.length <= 1) {
       setStatus("Keep at least one scene in the campaign");
@@ -2517,7 +2087,7 @@ export function App() {
       return;
     }
     setSceneId(targetScene.id);
-    setSceneDeleteConfirm("");
+    clearSceneDeleteConfirm();
     setManageCategory("scenes");
     setWorkspaceMode("manage");
     setStatus(`Review ${targetScene.name} before deleting it`);
@@ -7293,219 +6863,23 @@ export function App() {
             )}
             {activeManageCategory === "scenes" && (
               <div className="manage-card-grid">
-        <div className="scene-filter-panel manage-scene-filter-panel" aria-label="Scene prep filters">
-          {!blankCanvasDemoOpen && hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty} onClick={() => setUniversalVttImportOpen(true)}><Upload size={14} aria-hidden="true" /> Import map</button>}
-          <select
-            aria-label="Scene folder filter"
-            value={sceneFolderFilter}
-            onChange={(event) => {
-              if (sceneEditDirty) {
-                setStatus("Save or discard scene changes before changing scene filters");
-                return;
-              }
-              const nextFolder = event.target.value;
-              setSceneFolderFilter(nextFolder);
-              const nextScene = nextFolder === "all" ? orderedScenes[0] : orderedScenes.find((scene) => scene.folder === nextFolder);
-              if (nextScene && (nextFolder !== "all" || !selectedScene)) selectScene(nextScene.id);
-            }}
-          >
-            <option value="all">All scenes ({formatNumber(accessibleScenes.length)})</option>
-            {sceneFolderOptions.map((folder) => (
-              <option key={folder} value={folder}>
-                {folder} ({formatNumber(sceneFolderCounts[folder] ?? 0)})
-              </option>
-            ))}
-          </select>
-          <input aria-label="Scene search" value={sceneSearch} placeholder="Search scenes" onChange={(event) => setSceneSearch(event.target.value)} />
-          <span role="status" aria-label="Scene filter summary">{formatNumber(visibleScenes.length)} of {formatNumber(accessibleScenes.length)} scenes</span>
-          <span role="status" aria-label="Scene selection summary">{formatNumber(selectedPrepScenes.length)} selected</span>
-          {workspaceMode === "manage" && <SceneManagerTabs assets={snapshot.assets} canSelectScenes={canSelectPrepScenes} scenes={visibleScenes} selectedSceneId={sceneId} selectedSceneIds={selectedPrepSceneIds} onSelectScene={selectScene} onToggleSceneSelection={togglePrepSceneSelection} />}
-          {(hasPermission("scene.update") || hasPermission("scene.create")) && (
-            <div className="button-row">
-              {hasPermission("scene.update") && <input aria-label="Bulk scene folder" value={bulkSceneFolder} placeholder="Move visible to folder" onChange={(event) => setBulkSceneFolder(event.target.value)} />}
-              {hasPermission("scene.update") && <button className="ghost-button" type="button" disabled={sceneEditDirty || visibleScenes.length === 0} onClick={() => moveVisibleScenesToFolder().catch((error) => reportError(error))}>
-                Move visible scenes
-              </button>}
-              <button className="ghost-button" type="button" disabled={visibleScenes.length === 0} onClick={selectVisiblePrepScenes}>
-                Select visible scenes
-              </button>
-              <button className="ghost-button" type="button" disabled={selectedPrepScenes.length === 0} onClick={clearPrepSceneSelection}>
-                Clear selected scenes
-              </button>
-              {hasPermission("scene.update") && <button className="ghost-button" type="button" disabled={sceneEditDirty || selectedPrepScenes.length === 0} onClick={() => moveSelectedPrepScenesToFolder().catch((error) => reportError(error))}>
-                Move selected scenes
-              </button>}
-              {hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty || sceneDuplicationBusy || selectedPrepScenes.length === 0} onClick={() => duplicateSelectedPrepScenes().catch((error) => reportError(error))}>
-                Duplicate selected scenes
-              </button>}
-            </div>
-          )}
-          {renderSceneDuplicationReview()}
-        </div>
+                {renderSceneFilters({
+                  mode: "manage", sceneEditDirty, reportError, selectScene, canSelectPrepScenes,
+                  assets: snapshot.assets, importMap: blankCanvasDemoOpen ? undefined : () => setUniversalVttImportOpen(true)
+                })}
                 {hasPermission("scene.create") && renderSceneCreation(campaignMapAssets, reportError)}
-        {selectedScene && hasPermission("scene.update") && (
-          <SceneSettingsForm sceneName={selectedScene.name} onSave={saveSceneSettings} onError={reportError}>
-            <div className="section-title">Scene Manager</div>
-            <div className="scene-background-preview">
-              {selectedMapAsset ? <MapThumbnail asset={selectedMapAsset} /> : <FileText size={24} />}
-              <div>
-                <strong>{selectedMapAsset?.name ?? "No background"}</strong>
-                <span>{sceneGridSummary(selectedScene)}</span>
-              </div>
-            </div>
-            <div className="admin-form-grid scene-field-grid">
-              <label className="span-full">
-                <span>Name</span>
-                <input
-                  aria-label="Edit scene name"
-                  name="sceneEditName"
-                  value={sceneEditName}
-                  onChange={(event) => {
-                    setSceneEditDirty(true);
-                    setSceneEditName(event.target.value);
-                  }}
-                />
-              </label>
-              <label>
-                <span>Folder</span>
-                <input
-                  aria-label="Edit scene folder"
-                  name="sceneEditFolder"
-                  value={sceneEditFolder}
-                  placeholder="folder"
-                  onChange={(event) => {
-                    setSceneEditDirty(true);
-                    setSceneEditFolder(event.target.value);
-                  }}
-                />
-              </label>
-              <label>
-                <span>Width</span>
-                <input
-                  aria-label="Edit scene width"
-                  name="sceneEditWidth"
-                  type="number"
-                  min={1}
-                  value={sceneEditWidth}
-                  onChange={(event) => {
-                    setSceneEditDirty(true);
-                    setSceneEditWidth(Number(event.target.value));
-                  }}
-                />
-              </label>
-              <label>
-                <span>Height</span>
-                <input
-                  aria-label="Edit scene height"
-                  name="sceneEditHeight"
-                  type="number"
-                  min={1}
-                  value={sceneEditHeight}
-                  onChange={(event) => {
-                    setSceneEditDirty(true);
-                    setSceneEditHeight(Number(event.target.value));
-                  }}
-                />
-              </label>
-              <SceneGridFields mode="edit" gridType={sceneEditGridType} gridSize={sceneEditGridSize} overlayVisible={sceneEditGridOverlayVisible} onGridTypeChange={(gridType) => { setSceneEditDirty(true); setSceneEditGridType(gridType); }} onGridSizeChange={(gridSize) => { setSceneEditDirty(true); setSceneEditGridSize(gridSize); }} onOverlayVisibleChange={(visible) => { setSceneEditDirty(true); setSceneEditGridOverlayVisible(visible); }} />
-              <SceneVisibilityField mode="edit" value={sceneEditVisibilityMode} onChange={(mode) => { setSceneEditDirty(true); setSceneEditVisibilityMode(mode); }} />
-              <label className="span-full">
-                <span>Background</span>
-                <select
-                  aria-label="Edit scene background asset"
-                  name="sceneEditBackgroundAssetId"
-                  value={sceneEditBackgroundAssetId}
-                  onChange={(event) => {
-                    setSceneEditDirty(true);
-                    setSceneEditBackgroundAssetId(event.target.value);
-                  }}
-                >
-                  <SceneBackgroundOptions campaignMapAssets={campaignMapAssets} />
-                </select>
-              </label>
-            </div>
-            <SceneSizePresets
-              mode="edit"
-              gridType={sceneEditGridType}
-              gridSize={sceneEditGridSize}
-              width={sceneEditWidth}
-              height={sceneEditHeight}
-              onSelect={applySceneEditSizePreset}
-            />
-            <label className="inline-check">
-              <input
-                type="checkbox"
-                name="sceneEditActive"
-                checked={sceneEditActive}
-                disabled={selectedScene.active}
-                onChange={(event) => {
-                  setSceneEditDirty(true);
-                  setSceneEditActive(event.target.checked);
-                }}
-              />
-              <span>{selectedScene.active ? "Active player scene; activate another scene to change" : "Activate for players on save"}</span>
-            </label>
-            <SceneComparisonPanel selectedScene={selectedScene} activeScene={activeScene} snapshot={snapshot} annotationExpiryNow={annotationExpiryNow} />
-            <div className="button-row">
-              <button className="ghost-button" type="submit" disabled={!sceneEditName.trim()}>
-                <Check size={16} /> Save
-              </button>
-              <button className="ghost-button" type="button" disabled={!sceneEditDirty} onClick={discardSceneEdits}>
-                <RotateCcw size={16} /> Discard
-              </button>
-              <button className="ghost-button" type="button" disabled={selectedScene.active || sceneEditDirty} onClick={() => activateSelectedScene().catch((error) => reportError(error))}>
-                <Eye size={16} /> Activate
-              </button>
-            </div>
-            <div className="button-row">
-              <button className="ghost-button" type="button" disabled={sceneEditDirty || selectedSceneIndex <= 0} onClick={() => moveSelectedScene("up").catch((error) => reportError(error))}>
-                <ChevronLeft size={16} /> Move Up
-              </button>
-              <button className="ghost-button" type="button" disabled={sceneEditDirty || selectedSceneIndex < 0 || selectedSceneIndex >= orderedScenes.length - 1} onClick={() => moveSelectedScene("down").catch((error) => reportError(error))}>
-                <ChevronRight size={16} /> Move Down
-              </button>
-            </div>
-            {hasPermission("scene.create") && (
-              <div className="mini-form">
-                <input aria-label="Duplicate scene name" value={sceneDuplicateName} onChange={(event) => setSceneDuplicateName(event.target.value)} />
-                <button className="ghost-button wide" type="button" disabled={sceneEditDirty || sceneDuplicationBusy || !sceneDuplicateName.trim()} onClick={() => duplicateSelectedScene().catch((error) => reportError(error))}>
-                  <Plus size={16} /> Duplicate Scene
-                </button>
-              </div>
-            )}
-            {hasPermission("scene.delete") && (
-              <div className="danger-zone">
-                {sceneDeleteImpact && (
-                  <p className="account-summary">
-                    Delete is audited and removes {formatNumber(sceneDeleteImpact.tokens)} tokens, {formatNumber(sceneDeleteImpact.sceneChatMessages)} scene chat messages, {formatNumber(sceneDeleteImpact.fogRegions)} fog regions, {formatNumber(sceneDeleteImpact.walls)} walls, and {formatNumber(sceneDeleteImpact.lights)} lights.
-                  </p>
+                {renderSceneEditor({ snapshot, activeScene, selectedMapAsset, campaignMapAssets, annotationExpiryNow, reportError })}
+                {selectedScene && hasPermission("scene.update") && (
+                  <SceneDelegationPanel
+                    key={`scene-delegation:${selectedScene.id}:${currentUserId}`}
+                    scene={selectedScene}
+                    members={snapshot.members}
+                    currentUserId={currentUserId}
+                    onSceneChange={applySceneToSnapshot}
+                    onStatus={setStatus}
+                  />
                 )}
-                <input
-                  aria-label="Confirm scene delete"
-                  value={sceneDeleteConfirm}
-                  placeholder={`Type ${selectedScene.name} to delete`}
-                  onChange={(event) => {
-                    setSceneDeleteConfirm(event.target.value);
-                  }}
-                />
-                <button className="ghost-button wide danger-button" type="button" disabled={sceneEditDirty || !sceneDeleteConfirmed} onClick={() => sceneDeleteTarget && deleteScene(sceneDeleteTarget).catch((error) => reportError(error))}>
-                  <UserX size={16} /> Delete Scene
-                </button>
-              </div>
-            )}
-          </SceneSettingsForm>
-        )}
-        {selectedScene && hasPermission("scene.update") && (
-          <SceneDelegationPanel
-            key={`scene-delegation:${selectedScene.id}:${currentUserId}`}
-            scene={selectedScene}
-            members={snapshot.members}
-            currentUserId={currentUserId}
-            onSceneChange={applySceneToSnapshot}
-            onStatus={setStatus}
-          />
-        )}
-                <SceneMapUpload selectedScene={selectedScene} hasPermission={hasPermission} uploadMap={uploadMap} setStatus={setStatus} />
+                        <SceneMapUpload selectedScene={selectedScene} hasPermission={hasPermission} uploadMap={uploadMap} setStatus={setStatus} />
               </div>
             )}
             {activeManageCategory === "archives" && (
@@ -7580,49 +6954,7 @@ export function App() {
                 {visibleScenes.length < accessibleScenes.length && <span>{formatNumber(visibleScenes.length)} shown</span>}
                 <ChevronDown size={14} aria-hidden="true" />
               </summary>
-              <div id="scene-management-tools" className="scene-filter-panel workspace-scene-filter-panel" aria-label="Scene prep filters">
-                <select
-                  aria-label="Scene folder filter"
-                  value={sceneFolderFilter}
-                  onChange={(event) => {
-                    const nextFolder = event.target.value;
-                    setSceneFolderFilter(nextFolder);
-                    const nextScene = nextFolder === "all" ? orderedScenes[0] : orderedScenes.find((scene) => scene.folder === nextFolder);
-                    if (nextScene && (nextFolder !== "all" || !selectedScene)) setSceneId(nextScene.id);
-                  }}
-                >
-                  <option value="all">All scenes ({formatNumber(accessibleScenes.length)})</option>
-                  {sceneFolderOptions.map((folder) => (
-                    <option key={folder} value={folder}>
-                      {folder} ({formatNumber(sceneFolderCounts[folder] ?? 0)})
-                    </option>
-                  ))}
-                </select>
-                <input aria-label="Scene search" value={sceneSearch} placeholder="Search scenes" onChange={(event) => setSceneSearch(event.target.value)} />
-                <span role="status" aria-label="Scene filter summary">{formatNumber(visibleScenes.length)} of {formatNumber(accessibleScenes.length)} scenes</span>
-                <span role="status" aria-label="Scene selection summary">{formatNumber(selectedPrepScenes.length)} selected</span>
-                {(hasPermission("scene.update") || hasPermission("scene.create")) && (
-                  <div className="button-row">
-                    {hasPermission("scene.update") && <input aria-label="Bulk scene folder" value={bulkSceneFolder} placeholder="Move visible to folder" onChange={(event) => setBulkSceneFolder(event.target.value)} />}
-                    {hasPermission("scene.update") && <button className="ghost-button" type="button" disabled={visibleScenes.length === 0} onClick={() => moveVisibleScenesToFolder().catch((error) => reportError(error))}>
-                      Move visible scenes
-                    </button>}
-                    <button className="ghost-button" type="button" disabled={visibleScenes.length === 0} onClick={selectVisiblePrepScenes}>
-                      Select visible scenes
-                    </button>
-                    <button className="ghost-button" type="button" disabled={selectedPrepScenes.length === 0} onClick={clearPrepSceneSelection}>
-                      Clear selected scenes
-                    </button>
-                    {hasPermission("scene.update") && <button className="ghost-button" type="button" disabled={sceneEditDirty || selectedPrepScenes.length === 0} onClick={() => moveSelectedPrepScenesToFolder().catch((error) => reportError(error))}>
-                      Move selected scenes
-                    </button>}
-                    {hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty || sceneDuplicationBusy || selectedPrepScenes.length === 0} onClick={() => duplicateSelectedPrepScenes().catch((error) => reportError(error))}>
-                      Duplicate selected scenes
-                    </button>}
-                  </div>
-                )}
-                {renderSceneDuplicationReview()}
-              </div>
+              {renderSceneFilters({ mode: "prep", sceneEditDirty, reportError })}
             </details>
           </div>
           {showSceneTabs && <WorkspaceSceneTabs

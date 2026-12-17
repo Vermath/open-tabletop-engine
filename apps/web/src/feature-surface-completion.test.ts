@@ -11,6 +11,7 @@ import { canonicalSceneIdForWorldFilter, sceneWorldId, selectedSceneForWorldFilt
 import { encounterThreatCounts, encounterThreatFingerprint, savedEncountersForSystem } from "./encounter-builder.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const sceneLibrarySource = readFileSync(resolve(__dirname, "use-scene-library.tsx"), "utf8");
 const archivesSource = readFileSync(resolve(__dirname, "use-campaign-archives.tsx"), "utf8");
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8");
 const advancementSource = readFileSync(resolve(__dirname, "advancement-flow.tsx"), "utf8");
@@ -41,7 +42,7 @@ describe("world atlas surface", () => {
 
   it("wires first-class lore tabs and filters prep scenes only", () => {
     expect(appSource).toContain('"sessions", "worlds", "handouts", "journal", "memory"');
-    expect(appSource).toContain('workspaceMode !== "prep" || worldFilterMatchesScene');
+    expect(sceneLibrarySource).toContain('workspaceMode !== "prep" || worldFilterMatchesScene');
     expect(appSource).toContain("<WorldAtlasPanel");
     expect(appSource).toContain("<HandoutLibraryPanel");
     expect(appSource).toContain("<LazyCampaignMemoryPanel");

@@ -19,12 +19,15 @@ const workspaceHooks = [
   ["use-account-settings.tsx", "useAccountSettings"],
   ["use-campaign-people.tsx", "useCampaignPeople"],
   ["use-campaign-setup.tsx", "useCampaignSetup"],
-  ["use-campaign-settings.tsx", "useCampaignSettings"]
+  ["use-campaign-settings.tsx", "useCampaignSettings"],
+  ["use-scene-creation.tsx", "useSceneCreation"],
+  ["use-scene-library.tsx", "useSceneLibrary"],
+  ["use-scene-editor.tsx", "useSceneEditor"]
 ] as const;
 
 describe("App shell architecture budget", () => {
   it("keeps the application shell below the decomposition budget", () => {
-    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(8_915);
+    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(8_038);
   });
 
   it.each(workspaceHooks)("keeps %s independent of the shell", (file, hook) => {
