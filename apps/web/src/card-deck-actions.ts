@@ -16,10 +16,12 @@ type DeckEvent = { type?: string; campaignId?: string; targetId?: string; payloa
 function changeDeck(campaignId: string, userId: string, deckId: string, deck?: CardDeck, expectedUpdatedAt?: string): Update {
   return (current) => {
     const member = current.members.find((seat) => seat.user.id === userId && seat.campaignId === campaignId);
-    if (!member?.active || current.session?.user.id !== userId || (current.membershipScope && current.membershipScope.campaignId !== campaignId)) return current;
+    const scope = current.membershipScope;
+    if (!member?.active || current.session?.user.id !== userId || (scope && (scope.campaignId !== campaignId || scope.userId !== userId))) return current;
     if (deck && (deck.campaignId !== campaignId || deck.viewerUserId !== userId || deck.id !== deckId)) return current;
     if (deck && (deck.contents || deck.visibility === "gm_only") && !member.permissions.includes("campaign.update")) return current;
     const decks = current.cardDecks ?? [];
+    if (!deck && !decks.some((item) => item.id === deckId)) return current;
     // The socket can deliver a later play or removal before the HTTP response.
     if (expectedUpdatedAt && decks.find((item) => item.id === deckId)?.updatedAt !== expectedUpdatedAt) return current;
     const cardDecks = deck ? upsertNewestRealtimeRecord(decks, deck) : removeRealtimeRecord(decks, deckId);

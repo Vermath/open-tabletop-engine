@@ -355,7 +355,7 @@ import { partyRollChangedEvent, partyRollForUser, registerPartyRollRoutes, repla
 import { registerTableToolsRoutes } from "./table-tools-routes.js";
 import { tableToolsForEvent, tableToolsForUser } from "./table-tools.js";
 import { drawTableEntry, publishTableChange, validatedTable, visibleRollableTables } from "./rollable-tables.js";
-import { cardDeckEventForUser, registerCardDeckRoutes } from "./card-deck-routes.js";
+import { broadcastCardDeckChanges, cardDeckEventForUser, cardDeckReplayAllowed, registerCardDeckRoutes } from "./card-deck-routes.js";
 import { visibleCardDecks } from "./card-deck.js";
 import { registerCampaignSessionRoutes } from "./campaign-session-routes.js";
 import { registerCampaignWebhookRoutes } from "./campaign-webhook-routes.js";
@@ -3479,6 +3479,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   app.get<{ Params: { campaignId: string }; Querystring: { sceneId?: string; historyLimit?: string } }>("/api/v1/campaigns/:campaignId/snapshot", async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, request.params.campaignId, "campaign.read");
@@ -13369,7 +13370,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const operationAllowed = operation ? requireCampaignArchiveImportOperationUpdatePermission(store, reply, request.headers, userId, operation.campaignIds) : true;
     if (operationAllowed !== true) return operationAllowed;
     try {
-      return await rollbackCampaignArchiveImportOperation({ store, assetStorage, operationId: request.params.operationId, campaignId: campaign.id, userId });
+      const previousDecks = store.state.cardDecks;
+      const result = await rollbackCampaignArchiveImportOperation({ store, assetStorage, operationId: request.params.operationId, campaignId: campaign.id, userId });
+      broadcastCardDeckChanges(previousDecks, store.state.cardDecks, userId, broadcast);
+      return result;
     } catch (error) {
       if (error instanceof CampaignArchiveImportRecoveryError) return reply.code(error.statusCode).send({ error: error.code });
       throw error;
@@ -13498,6 +13502,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       // which is too late to safely discard the object rollback snapshots.
       store.replace(nextState);
       store.flush?.();
+      broadcastCardDeckChanges(stateBeforeImport.cardDecks, nextState.cardDecks, userId, broadcast);
       return { importedCampaignIds: archiveToMerge.data.campaigns.map((item) => item.id), counts, conflicts, assetFiles: restoredAssetFiles, skippedConflicts, importScope: scope, importCollections: selectedCollections.value, importWarnings, operation: publicCampaignArchiveImportOperation(operation) };
     } catch (error) {
       await rollbackCampaignArchiveImport(store, stateBeforeImport, assetRestore, error);
@@ -13627,6 +13632,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         }
         store.replace(nextState);
         store.flush?.();
+        broadcastCardDeckChanges(stateBeforeImport.cardDecks, nextState.cardDecks, userId, broadcast);
         return { importedCampaignIds: archiveToMerge.data.campaigns.map((item) => item.id), counts, conflicts, assetFiles: restoredAssetFiles, skippedConflicts, importScope: scope, importCollections: selectedCollections.value, importWarnings, operation: publicCampaignArchiveImportOperation(operation) };
       } catch (error) {
         await rollbackCampaignArchiveImport(store, stateBeforeImport, assetRestore, error);
@@ -21219,6 +21225,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
   const replayRecord = (request: FastifyRequest, reply: FastifyReply, record: IdempotencyRecord): boolean => {
     const authorizationHash = idempotencyAuthorizationHash(store, request.headers, record.userId);
     if (!authorizationHash || authorizationHash !== record.authorizationHash) return false;
+    if (record.userId && !cardDeckReplayAllowed(store, request, record.userId)) return false;
     Reflect.set(request, idempotencyReplaySymbol, true);
     const replayHeaders = scimReplayResponseHeaders(record.path, record.responseBody, record.statusCode);
     for (const [name, value] of Object.entries(replayHeaders)) reply.header(name, value);

@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { createEvent, createTimestamped, type CardDeck, type ChatMessage, type EngineEvent, type StoredCardDeck } from "@open-tabletop/core";
+import { createEvent, createTimestamped, type CardDeck, type CardDeckActionRequest, type ChatMessage, type EngineEvent, type StoredCardDeck } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { applyCardDeckAction, cardDeckForSeat, cardDeckSeat, cardDeckSummary, freshCardGame, visibleCardDecks } from "./card-deck.js";
-import { readCardDeckAction, readCardDeckInput } from "./card-deck-validation.js";
+import { readCardDeckInput } from "./card-deck-validation.js";
 import type { StateStore } from "./store.js";
 
 type Headers = FastifyRequest["headers"];
@@ -29,6 +29,34 @@ function error(reply: FastifyReply, status: 400 | 403 | 404 | 409, message: stri
 
 function hash(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+export function cardDeckReplayAllowed(store: StateStore, request: FastifyRequest, userId: string) {
+  if (request.routeOptions.url !== "/api/v1/campaigns/:campaignId/card-decks/:deckId/actions") return true;
+  const { campaignId, deckId } = request.params as DeckParams;
+  const deck = store.state.cardDecks.find((item) => item.campaignId === campaignId && item.id === deckId);
+  const seat = cardDeckSeat(store.state, campaignId, userId);
+  return deck && seat.canRead && (seat.canManage || deck.input.visibility === "public");
+}
+
+function changed(before: StoredCardDeck | undefined, after: StoredCardDeck | undefined, actorUserId: string) {
+  const { id: targetId, campaignId } = (after ?? before)!;
+  return createEvent({
+    campaignId, actorUserId, targetId, type: after ? "cardDeck.updated" : "cardDeck.deleted",
+    payload: { wasPublic: before?.input.visibility === "public" },
+  });
+}
+
+/** Archive imports and rollbacks may replace an entire live deck in one commit. */
+export function broadcastCardDeckChanges(before: StoredCardDeck[], after: StoredCardDeck[], actor: string, broadcast: Dependencies["broadcast"]) {
+  if (before === after) return;
+  const previous = new Map(before.map((deck) => [deck.id, deck]));
+  for (const deck of after) {
+    const prior = previous.get(deck.id);
+    previous.delete(deck.id);
+    if (prior?.updatedAt !== deck.updatedAt) broadcast(changed(prior, deck, actor));
+  }
+  for (const deck of previous.values()) broadcast(changed(deck, undefined, actor));
 }
 
 /** The shared event contains no cards. Each authenticated socket gets a projection after durable commit. */
@@ -61,10 +89,7 @@ export function registerCardDeckRoutes(app: FastifyInstance, dependencies: Depen
       before: before && cardDeckSummary(before),
       after: after ? { ...cardDeckSummary(after), ...(shuffled ? { shuffle: "fisher-yates-crypto-random-int-v1" } : {}) } : { deleted: true },
     });
-    broadcast(createEvent({
-      campaignId, actorUserId: userId, targetId: id, type: after ? "cardDeck.updated" : "cardDeck.deleted",
-      payload: { wasPublic: before?.input.visibility === "public" },
-    }));
+    broadcast(changed(before, after, userId));
     if (body && after?.input.visibility === "public") {
       const message = createTimestamped("msg", {
         campaignId, userId, body, type: "system" as const, visibility: "public" as const, recipientUserIds: [], cardDeckId: id,
@@ -79,6 +104,7 @@ export function registerCardDeckRoutes(app: FastifyInstance, dependencies: Depen
     const { campaignId } = request.params;
     const allowed = authorize(reply, request.headers, campaignId);
     if (allowed !== true) return allowed;
+    reply.header("cache-control", "private, no-store");
     return visibleCardDecks(store.state, campaignId, currentUserId(request.headers));
   });
 
@@ -106,7 +132,7 @@ export function registerCardDeckRoutes(app: FastifyInstance, dependencies: Depen
     return cardDeckForSeat(deck, seat);
   });
 
-  app.post<{ Params: DeckParams; Body: { expectedUpdatedAt?: unknown } }>("/api/v1/campaigns/:campaignId/card-decks/:deckId/actions", async (request, reply) => {
+  app.post<{ Params: DeckParams; Body: CardDeckActionRequest }>("/api/v1/campaigns/:campaignId/card-decks/:deckId/actions", async (request, reply) => {
     const { campaignId } = request.params;
     const allowed = authorize(reply, request.headers, campaignId);
     if (allowed !== true) return allowed;
@@ -119,8 +145,8 @@ export function registerCardDeckRoutes(app: FastifyInstance, dependencies: Depen
     if (typeof key !== "string" || !key.trim()) return error(reply, 400, "A card action requires an Idempotency-Key header.");
     const revision = checkRevision(reply, view, request.body?.expectedUpdatedAt);
     if (revision !== true) return revision;
-    const action = readCardDeckAction(request.body);
-    if (!action) return error(reply, 400, "Invalid card action. Draw or deal 1–20 cards per seat.");
+    // The executable OpenAPI union validates types, counts and distinct recipients before this handler.
+    const { action } = request.body;
     const move = applyCardDeckAction(store.state, current, seat, action);
     if (!move.ok) return error(reply, move.status, move.message);
     commit(userId, action.type, current, move.deck, move.shuffled, move.message);

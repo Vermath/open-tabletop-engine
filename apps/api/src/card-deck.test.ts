@@ -7,7 +7,7 @@ import type { CampaignArchive, CardDeck, CardDeckAction, CardDeckInput, EngineEv
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { cardFaces, shuffleCards } from "./card-deck.js";
-import { readCardDeckAction, readCardDeckInput } from "./card-deck-validation.js";
+import { readCardDeckInput } from "./card-deck-validation.js";
 import { MemoryStateStore, type StateStore } from "./store.js";
 import { SqliteStateStore } from "./sqlite-store.js";
 
@@ -92,16 +92,13 @@ describe("card deck rules", () => {
     expect(cardFaces(custom.contents).map((face) => face.name)).toEqual(["Falling star", "Falling star", "camp_demo"]);
   });
 
-  it("bounds the expanded definition and rejects forged fields, malformed moves and duplicate recipients", () => {
+  it("bounds the expanded definition and rejects forged fields", () => {
     const card = { name: "Key", symbol: "key", copies: 1 };
     for (const cards of [[], [{ ...card, copies: 1.5 }], [{ ...card, copies: 0 }], [{ ...card, copies: 200 }, card], [{ ...card, symbol: "?" }], [{ ...card, text: "x".repeat(241) }]]) {
       expect(readCardDeckInput({ ...custom, contents: { kind: "custom", cards } })).toBeUndefined();
     }
     for (const input of [{ ...standard, name: "   " }, { ...standard, drawPile: [0] }, { ...standard, contents: { kind: "standard", jokers: "true" } }]) {
       expect(readCardDeckInput(input)).toBeUndefined();
-    }
-    for (const action of [{ type: "draw", count: "2" }, { type: "draw", count: 21 }, { type: "draw", count: 1, userId: other }, { type: "deal", count: 1, userIds: [player, player] }, { type: "play", cardId: "a" }, { type: "shuffle", order: [0] }]) {
-      expect(readCardDeckAction({ action })).toBeUndefined();
     }
   });
 
@@ -143,12 +140,16 @@ describe("card deck rules", () => {
       }
       const forbiddenPlay = { type: "play", cardId: b.hand[0]!.id, faceDown: false } as const;
       for (const as of [player, gm]) expect((await act(dealt, forbiddenPlay, as)).statusCode).toBe(404);
-      const returned = await success(act(dealt, { type: "recall", from: "hands" }));
+      const privateDraw = () => act(dealt, { type: "draw", count: 1 }, player, "private-move");
+      const drawn = await success(privateDraw());
+      expect((await privateDraw()).headers["idempotency-replayed"]).toBe("true");
+      const returned = await success(act(drawn, { type: "recall", from: "hands" }));
       const hiddenAgain = await success(act(returned, { type: "edit", input: { ...standard, visibility: "gm_only", name: "New secret" } }));
       await expect.poll(() => first.events.at(-1)?.type).toBe("cardDeck.deleted");
       expect(JSON.stringify(first.events)).not.toContain("New secret");
       expect(await view(player)).toEqual([]);
       expect((await act(hiddenAgain, { type: "draw", count: 1 }, player)).statusCode).toBe(404);
+      expect((await privateDraw()).statusCode).toBe(404);
     } finally { first.close(); second.close(); await app.close(); }
   });
 
@@ -159,6 +160,10 @@ describe("card deck rules", () => {
       expect((await create(standard, player)).statusCode).toBe(403);
       let deck = await success(create(custom));
       const url = collection + "/" + deck.id;
+      for (const action of [{ type: "draw", count: "2" }, { type: "draw", count: 21 }, { type: "draw", count: 1, userId: other }, { type: "deal", count: 1, userIds: [player, player] }, { type: "play", cardId: "a" }, { type: "shuffle", order: [0] }]) {
+        const bad = await app.inject({ method: "POST", url: url + "/actions", headers: headers(gm), payload: { expectedUpdatedAt: deck.updatedAt, action } });
+        expect(bad.statusCode, bad.body).toBe(400);
+      }
       expect((await app.inject({ method: "POST", url: url + "/actions", headers: headers(gm), payload: { action: { type: "shuffle" } } })).statusCode).toBe(400);
       expect((await app.inject({ method: "POST", url: url + "/actions", headers: { "x-user-id": gm }, payload: { expectedUpdatedAt: deck.updatedAt, action: { type: "shuffle" } } })).statusCode).toBe(400);
       expect((await act(deck, { type: "draw", count: 1 }, observer)).statusCode).toBe(403);
@@ -263,7 +268,8 @@ describe("card deck rules", () => {
   });
 
   it("round-trips definitions and public history with fresh piles, even when IDs regenerate", async () => {
-    const { app, store, create, act, view, success } = await harness();
+    const { app, store, create, act, view, listen, success } = await harness();
+    const observerSeat = await listen(observer);
     try {
       const deck = await success(create(custom));
       const drawn = await success(act(deck, { type: "draw", count: 2 }));
@@ -293,9 +299,21 @@ describe("card deck rules", () => {
       expect(restored.statusCode, restored.body.slice(0, 300)).toBe(200);
       const fresh = (await view(gm))[0]!;
       expect(fresh).toMatchObject({ ...custom, drawCount: 3, table: [], handCounts: [] });
+      await expect.poll(() => observerSeat.events.at(-1)?.payload).toMatchObject({ id: deck.id, updatedAt: fresh.updatedAt, drawCount: 3, table: [] });
       expect((await act(played, { type: "shuffle" })).statusCode).toBe(409);
-      const draw = await success(act(fresh, { type: "draw", count: 3 }));
+      const operation = restored.json().operation.id;
+      const rollback = await app.inject({
+        method: "POST", url: campaign + "/archive-import-operations/" + operation + "/rollback", headers: headers(gm),
+        payload: { confirmOperationId: operation, expectedUpdatedAt: store.state.campaigns.find((item) => item.id === deck.campaignId)!.updatedAt },
+      });
+      expect(rollback.statusCode, rollback.body).toBe(200);
+      const original = (await view(gm))[0]!;
+      expect(original).toEqual({ ...played, updatedAt: original.updatedAt });
+      expect(original.updatedAt > fresh.updatedAt).toBe(true);
+      await expect.poll(() => observerSeat.events.at(-1)?.payload).toMatchObject({ id: deck.id, updatedAt: original.updatedAt, hand: [], table: played.table });
+      const recalled = await success(act(original, { type: "recall", from: "all" }));
+      const draw = await success(act(recalled, { type: "draw", count: 3 }));
       expect(draw.hand.map((card) => card.face.name).sort()).toEqual(["Falling star", "Falling star", "camp_demo"]);
-    } finally { await app.close(); }
+    } finally { observerSeat.close(); await app.close(); }
   });
 });

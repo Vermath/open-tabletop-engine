@@ -1,5 +1,5 @@
 import { cardBacks, cardDeckLimits, cardSymbols } from "@open-tabletop/api-contracts";
-import type { CardDeckAction, CardDeckContents, CardDeckInput, CustomCard } from "@open-tabletop/core";
+import type { CardDeckContents, CardDeckInput, CustomCard } from "@open-tabletop/core";
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -57,45 +57,4 @@ export function readCardDeckInput(input: unknown): CardDeckInput | undefined {
 /** Portable files contain a definition, never client-supplied hands, order, or retry metadata. */
 export function validArchivedCardDeck(input: Record<string, unknown>): boolean {
   return only(input, "id", "campaignId", "input", "createdAt", "updatedAt") && Boolean(readCardDeckInput(input.input));
-}
-
-export function readCardDeckAction(value: unknown): CardDeckAction | undefined {
-  if (!record(value) || !only(value, "expectedUpdatedAt", "action") || !record(value.action)) return;
-  const action = value.action;
-  const { type, cardId, userIds, userId, count, from, faceDown } = action;
-  switch (type) {
-    case "edit": {
-      const input = readCardDeckInput(action.input);
-      if (input && only(action, "type", "input")) return { type, input };
-      break;
-    }
-    case "shuffle":
-    case "revealAll":
-      if (only(action, "type")) return { type };
-      break;
-    case "recall":
-      if (only(action, "type", "from") && choice(from, ["all", "hands", "table", "discard"] as const)) return { type, from };
-      break;
-    case "deal":
-      if (only(action, "type", "count", "userIds") && bounded(count, cardDeckLimits.count) &&
-          Array.isArray(userIds) && bounded(userIds.length, cardDeckLimits.cards) && userIds.every(nonempty) &&
-          new Set(userIds).size === userIds.length) return { type, count, userIds };
-      break;
-    case "draw":
-      if (only(action, "type", "count") && bounded(count, cardDeckLimits.count)) return { type, count };
-      break;
-    case "give":
-      if (only(action, "type", "cardId", "userId") && nonempty(cardId) && nonempty(userId)) return { type, cardId, userId };
-      break;
-    case "play":
-      if (only(action, "type", "cardId", "faceDown") && nonempty(cardId) && typeof faceDown === "boolean") return { type, cardId, faceDown };
-      break;
-    case "take":
-    case "reveal":
-      if (only(action, "type", "cardId") && nonempty(cardId)) return { type, cardId };
-      break;
-    case "discard":
-      if (only(action, "type", "cardId", "from") && nonempty(cardId) && (from === "hand" || from === "table")) return { type, cardId, from };
-      break;
-  }
 }

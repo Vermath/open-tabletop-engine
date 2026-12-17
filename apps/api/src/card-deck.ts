@@ -141,13 +141,15 @@ export function applyCardDeckAction(state: EngineState, current: StoredCardDeck,
   let message: string | undefined;
   switch (action.type) {
     case "edit": {
-      const changed = JSON.stringify(deck.input.contents) !== JSON.stringify(action.input.contents);
-      if ((changed || deck.input.visibility !== action.input.visibility) && game.drawPile.length !== faces.length) {
+      const input = readCardDeckInput(action.input);
+      if (!input) return invalid("Use a name and up to 200 cards including copies.");
+      const changed = JSON.stringify(deck.input.contents) !== JSON.stringify(input.contents);
+      if ((changed || deck.input.visibility !== input.visibility) && game.drawPile.length !== faces.length) {
         return conflict("Recall all cards before changing the faces or who can see this deck.");
       }
-      deck.input = action.input;
+      deck.input = input;
       if (changed) {
-        deck.game = freshCardGame(action.input.contents);
+        deck.game = freshCardGame(input.contents);
         shuffled = true;
       }
       break;
