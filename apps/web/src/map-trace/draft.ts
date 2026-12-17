@@ -1,4 +1,4 @@
-import type { LightSource, Scene, VisionPoint, Wall } from "@open-tabletop/core";
+import { exceedsSceneVisionBudget, type LightSource, type Scene, type VisionPoint, type Wall } from "@open-tabletop/core";
 import { precision, type TraceFrame } from "./frame.js";
 import type { TraceResult } from "./analysis.js";
 
@@ -171,5 +171,8 @@ export function reviewTrace(base: Scene, current: Scene, draft: TraceDraft): Rev
   const patch: TracePatch = { expectedUpdatedAt: base.updatedAt };
   if (walls.length) patch.walls = [...current.walls, ...walls];
   if (lights.length) patch.lights = [...current.lights, ...lights];
+  if (exceedsSceneVisionBudget(patch.walls ?? current.walls, patch.lights ?? current.lights, [])) {
+    return { ...result, issue: "Too many walls or overlapping lights. Include fewer features or reduce light radii." };
+  }
   return { ...result, patch };
 }

@@ -251,7 +251,7 @@ export function UniversalVttImportPanel(props: UniversalVttImportPanelProps) {
                   {filePicker}
                 </div>
                 {layout ? <UniversalVttPreview key={layout.settings.rotation} review={currentReview} layout={layout} /> :
-                  <p className="universal-vtt-paused">Adjust the map scale to resume the preview.</p>}
+                  <p className="universal-vtt-paused">Adjust the map scale or included layers to resume the preview.</p>}
                 {Boolean(layout?.warnings.length) && <div className="universal-vtt-warnings">
                   <strong><AlertTriangle size={15} aria-hidden="true" /> Import notes</strong>
                   <ul>{layout?.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>

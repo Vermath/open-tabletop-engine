@@ -4694,7 +4694,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     assetStorage,
     maxAssetBytes,
     scannerTransport: webhookTransport,
-    requireSceneCreate: (reply, headers, campaignId) => requireCampaignPermission(store, reply, headers, campaignId, "scene.create"),
+    requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
     currentUserId: (headers) => currentUserId(store, headers)!,
     requireExpectedRevision,
     nextRevisionTimestamp,

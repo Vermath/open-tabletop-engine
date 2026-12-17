@@ -12,7 +12,8 @@ Review the result in Prep before activating. For dynamic lighting, give each pla
 ## Limits and recovery
 
 - Classic JSON `.uvtt`, `.dd2vtt` and `.df2vtt` versions 0.2 and 0.3 are supported. Use UTF-8 up to 8 MiB with one embedded, static base64 PNG or WebP up to 6 MiB. Remote URLs, animated images and ZIP bundles are rejected.
-- Input and output images are limited to 40 million pixels with at most 32,768 pixels per side for PNG and 16,383 for WebP output. The host can set lower upload and storage limits. The scene supports 1–4,096 whole pixels per source cell, up to 20,000 combined wall segments including up to 2,000 portals, and 1,000 lights.
+- Input and output images are limited to 40 million pixels with at most 32,768 pixels per side for PNG and 16,383 for WebP output. The host can set lower upload and storage limits. The importer can read 1–4,096 whole pixels per source cell, up to 20,000 combined wall segments including up to 2,000 portals, and 1,000 lights.
+- The chosen layers must fit the scene budget of 512 combined walls and portals, 256 lights and two million estimated ray and segment checks. If the preview reports dense geometry, omit walls, portals or lights before importing.
 - The importer subtracts the source crop origin, converts source grid units to pixels, clips wall segments to the image, and rotates clockwise. It preserves the crop offset, light range, shadow setting and color. Intensity is capped at one. Ambient color and unsupported exporter fields are reported in the review.
 - If another editor changes the campaign, check the destination and select **Use latest revision** to confirm that change. Check the preview again before approval. If the request stops before confirmation, **Retry import** repeats the same request safely. If a completed import has since changed, check your campaign’s scenes before starting another import.
 
@@ -37,3 +38,5 @@ const result = await client.importUniversalVtt(campaign.id, request, importKey)
 ```
 
 Omitting `options` preserves the original scale, orientation and grid, includes all supported layers with open and closed doors, and selects dynamic lighting. The `portals` choices are `doors`, `open_as_windows` and `omit`. To build a local review, use `parseUniversalVtt(document)` followed by `layoutUniversalVtt(plan, options)` from `@open-tabletop/core` and verify that the embedded image decodes to the declared dimensions.
+
+An optional `gmRoomKey` beside `document` creates a private journal and linked GM pins in the same transaction. Provide an `introduction` up to 600 characters and 1–20 `rooms`, each with a `label` up to 40 characters, a `note` up to 600 characters, and `x` and `y` in final scene pixels after any rotation or scaling. This option also requires `scene.update`, `campaign.update`, `token.reveal`, `journal.create`, `journal.read` and `journal.readSecret`. The server checks those permissions again on retries. Room notes stay in the journal.

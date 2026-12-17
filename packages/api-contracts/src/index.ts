@@ -6047,6 +6047,23 @@ const componentSchemas = {
       sourceFileName: { type: "string", minLength: 1, maxLength: 255 },
       document: { type: "string", minLength: 1, maxLength: 8388608, description: "Classic Universal VTT JSON with an embedded PNG or WebP. Maximum 8 MiB UTF-8." },
       options: schemaRef("UniversalVttImportOptions"),
+      gmRoomKey: {
+        type: "object", additionalProperties: false, required: ["introduction", "rooms"],
+        description: "Create one private journal entry and linked GM pins in the final scene coordinate system.",
+        properties: {
+          introduction: { type: "string", minLength: 1, maxLength: 600 },
+          rooms: {
+            type: "array", minItems: 1, maxItems: 20,
+            items: {
+              type: "object", additionalProperties: false, required: ["label", "note", "x", "y"],
+              properties: {
+                label: { type: "string", minLength: 1, maxLength: 40 }, note: { type: "string", minLength: 1, maxLength: 600 },
+                x: { type: "number", minimum: 0 }, y: { type: "number", minimum: 0 },
+              },
+            },
+          },
+        },
+      },
       expectedCampaignUpdatedAt: { type: "string", format: "date-time" },
     },
   },

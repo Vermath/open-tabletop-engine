@@ -7,6 +7,7 @@ export * from "./proposals.js";
 export * from "./scene-atmosphere.js";
 export * from "./scene-grid.js";
 export * from "./scene-levels.js";
+export * from "./scene-vision-budget.js";
 export * from "./state.js";
 export * from "./table-signals.js";
 export * from "./tactical.js";

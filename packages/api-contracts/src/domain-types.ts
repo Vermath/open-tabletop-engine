@@ -3593,6 +3593,11 @@ export interface UniversalVttImportInput {
   sourceFileName: string;
   document: string;
   options?: UniversalVttImportOptions;
+  /** Optional private journal and linked GM pins in final scene pixels. */
+  gmRoomKey?: {
+    introduction: string;
+    rooms: Array<VisionPoint & { label: string; note: string }>;
+  };
   expectedCampaignUpdatedAt: string;
 }
 

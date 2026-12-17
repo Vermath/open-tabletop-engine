@@ -1,5 +1,12 @@
 import { gridMetrics, isGridType } from "./scene-grid.js";
-import type { GridType, LightSource, UniversalVttImportOptions, VisionPoint, Wall } from "./types.js";
+import { exceedsSceneVisionBudget, MAX_SCENE_LIGHTS, MAX_SCENE_WALLS } from "./scene-vision-budget.js";
+import type { GridType, LightSource, PermissionName, UniversalVttImportOptions, VisionPoint, Wall } from "./types.js";
+
+/** In addition to scene creation, a private room key needs the same grants
+ * as editing GM map pins and creating and reading their journal target. */
+export const roomKeyPermissions = [
+  "scene.update", "campaign.update", "token.reveal", "journal.create", "journal.read", "journal.readSecret",
+] as const satisfies readonly PermissionName[];
 
 /** Checked before image allocation or polyline expansion. */
 export const UNIVERSAL_VTT_LIMITS = {
@@ -96,7 +103,7 @@ export function parseUniversalVtt(input: unknown): UniversalVttPlan {
     if (++segmentCount > UNIVERSAL_VTT_LIMITS.wallSegments) fail(path, "exceeds the 20000 wall segment limit");
     if (Math.hypot(b.x - a.x, b.y - a.y) < 0.000001) fail(path, "zero-length wall segments are invalid");
     // Exporters may retain geometry beyond a cropped image. Clip its perimeter.
-    const clipped = clipSegment(a, b, width, height);
+    const clipped = clipMapSegment(a, b, width, height);
     if (!clipped) { warnings.add("Geometry outside the cropped map was omitted."); return; }
     if (clipped.a.x !== a.x || clipped.a.y !== a.y || clipped.b.x !== b.x || clipped.b.y !== b.y) warnings.add("Geometry crossing the cropped map boundary was clipped.");
     walls.push({ x1: clipped.a.x, y1: clipped.a.y, x2: clipped.b.x, y2: clipped.b.y, ...properties });
@@ -243,6 +250,9 @@ export function layoutUniversalVtt(source: UniversalVttPlan, options: UniversalV
     }
     return { ...light, ...position, radius };
   }) : [];
+  if (exceedsSceneVisionBudget(walls, lights, [])) {
+    fail("options", `This layout exceeds the vision budget. Keep at most ${MAX_SCENE_WALLS} wall segments and ${MAX_SCENE_LIGHTS} lights. Omit dense walls, portals or lights to continue.`);
+  }
   return { width, height, settings, ...(gridOrigin.x || gridOrigin.y ? { gridOrigin } : {}), walls, lights, warnings };
 }
 
@@ -279,7 +289,8 @@ function parseColor(value: unknown, path: string): string {
   // https://github.com/shdwjk/Roll20API/tree/master/UniversalVTTImporter
   return "#" + (hex.length === 8 ? hex.slice(2) + hex.slice(0, 2) : hex);
 }
-function clipSegment(a: VisionPoint, b: VisionPoint, width: number, height: number): { a: VisionPoint; b: VisionPoint } | undefined {
+/** Clip an imported line to the map while preserving the original endpoint order. */
+export function clipMapSegment(a: VisionPoint, b: VisionPoint, width: number, height: number): { a: VisionPoint; b: VisionPoint } | undefined {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   let start = 0;

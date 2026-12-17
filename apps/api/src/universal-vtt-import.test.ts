@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { UniversalVttImportResult } from "@open-tabletop/core";
+import { createTimestamped, roomKeyPermissions, type PermissionName, type UniversalVttImportResult } from "@open-tabletop/core";
 import sharp from "sharp";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
@@ -9,6 +9,13 @@ import { MemoryStateStore } from "./store.js";
 
 const apps: Awaited<ReturnType<typeof buildApp>>[] = [];
 const directories: string[] = [];
+const gmRoomKey = {
+  introduction: "Seed Nightjar · The clock has stopped.",
+  rooms: [
+    { label: "01. False door", note: "The latch lowers a bridge.", x: 21.5, y: 30 },
+    { label: "02. The oath", note: "Speak the password backwards.", x: 72, y: 60 },
+  ],
+};
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.close();
   for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true });
@@ -29,6 +36,81 @@ async function fixture(store = new MemoryStateStore()) {
 }
 
 describe("registered Universal VTT import", () => {
+  it("creates one private room key, binds reviewed pins to it, and keeps notes out of the public scene", async () => {
+    const { app, store, payload, url } = await fixture();
+    const gm = { "x-user-id": "usr_demo_gm" };
+    const player = { "x-user-id": "usr_demo_player" };
+    const request = { method: "POST" as const, url, headers: { ...gm, "idempotency-key": "with-key" }, payload: { ...payload, gmRoomKey } };
+    const before = store.state.journals.length;
+    const imported = await app.inject(request);
+    expect(imported.statusCode, imported.body).toBe(201);
+    const { scene } = imported.json<UniversalVttImportResult>();
+    const journal = store.state.journals.find((entry) => entry.id === scene.mapPins?.[0]?.targetId)!;
+    expect(journal).toMatchObject({ campaignId: "camp_demo", visibility: "gm_only", revision: 1, tags: ["room-key"], createdBy: "usr_demo_gm" });
+    expect(journal.body).toContain(gmRoomKey.introduction);
+    expect(scene.mapPins).toHaveLength(2);
+    for (const [i, { label, note, x, y }] of gmRoomKey.rooms.entries()) {
+      expect(scene.mapPins?.[i]).toMatchObject({ label, x, y, targetId: journal.id, targetType: "journal", audience: "gm" });
+      expect(journal.body).toContain(note);
+      expect(imported.body).not.toContain(note);
+    }
+    expect(imported.body).not.toContain("Nightjar");
+    expect((await app.inject(request)).json()).toEqual(imported.json());
+    expect(store.state.journals).toHaveLength(before + 1);
+    const mismatched = await app.inject({ ...request, payload: { ...payload, gmRoomKey: { ...gmRoomKey, introduction: "Another place" } } });
+    expect(mismatched.statusCode).toBe(409);
+    expect(store.state.journals).toHaveLength(before + 1);
+    const activate = await app.inject({ method: "PATCH", url: "/api/v1/scenes/" + scene.id, headers: { ...gm, "idempotency-key": "activate-rooms" },
+      payload: { active: true, expectedUpdatedAt: scene.updatedAt } });
+    expect(activate.statusCode).toBe(200);
+    const snapshot = await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/snapshot", headers: player });
+    expect(snapshot.body).toContain(scene.id);
+    for (const content of [journal.id, gmRoomKey.introduction, gmRoomKey.rooms[0]!.label, gmRoomKey.rooms[1]!.note]) {
+      expect(snapshot.body).not.toContain(content);
+    }
+    const privateRead = await app.inject({ method: "GET", url: "/api/v1/journal/" + journal.id, headers: player });
+    expect([403, 404]).toContain(privateRead.statusCode);
+  });
+
+  it("checks room-key permissions before creating an asset and again before replay", async () => {
+    const { app, store, payload, url } = await fixture();
+    const grants: PermissionName[] = ["scene.create"];
+    const grant = createTimestamped("prm", { campaignId: "camp_demo", subjectId: "usr_demo_player", subjectType: "user" as const, permissions: grants });
+    store.state.permissionGrants.push(grant);
+    const request = { method: "POST" as const, url, headers: { "x-user-id": grant.subjectId, "idempotency-key": "key-permissions" }, payload: { ...payload, gmRoomKey } };
+    const count = store.state.assets.length;
+    expect((await app.inject(request)).statusCode).toBe(403);
+    expect(store.state.assets).toHaveLength(count);
+    grants.push(...roomKeyPermissions);
+    const allowed = await app.inject(request);
+    expect(allowed.statusCode, allowed.body).toBe(201);
+    const current = store.state.permissionGrants.find((item) => item.id === grant.id)!;
+    current.permissions = current.permissions.filter((permission) => permission !== "journal.readSecret");
+    const rejected = await app.inject(request);
+    expect(rejected.statusCode).toBe(403);
+    expect(rejected.body).not.toContain(gmRoomKey.rooms[0]!.label);
+  });
+
+  it("rejects out-of-bounds keys and dense geometry before writing, while allowing omitted source layers", async () => {
+    const { app, store, payload, url } = await fixture();
+    const headers = { "x-user-id": "usr_demo_gm", "idempotency-key": "invalid-key" };
+    const initial = [store.state.scenes.length, store.state.journals.length, store.state.assets.length];
+    for (const rooms of [[], [{ ...gmRoomKey.rooms[0], x: 101 }], [{ ...gmRoomKey.rooms[0], label: "   " }]]) {
+      const rejected = await app.inject({ method: "POST", url, headers, payload: { ...payload, gmRoomKey: { ...gmRoomKey, rooms } } });
+      expect(rejected.statusCode, rejected.body).toBe(400);
+    }
+    const document = JSON.stringify({ ...JSON.parse(payload.document),
+      line_of_sight: Array.from({ length: 513 }, (_, i) => [{ x: 0, y: i / 513 }, { x: 1, y: i / 513 }]),
+    });
+    const dense = await app.inject({ method: "POST", url, headers, payload: { ...payload, document } });
+    expect(dense.statusCode).toBe(400);
+    expect(dense.body).toContain("vision budget");
+    expect([store.state.scenes.length, store.state.journals.length, store.state.assets.length]).toEqual(initial);
+    const reduced = await app.inject({ method: "POST", url, headers, payload: { ...payload, document, options: { includeWalls: false } } });
+    expect(reduced.statusCode, reduced.body).toBe(201);
+    expect(reduced.json().scene.walls).toEqual([]);
+  });
+
   it("persists the reviewed scene and image and replays an idempotent request", async () => {
     const { app, store, payload, url } = await fixture();
     const request = { method: "POST" as const, url, headers: { "x-user-id": "usr_demo_gm", "idempotency-key": "uvtt-import-review" }, payload };
@@ -109,13 +191,16 @@ describe("registered Universal VTT import", () => {
     }
     const { app, store, payload, url, uploadDir } = await fixture(new FailingMapStore());
     const before = structuredClone({ scenes: store.state.scenes, assets: store.state.assets });
-    const request = { method: "POST" as const, url, headers: { "x-user-id": "usr_demo_gm", "idempotency-key": "retry-map" }, payload };
+    const beforeJournals = structuredClone(store.state.journals);
+    const request = { method: "POST" as const, url, headers: { "x-user-id": "usr_demo_gm", "idempotency-key": "retry-map" }, payload: { ...payload, gmRoomKey } };
     expect((await app.inject(request)).statusCode).toBe(500);
+    expect(store.state.journals).toEqual(beforeJournals);
     expect({ scenes: store.state.scenes, assets: store.state.assets }).toEqual(before);
     expect(store.state.auditLogs.some((entry) => entry.action === "scene.importUniversalVtt")).toBe(false);
     expect((await readdir(uploadDir, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())).toEqual([]);
     expect((await app.inject(request)).statusCode).toBe(201);
     expect(store.state.scenes).toHaveLength(before.scenes.length + 1);
+    expect(store.state.journals).toHaveLength(beforeJournals.length + 1);
   });
 
   it("registers a rotated and scaled image with matching geometry, layer choices and a durable receipt", async () => {

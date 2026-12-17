@@ -16,6 +16,19 @@ const light = () => ({ position: { x: 0.5, y: 0.25 }, range: 2.5, intensity: 0.3
 const encode = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
 describe("classic Universal VTT import plan", () => {
+  it("keeps dense sources reviewable and validates only the chosen layers against scene vision limits", () => {
+    const walls = Array.from({ length: 513 }, (_, i) => [{ x: 0, y: i / 513 }, { x: 1, y: i / 513 }]);
+    const plan = parseUniversalVtt({ ...fixture(), line_of_sight: walls, lights: Array.from({ length: 257 }, light) });
+    expect(plan.walls).toHaveLength(513);
+    expect(plan.lights).toHaveLength(257);
+    expect(() => layoutUniversalVtt(plan, { includeWalls: false })).toThrow("vision budget");
+    expect(() => layoutUniversalVtt(plan, { includeLights: false })).toThrow("vision budget");
+    expect(layoutUniversalVtt(plan, { includeWalls: false, includeLights: false })).toMatchObject({ walls: [], lights: [] });
+    const dense = parseUniversalVtt({ ...fixture(), line_of_sight: walls.slice(0, 450), lights: [{ ...light(), shadows: true }] });
+    expect(() => layoutUniversalVtt(dense)).toThrow("vision budget");
+    expect(layoutUniversalVtt(dense, { includeLights: false }).walls).toHaveLength(450);
+  });
+
   it.each(["hex-flat", "hex-pointy", "isometric", "dimetric", "gridless"])("recognizes the optional %s grid extension", (grid_type) => {
     const file = { ...fixture(), resolution: { ...fixture().resolution, grid_type } };
     expect(parseUniversalVtt(file)).toMatchObject({ gridType: grid_type, gridSize: 100 });
