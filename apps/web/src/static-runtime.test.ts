@@ -181,6 +181,45 @@ describe("web static runtime", () => {
     }
   });
 
+  it.each(["browser", "api"])("keeps serving after an upgraded connection is reset by the %s", async (side) => {
+    const root = mkdtempSync(join(tmpdir(), "otte-web-reconnect-"));
+    const index = join(root, "index.html");
+    writeFileSync(index, "<main>Reconnect</main>");
+    const api = await BunlessApiServer.upgrade();
+    const web = await startWebStaticRuntime({ host: "127.0.0.1", port: 0, root, apiBaseUrl: api.url });
+    const client = await openUpgrade(web.url + "/api/v1/realtime");
+    try {
+      const peer = api.connected();
+      const disconnected = new Promise<void>(resolve => (side === "browser" ? peer : client).once("close", () => resolve()));
+      (side === "browser" ? client : peer).resetAndDestroy();
+      await disconnected;
+      expect(await (await fetch(web.url)).text()).toBe("<main>Reconnect</main>");
+      const reopened = await openUpgrade(web.url + "/api/v1/realtime");
+      reopened.end();
+    } finally {
+      client.destroy();
+      await web.close();
+      await api.close();
+      unlinkSync(index);
+      rmdirSync(root);
+    }
+  });
+
+  it("ends the handshake when the upstream declines the upgrade", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-web-upgrade-refused-"));
+    writeFileSync(join(root, "index.html"), "<main>Reconnect</main>");
+    const api = await BunlessApiServer.fake({});
+    const web = await startWebStaticRuntime({ host: "127.0.0.1", port: 0, root, apiBaseUrl: api.url });
+    try {
+      await expect(openUpgrade(web.url + "/api/v1/realtime")).rejects.toThrow("HTTP/1.1 404 Upgrade refused");
+    } finally {
+      await web.close();
+      await api.close();
+      unlinkSync(join(root, "index.html"));
+      rmdirSync(root);
+    }
+  });
+
   it("bounds shutdown and destroys upgraded API sockets", async () => {
     const root = mkdtempSync(join(tmpdir(), "otte-web-runtime-upgrade-"));
     const dist = join(root, "dist");
@@ -289,7 +328,7 @@ class BunlessApiServer {
     };
   }
 
-  static async upgrade(): Promise<{ url: string; close(): Promise<void> }> {
+  static async upgrade(): Promise<{ url: string; close(): Promise<void>; connected(): Socket }> {
     const { createServer } = await import("node:http");
     const sockets = new Set<Socket>();
     const server = createServer();
@@ -298,6 +337,8 @@ class BunlessApiServer {
       socket.once("close", () => sockets.delete(socket));
     });
     server.on("upgrade", (_request, socket) => {
+      socket.on("error", () => socket.destroy());
+      socket.on("end", () => socket.end());
       socket.write(
         "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
       );
@@ -309,6 +350,7 @@ class BunlessApiServer {
     if (!address || typeof address === "string")
       throw new Error("Fake upgrade API server did not bind to a TCP port");
     return {
+      connected() { return Array.from(sockets)[0]!; },
       url: `http://127.0.0.1:${address.port}`,
       close: () =>
         new Promise<void>((resolve, reject) => {
@@ -373,6 +415,7 @@ function openUpgrade(urlValue: string): Promise<Socket> {
     });
     socket.once("data", (data) => {
       if (!data.toString("utf8").startsWith("HTTP/1.1 101")) {
+        socket.destroy();
         reject(new Error(`Upgrade failed: ${data.toString("utf8")}`));
         return;
       }

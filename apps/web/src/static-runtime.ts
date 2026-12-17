@@ -354,7 +354,21 @@ function proxyApiUpgrade(
   proxy.on("socket", (proxySocket) =>
     trackStaticRuntimeSocket(sockets, proxySocket),
   );
+  // Once upgraded, Node's HTTP layer no longer owns socket errors. A phone
+  // switching networks can reset either half of this tunnel at any time.
+  let upstream: Duplex | undefined;
+  const closePair = () => {
+    socket.destroy();
+    if (upstream) upstream.destroy();
+    else proxy.destroy();
+  };
+  socket.on("error", closePair);
+  socket.once("close", closePair);
   proxy.on("upgrade", (proxyResponse, proxySocket, proxyHead) => {
+    upstream = proxySocket;
+    proxySocket.on("error", closePair);
+    proxySocket.once("close", closePair);
+    if (socket.destroyed) return closePair();
     socket.write(
       `HTTP/${proxyResponse.httpVersion} ${proxyResponse.statusCode} ${proxyResponse.statusMessage}\r\n`,
     );
@@ -370,7 +384,13 @@ function proxyApiUpgrade(
     if (head.length > 0) proxySocket.write(head);
     proxySocket.pipe(socket).pipe(proxySocket);
   });
-  proxy.on("error", () => socket.destroy());
+  proxy.on("error", closePair);
+  proxy.on("response", (response) => {
+    // A refused upgrade is a regular HTTP response. Don't leave the browser
+    // waiting indefinitely for a 101 that will never arrive.
+    response.resume();
+    socket.end(`HTTP/1.1 ${response.statusCode ?? 502} Upgrade refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  });
   proxy.end();
 }
 
