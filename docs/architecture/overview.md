@@ -11,4 +11,12 @@ The AI agent's existing governed proposal and automatic-execution modes are both
 
 Portable archives can cover a complete campaign, one dependency-closed world, or selected record collections. Operational authentication secrets, sessions, MFA, SCIM source data, plugin reviews, idempotency records, jobs, and organization records are never included in portable campaign exports.
 
+## Browser navigation
+
+Workspace addresses use `/#/c/<campaignId>/<workspace>[/<sceneId>][/<kind>/<id>]`. The workspace is `live`, `prep`, `manage` or `ai`. Live and Prep can select an `actor`, a `journal` entry or an allowed inspector `panel`. A fragment works on a static host and keeps record identifiers out of HTTP requests for the page. Copy controls construct a new Live Table address from the origin, campaign and requested record. They omit unrelated selections and all query parameters.
+
+`workspace-route.ts` parses the fragment and resolves the destination against the signed-in seat’s current campaign list and permission-filtered snapshot. `use-workspace-history.ts` waits for campaign and scene changes before applying the inspector selection. It uses the usual navigation guards, replaces the startup address and records subsequent selections with the History API. Password reset, invite, SSO callback and table display addresses keep their own entry points. Following a link never grants access, modifies an existing record or activates a scene.
+
+## Realtime state
+
 The browser applies supported realtime event payloads directly to its local snapshot and bounds high-volume chat and dice histories to 200 entries. Events that need derived data coalesce into narrow vision or lore reconciliation requests; unsupported or cascade-sensitive events fall back to one debounced campaign snapshot. A successful reconnect always performs a fresh permission-filtered snapshot before the UI reports the table ready. Campaign snapshots retain the complete active campaign graph but bound each append-only history collection after permission filtering, prioritizing actionable rows before the newest completed history and returning explicit total/returned/truncated metadata.
