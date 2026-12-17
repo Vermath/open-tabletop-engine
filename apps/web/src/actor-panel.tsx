@@ -6,6 +6,7 @@ import { apiGet, apiPost, type Snapshot } from "./api.js";
 import { isAdversaryActor } from "./actor-rails.js";
 import { memoWithEventProps } from "./memo-with-event-props.js";
 import { useStructurallyStable } from "./board-render-stability.js";
+import { OfflineSheetControl } from "./offline-sheet-control.js";
 import { HpBar, resolveHitPointEdit } from "./hp-bar.js";
 import { HitDiceRestCard, type ActorRestOptions, type RestPreviewEnvelope } from "./hit-dice-rest-card.js";
 import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-card.js";
@@ -1305,6 +1306,10 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
               canRoll={props.canUseAction}
               onRoll={(rollId) => props.useActorAction(rollId, { consumeResources: false })}
             />
+          )}
+          {!adversary && coreStatistics?.actorId === props.actor.id && props.actor.ownerUserId === props.currentUserId && (
+            <OfflineSheetControl key={actorSheetScope} actor={props.actor} userId={props.currentUserId} stats={coreStatistics.stats}
+              hp={hp} armor={armorClass?.value} resources={resources} conditions={conditions} />
           )}
           {props.actor.systemId === "dnd-5e-srd" && (
             <HeroicInspirationCard campaignId={props.campaignId} actor={props.actor} actors={props.actors} canManage={canManageActorRules} canReroll={props.canUseAction} />

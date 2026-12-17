@@ -1,3 +1,5 @@
+import { offlineShell, staticImports, type BuildChunkBudgetInput } from "./web-bundle.js";
+export type { BuildChunkBudgetInput } from "./web-bundle.js";
 import react from "@vitejs/plugin-react";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -172,27 +174,9 @@ function copyDiceBoxAssets(): Plugin {
 // eager dependency growth fails loudly.
 export const ENTRY_CHUNK_BUDGET_BYTES = 1_600_000;
 
-export interface BuildChunkBudgetInput {
-  fileName: string;
-  type: string;
-  isEntry?: boolean;
-  code?: string;
-  imports?: string[];
-}
-
 export function entryChunkBudgetFailures(chunks: BuildChunkBudgetInput[], budgetBytes = ENTRY_CHUNK_BUDGET_BYTES): string[] {
-  const byFileName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
   return chunks.filter((chunk) => chunk.type === "chunk" && chunk.isEntry).flatMap((entry) => {
-    const visited = new Set<string>();
-    const visit = (fileName: string): number => {
-      if (visited.has(fileName)) return 0;
-      visited.add(fileName);
-      const chunk = byFileName.get(fileName);
-      if (!chunk || chunk.type !== "chunk") return 0;
-      return new TextEncoder().encode(chunk.code ?? "").byteLength
-        + (chunk.imports ?? []).reduce((total, importedFileName) => total + visit(importedFileName), 0);
-    };
-    const size = visit(entry.fileName);
+    const size = staticImports(chunks, [entry.fileName]).reduce((sum, file) => sum + new TextEncoder().encode(file.code ?? "").byteLength, 0);
     return size > budgetBytes ? [`${entry.fileName} initial static graph is ${size} bytes (budget ${budgetBytes})`] : [];
   });
 }
@@ -360,13 +344,14 @@ export function guardCompatibleDevApi(target: string): Plugin {
 const apiProxyTarget = devApiProxyTarget();
 
 export default defineConfig({
-  plugins: [restartDevServerOnApiSourceChange(), guardCompatibleDevApi(apiProxyTarget), react(), copyDiceBoxAssets(), enforceEntryChunkBudget()],
+  plugins: [restartDevServerOnApiSourceChange(), guardCompatibleDevApi(apiProxyTarget), react(), copyDiceBoxAssets(), enforceEntryChunkBudget(), offlineShell(projectDir)],
   define: {
     "import.meta.env.VITE_EXPECTED_API_BUILD_FINGERPRINT": JSON.stringify(devApiSourceFingerprint)
   },
   build: {
     chunkSizeWarningLimit: 650,
     rollupOptions: {
+      input: { index: resolve(projectDir, "index.html"), offline: resolve(projectDir, "offline.html") },
       output: { manualChunks: webManualChunk }
     }
   },

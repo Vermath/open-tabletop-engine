@@ -3,6 +3,7 @@ import type { TableTools } from "@open-tabletop/api-contracts";
 import type { ReceivedTableTools } from "./table-tools-state.js";
 import type { CardDeck } from "@open-tabletop/core";
 import { clearOutboxes } from "./table-outbox-store.js";
+import { clearOfflineSheet, reconcileOfflineSheet } from "./offline-sheet.js";
 import { ApiCompatibilityError, apiBuildFingerprintIssue, apiCompatibilityIssue, type ApiHealthIdentity } from "./api-compatibility.js";
 import { assetFileType } from "./map-media.js";
 import { isMapVideoMimeType, mapVideoLimits } from "@open-tabletop/core";
@@ -82,12 +83,19 @@ export function getSessionTransportEpoch(): number {
 }
 
 export function storeSession(login: SessionLoginInfo): void {
-  if (getSessionUserId() !== login.user.id) clearOutboxes();
   migrateLegacySessionToken();
+  useBrowserIdentity(login.user.id);
+}
+
+function useBrowserIdentity(userId: string) {
+  if (getSessionUserId() !== userId) {
+    clearOutboxes();
+    clearOfflineSheet();
+  }
   inMemorySessionToken = cookieSessionMarker;
   sessionTransportEpoch += 1;
   legacySessionUpgradePending = false;
-  localStorage.setItem("otte:userId", login.user.id);
+  localStorage.setItem("otte:userId", userId);
   localStorage.setItem(sessionTransportKey, "cookie");
   localStorage.removeItem(legacySessionTokenKey);
   localStorage.removeItem(legacySessionTokenUserKey);
@@ -95,6 +103,7 @@ export function storeSession(login: SessionLoginInfo): void {
 
 export function clearSession(): void {
   clearOutboxes();
+  clearOfflineSheet();
   inMemorySessionToken = "";
   sessionTransportEpoch += 1;
   legacySessionUpgradePending = false;
@@ -135,13 +144,7 @@ export async function consumeSsoRedirect(): Promise<string | undefined> {
   const authenticated = await response.json() as { user?: { id?: string } };
   const userId = authenticated.user?.id;
   if (!userId) throw new Error("OIDC session response did not include an authenticated user.");
-  inMemorySessionToken = cookieSessionMarker;
-  sessionTransportEpoch += 1;
-  legacySessionUpgradePending = false;
-  localStorage.setItem("otte:userId", userId);
-  localStorage.setItem(sessionTransportKey, "cookie");
-  localStorage.removeItem(legacySessionTokenKey);
-  localStorage.removeItem(legacySessionTokenUserKey);
+  useBrowserIdentity(userId);
   // Keep the callback marker available for a retry until the cookie has been
   // verified and the corresponding browser identity is safely committed.
   window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
@@ -3489,6 +3492,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
   const organizationInvites = canManageActiveOrganization(session) ? await snapshotGet<OrganizationInviteInfo[]>("/api/v1/organization/invites").catch(() => []) : [];
   const selectedCampaignId = campaigns.find((campaign) => campaign.id === campaignId)?.id ?? campaigns[0]?.id;
   if (!selectedCampaignId) {
+    if (getSessionTransportEpoch() === snapshotSessionEpoch) reconcileOfflineSheet(session.user.id, campaigns);
     return {
       session,
       workspaceDefaults,
@@ -3531,6 +3535,9 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
   const snapshotQuery = new URLSearchParams();
   if (sceneId) snapshotQuery.set("sceneId", sceneId);
   const campaignSnapshot = await snapshotGet<CampaignSnapshotPayload>(`/api/v1/campaigns/${selectedCampaignId}/snapshot${snapshotQuery.size > 0 ? `?${snapshotQuery.toString()}` : ""}`);
+  if (getSessionTransportEpoch() === snapshotSessionEpoch) {
+    reconcileOfflineSheet(session.user.id, campaigns, selectedCampaignId, campaignSnapshot.actors);
+  }
   const tableTools = campaignSnapshot.tableTools && { ...campaignSnapshot.tableTools, receivedAt: Date.now() };
   const hasBundledResources = campaignSnapshot.bundled !== undefined;
   const bundled = campaignSnapshot.bundled ?? {};

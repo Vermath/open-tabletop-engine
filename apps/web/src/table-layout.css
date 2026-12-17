@@ -66,3 +66,8 @@
 
 .grid-type-guide { display: flex; align-items: center; gap: 10px; color: var(--text-muted); }
 .grid-type-guide .grid-swatch { width: 80px; height: 44px; flex-shrink: 0; border-radius: 5px; color: var(--accent-strong); background: var(--surface-0); }
+
+.actor-offline-sheet { color: var(--muted); font-size: 0.875rem; line-height: 1.45; }
+.actor-offline-sheet summary { padding-block: 0.7rem; color: var(--teal); cursor: pointer; }
+.actor-offline-sheet summary svg { vertical-align: text-bottom; margin-inline: 0.125rem; }
+.actor-offline-sheet > div { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block: 0.5rem; }

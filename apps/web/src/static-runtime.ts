@@ -140,6 +140,7 @@ const contentTypes = new Map([
   [".png", "image/png"],
   [".svg", "image/svg+xml"],
   [".wasm", "application/wasm"],
+  [".webmanifest", "application/manifest+json"],
   [".webp", "image/webp"],
   [".woff2", "font/woff2"],
 ]);
