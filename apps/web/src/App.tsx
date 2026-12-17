@@ -47,6 +47,7 @@ import type { DesktopStatus } from "./desktop-api.js";
 import { addDieToFormula, diceTraySides, rollHighlight, rollTermHighlight } from "./dice-insights.js";
 import { dice3dStorageKey, initialDice3dEnabled } from "./dice-3d.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
+import { useTableOutbox } from "./use-table-outbox.js";
 import { initialUiTheme, nextUiTheme, uiThemeLabel, uiThemeStorageKey, type UiTheme } from "./ui-theme.js";
 import { applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 import { realtimeConnectionIdentity, realtimeReconnectDelayMs, realtimeUiLabel, startRealtimeConnection, type RealtimeUiState } from "./realtime-connection.js";
@@ -1728,6 +1729,13 @@ export function App() {
     }
   }, [dice3dEnabled]);
 
+  const outbox = useTableOutbox({
+    campaignId, userId: currentUserId, epoch: sessionTransportEpoch, setStatus,
+    ready: snapshotReady && !blankCanvasDemoOpen && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId,
+    connected: realtimeUiState === "connected",
+    isCurrent: () => workspaceRequestIsCurrent(campaignId, currentUserId),
+    refresh: () => refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }),
+  });
   const { activeDiceCasts, concealedRollIds, setRollStatusAfterDiceReveal } = useDiceReveal({
     identity: JSON.stringify([campaignId, currentUserId, sessionTransportEpoch]),
     rolls: snapshot.rolls, ready: snapshotReady, enabled: dice3dEnabled,
@@ -4112,6 +4120,15 @@ export function App() {
     );
   }
 
+  async function submitTableRoll(scope: "table" | "chat-command", formula: string, visibility: DiceRoll["visibility"], signal?: AbortSignal) {
+    const data = { campaignId, formula, visibility, label: "Table roll" };
+    const key = `dice-roll:${scope}`;
+    const attempt = beginAppendMutation(key, data);
+    const result = await outbox.post({ kind: "roll", data }, { idempotencyKey: attempt.idempotencyKey, signal });
+    completeAppendMutation(key, attempt);
+    return result && "total" in result ? result : undefined;
+  }
+
   async function rollDice(formulaOverride?: string) {
     const formula = typeof formulaOverride === "string" && formulaOverride.trim() ? formulaOverride.trim() : diceFormula;
     if (blankCanvasDemoOpen) {
@@ -4122,8 +4139,9 @@ export function App() {
       return;
     }
     await runWorkspaceBoundAction(
-      (request) => postDiceRoll("table", { campaignId: request.campaignId, formula, visibility: diceVisibility, label: "Table roll" }, request.controller.signal),
+      (request) => submitTableRoll("table", formula, diceVisibility, request.controller.signal),
       async (roll, request) => {
+        if (!roll) return setStatus("Roll queued for reconnection");
         setRollStatusAfterDiceReveal(roll, `Rolled ${roll.total}`);
         await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       }
@@ -4412,15 +4430,11 @@ export function App() {
         return;
       }
       const request = currentWorkspaceRequestIdentity();
-      const roll = await postDiceRoll("chat-command", {
-        campaignId: request.campaignId,
-        formula: parsed.formula,
-        visibility: parsed.visibility,
-        label: "Table roll"
-      });
+      const roll = await submitTableRoll("chat-command", parsed.formula, parsed.visibility);
       if (!workspaceIdentityIsCurrent(request)) return;
       setChatBody((current) => current === submittedBody ? "" : current);
       setChatReplyToMessageId((current) => current === submittedReplyToMessageId ? "" : current);
+      if (!roll) return setStatus("Roll queued for reconnection");
       setRollStatusAfterDiceReveal(roll, `Rolled ${roll.total}`);
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       return;
@@ -4456,11 +4470,12 @@ export function App() {
     };
     const attemptScope = "chat:create";
     const attempt = beginAppendMutation(attemptScope, payload);
-    await apiPost<ChatMessage>("/api/v1/chat/messages", payload, { idempotencyKey: attempt.idempotencyKey });
+    const posted = await outbox.post({ kind: "chat", data: payload }, { idempotencyKey: attempt.idempotencyKey });
     completeAppendMutation(attemptScope, attempt);
     if (!workspaceIdentityIsCurrent(request)) return;
     setChatBody((current) => current === submittedBody ? "" : current);
     setChatReplyToMessageId((current) => current === submittedReplyToMessageId ? "" : current);
+    if (!posted) return setStatus("Message queued for reconnection");
     await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
   }
 
@@ -6541,6 +6556,7 @@ export function App() {
   const liveMember = !blankCanvasDemoOpen && !playerPreview.open && currentMember?.campaignId === campaignId &&
     snapshot.session?.user.id === currentUserId ? currentMember : undefined;
   const chatElement = <ChatRail
+    outbox={liveMember ? outbox : undefined}
     cardDecks={liveMember ? snapshot.cardDecks : undefined}
     onCardDeckMutation={mutateCardDeck}
     docked={liveLayout.docked}

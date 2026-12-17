@@ -1,3 +1,5 @@
+import { TableOutboxStatus } from "./table-outbox-status.js";
+import type { TableOutbox } from "./table-outbox.js";
 import { EmptyState } from "./workspace-states.js";
 import type { CardDeck, ChatMessage, DiceRoll, RollableTable } from "@open-tabletop/core";
 import { Activity, Check, ChevronDown, Dices, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Trash2, X } from "lucide-react";
@@ -14,6 +16,7 @@ import type { MutateCardDeck } from "./card-deck-actions.js";
 import { CardDeckLauncher } from "./card-deck-launcher.js";
 
 export type ChatRailProps = {
+  outbox?: TableOutbox;
   docked?: boolean;
   onPin?(): void;
   tables?: RollableTable[];
@@ -128,6 +131,7 @@ function CampaignChatRail(props: ChatRailProps) {
     <section className="chat-rail" aria-label="Chat" data-compact={props.docked || trayHidden || undefined}>
       <div className="chat-presence-summary" aria-label="Campaign chat status">
         <span><span className={`presence-dot presence-${props.connectionState}`} aria-hidden="true" /> {props.connectionState === "connected" ? "Table connected" : props.connectionState === "syncing" ? "Syncing table" : props.connectionState === "reconnecting" || props.connectionState === "connecting" ? "Reconnecting table" : "Table offline"}</span>
+        {props.outbox && <TableOutboxStatus outbox={props.outbox} />}
         <details className="chat-presence-disclosure">
           <summary>{formatNumber(props.presences.length)} online</summary>
           {props.presences.length === 0 ? <span>No participants are connected.</span> : (

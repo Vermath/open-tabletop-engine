@@ -2,6 +2,7 @@ import type { Actor, AiEvaluationRun, AiMemoryFact, AiThread, AiToolCall, AiUsag
 import type { TableTools } from "@open-tabletop/api-contracts";
 import type { ReceivedTableTools } from "./table-tools-state.js";
 import type { CardDeck } from "@open-tabletop/core";
+import { clearOutboxes } from "./table-outbox-store.js";
 import { ApiCompatibilityError, apiBuildFingerprintIssue, apiCompatibilityIssue, type ApiHealthIdentity } from "./api-compatibility.js";
 import { assetFileType } from "./map-media.js";
 import { isMapVideoMimeType, mapVideoLimits } from "@open-tabletop/core";
@@ -81,6 +82,7 @@ export function getSessionTransportEpoch(): number {
 }
 
 export function storeSession(login: SessionLoginInfo): void {
+  if (getSessionUserId() !== login.user.id) clearOutboxes();
   migrateLegacySessionToken();
   inMemorySessionToken = cookieSessionMarker;
   sessionTransportEpoch += 1;
@@ -92,6 +94,7 @@ export function storeSession(login: SessionLoginInfo): void {
 }
 
 export function clearSession(): void {
+  clearOutboxes();
   inMemorySessionToken = "";
   sessionTransportEpoch += 1;
   legacySessionUpgradePending = false;

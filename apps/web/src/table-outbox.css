@@ -1,0 +1,9 @@
+.chat-presence-summary .table-outbox-button { display: inline-flex; align-items: center; gap: 5px; color: var(--accent-strong); }
+.table-outbox { width: min(26rem, calc(100vw - 24px)); max-height: 85dvh; overflow: auto; box-sizing: border-box; background: var(--panel); border: 1px solid var(--line); color: var(--paper); border-radius: var(--radius-l); padding: 16px; }
+.table-outbox::backdrop { background: color-mix(in srgb, var(--color-black) 60%, transparent); }
+.table-outbox header, .table-outbox li { display: flex; gap: 10px; justify-content: space-between; align-items: center; }
+.table-outbox h2, .table-outbox li p { margin: 0; }
+.table-outbox small { display: block; color: var(--muted); }
+.table-outbox ol { padding-left: 0; max-height: 42dvh; overflow: auto; }
+.table-outbox li { padding: 10px 0; border-block-end: 1px solid var(--line); overflow-wrap: anywhere; }
+.table-outbox > button { margin-top: 12px; width: 100%; }
