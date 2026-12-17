@@ -1,3 +1,5 @@
+import type { TableSignal } from "@open-tabletop/core";
+
 export const realtimeReconnectInitialDelayMs = 1_000;
 export const realtimeReconnectMaxDelayMs = 30_000;
 export const realtimePresenceHeartbeatIntervalMs = 15_000;
@@ -16,6 +18,7 @@ export interface RealtimeOpenContext {
   /** True whenever this socket was created after the connection's first socket attempt. */
   reconnected: boolean;
   dismissPresentation(id: string): void;
+  sendSignal(signal: TableSignal): boolean;
 }
 
 export interface RealtimeConnectionIdentityInput {
@@ -126,17 +129,21 @@ export function startRealtimeConnection(options: StartRealtimeConnectionOptions)
       options.onUnavailable?.();
       scheduleReconnect();
     };
-    const sendPresenceHeartbeat = () => {
-      if (stopped || socket !== currentSocket || reconnectScheduledForSocket) return;
+    const send = (message: object) => {
+      if (stopped || socket !== currentSocket || reconnectScheduledForSocket) return false;
       try {
-        const sceneId = options.activeSceneId?.();
-        currentSocket.send(JSON.stringify({ type: "presence.heartbeat", ...(sceneId ? { sceneId } : {}) }));
+        currentSocket.send(JSON.stringify(message));
+        return true;
       } catch {
         scheduleReconnectForCurrentSocket();
         currentSocket.close();
-        return;
+        return false;
       }
+    };
+    const sendPresenceHeartbeat = (): boolean => {
+      if (!send({ type: "presence.heartbeat", sceneId: options.activeSceneId?.() })) return false;
       heartbeatTimer = scheduleTimeout(sendPresenceHeartbeat, options.heartbeatIntervalMs ?? realtimePresenceHeartbeatIntervalMs);
+      return true;
     };
 
     currentSocket.onopen = () => {
@@ -145,12 +152,12 @@ export function startRealtimeConnection(options: StartRealtimeConnectionOptions)
       if (stopped || socket !== currentSocket || reconnectScheduledForSocket) return;
       reconnectAttempt = 0;
       clearHeartbeatTimer();
-      sendPresenceHeartbeat();
-      options.onOpen?.({ reconnected, dismissPresentation(id) {
-        if (stopped || socket !== currentSocket || reconnectScheduledForSocket) return;
-        try { currentSocket.send(JSON.stringify({ type: "presentation.dismiss", id })); }
-        catch { scheduleReconnectForCurrentSocket(); currentSocket.close(); }
-      } });
+      if (!sendPresenceHeartbeat()) return;
+      options.onOpen?.({
+        reconnected,
+        dismissPresentation(id) { send({ type: "presentation.dismiss", id }); },
+        sendSignal: (signal) => send({ type: "table.signal", signal }),
+      });
     };
     currentSocket.onmessage = (event) => {
       // Error/close can be followed by queued messages from that transport.

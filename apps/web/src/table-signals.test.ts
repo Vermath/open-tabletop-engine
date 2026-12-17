@@ -1,0 +1,44 @@
+import { describe, expect, it, vi } from "vitest";
+import { createTableSignals } from "./table-signals.js";
+
+const signal = { kind: "reaction", reaction: "cheer" } as const;
+const envelope = { channel: "table.signal", campaignId: "camp", id: "id", userId: "somebody", displayName: "Luz", signal };
+describe("one-shot controls", () => {
+  it("never queues feedback through a reconnect, resync, mute or new identity", () => {
+    const status = vi.fn();
+    const table = createTableSignals("camp", "user", status);
+    const listener = vi.fn();
+    const stop = table.subscribe(listener);
+    const send = vi.fn(() => true);
+    expect(table.send(signal)).toBe(false);
+    table.connect(send);
+    expect(table.receive({ channel: "presence" })).toBe(false);
+    expect(table.receive(envelope, true)).toBe(true);
+    expect(table.receive({ ...envelope, campaignId: "other" })).toBe(true);
+    expect(table.receive({ ...envelope, signal: { kind: "other" } })).toBe(true);
+    expect(listener).not.toHaveBeenCalled();
+    table.aim({ sceneId: "test", effect: "fire" });
+    expect(table.send(signal)).toBe(true);
+    expect(table.state().aim).toBeUndefined();
+    expect(listener).not.toHaveBeenCalled();
+    table.receive(envelope);
+    expect(listener).toHaveBeenCalledWith(envelope);
+    table.receive({ channel: "table.signal.rejected", reason: "wait", campaignId: "camp" });
+    expect(status).toHaveBeenLastCalledWith(expect.stringMatching(/beat/));
+    table.mute(true);
+    table.receive(envelope);
+    expect(listener).toHaveBeenLastCalledWith(null);
+    expect(table.send(signal)).toBe(false);
+    table.mute(false);
+    table.aim({ sceneId: "test", effect: "void" });
+    table.disconnect();
+    table.receive(envelope);
+    expect(table.state()).toEqual({ connected: false, muted: false, aim: undefined });
+    expect(listener.mock.calls).toEqual([[envelope], [null], [null]]);
+    expect(send).toHaveBeenCalledExactlyOnceWith(signal);
+    stop();
+    table.connect(send);
+    table.receive(envelope);
+    expect(listener).toHaveBeenCalledTimes(3);
+  });
+});

@@ -7,6 +7,8 @@ import { realtimeConnectionIdentity, realtimeUiLabel, startRealtimeConnection } 
 const navigationSource = readFileSync(resolve(__dirname, "workspace-navigation.tsx"), "utf8").replace(/\r\n/g, "\n");
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
 
+const liveSource = readFileSync(resolve(__dirname, "use-live-connection.ts"), "utf8").replace(/\r\n/g, "\n");
+
 interface RealtimeSocketLike {
   onopen: (() => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
@@ -30,6 +32,50 @@ class FakeRealtimeSocket implements RealtimeSocketLike {
 describe("realtime connection", () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("keeps dismissals and one-shot effects on the socket that opened them", () => {
+    vi.useFakeTimers();
+    const first = new FakeRealtimeSocket();
+    const second = new FakeRealtimeSocket();
+    const factory = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const open = vi.fn();
+    const stop = startRealtimeConnection({
+      apiBase: "", origin: "https://table.example.test", campaignId: "game", sessionToken: "test",
+      socketFactory: factory, onMessage: vi.fn(), onOpen: open
+    });
+    first.onopen!();
+    const signal = { kind: "reaction", reaction: "love" };
+    const stale = open.mock.calls[0]![0];
+    expect(stale.sendSignal(signal)).toBe(true);
+    expect(first.send).toHaveBeenLastCalledWith(JSON.stringify({ type: "table.signal", signal }));
+    first.onclose!();
+    vi.advanceTimersByTime(1000);
+    second.onopen!();
+    expect(stale.sendSignal(signal)).toBe(false);
+    stale.dismissPresentation("stale");
+    expect(second.send).toHaveBeenCalledTimes(1);
+    second.send.mockImplementationOnce(() => { throw new Error("closed"); });
+    expect(open.mock.calls[1]![0].sendSignal(signal)).toBe(false);
+    expect(second.close).toHaveBeenCalledOnce();
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not announce a connection after the very first heartbeat failed", () => {
+    vi.useFakeTimers();
+    const socket = new FakeRealtimeSocket();
+    socket.send.mockImplementation(() => { throw new Error("closed"); });
+    const onOpen = vi.fn();
+    const onUnavailable = vi.fn();
+    const stop = startRealtimeConnection({
+      apiBase: "", origin: "https://table.example.test", campaignId: "game", sessionToken: "test",
+      socketFactory: () => socket, onMessage: vi.fn(), onOpen, onUnavailable
+    });
+    socket.onopen!();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onUnavailable).toHaveBeenCalledOnce();
+    stop();
   });
 
   it("publishes presence immediately and keeps the active scene current", async () => {
@@ -246,9 +292,9 @@ describe("realtime connection", () => {
     expect(realtimeUiLabel("connected")).toBe("Connected");
     expect(realtimeUiLabel("reconnecting")).toBe("Reconnecting");
     expect(realtimeUiLabel("syncing")).toBe("Syncing");
-    expect(appSource).toMatch(/onUnavailable: \(\) => \{\s*if \(cancelled\) return;\s*setRealtimeUiState\("reconnecting"\);/);
-    expect(appSource).toContain('setRealtimeUiState("syncing")');
-    expect(appSource).toContain("await realtimeHandlers.onOpen(true)");
+    expect(liveSource).toMatch(/onUnavailable: \(\) => \{\s*if \(cancelled\) return;\s*setRealtimeUiState\("reconnecting"\);/);
+    expect(liveSource).toContain('setRealtimeUiState("syncing")');
+    expect(liveSource).toContain("await realtimeHandlers.onOpen(true)");
     expect(appSource).toContain('inert={realtimeUiState === "syncing" ? true : undefined}');
     expect(navigationSource).toContain('data-connection-state={realtimeUiState} role="status" aria-live="polite"');
     expect(appSource).not.toContain('status.toLowerCase().includes("realtime")');

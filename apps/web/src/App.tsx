@@ -56,13 +56,13 @@ import { useDiceReveal } from "./use-dice-reveal.js";
 import { useTableOutbox } from "./use-table-outbox.js";
 import { initialUiTheme, nextUiTheme, uiThemeLabel, uiThemeStorageKey, type UiTheme } from "./ui-theme.js";
 import { applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
-import { realtimeConnectionIdentity, realtimeReconnectDelayMs, realtimeUiLabel, startRealtimeConnection, type RealtimeUiState } from "./realtime-connection.js";
-import { boardCaptureRequestDecision, createRealtimeHandlers, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
+import { realtimeConnectionIdentity, realtimeUiLabel } from "./realtime-connection.js";
+import { useLiveConnection } from "./use-live-connection.js";
+import { boardCaptureRequestDecision, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
 import { loadRealtimeWorkspaceChanges } from "./realtime-workspace-load.js";
 import { removeRealtimeRecord, sameSnapshotValue, upsertBoundedRealtimeRecord, upsertNewestRealtimeRecord, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
 import { usePlayerPresentation } from "./presentation.js";
-import { applyPresenceEnvelope, parseRealtimePayload, realtimeSequenceDecision } from "./realtime-sequence.js";
 import { settleWorkspaceLoreLoad } from "./workspace-lore-load.js";
 import { type WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { sceneSelectionDestination } from "./scene-tabs.js";
@@ -108,7 +108,7 @@ import { usePlayerPreview } from "./player-preview.js";
 import { PlayerPreviewPanel } from "./player-preview-panel.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
 import { actorHitPoints, actorSaveFormula, adjustedTemplateDamage, appendActorCondition } from "./actor-sheet-data.js";
-import { actorRailSubtitle, downloadBlob, errorMessage, formatDuration, formatNumber, formatStorageBytes, recordValue, slugId, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
+import { actorRailSubtitle, downloadBlob, errorMessage, formatNumber, formatStorageBytes, recordValue, slugId, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
 import { setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { isStaleWriteError, sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -332,7 +332,6 @@ export function App() {
   const notifications = useStatusToasts({ status, setStatus, ready: snapshotReady, suppressedStatus: blankCanvasDemoNotice });
   const { toasts, pushToast, dismissToast, dismissActionableToasts, setQuietStatus, reportError } = notifications;
   const campaignAction = useRetryableAction(`${campaignId}:${currentUserId}`);
-  const [realtimeUiState, setRealtimeUiState] = useState<RealtimeUiState>("idle");
   const [diceFormula, setDiceFormula] = useState("1d20+5");
   const [diceVisibility, setDiceVisibility] = useState<DiceRoll["visibility"]>("public");
   const [savedDiceFormulas, setSavedDiceFormulas] = useState<string[]>(initialSavedDiceFormulas);
@@ -430,10 +429,6 @@ export function App() {
   const tokenDropHandledRef = useRef(false);
   const blankCanvasDemoIdRef = useRef(0);
   const realtimeSelectionRef = useRef({ campaignId, sceneId, userId: currentUserId });
-  const realtimeRefreshRef = useRef<() => Promise<unknown>>(() => Promise.resolve());
-  const realtimeReconcileRef = useRef<(scopes: RealtimeReconcileScope[]) => Promise<unknown>>(() => Promise.resolve());
-  const realtimeBoardCaptureHandlerRef = useRef<(data: unknown) => boolean>(() => false);
-  const realtimeApplyRef = useRef<(data: unknown) => RealtimeApplyResult>(() => "ignored");
   const realtimeSequenceRef = useRef(snapshot.eventSequence);
   const [visionStore] = useState(createVisionReconciliation);
   const visionRequestRef = useRef(0);
@@ -502,7 +497,6 @@ export function App() {
   const aiAgentSelectedAssetId = selectedToken?.imageAssetId ?? selectedBoardAsset?.id ?? selectedCanvasAsset?.id ?? selectedMapAsset?.id;
   const selectedAiAgentReferenceAsset = aiAgentReferenceAssetId ? snapshot.assets.find((asset) => asset.id === aiAgentReferenceAssetId && isUsableImageAsset(asset)) : undefined;
   const canDeleteSelectedBoardTokens = hasPermission("token.delete");
-  const sessionPulseStatus = realtimeUiLabel(realtimeUiState);
   const onlineParticipantLabel = `${formatNumber(snapshot.presences.length)} online${snapshot.presences.length > 0 ? `: ${snapshot.presences.map((presence) => presence.displayName).join(", ")}` : ""}`;
   const hasUnsavedSceneDraft = workspaceMode === "manage" && manageCategory === "scenes" && sceneEditDirty;
   const sceneDraftDirtyRef = useRef(hasUnsavedSceneDraft);
@@ -870,7 +864,7 @@ export function App() {
     setAuthStatus(message);
   }
 
-  realtimeRefreshRef.current = async () => {
+  const refreshLiveTable = async () => {
     const selection = realtimeSelectionRef.current;
     const next = await refresh(selection.campaignId, selection.sceneId, { syncStatus: false });
     if (loreRealtimeRefreshPendingRef.current) {
@@ -879,8 +873,8 @@ export function App() {
     }
     return next;
   };
-  realtimeReconcileRef.current = async (scopes) => {
-    if (scopes.includes("snapshot")) return realtimeRefreshRef.current();
+  const reconcileLiveTable = async (scopes: RealtimeReconcileScope[]) => {
+    if (scopes.includes("snapshot")) return refreshLiveTable();
     const selection = { ...realtimeSelectionRef.current };
     const visionSceneId = scopes.includes("vision") && snapshotRef.current.scenes.some((scene) => scene.id === selection.sceneId) ? selection.sceneId : undefined;
     const visionBase = snapshotRef.current.vision;
@@ -904,7 +898,6 @@ export function App() {
     }
     return undefined;
   };
-  realtimeBoardCaptureHandlerRef.current = handleBoardCaptureRealtimeEvent;
   const applyAiAgentRealtimeEvent = (event: AiAgentRealtimeEvent) => {
     if (!aiAgentBusyRef.current || event.actorUserId !== currentUserId) return false;
     if (event.type !== "ai.message.delta" && event.type !== "ai.message.completed" && event.type !== "ai.reasoning.delta" && event.type !== "ai.reasoning.completed" && event.type !== "ai.activity.reported" && event.type !== "ai.tool.started" && event.type !== "ai.tool.completed") return false;
@@ -955,7 +948,7 @@ export function App() {
     });
     return true;
   };
-  realtimeApplyRef.current = (data: unknown): RealtimeApplyResult => {
+  const applyRealtimeEvent = (data: unknown): RealtimeApplyResult => {
     let event: AiAgentRealtimeEvent;
     try {
       event = typeof data === "string" ? JSON.parse(data) : (data as typeof event);
@@ -1197,142 +1190,13 @@ export function App() {
     };
   }, [desktopAvailable]);
 
-  useEffect(() => {
-    if (!realtimeConnectionKey) {
-      setRealtimeUiState("idle");
-      setStatus((current) => current.startsWith("Realtime") ? "Choose or create a campaign to open a live table" : current);
-      return;
-    }
-    let cancelled = false;
-    let resyncGeneration = 0;
-    let resyncRetryTimer: number | undefined;
-    let resyncing = false;
-    const queuedMessages: unknown[] = [];
-    setRealtimeUiState("connecting");
-    const realtimeHandlers = createRealtimeHandlers({
-      refresh: () => realtimeRefreshRef.current(),
-      reconcile: (scopes) => realtimeReconcileRef.current(scopes),
-      handleBoardCaptureEvent: (data) => realtimeBoardCaptureHandlerRef.current(data),
-      applyRealtimeEvent: (data) => realtimeApplyRef.current(data),
-      setStatus,
-      onRefreshError: () => setStatus("Realtime refresh failed")
-    });
-    const clearResyncRetry = () => {
-      if (resyncRetryTimer === undefined) return;
-      window.clearTimeout(resyncRetryTimer);
-      resyncRetryTimer = undefined;
-    };
-    const applyPresenceMessage = (data: unknown): boolean => {
-      const decision = realtimeSequenceDecision(data, realtimeSequenceRef.current);
-      if (decision.kind !== "presence") return false;
-      if (decision.envelope.campaignId !== realtimeSelectionRef.current.campaignId) return true;
-      setSnapshot((current) => ({ ...current, presences: applyPresenceEnvelope(current.presences, decision.envelope) }));
-      return true;
-    };
-    let startAuthoritativeResync: (reason: string) => void = () => {};
-    const dispatchDomainMessage = (data: unknown, recoverGap: boolean): void => {
-      const decision = realtimeSequenceDecision(data, realtimeSequenceRef.current);
-      if (decision.kind === "presence") {
-        if (decision.envelope.campaignId === realtimeSelectionRef.current.campaignId) {
-          setSnapshot((current) => ({ ...current, presences: applyPresenceEnvelope(current.presences, decision.envelope) }));
-        }
-        return;
-      }
-      if (decision.kind === "duplicate") return;
-      if (decision.kind === "gap") {
-        if (recoverGap) startAuthoritativeResync(`Realtime event gap detected (${decision.expectedSequence}-${decision.sequence - 1}) - refreshing shared table state`);
-        return;
-      }
-      if (decision.kind === "contiguous") realtimeSequenceRef.current = decision.sequence;
-      realtimeHandlers.onMessage(decision.event);
-    };
-    const reconcileReconnect = async (generation: number, retryAttempt: number): Promise<void> => {
-      try {
-        await realtimeHandlers.onOpen(true);
-        if (cancelled || generation !== resyncGeneration) return;
-        // Events can arrive while the snapshot request is in flight. Apply the
-        // permitted fast paths, then take one more authoritative snapshot so an
-        // event racing the first response cannot leave the table stale.
-        while (queuedMessages.length > 0) {
-          const messages = queuedMessages.splice(0);
-          for (const message of messages) dispatchDomainMessage(message, false);
-          await realtimeHandlers.onOpen(true);
-          if (cancelled || generation !== resyncGeneration) return;
-        }
-        resyncing = false;
-        setRealtimeUiState("connected");
-        setStatus("Realtime connected and synced");
-      } catch (error) {
-        if (cancelled || generation !== resyncGeneration) return;
-        const delayMs = realtimeReconnectDelayMs(retryAttempt);
-        setStatus(`Realtime refresh failed: ${errorMessage(error)}. Retrying in ${formatDuration(delayMs)}.`);
-        resyncRetryTimer = window.setTimeout(() => {
-          resyncRetryTimer = undefined;
-          void reconcileReconnect(generation, retryAttempt + 1);
-        }, delayMs);
-      }
-    };
-    startAuthoritativeResync = (reason: string) => {
-      clearResyncRetry();
-      const generation = ++resyncGeneration;
-      resyncing = true;
-      queuedMessages.length = 0;
-      setRealtimeUiState("syncing");
-      setStatus(reason);
-      void reconcileReconnect(generation, 0);
-    };
-    const stopRealtime = startRealtimeConnection({
-      apiBase,
-      origin: window.location.origin,
-      campaignId,
-      sessionToken,
-      activeSceneId: () => realtimeSelectionRef.current.sceneId || undefined,
-      onOpen: ({ reconnected, dismissPresentation: dismiss }) => {
-        if (cancelled) return;
-        playerPresentation.connect(dismiss);
-        clearResyncRetry();
-        const generation = ++resyncGeneration;
-        if (!reconnected) {
-          resyncing = false;
-          setRealtimeUiState("connected");
-          void realtimeHandlers.onOpen(false);
-          return;
-        }
-        resyncing = true;
-        queuedMessages.length = 0;
-        setRealtimeUiState("syncing");
-        setStatus("Realtime reconnected - refreshing shared table state");
-        void reconcileReconnect(generation, 0);
-      },
-      onMessage: (data) => {
-        if (cancelled) return;
-        const message = parseRealtimePayload(data);
-        if (playerPresentation.receive(message)) return;
-        if (applyPresenceMessage(message)) return;
-        if (resyncing) queuedMessages.push(message);
-        else dispatchDomainMessage(message, true);
-      },
-      onUnavailable: () => {
-        if (cancelled) return;
-        setRealtimeUiState("reconnecting");
-        playerPresentation.disconnect();
-        resyncGeneration += 1;
-        resyncing = false;
-        queuedMessages.length = 0;
-        clearResyncRetry();
-        setStatus("Realtime unavailable - reconnecting");
-      }
-    });
-    return () => {
-      cancelled = true;
-      resyncGeneration += 1;
-      clearResyncRetry();
-      queuedMessages.length = 0;
-      playerPresentation.disconnect();
-      realtimeHandlers.dispose();
-      stopRealtime();
-    };
-  }, [realtimeConnectionKey]);
+  const { realtimeUiState, tableSignals } = useLiveConnection({
+    connectionKey: realtimeConnectionKey, apiBase, campaignId, userId: currentUserId, sessionToken,
+    selection: realtimeSelectionRef, sequence: realtimeSequenceRef, presentation: playerPresentation,
+    setSnapshot, setStatus, refresh: refreshLiveTable, reconcile: reconcileLiveTable,
+    handleBoardCaptureEvent: handleBoardCaptureRealtimeEvent, applyRealtimeEvent
+  });
+  const sessionPulseStatus = realtimeUiLabel(realtimeUiState);
 
   const { adminPanel, adminSynced, registryRevision, clearAdminState, clearAdminSnapshot } = useWorkspaceAdmin({
     snapshot, snapshotRef, setSnapshot, requests, realtimeSelectionRef, refresh,

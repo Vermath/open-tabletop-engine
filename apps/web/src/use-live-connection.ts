@@ -1,0 +1,149 @@
+import { useEffect, useEffectEvent, useMemo, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import type { Snapshot } from "./api.js";
+import type { usePlayerPresentation } from "./presentation.js";
+import { realtimeReconnectDelayMs, startRealtimeConnection, type RealtimeUiState } from "./realtime-connection.js";
+import { createRealtimeHandlers, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
+import { applyPresenceEnvelope, parseRealtimePayload, realtimeSequenceDecision } from "./realtime-sequence.js";
+import { errorMessage, formatDuration } from "./sheet-format.js";
+import { createTableSignals } from "./table-signals.js";
+
+interface LiveConnectionOptions {
+  connectionKey: string | null;
+  apiBase: string;
+  campaignId: string;
+  userId: string;
+  sessionToken: string;
+  selection: RefObject<{ sceneId: string; campaignId: string }>;
+  sequence: RefObject<number>;
+  presentation: ReturnType<typeof usePlayerPresentation>;
+  setSnapshot: Dispatch<SetStateAction<Snapshot>>;
+  setStatus: Dispatch<SetStateAction<string>>;
+  refresh(): Promise<unknown>;
+  reconcile(scopes: RealtimeReconcileScope[]): Promise<unknown>;
+  handleBoardCaptureEvent(data: unknown): boolean;
+  applyRealtimeEvent(data: unknown): RealtimeApplyResult;
+}
+
+/** A scene change and an updated render must not interrupt the live campaign socket. */
+export function useLiveConnection(options: LiveConnectionOptions) {
+  const { apiBase, campaignId, userId, sessionToken, connectionKey, selection, sequence, presentation, setSnapshot, setStatus } = options;
+  const [realtimeUiState, setRealtimeUiState] = useState<RealtimeUiState>("idle");
+  const tableSignals = useMemo(() => createTableSignals(campaignId, userId, setStatus), [connectionKey, campaignId, userId, setStatus]);
+  const refresh = useEffectEvent(options.refresh);
+  const reconcile = useEffectEvent(options.reconcile);
+  const handleBoardCaptureEvent = useEffectEvent(options.handleBoardCaptureEvent);
+  const applyRealtimeEvent = useEffectEvent(options.applyRealtimeEvent);
+  const receivePresentation = useEffectEvent(presentation.receive);
+  useEffect(() => {
+    if (!connectionKey) {
+      setRealtimeUiState("idle");
+      setStatus((current) => current.startsWith("Realtime") ? "Choose or create a campaign to open a live table" : current);
+      return;
+    }
+    let cancelled = false;
+    let generation = 0;
+    let retryTimer: number | undefined;
+    let resyncing = false;
+    const queuedMessages: unknown[] = [];
+    setRealtimeUiState("connecting");
+    const realtimeHandlers = createRealtimeHandlers({
+      refresh, reconcile, handleBoardCaptureEvent, applyRealtimeEvent, setStatus,
+      onRefreshError: () => setStatus("Realtime refresh failed"),
+    });
+
+    function invalidateSync() {
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      retryTimer = undefined;
+      generation += 1;
+      queuedMessages.length = 0;
+      resyncing = false;
+    }
+
+    function beginSync(reason: string) {
+      invalidateSync();
+      resyncing = true;
+      setRealtimeUiState("syncing");
+      setStatus(reason);
+      void sync(generation, 0);
+    }
+
+    function dispatch(message: unknown, replaying = false) {
+      const decision = realtimeSequenceDecision(message, sequence.current);
+      if (decision.kind === "presence") {
+        const { envelope } = decision;
+        if (envelope.campaignId === selection.current.campaignId) {
+          setSnapshot((current) => ({ ...current, presences: applyPresenceEnvelope(current.presences, envelope) }));
+        }
+        return;
+      }
+      if (decision.kind === "duplicate") return;
+      if (resyncing && !replaying) {
+        queuedMessages.push(message);
+        return;
+      }
+      if (decision.kind === "gap") {
+        if (!replaying) beginSync(`Realtime event gap detected (${decision.expectedSequence}-${decision.sequence - 1}) - refreshing shared table state`);
+        return;
+      }
+      if (decision.kind === "contiguous") sequence.current = decision.sequence;
+      realtimeHandlers.onMessage(decision.event);
+    }
+
+    async function sync(run: number, attempt: number): Promise<void> {
+      try {
+        // Events can arrive while refreshing. Apply fast paths and take one
+        // more authoritative snapshot after each batch that raced the request.
+        for (;;) {
+          await realtimeHandlers.onOpen(true);
+          if (cancelled || generation !== run) return;
+          if (!queuedMessages.length) break;
+          for (const message of queuedMessages.splice(0)) dispatch(message, true);
+        }
+        resyncing = false;
+        setRealtimeUiState("connected");
+        setStatus("Realtime connected and synced");
+      } catch (error) {
+        if (cancelled || generation !== run) return;
+        const delay = realtimeReconnectDelayMs(attempt);
+        setStatus(`Realtime refresh failed: ${errorMessage(error)}. Retrying in ${formatDuration(delay)}.`);
+        retryTimer = window.setTimeout(() => void sync(run, attempt + 1), delay);
+      }
+    }
+
+    const stop = startRealtimeConnection({
+      apiBase, origin: window.location.origin, campaignId, sessionToken,
+      activeSceneId: () => selection.current.sceneId || undefined,
+      onOpen: ({ reconnected, dismissPresentation, sendSignal }) => {
+        if (cancelled) return;
+        presentation.connect(dismissPresentation);
+        tableSignals.connect(sendSignal);
+        if (reconnected) return beginSync("Realtime reconnected - refreshing shared table state");
+        setRealtimeUiState("connected");
+        void realtimeHandlers.onOpen(false);
+      },
+      onMessage: (data) => {
+        if (cancelled) return;
+        const message = parseRealtimePayload(data);
+        if (tableSignals.receive(message, resyncing) || receivePresentation(message)) return;
+        dispatch(message);
+      },
+      onUnavailable: () => {
+        if (cancelled) return;
+        setRealtimeUiState("reconnecting");
+        presentation.disconnect();
+        tableSignals.disconnect();
+        invalidateSync();
+        setStatus("Realtime unavailable - reconnecting");
+      },
+    });
+    return () => {
+      cancelled = true;
+      invalidateSync();
+      presentation.disconnect();
+      tableSignals.disconnect();
+      realtimeHandlers.dispose();
+      stop();
+    };
+  }, [connectionKey, tableSignals]);
+  return { realtimeUiState, tableSignals };
+}
