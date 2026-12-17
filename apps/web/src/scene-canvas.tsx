@@ -29,6 +29,8 @@ import { BoardDarknessLayer, BoardDifficultTerrainLayer, BoardLightingLayer, Boa
 import { useStableHandlers, useStructurallyStable } from "./board-render-stability.js";
 import { readPinDrag, scenePinMime } from "./scene-pin-drag.js";
 import { ForegroundTools, type SceneForegroundProps } from "./scene-foreground-editor.js";
+import { SceneLevelMarkers, SceneLevelTools } from "./scene-level-tools.js";
+import type { SceneLevelProps } from "./scene-level-client.js";
 import { ForegroundMessages, SceneForegroundLayer } from "./scene-foreground-layer.js";
 import { ScenePinDialog, ScenePinMarkers, type PinSelection, type ScenePinProps } from "./scene-map-pins.js";
 import { BoardToken, type BoardTokenHandlers } from "./board-token.js";
@@ -527,7 +529,7 @@ export const tokenResizeHandles: Array<{ id: TokenResizeHandle; label: string }>
 export const tokenCornerResizeHandles = tokenResizeHandles.filter((handle) => handle.id.length === 2);
 
 
-export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & { readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibrationPoints?: VisionPoint[]; onCalibrationPoint?(point: VisionPoint): void; templateShape: SceneTemplateShape; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
+export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & { readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibrationPoints?: VisionPoint[]; onCalibrationPoint?(point: VisionPoint): void; templateShape: SceneTemplateShape; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
   boardRenderCounts.scene += 1;
   const [showTokenNames, setShowTokenNames] = useState(false);
   useEffect(() => {
@@ -1836,6 +1838,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & { read
       {canvasLayers.mapCanvas}
       {isSceneWeather(props.scene.weather) && <SceneWeatherLayer {...props.scene.weather} width={props.scene.width} height={props.scene.height} paused={motionPaused} />}
       <ScenePinMarkers scene={props.scene} onOpen={props.pinJournals ? (id) => selectPin({ kind: "open", id }) : undefined} />
+      {props.onSelectLevel && <SceneLevelMarkers scene={props.scene} />}
       {props.calibrationPoints && props.calibrationPoints.length > 0 && (
         <svg className="grid-calibration-overlay" viewBox={`0 0 ${props.scene.width} ${props.scene.height}`} preserveAspectRatio="none" aria-hidden="true">
           {props.calibrationPoints.length === 2 && <line x1={props.calibrationPoints[0]!.x} y1={props.calibrationPoints[0]!.y} x2={props.calibrationPoints[1]!.x} y2={props.calibrationPoints[1]!.y} />}
@@ -2120,12 +2123,14 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & { read
         document.body
       )}
     </div>
-    {!props.readOnly && (props.onSavePin || props.onSaveForeground) && <div className="scene-canvas-tools">
+    {!props.readOnly && (props.onSavePin || props.onSaveForeground || (props.onLevelCommand && (props.levelScenes || Boolean(vision?.levelOffers?.length)))) && <div className="scene-canvas-tools">
       {props.onSavePin && <button className="ghost-button scene-pin-tools" type="button" aria-label="Place map pin" title="Place map pin" onClick={() => selectPin({ kind: "add" })}>
         <MapPin size={16} aria-hidden="true" /><span>Place map pin</span>
       </button>}
       {props.onSaveForeground && <ForegroundTools key={props.scene.id + props.boardCurrentUserId} scene={props.scene} boardRef={boardRef}
         images={tokenImageAssets} onSave={props.onSaveForeground} />}
+      {props.onLevelCommand && <SceneLevelTools key={props.scene.id + props.boardCurrentUserId} {...props}
+        onLevelCommand={props.onLevelCommand} offers={vision?.levelOffers} />}
     </div>}
     <ForegroundMessages key={props.scene.id + props.boardCurrentUserId} entries={vision?.foreground?.entries} readOnly={Boolean(props.readOnly)} />
   </>);

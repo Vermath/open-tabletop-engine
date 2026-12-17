@@ -9,6 +9,7 @@ export const deferredPanelImporters = {
   archives: () => import("./archive-wizards.js"),
   partyRolls: () => import("./party-roll-panel.js"),
   tableTools: () => import("./table-tools-panel.js"),
+  levels: () => import("./scene-level-editor.js"),
   tableSchedule: () => import("./table-schedule-planner.js"),
   admin: () => import("./admin-panel.js"),
   ai: () => import("./ai-panel.js"),

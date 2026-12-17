@@ -131,6 +131,7 @@ import { InspectorResizeHandle, useInspectorWidth } from "./inspector-resize.js"
 import { withDomBoardForCapture } from "./board-canvas-layers.js";
 import { TableDisplayControls } from "./table-display-controls.js";
 import { saveForegroundTile } from "./scene-foreground-client.js";
+import { sceneLevelControls } from "./scene-level-client.js";
 import { cardDeckEventUpdate, submitCardDeckMutation, type CardDeckMutation } from "./card-deck-actions.js";
 import { LiveTableActions } from "./live-table-actions.js";
 import { isTableToolsUpdate, withTableTools, type TableToolsUpdate } from "./table-tools-state.js";
@@ -471,10 +472,10 @@ export function App() {
 
   const orderedScenes = useMemo(() => [...snapshot.scenes].sort(compareScenesForDisplay), [snapshot.scenes]);
   const canUpdateScenes = hasPermission("scene.update");
-  const accessibleScenes = useMemo(() => canUpdateScenes ? orderedScenes : orderedScenes.filter((scene) => scene.active), [canUpdateScenes, orderedScenes]);
+  const accessibleScenes = useMemo(() => canUpdateScenes ? orderedScenes : orderedScenes.filter((scene) => scene.active || scene.occupiedLevel), [canUpdateScenes, orderedScenes]);
   const selectedScene = workspaceMode === "prep" && !sceneSwitchTarget
     ? selectedSceneForWorldFilter(accessibleScenes, sceneId, selectedWorldId)
-    : accessibleScenes.find((scene) => scene.id === sceneId) ?? accessibleScenes.find((scene) => scene.active);
+    : accessibleScenes.find((scene) => scene.id === sceneId) ?? accessibleScenes.find((scene) => scene.active) ?? accessibleScenes.find((scene) => scene.occupiedLevel);
   const sceneLibrary = useSceneLibrary({
     campaignId, sceneId, selectedScene, orderedScenes, accessibleScenes, workspaceMode, selectedWorldId,
     snapshotRef, runSharedMutation, refresh, hasPermission, setStatus, setSceneId
@@ -541,7 +542,7 @@ export function App() {
   const recentEndedCombats = snapshot.combats.filter((combat) => !combat.active).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).slice(0, 3);
   const chatRecipientOptions = snapshot.members.filter((member) => member.user.id !== currentUserId);
   const chatReplyTarget = snapshot.chat.find((message) => message.id === chatReplyToMessageId);
-  const activeScene = accessibleScenes.find((scene) => scene.active);
+  const activeScene = accessibleScenes.find((scene) => scene.active) ?? accessibleScenes.find((scene) => scene.occupiedLevel);
   const comparedSceneAnnotations = useMemo<SceneAnnotation[]>(() => {
     const annotations = [...(selectedScene?.annotations ?? [])];
     if (activeScene && activeScene.id !== selectedScene?.id) annotations.push(...(activeScene.annotations ?? []));
@@ -5509,6 +5510,7 @@ export function App() {
             <div className="map-play-surface">
               {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
               {selectedScene ? <LiveSceneCanvas
+                {...(!blankCanvasDemoOpen && !playerPreview.open && sceneLevelControls({ requests, refresh, selectScene, createScene, hasPermission, scenes: orderedScenes, currentSceneId: () => realtimeSelectionRef.current.sceneId }))}
                 onSaveForeground={hasPermission("campaign.update") && hasPermission("scene.update") && hasPermission("token.reveal") && !blankCanvasDemoOpen && !playerPreview.open
                   ? async (scene, foregroundTile) => {
                     const request = currentWorkspaceRequestIdentity();

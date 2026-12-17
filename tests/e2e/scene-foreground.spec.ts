@@ -1,30 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { expect, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 import type { Token } from "../../packages/core/src/types.js";
-import { test } from "./active-scene-fixture.js";
+import { openTable, test } from "./active-scene-fixture.js";
 
 const api = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}/api/v1`;
 const origin = `http://127.0.0.1:${process.env.OTTE_E2E_WEB_PORT ?? 5174}`;
-
-async function openTable(page: Page, sceneName: string, player = false) {
-  await page.setViewportSize({ width: 1600, height: 1000 });
-  const login = await page.request.post(api + "/auth/login", { data: { email: player ? "player@example.test" : "gm@example.test" } });
-  expect(login.ok(), await login.text()).toBe(true);
-  await page.addInitScript((userId: string) => {
-    localStorage.setItem("otte:userId", userId);
-    localStorage.setItem("otte:sessionTransport", "cookie");
-  }, (await login.json()).user.id);
-  await page.goto("/");
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
-  await page.getByRole("button", { name: "Live Table", exact: true }).click();
-  const show = page.getByRole("button", { name: "Show scene", exact: true });
-  if (await show.isVisible()) await show.click();
-  if (!player) await page.locator(".scene-tab").filter({ hasText: sceneName }).click();
-  const map = page.getByRole("group", { name: sceneName + " interactive battle map", exact: true });
-  await expect(map).toBeVisible();
-  await expect(page.locator('.session-pulse[data-connection-state="connected"]')).toBeVisible();
-  return map;
-}
 
 test("draw a roof, discover a room per player and lift it for the table", async ({ page, browser, request, activeTestScene }) => {
   test.setTimeout(75_000);

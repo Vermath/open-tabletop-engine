@@ -1,0 +1,205 @@
+/* Passage footprints are GM reference marks. They never catch drags. */
+.level-marker {
+  position: absolute;
+  z-index: 3;
+  border: 1px dashed currentColor;
+  color: var(--accent-strong);
+  pointer-events: none;
+  user-select: none;
+}
+.level-marker[data-audience="gm"] { color: var(--brass); }
+.level-marker > span {
+  display: inline-grid;
+  place-items: center;
+  padding: var(--space-1);
+  background: var(--glass);
+  border-radius: 0 0 var(--radius-s) 0;
+}
+.scene-board[data-board-capture="true"] > .level-marker { display: none; }
+.level-offers {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  max-width: min(20rem, calc(100vw - 40px));
+  overflow-wrap: anywhere;
+  filter: drop-shadow(0 2px 4px color-mix(in srgb, var(--color-black) 32%, transparent));
+}
+.level-offers :is(select, button) { min-width: 0; max-width: 100%; white-space: normal; }
+.level-offers > p {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--red);
+  background: var(--surface-1);
+  border-radius: var(--radius-s);
+}
+.level-editor {
+  width: min(47rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  color: var(--paper);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-3);
+}
+.level-editor:has(.level-endpoint) { width: min(55rem, calc(100vw - 24px)); }
+.level-editor::backdrop { background: color-mix(in srgb, var(--color-black) 62%, transparent); }
+.level-editor > header,
+.level-actions,
+.level-kind,
+.level-editor nav,
+.level-row,
+.level-editor .level-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.level-editor > header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+}
+.level-editor > header > svg,
+.level-row > svg { flex-shrink: 0; color: var(--accent-strong); }
+.level-editor h2 {
+  margin: 0;
+  flex: 1;
+  font: 650 var(--type-heading) var(--font-display);
+}
+.level-editor h3 { margin: 0; font: 650 var(--type-title) var(--font-display); }
+.level-editor fieldset, .level-editor form {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.level-editor fieldset { padding: var(--space-4); }
+.level-editor label {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+  font-size: var(--type-small);
+  font-weight: 650;
+}
+.level-editor :is(select, input:not([type="checkbox"])) {
+  width: 100%;
+  min-width: 0;
+  font-size: var(--type-body);
+  font-weight: 450;
+}
+.level-editor button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.level-editor .level-check { font-size: var(--type-body); }
+.level-editor .level-check input[type="checkbox"] { flex-shrink: 0; margin: 0; }
+.level-actions, .level-row, .level-editor nav { flex-wrap: wrap; }
+.level-actions { justify-content: flex-end; }
+.level-editor p { margin: 0; color: var(--muted); font-size: var(--type-body); line-height: 1.45; }
+.level-editor p[role="alert"] { color: var(--red); }
+.level-editor nav button[aria-current="page"],
+.level-kind button[aria-pressed="true"] {
+  opacity: 1;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--accent-strong);
+}
+.level-editor nav small { color: var(--brass); text-transform: uppercase; letter-spacing: .05em; }
+.level-row {
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+}
+.level-row > div { flex: 1 1 180px; display: grid; gap: var(--space-1); min-width: 0; }
+.level-row > div small { color: var(--muted); }
+.level-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.level-kind { align-self: end; }
+.level-kind > button { flex: 1; }
+.level-endpoint {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  min-width: 0;
+}
+.level-endpoint h3 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.level-endpoint summary { color: var(--muted); font-size: var(--type-small); cursor: pointer; }
+.level-endpoint details > div {
+  display: grid;
+  gap: var(--space-1);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: var(--space-2);
+  text-transform: capitalize;
+}
+.level-map-container {
+  display: grid;
+  place-items: center;
+  background: var(--surface-0);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  padding: var(--space-2);
+}
+.level-map {
+  position: relative;
+  width: 100%;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+.level-map > :is(img, svg, video) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
+  pointer-events: none;
+}
+.level-map > svg line { stroke: var(--brass); stroke-width: 1.5; }
+.level-map > svg ellipse { fill: var(--paper); stroke: var(--surface-0); }
+.level-outline {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  color: var(--accent-strong);
+  outline: 2px solid currentColor;
+  background: color-mix(in srgb, currentColor 24%, transparent);
+  box-shadow: 0 0 0 3px var(--surface-0);
+  cursor: move;
+}
+.level-outline > svg { color: var(--paper); filter: drop-shadow(0 0 2px var(--color-black)); }
+.level-outline > i {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  border: 2px solid var(--surface-0);
+  border-radius: 50%;
+}
+.level-outline [data-level-handle="nw"] { top: -7px; left: -7px; cursor: nwse-resize; }
+.level-outline [data-level-handle="ne"] { top: -7px; right: -7px; cursor: nesw-resize; }
+.level-outline [data-level-handle="sw"] { bottom: -7px; left: -7px; cursor: nesw-resize; }
+.level-outline [data-level-handle="se"] { bottom: -7px; right: -7px; cursor: nwse-resize; }
+@media (max-width: 650px) {
+  .level-editor fieldset { padding: var(--space-3); }
+  .level-pair { grid-template-columns: minmax(0, 1fr); }
+  .level-editor .level-check, .level-editor button, .level-offers button { min-height: 44px; }
+  .level-row > div { flex-basis: calc(100% - 42px); }
+  .level-outline > i { width: 18px; height: 18px; }
+}
