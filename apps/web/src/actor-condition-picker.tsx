@@ -23,23 +23,23 @@ export function ActorConditionPicker({ entries, active, canUpdate, toggle }: Pro
   const quick = [...new Set([...common, ...active])];
   const more = [...choices.keys()].filter((id) => !common.includes(id));
 
-  function chip(id: string) {
+  function chip(id: string, extra = false) {
     const pressed = active.includes(id);
     const entry = choices.get(id);
     const label = entry?.name ?? titleCaseLabel(id);
     const Icon = pressed ? Check : conditionIcons.get(id);
     return <button type="button" key={id} className={pressed ? "condition-chip active" : "condition-chip"}
-      disabled={!canUpdate} aria-pressed={pressed} title={entry?.summary || label} onClick={() => toggle(id)}>
+      disabled={!canUpdate} aria-pressed={pressed} data-duplicate={extra || undefined} title={entry?.summary || label} onClick={() => toggle(id)}>
       {Icon && <Icon size={13} aria-hidden="true" />}{label}
     </button>;
   }
 
   if (!quick.length) return null;
   return <div className="actor-condition-picker">
-    <div className="condition-quick-chips" role="group" aria-label="Toggle common conditions">{quick.map(chip)}</div>
+    <div className="condition-quick-chips" role="group" aria-label="Toggle common conditions">{quick.map((id) => chip(id, more.includes(id)))}</div>
     {more.length > 0 && <details>
-      <summary>More conditions · {more.length}</summary>
-      <div className="condition-quick-chips" role="group" aria-label="Additional system conditions">{more.map(chip)}</div>
+      <summary>More conditions &amp; effects · {more.length}</summary>
+      <div className="condition-quick-chips" role="group" aria-label="Additional system conditions">{more.map((id) => chip(id))}</div>
     </details>}
   </div>;
 }

@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { ActorConditionPicker } from "./actor-condition-picker.js";
 import type { RulesCompendiumEntry } from "./actor-sheet-data.js";
 import { BoardAuras } from "./board-auras.js";
-import { auraOccupants, auraShape, auraStyle, auraStyles, auraUnit, canShowAura, displayAuras } from "./token-auras.js";
-import { marker, parseAuras, parseMarkers, replaceAura } from "./token-markers.js";
+import { auraOccupants, auraRim, auraShape, auraStyle, auraStyles, auraUnit, canShowAura, displayAuras } from "./token-auras.js";
+import { listLabel, marker, parseAuras, parseMarkers, replaceAura } from "./token-markers.js";
 import { TokenStatusEditor } from "./token-status-editor.js";
 
 const scene = { id: "hall", width: 1000, height: 700, gridType: "square", gridSize: 50 } as Scene;
@@ -71,6 +71,18 @@ describe("token aura geometry", () => {
     const corrupt = { ...source, auras: [{ ...aura, radius: Infinity }, { ...aura, radius: -1 }] };
     expect(displayAuras(scene, corrupt)).toEqual([]);
   });
+
+  it("avoids collisions between nearby measurements and the token name while drawing every outline", () => {
+    const colors = ["#010203", "#fdfdfd", "#123456", "#38bdf8"];
+    const crowded = { ...source, auras: [2, 10, 11, 15].map((radius, index) => ({ ...aura, radius, color: colors[index]! })) };
+    const html = renderToStaticMarkup(<BoardAuras scene={scene} tokens={[crowded]} selectedId={source.id} frame={(token) => token} pixel={1} />);
+    expect(html.match(/class="aura-edge"/g)).toHaveLength(4);
+    expect(html.match(/class="aura-measure"/g)).toHaveLength(2);
+    expect(html).toContain("10 ft");
+    expect(html).toContain("15 ft");
+    expect(auraRim(colors[0]!)).toBe("var(--color-white)");
+    expect(auraRim(colors[1]!)).toBe("var(--color-black)");
+  });
 });
 
 describe("map markers and rules conditions", () => {
@@ -92,6 +104,14 @@ describe("map markers and rules conditions", () => {
     expect(replaceAura([other, aura], aura, { ...aura, name: "Beacon II", id: "new" })).toEqual([other, { ...aura, name: "Beacon II" }]);
     expect(() => replaceAura([{ ...aura, radius: 20 }], aura, other)).toThrow("changed");
     expect(() => replaceAura([aura], undefined, aura)).toThrow("different name");
+  });
+
+  it("round-trips punctuation and backslashes through bulk edits", () => {
+    const name = "Ward: left\\right, north; gate";
+    expect(parseMarkers(listLabel(name, ",") + ", Watch")).toEqual([marker(name), marker("Watch")]);
+    expect(parseAuras(listLabel(name, ";") + ":15; Light:5")).toEqual([
+      { ...marker(name), radius: 15 }, { ...marker("Light"), radius: 5 },
+    ]);
   });
 
   it("offers conditions from the active rules catalog, excludes unrelated entries and preserves custom active statuses", () => {

@@ -11,8 +11,7 @@
 .board-auras .aura-halo {
   fill: currentColor;
   fill-opacity: .045;
-  stroke: var(--color-black);
-  stroke-opacity: .62;
+  stroke-opacity: .75;
   stroke-width: 3.5;
 }
 

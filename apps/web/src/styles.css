@@ -1550,24 +1550,16 @@ a[href]:focus-visible,
 }
 
 .token-aura-count {
-  position: absolute;
-  z-index: 2;
+  display: inline-grid;
+  margin-inline-start: 5px;
   min-width: 16px;
   height: 16px;
-  display: grid;
   place-items: center;
-  border: 1px solid color-mix(in srgb, var(--paper) 72%, transparent);
+  border: 1px dashed currentColor;
   border-radius: 999px;
   font-size: var(--type-small);
   line-height: 1;
-  color: var(--paper);
-  background: var(--ink);
-}
-
-
-.token-aura-count {
-  bottom: -8px;
-  right: -8px;
+  color: var(--accent-strong);
 }
 
 .empty-state.compact {

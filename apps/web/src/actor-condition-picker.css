@@ -8,6 +8,7 @@
   overflow-wrap: anywhere;
 }
 .actor-condition-picker .condition-chip svg { flex: none; }
+.actor-condition-picker:has(details[open]) [data-duplicate] { display: none; }
 .actor-condition-picker summary {
   color: var(--accent-strong);
   cursor: pointer;

@@ -106,7 +106,8 @@ describe("board token", () => {
     const html = render({
       conditions: JSON.stringify(["Marked", "marked", "Prone"]), auraCount: 1, auraDescription: "Beacon, 15 ft"
     });
-    expect(html).toMatch(/token-condition-description" id="[^"]+">marked, Prone. Auras. Beacon, 15 ft/i);
+    expect(html).toMatch(/token-condition-description" id="[^"]+">marked, Prone. Aura Beacon, 15 ft/i);
+    expect(html).toContain('data-count="2"');
     expect(html.match(/token-condition-chip"/g)).toHaveLength(2);
     expect(html).toContain('class="token-aura-count" title="Beacon, 15 ft" aria-hidden="true"');
     expect(html).toContain("lucide-crosshair");

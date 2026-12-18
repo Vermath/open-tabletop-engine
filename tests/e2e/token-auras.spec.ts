@@ -66,8 +66,15 @@ test("a GM marks a token, measures an aura and targets only visible neighbors as
     await expect(edge).toHaveAttribute("x", "250");
     await expect(edge).toHaveAttribute("stroke-dasharray", "9 4");
     const projected = tokenButton(viewer, source.id);
-    await expect(projected).toHaveAccessibleDescription(/Marked, Watch\. Auras\. Beacon, 10 ft/);
+    await expect(projected).toHaveAccessibleDescription(/Marked, Watch\. Aura Beacon, 10 ft/);
     await expect(viewer).not.toContainText("PRIVATE_");
+    await selectInspectorPanel(player, "Actors");
+    await projected.tap();
+    const playerTools = player.locator(".inspector .token-status-editor");
+    await expect(playerTools).toContainText("Inside · 1 · Lantern bearer");
+    await expect(playerTools).not.toContainText("PRIVATE_");
+    await expect(button(playerTools, "Add aura")).toHaveCount(0);
+    await expect(button(playerTools, "Edit aura Beacon")).toHaveCount(0);
     await expect(board.locator(".board-auras .aura-edge")).toHaveCount(1);
     await button(tools, "Target 1").click();
     await expect(tokenButton(board, nearby.id)).toHaveClass(/targeted/);
@@ -87,6 +94,9 @@ test("a GM marks a token, measures an aura and targets only visible neighbors as
     await player.setViewportSize({ width: 390, height: 844 });
     await expect(projected).toBeVisible();
     await capture(player, info, "aura-phone");
+    await playerTools.scrollIntoViewIfNeeded();
+    await expect(button(playerTools, "Target 1")).toBeVisible();
+    await capture(player, info, "aura-phone-tools");
     await player.emulateMedia({ forcedColors: "active" });
     await expect(edge).toHaveCSS("pointer-events", "none");
     await capture(player, info, "aura-contrast");
@@ -125,6 +135,7 @@ test("a system condition uses its actor command while bulk map labels remain vis
     expect(result.ok(), await result.text()).toBe(true);
     expect(result.request().postDataJSON().conditionId).toBe("blinded");
     await expect(blind).toHaveAttribute("aria-pressed", "true");
+    await expect(button(picker, "Blinded")).toHaveCount(1);
     await expect(tokenButton(board, source.id)).toHaveAccessibleDescription(/blinded/i);
     await capture(page, info, "actor-conditions");
     const remove = page.waitForResponse((r) => r.request().method() === "DELETE" && r.url().includes("/actors/" + actor.id + "/conditions/blinded"));

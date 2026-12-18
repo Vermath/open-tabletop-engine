@@ -1,5 +1,5 @@
 import { Check, CircleDashed, Crosshair, Eraser, Pencil, Plus, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Token, TokenAura } from "@open-tabletop/core";
 import { auraOccupants, auraShape, auraStyle, auraStyles, auraUnit, canShowAura, maxAuras, type AuraMap } from "./token-auras.js";
 import { marker, replaceAura } from "./token-markers.js";
@@ -41,9 +41,20 @@ function AuraPreview({ scene, token, aura, inside }: { scene: AuraMap; token: To
   </svg>;
 }
 
+function Occupants({ inside }: { inside: Token[] }) {
+  const names = inside.map((item) => item.name);
+  const summary = <small role="status">Inside · {names.length}{names.length ? " · " + names.slice(0, 4).join(", ") : ""}</small>;
+  if (names.length <= 4) return summary;
+  return <details className="aura-occupants">
+    <summary>{summary} <strong>+{names.length - 4} more</strong></summary>
+    <small>{names.slice(4).join(", ")}</small>
+  </details>;
+}
+
 function AuraDraft({ tools, original, close }: { tools: Props; original?: TokenAura; close(): void }) {
   const { scene, token, tokens, busy, save } = tools;
   const unit = auraUnit(scene);
+  const unitId = useId();
   const scale = unit === "ft" ? 1 : 10;
   const [name, setName] = useState(original?.name ?? "");
   const [radius, setRadius] = useState(String(original?.radius ?? 10 * scale));
@@ -72,9 +83,9 @@ function AuraDraft({ tools, original, close }: { tools: Props; original?: TokenA
       {valid && canShowAura(scene, token) && <AuraPreview scene={scene} token={token} aura={preview} inside={inside} />}
       <div className="aura-size">
         <label>Radius
-          <input type="number" min="0" step="1" disabled={busy} aria-label="Aura radius" value={radius}
+          <input type="number" min="0" step="1" disabled={busy} aria-label="Aura radius" aria-describedby={unitId} value={radius}
             aria-invalid={!valid} onChange={(event) => setRadius(event.target.value)} />
-          <span>{unit}</span>
+          <span id={unitId}>{unit}</span>
         </label>
         <div className="marker-line">{[5, 10, 15, 30].map((size) => <button type="button" key={size} className="ghost-button small"
           aria-label={"Set radius to " + size * scale + " " + unit} aria-pressed={valid && amount === size * scale}
@@ -88,7 +99,7 @@ function AuraDraft({ tools, original, close }: { tools: Props; original?: TokenA
       <input type="color" aria-label="Custom aura color" title="Custom color" value={color} disabled={busy} onChange={(event) => setColor(event.target.value)} />
     </div>
     {!valid ? <small role="alert">Use a whole number of zero or more.</small>
-      : canShowAura(scene, token) && <small role="status">Inside · {inside.length}{inside.length ? " · " + inside.map((item) => item.name).join(", ") : ""}</small>}
+      : canShowAura(scene, token) && <Occupants inside={inside} />}
     <button type="button" className="primary-button small" disabled={!ready} onClick={() => void submit()}><Check size={14} /> Save aura</button>
   </div>;
 }
@@ -115,7 +126,7 @@ function AuraRow({ tools, aura, edit }: { tools: Props; aura: TokenAura; edit():
       <button type="button" className="ghost-button small" disabled={busy}
         onClick={() => void save(() => ({ auras: token.auras?.filter((item) => item.id !== aura.id) }))}>Remove aura</button>
     </div> : canShowAura(scene, token) && <>
-      <small>Inside · {inside.length}{inside.length ? " · " + inside.map((item) => item.name).join(", ") : ""}</small>
+      <Occupants inside={inside} />
       {Boolean(inside.length) && <div className="marker-line">
         {Boolean(unmarked.length) && <button type="button" className="ghost-button small" disabled={busy}
           onClick={() => target(unmarked.map((item) => item.id), true)}><Crosshair size={14} /> Target {unmarked.length}</button>}

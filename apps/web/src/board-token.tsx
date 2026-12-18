@@ -85,11 +85,15 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
   const isNextTurn = props.turnState === "next";
   const turnStateLabel = isCurrentTurn ? "current turn" : isNextTurn ? "up next" : undefined;
   const tokenHpTone = hpRatio === undefined ? "" : hpRatio <= 0.25 ? "danger" : hpRatio <= 0.5 ? "warning" : "healthy";
-  const rawConditions = (JSON.parse(props.conditions) as unknown[]).filter((entry): entry is string => typeof entry === "string" && entry.length > 0);
+  const rawConditions = props.conditions === "[]" ? [] : (JSON.parse(props.conditions) as unknown[])
+    .filter((entry): entry is string => typeof entry === "string" && entry.length > 0);
   const conditionEntries = rawConditions.length > 1
     ? [...new Map(rawConditions.map((label) => [label.toLowerCase(), label])).values()] : rawConditions;
   const descriptionId = useId();
   const conditionDescription = conditionEntries.length || props.auraDescription ? descriptionId : undefined;
+  const summary = [conditionEntries.join(", "), props.auraDescription && (props.auraCount === 1 ? "Aura " : "Auras ") + props.auraDescription].filter(Boolean).join(". ");
+  const hint = props.readOnly ? props.name : props.movementLocked ? "Movement locked by the GM" : !props.canMove
+    ? "Token movement requires token.move" : "Arrow keys move; Shift moves 1 px; right-click for token actions";
   return (
     <button
       className={`token layer-${props.layer} ${props.activeLayer ? "active-layer" : "inactive-layer"} ${props.disposition} ${props.imageUrl ? "has-image" : ""} ${props.selected ? "selected" : ""} ${props.primarySelected ? "primary-selected" : ""} ${props.targeted ? "targeted" : ""} ${props.auraCount ? "has-aura" : ""} ${props.dragging ? "dragging" : ""} ${isCurrentTurn ? "turn-current" : ""} ${isNextTurn ? "turn-next" : ""} ${hpRatio !== undefined && hpRatio <= 0 ? "down" : hpRatio !== undefined && hpRatio <= 0.5 ? "bloodied" : ""}`}
@@ -110,7 +114,7 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
       aria-keyshortcuts={props.canMove && !props.movementLocked ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : undefined}
       tabIndex={props.calibrationActive || props.readOnly ? -1 : undefined}
       aria-disabled={props.readOnly || undefined}
-      title={props.readOnly ? props.name : props.movementLocked ? "Movement locked by the GM" : !props.canMove ? "Token movement requires token.move" : "Arrow keys move; Shift moves 1 px; right-click for token actions"}
+      title={summary ? summary + "\n" + hint : hint}
       onContextMenu={(event) => handlers.contextMenu(id, event)}
       onClick={(event) => handlers.click(id, event)}
       onKeyDown={props.readOnly ? undefined : (event) => handlers.keyDown(id, event)}
@@ -124,7 +128,10 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
         {props.imageUrl && <img className="token-image" key={props.imageUrl} src={props.imageUrl} onError={(event) => { event.currentTarget.hidden = true; }} alt="" draggable={false} />}
         <span className="token-label">{props.name.slice(0, 2).toUpperCase()}</span>
       </span>
-      <span className="token-nameplate" aria-hidden="true">{props.name}</span>
+      <span className="token-nameplate" aria-hidden="true">
+        {props.name}
+        {props.auraCount ? <small className="token-aura-count" title={props.auraDescription} aria-hidden={props.auraDescription ? true : undefined}>{props.auraCount}</small> : null}
+      </span>
       {props.movementLocked && <span className="token-lock" aria-hidden="true"><LockKeyhole size={12} /></span>}
       {props.elevation !== 0 && (
         <small className="token-elevation" aria-hidden="true" title={`${formatNumber(Math.abs(props.elevation))} feet ${props.elevation > 0 ? "above" : "below"} ground`}>
@@ -138,7 +145,7 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
       )}
       {(isCurrentTurn || isNextTurn) && <span className={`token-turn-ring ${isCurrentTurn ? "current" : "next"}`} aria-hidden="true" />}
       {conditionEntries.length > 0 ? (
-        <span className="token-conditions" aria-hidden="true" title={conditionEntries.join(", ")}>
+        <span className="token-conditions" aria-hidden="true" title={conditionEntries.join(", ")} data-count={conditionEntries.length}>
           {conditionEntries.slice(0, 3).map((condition, index) => {
             const Icon = conditionIcons.get(condition.toLowerCase());
             return <small className="token-condition-chip" key={index} title={condition}>{Icon ? <Icon size={12} /> : condition}</small>;
@@ -146,10 +153,7 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
           {conditionEntries.length > 3 && <small className="token-condition-chip overflow">+{conditionEntries.length - 3}</small>}
         </span>
       ) : null}
-      {conditionDescription && <span className="token-condition-description" id={conditionDescription}>
-        {[conditionEntries.join(", "), props.auraDescription && "Auras. " + props.auraDescription].filter(Boolean).join(". ")}
-      </span>}
-      {props.auraCount ? <small className="token-aura-count" title={props.auraDescription} aria-hidden={props.auraDescription ? true : undefined}>{props.auraCount}</small> : null}
+      {conditionDescription && <span className="token-condition-description" id={conditionDescription}>{summary}</span>}
       {props.resizeHandles && (
         <>
           <span className="token-selection-frame" aria-hidden="true" />

@@ -2,13 +2,15 @@
 
 ## Apply a rules condition
 
-Select a character on the board and open **Actors → Stats**. Choose a common condition or expand **More conditions** to see the rest of the game system’s list. Select a condition again to remove it. A check mark identifies an active condition. The character’s permission checks and immunity rules apply. Use **Custom conditions & rulings** for a table-specific ruling.
+Select a character on the board and open **Actors → Stats**. Choose a common condition or expand **More conditions & effects** to see the rest of the game system’s list. Select a condition again to remove it. A check mark identifies an active condition. The character’s permission checks and immunity rules apply. Use **Custom conditions & rulings** for a table-specific ruling.
 
 ## Mark a piece
 
 Select a token and open **Token settings**. Under **Map markers**, choose a label such as **Leader** or **Objective**. Add a custom label with **Add marker** or Enter. Choose a selected label again to remove it. You can mark tokens without character sheets.
 
 Map markers help people recognize a token. They leave character rules and rolls unchanged. Each token supports up to 20 labels. Anyone who sees the token can see its labels and auras, so keep secret notes elsewhere.
+
+At small map scales, a count below the piece replaces the individual status badges. Select the token for the full list. Its nameplate shows the number of auras in a dashed circle.
 
 ## Draw a measured aura
 
@@ -28,3 +30,5 @@ The list excludes the source, hidden tokens, the GM and map layers, and other sc
 ## Paste several entries
 
 Open **Paste marker lists** to use existing text lists. Enter labels such as `Marked, Blessed` or auras such as `Guard:15:#38bdf8; Beacon:10`. The color is optional. Leaving a field replaces that whole list. Clearing it removes all entries in that field.
+
+If a marker name contains a comma, use `\,` to keep it inside the name. For a semicolon inside an aura name, use `\;`. The single-item controls handle this automatically.

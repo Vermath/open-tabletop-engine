@@ -4,7 +4,7 @@ import type { Scene, Token } from "@open-tabletop/core";
 import { errorMessage } from "./sheet-format.js";
 import { conditionIcons, quickMapMarkers } from "./status-icons.js";
 import { TokenAuraEditor } from "./token-aura-editor.js";
-import { checkedList, marker, maxMarkers, parseAuras, parseMarkers } from "./token-markers.js";
+import { checkedList, listLabel, marker, maxMarkers, parseAuras, parseMarkers } from "./token-markers.js";
 import "./token-status-editor.css";
 
 interface Props {
@@ -17,7 +17,7 @@ interface Props {
   target(ids: string[], add: boolean): void | Promise<void>;
 }
 
-function PasteList({ label, help, stored, save }: { label: string; help: string; stored: string; save(text: string): Promise<boolean> }) {
+function PasteList({ label, help, stored, busy, save }: { label: string; help: string; stored: string; busy: boolean; save(text: string): Promise<boolean> }) {
   const [draft, setDraft] = useState<{ text: string; previous: string }>();
   const conflict = draft && draft.previous !== stored && draft.text !== stored;
   async function submit() {
@@ -26,7 +26,7 @@ function PasteList({ label, help, stored, save }: { label: string; help: string;
   }
   return <label>
     <span>{label}</span>
-    <input aria-label={label} value={draft?.text ?? stored} onChange={(event) => setDraft({ text: event.target.value, previous: draft?.previous ?? stored })}
+    <input aria-label={label} disabled={busy} value={draft?.text ?? stored} onChange={(event) => setDraft({ text: event.target.value, previous: draft?.previous ?? stored })}
       onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
       onBlur={() => void submit()} />
     <small>{help}</small>
@@ -107,9 +107,9 @@ export function TokenStatusEditor(props: Props) {
     {canEdit && <details className="marker-paste">
       <summary>Paste marker lists</summary>
       <small>Leaving a field replaces its whole list. An empty field clears that list.</small>
-      <PasteList label="Token conditions" stored={stored.map((item) => item.name).join(", ")} help="Separate labels with commas."
+      <PasteList busy={busy} label="Token conditions" stored={stored.map((item) => listLabel(item.name, ",")).join(", ")} help="Separate labels with commas."
         save={(text) => save(() => ({ conditions: parseMarkers(text) }))} />
-      <PasteList label="Token auras" stored={token.auras?.map((item) => item.name + ":" + item.radius + (item.color ? ":" + item.color : "")).join("; ") ?? ""}
+      <PasteList busy={busy} label="Token auras" stored={token.auras?.map((item) => listLabel(item.name, ";") + ":" + item.radius + (item.color ? ":" + item.color : "")).join("; ") ?? ""}
         help="Separate entries such as Guard:15:#38bdf8 with semicolons." save={(text) => save(() => ({ auras: parseAuras(text) }))} />
     </details>}
     {error && <p role="alert">{error}</p>}

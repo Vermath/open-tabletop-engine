@@ -54,10 +54,11 @@
 .token-status-editor .aura-size input { min-width: 0; flex: 1; font-variant-numeric: tabular-nums; }
 .token-status-editor .aura-size .marker-line { gap: 2px; }
 .token-status-editor .aura-size .marker-line button { flex: 1 1 0; min-width: 0; padding-inline: 2px; }
+.token-status-editor .aura-size [aria-pressed="true"] { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .token-status-editor .aura-colors button { position: relative; }
 .token-status-editor .aura-colors button > :last-child:not(:first-child) { position: absolute; }
 .token-status-editor .aura-colors input[type="color"] { width: 36px; height: 36px; padding: 3px; cursor: pointer; }
-.token-status-editor .marker-paste summary { padding-block: 4px; color: var(--accent-strong); cursor: pointer; }
+.token-status-editor :is(.marker-paste, .aura-occupants) summary { padding-block: 4px; color: var(--accent-strong); cursor: pointer; }
 .token-status-editor .marker-paste label { display: grid; gap: 4px; margin-top: 8px; }
 .token-status-editor .marker-paste input { min-width: 0; width: 100%; }
 .token-status-editor [role="alert"] { color: var(--red); margin: 0; }

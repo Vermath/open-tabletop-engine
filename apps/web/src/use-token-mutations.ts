@@ -227,12 +227,13 @@ export function useTokenMutations(options: TokenMutationOptions) {
       setStatus(targeted ? "No tokens to target" : "No targets to clear");
       return;
     }
+    const suffix = uniqueTokenIds.length === 1 ? "" : "s";
     if (blankCanvasDemoOpen) {
       targetDemoTokens(uniqueTokenIds, targeted);
-      setStatus(targeted ? `Targeted ${uniqueTokenIds.length} tokens for this demo tab` : `Cleared ${uniqueTokenIds.length} demo targets`);
+      setStatus(targeted ? `Targeted ${uniqueTokenIds.length} token${suffix} for this demo tab` : `Cleared ${uniqueTokenIds.length} demo target${suffix}`);
       return;
     }
-    const statusLabel = targeted ? `Targeted ${uniqueTokenIds.length} tokens` : `Cleared ${uniqueTokenIds.length} targets`;
+    const statusLabel = targeted ? `Targeted ${uniqueTokenIds.length} token${suffix}` : `Cleared ${uniqueTokenIds.length} target${suffix}`;
     try {
       await runWorkspaceBoundAction(
         async (request) => {

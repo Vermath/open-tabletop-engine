@@ -1437,7 +1437,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(statusMessage(page, "Effects annotations shown")).toBeVisible();
   await expect(page.locator(".scene-annotation.template")).toBeVisible();
   await annotationPanel.getByRole("button", { name: "Target affected" }).click();
-  await expect(statusMessage(page, "Targeted 1 tokens")).toBeVisible();
+  await expect(statusMessage(page, "Targeted 1 token")).toBeVisible();
   await annotationPanel.getByRole("button", { name: "Roll damage" }).click();
   await expect(statusMessage(page, "Template damage 6")).toBeVisible();
   await annotationPanel.getByRole("button", { name: "Apply damage" }).click();

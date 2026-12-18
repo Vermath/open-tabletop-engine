@@ -20,6 +20,16 @@ export function auraStyle(source?: string) {
   return auraStyles.find((style) => style.color === color) ?? { name: "Custom", color, pattern: "5 5" };
 }
 
+/** Choose the higher contrast neutral rim for a validated stroke. */
+export function auraRim(color: string) {
+  const linear = (index: number) => {
+    const channel = parseInt(color.slice(index, index + 2), 16) / 255;
+    return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+  };
+  const luminance = .2126 * linear(1) + .7152 * linear(3) + .0722 * linear(5);
+  return luminance < .179 ? "var(--color-white)" : "var(--color-black)";
+}
+
 export function auraUnit(scene?: AuraMap) {
   return scene && scene.gridType !== "gridless" && scene.gridSize > 0 ? "ft" : "px";
 }

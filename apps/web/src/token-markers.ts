@@ -21,12 +21,35 @@ export function checkedList<T extends TokenCondition>(items: T[], limit: number)
   return items;
 }
 
+/** Preserve commas and semicolons in labels authored with the single-item editor. */
+export function listLabel(value: string, separator: "," | ";") {
+  return value.replaceAll("\\", "\\\\").replaceAll(separator, "\\" + separator);
+}
+
+function splitList(value: string, separator: "," | ";") {
+  const entries: string[] = [];
+  let entry = "";
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === separator) {
+      if (entry.trim()) entries.push(entry);
+      entry = "";
+    } else if (ch === "\\" && (value[i + 1] === separator || value[i + 1] === "\\")) {
+      entry += value[++i];
+    } else {
+      entry += ch;
+    }
+  }
+  if (entry.trim()) entries.push(entry);
+  return entries;
+}
+
 export function parseMarkers(value: string) {
-  return checkedList(value.split(",").filter((text) => text.trim()).map(marker), maxMarkers);
+  return checkedList(splitList(value, ",").map(marker), maxMarkers);
 }
 
 export function parseAuras(value: string) {
-  return checkedList(value.split(";").filter((text) => text.trim()).map((item): TokenAura => {
+  return checkedList(splitList(value, ";").map((item): TokenAura => {
     const match = /^(.+?):\s*(\d+)\s*(?::\s*(#[a-f\d]{6}))?$/i.exec(item.trim());
     if (!match || !Number.isSafeInteger(Number(match[2]))) throw new Error("Use the form Name:15:#38bdf8 for each aura.");
     return { ...marker(match[1]!), radius: Number(match[2]), ...(match[3] ? { color: match[3] } : {}) };
