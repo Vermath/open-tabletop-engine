@@ -1,5 +1,5 @@
 import { KeyRound, Plus, Shield, UserX } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { changePasswordSession, confirmTotpMfa, createOrganizationWorkspace, disableTotpMfa, enrollTotpMfa, loadMfaStatus, switchOrganization, type MfaInfo, type Snapshot } from "./api.js";
 import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { mfaCredential } from "./startup-state.js";
@@ -7,11 +7,13 @@ import type { SessionCredentials } from "./use-session-credentials.js";
 import type { RefreshWorkspace, SelectWorkspace, SnapshotUpdates, WorkspaceRequests } from "./use-workspace-requests.js";
 
 interface AccountSettingsOptions {
-  credentials: Pick<SessionCredentials, "sessionToken" | "sessionCredentialCommitQueueRef" | "commitDeferredCredential">;
+  credentials: Pick<SessionCredentials, "sessionToken" | "sessionTransportEpoch" | "sessionCredentialCommitQueueRef" | "commitDeferredCredential">;
   requests: Pick<WorkspaceRequests, "runWorkspaceBoundAction" | "workspaceBoundRequestIsCurrent" | "beginAppendMutation" | "completeAppendMutation">;
   snapshot: Pick<Snapshot, "session" | "organizations">;
   setSnapshot: SnapshotUpdates["setSnapshot"];
   authRequired: boolean;
+  accountOpen: boolean;
+  campaignId: string;
   blankCanvasDemoOpen: boolean;
   sceneId: string;
   setStatus(text: string): void;
@@ -40,7 +42,12 @@ export function useAccountSettings(options: AccountSettingsOptions) {
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const [passwordCurrent, setPasswordCurrent] = useState("");
   const [passwordNext, setPasswordNext] = useState("");
-  const [mfaInfo, setMfaInfo] = useState<MfaInfo>();
+  const mfaScope = options.accountOpen && !blankCanvasDemoOpen && !authRequired && sessionToken && snapshot.session?.user.id
+    ? JSON.stringify([credentials.sessionTransportEpoch, snapshot.session.user.id, snapshot.session.organization?.id, options.campaignId])
+    : undefined;
+  const mfaRead = useRef<AbortController | undefined>(undefined);
+  const [mfaStatus, setMfaStatus] = useState<{ scope: string; info: MfaInfo | null }>();
+  const mfaInfo = mfaStatus?.scope === mfaScope ? mfaStatus?.info : undefined;
   const [mfaPassword, setMfaPassword] = useState("");
   const [mfaCode, setMfaCode] = useState("");
   const [mfaSecret, setMfaSecret] = useState("");
@@ -49,7 +56,8 @@ export function useAccountSettings(options: AccountSettingsOptions) {
   function clearAccountSecurityState() {
     setPasswordCurrent("");
     setPasswordNext("");
-    setMfaInfo(undefined);
+    mfaRead.current?.abort();
+    setMfaStatus(undefined);
     setMfaPassword("");
     setMfaCode("");
     setMfaSecret("");
@@ -57,14 +65,29 @@ export function useAccountSettings(options: AccountSettingsOptions) {
     setAccountStatus("Account ready");
   }
 
+  function readMfaStatus() {
+    mfaRead.current?.abort();
+    setMfaStatus(undefined);
+    if (!mfaScope) return;
+    void runWorkspaceBoundAction(
+      (request) => {
+        mfaRead.current = request.controller;
+        return loadMfaStatus({ signal: request.controller.signal }).catch(() => null);
+      },
+      (info) => setMfaStatus({ scope: mfaScope, info })
+    );
+  }
+
   useEffect(() => {
-    if (blankCanvasDemoOpen || authRequired || !sessionToken || !snapshot.session?.user.id) return;
-    runWorkspaceBoundAction(
-      (request) => loadMfaStatus({ signal: request.controller.signal }),
-      (info) => setMfaInfo(info)
-    )
-      .catch(() => setMfaInfo(undefined));
-  }, [blankCanvasDemoOpen, authRequired, sessionToken, snapshot.session?.user.id]);
+    readMfaStatus();
+    return () => mfaRead.current?.abort();
+  }, [mfaScope]);
+
+  function setMfaInfo(info: MfaInfo) {
+    // An enrollment or confirmation can finish during a read after reopening.
+    mfaRead.current?.abort();
+    if (mfaScope) setMfaStatus({ scope: mfaScope, info });
+  }
 
   async function switchActiveOrganization(organizationId: string) {
     if (blockCampaignSetupNavigation("switching workspaces")) return;
@@ -172,7 +195,7 @@ export function useAccountSettings(options: AccountSettingsOptions) {
   }
 
   function renderAccountSettings({ currentUserId, activeOrganizationId, activeOrganization, submitLogout }: AccountPanelData) {
-    const mfaPending = mfaInfo?.totpPending || Boolean(mfaSecret);
+    const mfaPending = mfaInfo?.totpPending;
     const mfaCodeRequired = mfaInfo?.totpEnabled || mfaPending;
     return (
         <section className="account-box">
@@ -223,11 +246,18 @@ export function useAccountSettings(options: AccountSettingsOptions) {
               <KeyRound size={16} /> Password
             </button>
           </form>
-          <form
+          {mfaInfo === undefined ? (
+            <p className="account-summary" role="status">Checking MFA status…</p>
+          ) : mfaInfo === null ? (
+            <div className="account-summary" role="alert">
+              <span>MFA status unavailable</span>
+              <button type="button" className="ghost-button" onClick={readMfaStatus}>Retry MFA status</button>
+            </div>
+          ) : <form
             className="mini-form"
             onSubmit={(event) => {
               event.preventDefault();
-              if (mfaInfo?.totpEnabled) {
+              if (mfaInfo.totpEnabled) {
                 disableMfa().catch(reportAccountError);
               } else if (mfaPending) {
                 confirmMfaEnrollment().catch(reportAccountError);
@@ -237,17 +267,17 @@ export function useAccountSettings(options: AccountSettingsOptions) {
             }}
           >
             <div className="account-summary">
-              <span>MFA {mfaInfo?.totpEnabled ? "enabled" : mfaPending ? "pending" : "off"}</span>
-              {mfaInfo?.recoveryCodeCount ? <span>{mfaInfo.recoveryCodeCount} recovery codes</span> : null}
+              <span>MFA {mfaInfo.totpEnabled ? "enabled" : mfaPending ? "pending" : "off"}</span>
+              {mfaInfo.recoveryCodeCount ? <span>{mfaInfo.recoveryCodeCount} recovery codes</span> : null}
             </div>
             <input aria-label="MFA password" type="password" autoComplete="current-password" value={mfaPassword} placeholder="Current password" onChange={(event) => setMfaPassword(event.target.value)} />
             {mfaCodeRequired && <input aria-label={mfaInfo?.totpEnabled ? "MFA code or recovery code" : "MFA code"} inputMode={mfaInfo?.totpEnabled ? undefined : "numeric"} autoComplete="one-time-code" value={mfaCode} placeholder={mfaInfo?.totpEnabled ? "6-digit code or recovery code" : "6-digit MFA code"} onChange={(event) => setMfaCode(event.target.value)} />}
-            {mfaSecret && <input aria-label="MFA secret" readOnly value={mfaSecret} onFocus={(event) => event.currentTarget.select()} />}
+            {mfaPending && mfaSecret && <input aria-label="MFA secret" readOnly value={mfaSecret} onFocus={(event) => event.currentTarget.select()} />}
             <button className="ghost-button wide" type="submit" disabled={!mfaPassword || (mfaCodeRequired && !mfaCode.trim())}>
               <Shield size={16} /> {mfaInfo?.totpEnabled ? "Disable MFA" : mfaPending ? "Confirm MFA" : "Enable MFA"}
             </button>
-            {mfaRecoveryCodes.length > 0 && <textarea aria-label="MFA recovery codes" readOnly value={mfaRecoveryCodes.join("\n")} onFocus={(event) => event.currentTarget.select()} />}
-          </form>
+            {mfaInfo.totpEnabled && mfaRecoveryCodes.length > 0 && <textarea aria-label="MFA recovery codes" readOnly value={mfaRecoveryCodes.join("\n")} onFocus={(event) => event.currentTarget.select()} />}
+          </form>}
           <div className="status">{accountStatus}</div>
         </section>
     );

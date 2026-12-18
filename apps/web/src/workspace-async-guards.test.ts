@@ -227,6 +227,15 @@ describe("workspace-bound async operations", () => {
     expect(body.indexOf("await commitDeferredCredential(result")).toBeLessThan(body.indexOf('setLaunch({ kind: "invite", campaignId: result.campaign.id, sceneId: "" })'));
   });
 
+  it("mounts account reads only in Manage and dispatches transfer notices from the scoped campaign receiver", () => {
+    expect(appSource).toContain('accountOpen: snapshotReady && workspaceMode === "manage" && manageCategory === "account"');
+    expect(appSource).toContain('characterTransferPanel = workspaceMode === "manage" && deviceSeat?.permissions.includes("actor.read")');
+    const receiver = appSource.slice(appSource.indexOf("const applyRealtimeEvent ="), appSource.indexOf("const { inviteToken, showSetupInvite"));
+    expect(receiver).toContain('event.campaignId !== campaignId) return "ignored"');
+    expect(receiver.indexOf("characterTransferNotice(event, currentUserId)")).toBeGreaterThan(receiver.indexOf("event.campaignId !== campaignId"));
+    expect(receiver).toContain("setCharacterTransferRevision(");
+  });
+
   it("clears account secrets and scopes MFA completions to the active session", () => {
     expect(appSource).toContain("clearAccountSecurityState();");
     expect(accountSource).toContain("function clearAccountSecurityState()");

@@ -71,7 +71,7 @@ import { useTableOutbox } from "./use-table-outbox.js";
 import { applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 import { realtimeConnectionIdentity, realtimeUiLabel } from "./realtime-connection.js";
 import { useLiveConnection } from "./use-live-connection.js";
-import { boardCaptureRequestDecision, cascadeRefresh, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
+import { boardCaptureRequestDecision, cascadeRefresh, characterTransferNotice, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
 import { loadRealtimeWorkspaceChanges } from "./realtime-workspace-load.js";
 import { removeRealtimeRecord, sameSnapshotValue, upsertBoundedRealtimeRecord, upsertNewestRealtimeRecord, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
@@ -885,15 +885,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (!aiAgentBusyRef.current || event.actorUserId !== currentUserId) return false;
     if (event.type !== "ai.message.delta" && event.type !== "ai.message.completed" && event.type !== "ai.reasoning.delta" && event.type !== "ai.reasoning.completed" && event.type !== "ai.activity.reported" && event.type !== "ai.tool.started" && event.type !== "ai.tool.completed") return false;
     const payload = event.payload;
-    if (event.type.includes("character.transfer") || event.type.includes("actor.transfer")) {
-      setCharacterTransferRevision((revision) => revision + 1);
-      const transferPayload = recordValue(payload?.transfer) ?? payload;
-      if (transferPayload?.toUserId === currentUserId && transferPayload.status === "pending") {
-        setStatus("A character ownership transfer needs your response in Manage > Account");
-      } else {
-        setStatus("Character ownership transfer updated");
-      }
-    }
     const threadId = typeof payload?.threadId === "string" && payload.threadId.trim() ? payload.threadId : event.targetId;
     if (!threadId) return false;
     const activeThreadId = aiAgentLiveThreadIdRef.current;
@@ -942,6 +933,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (event.type === "scene.doors.changed") return "vision";
     const payload = event.payload;
     if (payload?.refreshRequired === true) return "snapshot";
+    const transferNotice = characterTransferNotice(event, currentUserId);
+    if (transferNotice) {
+      setCharacterTransferRevision((revision) => revision + 1);
+      setStatus(transferNotice);
+      // Resolution can change ownership, private sheets and other shared records.
+      return "snapshot";
+    }
     if (event.type.startsWith("handout.")) {
       const update = handoutEventUpdate(handouts, event.type, payload);
       if (!update) return "snapshot";
@@ -1554,6 +1552,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   const { clearAccountSecurityState, renderAccountSettings } = useAccountSettings({
     credentials, requests, snapshot, setSnapshot, authRequired, blankCanvasDemoOpen, sceneId,
+    campaignId, accountOpen: snapshotReady && workspaceMode === "manage" && manageCategory === "account" && !sessionEntry && snapshot.session?.user.id === currentUserId,
     setStatus, refresh, selectWorkspaceContext, blockCampaignSetupNavigation, blockUnsavedSceneDraft, cancelInviteAcceptance
   });
 
@@ -2949,9 +2948,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   if (sessionEntry) return sessionEntry;
   if (!snapshotReady) return <WorkspaceLoading status={status} />;
 
-  const characterTransferPanel = (
+  const characterTransferPanel = workspaceMode === "manage" && deviceSeat?.permissions.includes("actor.read") && (
     <DeferredPanel label="character transfers">
       <CharacterTransferPanel
+        key={JSON.stringify([sessionTransportEpoch, campaignId, currentUserId, deviceSeat.id, deviceSeat.role, deviceSeat.createdAt, hasPermission("actor.update")])}
         campaignId={campaignId}
         currentUserId={currentUserId}
         actors={snapshot.actors}

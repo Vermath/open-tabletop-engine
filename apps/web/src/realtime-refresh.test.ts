@@ -1,5 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { boardCaptureRequestDecision, createRealtimeHandlers, realtimeRefreshDebounceMs, workspaceSelectionMatches } from "./realtime-refresh";
+import { boardCaptureRequestDecision, characterTransferNotice, createRealtimeHandlers, realtimeRefreshDebounceMs, workspaceSelectionMatches } from "./realtime-refresh";
+
+describe("character transfer notices", () => {
+  it("requests a response only from the target of a pending transfer", () => {
+    const transfer = { toUserId: "player", status: "pending" };
+    const created = { type: "character.transfer.created", payload: transfer };
+    expect(characterTransferNotice(created, "player")).toContain("Manage > Account");
+    expect(characterTransferNotice(created, "gm")).toBe("Character ownership transfer updated");
+    expect(characterTransferNotice({ type: "actor.transfer.created", payload: { transfer } }, "player")).toContain("Manage > Account");
+    expect(characterTransferNotice({ type: "character.transfer.resolved", payload: { ...transfer, status: "accepted" } }, "player"))
+      .toBe("Character ownership transfer updated");
+    expect(characterTransferNotice({ type: "actor.updated", payload: transfer }, "player")).toBeUndefined();
+  });
+});
 
 describe("workspaceSelectionMatches", () => {
   it("rejects results from a previously selected campaign or user", () => {
