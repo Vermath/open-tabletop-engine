@@ -70,6 +70,27 @@ function linkedActors(): Actor[] {
 }
 
 describe("D&D effect lifecycle", () => {
+  it("preserves an ally's concentration spell on the caster through voluntary or automatic cleanup", () => {
+    const actors = linkedActors();
+    const source = actors[0]!;
+    const rules = source.data.rulesEngine as { activeEffects: Array<Record<string, unknown>> };
+    const foreign = { ...rules.activeEffects[0]!, id: "ally-spell", sourceActorId: "act_ally", targetActorId: source.id,
+      ownedConditionIds: ["blessed"], expiresAtRound: 8 };
+    rules.activeEffects.push(foreign);
+    source.data.conditions = [{ id: "concentration" }, { id: "blessed" }];
+    for (const result of [
+      endDnd5eSrdConcentration(actors, source.id),
+      advanceDnd5eSrdEffectLifecycle(actors, combat(2, ["incapacitated"]), { phase: "start_turn" }),
+      advanceDnd5eSrdEffectLifecycle(actors, combat(3), { phase: "start_round" })
+    ]) {
+      const after = result.actorUpdates.find((entry) => entry.actorId === source.id)!.after;
+      expect(after.rulesEngine).toEqual({ activeEffects: [foreign] });
+      expect(after.conditions).toEqual([{ id: "blessed" }]);
+      expect(result.changes.flatMap((entry) => entry.removedEffectIds)).not.toContain("ally-spell");
+    }
+    expect(rules.activeEffects).toHaveLength(2);
+  });
+
   it("expires source and linked target effects at the authoritative combat round without leaving owned conditions", () => {
     const actors = linkedActors();
     expect(advanceDnd5eSrdEffectLifecycle(actors, combat(2), { phase: "start_round" }).actorUpdates).toEqual([]);

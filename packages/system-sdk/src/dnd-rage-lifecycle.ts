@@ -2,6 +2,7 @@ import type { Actor, Combat, Item, RulesEffectSchedule } from "@open-tabletop/ap
 import { dnd5eSrdClassLevel } from "./dnd-class-levels.js";
 import { dnd5eSrdContinuationTrigger } from "./dnd-action-continuations.js";
 import type { Dnd5eSrdConcentrationCleanup } from "./dnd-resolution-types.js";
+import { ownsConcentrationEffect } from "./dnd-concentration-effects.js";
 import {
   DND_5E_SRD_CONCENTRATION_ROLL_ID,
   DND_5E_SRD_RAGE_DAMAGE_ROLL_ID,
@@ -244,10 +245,11 @@ export function startDnd5eSrdRage(input: {
   const concentration = clone(record(rules.concentration));
   const cleanup = concentrationCleanup(input.actor, concentration);
   const concentrationLabel = text(concentration.label);
-  if (Object.keys(concentration).length > 0) delete rules.concentration;
+  const concentrating = Object.keys(concentration).length > 0;
+  if (concentrating) delete rules.concentration;
 
   const removedConditionIds: string[] = [];
-  if (Object.keys(concentration).length > 0 && Array.isArray(data.conditions)) {
+  if (concentrating && Array.isArray(data.conditions)) {
     data.conditions = data.conditions.filter((condition) => {
       const id = normalizedId(condition);
       if (id !== "concentration" && id !== "concentrating") return true;
@@ -289,7 +291,8 @@ export function startDnd5eSrdRage(input: {
     endsOnLongRest: true,
   };
   rules.activeEffects = [
-    ...activeEffects(rules).filter((candidate) => !isDnd5eSrdRageEffect(candidate) && !(cleanup && candidate.concentration === true)),
+    ...activeEffects(rules).filter((candidate) => !isDnd5eSrdRageEffect(candidate) &&
+      !(concentrating && ownsConcentrationEffect(input.actor.id, concentration, candidate))),
     effect,
   ];
   return {

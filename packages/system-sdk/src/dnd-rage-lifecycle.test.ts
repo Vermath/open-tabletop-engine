@@ -128,6 +128,21 @@ describe("D&D Rage lifecycle", () => {
     expect((after.data.rulesEngine as { activeEffects: unknown[] }).activeEffects).toHaveLength(1);
   });
 
+  it("keeps spells sustained by another caster when Rage ends a legacy concentration effect", () => {
+    const ally = { id: "ally-spell", sourceActorId: "act_ally", concentration: true, rollId: "spell-bless-effect" };
+    const actor = barbarian(5, {
+      rulesEngine: { concentration: { label: "Bless", rollId: "spell-bless-effect" },
+        activeEffects: [{ id: "self-legacy", concentration: true }, ally] }
+    });
+    const result = resolveDnd5eSrdAction({
+      actor, roll: dnd5eSrdQuickRolls(actor).find((roll) => roll.id === "feature-rage")!,
+      combat: combat(), options: { consumeResources: true }, now
+    });
+    const rules = sourceAfter(actor, result).data.rulesEngine;
+    expect(rules).not.toHaveProperty("concentration");
+    expect(rules).toMatchObject({ activeEffects: [ally, expect.objectContaining({ kind: "rage" })] });
+  });
+
   it("applies Strength check/save Advantage, physical resistance, and Rage damage only to eligible Strength weapon or Unarmed damage", () => {
     const actor = activeBarbarian();
     expect(dnd5eSrdAbilityCheck(actor, "strength")).toMatchObject({ formula: "2d20kh1+4", metadata: { advantage: true, advantageSources: ["Rage"] } });

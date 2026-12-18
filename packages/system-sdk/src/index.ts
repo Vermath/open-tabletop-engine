@@ -1,5 +1,6 @@
 import type { Actor, ActorCalculationExplanation, CalculationSource, CalculationTerm, Combat, CompendiumCatalogEntry, CompendiumProvenance, Item, PermissionName, SystemCapability, SystemManifestData } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdConcentrationCleanup, RulesResolutionActorUpdate } from "./dnd-resolution-types.js";
+import { ownsConcentrationEffect } from "./dnd-concentration-effects.js";
 import { buildDnd5eSrdIndex, DND_5E_SRD_COMPENDIUM_PROVENANCE } from "./dnd-compendium-catalog.js";
 import { dnd5eSrdAdventuringGearCompendiumEntries, dnd5eSrdMagicItemCompendiumEntries, dnd5eSrdToolCompendiumEntries } from "./dnd-equipment-catalog.js";
 import { dnd5eSrdEncounterThreat, dnd5eSrdEncounterThreats } from "./dnd-monster-catalog.js";
@@ -10227,7 +10228,7 @@ export function resolveDnd5eSrdConcentrationDamage(
   const cleanup = dnd5eSrdConcentrationCleanupDescriptor(actor.id, concentration, "broken");
   delete rules.concentration;
   if (Array.isArray(rules.activeEffects)) {
-    rules.activeEffects = rules.activeEffects.filter((effect) => recordValue(effect).concentration !== true);
+    rules.activeEffects = rules.activeEffects.filter((effect) => !ownsConcentrationEffect(actor.id, concentration, recordValue(effect)));
   }
   const nextData = dnd5eSrdDataWithRulesEngineState(data, rules);
   return {
@@ -10444,7 +10445,8 @@ function dnd5eSrdStartConcentration(
     ...(expiresAtRound ? { expiresAtRound } : {})
   };
   rules.concentration = concentration;
-  const activeEffects = Array.isArray(rules.activeEffects) ? rules.activeEffects.filter((effect) => recordValue(effect).concentration !== true) : [];
+  const activeEffects = Array.isArray(rules.activeEffects)
+    ? rules.activeEffects.filter((effect) => !ownsConcentrationEffect(actor.id, previous, recordValue(effect))) : [];
   rules.activeEffects = [
     ...activeEffects,
     {
