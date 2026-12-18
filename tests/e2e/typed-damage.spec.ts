@@ -261,6 +261,12 @@ test("a template keeps one save for a shared sheet, records concentration and ca
     expect(previews[1]?.targetDamages).toHaveLength(1);
     const damage = previews[1]!.targetDamages[0]!.amount;
     expect(damage).toBe(receipt.roll.total >= 14 ? 1 : 2);
+    await expect(final).toContainText("HP " + hp(wizard) + " → " + (hp(wizard) - damage));
+    const exact = final.getByText("Luna /hp/current", { exact: true });
+    await expect(exact).toBeHidden();
+    await final.getByText(/Exact changes ·/).click();
+    await expect(exact).toBeVisible();
+    await final.getByText(/Exact changes ·/).click();
     expect(hp(await read(wizard))).toBe(hp(wizard));
     await capture(page, info, "template-receipt");
     const desktop = page.viewportSize();
@@ -269,7 +275,7 @@ test("a template keeps one save for a shared sheet, records concentration and ca
     await expect(final.getByText(outcome, { exact: false })).toBeInViewport();
     expect(await final.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await capture(page, info, "template-receipt-phone");
-    await button(final, "Apply every target atomically").click();
+    await button(final, "Apply damage to 1 character").click();
     if (desktop) await page.setViewportSize(desktop);
     await expect.poll(async () => hp(await read(wizard))).toBe(hp(wizard) - damage);
     expect(rolls).toHaveLength(1);

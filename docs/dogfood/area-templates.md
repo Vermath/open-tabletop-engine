@@ -26,6 +26,8 @@ Named save rolls in chat and roll history stay GM-only. Figures without hit poin
 
 If a D&D character needs a [concentration check](review-damage.md#resolve-concentration), roll the displayed Constitution save at the table. Choose **Record success** or **Review failed save**. Both paths keep the original damage roll and template saves. Ending a spell applies immediately after its own confirmation. Check the receipts in the final damage review before applying the hit.
 
+The final review shows the base damage, then the HP change, save and defenses for each character. Expand **Exact changes** to inspect individual fields. For example, a successful save for half turns 21 fire damage into 10. Fire resistance lowers that to 5, and 3 temporary HP absorb all but 2.
+
 If the template changes, a selected figure moves, or you switch scenes, the open review closes. Check the affected figures before trying again. Starting a new action rolls fresh dice.
 
 When a template includes both D&D characters and other figures, review the two groups separately. D&D sheets update together first. The other figures update individually afterward. If a later figure changes during resolution, check which updates already landed before trying again.

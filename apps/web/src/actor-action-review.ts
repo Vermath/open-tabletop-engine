@@ -2,6 +2,7 @@ import type { Actor, CombatAction, DndControlledCreatureActionHandoff, DndRulesM
 import type { ConsequenceReviewItem, ConsequenceReviewRequest, ConsequenceReviewSection } from "./consequence-review.js";
 import { rulesBoundaryFromAction } from "./rules-support-boundary.js";
 import { formatNumber } from "./sheet-format.js";
+import { damageChangeValue, damageImpact } from "./typed-damage-receipt.js";
 import { concentrationCheck } from "./typed-damage-plan.js";
 import type { TemplateHit } from "./templates/damage.js";
 
@@ -252,24 +253,35 @@ export function typedDamageConsequenceReview(input: {
   ended?: string[];
 }): ConsequenceReviewRequest {
   const roll = input.roll ?? input.prepared.preparation?.damageRoll;
-  const damageItems: ConsequenceReviewItem[] = [
-    { label: "Damage", value: `${formatNumber(input.amount)} ${input.damageType}` },
-    ...(roll ? [{ label: "Server roll", value: `${roll.formula} = ${formatNumber(roll.total)}` }] : [])
-  ];
-  const targetItems = input.prepared.batch.targets.flatMap((target) => {
-    const changes = target.preview.changes ?? [];
+  const formula = roll && roll.formula.trim() !== String(roll.total) ? roll.formula + " = " : "";
+  const baseDamage = formula + formatNumber(input.amount) + " " + input.damageType;
+  const targetItems = input.prepared.batch.targets.map((target) => {
     const save = input.saves?.get(target.actorId);
     const check = concentrationCheck(target);
-    const heading: ConsequenceReviewItem = {
-      label: target.actorName, value: formatNumber(save?.damage ?? input.amount) + " " + input.damageType,
+    const { hpLabel, hpAfter, temp, lifecycle, lostConcentration, saves, components } = damageImpact(target);
+    const amount = formatNumber(save?.damage ?? input.amount) + " " + input.damageType;
+    const adjusted = components.map((part) => part.defense === "normal" ? part.amount + " " + part.damageType
+      : part.amount + " " + part.damageType + " → " + part.adjustedAmount + " (" + part.defense.replaceAll("-", " ") + ")");
+    return {
+      label: target.actorName, value: hpLabel ?? amount,
       detail: [
         save?.outcomeLabel,
+        adjusted.join(" + ") || (hpLabel && amount),
+        temp && "Temporary HP " + damageChangeValue(temp.before) + " → " + damageChangeValue(temp.after),
+        typeof lifecycle?.after === "string" && lifecycle.after !== "conscious" && titleCase(lifecycle.after),
+        hpAfter === 0 && typeof saves.failures === "number" && "Death saves · " + damageChangeValue(saves),
+        lostConcentration && "Concentration ends",
         check?.passed && "Concentration kept · DC " + check.dc + " save recorded",
         input.ended?.includes(target.actorId) && "Concentration already ended"
       ].filter(Boolean).join(" · ")
     };
-    return [heading, ...changes.map((change) => ({ label: `${target.actorName} ${change.path}`, value: `${displayValue(change.before)} to ${displayValue(change.after)}`, detail: change.operation }))];
   });
+  const exact = input.prepared.batch.targets.flatMap((target) => (target.preview.changes ?? []).map((change) => ({
+    label: target.actorName + " " + change.path,
+    value: change.operation === "add" ? "Added " + damageChangeValue(change.after)
+      : change.operation === "remove" ? "Removed " + damageChangeValue(change.before)
+      : damageChangeValue(change.before) + " → " + damageChangeValue(change.after)
+  })));
   const blockingIssues = input.prepared.batch.targets.flatMap((target) => (target.preview.blockers ?? []).map((blocker) => `${target.actorName}: ${blocker.message}`));
   const separate = input.separate?.map(({ name, outcomeLabel, amount }) => ({
     label: name, value: formatNumber(amount) + " " + input.damageType + " before defenses", detail: outcomeLabel
@@ -283,14 +295,15 @@ export function typedDamageConsequenceReview(input: {
       ? "Damage is still pending. Cancelling leaves any concentration changes you already confirmed in place."
       : "Damage is still pending. Cancel or press Escape to leave HP unchanged.",
     source: "D&D 5e SRD typed-damage resolver",
-    boundary: { status: "automated", label: "Automated", explanation: "The server calculated each target's typed damage and defenses.", sources: ["D&D 5e SRD typed-damage resolver"] },
+    boundary: { status: "automated", label: "Automated", explanation: "The server checked each character’s defenses before calculating HP.", sources: ["D&D 5e SRD typed-damage resolver"] },
     sections: [
-      section("damage", "Damage", damageItems),
-      section("targets", "Targets and exact changes", targetItems),
-      section("separate", "Applied separately afterward", separate)
+      section("targets", "Base damage · " + baseDamage, targetItems),
+      section("separate", "Applied separately afterward", separate),
+      exact.length ? { id: "exact", label: "Exact changes · " + exact.length, items: exact, collapsed: true } : undefined
     ].filter((value): value is ConsequenceReviewSection => Boolean(value)),
     ...(blockingIssues.length > 0 ? { blockingIssues } : {}),
-    confirmLabel: separate.length ? "Apply D&D, then other figures" : "Apply every target atomically"
+    confirmLabel: separate.length ? "Apply D&D, then other figures"
+      : "Apply damage to " + targetItems.length + (targetItems.length === 1 ? " character" : " characters")
   };
 }
 

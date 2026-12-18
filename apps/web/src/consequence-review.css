@@ -37,3 +37,29 @@
     grid-template-columns: 1fr;
   }
 }
+
+.consequence-review-dialog .consequence-review-row dd {
+  margin-inline-start: 0;
+  font-variant-numeric: tabular-nums;
+}
+/* For automatic results the heading already contains the full status. */
+.consequence-review-dialog .rules-support-automated .combatant-header .status-pill {
+  display: none;
+}
+.consequence-review-dialog .consequence-review-row small {
+  line-height: 1.5;
+}
+.consequence-review-sections details.operator-section {
+  display: block;
+  padding-block: 0;
+}
+.consequence-review-sections details > summary {
+  min-height: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.consequence-review-sections summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
