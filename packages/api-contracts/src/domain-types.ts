@@ -983,6 +983,24 @@ export interface TokenLamp {
 /** Only the switch and the aim can be delegated to a token owner. */
 export type TokenLampControl = { lit: boolean; facing?: number } | { facing: number; lit?: boolean };
 
+export interface TokenFace {
+  imageAssetId: ID;
+  label: string;
+}
+
+/** Private GM choices. The current picture is always the token's imageAssetId. */
+export interface TokenFaceSet extends Timestamps {
+  id: ID;
+  campaignId: ID;
+  tokenId: ID;
+  faces: TokenFace[];
+}
+
+export type TokenFaceCommand =
+  | { action: "set"; faces: TokenFace[] | null; imageAssetId?: ID | null }
+  | { action: "show"; imageAssetId: ID }
+  | { action: "next" | "roll" };
+
 export interface Token extends Timestamps {
   id: ID;
   sceneId: ID;
@@ -3692,6 +3710,7 @@ export interface EngineState {
   scenes: Scene[];
   assets: MapAsset[];
   tokens: Token[];
+  tokenFaceSets: TokenFaceSet[];
   actors: Actor[];
   calculationOverrides: CalculationOverride[];
   characterTransfers: CharacterTransfer[];

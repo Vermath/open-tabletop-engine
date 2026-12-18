@@ -156,11 +156,19 @@ export function commitPreparedSceneDuplication(
   const before = store.state;
   const campaignIndex = before.campaigns.findIndex((campaign) => campaign.id === prepared.plan.campaignId);
   if (campaignIndex < 0) throw new SceneDuplicationError("invalid_scene_duplication", "Campaign not found");
+  const at = nowIso();
+  const copiedTokens = new Map(prepared.plan.copies.filter((copy) => copy.collection === "tokens").map((copy) => [copy.sourceId, copy.targetId]));
+  const faceSets = before.tokenFaceSets.flatMap((set) => {
+    const tokenId = copiedTokens.get(set.tokenId);
+    if (!tokenId || set.campaignId !== prepared.plan.campaignId) return [];
+    return [{ ...structuredClone(set), id: stableDuplicateId("tface", prepared.plan.operationId, set.id), tokenId, createdAt: at, updatedAt: at }];
+  });
   const next = {
     ...before,
     campaigns: structuredClone(before.campaigns),
     scenes: [...before.scenes, ...prepared.scenes],
     tokens: [...before.tokens, ...prepared.tokens],
+    tokenFaceSets: [...before.tokenFaceSets, ...faceSets],
     actors: [...before.actors, ...prepared.actors],
     items: [...before.items, ...prepared.items],
     calculationOverrides: [...before.calculationOverrides, ...prepared.calculationOverrides],
@@ -169,7 +177,6 @@ export function commitPreparedSceneDuplication(
   } satisfies EngineState;
   const campaign = next.campaigns[campaignIndex]!;
   campaign.updatedAt = nextRevisionTimestamp(campaign.updatedAt);
-  const at = nowIso();
   next.auditLogs.push({
     id: stableDuplicateId("audit", prepared.plan.operationId, "audit"),
     campaignId: campaign.id,

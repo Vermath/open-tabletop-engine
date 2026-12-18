@@ -197,6 +197,7 @@ export function ArchiveExportWizard(props: ArchiveExportWizardProps) {
     "The displayed count is a conservative minimum because the server can include dependencies and history unavailable in the browser snapshot.",
     "Archive 0.2.0 is accepted by the current v0.3/v1-compatible importer.",
     ...(props.snapshot.cardDecks?.length ? ["Decks keep their cards and settings. The archive omits live hands and pile order. Public plays stay in exported chat."] : []),
+    ...(props.snapshot.tokenFaceSets?.length ? ["Exported tokens include every face, even images the table has never seen, and their private GM labels."] : []),
     ...(props.snapshot.tableRules?.rules.length && (scope === "campaign" || scope === "selected_collections" && collections.includes("tableRules"))
       ? ["Table rules include private GM reminders. They arrive paused and disabled, with no history or pending decisions."] : []),
     "Portable redaction strips account secrets, sessions, MFA, SCIM sources, plugin reviews, idempotency records, jobs, and organization records while preserving playable content."

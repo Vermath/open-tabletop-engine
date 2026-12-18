@@ -1,5 +1,6 @@
 import { validTableEntries } from "./rollable-tables.js";
 import { validArchivedCardDeck } from "./card-deck-validation.js";
+import { isTokenFaceList } from "@open-tabletop/core";
 import { validMapPinCollection } from "./scene-map-pins.js";
 import { terrainSurfaces } from "@open-tabletop/api-contracts";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, isTokenLamp, isTokenVisionCone, mapVideoLimits, validWallSight } from "@open-tabletop/core";
@@ -143,6 +144,7 @@ const archiveRecordRules: Partial<Record<keyof EngineState, FieldRule[]>> = {
   ],
   rolls: [id("campaignId"), id("userId"), name("formula"), enumeration("visibility", "public", "gm_only", "whisper"), array("terms"), number("total")],
   cardDecks: [id("campaignId"), object("input")],
+  tokenFaceSets: [id("campaignId"), id("tokenId"), { field: "faces", valid: isTokenFaceList, expected: "2–12 distinct token faces with short private labels" }],
   rollableTables: [id("campaignId"), { field: "name", valid: (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 100, expected: "a table name of 1 to 100 characters" },
     enumeration("category", "loot", "encounter", "rumor"), enumeration("visibility", "public", "gm_only"),
     { field: "entries", valid: validTableEntries, expected: "1 to 100 weighted text entries" }],
@@ -426,6 +428,12 @@ export function campaignArchiveAssetMaxFiles(): number {
 }
 
 function validateNestedArchiveRecord(collection: string, record: Record<string, unknown>): string | undefined {
+  if (collection === "tokens" && ("tokenFaces" in record || "faceChange" in record || "tokenFaceSets" in record || "faces" in record)) {
+    return "Private token faces must be separate from public tokens";
+  }
+  if (collection === "tokenFaceSets" && Object.keys(record).some((key) => !["id", "campaignId", "tokenId", "faces", "createdAt", "updatedAt"].includes(key))) {
+    return "Unknown token face set field";
+  }
   if (collection === "cardDecks" && !validArchivedCardDeck(record)) return "Expected a valid deck definition without live hands, piles or draw order";
   if (collection === "chat" && record.cardDeckId !== undefined && !nonEmptyString(record.cardDeckId)) return "cardDeckId must be an identifier";
   if (collection === "tableRules" && !validArchivedTableRules(record)) return "Table rules must be disabled drafts with no history or authorizations";

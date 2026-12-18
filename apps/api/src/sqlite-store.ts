@@ -77,6 +77,7 @@ const stateCollections = [
   "scenes",
   "assets",
   "tokens",
+  "tokenFaceSets",
   "actors",
   "calculationOverrides",
   "characterTransfers",

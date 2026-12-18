@@ -61,6 +61,8 @@
     "dist/table-signals.d.ts",
     "dist/tactical.js",
     "dist/tactical.d.ts",
+    "dist/token-faces.js",
+    "dist/token-faces.d.ts",
     "dist/token-lamp.js",
     "dist/token-lamp.d.ts",
     "dist/types.js",

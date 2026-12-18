@@ -5395,6 +5395,7 @@ const componentSchemas = {
       actors: arrayOf(schemaRef("Actor")),
       calculationOverrides: arrayOf(schemaRef("CalculationOverride")),
       partyRollRequests: arrayOf(schemaRef("PartyRollRequest")),
+      tokenFaceSets: arrayOf(schemaRef("TokenFaceSet")),
       tableRules: schemaRef("TableRules"),
       tableTools: schemaRef("TableTools"),
       characterTransfers: arrayOf(schemaRef("CharacterTransfer")),
@@ -6951,6 +6952,35 @@ const componentSchemas = {
       targeted: { type: "boolean" },
     },
   },
+  TokenFaceList: {
+    type: "array", minItems: 2, maxItems: 12,
+    description: "Two to twelve distinct managed campaign images in flip order. Labels stay private to the GM.",
+    items: {
+      type: "object", additionalProperties: false, required: ["imageAssetId", "label"],
+      properties: { imageAssetId: idSchema, label: { type: "string", minLength: 1, maxLength: 60 } },
+    },
+  },
+  TokenFaceSet: {
+    type: "object", additionalProperties: false, required: ["id", "campaignId", "tokenId", "faces", "createdAt", "updatedAt"],
+    properties: { ...idTimestampProperties, campaignId: idSchema, tokenId: idSchema, faces: schemaRef("TokenFaceList") },
+  },
+  TokenFaceCommand: {
+    description: "Standalone GM token edit with expectedUpdatedAt and Idempotency-Key. Show a listed image, flip to the next or roll uniformly. Set with null faces removes the list.",
+    oneOf: [
+      {
+        type: "object", additionalProperties: false, required: ["action", "faces"],
+        properties: {
+          action: { type: "string", enum: ["set"] },
+          faces: { oneOf: [schemaRef("TokenFaceList"), { type: "null" }] },
+          imageAssetId: { oneOf: [idSchema, { type: "null" }] },
+        },
+      },
+      { type: "object", additionalProperties: false, required: ["action", "imageAssetId"],
+        properties: { action: { type: "string", enum: ["show"] }, imageAssetId: idSchema } },
+      { type: "object", additionalProperties: false, required: ["action"],
+        properties: { action: { type: "string", enum: ["next", "roll"] } } },
+    ],
+  },
   TokenLamp: {
     type: "object",
     additionalProperties: false,
@@ -7064,6 +7094,7 @@ const componentSchemas = {
       senses: arrayOf(schemaRef("TokenSense")),
       visionCone: schemaRef("TokenVisionCone"),
       lamp: schemaRef("TokenLamp"),
+      tokenFaces: schemaRef("TokenFaceList"),
       disposition: { type: "string", enum: ["friendly", "neutral", "hostile"] },
       imageAssetId: idSchema,
       ownerUserIds: arrayOf(idSchema),
@@ -7096,6 +7127,7 @@ const componentSchemas = {
       visionCone: { oneOf: [schemaRef("TokenVisionCone"), { type: "null" }] },
       lamp: { oneOf: [schemaRef("TokenLamp"), { type: "null" }], description: "Standalone editor command. Null removes the carried light." },
       lampControl: schemaRef("TokenLampControl"),
+      faceChange: schemaRef("TokenFaceCommand"),
       disposition: { type: "string", enum: ["friendly", "neutral", "hostile"] },
       imageAssetId: idSchema,
       ownerUserIds: arrayOf(idSchema),

@@ -5,7 +5,7 @@ import { remapRuleReferences } from "./table-rules-validation.js";
 import { TABLE_CLOCK_LIMIT } from "./table-tools.js";
 import { retireSharedDates } from "./table-schedule.js";
 import { createHash } from "node:crypto";
-import { foundryAdapterId } from "@open-tabletop/core";
+import { foundryAdapterId, isTokenFaceAsset } from "@open-tabletop/core";
 import { createId, createTimestamped, emptyState, normalizeEngineState, nowIso, type Actor, type Campaign, type CampaignMember, type CampaignArchive, type CampaignArchiveFile, type Combat, type ContentImportAppliedRecord, type ContentImportEntity, type ContentImportEntityKind, type ContentImportSource, type Encounter, type EngineState, type Handout, type Item, type JournalEntry, type MapAsset, type PermissionName, type Proposal, type ProposalChange, type Scene, type Token, type User, type World } from "@open-tabletop/core";
 import { assetStorageKey, type AssetStorage } from "./asset-storage.js";
 import { type ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
@@ -262,6 +262,11 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
       ...data.combats.flatMap((record) => record.combatants.map((combatant) => combatant.tokenId))
     ];
     changed = add("tokens", tokenIds) || changed;
+    // Faces travel with their token, never as an independent public collection.
+    if (source.tokenFaceSets.length) {
+      const included = new Set(data.tokens.map((token) => token.id));
+      data.tokenFaceSets = source.tokenFaceSets.filter((set) => included.has(set.tokenId));
+    }
 
     const actorIds = [
       ...data.calculationOverrides.map((record) => record.actorId),
@@ -335,6 +340,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
       ...data.scenes.map((record) => record.backgroundAssetId),
       ...data.scenes.flatMap((scene) => scene.foregroundTiles?.map((tile) => tile.imageAssetId) ?? []),
       ...data.tokens.map((record) => record.imageAssetId),
+      ...data.tokenFaceSets.flatMap((set) => set.faces.map((face) => face.imageAssetId)),
       ...data.actors.map((record) => record.imageAssetId),
       ...data.handouts.flatMap((record) => record.assetIds ?? [])
     ].filter((id): id is string => Boolean(id));
@@ -397,6 +403,7 @@ export function archiveForExportScope(
   });
   data.tokens = archive.data.tokens.filter((token) => sceneIds.has(token.sceneId));
   const tokenIds = new Set(data.tokens.map((token) => token.id));
+  data.tokenFaceSets = archive.data.tokenFaceSets.filter((set) => tokenIds.has(set.tokenId));
   data.encounters = archive.data.encounters.filter((encounter) => encounter.worldId === worldId || encounter.tokenIds.some((id) => tokenIds.has(id)));
   const linkedActorIds = new Set(
     [
@@ -474,6 +481,7 @@ export function archiveForExportScope(
     for (const tile of scene.foregroundTiles ?? []) if (tile.imageAssetId) assetIds.add(tile.imageAssetId);
   }
   for (const token of data.tokens) if (token.imageAssetId) assetIds.add(token.imageAssetId);
+  for (const set of data.tokenFaceSets) for (const face of set.faces) assetIds.add(face.imageAssetId);
   for (const actor of data.actors) if (actor.imageAssetId) assetIds.add(actor.imageAssetId);
   for (const handout of data.handouts) for (const assetId of handout.assetIds ?? []) assetIds.add(assetId);
   data.assets = archive.data.assets.filter((asset) => assetIds.has(asset.id));
@@ -879,6 +887,9 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
     addDependency("actors", token.actorId, "tokens", token.id, "actorId");
     addDependency("scenes", token.sceneId, "tokens", token.id, "sceneId");
   }
+  for (const set of state.tokenFaceSets.filter((set) => set.campaignId === campaignId)) {
+    addDependency("tokens", set.tokenId, "tokenFaceSets", set.id, "tokenId");
+  }
   for (const preset of state.fogPresets.filter((preset) => preset.campaignId === campaignId)) addDependency("scenes", preset.sourceSceneId, "fogPresets", preset.id, "sourceSceneId");
   for (const message of state.chat.filter((entry) => entry.campaignId === campaignId)) {
     addDependency("scenes", message.sceneId, "chat", message.id, "sceneId");
@@ -1123,6 +1134,7 @@ export function archiveForImportScope(archive: CampaignArchive, scope: "all" | "
     (data[collection] as Array<{ id: string }>) = archive.data[collection] as Array<{ id: string }>;
   }
   const includeAssetFiles = collections.includes("assets");
+  if (collections.includes("tokens")) data.tokenFaceSets = archive.data.tokenFaceSets;
   return {
     ...archive,
     data,
@@ -1139,6 +1151,7 @@ export const regeneratableArchiveCollections = [
   "scenes",
   "assets",
   "tokens",
+  "tokenFaceSets",
   "actors",
   "calculationOverrides",
   "items",
@@ -1176,6 +1189,7 @@ export const archiveIdPrefixes: Record<(typeof regeneratableArchiveCollections)[
   scenes: "scn",
   assets: "asset",
   tokens: "tok",
+  tokenFaceSets: "tface",
   actors: "act",
   calculationOverrides: "calcovr",
   items: "item",
@@ -1222,6 +1236,10 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: { u
   }
 
   const remappedData = remapArchiveReferences(data, idMap) as EngineState;
+  // A private label is prose even when it happens to match an asset ID.
+  for (const [index, set] of data.tokenFaceSets.entries()) {
+    set.faces.forEach((face, i) => { remappedData.tokenFaceSets[index]!.faces[i]!.label = face.label; });
+  }
   for (const [index, board] of data.tableRules.entries()) {
     remappedData.tableRules[index]!.rules = remapRuleReferences(board, idMap);
   }
@@ -1570,6 +1588,7 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     scenes: upsertRecords(state.scenes, archive.data.scenes),
     assets: upsertRecords(state.assets, importedAssets),
     tokens: upsertRecords(state.tokens, archive.data.tokens),
+    tokenFaceSets: upsertRecords(state.tokenFaceSets, archive.data.tokenFaceSets),
     actors: upsertRecords(state.actors, archive.data.actors),
     calculationOverrides: upsertRecords(state.calculationOverrides, archive.data.calculationOverrides ?? []),
     characterTransfers: upsertRecords(state.characterTransfers, archive.data.characterTransfers ?? []),
@@ -1816,6 +1835,32 @@ export function archiveReferenceProtection(
       validateReference(campaignId, "actors", token.actorId, `Token ${token.id}`) ??
       validateReference(campaignId, "assets", token.imageAssetId, `Token ${token.id}`);
     if (error) return { ok: false, error };
+  }
+  if (archive.data.tokenFaceSets.length || (state.tokenFaceSets.length && archive.data.assets.length)) {
+    const owners = new Map(state.tokenFaceSets.map((set) => [set.tokenId, set.id]));
+    const existing = new Map(state.tokenFaceSets.map((set) => [set.id, set]));
+    const changedSets = new Set(archive.data.tokenFaceSets.map((set) => set.id));
+    const changedAssets = new Set(archive.data.assets.map((asset) => asset.id));
+    const assets = new Map([...state.assets, ...archive.data.assets].map((asset) => [asset.id, asset]));
+    for (const set of archive.data.tokenFaceSets) {
+      const current = existing.get(set.id);
+      if ((current && current.tokenId !== set.tokenId) || (owners.has(set.tokenId) && owners.get(set.tokenId) !== set.id)) {
+        return { ok: false, error: "A token can have only one private face set" };
+      }
+      const error = validateReference(set.campaignId, "tokens", set.tokenId, "Token faces", true);
+      if (error) return { ok: false, error };
+      owners.set(set.tokenId, set.id);
+      existing.set(set.id, set);
+    }
+    for (const set of existing.values()) {
+      for (const face of set.faces) {
+        if (!changedSets.has(set.id) && !changedAssets.has(face.imageAssetId)) continue;
+        const asset = assets.get(face.imageAssetId);
+        if (!asset || !isTokenFaceAsset(asset, set.campaignId)) {
+          return { ok: false, error: "Token faces require active managed images in the same campaign" };
+        }
+      }
+    }
   }
   for (const actor of archive.data.actors) {
     const error =

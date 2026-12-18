@@ -167,6 +167,9 @@ import type {
   Token,
   TokenLamp,
   TokenLampControl,
+  TokenFace,
+  TokenFaceCommand,
+  TokenFaceSet,
   TokenMoveBatchRequest,
   TokenMoveBatchResult,
   User,
@@ -517,6 +520,8 @@ export type TokenPatchInput = Partial<
   lamp?: TokenLamp | null;
   /** An authorized owner may switch or aim their existing light. */
   lampControl?: TokenLampControl;
+  /** Standalone GM edit. Private alternatives are returned only in the GM campaign snapshot. */
+  faceChange?: TokenFaceCommand;
 };
 
 export interface CampaignSnapshotMember extends CampaignMember {
@@ -706,6 +711,7 @@ export interface CampaignSnapshot {
   presences: CampaignPresence[];
   partyRollRequests?: PartyRollRequest[];
   tableRules?: TableRules;
+  tokenFaceSets?: TokenFaceSet[];
   tableTools?: TableTools;
   campaignSessions: CampaignSession[];
   worlds: World[];
@@ -3826,7 +3832,7 @@ export class OpenTabletopClient {
 
   async createToken(
     sceneId: string,
-    input: Partial<Token> & { expectedUpdatedAt: string },
+    input: Partial<Token> & { expectedUpdatedAt: string; tokenFaces?: TokenFace[] },
     idempotencyKey: string,
   ): Promise<Token> {
     return this.post(routes.tokens(sceneId), input, {

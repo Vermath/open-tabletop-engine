@@ -45,7 +45,7 @@ type ArchiveEstimateSnapshot = Pick<
   | "assets" | "tokens" | "actors" | "calculationOverrides" | "items" | "journals" | "chat" | "rolls"
   | "diceMacros" | "rollableTables" | "cardDecks" | "audioTracks" | "encounters" | "campaignSessions" | "combats" | "combatAudit" | "proposals"
   | "contentImports" | "memory" | "aiThreads" | "aiToolCalls"
-  | "tableTools" | "tableRules"
+  | "tableTools" | "tableRules" | "tokenFaceSets"
 >;
 
 export interface ArchiveExportEstimateInput {

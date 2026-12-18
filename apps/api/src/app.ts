@@ -228,6 +228,8 @@ import {
   type SceneLevelCommand,
   type SceneEditableState,
   type Token,
+  type TokenFace,
+  type TokenFaceCommand,
   type TokenMoveBatchRequest,
   type TokenLayer,
   type User,
@@ -515,6 +517,7 @@ import { boardPlayerSeat, isTokenOwnedByUser } from "./board-seat.js";
 import { doorManager, doorOffers, doorPrompts, hasDoorAccess, validDoorAccess, withoutDoorActions } from "./door-offers.js";
 import { interactWithDoor, parseDoorInteraction } from "./door-interaction.js";
 import { canEditLamp, canUseLamp, isLampPatch, lampFrames, lampPatch, visibleLamps, type LampPatch } from "./token-lamp.js";
+import { applyTokenFaceChange, canManageTokenFaces, storeTokenFaces, tokenFaceSetsForUser, validTokenFaces } from "./token-faces.js";
 import { fitsLevelArea, levelOffers, seatFloors } from "./scene-levels.js";
 import { applyLevelCommand, detachMapReferences } from "./scene-level-mutations.js";
 import {
@@ -679,7 +682,7 @@ interface CampaignOwnershipTransferBody {
   reason?: unknown;
 }
 type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
-type TokenPatchBody = LampPatch & Partial<Pick<Token, "actorId" | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked" | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "imageAssetId" | "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds" | "metadata">> & { visionCone?: Token["visionCone"] | null; brightVisionRadius?: number | null; dimVisionRadius?: number | null; expectedUpdatedAt?: unknown };
+type TokenPatchBody = LampPatch & Partial<Pick<Token, "actorId" | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked" | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "imageAssetId" | "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds" | "metadata">> & { faceChange?: TokenFaceCommand; visionCone?: Token["visionCone"] | null; brightVisionRadius?: number | null; dimVisionRadius?: number | null; expectedUpdatedAt?: unknown };
 type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type ItemPatchBody = Omit<Partial<Item>, "actorId" | "worldId"> & { actorId?: string | null; worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type EncounterPatchBody = Partial<Pick<Encounter, "name" | "summary" | "tokenIds" | "difficulty" | "systemId" | "partyActorIds" | "threats">> & { worldId?: string | null };
@@ -3392,6 +3395,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (permitted !== true) return permitted;
     }
     const sourceTokenIds = new Set(prepared.plan.copies.filter((copy) => copy.collection === "tokens").map((copy) => copy.sourceId));
+    if (store.state.tokenFaceSets.some((set) => sourceTokenIds.has(set.tokenId)) && !canManageTokenFaces(store, userId, campaign.id)) {
+      return forbidden(reply, "Ask a GM to copy scenes with private token art.");
+    }
     const sourceTokens = store.state.tokens.filter((token) => sourceTokenIds.has(token.id));
     if (visibleTokensForUser(store, userId, campaign.id, sourceTokens).length !== sourceTokens.length) {
       return forbidden(reply, "Missing permission to read every token in the selected scene graph");
@@ -3613,6 +3619,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!status) return badRequest(reply, "Asset lifecycle status must be active, archived, or deleted");
     const expiresAt = normalizeOptionalIsoDate(body.expiresAt);
     if (body.expiresAt !== undefined && body.expiresAt !== null && !expiresAt) return badRequest(reply, "expiresAt must be an ISO date");
+    if ((status !== "active" || expiresAt) && store.state.tokenFaceSets.some((set) =>
+      set.campaignId === asset.campaignId && set.faces.some((face) => face.imageAssetId === asset.id))) {
+      return conflict(reply, "A token face uses this image. Remove it from the token before archiving, deleting or expiring it.");
+    }
     const before = assetAuditSummary(asset);
     asset.lifecycle = { status, expiresAt, updatedAt: nowIso(), updatedByUserId: userId, reason: body.reason?.trim().slice(0, 160) };
     asset.updatedAt = nextRevisionTimestamp(asset.updatedAt);
@@ -4288,6 +4298,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return !replace;
     });
     const copiedTokens = sourceTokens.map((source) => createTimestamped("tok", { sceneId: targetScene.id, actorId: source.actorId, name: source.name, x: source.x, y: source.y, width: source.width, height: source.height, rotation: source.rotation, elevation: source.elevation, layer: source.layer, hidden: source.hidden, locked: source.locked, visionEnabled: source.visionEnabled, visionRadius: source.visionRadius, brightVisionRadius: source.brightVisionRadius, dimVisionRadius: source.dimVisionRadius, senses: cloneJsonValue(source.senses ?? []) as Token["senses"], ...(source.lamp ? { lamp: { ...source.lamp } } : {}), disposition: source.disposition, imageAssetId: source.imageAssetId, ownerUserIds: source.ownerUserIds, notes: source.notes, conditions: cloneJsonValue(source.conditions ?? []) as Token["conditions"], auras: cloneJsonValue(source.auras ?? []) as Token["auras"], targetedByUserIds: [], metadata: { ...source.metadata, aiEditSourceSceneId: aiEditScene.id, aiEditSourceTokenId: source.id } }) satisfies Token);
+    if (replacedTokens.length) {
+      const removed = new Set(replacedTokens.map((token) => token.id));
+      store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => !removed.has(set.tokenId));
+    }
     store.state.tokens.push(...copiedTokens);
     appendServerAuditLog(store, userId, { campaignId: targetScene.campaignId, action: "ai.edit_layer.applied", targetType: "scene", targetId: targetScene.id, before, after: { aiEditSceneId: aiEditScene.id, backgroundAssetId: targetScene.backgroundAssetId, copiedTokenCount: copiedTokens.length, replacedTokenCount } });
     store.save();
@@ -4760,7 +4774,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     );
   });
 
-  app.post<{ Params: { sceneId: string }; Body: Partial<Token> }>("/api/v1/scenes/:sceneId/tokens", async (request, reply) => {
+  app.post<{ Params: { sceneId: string }; Body: Partial<Token> & { tokenFaces?: TokenFace[] } }>("/api/v1/scenes/:sceneId/tokens", async (request, reply) => {
     const campaignId = campaignIdForScene(store, request.params.sceneId);
     if (!campaignId) return notFound(reply, "Scene not found");
     const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "token.create");
@@ -4778,7 +4792,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalizedLayer = normalizeTokenLayerPatch(request.body);
     if ("error" in normalizedLayer) return badRequest(reply, normalizedLayer.error);
     const defaultOwnerUserIds = request.body.ownerUserIds === undefined && !canReadHiddenTokens(store, userId, campaignId) ? [userId] : [];
-    if (refersToMapVideo(store, campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for token art");
+    const { tokenFaces } = request.body;
+    if (tokenFaces !== undefined) {
+      if (!canManageTokenFaces(store, userId, campaignId)) return forbidden(reply, "Only a GM can add private token faces.");
+      if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Creating token faces requires an Idempotency-Key header");
+      if (!validTokenFaces(store.state, campaignId, tokenFaces)) return badRequest(reply, "Choose 2–12 different active campaign images with short labels.");
+    }
+    if (!validTokenArt(store, userId, campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for token art");
     const requestedTokenId = typeof request.body.id === "string" ? request.body.id.trim() : "";
     if (request.body.visionCone === null) return badRequest(reply, "Omit the vision cone to create a token with full-circle sight.");
     if (request.body.lamp !== undefined) {
@@ -4824,9 +4844,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     Object.assign(token, normalizedVision.patch, normalizedLayer.patch, normalizedTabletop.patch);
     if ((token.visionEnabled || token.lamp?.lit) && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [token])) throw new SceneVisionBudgetError();
     store.state.tokens.push(token);
+    if (tokenFaces) storeTokenFaces(store.state, campaignId, token, tokenFaces);
     scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
     store.save();
-    broadcast(createEvent({ campaignId: scene.campaignId, type: "token.created", targetId: token.id, payload: token }));
+    broadcast(createEvent({ campaignId: scene.campaignId, type: "token.created", targetId: token.id, payload: tokenFaces ? { ...token, refreshRequired: true } : token }));
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
     return token;
   });
@@ -4909,6 +4930,23 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const readableScene = store.state.scenes.find((item) => item.id === token.sceneId);
     if (!readableScene || !canReadSceneRecord(store, userId, readableScene)) return notFound(reply, "Token not found");
     if (!isTokenVisibleToUser(store, userId, campaignId, token)) return notFound(reply, "Token not found");
+    if (request.body.faceChange !== undefined) {
+      const permitted = requireCampaignPermission(store, reply, request.headers, campaignId, "token.update");
+      if (permitted !== true) return permitted;
+      if (!canManageTokenFaces(store, userId, campaignId)) return forbidden(reply, "Only a GM can change token faces.");
+      if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Changing token faces requires an Idempotency-Key header");
+      if (Object.keys(request.body).some((key) => key !== "faceChange" && key !== "expectedUpdatedAt")) {
+        return badRequest(reply, "Change the token face separately from other edits.");
+      }
+      const revision = requireExpectedRevision(reply, { resourceType: "token", resourceId: token.id, current: token,
+        currentUpdatedAt: token.updatedAt, expectedUpdatedAt: request.body.expectedUpdatedAt, label: "Token face" });
+      if (revision !== true) return revision;
+      const error = applyTokenFaceChange(store, userId, campaignId, token, request.body.faceChange);
+      if (error) return badRequest(reply, error);
+      store.save();
+      broadcast(createEvent({ campaignId, type: "token.updated", actorUserId: userId, targetId: token.id, payload: { ...token, refreshRequired: true } }));
+      return token;
+    }
     if (isLampPatch(request.body)) {
       const permitted = requireCampaignPermission(store, reply, request.headers, campaignId,
         canEditLamp(store, userId, campaignId) ? "token.update" : "token.move");
@@ -4941,7 +4979,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, permission);
     if (allowed !== true) return allowed;
     if (moved && !canMoveToken(store, userId, campaignId, token)) return forbidden(reply, token.locked ? "Token is locked by the GM" : "Missing token ownership");
-    if (refersToMapVideo(store, campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for token art");
+    if (!validTokenArt(store, userId, campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for token art");
     if (typeof request.body.actorId === "string" && request.body.actorId !== token.actorId) {
       const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId)!;
       const linkedActor = store.state.actors.find((actor) => actor.id === request.body.actorId && actor.campaignId === campaignId);
@@ -4985,6 +5023,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const userId = currentUserId(store, request.headers)!;
     if (!isTokenVisibleToUser(store, userId, campaignId, store.state.tokens[index]!)) return notFound(reply, "Token not found");
     const deleted = store.state.tokens.splice(index, 1)[0]!;
+    store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => set.tokenId !== deleted.id);
     let encounterReferences = 0;
     let combatantReferences = 0;
     let removedCombats = 0;
@@ -18156,6 +18195,8 @@ function sharedMutationCallerMayMutate(store: StateStore, userId: string, pathna
     if (/\/target$/.test(pathname)) return campaignPermission(campaignId, "token.read");
     if (method === "DELETE") return campaignPermission(campaignId, "token.delete");
     const patch = isRecord(body) ? body : {};
+    if (patch.faceChange !== undefined) return Boolean(floor && canManageTokenFaces(store, userId, floor.campaignId) &&
+      canReadSceneRecord(store, userId, floor) && isTokenVisibleToUser(store, userId, floor.campaignId, token));
     if (isLampPatch(patch)) return Boolean(floor && canReadSceneRecord(store, userId, floor) &&
       isTokenVisibleToUser(store, userId, floor.campaignId, token) &&
       canUseLamp(store, userId, floor.campaignId, token, patch, isTokenOwnedByUser(store, userId, token)));
@@ -21206,6 +21247,7 @@ interface CampaignSnapshotResult {
   presences?: CampaignPresence[];
   partyRollRequests: PartyRollRequest[];
   tableRules?: ReturnType<typeof tableRulesForUser>;
+  tokenFaceSets?: ReturnType<typeof tokenFaceSetsForUser>;
   tableTools: ReturnType<typeof tableToolsForUser>;
   campaignSessions: CampaignSession[];
   worlds: World[];
@@ -21339,6 +21381,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     members: campaignMemberList(store, campaignId, canManage),
     partyRollRequests: store.state.partyRollRequests.filter((entry) => entry.campaignId === campaignId).flatMap((entry) => partyRollForUser(store, userId, entry) ?? []),
     tableRules: tableRulesForUser(store, campaignId, userId),
+    tokenFaceSets: tokenFaceSetsForUser(store, userId, campaignId, tokens),
     tableTools: tableToolsForUser(store.state, campaignId, userId),
     campaignSessions: store.state.campaignSessions.filter((session) => session.campaignId === campaignId && (canViewPrep || session.status === "live")).map((session) => (canViewPrep ? session : { ...session, agenda: "", notes: "", encounterIds: session.encounterIds.filter((encounterId) => store.state.combats.some((combat) => combat.active && combat.campaignId === campaignId && combat.encounterId === encounterId)), sceneIds: session.sceneIds.filter((sceneId) => scenes.some((scene) => scene.id === sceneId)) })),
     worlds: canWorld ? store.state.worlds.filter((world) => world.campaignId === campaignId) : [],
@@ -21486,6 +21529,7 @@ function canManageLevels(store: StateStore, userId: string, campaignId: string):
 
 function canExportLinkedSceneContent(store: StateStore, userId: string, archive: CampaignArchive): boolean {
   const campaignId = archive.manifest.campaignId;
+  if (archive.data.tokenFaceSets.length && !canManageTokenFaces(store, userId, campaignId)) return false;
   if (archive.data.tableRules.some((board) => board.rules.length) && !ruleManager(store, campaignId, userId)) return false;
   if (!doorManager(store, userId, campaignId) && (archive.data.scenes.some(hasDoorAccess) ||
     archive.data.proposals.some((proposal) => [...proposal.changesJson, ...(proposal.inverseChangesJson ?? [])].some(
@@ -21854,6 +21898,9 @@ function sceneReplayAllowed(store: StateStore, request: FastifyRequest, userId: 
     const { tokenId } = request.params;
     const token = store.state.tokens.find((piece) => piece.id === tokenId);
     const scene = token && store.state.scenes.find((floor) => floor.id === token.sceneId);
+    if (isRecord(request.body) && request.body.faceChange !== undefined) return Boolean(scene && token &&
+      canManageTokenFaces(store, userId, scene.campaignId) && canReadSceneRecord(store, userId, scene) &&
+      isTokenVisibleToUser(store, userId, scene.campaignId, token));
     if (isLampPatch(request.body)) return Boolean(scene && token && canReadSceneRecord(store, userId, scene) &&
       isTokenVisibleToUser(store, userId, scene.campaignId, token) &&
       canUseLamp(store, userId, scene.campaignId, token, request.body, isTokenOwnedByUser(store, userId, token)));
@@ -21925,6 +21972,13 @@ function managedAudioAssetId(url: string): string | undefined {
 
 function isPresentationImage(asset: MapAsset): boolean {
   return Boolean(asset.storage) && /^image\/(png|jpeg|gif|webp|avif)$/i.test(asset.mimeType) && isAssetDeliverable(asset);
+}
+
+function validTokenArt(store: StateStore, userId: string, campaignId: string, imageAssetId?: string): boolean {
+  if (imageAssetId === undefined) return true;
+  const asset = store.state.assets.find((item) => item.campaignId === campaignId && item.id === imageAssetId);
+  return Boolean(asset && !asset.video && asset.mimeType.startsWith("image/") && isAssetDeliverable(asset) &&
+    !asset.lifecycle?.storageDeletedAt && canReadAssetRecord(store, userId, asset));
 }
 
 function canReadAssetRecord(store: StateStore, userId: string, asset: MapAsset): boolean {
@@ -22775,6 +22829,7 @@ function removeCampaignRecords(store: StateStore, campaignId: string): void {
   store.state.doorRequests = store.state.doorRequests.filter((item) => item.campaignId !== campaignId);
   store.state.assets = store.state.assets.filter((item) => item.campaignId !== campaignId);
   store.state.tokens = store.state.tokens.filter((item) => !sceneIds.has(item.sceneId));
+  store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => set.campaignId !== campaignId);
   store.state.actors = store.state.actors.filter((item) => item.campaignId !== campaignId);
   store.state.items = store.state.items.filter((item) => item.campaignId !== campaignId);
   store.state.journals = store.state.journals.filter((item) => item.campaignId !== campaignId);
@@ -22815,6 +22870,7 @@ function removeSceneRecords(store: StateStore, sceneId: string): void {
   store.state.sceneMemories = store.state.sceneMemories.filter((item) => item.sceneId !== sceneId);
   store.state.doorRequests = store.state.doorRequests.filter((item) => item.sceneId !== sceneId);
   store.state.tokens = store.state.tokens.filter((item) => item.sceneId !== sceneId);
+  store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => !tokenIds.has(set.tokenId));
   store.state.chat = store.state.chat.filter((item) => item.sceneId !== sceneId);
   store.state.fogPresets = store.state.fogPresets.filter((item) => item.sourceSceneId !== sceneId);
   store.state.campaignSessions = store.state.campaignSessions.map((session) => (session.sceneIds.includes(sceneId) ? { ...session, sceneIds: session.sceneIds.filter((id) => id !== sceneId), updatedAt: removedAt } : session));

@@ -1017,6 +1017,7 @@ function deleteSceneWithDomainSemantics(
   );
   // Exploration is host-local and never belongs in a proposal inverse.
   state.sceneMemories = state.sceneMemories.filter((item) => item.sceneId !== scene.id);
+  state.tokenFaceSets = state.tokenFaceSets.filter((set) => !tokenIds.has(set.tokenId));
   state.doorRequests = state.doorRequests.filter((item) => item.sceneId !== scene.id);
   state.campaignSessions = writableCollection(
     state,
@@ -1445,6 +1446,7 @@ function deleteTokenWithDomainSemantics(
     state.tokens.findIndex((item) => item.id === token.id),
     1,
   );
+  state.tokenFaceSets = state.tokenFaceSets.filter((set) => set.tokenId !== token.id);
   const floorInverse = releaseLevelArrival(state, token.id, token.sceneId, changedAt, copied, captureInverse);
   state.encounters = writableCollection(state, "encounters", copied).map(
     (item) =>
