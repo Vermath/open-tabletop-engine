@@ -7,6 +7,7 @@ import { DeferredPanelErrorBoundary, type DeferredPanelBoundaryProps } from "./d
  * pulling every operator tool into the initial tabletop bundle.
  */
 export const deferredPanelImporters = {
+  soundboard: () => import("./audio-soundboard.js"),
   campaignSetup: () => import("./campaign-setup-steps.js"),
   campaignRules: () => import("./campaign-rules-profile.js"),
   combatSetup: () => import("./combat-setup-dialog.js"),
@@ -53,6 +54,7 @@ export const deferredPanelImporters = {
 /** Backward-compatible name for direct-navigation tests and consumers. */
 export const nonAiPanelImporters = deferredPanelImporters;
 
+export const LazyAudioSoundboard = lazy(async () => ({ default: (await deferredPanelImporters.soundboard()).AudioSoundboard }));
 export const LazyCampaignSetupSteps = lazy(async () => ({ default: (await deferredPanelImporters.campaignSetup()).CampaignSetupSteps }));
 export const LazyFirstSessionSetupChecklist = lazy(async () => ({ default: (await deferredPanelImporters.campaignSetup()).FirstSessionSetupChecklist }));
 export const LazyCampaignRulesProfilePanel = lazy(async () => ({ default: (await deferredPanelImporters.campaignRules()).CampaignRulesProfilePanel }));

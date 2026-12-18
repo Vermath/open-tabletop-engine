@@ -56,7 +56,7 @@ import { activeShortcutModal, dispatchBoardShortcut, tableShortcut } from "./boa
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
 import { RailUtilityButton } from "./rail-utility-button.js";
 import { RailTools } from "./rail-tools.js";
-import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
+import { AudioPlaybackLayer } from "./audio-workspace.js";
 import { useTableChat } from "./use-table-chat.js";
 import { useDiceMacros } from "./use-dice-macros.js";
 import { useDiceTray } from "./table-device.js";
@@ -121,7 +121,7 @@ import {
   LazyLiveSessionBanner as LiveSessionBanner,
   LazyCharacterTransferPanel as CharacterTransferPanel
 } from "./deferred-panels.js";
-import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAiPanel, LazyCampaignMemoryPanel, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazySdkPanel } from "./deferred-panels.js";
+import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAudioSoundboard, LazyAiPanel, LazyCampaignMemoryPanel, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazySdkPanel } from "./deferred-panels.js";
 
 import type { PartyRollRequest } from "@open-tabletop/api-contracts";
 import { sessionCheckContext } from "./session-check-navigation.js";
@@ -4186,7 +4186,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       {!blankCanvasDemoOpen && snapshotReady && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId && <>
         <AudioPlaybackLayer key={playback.keyScope} tracks={snapshot.audioTracks} {...playback} panelOpen={audioSoundboardOpen} onToggleMuted={soundboardControls.onToggleMuted} />
         <InterfaceSurface key={`audio:${campaignId}:${currentUserId}:${canUpdateScenes}`} open={audioSoundboardOpen} render={(closing) => (
-          <AudioSoundboard closing={closing} tracks={snapshot.audioTracks} scenes={accessibleScenes} canManage={canUpdateScenes} canActivate={hasPermission("scene.activate")} {...playback} {...soundboardControls} />
+          <DeferredPanel label="table audio">
+            <LazyAudioSoundboard closing={closing} tracks={snapshot.audioTracks} scenes={accessibleScenes} canManage={canUpdateScenes} canActivate={hasPermission("scene.activate")} {...playback} {...soundboardControls} />
+          </DeferredPanel>
         )} />
       </>}
       {encounterBuilderOpen && selectedCampaign && encounterBuilderSystem && (
