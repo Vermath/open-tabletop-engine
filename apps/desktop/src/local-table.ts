@@ -2,12 +2,12 @@ import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { shutdownDesktopResources } from "./desktop-runtime.js";
-import { localTableDirectory, openLocalProfile, setLocalEnvironment } from "./local-profile.js";
+import { localTableDirectory, localTableHelp, openLocalProfile, setLocalEnvironment } from "./local-profile.js";
 
 async function run() {
   const root = localTableDirectory(process.argv.slice(2));
   if (!root) {
-    console.log("pnpm table [--data-dir <absolute path>]\nStart a private table on this computer. The default folder is ~/.opentabletop/table.");
+    console.log(localTableHelp);
     return;
   }
   process.umask(0o077);

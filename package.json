@@ -9,7 +9,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev --parallel",
-    "table": "pnpm table:build && node apps/desktop/dist/local-table.js",
+    "table": "node scripts/start-table.mjs",
     "table:build": "turbo run build:table --filter=@open-tabletop/desktop",
     "table:check": "pnpm table:build && playwright test -c playwright.table.config.ts",
     "sample": "pnpm sample:build && node scripts/start-sample.mjs",

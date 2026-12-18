@@ -22,6 +22,8 @@ The default table folder is `.opentabletop/table` in your home directory. For a 
 - On macOS or Linux, run `pnpm table --data-dir "$HOME/Games/My table"`.
 - In Windows PowerShell, run `pnpm table --data-dir "$HOME\Games\My table"`. PowerShell expands `$HOME` to include the drive letter. A path that starts with a single backslash changes meaning when you switch drives, so the launcher rejects it.
 
+Keep the table outside the web app’s generated folders and public assets. The launcher checks the selected folder before building. If you already stored a table under `apps/web/public`, `apps/web/dist`, `apps/web/.table-dist` or `apps/web/.sample-dist`, stop the host and move the entire table to a private folder before building again.
+
 Keep the table folder and your browser profile private. Use different browser profiles for simultaneous accounts and local servers. The same loopback HTTP cookie settings as local Compose allow WebKit to sign in. Cookies are scoped to the host and can cross ports. Keep this launch mode on your own computer. Use HTTPS and Secure cookies for hosted deployments.
 
 - **Shared records.** The host keeps SQLite in `data/opentabletop.sqlite`, uploaded files in `uploads` and local plugins in `plugins`. It requests a backup at startup under `data/backups`. Stop the host before copying the whole folder to a separate disk. Keep the `local-table` marker, `desktop-web-port`, database, `data/asset-url-signing.key` and media together. See [backup and restore](./backup-restore.md) for application snapshots.

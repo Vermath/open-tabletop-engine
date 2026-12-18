@@ -4,6 +4,8 @@ import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from 
 import { parseArgs } from "node:util";
 import { desktopDataPaths } from "./desktop-runtime.js";
 
+export const localTableHelp = "pnpm table [--data-dir <absolute path>]\nStart a private table on this computer. The default folder is ~/.opentabletop/table.";
+
 export function localTableDirectory(args: string[], platform = process.platform) {
   const { values } = parseArgs({ args, options: { "data-dir": { type: "string" }, help: { type: "boolean", short: "h" } } });
   if (values.help) return;
@@ -42,15 +44,21 @@ function containsPath(directory: string, target: string): boolean {
   return !isAbsolute(child) && child !== ".." && !child.startsWith(".." + sep);
 }
 
-/** Never initialize a fresh database over an unrelated or incomplete profile. */
-export async function openLocalProfile(root: string, webRoot: string) {
+/** Check before building as well as before writing. Vite clears its outputs
+ * and copies public assets into each one. */
+export async function checkTableLocation(root: string, webRoot: string) {
   const resolvedRoot = await resolveExistingParent(root);
-  // Vite empties the output directory and copies the public tree into it.
-  for (const directory of [webRoot, resolve(webRoot, "..", "public")]) {
+  const web = dirname(resolve(webRoot));
+  for (const directory of [webRoot, join(web, "public"), join(web, ".sample-dist"), join(web, "dist")]) {
     if (containsPath(directory, root) || containsPath(await resolveExistingParent(directory), resolvedRoot)) {
       throw new Error("Choose a private --data-dir outside the generated web and public assets folders.");
     }
   }
+}
+
+/** Never initialize a fresh database over an unrelated or incomplete profile. */
+export async function openLocalProfile(root: string, webRoot: string) {
+  await checkTableLocation(root, webRoot);
   const paths = desktopDataPaths(root);
   await mkdir(root, { recursive: true, mode: 0o700 });
   const marker = join(root, "local-table");
