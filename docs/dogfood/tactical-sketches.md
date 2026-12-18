@@ -42,6 +42,7 @@ Use **Reactions and effects** to mute temporary sketches, effects and reactions 
 In **Prep** or **Live Table**, choose **Drawing**. **Save to map** is the default. Select **GM only** for secrets before drawing. Public drawings are shared scene annotations, so avoid spelling out hidden details in a public label. Type a short **Map label** alongside a stroke, or choose **Label** and tap once to place text. A saved mark keeps its colour, layer and group.
 
 - Switch back to **Select** and drag a drawing’s move handle to reposition it. Use the layer controls to hide drawings locally.
+- To fix a label or put a stroke in another group, open **Drawing → Edit a drawing**. Choose a visible mark and check its audience and starting coordinates. Clear **Group** to ungroup it. Press **Save drawing edits** to share the change with the same audience. **Cancel edits** or Escape drops the draft.
 - To remove just one mark, choose **Erase** and press its stroke. Release over the highlighted mark to erase it, or away from the stroke to cancel. **Undo scene edit** restores a removal.
 - Give related marks the same **Group label**. Under **Groups**, choose a direction and **Nudge** to move them together by one grid step or 10 pixels on a gridless map. **Recolor** uses the current brush color. **Delete** removes the group.
 - The GM-only group stays separate even when its name matches a public group. Show all layers used by the group before editing. Use **Undo group edit** to restore the entire group while this is still the latest scene edit.

@@ -13,14 +13,16 @@ import { useMovablePanel } from "./movable-panel.js";
 import type { ActiveAnnotationTool, AnnotationTool } from "./workspace-types.js";
 import { sceneEditCommands, type SceneEditOptions } from "./scene-edit-commands.js";
 import { DrawingPalette } from "./sketch/palette.js";
-import { GroupPanel, currentMapEditor } from "./sketch/groups.js";
+import { DrawingEditor } from "./sketch/drawing-editor.js";
+import { GroupPanel } from "./sketch/groups.js";
+import { currentMapResult, currentMapSeat } from "./map-tool-session.js";
 import { useTerrainBrush } from "./terrain/brush.js";
 import { aimArea, brushFromArea, templateFields, type TemplateBrush } from "./templates/aim.js";
 import { useTemplateCopy } from "./templates/copy.js";
 import { TemplatePalette } from "./templates/palette.js";
 import { TemplateReview, type TemplateActions } from "./templates/review.js";
 import type { Reviewer } from "./line-of-fire/control.js";
-import { sketchPath } from "./sketch/stroke.js";
+import { sketchPath, textOnlyDrawing } from "./sketch/stroke.js";
 import type { TableSignals } from "./table-signals.js";
 import type { WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
@@ -37,7 +39,7 @@ export interface SceneToolOptions extends Omit<SceneEditOptions, "runSharedMutat
   currentUserId: string;
   sketchTable?: TableSignals;
   selectedCurrentAnnotations: SceneAnnotation[];
-  snapshot: Pick<Snapshot, "fogPresets" | "tokens" | "scenes">;
+  snapshot: Pick<Snapshot, "fogPresets" | "tokens" | "scenes" | "membershipScope">;
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   requests: Pick<WorkspaceRequests, "runSharedMutation" | "currentWorkspaceRequestIdentity" | "workspaceIdentityIsCurrent" | "beginAppendMutation" | "completeAppendMutation">;
   closeCalibration(): void;
@@ -52,9 +54,14 @@ export function useSceneTools(options: SceneToolOptions) {
   const mapMemory = useSceneMemory(options);
   const {
     selectedScene, selectedToken, selectedCurrentAnnotations, campaignId, sceneId, currentUserId,
-    snapshotRef, snapshot, realtimeSelectionRef, requests, refresh, hasPermission, applySceneToSnapshot,
+    snapshotRef, snapshot, realtimeSelectionRef, requests, refresh, hasPermission,
     setQuietStatus, setStatus, reportError, closeCalibration
   } = options;
+  function applySceneToSnapshot(scene: Scene) {
+    if (!currentMapResult(options, scene)) return false;
+    options.applySceneToSnapshot(scene);
+    return true;
+  }
   const { runSharedMutation } = requests;
   const objects = sceneEditCommands({
     selectedScene, selectedToken, campaignId, snapshotRef, runSharedMutation, refresh, hasPermission,
@@ -67,8 +74,10 @@ export function useSceneTools(options: SceneToolOptions) {
   const [annotationPanelOpen, setAnnotationPanelOpen] = useState(false);
   const canSave = hasPermission("scene.update");
   const canSketch = Boolean(options.sketchTable);
-  const toolScope = JSON.stringify([campaignId, currentUserId, sceneId, canSave, canSketch, hasPermission("token.reveal"),
-    options.mapSeat?.id, options.mapSeat?.role, options.mapSeat?.createdAt, options.mapSeat?.updatedAt]);
+  const toolScope = JSON.stringify([campaignId, currentUserId, sceneId, selectedScene?.createdAt, canSave, canSketch,
+    snapshot.membershipScope?.sessionEpoch, options.mapSeat?.permissions, options.mapSeat?.id,
+    options.mapSeat?.role, options.mapSeat?.createdAt, options.mapSeat?.updatedAt]);
+  const [activeScope, setActiveScope] = useState(toolScope);
   const {
     layers, setLayers, annotationVisibility, setAnnotationVisibility, visibleAnnotationLayers, setVisibleAnnotationLayers,
     drawingStyle, changeBrush, templateBrush: personalTemplate, setTemplateBrush: rememberTemplate
@@ -91,14 +100,20 @@ export function useSceneTools(options: SceneToolOptions) {
   const temporary = annotationTool === "drawing" && drawing.temporary;
   const annotationGroupColor = annotationTool === "template" ? templateBrush.color : drawing.color;
   useLayoutEffect(() => {
+    setActiveScope(toolScope);
     terrain.close();
     setAnnotationGroupLabel("Session prep");
     setAnnotationTool(null);
     setAnnotationPanelOpen(false);
+    setFogBrushMode(null);
+    setToolReport("");
+    setToolReportTitle("Fog and vision");
+    setVisionSampleX("");
+    setVisionSampleY("");
   }, [toolScope]);
   const [presetDialog, setPresetDialog] = useState<string>();
   const presetScope = options.mapSeat && selectedScene && !options.localGeometry && !options.disableMapMemory && hasPermission("token.reveal")
-    ? JSON.stringify([campaignId, currentUserId, options.mapSeat.id, options.mapSeat.role, options.mapSeat.createdAt, selectedScene.id])
+    ? toolScope
     : undefined;
   useEffect(() => { setPresetDialog(undefined); }, [presetScope]);
   const openFogPresets = presetScope ? () => setPresetDialog(presetScope) : undefined;
@@ -119,7 +134,7 @@ export function useSceneTools(options: SceneToolOptions) {
       mode,
       hidden: false
     }, "scene:fog:" + mode);
-    applySceneToSnapshot(scene);
+    if (!applySceneToSnapshot(scene)) return;
     setQuietStatus(mode === "reveal" ? "Fog updated" : "Fog hidden");
     await refresh();
   }
@@ -138,7 +153,7 @@ export function useSceneTools(options: SceneToolOptions) {
         { x: center.x - radius, y: center.y }
       ]
     }, "scene:fog:polygon");
-    applySceneToSnapshot(scene);
+    if (!applySceneToSnapshot(scene)) return;
     setQuietStatus("Fog polygon revealed");
     await refresh();
   }
@@ -193,7 +208,7 @@ export function useSceneTools(options: SceneToolOptions) {
         return;
       }
       points = sketchPath(selectedScene, points, drawing);
-      if (drawing.shape !== "label" && !points.some((p) => p.x !== points[0]!.x || p.y !== points[0]!.y)) {
+      if (drawing.shape !== "label" && textOnlyDrawing(points)) {
         setStatus("Drag across the map to draw a mark.");
         return;
       }
@@ -233,13 +248,13 @@ export function useSceneTools(options: SceneToolOptions) {
     }
     const publish = () => postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations`, payload, `scene:annotation:create:${kind}`);
     const scene = area && copy.current ? await copy.place(publish) : await publish();
-    if (!scene) return;
+    if (!scene || !currentMapResult(options, scene)) return;
     // Pings render locally the instant they are placed.
     if (kind === "ping") {
       setQuietStatus("Ping sent");
       return;
     }
-    applySceneToSnapshot(scene);
+    options.applySceneToSnapshot(scene);
     setQuietStatus(`${annotationToolLabel(kind)} added`);
   }
 
@@ -256,41 +271,48 @@ export function useSceneTools(options: SceneToolOptions) {
 
   function patchLocalMark(scene: Scene, mark: SceneAnnotation, patch: Partial<SceneAnnotation>) {
     const next = { ...mark, ...patch, updatedAt: new Date().toISOString() };
+    if (patch.label === "") next.label = undefined;
+    if (patch.groupLabel !== undefined) {
+      next.groupLabel = patch.groupLabel || undefined;
+      next.groupId = undefined;
+    }
     if (next.kind === "template") next.affectedTokenIds = templateTargets(scene, next, snapshot.tokens).map(({ id }) => id);
     return next;
   }
 
   function guardMark(scene: Scene, mark: SceneAnnotation) {
     const current = objects.currentSceneForMutation(scene).annotations?.find(({ id }) => id === mark.id);
-    if (!current || current.updatedAt !== mark.updatedAt) throw new Error("This annotation changed. Review the latest map first.");
+    if (!current || current.updatedAt !== mark.updatedAt || current.createdAt !== mark.createdAt || current.visibility !== mark.visibility) {
+      throw new Error("This annotation changed. Review the latest map first.");
+    }
   }
 
-  async function editMark(annotation: SceneAnnotation, action: "visibility" | "move" | "delete" | "refresh", patch?: Partial<SceneAnnotation>) {
-    if (!selectedScene || annotation.sceneId !== selectedScene.id || !canSave) return;
+  async function editMark(annotation: SceneAnnotation, action: "visibility" | "move" | "delete" | "refresh" | "text", patch?: Partial<SceneAnnotation>) {
+    if (!selectedScene || annotation.sceneId !== selectedScene.id || !canSave || !currentMapSeat(options, selectedScene, "scene.update")) return false;
     guardMark(selectedScene, annotation);
     if (options.localGeometry) {
       options.localGeometry.commit(selectedScene, { annotations: (selectedScene.annotations ?? []).flatMap((mark) => {
         if (mark.id !== annotation.id) return [mark];
         return patch ? [patchLocalMark(selectedScene, mark, patch)] : [];
       }) });
-      return;
+      return true;
     }
-    const path = `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`;
+    const path = `/api/v1/scenes/${encodeURIComponent(selectedScene.id)}/annotations/${encodeURIComponent(annotation.id)}`;
     const scope = `scene:annotation:${action}:${annotation.id}`;
-    applySceneToSnapshot(await (patch
+    return applySceneToSnapshot(await (patch
       ? patchSceneChildMutation(selectedScene, path, patch, scope)
       : deleteSceneChildMutation(selectedScene, path, scope)));
   }
 
   async function setSceneAnnotationVisibility(annotation: SceneAnnotation, visibility: "public" | "gm") {
     if (!selectedScene || !hasPermission("token.reveal")) return;
-    await editMark(annotation, "visibility", { visibility });
+    if (!await editMark(annotation, "visibility", { visibility })) return;
     setStatus(`${annotationToolLabel(annotation.kind)} is now visible to ${visibility === "gm" ? "the GM only" : "everyone at the table"}`);
   }
 
   async function deleteSceneAnnotation(annotation: SceneAnnotation) {
     if (!selectedScene) return;
-    await editMark(annotation, "delete");
+    if (!await editMark(annotation, "delete")) return;
     setQuietStatus(`${annotationToolLabel(annotation.kind)} deleted`);
   }
 
@@ -300,25 +322,27 @@ export function useSceneTools(options: SceneToolOptions) {
     if (annotation.kind === "template" && points.length >= 2 && !annotationTranslationDelta(annotation.points, points)) {
       patch.radius = normalizeAnnotationRadius(undefined, selectedScene, points, annotation.templateShape);
     }
-    await editMark(annotation, "move", patch);
+    if (!await editMark(annotation, "move", patch)) return;
     setQuietStatus(`Moved ${annotationToolLabel(annotation.kind)} annotation`);
   }
 
   async function paintFogStroke(mode: FogMode, points: VisionPoint[]) {
     if (!selectedScene || points.length === 0) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog`, {
+    const updated = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog`, {
       shape: "brush",
       mode,
       brushRadius: Math.max(28, Math.min(110, selectedScene.gridSize * 1.35)),
       points
-    }, `scene:fog:brush:${mode}`));
+    }, `scene:fog:brush:${mode}`);
+    if (!applySceneToSnapshot(updated)) return;
     setQuietStatus(`${mode === "hide" ? "Hide" : "Reveal"} fog brush applied`);
     void refresh(campaignId, selectedScene.id, { syncStatus: false });
   }
 
   async function undoFog() {
     if (!selectedScene) return;
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog/undo`, {}, "scene:fog:undo"));
+    const updated = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog/undo`, {}, "scene:fog:undo");
+    if (!applySceneToSnapshot(updated)) return;
     setStatus("Fog change undone");
     void refresh(campaignId, selectedScene.id, { syncStatus: false });
   }
@@ -327,8 +351,7 @@ export function useSceneTools(options: SceneToolOptions) {
     if (!selectedScene) return;
     if (options.localGeometry) { options.localGeometry.undo(selectedScene); return; }
     const updated = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/undo`, {}, "scene:undo");
-    if (!currentMapEditor(options, selectedScene)) return;
-    applySceneToSnapshot(updated);
+    if (!applySceneToSnapshot(updated)) return;
     setStatus("Scene edit undone");
     void refresh(campaignId, selectedScene.id, { syncStatus: false });
   }
@@ -345,6 +368,7 @@ export function useSceneTools(options: SceneToolOptions) {
     setAnnotationPanelOpen(false);
     setAnnotationTool(null);
     const history = await apiGet<FogHistoryEntry[]>(`/api/v1/scenes/${selectedScene.id}/fog/history`);
+    if (!currentMapResult(options, selectedScene, "token.reveal")) return;
     const recent = history.slice(-8).reverse();
     setToolReportTitle("Fog history");
     setToolReport(recent.length ? recent.map(formatFogHistoryEntry).join("\n") : "No fog history for this scene.");
@@ -366,6 +390,7 @@ export function useSceneTools(options: SceneToolOptions) {
       return;
     }
     const sample = await apiGet<VisionPointSample>(`/api/v1/scenes/${selectedScene.id}/vision/sample?x=${Math.round(point.x)}&y=${Math.round(point.y)}`);
+    if (!currentMapResult(options, selectedScene, "token.reveal")) return;
     setToolReportTitle("Vision sample");
     setToolReport(formatVisionPointSample(sample));
     setStatus("Vision sample loaded");
@@ -377,9 +402,9 @@ export function useSceneTools(options: SceneToolOptions) {
       {presetScope && presetScope === presetDialog && selectedScene && <DeferredPanel label="fog presets">
         <FogPresets key={presetScope} scene={selectedScene} presets={snapshot.fogPresets} requests={requests} refresh={refresh}
           realtimeSelectionRef={realtimeSelectionRef} applySceneToSnapshot={applySceneToSnapshot} setStatus={setStatus}
-          close={() => setPresetDialog(undefined)} />
+          isCurrent={() => currentMapSeat(options, selectedScene, "token.reveal")} close={() => setPresetDialog(undefined)} />
       </DeferredPanel>}
-      <InterfaceSurface key={`fog:${campaignId}:${currentUserId}:${sceneId}`} open={Boolean(fogBrushMode || toolReport)} render={(closing) => (
+      <InterfaceSurface key={"fog:" + toolScope} open={activeScope === toolScope && Boolean(fogBrushMode || toolReport)} render={(closing) => (
         <section className="table-tool-panel movable-panel" data-interface-exit={closing || undefined} inert={closing} aria-label="Fog and vision tools" style={fogToolPanel.style} {...fogToolPanel.panelProps}>
           <header className="floating-panel-header table-tool-panel-header" title="Drag panel" {...fogToolPanel.dragHandleProps}>
             <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
@@ -407,7 +432,7 @@ export function useSceneTools(options: SceneToolOptions) {
   function renderAnnotationPanel(actions: AnnotationPanelActions) {
     const { selectedOverlay } = actions;
     return (
-      <InterfaceSurface key={toolScope} open={Boolean(annotationPanelOpen && !fogBrushMode && annotationTool && annotationToolShowsSettings(annotationTool))} render={(closing) => {
+      <InterfaceSurface key={toolScope} open={activeScope === toolScope && Boolean(annotationPanelOpen && !fogBrushMode && annotationTool && annotationToolShowsSettings(annotationTool))} render={(closing) => {
         const sceneAnnotationHistory = [...(selectedScene?.annotationHistory ?? [])].sort((left, right) => right.createdAt.localeCompare(left.createdAt));
         const annotationLayerCounts = selectedCurrentAnnotations.reduce<Record<string, number>>((counts, annotation) => {
           const layer = annotation.layer ?? defaultAnnotationLayer(annotation.kind);
@@ -455,6 +480,14 @@ export function useSceneTools(options: SceneToolOptions) {
                 </select>
               </label>
             ))}
+            {annotationTool === "drawing" && canSave && selectedScene && (options.mapSeat || options.localGeometry) &&
+              <DrawingEditor annotations={selectedCurrentAnnotations} sceneId={selectedScene.id} visible={visibleAnnotationLayers}
+                reveal={hasPermission("token.reveal")} selected={selectedOverlay?.type === "annotation" ? selectedOverlay.id : undefined}
+                save={async (mark, changes) => {
+                  const saved = await editMark(mark, "text", changes);
+                  if (saved) setQuietStatus("Drawing updated");
+                  return saved;
+                }} />}
             <details className="annotation-panel-section">
               <summary>Layer visibility</summary>
               <div className="asset-pressure-list" role="group" aria-label="Annotation layer visibility">
@@ -502,7 +535,7 @@ export function useSceneTools(options: SceneToolOptions) {
                   reviewer={options.reviewer}
                   tokens={snapshot.tokens} actions={actions} local={!!options.localGeometry} report={reportError}
                   canRoll={hasPermission("dice.roll")} canApply={hasPermission("actor.update") || hasPermission("token.update")}
-                  refresh={() => editMark(area, "refresh", { radius: area.radius })}
+                  refresh={async () => { await editMark(area, "refresh", { radius: area.radius }); }}
                   reuse={() => {
                     setTemplateBrush(brushFromArea(selectedScene, area));
                     setAnnotationVisibility(area.visibility ?? "public");

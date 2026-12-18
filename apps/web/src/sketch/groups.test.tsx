@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { getSessionTransportEpoch } from "../api.js";
 import { createBlankCanvasDemoSnapshot } from "../blank-canvas-demo.js";
+import { currentMapResult, currentMapSeat } from "../map-tool-session.js";
 import { AnnotationGroups, GroupPanel, changeGroup, groupDirections } from "./groups.js";
 
 const revision = "2026-12-07T18:00:00.000Z";
@@ -20,7 +21,7 @@ function fixture() {
   scene.annotations = [mark, { ...mark, id: "second", kind: "template", radius: 70, layer: "effects" },
     { ...mark, id: "private", groupLabel: "Surprise", visibility: "gm" }];
   const options = {
-    selectedCurrentAnnotations: scene.annotations, mapSeat, currentUserId: userId, hasPermission: () => true,
+    snapshot, selectedCurrentAnnotations: scene.annotations, mapSeat, currentUserId: userId, hasPermission: () => true,
     applySceneToSnapshot: vi.fn(), setStatus: vi.fn(), reportError: vi.fn(), snapshotRef: { current: snapshot },
     realtimeSelectionRef: { current: { campaignId, userId, sceneId: scene.id } },
   };
@@ -79,6 +80,39 @@ describe("map group controls", () => {
     });
     await expect(changeGroup(options, scene, group, { action: "delete" }, write)).resolves.toBeUndefined();
     expect(options.applySceneToSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("does not put an older update over a newer socket refresh", async () => {
+    const { options, snapshot, scene, group, write } = fixture();
+    write.mockImplementationOnce(async () => {
+      snapshot.scenes = [{ ...scene, updatedAt: "2026-12-07T18:00:01.000Z" }];
+      return { ...scene, updatedAt: newer };
+    });
+    await expect(changeGroup(options, scene, group, { action: "delete" }, write)).resolves.toBeUndefined();
+    expect(currentMapSeat(options, scene)).toBe(true);
+    expect(currentMapResult(options, scene, "token.reveal")).toBe(false);
+    expect(options.applySceneToSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("refuses late fog reports and scene data after switching map, role, session or grants", () => {
+    const { options, snapshot, scene } = fixture();
+    const current = () => currentMapResult(options, scene, "token.reveal");
+    const seat = options.mapSeat;
+    expect(current()).toBe(true);
+    options.realtimeSelectionRef.current.sceneId = "other";
+    expect(current()).toBe(false);
+    options.realtimeSelectionRef.current.sceneId = scene.id;
+    for (const invalid of [{ ...seat, active: false }, { ...seat, id: "reissued" }, { ...seat, updatedAt: newer },
+      { ...seat, permissions: seat.permissions.filter((grant) => grant !== "scene.update") }]) {
+      options.snapshotRef.current = { ...snapshot, members: [invalid] };
+      expect(current()).toBe(false);
+    }
+    options.snapshotRef.current = { ...snapshot, membershipScope: { ...snapshot.membershipScope!, sessionEpoch: -1 } };
+    expect(current()).toBe(false);
+    options.snapshotRef.current = snapshot;
+    expect(currentMapResult({ ...options, snapshot: { ...snapshot, membershipScope: undefined } }, scene)).toBe(false);
+    expect(currentMapResult(options, { ...scene, createdAt: newer })).toBe(false);
+    expect(current()).toBe(true);
   });
 
   it("lists every permitted group but withholds commands on invisible layers", () => {

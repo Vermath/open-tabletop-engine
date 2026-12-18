@@ -3,28 +3,15 @@ import {
   type AnnotationGroup, type Scene, type SceneAnnotation, type SceneAnnotationGroupRequest, type SceneAnnotationLayer, type VisionPoint,
 } from "@open-tabletop/core";
 import { useState } from "react";
-import { getSessionTransportEpoch } from "../api.js";
 import { defaultAnnotationLayer } from "../board-drawing.js";
-import { activeTableSeat } from "../table-seat.js";
+import { currentMapResult, currentMapSeat } from "../map-tool-session.js";
 import type { SceneToolOptions } from "../use-scene-tools.js";
 import "./groups.css";
 
-type Editor = Pick<SceneToolOptions, "mapSeat" | "localGeometry" | "realtimeSelectionRef" | "snapshotRef" | "currentUserId" |
+type Editor = Pick<SceneToolOptions, "mapSeat" | "localGeometry" | "realtimeSelectionRef" | "snapshot" | "snapshotRef" | "currentUserId" |
   "selectedCurrentAnnotations" | "reportError" | "setStatus" | "applySceneToSnapshot" | "hasPermission">;
 type Write = (scene: Scene, path: string, command: SceneAnnotationGroupRequest, scope: string) => Promise<Scene>;
 type Revision = string | SceneAnnotation[];
-
-export function currentMapEditor(options: Editor, scene: Scene) {
-  if (options.localGeometry) return true;
-  const { campaignId } = scene;
-  const { currentUserId, snapshotRef, mapSeat, realtimeSelectionRef } = options;
-  const selection = realtimeSelectionRef.current;
-  if (!mapSeat || selection.userId !== currentUserId || selection.campaignId !== campaignId || selection.sceneId !== scene.id) return false;
-  const now = activeTableSeat(snapshotRef.current, campaignId, currentUserId, getSessionTransportEpoch());
-  return now?.id === mapSeat.id && now.createdAt === mapSeat.createdAt && now.role === mapSeat.role && now.updatedAt === mapSeat.updatedAt &&
-    now.permissions.includes("scene.update") && now.permissions.includes("token.reveal") === mapSeat.permissions.includes("token.reveal") &&
-    snapshotRef.current.scenes.some((map) => map.campaignId === campaignId && map.id === scene.id && map.createdAt === scene.createdAt);
-}
 
 export function groupDirections(scene: Scene) {
   const { q, r } = scene.gridType === "gridless" ? { q: { x: 10, y: 0 }, r: { x: 0, y: 10 } } : gridMetrics(scene);
@@ -41,7 +28,7 @@ export function groupDirections(scene: Scene) {
 type Edit = { action: "move"; delta: VisionPoint } | { action: "recolor"; color: string } | { action: "delete" };
 
 function ready(options: Editor, scene: Scene) {
-  if (!options.hasPermission("scene.update") || !currentMapEditor(options, scene)) return false;
+  if (!options.hasPermission("scene.update") || !currentMapSeat(options, scene, "scene.update")) return false;
   const latest = options.snapshotRef.current.scenes.find((item) => item.id === scene.id);
   if (latest?.updatedAt !== scene.updatedAt) throw new Error("The map changed. Review the group again.");
   return true;
@@ -60,7 +47,7 @@ export async function changeGroup(options: Editor, scene: Scene, group: Annotati
     return plan.annotations;
   }
   const result = await write(scene, "/api/v1/scenes/" + encodeURIComponent(scene.id) + "/annotations", input, "scene:annotation:group:" + edit.action);
-  if (!currentMapEditor(options, scene)) return;
+  if (!currentMapResult(options, result, "scene.update")) return;
   options.applySceneToSnapshot(result);
   return result.updatedAt;
 }
@@ -92,7 +79,7 @@ export function AnnotationGroups({ scene, options, visible, color, write, undo }
     if (!canEdit || busy) return;
     setBusy(true);
     try { await task(); }
-    catch (error) { if (currentMapEditor(options, scene)) options.reportError(error); }
+    catch (error) { if (currentMapSeat(options, scene)) options.reportError(error); }
     finally { setBusy(false); }
   }
 

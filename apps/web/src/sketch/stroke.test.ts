@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DrawingPalette } from "./palette.js";
+import { DrawingEditor, drawingChanges, editableDrawing } from "./drawing-editor.js";
 import { DrawingStroke } from "./marks.js";
 import { appendInk, drawingUnderPoint, hasJoinedTip, labelPlacement, sketchPath, type DrawingStyle } from "./stroke.js";
 
@@ -81,8 +82,10 @@ describe("tactical drawing paths", () => {
   it("uses a single anchor for labels, escapes text and suppresses the legacy generic label", () => {
     const points = sketchPath(map, [b], { ...brush, shape: "label" });
     expect(points).toEqual([b, b]);
-    const svg = (label: string) => renderToStaticMarkup(createElement(DrawingStroke, { scene: map, pixel: 1, label, points, color: brush.color }));
-    expect(svg("Drawing")).not.toContain("<text");
+    const svg = (label: string, path = points) => renderToStaticMarkup(createElement(DrawingStroke, { scene: map, pixel: 1, label, points: path, color: brush.color }));
+    expect(svg("Drawing", [a, b])).not.toContain("<text");
+    expect(svg("Drawing")).toContain(">Drawing</text>");
+    expect(drawingUnderPoint(map, [{ ...mark, label: "Drawing", points }], { x: b.x + 45, y: b.y - 12 }, 1)).toBeDefined();
     expect(svg("<script>")).toContain("&lt;script&gt;");
   });
 
@@ -92,5 +95,31 @@ describe("tactical drawing paths", () => {
     }));
     expect(panel).toContain("Route");
     expect(panel).not.toMatch(/Erase|Map label|Save to map|Cross here/);
+  });
+
+  it("changes only the reviewed text fields, keeps custom group IDs and allows ungrouping", () => {
+    const named = { ...mark, label: "Hold", groupLabel: "Trail", groupId: "custom-4" };
+    expect(drawingChanges(named, { label: "  Hold  ", groupLabel: "Trail " })).toEqual({});
+    expect(drawingChanges(named, { label: "  Retreat  ", groupLabel: "Trail" })).toEqual({ patch: { label: "Retreat" } });
+    expect(drawingChanges(named, { label: "Hold", groupLabel: "  Rear   guard" })).toEqual({ patch: { groupLabel: "Rear guard" } });
+    expect(drawingChanges(named, { label: "", groupLabel: " " })).toEqual({ patch: { label: "", groupLabel: "" } });
+    expect(drawingChanges({ ...named, groupLabel: undefined }, { label: "", groupLabel: "custom-4" })).toEqual({ patch: { label: "" } });
+    expect(drawingChanges({ ...named, points: [a, a] }, { label: " ", groupLabel: "Trail" }).error).toContain("needs a label");
+  });
+
+  it("offers only visible durable drawings and keeps collapsed choices out of the document", () => {
+    const props = { visible: { effects: true, drawings: true, measurement: true, notes: false }, sceneId: map.id, reveal: false };
+    const privateMark: SceneAnnotation = { ...mark, visibility: "gm", label: "Secret" };
+    const hidden: SceneAnnotation[] = [privateMark, { ...mark, sceneId: "elsewhere" }, { ...mark, kind: "template" },
+      { ...mark, kind: "ping" }, { ...mark, expiresAt: "2027-01-01" }, { ...mark, layer: "notes" }, { ...mark, points: [] }];
+    expect(hidden.some((item) => editableDrawing(item, props))).toBe(false);
+    expect(editableDrawing(mark, props)).toBe(true);
+    expect(editableDrawing(privateMark, { ...props, reveal: true })).toBe(true);
+    const panel = (reveal: boolean) => renderToStaticMarkup(createElement(DrawingEditor, {
+      ...props, reveal, annotations: hidden, save: async () => true,
+    }));
+    expect(panel(false)).toBe("");
+    expect(panel(true)).toContain("Edit a drawing");
+    expect(panel(true)).not.toContain("Secret");
   });
 });

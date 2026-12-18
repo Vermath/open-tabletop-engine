@@ -17,7 +17,7 @@ interface StrokeProps {
 export function DrawingStroke({ scene, pixel, points, color, label, sender, erase }: StrokeProps) {
   const anchor = points[0];
   if (!anchor) return null;
-  const text = sender ?? drawingLabel(label);
+  const text = sender ?? drawingLabel(label, points);
   const placement = text && labelPlacement(scene, anchor, text, pixel);
   const coords = points.map((point) => point.x + "," + point.y).join(" ");
   return <g className={"scene-annotation drawing" + (erase ? " erase" : "")} style={{ color: erase ? "var(--red)" : color }}>

@@ -93,6 +93,43 @@
   min-width: 0;
 }
 
+.drawing-edit,
+.drawing-edit label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  font-size: var(--type-small);
+}
+
+.drawing-edit label {
+  grid-template-columns: 4em minmax(0, 1fr);
+  align-items: center;
+}
+
+.drawing-edit small {
+  border-inline-start: 8px solid;
+  padding-inline-start: 6px;
+  font-size: inherit;
+}
+
+.drawing-edit > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.drawing-edit :is(select, input, button) {
+  min-width: 0;
+  min-height: 40px;
+  font-size: inherit;
+}
+
+@media (pointer: coarse) {
+  .drawing-edit :is(select, input, button) {
+    min-height: 44px;
+  }
+}
+
 .scene-annotation.drawing polyline.sketch-outline {
   stroke: var(--color-black);
   opacity: .65;

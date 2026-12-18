@@ -78,8 +78,15 @@ export function sketchPath(board: SketchBoard, raw: VisionPoint[], style: Drawin
   return [...line, wing(-.52), last, wing(.52), last];
 }
 
-export function drawingLabel(text?: string) {
-  return text && text !== "Drawing" ? text : undefined;
+export function textOnlyDrawing(points: readonly VisionPoint[]) {
+  const first = points[0];
+  return !!first && points.every((point) => point.x === first.x && point.y === first.y);
+}
+
+// Older strokes included the tool name by default. A standalone label is
+// always deliberate, even when its entire text is the word "Drawing".
+export function drawingLabel(text: string | undefined, points: VisionPoint[]) {
+  return text && (text !== "Drawing" || textOnlyDrawing(points)) ? text : undefined;
 }
 
 /** Use the same placement for painting and hit testing near map edges. */
@@ -105,7 +112,7 @@ export function drawingUnderPoint(scene: Pick<Scene, "width" | "height">, annota
   let closest = pixel * 10;
   for (const mark of annotations) {
     if (mark.kind !== "drawing" || !mark.points[0]) continue;
-    const label = drawingLabel(mark.label);
+    const label = drawingLabel(mark.label, mark.points);
     if (label) {
       const { x, y, width } = labelPlacement(scene, mark.points[0], label, pixel);
       if (target.x >= x && target.x <= x + width && target.y >= y - 14 * pixel && target.y <= y + 3 * pixel) {
