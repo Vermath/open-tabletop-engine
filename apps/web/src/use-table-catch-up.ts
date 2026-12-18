@@ -5,7 +5,7 @@ import {
   type CatchUpContext, type CatchUpCursor,
 } from "./table-catch-up.js";
 
-export function useTableCatchUp(context: CatchUpContext | undefined, serverNow: string) {
+export function useTableCatchUp(context: CatchUpContext | undefined, serverNow: string, visible: boolean) {
   const { member, snapshot, epoch, concealedRollIds, connected } = context ?? {};
   const view = useMemo(() => snapshot && member && concealedRollIds && epoch !== undefined
     ? catchUpProjection(snapshot, member, epoch, concealedRollIds) : undefined,
@@ -15,7 +15,6 @@ export function useTableCatchUp(context: CatchUpContext | undefined, serverNow: 
     [view, serverNow]);
   const [cursor, setCursor] = useState<CatchUpCursor>();
   const [saved, setSaved] = useState(true);
-  const [visible, setVisible] = useState(() => typeof document === "undefined" || !document.hidden);
   const current = cursor?.key === view?.key ? cursor : undefined;
   const missed = useMemo(() => view && current && current.mode !== "live"
     ? changesSince(view, current.mark) : undefined, [view, current]);
@@ -31,19 +30,6 @@ export function useTableCatchUp(context: CatchUpContext | undefined, serverNow: 
     window.addEventListener("storage", synchronize);
     return () => window.removeEventListener("storage", synchronize);
   }, [view, position]);
-
-  useEffect(() => {
-    const hide = () => setVisible(false);
-    const check = () => setVisible(!document.hidden);
-    document.addEventListener("visibilitychange", check);
-    window.addEventListener("pagehide", hide);
-    window.addEventListener("pageshow", check);
-    return () => {
-      document.removeEventListener("visibilitychange", check);
-      window.removeEventListener("pagehide", hide);
-      window.removeEventListener("pageshow", check);
-    };
-  }, []);
 
   useEffect(() => {
     if (!view || !position) return;

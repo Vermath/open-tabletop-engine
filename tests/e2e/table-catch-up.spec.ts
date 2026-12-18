@@ -93,6 +93,24 @@ test("a phone seat returns to public activity, jumps to requests and keeps its p
     await expect(updates).not.toContainText("Roll requested");
     await updates.getByRole("button", { name: "Mark as seen" }).click();
     await expect(updates).toContainText("All caught up");
+
+    // Headless contexts keep every tab visible. Model a tab switch separately
+    // from an explicit bookmark or closing the page altogether.
+    const third = "The ferry is here. " + suffix;
+    await returned.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await post("/chat/messages", { campaignId: "camp_demo", body: third, visibility: "public" });
+    await expect(updates).toContainText(third);
+    await returned.evaluate(() => {
+      Reflect.deleteProperty(document, "hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(updates).toContainText("While you were away");
+    await expect(updates).not.toContainText(second);
+    await updates.getByRole("button", { name: "Mark as seen" }).click();
+    await expect(updates).toContainText("All caught up");
   } finally {
     await phone.close();
     for (const record of records) {
