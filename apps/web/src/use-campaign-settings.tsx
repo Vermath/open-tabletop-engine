@@ -209,7 +209,7 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
             const idempotencyKey = `campaign-duplicate:${selectedCampaign.id}:${globalThis.crypto.randomUUID()}`;
             void campaignAction.runAction(`Duplicate ${selectedCampaign.name}`, () => duplicateSelectedCampaign(idempotencyKey));
           }}>
-            <p className="account-summary">Copies playable campaign content, scenes, maps, actors, journals, sessions, encounters, and settings. The copy opens in Prep with you as its owner; invitations and user-specific grants are intentionally reset.</p>
+            <p className="account-summary">Copies playable content and settings into Prep with you as owner. You need access to all included records. Table rules travel as disabled drafts. Invitations and individual grants reset.</p>
             <label>
               <span>New campaign name</span>
               <input aria-label="Duplicate campaign name" value={campaignDuplicateName} disabled={campaignDuplicateBusy} onChange={(event) => { setCampaignDuplicateName(event.target.value); setCampaignDuplicateError(""); }} />

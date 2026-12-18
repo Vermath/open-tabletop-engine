@@ -247,6 +247,41 @@ describe("GM table rules", () => {
     } finally { await app.close(); }
   });
 
+  it("enforces GM visibility on selected, streamed and duplicate archives while allowing unprotected legacy copies", async () => {
+    const { app, store, get, post, act } = await harness();
+    try {
+      const { state } = store;
+      const member = state.members.find((row) => row.userId === player)!;
+      const grant = createTimestamped("grant", {
+        campaignId, subjectId: player, subjectType: "user" as const,
+        permissions: ["campaign.update", "scene.update", "combat.manage"] as typeof state.permissionGrants[number]["permissions"],
+      });
+      state.permissionGrants.push(grant);
+      const duplicate = () => post({ name: "Player copy", expectedUpdatedAt: store.state.campaigns[0]!.updatedAt },
+        randomUUID(), player, base + "/duplicate");
+      member.role = "assistant_gm";
+      // Delegated campaign access alone cannot reveal the GM foreground or its activity.
+      expect((await get(player)).statusCode).toBe(403);
+      member.role = "player";
+      grant.permissions.push("token.reveal");
+      expect((await get(player)).statusCode).toBe(403);
+      expect((await duplicate()).statusCode).toBe(403); // Private journal, no rules.
+      store.state.journals[0]!.visibility = "public";
+      const copy = await duplicate();
+      expect(copy.statusCode, copy.body.slice(0, 300)).toBe(201);
+      const row = (await act({ action: "create", rule: draft({ kind: "manual" }) })).rules[0]!;
+      for (const suffix of ["/export", "/export/stream"]) {
+        const response = await get(player, base + suffix + "?scope=selected_collections&collections=tableRules");
+        expect(response.statusCode).toBe(403);
+        expect(response.body).not.toContain(hidden);
+      }
+      expect((await duplicate()).statusCode).toBe(403);
+      expect((await get(player, base + "/export?scope=selected_collections&collections=tableClocks")).statusCode).toBe(200);
+      await act({ action: "delete", id: row.id });
+      expect((await duplicate()).statusCode).toBe(201);
+    } finally { await app.close(); }
+  });
+
   it("exports only disabled definitions and remaps references without rewriting literal text on duplication", async () => {
     const { app, store, post, arm, act, get } = await harness();
     try {

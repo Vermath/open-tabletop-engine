@@ -3511,7 +3511,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const workspace = organizationWorkspaceRecordForRequest(store, userId, request.headers);
     let archive: CampaignArchive;
     try {
-      archive = await withArchivedAssetFiles(makeArchive(store.state, source.id), assetStorage);
+      const original = makeArchive(store.state, source.id);
+      if (!canExportLinkedSceneContent(store, userId, original)) return forbidden(reply, "Copying requires access to all included campaign records. Ask your GM to make the copy.");
+      archive = await withArchivedAssetFiles(original, assetStorage);
     } catch (error) {
       if (error instanceof CampaignArchiveExportSizeError) return reply.code(413).send({ error: "campaign_archive_too_large", message: error.message });
       throw error;
@@ -23284,6 +23286,7 @@ function canManageLevels(store: StateStore, userId: string, campaignId: string):
 
 function canExportLinkedSceneContent(store: StateStore, userId: string, archive: CampaignArchive): boolean {
   const campaignId = archive.manifest.campaignId;
+  if (archive.data.tableRules.some((board) => board.rules.length) && !ruleManager(store, campaignId, userId)) return false;
   if (!canManageLevels(store, userId, campaignId) && (archive.data.scenes.some((scene) => scene.levels) ||
     archive.data.proposals.some((proposal) => [...proposal.changesJson, ...(proposal.inverseChangesJson ?? [])].some(
       (change) => change.entity === "scene" && "levels" in change.data) ||

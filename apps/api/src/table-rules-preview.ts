@@ -14,7 +14,8 @@ export function ruleManager(store: StateStore, campaignId: string, userId: strin
   if (!campaign || !state.users.some((row) => row.id === userId && !row.disabledAt)) return;
   if (campaign.organizationId && !state.organizationMembers.some((row) =>
     row.organizationId === campaign.organizationId && row.userId === userId)) return;
-  for (const permission of ["campaign.read", "campaign.update", "scene.read", "scene.update", "token.read", "combat.manage"] as const) {
+  // Area previews and private activity can name GM-only foreground tiles.
+  for (const permission of ["campaign.read", "campaign.update", "scene.read", "scene.update", "token.read", "token.reveal", "combat.manage"] as const) {
     if (!canCampaign(store, userId, campaignId, permission)) return;
   }
   return member;
@@ -41,7 +42,10 @@ export function rulePreview(store: StateStore, member: CampaignMember, rule: Tab
       signature.push(scene.name);
       if (trigger.kind === "area") {
         const area = scene.foregroundTiles?.find((item) => item.id === trigger.tileId);
-        if (!area) problem = "Choose an available foreground area.";
+        if (!area) {
+          when = "Missing area on " + scene.name.slice(0, 140);
+          problem = "Choose an available foreground area.";
+        }
         else {
           when = "A player token enters " + area.label + " on " + scene.name.slice(0, 140);
           signature.push(area.label, area.x, area.y, area.width, area.height, area.shape);
@@ -49,7 +53,10 @@ export function rulePreview(store: StateStore, member: CampaignMember, rule: Tab
       }
       if (trigger.kind === "door") {
         const door = scene.walls.find((item) => item.id === trigger.wallId && item.kind === "door");
-        if (!door) problem = "Choose an available door.";
+        if (!door) {
+          when = "Missing door on " + scene.name.slice(0, 140);
+          problem = "Choose an available door.";
+        }
         else {
           when = "Door at " + Math.round(door.x1) + ", " + Math.round(door.y1) + " opens on " + scene.name.slice(0, 140);
           signature.push(door.x1, door.y1, door.x2, door.y2);
