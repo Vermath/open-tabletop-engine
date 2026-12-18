@@ -6,10 +6,11 @@ import { sessionRecapScope, type SessionRecapSnapshot } from "./session-recap.js
 import { partialRecapHistory } from "./session-recap-sources.js";
 import {
   buildReplay, CAPTION_LIMIT, initialReplayDraft, parseReplay, REPLAY_LIMIT, replayJournal, replayReady,
-  replaySources, replayTranscript, selectedHighlights, suggestedHighlights, type Replay, type ReplaySource,
+  replaySources, replayTranscript, selectedHighlights, suggestedHighlights, type Replay, type ReplayAudience, type ReplaySource,
 } from "./session-replay.js";
 import { replayDocument } from "./session-replay-download.js";
-import { restoreReplayEdits, saveReplayEdits, validReplayEdits } from "./session-replay-draft.js";
+import { restoreReplayEdits, saveReplayEdits, saveReviewedReplay, validReplayEdits } from "./session-replay-draft.js";
+import { createDeviceDraft } from "./use-device-draft.js";
 import { initialReplayHistory, loadReplayHistory, withReplayHistory } from "./session-replay-history.js";
 import { ReplayTimeline } from "./session-replay-timeline.js";
 
@@ -64,7 +65,85 @@ function source(text: string, index: number): ReplaySource {
   return { key: String(index), original: text, at: start, kind: "Chat", text };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("saving one recap with two edited drafts", () => {
+  function edits(blocked = false) {
+    const values = new Map<string, string>();
+    vi.stubGlobal("window", { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem(key: string, value: string) {
+        if (blocked) throw new Error("Quota exceeded");
+        values.set(key, value);
+      },
+      removeItem: (key: string) => values.delete(key)
+    } });
+    const scope = sessionScope(fixture());
+    function copy(audience: ReplayAudience) {
+      const draft = initialReplayDraft(scope, audience);
+      draft.intro = audience === "public" ? "We cross the lake." : "The hidden trap.";
+      const edits = saveReplayEdits(draft, scope, audience);
+      const editor = createDeviceDraft<typeof edits | undefined>(audience, undefined,
+        (candidate): candidate is typeof edits => validReplayEdits(candidate, audience));
+      editor.setValue(edits);
+      const submitted = editor.snapshot();
+      return {
+        draft, snapshot: editor.snapshot, canKeep: () => editor.hasStoredCopy(submitted),
+        clear: vi.fn(() => editor.reset(undefined, submitted))
+      };
+    }
+    const copies = { current: { public: copy("public"), gm_only: copy("gm_only") } };
+    const replay = buildReplay(copies.current.public.draft, [source(publicLine, 1)], false);
+    return { copies, values, replay };
+  }
+
+  it("keeps the GM draft editable when storage is blocked and sends only public writing", async () => {
+    const { copies, replay } = edits(true);
+    const create = vi.fn(async (_entry: ReturnType<typeof replayJournal>) => {});
+    expect(await saveReviewedReplay(replay, "public", "public-key", create, copies)).toBe("gm_only");
+    expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      visibility: "public", idempotencyKey: "public-key", body: expect.stringContaining("We cross the lake.")
+    }));
+    expect(JSON.stringify(create.mock.calls)).not.toMatch(/hidden trap|Hidden gate/);
+    expect(copies.current.public.snapshot().value).toBeUndefined();
+    expect(copies.current.gm_only.snapshot().value?.intro).toBe("The hidden trap.");
+    expect(copies.current.gm_only.clear).not.toHaveBeenCalled();
+  });
+
+  it.each(["deleted", "replaced"])("rechecks the hidden draft after a delayed save when another tab %s it", async (action) => {
+    const { copies, values, replay } = edits();
+    let release!: () => void;
+    const response = new Promise<void>((resolve) => { release = resolve; });
+    const saving = saveReviewedReplay(replay, "public", "public-key", () => response, copies);
+    expect(copies.current.gm_only.canKeep()).toBe(true);
+    if (action === "deleted") values.delete("gm_only");
+    else values.set("gm_only", "another tab");
+    release();
+    expect(await saving).toBe("gm_only");
+    expect(copies.current.gm_only.snapshot().value?.intro).toBe("The hidden trap.");
+    expect(values.get("gm_only")).toBe(action === "deleted" ? undefined : "another tab");
+  });
+
+  it("keeps newer or unconfirmed edits intact", async () => {
+    const { copies, values, replay } = edits();
+    await expect(saveReviewedReplay(replay, "public", "key", async () => { throw new Error("Offline"); }, copies)).rejects.toThrow("Offline");
+    expect(values.size).toBe(2);
+    const saving = saveReviewedReplay(replay, "public", "key", async () => {}, copies);
+    copies.current.public = { ...copies.current.public, draft: { ...copies.current.public.draft, title: "Newer edits" } };
+    expect(await saving).toBe("public");
+    expect(copies.current.public.clear).not.toHaveBeenCalled();
+  });
+
+  it("allows closing after a GM save when the public copy is verified", async () => {
+    const { copies, values } = edits();
+    const privateReplay = buildReplay(copies.current.gm_only.draft, [source("Private moment", 1)], false);
+    expect(await saveReviewedReplay(privateReplay, "gm_only", "gm-key", async () => {}, copies)).toBeUndefined();
+    expect([...values.keys()]).toEqual(["public"]);
+  });
+});
 
 describe("session highlight sources and edits", () => {
   it("restores authored edits without caching sources or retaining a changed chat selection", () => {

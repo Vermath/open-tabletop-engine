@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { CampaignMemberInfo } from "./api.js";
 import type { SessionRecapScope } from "./session-recap.js";
-import { CAPTION_LIMIT, initialReplayDraft, INTRO_LIMIT, REPLAY_LIMIT, type ReplayAudience, type ReplayDraft } from "./session-replay.js";
+import { CAPTION_LIMIT, initialReplayDraft, INTRO_LIMIT, REPLAY_LIMIT, replayJournal, type Replay, type ReplayAudience, type ReplayDraft } from "./session-replay.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
 import { useDeviceDraft } from "./use-device-draft.js";
 
@@ -71,4 +71,21 @@ export function useReplayDraft(seat: CampaignMemberInfo | undefined, current: Se
     update: (next: ReplayDraft) => setSaved(saveReplayEdits(next, scope, audience)),
     clear: () => device.reset(undefined),
   };
+}
+
+type ReplayCopy = Pick<ReturnType<typeof useReplayDraft>, "draft" | "canKeep" | "clear">;
+
+/** Submit only the previewed audience. A delayed response may arrive after
+ * another tab has changed or removed the other draft's device copy. */
+export async function saveReviewedReplay(
+  replay: Replay, audience: ReplayAudience, key: string,
+  create: (entry: ReturnType<typeof replayJournal>) => Promise<void>,
+  copies: { current: Record<ReplayAudience, ReplayCopy> },
+): Promise<ReplayAudience | undefined> {
+  const submitted = copies.current[audience];
+  await create(replayJournal(replay, audience, key));
+  if (copies.current[audience].draft !== submitted.draft) return audience;
+  submitted.clear();
+  const other = audience === "public" ? "gm_only" : "public";
+  if (!copies.current[other].canKeep()) return other;
 }

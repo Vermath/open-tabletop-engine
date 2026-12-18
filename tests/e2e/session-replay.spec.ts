@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { expectCurrentCampaign, tableApi, tableSeat } from "./table-seats.js";
+import { expectCurrentCampaign, tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const journals = tableApi + "/campaigns/camp_demo/journal";
 const mutation = () => ({ "idempotency-key": "replay:" + randomUUID() });
 
-test("keeping highlights checks both drafts again after a second tab clears the hidden copy", async ({ page, context }) => {
+test("keeping highlights and publishing a recap protect the hidden draft after a second tab clears it", async ({ page, context }) => {
   test.slow();
   await page.setViewportSize({ width: 1366, height: 850 });
   await tableSeat(page, "gm");
@@ -20,6 +20,7 @@ test("keeping highlights checks both drafts again after a second tab clears the 
   await title.fill("The crossing");
   await button("GM only").click();
   await title.fill("Secret crossing");
+  await editor.getByLabel("Opening note").fill("A hidden way through the marsh");
   await button("For the table").click();
   await editor.press("Escape");
   await expect(button("Keep drafts and close")).toBeVisible();
@@ -40,6 +41,32 @@ test("keeping highlights checks both drafts again after a second tab clears the 
   await button("Keep editing").click();
   await button("GM only").click();
   await expect(title).toHaveValue("Secret crossing");
+  await button("For the table").click();
+  if (await button("Clear").isEnabled()) await button("Clear").click();
+  await button("Add moment").click();
+  await editor.getByLabel("Moment text").fill("We reached the shore.");
+  await button("Preview recap").click();
+  const journalRoute = tableRoute(journals);
+  const saved = page.waitForResponse((response) => journalRoute(response.url()) && response.request().method() === "POST");
+  await button("Save public recap").click();
+  const response = await saved;
+  expect(response.ok(), await response.text()).toBe(true);
+  const entry = await response.json() as { id: string; updatedAt: string };
+  try {
+    expect(response.request().postDataJSON()).toMatchObject({ title: "The crossing", visibility: "public" });
+    expect(response.request().postData()).not.toMatch(/Secret crossing|hidden way/);
+    await expect(editor.getByRole("alert")).toContainText("Public recap saved");
+    await expect(editor).not.toContainText("A hidden way through the marsh");
+    await expect(title).not.toHaveValue("Secret crossing");
+    await button("Review GM draft").click();
+    await expect(title).toHaveValue("Secret crossing");
+    await expect(editor.getByLabel("Opening note")).toHaveValue("A hidden way through the marsh");
+    await editor.press("Escape");
+    await expect(button("Keep drafts and close")).toHaveCount(0);
+    await button("Discard").click();
+  } finally {
+    await page.request.delete(tableApi + "/journal/" + entry.id + "?expectedUpdatedAt=" + encodeURIComponent(entry.updatedAt), { headers: mutation() });
+  }
 });
 
 test("a GM reviews public highlights and a phone player replays the saved journal offline", async ({ page, browser, baseURL }, info) => {

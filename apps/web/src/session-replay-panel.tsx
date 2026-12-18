@@ -4,11 +4,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { createPortal } from "react-dom";
 import type { JournalCreateOptions } from "./journal-panel.js";
 import type { CampaignMemberInfo } from "./api.js";
-import { useReplayDraft } from "./session-replay-draft.js";
+import { saveReviewedReplay, useReplayDraft } from "./session-replay-draft.js";
 import { sessionRecapScope, type SessionRecapSnapshot } from "./session-recap.js";
 import { partialRecapHistory } from "./session-recap-sources.js";
 import {
-  buildReplay, INTRO_LIMIT, parseReplay, REPLAY_LIMIT, replayJournal, replayReady,
+  buildReplay, INTRO_LIMIT, parseReplay, REPLAY_LIMIT, replayReady,
   replaySources, selectedHighlights, type Replay, type ReplayAudience, type ReplayDraft, type ReplaySource,
 } from "./session-replay.js";
 import { downloadReplay } from "./session-replay-download.js";
@@ -109,6 +109,8 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
   const editor = seat?.campaignId === campaignId && seat.permissions.includes("journal.create") ? seat : undefined;
   const shared = useReplayDraft(editor, scopes.public, "public");
   const privateCopy = useReplayDraft(canReadPrivate ? editor : undefined, scopes.gm_only, "gm_only");
+  const copies = useRef({ public: shared, gm_only: privateCopy });
+  useLayoutEffect(() => { copies.current = { public: shared, gm_only: privateCopy }; });
   const active = restricted ? privateCopy : shared;
   const { draft, scope } = active;
   const dirty = shared.edited || privateCopy.edited;
@@ -123,6 +125,8 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
   const [cursor, setCursor] = useState("");
   const [confirmClose, setConfirmClose] = useState<false | "ready" | "changed">(false);
   const [preview, setPreview] = useState<string>();
+  const [recovery, setRecovery] = useState<{ saved: ReplayAudience; remaining: ReplayAudience }>();
+  const showDeviceStatus = confirmClose !== "changed" && (!recovery || (recovery.remaining !== audience && active.edited));
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -142,8 +146,15 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
 
   function update(patch: Partial<ReplayDraft>) {
     active.update({ ...draft, ...patch });
+    if (recovery?.remaining === audience) setRecovery(undefined);
     setConfirmClose(false);
     setError("");
+  }
+
+  function switchAudience(next: ReplayAudience) {
+    setMode(next);
+    setCursor("");
+    setConfirmClose(false);
   }
 
   function toggle(key: string) {
@@ -190,9 +201,12 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
     setBusy(true);
     setError("");
     try {
-      await onCreate(replayJournal(replay, audience, key));
-      active.clear();
-      onClose();
+      const remaining = await saveReviewedReplay(replay, audience, key, onCreate, copies);
+      if (!remaining) return onClose();
+      // Leave private writing hidden until the GM chooses to open it.
+      setPreview(undefined);
+      setCursor("");
+      setRecovery({ saved: audience, remaining });
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -210,16 +224,26 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
           </div>
           {canReadPrivate && <div className="replay-audience" role="group" aria-label="Recap audience">
             {(["public", "gm_only"] as const).map((option) => <button type="button" className="ghost-button" key={option}
-              aria-pressed={audience === option} onClick={() => { setMode(option); setCursor(""); setConfirmClose(false); }}>
+              aria-pressed={audience === option} onClick={() => switchAudience(option)}>
               {option === "public" ? <><Users size={15} aria-hidden="true" /> For the table</> : <><Lock size={15} aria-hidden="true" /> GM only</>}
             </button>)}
           </div>}
         </div>
         <p>{restricted ? "Separate GM draft with private rolls and combat records. Whispers stay out."
           : "Public chat and rolls only. Whispers and GM edits stay out."}</p>
-        {confirmClose !== "changed" && active.status === "restored" && <small>Draft restored from this device.</small>}
-        {confirmClose !== "changed" && active.status === "saved" && <small>Draft saved on this device.</small>}
-        {(active.status === "failed" || active.status === "conflict") &&
+        {recovery && !confirmClose && <div className="replay-history">
+          <span role="alert">{recovery.saved === "public" ? "Public recap saved." : "GM recap saved."}{" "}
+            {recovery.remaining === recovery.saved ? "You have newer edits." :
+              recovery.remaining === "gm_only" ? "Your GM draft may exist only in this tab." : "Your public draft may exist only in this tab."}
+            {" "}Save or copy your work before closing.</span>
+          {recovery.remaining !== audience && (recovery.remaining === "public" || canReadPrivate) &&
+            <button type="button" className="ghost-button" onClick={() => switchAudience(recovery.remaining)}>
+              {recovery.remaining === "gm_only" ? "Review GM draft" : "Review public draft"}
+            </button>}
+        </div>}
+        {showDeviceStatus && active.status === "restored" && <small>Draft restored from this device.</small>}
+        {showDeviceStatus && active.status === "saved" && <small>Draft saved on this device.</small>}
+        {showDeviceStatus && (active.status === "failed" || active.status === "conflict") &&
           <p role="alert">This device couldn’t save your draft. Keep this editor open.</p>}
         {draft.picked && picked.size < draft.picked.size &&
           <p>Some selected moments changed or are outside the loaded history. Review your picks before saving.</p>}
