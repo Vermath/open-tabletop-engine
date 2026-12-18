@@ -46,7 +46,7 @@ test("a player joins the desktop relay, recovers a private note and sees shared 
       await people.getByRole("textbox", { name: "Invite email", exact: true }).fill(email);
       await people.getByRole("combobox", { name: "Invite role" }).selectOption("player");
       await people.getByRole("button", { name: "Invite", exact: true }).click();
-      await expect(people.getByLabel("Invite token", { exact: true })).toHaveValue(/^oti_/);
+      await expect(people.getByRole("textbox", { name: "Invite token", exact: true })).toHaveValue(/^oti_/);
       await people.getByRole("button", { name: "Close", exact: true }).click();
       await host.getByRole("button", { name: "Live Table", exact: true }).click();
       await selectInspectorPanel(host, "Chat");
