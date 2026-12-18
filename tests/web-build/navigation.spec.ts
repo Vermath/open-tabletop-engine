@@ -47,7 +47,26 @@ test("the workspace stays reachable across phone, tablet and desktop rotations",
   await modes.getByRole("button", { name: "Manage" }).click();
   const manage = page.getByLabel("Manage workspace panel");
   await expect(manage.getByRole("button", { name: "Close", exact: true })).toBeInViewport({ ratio: 1 });
-  await capture(page, info, "vault-tablet-manage");
+  for (const [width, height] of [[1024, 768], [1041, 760], [768, 1024], [844, 390], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    const layout = await manage.evaluate(panel => {
+      const bounds = panel.getBoundingClientRect();
+      const sections = panel.querySelector("nav")!;
+      const content = panel.querySelector(".manage-category-content")!;
+      const area = content.getBoundingClientRect();
+      return {
+        inset: bounds.left,
+        coversWindow: bounds.right === innerWidth && bounds.top === 0 && bounds.bottom === innerHeight,
+        opaque: getComputedStyle(panel).backgroundColor.startsWith("rgb("),
+        fits: sections.scrollWidth <= sections.clientWidth + 1 && content.scrollWidth <= content.clientWidth + 1,
+        usable: area.width >= bounds.width - 200 && area.height >= innerHeight * .45,
+      };
+    });
+    expect(layout, "Manage workspace at " + width).toEqual({
+      inset: width > 1040 ? 204 : 0, coversWindow: true, opaque: true, fits: true, usable: true,
+    });
+    await capture(page, info, "vault-manage-" + width);
+  }
   await manage.getByRole("button", { name: "Close", exact: true }).click();
   await expect(modes.getByRole("button", { name: "Live Table" })).toHaveAttribute("aria-pressed", "true");
 });
