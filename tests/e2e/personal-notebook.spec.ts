@@ -57,6 +57,9 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     await expect(list).toContainText(quick);
     await expect(input).toHaveValue("");
     await button("Edit note").click();
+    await button("Cancel").click();
+    await expect(input).toHaveValue("");
+    await button("Edit note").click();
     await input.fill(quick + " tonight");
     await button("Close my notes").click();
     await player.reload();
@@ -65,6 +68,21 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     await expect(input).toHaveValue(quick + " tonight");
     await expect(button("Save edit")).toBeEnabled();
     await button("Discard draft").click();
+    await expect(button("Keep editing")).toBeFocused();
+    await expect(button("Keep editing")).toHaveAccessibleDescription(/Your saved entry won’t change/);
+    if (process.env.OTTE_E2E_EVIDENCE === "true") {
+      await player.screenshot({ path: info.outputPath("draft-discard-phone.png"), animations: "disabled" });
+    }
+    await player.keyboard.press("Escape");
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue(quick + " tonight");
+    expect(await saved(player)).toContain(quick + " tonight");
+    await button("Discard draft").click();
+    await player.keyboard.press("Tab");
+    await expect(button("Discard")).toBeFocused();
+    await player.keyboard.press("Enter");
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue("");
     await expect(list).toContainText(quick);
     expect(await saved(player)).not.toContain("tonight");
     await button("Delete note").click();
@@ -83,6 +101,12 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     await expect(panel).toContainText("Pinned.");
     expect(await saved(player)).toContain(quick + " at dusk");
     await button("Discard draft").click();
+    await expect(button("Keep editing")).toHaveAccessibleDescription(/cannot be undone/);
+    await button("Keep editing").click();
+    await expect(input).toHaveValue(quick + " at dusk");
+    await button("Discard draft").click();
+    await button("Discard").click();
+    await expect(input).toHaveValue("");
     await panel.getByRole("searchbox").fill("wildwood");
     await expect(list).toContainText(task);
     if (process.env.OTTE_E2E_EVIDENCE === "true") {
@@ -93,10 +117,13 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     await notebookButton(player).click();
     await list.getByRole("checkbox", { name: "To do", exact: true }).check();
     await expect(list.getByRole("checkbox", { name: "Done" })).toBeChecked();
+    await input.fill(quick + " unfinished");
     await button("Files and storage").click();
     await expect(panel).toContainText("Autosaves on this device");
+    await expect(panel).toContainText("Drafts and links stay here.");
     const stored = await saved(player);
     expect(stored).toContain(task);
+    expect(stored).toContain(quick + " unfinished");
     expect(stored).not.toContain(title);
 
     const downloading = player.waitForEvent("download");
@@ -105,12 +132,14 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     const path = await backup.path();
     const content = await readFile(path, "utf8");
     expect(content).toContain(task);
+    expect(content).not.toContain(quick);
     expect(content).not.toContain(source!.id);
     expect(content).not.toContain(title);
     await player.reload();
     await expectEmberTable(player);
     await openNotes(player);
     await expect(list).toContainText(task);
+    await expect(input).toHaveValue(quick + " unfinished");
     await expect(list.getByRole("checkbox", { name: "Done" })).toBeChecked();
 
     await openNotes(page);
@@ -163,13 +192,20 @@ test("two tabs protect local drafts and report quota failures without losing the
   test.setTimeout(90_000);
   await tableSeat(page, "player");
   await openNotes(page);
+  const note = (tab: Page) => notebook(tab).getByRole("textbox", { name: "Personal note", exact: true });
+  await note(page).fill("An earlier clue");
   const other = await context.newPage();
   await other.goto(page.url());
   await expectEmberTable(other);
   await openNotes(other);
-  const note = (tab: Page) => notebook(tab).getByRole("textbox", { name: "Personal note", exact: true });
+  await notebook(other).getByRole("button", { name: "Discard draft" }).click();
+  await expect(notebook(other).getByRole("button", { name: "Keep editing" })).toBeFocused();
   await note(page).fill("The first clue");
   await expect(notebook(other)).toContainText("changed in another tab");
+  await expect(notebook(other).getByRole("button", { name: "Discard", exact: true })).toHaveCount(0);
+  await expect(notebook(other).getByRole("button", { name: "Review saved copy" })).toBeFocused();
+  await expect(note(other)).toHaveValue("An earlier clue");
+  expect(await saved(other)).toContain("The first clue");
   await note(other).fill("Competing clue");
   await expect(notebook(other)).toContainText("Draft not saved");
   await expect(notebook(other).getByRole("button", { name: "Save draft file" })).toBeEnabled();

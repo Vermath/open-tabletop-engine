@@ -1,6 +1,6 @@
 import type { Actor, JournalEntry } from "@open-tabletop/core";
 import { ArrowLeft, ArrowUpRight, HardDrive, NotebookPen, PencilLine, Pin, Search, Trash2, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CampaignMemberInfo } from "./api.js";
 import { useStableHandlers } from "./board-render-stability.js";
 import { readOfflineNotebook } from "./offline-notebook.js";
@@ -43,6 +43,7 @@ export function NotebookEditor({ storageKey, online, close }: {
   const input = useRef<HTMLTextAreaElement>(null);
   const filesButton = useRef<HTMLButtonElement>(null);
   const keepEditing = useRef<HTMLButtonElement>(null);
+  const promptId = useId();
   const keepNote = useRef<HTMLButtonElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -56,7 +57,7 @@ export function NotebookEditor({ storageKey, online, close }: {
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState(book.draft ?? blank);
   const [deleting, setDeleting] = useState<string>();
-  const [closing, setClosing] = useState(false);
+  const [prompt, setPrompt] = useState<"close" | NoteDraft>();
   const [changed, setChanged] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState<{ message: string; visible?: boolean }>();
@@ -70,6 +71,7 @@ export function NotebookEditor({ storageKey, online, close }: {
   const original = editing ? draftOf(editing) : blank;
   const dirty = !sameDraft(original, draft);
   const unsaved = dirty ? changed || !book.draft || !sameDraft(book.draft, draft) : !!book.draft;
+  const staleDiscard = prompt && prompt !== "close" && (prompt !== draft || changed || unsaved);
   const storageMessage = !device ? "Session only · cleared on reload, sign-out or closing this tab."
     : changed ? "Autosave is paused. The device copy is unencrypted."
     : unsaved ? "Your latest changes aren’t saved. The device copy is unencrypted."
@@ -96,6 +98,13 @@ export function NotebookEditor({ storageKey, online, close }: {
     window.addEventListener("storage", check);
     return () => window.removeEventListener("storage", check);
   }, [device, book.key, book.raw]);
+
+  // Only the exact draft shown when the prompt opened may be discarded.
+  useLayoutEffect(() => {
+    if (!staleDiscard) return;
+    setPrompt(undefined);
+    focusNext(() => compare.current ?? input.current);
+  }, [staleDiscard]);
 
   function checkAccess(persistent = device) {
     if (!online && (!persistent || readOfflineNotebook() !== storageKey)) {
@@ -208,15 +217,27 @@ export function NotebookEditor({ storageKey, online, close }: {
     else online.onJournal(link.id);
   }
 
-  function requestClose() {
-    if (!unsaved) return close();
-    setClosing(true);
+  function askToDiscard(action: "close" | NoteDraft) {
+    setPrompt(action);
     focusNext(() => keepEditing.current);
   }
 
+  function requestClose() {
+    if (unsaved) askToDiscard("close");
+    else close();
+  }
+
+  function confirmDiscard() {
+    if (!prompt || staleDiscard) return;
+    if (prompt === "close") return close();
+    setPrompt(undefined);
+    if (save(notes, "Draft discarded.", device, null)) startEdit();
+    else focusNext(() => compare.current ?? input.current);
+  }
+
   function cancelPrompt() {
-    if (closing || review) {
-      setClosing(false);
+    if (prompt || review) {
+      setPrompt(undefined);
       setReview(undefined);
       focusNext(() => files ? filesButton.current : input.current);
     } else if (deleting) {
@@ -279,21 +300,22 @@ export function NotebookEditor({ storageKey, online, close }: {
     <header>
       <NotebookPen size={20} aria-hidden="true" />
       <h2>{files ? "Files & storage" : "My notes"}</h2>
-      {online ? <button ref={filesButton} type="button" className="ghost-button" disabled={closing || !!review} aria-label={files ? "Back to notes" : "Files and storage"}
+      {online ? <button ref={filesButton} type="button" className="ghost-button" disabled={!!prompt || !!review} aria-label={files ? "Back to notes" : "Files and storage"}
         onClick={() => { setNotice(undefined); setDeleting(undefined); if (!dirty && !unsaved) startEdit(); setFiles(!files); }}>
         {files ? <ArrowLeft size={16} aria-hidden="true" /> : <HardDrive size={16} aria-hidden="true" />} {files ? "Notes" : "Files"}
-      </button> : <button type="button" className="ghost-button" disabled={closing || !notes.length} onClick={() => {
+      </button> : <button type="button" className="ghost-button" disabled={!!prompt || !notes.length} onClick={() => {
         try { downloadNotebook(notes); } catch (cause) { setError(errorMessage(cause)); }
       }}>Save backup</button>}
-      <button type="button" className="icon-button" aria-label="Close my notes" disabled={closing} onClick={requestClose}><X size={18} /></button>
+      <button type="button" className="icon-button" aria-label="Close my notes" disabled={!!prompt} onClick={requestClose}><X size={18} /></button>
     </header>
 
-    {closing && <div className="notebook-confirm" role="alert">
-      <strong>Close without saving your latest changes?</strong>
-      <button type="button" ref={keepEditing} className="ghost-button" onClick={cancelPrompt}>Keep editing</button>
-      <button type="button" className="ghost-button" onClick={close}>Discard and close</button>
+    {prompt && <div className="notebook-confirm" role="alert">
+      <strong id={promptId}>{prompt === "close" ? "Close without saving your latest changes?"
+        : editing ? "Discard these edits? Your saved entry won’t change." : "Discard this draft? This cannot be undone."}</strong>
+      <button type="button" ref={keepEditing} className="ghost-button" aria-describedby={promptId} onClick={cancelPrompt}>Keep editing</button>
+      <button type="button" className="ghost-button" onClick={confirmDiscard}>{prompt === "close" ? "Discard and close" : "Discard"}</button>
     </div>}
-    <div className="notebook-body" inert={closing || undefined}>
+    <div className="notebook-body" inert={!!prompt || undefined}>
       <p className="notebook-status">{storageMessage} Nothing is shared with the table.</p>
       {book.problem && <p role="alert">{book.problem === "damaged"
         ? "The saved notebook could not be read. Its contents are untouched. You can still take temporary notes."
@@ -342,9 +364,8 @@ export function NotebookEditor({ storageKey, online, close }: {
             <label><input type="checkbox" checked={draft.task} onChange={(event) => changeDraft({ ...draft, task: event.target.checked })} /> Task</label>
             {(error || changed || unsaved) && dirty && draft.text.trim() && <button type="button" className="ghost-button"
               onClick={downloadDraft}>Save draft file</button>}
-            {!changed && !unsaved && (editing || dirty) && <button type="button" className="ghost-button" onClick={() => {
-              if (!book.draft || save(notes, "Draft discarded.", device, null)) startEdit();
-            }}>{dirty ? "Discard draft" : "Cancel"}</button>}
+            {!changed && !unsaved && (editing || dirty) && <button type="button" className="ghost-button"
+              onClick={() => dirty ? askToDiscard(draft) : startEdit()}>{dirty ? "Discard draft" : "Cancel"}</button>}
             <button type="submit" className="primary-button" disabled={changed || !dirty || !draft.text.trim()}>
               {editing ? "Save edit" : draft.task ? "Add task" : "Add note"}
               <kbd aria-hidden="true">Ctrl/⌘ + Enter</kbd>

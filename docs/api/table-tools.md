@@ -34,7 +34,9 @@ For quick keyboard entry, press Ctrl+K or Command+K, type **private notes** and 
 
 You can link a journal entry, character or scene available to your seat. Select that link later to open the record. The notebook looks up the name when it opens and displays **Reference unavailable** if you lose access. Your writing stays separate from shared journal entries, campaign archives, chat and AI tools.
 
-**My notes autosaves on this device.** Your unfinished text, task choice and optional link return when you reopen the notebook, even after a reload or sign-out. Choose **Discard draft** to go back to the original. Adding a note or saving an edit finishes the entry and clears the draft in one write. Pins, completions and edits save immediately. A different table, campaign, account, membership or role opens a separate notebook.
+**My notes autosaves on this device.** Your unfinished text, task choice and optional link return when you reopen the notebook, even after a reload or sign-out. Adding a note or saving an edit finishes the entry and clears the draft in one write. Pins, completions and edits save immediately. A different table, campaign, account, membership or role opens a separate notebook.
+
+Choose **Discard draft** and confirm **Discard** to remove unfinished changes. Choose **Keep editing** or press Escape to return to your draft. If another tab changes the saved copy during confirmation, the notebook cancels the discard so you can review both versions.
 
 - **Files → Open My notes offline** gives your most recent chosen notebook a shortcut on the installed web client. Signing out removes the shortcut. [Read about offline access and local storage](device-storage.md).
 - **Files → Use session only** removes the browser copy after confirmation. Use it before writing on a shared computer. This notebook remembers your choice. Temporary notes and drafts disappear on reload, sign-out, account changes or closing the tab. **Keep on device** turns permanent storage back on.

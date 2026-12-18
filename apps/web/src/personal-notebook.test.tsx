@@ -230,6 +230,15 @@ describe("local notebook recovery", () => {
   const mine = { text: " My task ", task: true, link: "actor:friend", edit: entry.id };
   const theirs = { text: "Other tab", task: false, link: "journal:folio-1" };
 
+  it("refuses an earlier discard when only the saved draft changed, even before a storage event", () => {
+    const { memory, storage } = storageFixture();
+    const earlier = saveNotebook(memory, loadNotebook(key, memory), [], true, theirs);
+    const newer = saveNotebook(new Map(), earlier, [], true, { ...theirs, text: "Newer clue" });
+    expect(() => saveNotebook(memory, earlier, earlier.notes)).toThrow(NotebookChangedError);
+    expect(storage.removeItem).not.toHaveBeenCalled();
+    expect(loadNotebook(key, memory)).toEqual(newer);
+  });
+
   it("adds a separate unlinked entry without taking over the newer draft or its records", () => {
     const { memory } = storageFixture();
     const current = saveNotebook(memory, loadNotebook(key, memory), [entry], true, mine);
