@@ -5248,11 +5248,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (typeof userId !== "string") return userId;
     const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, request.params.campaignId, "actor.read");
     if (allowed !== true) return allowed;
-    const canManage = canCampaign(store, userId, request.params.campaignId, "actor.update");
-    return store.state.characterTransfers
-      .filter((transfer) => transfer.campaignId === request.params.campaignId)
-      .filter((transfer) => canManage || transfer.fromUserId === userId || transfer.toUserId === userId || transfer.initiatedByUserId === userId)
-      .sort(sortTimestampsDesc);
+    return characterTransfersForReader(store, userId, request.params.campaignId);
   });
 
   app.post<{ Params: { campaignId: string; actorId: string }; Body: CharacterTransferCreateBody }>("/api/v1/campaigns/:campaignId/actors/:actorId/transfers", async (request, reply) => {
@@ -18789,7 +18785,7 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
     const payload = isRecord(event.payload) ? (event.payload as unknown as CharacterTransfer) : undefined;
     const transfer = store.state.characterTransfers.find((candidate) => candidate.id === event.targetId && candidate.campaignId === event.campaignId) ?? payload;
     if (!transfer || transfer.campaignId !== event.campaignId || !canCampaign(store, userId, event.campaignId, "actor.read")) return undefined;
-    const visible = canCampaign(store, userId, event.campaignId, "actor.update") || transfer.fromUserId === userId || transfer.toUserId === userId || transfer.initiatedByUserId === userId;
+    const visible = canCampaign(store, userId, event.campaignId, "actor.update") || characterTransferInvolves(transfer, userId);
     return visible ? redactedRealtimeEvent(event, transfer) : undefined;
   }
   if (event.type.startsWith("actor.")) {
@@ -19673,6 +19669,18 @@ function normalizeExportLimit(value: string | number | undefined, fallback: numb
   return Number.isInteger(limit) && limit > 0 && limit <= 10_000 ? limit : fallback;
 }
 
+function characterTransferInvolves(transfer: CharacterTransfer, userId: string): boolean {
+  return transfer.fromUserId === userId || transfer.toUserId === userId || transfer.initiatedByUserId === userId;
+}
+
+/** Callers require actor.read. Only actor managers can see transfers between other people. */
+function characterTransfersForReader(store: StateStore, userId: string, campaignId: string): CharacterTransfer[] {
+  const canManageActors = canCampaign(store, userId, campaignId, "actor.update");
+  return store.state.characterTransfers
+    .filter((transfer) => transfer.campaignId === campaignId && (canManageActors || characterTransferInvolves(transfer, userId)))
+    .sort(sortTimestampsDesc);
+}
+
 async function resolveCharacterTransferRequest(store: StateStore, broadcast: CampaignRouteDependencies["broadcast"], request: FastifyRequest<{ Params: { campaignId: string; transferId: string }; Body: CharacterTransferResolutionBody }>, reply: FastifyReply, resolution: "accepted" | "declined" | "cancelled"): Promise<unknown> {
   const userId = requireUser(store, reply, request.headers);
   if (typeof userId !== "string") return userId;
@@ -19922,12 +19930,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
           return Boolean(actor && canReadActorPrivateData(store, userId, campaignId, actor));
         })
       : [],
-    characterTransfers: canActor
-      ? store.state.characterTransfers
-          .filter((transfer) => transfer.campaignId === campaignId)
-          .filter((transfer) => canManage || transfer.fromUserId === userId || transfer.toUserId === userId || transfer.initiatedByUserId === userId)
-          .sort(sortTimestampsDesc)
-      : [],
+    characterTransfers: canActor ? characterTransfersForReader(store, userId, campaignId) : [],
     items: canActor ? visibleItemsForUser(store, userId, campaignId) : [],
     journals: canJournal ? store.state.journals.filter((entry) => entry.campaignId === campaignId && canReadJournalEntry(store, userId, entry)).map((entry) => journalPayloadForUser(store, userId, entry)) : [],
     handouts: canHandout ? store.state.handouts.filter((handout) => handout.campaignId === campaignId && canReadHandout(store, userId, handout)).map((handout) => handoutPayloadForUser(store, userId, handout)) : [],
