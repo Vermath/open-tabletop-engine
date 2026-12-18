@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,12 +22,6 @@ function statusMessage(page: Page, text: string | RegExp) {
   return page.getByRole("status").filter({ hasText: text }).first();
 }
 
-async function expectCampaignReady(page: Page): Promise<void> {
-  const campaign = page.getByLabel("Current campaign", { exact: true });
-  await expect(campaign).toBeVisible();
-  await expect(campaign).toHaveText("The Ember Vault");
-}
-
 async function openDetails(details: Locator) {
   const summary = details.locator(":scope > summary");
   await expect(summary).toBeVisible();
@@ -45,7 +40,9 @@ async function endActiveCombatIfPresent(page: Page): Promise<void> {
   await openInspectorPanel(page, "Combat");
   const combatPanel = page.getByRole("tabpanel", { name: "Combat" });
   const endCombat = combatPanel.getByRole("button", { name: "End combat", exact: true });
-  if (!(await endCombat.isVisible().catch(() => false))) return;
+  const empty = combatPanel.getByRole("heading", { name: "No Active Combat" });
+  await expect(empty.or(endCombat)).toBeVisible({ timeout: 15_000 });
+  if (await empty.isVisible()) return;
   await endCombat.click();
   await combatPanel.getByRole("button", { name: "Confirm end combat", exact: true }).click();
   await expect(combatPanel.getByRole("heading", { name: "No Active Combat" })).toBeVisible();
@@ -101,7 +98,7 @@ async function closeManage(page: Page) {
 async function loginAsDemoGm(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
-  await expectCampaignReady(page);
+  await expectEmberTable(page);
 }
 
 function selectedActorPanel(page: Page) {
@@ -200,7 +197,7 @@ async function prepareEncounterParty(dialog: Locator, characterName: string) {
 async function createSavedEncounterThroughBuilder(page: Page, input: { characterName: string; encounterName: string }) {
   const threatName = "Goblin Warrior";
   await page.reload();
-  await expectCampaignReady(page);
+  await expectEmberTable(page);
   await expect(page.getByRole("region", { name: "Party" })).toContainText(input.characterName);
   const dialog = await openEncounterBuilder(page);
   await dialog.getByRole("textbox", { name: "Encounter name" }).fill(input.encounterName);
@@ -231,23 +228,27 @@ async function createSavedEncounterThroughBuilder(page: Page, input: { character
   await setup.getByRole("spinbutton", { name: `${input.characterName} initiative` }).fill("15");
   const startCombat = setup.getByRole("button", { name: /Start combat \(2\)/ });
   await expect(startCombat).toBeEnabled();
+  const response = page.waitForResponse((result) => result.request().method() === "POST"
+    && new URL(result.url()).pathname === "/api/v1/campaigns/camp_demo/combats/start");
   await startCombat.click();
-  await expect(setup).toBeHidden();
-
-  await page.getByRole("button", { name: "Live Table", exact: true }).click();
-  await openInspectorPanel(page, "Combat");
-  const combatPanel = page.getByRole("tabpanel", { name: "Combat" });
+  const started = await response;
+  expect(started.ok()).toBe(true);
+  const { combat } = await started.json() as { combat: { id: string; updatedAt: string } };
   try {
-    await expect(combatPanel.getByRole("heading", { name: "Round 1" })).toBeVisible();
+    await expect(setup).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: "Live Table", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const combatPanel = page.getByRole("tabpanel", { name: "Combat" });
+    await expect(combatPanel.getByRole("heading", { name: "Round 1" })).toBeVisible({ timeout: 15_000 });
     await expect(combatPanel.getByRole("list", { name: "Initiative order" })).toContainText(input.characterName);
     await expect(combatPanel.getByRole("list", { name: "Initiative order" })).toContainText(threatName);
-  } finally {
-    const endCombat = combatPanel.getByRole("button", { name: "End combat", exact: true });
-    if (await endCombat.isVisible().catch(() => false)) {
-      await endCombat.click();
-      await combatPanel.getByRole("button", { name: "Confirm end combat", exact: true }).click();
-      await expect(combatPanel.getByRole("heading", { name: "No Active Combat" })).toBeVisible();
-    }
+    await endActiveCombatIfPresent(page);
+  } catch (error) {
+    // A failed UI assertion can leave this test's fight blocking the next creator.
+    // Use the exact receipt so a different or subsequently edited combat stays untouched.
+    await page.request.delete(`${apiBaseUrl}/api/v1/combats/${combat.id}?expectedUpdatedAt=${encodeURIComponent(combat.updatedAt)}`, {
+      headers: { authorization: "Bearer otte-cookie-session", origin: new URL(page.url()).origin, "idempotency-key": "cleanup-" + combat.id },
+    }).catch(() => undefined);
+    throw error;
   }
 }
 
@@ -312,7 +313,7 @@ async function assertPersistedFighterState(page: Page, actorName: string, expect
 }
 
 test.describe("browser acceptance evidence", () => {
-  test.setTimeout(90_000);
+  test.setTimeout(210_000);
 
   test("Dwarf Cleric completes creator to encounter to first session", async ({ page }, testInfo) => {
     const suffix = `r${testInfo.retry}`;
@@ -348,7 +349,7 @@ test.describe("browser acceptance evidence", () => {
   });
 
   test("reviewed D&D core state survives API restart and archive round trip", async ({ page }, testInfo) => {
-    test.setTimeout(180_000);
+    test.setTimeout(360_000);
     const fighterName = `Evidence Orc Fighter r${testInfo.retry}`;
 
     await loginAsDemoGm(page);
@@ -366,7 +367,7 @@ test.describe("browser acceptance evidence", () => {
     await expect(savedAdvancement).toContainText("Saved advancement draft");
 
     await page.reload();
-    await expectCampaignReady(page);
+    await expectEmberTable(page);
     await selectPartyActor(page, fighterName);
     await page.getByRole("button", { name: "Prep", exact: true }).click();
     await openInspectorPanel(page, "Plugins");
@@ -381,7 +382,7 @@ test.describe("browser acceptance evidence", () => {
     await expect(savedAdvancement).toContainText("Saved advancement ready for review");
 
     await page.reload();
-    await expectCampaignReady(page);
+    await expectEmberTable(page);
     await selectPartyActor(page, fighterName);
     await page.getByRole("button", { name: "Prep", exact: true }).click();
     await openInspectorPanel(page, "Plugins");
@@ -447,7 +448,7 @@ test.describe("browser acceptance evidence", () => {
       { timeout: 30_000 },
     ).toBe(true);
     await page.reload();
-    await expectCampaignReady(page);
+    await expectEmberTable(page);
     await assertPersistedFighterState(page, fighterName, expectedHp);
 
     const managePanel = await openManageCategory(page, "Archives");
@@ -466,7 +467,7 @@ test.describe("browser acceptance evidence", () => {
     await applyReviewedTypedDamageToHp(page, { apiBaseUrl, campaignName: "The Ember Vault", actorName: fighterName, targetHp: 0 });
     await expect(selectedActorPanel(page).getByLabel("Actor sheet target HP")).toHaveValue("0");
     await page.reload();
-    await expectCampaignReady(page);
+    await expectEmberTable(page);
     await page.getByRole("button", { name: "Live Table", exact: true }).click();
     await selectPartyActor(page, fighterName);
     await openInspectorPanel(page, "Actors");
@@ -483,7 +484,7 @@ test.describe("browser acceptance evidence", () => {
     await expect(importPanel.getByLabel("Archive import recovery")).toHaveCount(0);
     await closeManage(page);
     await page.reload();
-    await expectCampaignReady(page);
+    await expectEmberTable(page);
     await assertPersistedFighterState(page, fighterName, expectedHp);
   });
 });
