@@ -146,7 +146,7 @@ export function NotebookFiles({ seat, book, save, clear, changed, unsaved, downl
         <strong id={promptId}>{review.additions.length} new · {review.skipped} skipped</strong>
         {!!review.additions.length && <ul aria-label="Notes to add">{review.additions.map((note) => <li key={note.id}>
           <small>{note.task ? note.done ? "Completed task" : "Task" : "Note"}{note.pinned ? " · Pinned" : ""}</small>
-          <p>{note.text}</p>
+          <p dir="auto">{note.text}</p>
         </li>)}</ul>}
         {cancelButton}
         {!!review.additions.length && <button type="button" className="primary-button" disabled={changed}

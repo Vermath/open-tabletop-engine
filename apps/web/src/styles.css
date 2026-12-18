@@ -4670,6 +4670,11 @@ input {
   overflow-wrap: anywhere;
 }
 
+.chat-body[dir="auto"] {
+  unicode-bidi: plaintext;
+  white-space: pre-line;
+}
+
 .chat-recipient-line {
   color: color-mix(in srgb, var(--arcane) 85%, transparent);
   font-size: var(--type-small);
@@ -12155,6 +12160,8 @@ a:focus-visible {
   gap: 3px;
 }
 
+.handout-list-item strong[dir="auto"] { text-align: start; }
+
 .handout-list-item strong,
 .handout-list-item small {
   overflow: hidden;
@@ -12230,9 +12237,12 @@ a:focus-visible {
   padding-left: 22px;
 }
 
+/* A mixed-direction list can have markers on both edges. */
+.markdown-document :is(ul, ol):has(> li:dir(rtl)) { padding-right: 22px; }
+
 .markdown-document blockquote {
   padding: 7px 10px;
-  border-left: 3px solid var(--teal);
+  border-inline-start: 3px solid var(--teal);
   color: var(--muted);
 }
 

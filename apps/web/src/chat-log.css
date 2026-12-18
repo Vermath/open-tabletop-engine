@@ -56,6 +56,7 @@
 .chat-log-byline time { margin-left: auto; }
 .chat-log-recipients mark { color: var(--accent-strong); background: var(--accent-soft); }
 .chat-log-snippet, .chat-log-recipients { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.chat-log-snippet[dir="auto"] { text-align: start; }
 .chat-log-recipients { -webkit-line-clamp: 2; }
 .chat-log-dialog footer { border-top: 1px solid var(--line-strong); padding-top: var(--space-3); }
 .chat-log-dialog footer > span { flex: 1 1 220px; }

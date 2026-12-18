@@ -42,6 +42,16 @@ it("offers only eligible other readers, distinguishes namesakes and narrows repl
   expect(settings.choose).not.toHaveBeenCalled();
 });
 
+it("distinguishes visually identical names without changing recipients or their original spelling", () => {
+  const seats = [member("self", "Me"), member("one", "René"), member("two", "Rene\u0301")];
+  const labels = chatMemberNames(seats, "vault");
+  expect(labels.get("one")).toBe("René (one)");
+  expect(labels.get("two")).toBe("Rene\u0301 (two)");
+  expect(chatAudience(undefined, seats, "vault", "self", undefined, ["two"])).toEqual({
+    visibility: "whisper", recipientUserIds: ["two"],
+  });
+});
+
 it("keeps the actual readers visible while a whispered inline expression is invalid", () => {
   const selected = ["fern", "ash"];
   const commandAudience = chatAudience(undefined, members, settings.campaignId, "self", undefined, selected);

@@ -1,3 +1,4 @@
+import { composingKey } from "./player-text.js";
 import { shortLandscape, useMedia } from "./use-media.js";
 import { interfaceMotionReduced } from "./interface-presence.js";
 import { DiceOddsLauncher } from "./dice-odds-launcher.js";
@@ -408,10 +409,11 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
       data-visibility={props.message.visibility} aria-label={`${titleCaseLabel(messageKind)} message`} tabIndex={-1}>
       <header className="chat-message-header">
         <div className="chat-byline">
-          {props.message.speakerName ? <span className="chat-author chat-character-message">
-            <bdi>{author}</bdi> <span>as <bdi>{props.message.speakerName}</bdi></span>
-            {messageKind === "emote" && " " + props.message.body}
-          </span> : <span className="chat-author" title={author}>{messageKind === "emote" ? `${author} ${props.message.body}` : author}</span>}
+          <span className={props.message.speakerName ? "chat-author chat-character-message" : "chat-author"} title={author}>
+            <bdi>{author}</bdi>
+            {props.message.speakerName && <> <span>as <bdi>{props.message.speakerName}</bdi></span></>}
+            {messageKind === "emote" && <> <bdi>{props.message.body}</bdi></>}
+          </span>
           <div className="chat-metadata">
             <span className="chat-time">{formatDateTime(props.message.createdAt)}</span>
             <span className={`chat-visibility chat-visibility-${props.message.visibility}`}>{chatVisibilityLabel(props.message.visibility)}</span>
@@ -454,7 +456,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
       {replyMessage && (
         <div className="chat-reply-context" aria-label="Chat reply context">
           <MessageSquare size={13} />
-          <span>{replyMessage.body.slice(0, 96)}</span>
+          <span dir="auto">{replyMessage.body.slice(0, 96)}</span>
         </div>
       )}
       {edit.draft ? (
@@ -462,11 +464,11 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
           event.preventDefault();
           void edit.save();
         }}>
-          <textarea aria-label="Edited chat message" value={edit.draft.body} rows={3} onChange={(event) => edit.change(event.target.value)}
-            onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); edit.cancel(); } }} />
+          <textarea dir="auto" aria-label="Edited chat message" value={edit.draft.body} rows={3} onChange={(event) => edit.change(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Escape" && !composingKey(event.nativeEvent)) { event.preventDefault(); edit.cancel(); } }} />
           {edit.stale && <div>
             <p role="status">{edit.canReview ? "This message changed. Review the latest text before continuing." : "The audience changed. Copy your edit before closing."}</p>
-            <p className="chat-body">{props.message.body}</p>
+            <p className="chat-body" dir="auto">{props.message.body}</p>
             {edit.canReview && <button className="ghost-button small" type="button" onClick={edit.keep}>Keep my text</button>}
           </div>}
           <div className="button-row wrap">
@@ -484,12 +486,12 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
       ) : props.message.rollableTableId ? (
         <div className="rollable-chat-result">
           <small><Dices size={14} aria-hidden="true" /> Table draw</small>
-          <p className="chat-body">{props.message.body}</p>
+          <p className="chat-body" dir="auto">{props.message.body}</p>
           {props.message.campaignId === props.campaignId && !!props.message.tableDraws?.length &&
             <TableDrawDetails message={props.message} links={props.tableLinks} />}
         </div>
       ) : messageKind === "emote" ? null : (
-        <p className="chat-body">{props.message.body}</p>
+        <p className="chat-body" dir="auto">{props.message.body}</p>
       )}
       {props.message.macroInvite && (invitation
         ? <button type="button" className="ghost-button small chat-macro-invite" aria-haspopup="dialog"
@@ -497,7 +499,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
             <Dices size={15} aria-hidden="true" /> Review {invitation.name}
           </button>
         : <small className="chat-recipient-line">Roll invitation unavailable</small>)}
-      {props.message.visibility === "whisper" && recipientLabel && <p className="chat-recipient-line">To {recipientLabel}</p>}
+      {props.message.visibility === "whisper" && recipientLabel && <p className="chat-recipient-line">To <bdi>{recipientLabel}</bdi></p>}
       {props.message.rollId && !props.roll && !props.rollConcealed && <p className="chat-recipient-line">Roll result is not available in this snapshot.</p>}
       {moderationStatus && <p className="chat-action-status" role="status">{moderationStatus}</p>}
     </article>
@@ -687,7 +689,7 @@ export function ChatComposer(props: ComposerProps) {
         <div className="chat-reply-draft" role="status" aria-label="Chat reply target" data-blocked={blocked || undefined}>
           <div id={replyHint}>
             {notice && <strong>{notice}</strong>}
-            {replyTarget && <span>Replying to {replyTarget.body.slice(0, 80)}</span>}
+            {replyTarget && <span>Replying to <bdi>{replyTarget.body.slice(0, 80)}</bdi></span>}
           </div>
           <div>
             {clearing && <button className="ghost-button small" type="button" onClick={() => setClearing(false)}>Keep reply</button>}
@@ -726,6 +728,7 @@ export function ChatComposer(props: ComposerProps) {
         <span hidden id={commandHint}>{commandHelp}</span>
         <textarea
           ref={messageInput}
+          dir="auto"
           id={props.inputId}
           aria-label="Chat message"
           aria-describedby={hint || undefined}
@@ -736,7 +739,7 @@ export function ChatComposer(props: ComposerProps) {
           rows={2}
           onChange={(event) => { setClearing(false); props.setCommand(event.target.value); }}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+            if (event.key !== "Enter" || event.shiftKey || composingKey(event.nativeEvent)) return;
             event.preventDefault();
             void submit(event.ctrlKey && props.command.includes("[[") ? "inline" : undefined);
           }}

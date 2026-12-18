@@ -232,6 +232,29 @@ describe("personal notes stay with the signed-in seat", () => {
     expect(loadNotebook(key, memory)).toEqual(newer);
   });
 
+  it("matches canonically equivalent notes and live titles without rewriting backups or exposing a revoked link", () => {
+    const text = "سؤال ٤ · Cafe\u0301 🦊";
+    const note = { ...entry, text };
+    const reference = { ...journal, title: "הדרך · Noe\u0308l" };
+    const targets = notebookTargets(seat, [reference], actors, []);
+    for (const query of ["CAFÉ", "سؤال", "Noël"]) expect(matchingNotes([note], "all", query, targets)).toEqual([note]);
+    expect(matchingNotes([note], "all", "Cafe", targets)).toEqual([]);
+    expect(matchingNotes([note], "all", "Noël", new Map())).toEqual([]);
+
+    const { memory } = storageFixture();
+    saveNotebook(memory, loadNotebook(key, memory), [note], true, { task: false, text, link: "" });
+    const book = loadNotebook(key, memory);
+    expect(book.draft?.text).toBe(text);
+    expect(decodeNotes(encodeNotes(book.notes, true), true)[0]?.text).toBe(text);
+    expect(notesAsText(book.notes)).toContain(text);
+    expect(book.raw).not.toContain(reference.title);
+    const html = renderToStaticMarkup(<PersonalNotebook seat={seat} context={{ session: memory, openActor: vi.fn(), openScene: vi.fn(), scenes: [] }}
+      journals={[reference]} actors={[]} close={vi.fn()} onJournal={vi.fn()} />);
+    expect(html).toContain(`<p dir="auto">${text}</p>`);
+    expect(html).toContain(`<bdi>${reference.title}</bdi>`);
+    expect(html).toContain('<textarea dir="auto"');
+  });
+
   it("resolves links, labels and search anew after a visibility or ownership change", () => {
     const targets = notebookTargets(seat, [
       journal,

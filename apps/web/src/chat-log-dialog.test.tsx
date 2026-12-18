@@ -57,6 +57,18 @@ describe("chat log", () => {
     expect(log.onExport).not.toHaveBeenCalled();
   });
 
+  it("matches both accent forms in author, speaker, recipient and body after visibility checks", () => {
+    const row = { ...messages[1]!, body: "رسالة ٢ · Cafe\u0301", speakerName: "Océane" };
+    const context = { ...log, messages: [row], memberNames: new Map([["b", "Rene\u0301"], ["c", "Noël"]]) };
+    const search = (query: string, currentUserId = "a") => chatLogMatches({ ...context, currentUserId }, { query, type: "", visibility: "" });
+    for (const query of ["CAFÉ", "René", "Oce\u0301ane", "Noe\u0308l"]) {
+      expect(search(query)[0]).toBe(row);
+      expect(search(query, "other")).toEqual([]);
+    }
+    expect(search("Cafe")).toEqual([]);
+    expect(renderToStaticMarkup(<ChatLogDialog {...context} />)).toContain('<span class="chat-log-snippet" dir="auto">رسالة ٢ · Cafe\u0301</span>');
+  });
+
   it("keeps search separate from explicit full-log exports and constrains the initial list", () => {
     const many = Array.from({ length: 120 }, (_, index) => ({ ...message, id: String(index), body: "Line " + index }));
     const closed = renderToStaticMarkup(<ChatLogLauncher {...log} />);

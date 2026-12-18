@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { clearHandoutDraftAfterConfirmedSave, HandoutEditor, handoutDraftFromItem, handoutPayload, mergeHandoutReadReceipt, storedHandoutDraft, upsertHandoutItem, type HandoutDraft, type HandoutLibraryItem } from "./handout-library-panel.js";
+import { clearHandoutDraftAfterConfirmedSave, filterHandoutLibrary, HandoutEditor, handoutDraftFromItem, handoutPayload, mergeHandoutReadReceipt, storedHandoutDraft, upsertHandoutItem, type HandoutDraft, type HandoutLibraryItem } from "./handout-library-panel.js";
 import { isPresentation, presentationRecipients, presentationSeatAccess, PresentToPlayers } from "./presentation.js";
 import type { CampaignMemberInfo, Snapshot } from "./api.js";
 import { handoutAudience, handoutEventUpdate, handoutPresentationImages, handoutsForSeat, updateHandoutsForSeat } from "./handout-library-state.js";
@@ -236,6 +236,22 @@ describe("handout collection updates", () => {
     expect(panelSource).toContain("props.onHandoutsChange((current) => mergeHandoutReadReceipt(current, updated));");
     expect(panelSource).toContain("props.onHandoutsChange((current) => upsertHandoutItem(current, updated, !input.id));");
     expect(panelSource).toContain("props.onHandoutsChange((current) => current.filter((item) => item.id !== selected.id));");
+  });
+
+  it("matches accented titles, body and tags in either form while preserving the exact saved text", () => {
+    const body = "# رسالة · 7\n\nPorte bleue · forêt\n\n- הדלת 12";
+    const item = handout("letter", { title: "Cafe\u0301", body, tags: ["Noe\u0308l"] });
+    const query = (query: string) => filterHandoutLibrary([item], { query, userId: "reader", worldId: "", read: "unread" });
+    for (const term of ["Café", "fore\u0302t", "NOËL", "הדלת"]) expect(query(term)[0]).toBe(item);
+    expect(query("Cafe")).toEqual([]);
+    expect(handoutPayload(handoutDraftFromItem(item))).toMatchObject({ title: "Cafe\u0301", body, tags: ["Noe\u0308l"] });
+    const html = renderToStaticMarkup(createElement(HandoutEditor, {
+      campaignId: item.campaignId, currentUserId: "reader", item, members: [], actors: [], assets: [], worlds: [],
+      canManage: false, busy: false, onSave: async () => false, onCancel: () => {},
+    }));
+    expect(html).toContain('<h2 dir="auto">رسالة · 7</h2>');
+    expect(html).toContain('<p dir="auto">Porte bleue · forêt</p>');
+    expect(html).toContain('<li dir="auto">הדלת 12</li>');
   });
 
   it("validates recoverable drafts and renders handouts instead of a read-only textarea", () => {

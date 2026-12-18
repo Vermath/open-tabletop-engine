@@ -1,3 +1,4 @@
+import { searchKey } from "./player-text.js";
 import { allowsChatReply, chatReplyParticipants, type ChatMessage } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
 import type { ParsedChatCommand } from "./chat-command.js";
@@ -34,13 +35,13 @@ export function chatMemberNames(members: Snapshot["members"], campaignId: string
   const seen = new Set<string>(), duplicates = new Set<string>();
   for (const { user, campaignId: campaign } of members) {
     if (campaign !== campaignId) continue;
-    const key = user.displayName.trim().toLocaleLowerCase();
+    const key = searchKey(user.displayName.trim());
     if (seen.has(key)) duplicates.add(key);
     seen.add(key);
     names.set(user.id, user.displayName);
   }
   if (duplicates.size) for (const [id, name] of names) {
-    if (duplicates.has(name.trim().toLocaleLowerCase())) names.set(id, name + " (" + id + ")");
+    if (duplicates.has(searchKey(name.trim()))) names.set(id, name + " (" + id + ")");
   }
   return names;
 }

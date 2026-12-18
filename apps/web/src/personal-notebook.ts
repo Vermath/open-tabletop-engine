@@ -1,3 +1,4 @@
+import { searchKey } from "./player-text.js";
 import { browserUuid } from "./browser-uuid.js";
 import type { Actor, JournalEntry, Scene } from "@open-tabletop/core";
 import type { CampaignMemberInfo } from "./api.js";
@@ -61,11 +62,11 @@ export function notebookTargets(seat: CampaignMemberInfo, journals: JournalEntry
 export type NoteFilter = "all" | "tasks" | "done";
 
 export function matchingNotes(notes: PersonalNote[], filter: NoteFilter, search: string, targets: Map<string, NoteTarget>) {
-  const query = search.trim().toLocaleLowerCase();
+  const query = searchKey(search.trim());
   return notes.filter((row) => {
     if (filter !== "all" && (!row.task || row.done !== (filter === "done"))) return false;
     const reference = row.link && targets.get(targetKey(row.link));
-    return !query || (row.text + " " + (reference?.name ?? "")).toLocaleLowerCase().includes(query);
+    return !query || searchKey(row.text + " " + (reference?.name ?? "")).includes(query);
   }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || Number(a.done) - Number(b.done) || b.updatedAt - a.updatedAt);
 }
 

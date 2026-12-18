@@ -29,7 +29,7 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
   const link = panel.getByRole("combobox", { name: "Link a table record" });
   const marker = randomUUID().slice(0, 8);
   const quick = "Ask about the obelisk " + marker;
-  const task = "Follow the silver fox " + marker;
+  const task = "اتبع الثعلب · Cafe\u0301 🦊 " + marker;
   const title = "Where the wildwood begins " + randomUUID().slice(0, 6);
   const headers = () => ({ "idempotency-key": "notes-" + randomUUID() });
   let source: { id: string; updatedAt: string } | undefined;
@@ -66,6 +66,10 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     await openNotes(player);
     await expect(panel).toContainText("Autosaves on this device");
     await input.fill(quick);
+    await input.dispatchEvent("keydown", { key: "Enter", ctrlKey: true, isComposing: true });
+    await input.dispatchEvent("keydown", { key: "Enter", ctrlKey: true, keyCode: 229 });
+    await expect(input).toHaveValue(quick);
+    await expect(list.getByRole("listitem")).toHaveCount(0);
     await expect(panel).toContainText("Draft saved on this device");
     expect(await saved(player)).toContain(quick);
     await player.reload();
@@ -115,6 +119,7 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     await button("Delete").click();
     await expect(list.getByRole("listitem")).toHaveCount(0);
     await input.fill(task);
+    await expect(input).toHaveCSS("direction", "rtl");
     await panel.getByRole("checkbox", { name: "Task", exact: true }).check();
     await saveWhileHidden("Add task");
     // A saved row can stay mounted while the player writes. Its actions
@@ -132,6 +137,9 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     await button("Discard draft").click();
     await button("Discard").click();
     await expect(input).toHaveValue("");
+    await panel.getByRole("searchbox").fill("CAFÉ");
+    await expect(list.locator("li > p")).toHaveCSS("direction", "rtl");
+    await expect(list.locator("li > p")).toHaveText(task);
     await panel.getByRole("searchbox").fill("wildwood");
     await expect(list).toContainText(task);
     if (process.env.OTTE_E2E_EVIDENCE === "true") {

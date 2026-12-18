@@ -1,3 +1,4 @@
+import { composingKey, searchKey } from "./player-text.js";
 import { chatReplyParticipants, type ChatMessage } from "@open-tabletop/core";
 import { LockKeyhole, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -30,8 +31,8 @@ export default function ChatWhisperDialog({ settings, userId, names, reply, hasT
     .map((member) => member.user.id));
   const unavailable = [...selection].filter((id) => !available.has(id));
   const label = (id: string) => names.get(id) ?? id;
-  const term = query.trim().toLocaleLowerCase();
-  const visible = [...available].filter((id) => label(id).toLocaleLowerCase().includes(term))
+  const term = searchKey(query.trim());
+  const visible = [...available].filter((id) => searchKey(label(id)).includes(term))
     .sort((a, b) => label(a).localeCompare(label(b)));
 
   useLayoutEffect(() => {
@@ -67,8 +68,8 @@ export default function ChatWhisperDialog({ settings, userId, names, reply, hasT
     </> : <>
       <p>You, the selected members and moderators can read these messages. Whisper stays on in this tab until you end it or leave this seat.</p>
       {participants && <p>Only participants in the original message can receive this reply.</p>}
-      {(available.size > 6 || query) && <input type="search" aria-label="Find a member" placeholder="Find a member" value={query}
-        onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
+      {(available.size > 6 || query) && <input type="search" dir="auto" aria-label="Find a member" placeholder="Find a member" value={query}
+        onKeyDown={(event) => { if (event.key === "Enter" && !composingKey(event.nativeEvent)) event.preventDefault(); }}
         onChange={(event) => setQuery(event.target.value)} />}
       <div className="chat-whisper-choices" role="group" aria-label="Available recipients">
         {unavailable.map((id) => <label key={id}>

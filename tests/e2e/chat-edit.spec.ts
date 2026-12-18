@@ -75,10 +75,16 @@ test("a whisper edit survives a delayed save, a competing tab and a failed retry
       return route.continue();
     });
     await composer.fill(publicDraft);
+    await composer.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    await composer.dispatchEvent("keydown", { key: "Enter", keyCode: 229 });
+    await expect(composer).toHaveValue(publicDraft);
     await start(page);
-    const first = "Meet by the mill " + nonce;
+    const first = "عند الطاحونة · Cafe\u0301 " + nonce;
     const extra = first + " after dark";
     await editor(page).fill(first);
+    await editor(page).dispatchEvent("keydown", { key: "Escape", isComposing: true });
+    await expect(editor(page)).toHaveValue(first);
+    await expect(editor(page)).toHaveCSS("direction", "rtl");
     await save(page).click();
     await expect(row(other).locator(".chat-body")).toHaveText(first, { timeout: 15_000 });
     await expect(save(page)).toBeDisabled();
@@ -94,6 +100,13 @@ test("a whisper edit survives a delayed save, a competing tab and a failed retry
     await commit(page, extra);
 
     await expect(row(other).locator(".chat-body")).toHaveText(extra);
+    await expect(row(other).locator(".chat-body")).toHaveCSS("direction", "rtl");
+    await page.getByRole("button", { name: "Chat log", exact: true }).click();
+    const log = page.getByRole("dialog", { name: "Chat log" });
+    await log.getByRole("searchbox").fill("Café " + nonce);
+    await expect(log.locator(".chat-log-snippet")).toHaveText(extra);
+    await expect(log.locator(".chat-log-snippet")).toHaveCSS("direction", "rtl");
+    await log.getByRole("button", { name: "Close chat log" }).click();
     await start(page);
     const mine = "Use the cellar " + nonce;
     await editor(page).fill(mine);

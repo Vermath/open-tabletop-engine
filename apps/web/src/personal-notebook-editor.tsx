@@ -1,3 +1,4 @@
+import { composingKey } from "./player-text.js";
 import type { Actor, JournalEntry } from "@open-tabletop/core";
 import { ArrowLeft, ArrowUpRight, HardDrive, NotebookPen, PencilLine, Pin, Search, Trash2, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -306,9 +307,9 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
           <button type="button" className="icon-button" aria-label="Delete note" title="Delete note" disabled={dirty || changed}
             onClick={(event) => actions.askDelete(row, event.currentTarget)}><Trash2 size={15} /></button>
         </div>
-        <p>{row.text}</p>
+        <p dir="auto">{row.text}</p>
         {row.link && (source ? <button type="button" className="ghost-button notebook-link" disabled={dirty} onClick={() => actions.follow(source)}>
-          <ArrowUpRight size={15} aria-hidden="true" /> {groups[source.kind]} · {source.name}
+          <ArrowUpRight size={15} aria-hidden="true" /> {groups[source.kind]} · <bdi>{source.name}</bdi>
         </button> : <small>Reference unavailable</small>)}
         {deleting === row.id && <div className="notebook-confirm" role="alert">
           <strong>Delete this {row.task ? "task" : "note"}?</strong>
@@ -325,7 +326,7 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
     <header><NotebookPen size={20} aria-hidden="true" /><h2>Unsaved draft</h2></header>
     <div className="notebook-body">
       <p role="alert" id={storageHint}>The offline shortcut changed. Copy or download this draft before closing.</p>
-      <textarea ref={input} rows={5} readOnly aria-label="Draft text" aria-describedby={storageHint} value={draft.text} />
+      <textarea dir="auto" ref={input} rows={5} readOnly aria-label="Draft text" aria-describedby={storageHint} value={draft.text} />
       {error && <p role="alert">{error}</p>}
       <div className="notebook-actions">
         <button type="button" className="primary-button" onClick={downloadDraft}>Save draft file</button>
@@ -392,12 +393,12 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
             {tooLong ? "Over the 20,000 character limit. Save a draft file or shorten the text to resume autosave."
               : remaining + " characters left"}
           </small>}
-          <textarea ref={input} rows={3} aria-label="Personal note" aria-keyshortcuts="Control+Enter Meta+Enter"
+          <textarea dir="auto" ref={input} rows={3} aria-label="Personal note" aria-keyshortcuts="Control+Enter Meta+Enter"
             value={draft.text} aria-invalid={tooLong || undefined} aria-describedby={remaining <= 200 ? `${storageHint} ${lengthHint}` : storageHint}
             placeholder="A clue, a promise, a question for next time…" autoComplete="off"
             onChange={(event) => changeDraft({ ...draft, text: event.target.value })}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+              if (composingKey(event.nativeEvent) || event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
               event.preventDefault();
               if (!event.repeat) submit();
             }} />
@@ -408,7 +409,7 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
             {Object.entries(groups).map(([kind, label]) => {
               const choices = Array.from(targets.values()).filter((row) => row.kind === kind);
               return !!choices.length && <optgroup key={kind} label={label}>
-                {choices.map((row) => <option key={row.id} value={targetKey(row)}>{row.name}</option>)}
+                {choices.map((row) => <option key={row.id} dir="auto" value={targetKey(row)}>{row.name}</option>)}
               </optgroup>;
             })}
           </select>}
@@ -425,9 +426,9 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
           </div>
         </form>
         {notes.length > 0 && <div className="notebook-search">
-          <label><Search size={15} aria-hidden="true" /><input ref={searchBox} type="search" aria-label="Search my notes" value={search}
+          <label><Search size={15} aria-hidden="true" /><input dir="auto" ref={searchBox} type="search" aria-label="Search my notes" value={search}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && search && !event.nativeEvent.isComposing) {
+              if (event.key === "Escape" && search && !composingKey(event.nativeEvent)) {
                 event.preventDefault();
                 setSearch("");
               }

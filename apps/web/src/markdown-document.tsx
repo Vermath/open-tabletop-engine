@@ -93,17 +93,17 @@ export function MarkdownDocument({ source, label }: { source: string; label?: st
       {blocks.map((block, index) => {
         const key = `${block.kind}:${index}`;
         if (block.kind === "heading") {
-          if (block.level === 1) return <h2 key={key}>{inlineMarkdown(block.text)}</h2>;
-          if (block.level === 2) return <h3 key={key}>{inlineMarkdown(block.text)}</h3>;
-          return <h4 key={key}>{inlineMarkdown(block.text)}</h4>;
+          if (block.level === 1) return <h2 key={key} dir="auto">{inlineMarkdown(block.text)}</h2>;
+          if (block.level === 2) return <h3 key={key} dir="auto">{inlineMarkdown(block.text)}</h3>;
+          return <h4 key={key} dir="auto">{inlineMarkdown(block.text)}</h4>;
         }
-        if (block.kind === "blockquote") return <blockquote key={key}>{inlineMarkdown(block.text)}</blockquote>;
-        if (block.kind === "code") return <pre key={key}><code>{block.text}</code></pre>;
+        if (block.kind === "blockquote") return <blockquote key={key} dir="auto">{inlineMarkdown(block.text)}</blockquote>;
+        if (block.kind === "code") return <pre key={key} dir="auto"><code>{block.text}</code></pre>;
         if (block.kind === "list") {
-          const items = block.items.map((item, itemIndex) => <li key={`${key}:${itemIndex}`}>{inlineMarkdown(item)}</li>);
+          const items = block.items.map((item, itemIndex) => <li key={`${key}:${itemIndex}`} dir="auto">{inlineMarkdown(item)}</li>);
           return block.ordered ? <ol key={key}>{items}</ol> : <ul key={key}>{items}</ul>;
         }
-        return <p key={key}>{inlineMarkdown(block.text)}</p>;
+        return <p key={key} dir="auto">{inlineMarkdown(block.text)}</p>;
       })}
     </article>
   );
