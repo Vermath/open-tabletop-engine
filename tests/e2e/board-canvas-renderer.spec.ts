@@ -346,6 +346,7 @@ test("move feedback stays in reach without displacing a zoomed map", async ({ pa
   expect((await moved).ok()).toBe(true);
   await expect(notice).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: /^Canvas scout moved$/ }).first()).toBeAttached();
+  await expect(piece).toBeFocused();
 });
 
 test("keyboard steps keep a centered token in view and follow it near the edge", async ({ page }) => {

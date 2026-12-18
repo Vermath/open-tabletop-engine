@@ -253,16 +253,49 @@ for (const viewport of viewportCases) {
 test.describe("phone keyboard board movement", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
-  test("moves a focused seeded token without a pointer", async ({ page }) => {
+  async function focusedToken(page: Page) {
     await page.goto("/");
     await page.getByRole("button", { name: "Explore demo" }).click();
     await page.locator(".toolbar").getByRole("button", { name: "Select", exact: true }).click();
 
     const token = page.locator(".scene-board > .token.active-layer").first();
     await expect(token).toBeVisible();
-    const before = await token.evaluate((element) => (element as HTMLElement).style.left);
     await token.focus();
     await expect(token).toBeFocused();
+    return token;
+  }
+
+  test("a failed move can be retried and dismissed by touch after changing phone size", async ({ page }) => {
+    const token = await focusedToken(page);
+    let attempts = 0;
+    await page.route("**/tokens/move", route => {
+      attempts += 1;
+      return route.abort("failed");
+    });
+    await token.press("ArrowRight");
+    const alert = page.locator('.scene-action-failure[role="alert"]');
+    await expect(alert).toBeInViewport({ ratio: 1 });
+
+    // The short layout gives the map and inspector separate screens.
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect(page.locator(".table-grid")).toHaveAttribute("data-short-phone", "true");
+    const show = page.getByRole("button", { name: "Show scene", exact: true });
+    if (await show.isVisible()) await show.tap();
+    for (const name of ["Retry", "Dismiss"]) {
+      const action = alert.getByRole("button", { name });
+      await expect(action).toBeInViewport({ ratio: 1 });
+      const bounds = (await action.boundingBox())!;
+      expect(Math.min(bounds.width, bounds.height)).toBeGreaterThanOrEqual(44);
+      await action.tap();
+    }
+    await expect(alert).toHaveCount(0);
+    expect(attempts).toBe(2);
+    await expect(token).toBeFocused();
+  });
+
+  test("moves a focused seeded token without a pointer", async ({ page }) => {
+    const token = await focusedToken(page);
+    const before = await token.evaluate((element) => (element as HTMLElement).style.left);
     await token.press("ArrowRight");
     await expect.poll(() => token.evaluate((element) => (element as HTMLElement).style.left)).not.toBe(before);
     await expect(page.locator(".scene-viewport .sr-only[role='status']")).toContainText(/moved/);
