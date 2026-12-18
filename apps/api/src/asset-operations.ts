@@ -1,7 +1,7 @@
+import { appendServerAuditLog } from "./server-audit.js";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { basename, extname } from "node:path";
 import {
-  createTimestamped,
   nowIso,
   type AssetSecurityFinding,
   type AssetSecurityScan,
@@ -63,34 +63,6 @@ interface AdminStorageCapableStore extends StateStore {
     [key: string]: unknown;
   };
   runRestoreDrill(options?: SqliteRestoreDrillOptions): Record<string, unknown>;
-}
-
-interface ServerAuditLogInput {
-  campaignId?: string;
-  action: string;
-  targetType: string;
-  targetId?: string;
-  before?: unknown;
-  after?: unknown;
-}
-
-function appendServerAuditLog(
-  store: StateStore,
-  adminUserId: string,
-  input: ServerAuditLogInput,
-): AuditLog {
-  const log = createTimestamped("audit", {
-    campaignId: input.campaignId,
-    actorUserId: adminUserId,
-    actorType: "user" as const,
-    action: input.action,
-    targetType: input.targetType,
-    targetId: input.targetId,
-    before: input.before,
-    after: input.after,
-  }) satisfies AuditLog;
-  store.state.auditLogs.push(log);
-  return log;
 }
 
 function asAdminStorageCapableStore(

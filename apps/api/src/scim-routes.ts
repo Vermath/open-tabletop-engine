@@ -1,3 +1,4 @@
+import { appendServerAuditLog, type ServerAuditLogInput } from "./server-audit.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import {
   createTimestamped,
@@ -24,15 +25,6 @@ const SCIM_ETAG_PATTERN = /^"scim-sha256-[a-f0-9]{64}"$/;
 export interface ScimIdempotencyIdentity {
   userId: string;
   authorizationHash: string;
-}
-
-interface ServerAuditLogInput {
-  campaignId?: string;
-  action: string;
-  targetType: string;
-  targetId?: string;
-  before?: unknown;
-  after?: unknown;
 }
 
 export interface RegisterScimRoutesOptions {
@@ -972,21 +964,6 @@ function scimPatchMemberValue(path: string | undefined, value: unknown): string 
   if (pathMatch) return pathMatch;
   if (isRecord(value) && typeof value.value === "string") return value.value;
   return typeof value === "string" ? value : undefined;
-}
-
-function appendServerAuditLog(store: StateStore, actorUserId: string, input: ServerAuditLogInput): AuditLog {
-  const log = createTimestamped("audit", {
-    campaignId: input.campaignId,
-    actorUserId,
-    actorType: "user" as const,
-    action: input.action,
-    targetType: input.targetType,
-    targetId: input.targetId,
-    before: input.before,
-    after: input.after,
-  }) satisfies AuditLog;
-  store.state.auditLogs.push(log);
-  return log;
 }
 
 function appendSystemAuditLog(store: StateStore, input: ServerAuditLogInput): AuditLog {

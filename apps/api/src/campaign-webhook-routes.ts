@@ -1,3 +1,5 @@
+import { badRequest, notFound, conflict } from "./route-errors.js";
+import { isRecord } from "./route-input.js";
 import { createHash, randomBytes } from "node:crypto";
 import { createId, nowIso, type CampaignWebhookDelivery, type CampaignWebhookEnvelopeV1, type CampaignWebhookEventType, type CampaignWebhookSubscription, type PermissionName } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -50,10 +52,6 @@ export interface CampaignWebhookRouteDependencies {
   ): void;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function sortTimestampsDesc(left: { createdAt: string }, right: { createdAt: string }): number {
   return right.createdAt.localeCompare(left.createdAt);
 }
@@ -70,18 +68,6 @@ function normalizeNonEmptyString(value: unknown): string | undefined {
 function positiveInteger(value: unknown): number | undefined {
   const parsed = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : Number.NaN;
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
-}
-
-function badRequest(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(400).send({ error: "bad_request", message });
-}
-
-function notFound(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(404).send({ error: "not_found", message });
-}
-
-function conflict(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(409).send({ error: "conflict", message });
 }
 
 type CampaignWebhookMutableFields = Pick<CampaignWebhookSubscription, "name" | "url" | "eventTypes" | "enabled">;

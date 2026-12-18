@@ -1,3 +1,4 @@
+import { badRequest, notFound, conflict } from "./route-errors.js";
 import { createId, type Actor, type ActorCalculationExplanation, type CalculationOverride, type PermissionName } from "@open-tabletop/core";
 import { rollFormula } from "@open-tabletop/dice-engine";
 import {
@@ -49,18 +50,6 @@ export interface CalculationOverrideRouteDependencies {
   appendAudit(userId: string, input: CalculationOverrideAuditInput): void;
   broadcastActorUpdated(actor: Actor): void;
   nextRevisionTimestamp(current: string): string;
-}
-
-function badRequest(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(400).send({ error: "bad_request", message });
-}
-
-function notFound(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(404).send({ error: "not_found", message });
-}
-
-function conflict(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(409).send({ error: "conflict", message });
 }
 
 function idempotencyKey(headers: FastifyRequest["headers"]): string | undefined {

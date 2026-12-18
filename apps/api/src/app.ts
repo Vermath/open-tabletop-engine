@@ -1,3 +1,8 @@
+import { isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
+import { badRequest, unauthorized, forbidden, notFound, conflict } from "./route-errors.js";
+import { requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
+import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
+import { type ServerAuditLogInput, appendServerAuditLog } from "./server-audit.js";
 import { campaignCharacterClaimRoster, characterClaimOption } from "./character-claims.js";
 import { exportCharacter, prepareCharacterImport } from "./character-portability.js";
 import { supportsCharacterFiles } from "@open-tabletop/core";
@@ -527,16 +532,6 @@ interface ChatMessageEditBody {
   body?: unknown;
 }
 
-interface ListPaginationQuery {
-  limit?: string;
-  cursor?: string;
-  offset?: string;
-}
-
-type ListPagination = { requested: false } | { requested: true; limit: number; offset: number };
-
-type PaginatedList<T> = { items: T[]; pagination: { limit: number; offset: number; totalCount: number; nextCursor?: string } };
-
 interface McpJsonRpcRequest {
   jsonrpc?: string;
   id?: string | number | null;
@@ -882,8 +877,6 @@ const PLUGIN_EVENT_QUEUE_MAX_PENDING = 256;
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const DEFAULT_RATE_LIMIT_MAX_REQUESTS = 600;
 const AUTH_DUMMY_PASSWORD_HASH = "scrypt:open-tabletop-login-timing:QolQTrS3N3nn0ZKOxvK8ocMGR3Mv14FcDCIpIxcT0PU";
-const LIST_DEFAULT_LIMIT = apiContractPolicy.pagination.defaultLimit;
-const LIST_MAX_LIMIT = apiContractPolicy.pagination.maxLimit;
 const CHAT_MESSAGE_BODY_MAX_LENGTH = apiContractPolicy.chat.messageBodyMaxLength;
 const CHAT_MESSAGE_BODY_VALIDATION_MESSAGE = `Chat message body must be a non-empty string up to ${CHAT_MESSAGE_BODY_MAX_LENGTH} characters`;
 const CHAT_MESSAGE_TYPES = ["plain", "emote", "whisper", "roll", "system", "gm", "ooc", "ai", "plugin"] as const satisfies readonly MessageType[];
@@ -20469,10 +20462,6 @@ function tokenVisionOuterRadius(token: Pick<Token, "visionRadius" | "dimVisionRa
   return Math.max(token.dimVisionRadius ?? token.visionRadius, ...(token.senses ?? []).map((sense) => sense.range));
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function responsePayloadErrorCode(payload: unknown): string | undefined {
   let value = payload;
   if (typeof value === "string" && value.length <= 64 * 1024) {
@@ -20483,10 +20472,6 @@ function responsePayloadErrorCode(payload: unknown): string | undefined {
     }
   }
   return isRecord(value) && typeof value.code === "string" ? value.code : undefined;
-}
-
-function optionalJsonObjectBody(value: unknown): Record<string, unknown> | undefined {
-  return value === undefined ? {} : isRecord(value) ? value : undefined;
 }
 
 function preparedAiTargetSetFailure(reply: FastifyReply, body: Record<string, unknown>, currentTargetSetHash: string, operation: string): FastifyReply | undefined {
@@ -20522,12 +20507,6 @@ function normalizedAiMemorySourceIds(value: unknown): string[] | undefined {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > 50 || !value.every((item) => typeof item === "string" && item.trim().length > 0)) return undefined;
   return [...new Set(value.map((item) => (item as string).trim().slice(0, 160)))];
-}
-
-function normalizedStringIds(value: unknown, maxItems = 100): string[] | undefined {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > maxItems || !value.every((item) => typeof item === "string" && item.trim().length > 0)) return undefined;
-  return [...new Set(value.map((item) => (item as string).trim()))];
 }
 
 function registerRateLimit(app: FastifyInstance, store: StateStore, config: RateLimitConfig): void {
@@ -22581,12 +22560,6 @@ function normalizeOrganizationWorkspacePatch(body: OrganizationWorkspaceDefaults
   return { ok: true, value: patch };
 }
 
-function normalizeNonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed || undefined;
-}
-
 function campaignVisibility(value: unknown, fallback?: Campaign["visibility"]): Campaign["visibility"] | undefined {
   if (value === "private" || value === "invite_only" || value === "public") return value;
   return fallback;
@@ -24177,21 +24150,6 @@ interface AdminAuditLogOptions {
   format: "json" | "ndjson";
 }
 
-interface ServerAuditLogInput {
-  campaignId?: string;
-  action: string;
-  targetType: string;
-  targetId?: string;
-  before?: unknown;
-  after?: unknown;
-}
-
-function appendServerAuditLog(store: StateStore, adminUserId: string, input: ServerAuditLogInput): AuditLog {
-  const log = createTimestamped("audit", { campaignId: input.campaignId, actorUserId: adminUserId, actorType: "user" as const, action: input.action, targetType: input.targetType, targetId: input.targetId, before: input.before, after: input.after }) satisfies AuditLog;
-  store.state.auditLogs.push(log);
-  return log;
-}
-
 function appendWorkerAuditLog(store: StateStore, execution: WorkerJobExecution, input: Omit<ServerAuditLogInput, "before"> & { after?: Record<string, unknown> }): AuditLog {
   const log = createTimestamped("audit", { campaignId: input.campaignId, actorType: "system" as const, action: input.action, targetType: input.targetType, targetId: input.targetId, after: { ...(input.after ?? {}), workerId: execution.workerId, jobId: execution.job.id, jobType: execution.job.type } }) satisfies AuditLog;
   store.state.auditLogs.push(log);
@@ -24487,62 +24445,6 @@ function publicRegistrationEnabled(): boolean {
   if (configured === "true" || configured === "1" || configured === "yes" || configured === "on") return true;
   if (configured === "false" || configured === "0" || configured === "no" || configured === "off") return false;
   return process.env.NODE_ENV !== "production";
-}
-
-function normalizeListPagination(query: ListPaginationQuery): ListPagination | { error: string } {
-  const hasLimit = hasQueryValue(query.limit);
-  const hasCursor = hasQueryValue(query.cursor);
-  const hasOffset = hasQueryValue(query.offset);
-  if (!hasLimit && !hasCursor && !hasOffset) return { requested: false };
-  if (hasCursor && hasOffset) return { error: "Use either cursor or offset, not both" };
-
-  const limit = hasLimit ? parseIntegerQueryValue(query.limit, "Pagination limit") : { value: LIST_DEFAULT_LIMIT };
-  if ("error" in limit) return limit;
-  if (limit.value < 1 || limit.value > LIST_MAX_LIMIT) return { error: `Pagination limit must be an integer from 1 to ${LIST_MAX_LIMIT}` };
-
-  if (hasCursor) {
-    const offset = decodeListCursor(query.cursor);
-    if (offset === undefined) return { error: "Pagination cursor is invalid" };
-    return { requested: true, limit: limit.value, offset };
-  }
-
-  const offset = hasOffset ? parseIntegerQueryValue(query.offset, "Pagination offset") : { value: 0 };
-  if ("error" in offset) return offset;
-  if (offset.value < 0) return { error: "Pagination offset must be a nonnegative integer" };
-  return { requested: true, limit: limit.value, offset: offset.value };
-}
-
-function paginateList<T>(items: T[], pagination: Extract<ListPagination, { requested: true }>): PaginatedList<T> {
-  const pageItems = items.slice(pagination.offset, pagination.offset + pagination.limit);
-  const nextOffset = pagination.offset + pageItems.length;
-  return { items: pageItems, pagination: { limit: pagination.limit, offset: pagination.offset, totalCount: items.length, ...(nextOffset < items.length ? { nextCursor: encodeListCursor(nextOffset) } : {}) } };
-}
-
-function hasQueryValue(value: string | undefined): boolean {
-  return value !== undefined && value !== "";
-}
-
-function parseIntegerQueryValue(value: string | undefined, label: string): { value: number } | { error: string } {
-  if (value === undefined || value === "") return { error: `${label} is required` };
-  if (!/^\d+$/.test(value)) return { error: `${label} must be an integer` };
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed)) return { error: `${label} must be a safe integer` };
-  return { value: parsed };
-}
-
-function encodeListCursor(offset: number): string {
-  return Buffer.from(JSON.stringify({ offset }), "utf8").toString("base64url");
-}
-
-function decodeListCursor(value: string | undefined): number | undefined {
-  if (!value) return undefined;
-  try {
-    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as { offset?: unknown };
-    const offset = parsed.offset;
-    return typeof offset === "number" && Number.isSafeInteger(offset) && offset >= 0 ? offset : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function parseChatMessageCreateBody(value: unknown, reply: FastifyReply): { ok: true; body: ChatMessageCreateBody } | { ok: false; reply: FastifyReply } {
@@ -25529,11 +25431,6 @@ function appendSceneActivationHistory(scene: Scene, input: { activatedAt: string
   history.push({ id: createId("sact"), sceneId: scene.id, activatedAt: input.activatedAt, activatedByUserId: input.activatedByUserId, previousActiveSceneId: input.previousActiveSceneId, deactivatedSceneIds: input.deactivatedSceneIds, source: input.source });
   if (history.length > 20) history.splice(0, history.length - 20);
   scene.activationHistory = history;
-}
-
-function normalizeBoundedText(value: unknown, maxLength: number): string | undefined {
-  if (typeof value !== "string" || value.length > maxLength) return undefined;
-  return value.trim();
 }
 
 function activateSceneForCampaignSession(store: StateStore, scene: Scene, userId: string, activatedAt: string): void {
@@ -28527,11 +28424,6 @@ function headerText(value: string | string[] | undefined): string | undefined {
   return raw ? safeDecodeURIComponent(raw).trim() : undefined;
 }
 
-function opaqueHeaderText(value: string | string[] | undefined): string | undefined {
-  const raw = Array.isArray(value) ? value[0] : value;
-  return raw && raw.length > 0 ? raw : undefined;
-}
-
 function normalizeAssetFolder(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim().slice(0, 80) : undefined;
 }
@@ -28835,19 +28727,11 @@ function storageOperationsForStore(store: StateStore, scheduledBackups?: Storage
   return { provider: "non-sqlite-state-store", supported: false, actionRequired: true, actionReasons: ["sqlite_store_required"], ...(scheduledBackups ? { scheduledBackups } : {}), remediation: "Use the SQLite-backed state store for v1 storage operations, backups, and restore drills." };
 }
 
-function notFound(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(404).send({ error: "not_found", message });
-}
-
 function sendTokenMoveBatchCommandFailure(reply: FastifyReply, failure: TokenMoveBatchCommandFailure): FastifyReply {
   if (failure.kind === "bad_request") return badRequest(reply, failure.message);
   if (failure.kind === "not_found") return notFound(reply, failure.message);
   if (failure.kind === "forbidden") return forbidden(reply, failure.message);
   return staleWriteConflict(reply, failure);
-}
-
-function badRequest(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(400).send({ error: "bad_request", message });
 }
 
 function dndManagedDataBoundaryError<T extends Record<string, unknown>>(
@@ -28858,18 +28742,6 @@ function dndManagedDataBoundaryError<T extends Record<string, unknown>>(
   const blocking = result.issues.find((entry) => !allowReviewedRulesOverride || !entry.code.startsWith("rules."));
   if (!blocking) return undefined;
   return `D&D ${result.source.entityKind} ${result.source.entityId || "(unknown)"} schema ${result.source.schemaVersion} validation failed at ${blocking.path || "/"} (${blocking.code}): ${blocking.message}`;
-}
-
-function unauthorized(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(401).send({ error: "unauthorized", message });
-}
-
-function forbidden(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(403).send({ error: "forbidden", message });
-}
-
-function conflict(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(409).send({ error: "conflict", message });
 }
 
 function compendiumConflictResponse(reply: FastifyReply, conflictState: CompendiumConflict, entry: CompendiumCatalogEntry): FastifyReply {
@@ -29249,15 +29121,6 @@ function requireSceneTacticalMutationGuard(request: FastifyRequest, reply: Fasti
   return true;
 }
 
-function requireExpectedRevision(reply: FastifyReply, input: { resourceType: RevisionResourceType; resourceId: string; currentUpdatedAt: string; expectedUpdatedAt: unknown; current: unknown; label: string }): true | FastifyReply {
-  const expectedUpdatedAt = normalizeNonEmptyString(input.expectedUpdatedAt);
-  if (!expectedUpdatedAt || !Number.isFinite(Date.parse(expectedUpdatedAt))) return badRequest(reply, `${input.label} expectedUpdatedAt must be a valid date-time`);
-  if (expectedUpdatedAt !== input.currentUpdatedAt) {
-    return staleWriteConflict(reply, { resourceType: input.resourceType, resourceId: input.resourceId, expectedUpdatedAt, currentUpdatedAt: input.currentUpdatedAt, current: input.current });
-  }
-  return true;
-}
-
 function actorForCombatant(store: StateStore, campaignId: string, combatant: Pick<Combat["combatants"][number], "actorId" | "tokenId">): Actor | undefined {
   const actorId = combatant.actorId ?? store.state.tokens.find((token) => token.id === combatant.tokenId)?.actorId;
   return actorId ? store.state.actors.find((actor) => actor.id === actorId && actor.campaignId === campaignId) : undefined;
@@ -29615,20 +29478,6 @@ function broadcastControlledCreatureMutation(broadcast: (event: EngineEvent) => 
   for (const combat of result.combats) {
     broadcast(createEvent({ campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
   }
-}
-
-function staleWriteConflict(reply: FastifyReply, input: { resourceType: RevisionResourceType; resourceId: string; expectedUpdatedAt: string; currentUpdatedAt: string; current: unknown }): FastifyReply {
-  const label = input.resourceType === "user" ? "Profile" : input.resourceType === "journal" ? "Journal entry"
-    : input.resourceType.charAt(0).toUpperCase() + input.resourceType.slice(1).replaceAll("_", " ");
-  return reply.code(409).send({ error: "conflict", code: "stale_write", message: `${label} changed after this action was prepared. Review the latest state and retry.`, resourceType: input.resourceType, resourceId: input.resourceId, expectedUpdatedAt: input.expectedUpdatedAt, currentUpdatedAt: input.currentUpdatedAt, current: input.current });
-}
-
-type RevisionResourceType = "card_deck" | "rollable_table" | "actor" | "calculation_override" | "campaign" | "campaign_invite" | "campaign_member" | "campaign_session" | "character_transfer" | "combat" | "content_import" | "item" | "journal" | "organization" | "organization_member" | "plugin_storage" | "scene" | "token" | "user" | "world_record" | "world_relation";
-
-function advanceCampaignAggregateRevision(store: StateStore, campaignId: string): Campaign | undefined {
-  const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId);
-  if (campaign) campaign.updatedAt = nextRevisionTimestamp(campaign.updatedAt);
-  return campaign;
 }
 
 function recoverInterruptedCampaignWebhookDeliveries(store: StateStore): number {

@@ -1,3 +1,5 @@
+import { badRequest, notFound, conflict } from "./route-errors.js";
+import { isRecord } from "./route-input.js";
 import { createEvent, createTimestamped, normalizeJournalEntry, type CampaignSession, type EngineEvent, type JournalEntry, type JournalEntryRevision, type PermissionName, type Scene } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
@@ -59,26 +61,10 @@ export interface CampaignSessionRouteDependencies {
   broadcast(event: EngineEvent): void;
 }
 
-function badRequest(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(400).send({ error: "bad_request", message });
-}
-
-function notFound(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(404).send({ error: "not_found", message });
-}
-
-function conflict(reply: FastifyReply, message: string): FastifyReply {
-  return reply.code(409).send({ error: "conflict", message });
-}
-
 function idempotencyKey(headers: FastifyRequest["headers"]): string | undefined {
   const value = headers["idempotency-key"];
   const text = Array.isArray(value) ? value[0] : value;
   return typeof text === "string" && text.trim() ? text.trim() : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 const SESSION_REPORT_SCHEMA = "otte.session-report/v1";
