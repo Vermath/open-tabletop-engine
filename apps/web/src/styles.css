@@ -12973,6 +12973,8 @@ a:focus-visible {
 }
 
 .session-pulse[data-connection-state="connected"] span {
+  /* Pulse once on connection, then leave a steady light between turns. */
+  animation-iteration-count: 1;
   background: var(--teal);
   box-shadow: 0 0 14px color-mix(in srgb, var(--teal) 62%, transparent);
 }
