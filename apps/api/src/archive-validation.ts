@@ -10,7 +10,7 @@ import { validArchivedTableClock } from "./table-tools.js";
 import { validForegroundCollection } from "./scene-foreground.js";
 import { validDoorAccess } from "./door-offers.js";
 import { pairedLink, validArchivedLevels } from "./scene-levels.js";
-import type { AudioTrack, MapAsset, Scene } from "@open-tabletop/core";
+import type { AudioTrack, MapAsset, Scene, Token } from "@open-tabletop/core";
 import { createHash } from "node:crypto";
 import { sceneGridTypes, emptyState, matchesInlineRoll, validMacroInvitation, validSpeakerName, type Actor, type CampaignArchive, type EngineState, type Item } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID, validateDnd5eSrdActor, validateDnd5eSrdItem } from "@open-tabletop/system-sdk";
@@ -213,6 +213,42 @@ const archiveRecordRules: Partial<Record<keyof EngineState, FieldRule[]>> = {
   fogPresets: [id("campaignId"), name("name"), array("regions"), object("metadata")]
 };
 
+/** Check the archive on its own, then the effective upsert after scoping and
+ * conflict filtering. A retained floor can point at a replaced floor or token. */
+export function archiveLevelIssue(
+  incoming: Pick<EngineState, "scenes" | "tokens">,
+  host?: { state: EngineState; canManage(campaignId: string): boolean },
+) {
+  if (!incoming.scenes.length && !incoming.tokens.length) return;
+  const hasLevels = (scene: Scene): scene is Scene & Required<Pick<Scene, "levels">> => !!scene.levels;
+  const linked = incoming.scenes.filter(hasLevels);
+  const existing = host?.state.scenes.filter(hasLevels) ?? [];
+  if (!linked.length && !existing.length) return;
+  const scenes = new Map(incoming.scenes.map((scene) => [scene.id, scene]));
+  const tokens = new Map(incoming.tokens.map((token) => [token.id, token.sceneId]));
+  if (host) {
+    const edited = new Set(linked.map((scene) => scene.campaignId));
+    for (const scene of existing) {
+      if (scenes.has(scene.id)) edited.add(scene.campaignId);
+      else if (scene.levels.links.some((link) => scenes.has(link.destinationSceneId)) ||
+        scene.levels.arrivals?.some((id) => tokens.has(id))) linked.push(scene);
+    }
+    if (host.state.campaigns.some(({ id }) => edited.has(id) && !host.canManage(id))) return "forbidden";
+    if (!linked.length) return;
+    for (const scene of existing) if (!scenes.has(scene.id)) scenes.set(scene.id, scene);
+    if (linked.some((scene) => scene.levels.arrivals?.length)) {
+      for (const token of host.state.tokens) if (!tokens.has(token.id)) tokens.set(token.id, token.sceneId);
+    }
+  }
+  for (const scene of linked) {
+    for (const link of scene.levels.links) {
+      const other = scenes.get(link.destinationSceneId);
+      if (!other || !pairedLink(scene, link, other)) return "Each passage must join two floors in the same campaign with matching endpoints";
+    }
+    if (scene.levels.arrivals?.some((id) => tokens.get(id) !== scene.id)) return "Each traveller must be on the floor it entered";
+  }
+}
+
 /**
  * Campaign archives are JSON objects and are intentionally extensible, but
  * records that enter EngineState must satisfy the required runtime shape. This
@@ -353,16 +389,11 @@ export function validateCampaignArchiveShape(
     }
   }
   if (sceneRecords.some((scene) => scene.levels)) {
-    const scenes = new Map((sceneRecords as unknown as Scene[]).map((scene) => [scene.id, scene]));
-    const tokens = new Map((Array.isArray(data.tokens) ? data.tokens.filter(isRecord) : []).map((token) => [token.id, token.sceneId]));
-    for (const scene of scenes.values()) {
-      if (!scene.levels) continue;
-      for (const link of scene.levels.links) {
-        const other = scenes.get(link.destinationSceneId);
-        if (!other || !pairedLink(scene, link, other)) return { ok: false, error: "Each passage must join two floors in the same campaign with matching endpoints" };
-      }
-      if (scene.levels.arrivals?.some((id) => tokens.get(id) !== scene.id)) return { ok: false, error: "Each traveller must be on the floor it entered" };
-    }
+    const issue = archiveLevelIssue({
+      scenes: sceneRecords as unknown as Scene[],
+      tokens: Array.isArray(data.tokens) ? data.tokens as Token[] : [],
+    });
+    if (issue) return { ok: false, error: issue };
   }
   for (const scene of sceneRecords) {
     for (const tile of sceneStates(scene).flatMap((state) => Array.isArray(state.foregroundTiles) ? state.foregroundTiles : [])) {

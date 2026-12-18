@@ -6,6 +6,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { archiveForExportScope, archiveWithRegeneratedIds, mergeArchive } from "./archive-operations.js";
+import { CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE } from "./archive-stream.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
 import { prepareSceneDuplication } from "./scene-duplication.js";
 import { planLanding } from "./scene-level-landing.js";
@@ -87,6 +88,92 @@ beforeEach(async () => {
 afterEach(async () => { await app.close(); });
 
 describe("linked floors", () => {
+  const importPath = "/api/v1/import/campaign";
+  const importHeaders = (id = gm) => ({ "x-user-id": id, "idempotency-key": crypto.randomUUID() });
+  const expectedRevision = () => store.state.campaigns[0]!.updatedAt;
+
+  it.each(["json", "stream"])("rejects an older %s floor over a connected pair and allows an independent copy", async (format) => {
+    const streamed = format === "stream";
+    const { scenes, tokens } = store.state;
+    Object.assign(scene(), { gridType: streamed ? "gridless" : "square", gridSize: 42.5, gridOrigin: { x: -4, y: 9 } });
+    store.state.scenes = scenes.filter((row) => row.id !== cellar);
+    store.state.tokens = tokens.filter((row) => row.sceneId !== cellar);
+    const source = await get(campaign + "/export" + (streamed ? "/stream" : ""), gm);
+    expect(source.statusCode).toBe(200);
+    Object.assign(store.state, { scenes, tokens });
+    await connectFloors();
+    const saved = structuredClone(store.state.scenes);
+    const restore = (options: Record<string, string>) => streamed
+      ? app.inject({
+        method: "POST", url: importPath + "/stream?" + new URLSearchParams(options), payload: source.rawPayload,
+        headers: { ...importHeaders(), "content-type": CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE },
+      })
+      : app.inject({
+        method: "POST", url: importPath, headers: importHeaders(),
+        payload: { archive: source.json(), ...options, regenerateIds: options.regenerateIds === "true" },
+      });
+    const revision = expectedRevision();
+    const preview = await restore({ mode: "dry_run", reviewFor: "upsert" });
+    const applied = await restore({ mode: "upsert", expectedUpdatedAt: revision });
+    for (const response of [preview, applied]) {
+      expect(response.statusCode, response.body.slice(0, 200)).toBe(400);
+      expect(response.json().message).toContain("matching endpoints");
+      expect(response.body).not.toContain(cellar);
+    }
+    expect(store.state.scenes).toEqual(saved);
+    expect(expectedRevision()).toBe(revision);
+    expect(store.state.campaignArchiveImportOperations).toHaveLength(0);
+    const skip = await restore({ mode: "dry_run", reviewFor: "skip_conflicts" });
+    expect(skip.statusCode, skip.body.slice(0, 200)).toBe(200);
+    const copy = await restore({ mode: "reject_conflicts", regenerateIds: "true", copyName: "Old tower" });
+    expect(copy.statusCode, copy.body.slice(0, 200)).toBe(200);
+    const restored = store.state.scenes.find((row) => row.campaignId === copy.json().importedCampaignIds[0]);
+    expect(restored).toMatchObject({ gridType: scene().gridType, gridSize: 42.5, gridOrigin: { x: -4, y: 9 } });
+    expect(restored!.levels).toBeUndefined();
+    expect(scene().levels!.links[0]!.destinationSceneId).toBe(cellar);
+  });
+
+  it("checks both ends after conflict filtering and enforces the passage editor's permissions", async () => {
+    await connectFloors();
+    const archive = structuredClone(makeArchive(store.state, scene().campaignId));
+    const restore = (options: object, id = gm) => app.inject({
+      method: "POST", url: importPath, headers: importHeaders(id), payload: { archive, ...options },
+    });
+    expect((await post(ground, remove())).statusCode).toBe(200);
+    store.state.scenes = store.state.scenes.filter((row) => row.id !== cellar);
+    store.state.tokens = store.state.tokens.filter((row) => row.sceneId !== cellar);
+    for (const options of [{ mode: "dry_run", reviewFor: "skip_conflicts" }, { mode: "skip_conflicts", expectedUpdatedAt: expectedRevision() }]) {
+      const response = await restore(options);
+      expect(response.statusCode, response.body.slice(0, 200)).toBe(400);
+      expect(response.json().message).toContain("matching endpoints");
+    }
+    store.state.permissionGrants.push(createTimestamped("grant", {
+      campaignId: scene().campaignId, subjectType: "user", subjectId: player, permissions: ["campaign.update", "scene.update"],
+    }));
+    const denied = await restore({ mode: "upsert", expectedUpdatedAt: expectedRevision() }, player);
+    expect(denied.statusCode, denied.body.slice(0, 200)).toBe(403);
+    expect(denied.json().message).toContain("restore linked floors");
+    expect(denied.body).not.toContain(cellar);
+    expect(scene(cellar)).toBeUndefined();
+    const accepted = await restore({ mode: "upsert", expectedUpdatedAt: expectedRevision() });
+    expect(accepted.statusCode, accepted.body.slice(0, 200)).toBe(200);
+    expect(scene(cellar).levels!.links[0]!.destinationSceneId).toBe(ground);
+  });
+
+  it("protects arrivals on retained floors during token-only restores", async () => {
+    await connectFloors();
+    const archive = structuredClone(makeArchive(store.state, scene().campaignId));
+    expect((await post(ground, travel(), player)).statusCode).toBe(200);
+    const response = await app.inject({
+      method: "POST", url: importPath, headers: importHeaders(),
+      payload: { archive, mode: "upsert", expectedUpdatedAt: expectedRevision(), scope: "selected_collections", collections: ["tokens"] },
+    });
+    expect(response.statusCode, response.body.slice(0, 200)).toBe(400);
+    expect(response.json().message).toContain("Each traveller");
+    expect(token().sceneId).toBe(cellar);
+    expect(scene(cellar).levels!.arrivals).toContain(hero);
+  });
+
   it("keeps prior map IDs private before, during and after linking a location", async () => {
     scene(cellar).activationHistory = [];
     const activate = (id: string) => app.inject({

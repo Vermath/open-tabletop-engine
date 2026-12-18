@@ -375,7 +375,7 @@ import { ArchiveAssetRestoreError, restoreArchivedAssetFiles, restoreStagedArchi
 import { registerDndMonsterVariantRoutes } from "./dnd-monster-variant-routes.js";
 import type { CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
 import { checkArchiveReview } from "./archive-review.js";
-import { campaignArchiveAssetMaxFiles, campaignArchiveEmbeddedAssetMaxBytes, campaignArchiveImportMaxBytes, validateCampaignArchiveShape } from "./archive-validation.js";
+import { archiveLevelIssue, campaignArchiveAssetMaxFiles, campaignArchiveEmbeddedAssetMaxBytes, campaignArchiveImportMaxBytes, validateCampaignArchiveShape } from "./archive-validation.js";
 import { CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE, CampaignArchiveStreamError, ParsedCampaignArchiveStream, assertCampaignArchiveStreamExportSize, createCampaignArchiveStream, isParsedCampaignArchiveStream, parseCampaignArchiveStream } from "./archive-stream.js";
 import { extractPdfTextPages, parsePdfContentImportEntities, pdfContentImportPagePrompt, type PdfTextExtractor, type PdfTextPage } from "./pdf-content-import.js";
 import { PluginPackageError, loadPluginRegistry, pluginPackageIdentityChecksum, type LoadedPlugin, type PluginBridgeRequest, type PluginChatCommandResult, type PluginCommandTokenContext, type PluginInventoryWarning, type PluginRuntimeRegistry } from "./plugin-runtime.js";
@@ -10064,11 +10064,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
 
     const skippedConflicts = mode === "skip_conflicts" ? conflicts : [];
-    const archiveToMerge = mode === "skip_conflicts" ? archiveWithoutConflicts(scopedArchive, conflicts) : scopedArchive;
+    const archiveToMerge = (reviewed.review?.mode ?? mode) === "skip_conflicts" ? archiveWithoutConflicts(scopedArchive, conflicts) : scopedArchive;
     const archiveToRestore = mode === "dry_run" ? scopedArchive : archiveToMerge;
-    const mixIssue = reviewSceneMixImport(store, userId, archiveToRestore);
-    if (mixIssue === "forbidden") return forbidden(reply, "Ask a GM to restore prepared scene mixes.");
-    if (mixIssue) return badRequest(reply, mixSourceError);
+    const scenesAllowed = reviewArchiveScenes(store, reply, userId, archiveToMerge);
+    if (scenesAllowed !== true) return scenesAllowed;
     const operationId = createId("arcimp");
     const stateBeforeImport = store.state;
     preflightArchiveSystemDependencies(stateBeforeImport, archiveToRestore);
@@ -10213,11 +10212,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
 
       const skippedConflicts = mode === "skip_conflicts" ? conflicts : [];
-      const archiveToMerge = mode === "skip_conflicts" ? archiveWithoutConflicts(scopedArchive, conflicts) : scopedArchive;
+      const archiveToMerge = (reviewed.review?.mode ?? mode) === "skip_conflicts" ? archiveWithoutConflicts(scopedArchive, conflicts) : scopedArchive;
       const archiveToRestore = mode === "dry_run" ? scopedArchive : archiveToMerge;
-      const mixIssue = reviewSceneMixImport(store, userId, archiveToRestore);
-      if (mixIssue === "forbidden") return forbidden(reply, "Ask a GM to restore prepared scene mixes.");
-      if (mixIssue) return badRequest(reply, mixSourceError);
+      const scenesAllowed = reviewArchiveScenes(store, reply, userId, archiveToMerge);
+      if (scenesAllowed !== true) return scenesAllowed;
       const operationId = createId("arcimp");
       const stateBeforeImport = store.state;
       preflightArchiveSystemDependencies(stateBeforeImport, archiveToRestore);
@@ -19997,6 +19995,16 @@ function canManageForeground(store: StateStore, userId: string, campaignId: stri
 
 function canManageLevels(store: StateStore, userId: string, campaignId: string): boolean {
   return canManageForeground(store, userId, campaignId) && canCampaign(store, userId, campaignId, "scene.update");
+}
+
+function reviewArchiveScenes(store: StateStore, reply: FastifyReply, userId: string, archive: CampaignArchive): true | FastifyReply {
+  const levelIssue = archiveLevelIssue(archive.data, { state: store.state, canManage: (id) => canManageLevels(store, userId, id) });
+  if (levelIssue === "forbidden") return forbidden(reply, "Ask a GM to restore linked floors.");
+  if (levelIssue) return badRequest(reply, levelIssue + ". Restore the connected floors and travellers together or import a separate copy.");
+  const mixIssue = reviewSceneMixImport(store, userId, archive);
+  if (mixIssue === "forbidden") return forbidden(reply, "Ask a GM to restore prepared scene mixes.");
+  if (mixIssue) return badRequest(reply, mixSourceError);
+  return true;
 }
 
 function canExportLinkedSceneContent(store: StateStore, userId: string, archive: CampaignArchive): boolean {

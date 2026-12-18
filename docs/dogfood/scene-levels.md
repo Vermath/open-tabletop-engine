@@ -28,6 +28,8 @@ Only authorized prep roles receive the scene’s activation history. Players can
 
 Each map is a normal scene. The selected token keeps its ID and character link when its `sceneId` changes. Optional `Scene.levels` records hold paired links and the IDs of travellers who arrived. The server computes lighting and visibility per floor and exposes available choices in `VisionSnapshot.levelOffers`. A player choice contains only the local label, passage type, token ID and link ID. Use a full campaign archive to keep links and the party's positions. Include the assets when transferring map art. Undo is local to a live table. To duplicate a connected location, copy both ends together.
 
+Restoring linked floors into an existing campaign requires the same permissions as editing passages (`campaign.update`, `scene.update` and `token.reveal`). If restoring an older map would leave a passage without its other end or a traveller on the wrong floor, the import stops before changing the table. Restore both floors and their tokens together, or bring the older map into a separate campaign copy.
+
 The TypeScript client exposes `updateSceneLevels(sceneId, command, idempotencyKey)`. The REST endpoint is `POST /api/v1/scenes/{sceneId}/levels`. Send a unique `Idempotency-Key` per intent and the current `expectedUpdatedAt` of the source. Reuse the key and identical body for a retry. The command accepts `connect`, `remove`, `travel` and `undo`. The GM supplies the destination revision for passage edits and party transfers. Player travel uses one token with its current revision. Read a fresh campaign snapshot after a successful command or a `scene.levels.changed` event.
 
 ```json
