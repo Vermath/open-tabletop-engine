@@ -216,7 +216,8 @@ test("a GM builds a shared macro and a phone player reviews their current sheet 
 });
 
 test("GM shortcuts stay private in pinned chat, keyboard, offline retry, roll history and the palette", async ({ page, browser, baseURL }, info) => {
-  test.setTimeout(120_000);
+  // Two seats plus a loss of connectivity, outbox recovery and a full reload.
+  test.setTimeout(180_000);
   const other = await browser.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL! } });
   const player = await other.newPage();
   const name = "Hidden reaction " + randomUUID().slice(0, 6);

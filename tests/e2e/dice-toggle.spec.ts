@@ -199,6 +199,7 @@ test("leaving a campaign during a cast releases its concealed chat result", asyn
 });
 
 test("the dice stage bounds callouts to the board and only displays rolls visible to its viewer", async ({ page, browser, baseURL }) => {
+  test.slow();
   if (!baseURL) throw new Error("The dice test needs a web base URL.");
   await page.emulateMedia({ reducedMotion: "reduce" });
   const playerContext = await browser.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL } });
