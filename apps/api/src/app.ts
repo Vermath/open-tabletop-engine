@@ -407,7 +407,7 @@ import { DND_CHARACTER_REVIEW_DATA_KEY, dndCharacterIsApproved, dndCharacterRevi
 import { migrateDnd5eSrdStoredArmorClassIntent } from "./dnd-armor-class-intent.js";
 import { campaignWebhookEnvelope, campaignWebhookEnvelopeFromDelivery, campaignWebhookEventTypes, campaignWebhookSignedRequest, createCampaignWebhookTransport, isCampaignWebhookEventType, type CampaignWebhookTransport, type CampaignWebhookTransportResult } from "./campaign-webhooks.js";
 import { oidcJsonRequest } from "./oidc-http-security.js";
-import { registerCalculationOverrideRoutes } from "./calculation-override-routes.js";
+import { calculationOverrideReplayAllowed, registerCalculationOverrideRoutes } from "./calculation-override-routes.js";
 import { applyDnd5eSrdCalculationOverridesToRolls, dnd5eSrdActionKind, type Dnd5eSrdCalculationOverrideContext } from "@open-tabletop/system-sdk";
 import { assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo, campaignAssetStorageInfo, createAssetCleanupScheduler, defaultAssetLifecycle, deleteStoredAssetObjects, isAssetDeliverable, isLocalhostRuntimeUrl, isValidAssetSignature, normalizeAssetLifecycleStatus, normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDecodeURIComponent, safeDownloadFileName, scanUploadedAsset, severityRank, signedAssetCacheControl, signedAssetDelivery, sourceStorageForAsset } from "./asset-operations.js";
 import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
@@ -18086,6 +18086,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     const authorizationHash = idempotencyAuthorizationHash(store, request.headers, record.userId);
     if (!authorizationHash || authorizationHash !== record.authorizationHash) return false;
     if (record.userId && !cardDeckReplayAllowed(store, request, record.userId)) return false;
+    if (record.userId && !calculationOverrideReplayAllowed(store, request, record.userId)) return false;
     if (record.userId && !sceneReplayAllowed(store, request, record.userId)) return false;
     Reflect.set(request, idempotencyReplaySymbol, true);
     const replayHeaders = scimReplayResponseHeaders(record.path, record.responseBody, record.statusCode);

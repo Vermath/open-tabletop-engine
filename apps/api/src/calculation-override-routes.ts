@@ -1,8 +1,8 @@
-import { actorItems, canReadActorPrivateData } from "./campaign-record-access.js";
+import { actorItems, canCampaign, canReadActorPrivateData } from "./campaign-record-access.js";
 import { broadcastActorUpdated } from "./campaign-record-write.js";
-import type { ContentRouteDependencies } from "./campaign-route-types.js";
+import type { AuthenticatedCampaignRoutes } from "./campaign-route-types.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
-import { normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
+import { isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { findSystemActor } from "./system-actor-access.js";
 import type { SystemActorParams } from "./system-actor-changes.js";
@@ -18,7 +18,7 @@ import {
   dnd5eSrdCalculationOverrideValueIsValid,
   dnd5eSrdSafeOverrideFormula,
 } from "@open-tabletop/system-sdk";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
 
 export interface CalculationOverrideCreateBody {
@@ -72,6 +72,31 @@ function requireExactRevision(
   });
 }
 
+type CalculationTarget = Pick<CalculationOverride, "actorId" | "campaignId">;
+
+function calculationActor(store: StateStore, { actorId, campaignId }: CalculationTarget) {
+  return store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === campaignId);
+}
+
+/** An ownership transfer or a changed sheet share need not change campaign membership. */
+export function calculationOverrideReplayAllowed(store: StateStore, request: FastifyRequest, userId: string): boolean {
+  const path = request.routeOptions.url;
+  if (path !== "/api/v1/campaigns/:campaignId/actors/:actorId/calculation-overrides" && path !== "/api/v1/calculation-overrides/:overrideId/clear")
+    return true;
+  const params = request.params;
+  if (!isRecord(params)) return false;
+  let target: CalculationTarget | undefined;
+  if (path.endsWith("/clear")) {
+    target = store.state.calculationOverrides.find((candidate) => candidate.id === params.overrideId);
+  } else if (typeof params.actorId === "string" && typeof params.campaignId === "string") {
+    target = { actorId: params.actorId, campaignId: params.campaignId };
+  }
+  const actor = target && calculationActor(store, target);
+  return Boolean(
+    actor && canCampaign(store, userId, actor.campaignId, "actor.update") && canReadActorPrivateData(store, userId, actor.campaignId, actor),
+  );
+}
+
 function rawExplanation(store: StateStore, actor: Actor): ActorCalculationExplanation {
   return dnd5eSrdCalculationExplanation(actor, actorItems(store, actor));
 }
@@ -87,11 +112,8 @@ function applyCalculationOverrides(
   return applyDnd5eSrdCalculationOverridesToExplanation(explanation, buildDnd5eSrdCalculationOverrideContext(explanation, overrides));
 }
 
-export function registerCalculationOverrideRoutes(
-  app: FastifyInstance,
-  dependencies: Omit<ContentRouteDependencies, "requireCampaignActiveOrganization">,
-): void {
-  const { store, broadcast, requireCampaignPermission, requireUser, currentUserId } = dependencies;
+export function registerCalculationOverrideRoutes(app: FastifyInstance, dependencies: AuthenticatedCampaignRoutes): void {
+  const { store, broadcast, requireCampaignPermission, requireUser } = dependencies;
 
   app.get<{ Params: SystemActorParams }>(
     "/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/calculation-explanation",
@@ -116,9 +138,7 @@ export function registerCalculationOverrideRoutes(
       if (allowed !== true) return allowed;
       const userId = requireUser(store, reply, request.headers);
       if (typeof userId !== "string") return userId;
-      const actor = store.state.actors.find(
-        (candidate) => candidate.id === request.params.actorId && candidate.campaignId === request.params.campaignId,
-      );
+      const actor = calculationActor(store, request.params);
       if (!actor) return notFound(reply, "Actor not found");
       if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
       return actorOverrides(store, actor).sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id));
@@ -132,10 +152,11 @@ export function registerCalculationOverrideRoutes(
       if (allowed !== true) return allowed;
       if (!normalizeNonEmptyString(opaqueHeaderText(request.headers["idempotency-key"])))
         return badRequest(reply, "Calculation override creation requires an Idempotency-Key header");
-      const actor = store.state.actors.find(
-        (candidate) => candidate.id === request.params.actorId && candidate.campaignId === request.params.campaignId,
-      );
+      const actor = calculationActor(store, request.params);
       if (!actor) return notFound(reply, "Actor not found");
+      const userId = requireUser(store, reply, request.headers);
+      if (typeof userId !== "string") return userId;
+      if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
       if (actor.systemId !== DND_5E_SRD_SYSTEM_ID)
         return badRequest(reply, "Calculation overrides are currently available only for the D&D 5.5e SRD system");
       const actorRevision = requireExactRevision(reply, {
@@ -179,7 +200,6 @@ export function registerCalculationOverrideRoutes(
         (candidate) => candidate.actorId === actor.id && candidate.fieldId === field.id && !candidate.clearedAt,
       );
       if (active) return conflict(reply, "This calculation field already has an active override; clear it before creating another");
-      const userId = currentUserId(store, request.headers)!;
       const changedAt = nextRevisionTimestamp(actor.updatedAt);
       const override: CalculationOverride = {
         id: createId("calc_override"),
@@ -220,8 +240,11 @@ export function registerCalculationOverrideRoutes(
       if (allowed !== true) return allowed;
       if (!normalizeNonEmptyString(opaqueHeaderText(request.headers["idempotency-key"])))
         return badRequest(reply, "Clearing a calculation override requires an Idempotency-Key header");
-      const actor = store.state.actors.find((candidate) => candidate.id === override.actorId && candidate.campaignId === override.campaignId);
+      const actor = calculationActor(store, override);
       if (!actor) return notFound(reply, "Calculation override actor not found");
+      const userId = requireUser(store, reply, request.headers);
+      if (typeof userId !== "string") return userId;
+      if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
       const overrideRevision = requireExactRevision(reply, {
         resourceType: "calculation_override",
         resourceId: override.id,
@@ -243,7 +266,6 @@ export function registerCalculationOverrideRoutes(
       if (override.clearedAt) return conflict(reply, "Calculation override is already cleared");
       const reason = boundedText(request.body?.reason, 500);
       if (!reason) return badRequest(reply, "Calculation override clear reason must be 1-500 characters");
-      const userId = currentUserId(store, request.headers)!;
       const before = structuredClone(override);
       const changedAt = nextRevisionTimestamp(override.updatedAt > actor.updatedAt ? override.updatedAt : actor.updatedAt);
       override.clearedAt = changedAt;
