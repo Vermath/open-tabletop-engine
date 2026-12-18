@@ -34,11 +34,12 @@ interface DockProps {
   selectedScene?: Scene;
   hasPermission(permission: PermissionName): boolean;
   runAction(label: string, action: () => Promise<void>): Promise<void>;
+  onBoardImages?(): void;
   onPlace(asset: MapAsset, count: number): Promise<void>;
   onBackground(asset: MapAsset): Promise<void>;
 }
 
-export function CanvasAssetDock({ picker, selectedScene, hasPermission, runAction, onPlace, onBackground }: DockProps) {
+export function CanvasAssetDock({ picker, selectedScene, hasPermission, runAction, onBoardImages, onPlace, onBackground }: DockProps) {
   const {
     selectedCanvasAsset, setCanvasAssetId, setCanvasAssetDragging, canvasAssetFolder, setCanvasAssetFolder,
     canvasAssetFolderOptions, visibleCanvasImageAssets, canvasAssetSearch, setCanvasAssetSearch,
@@ -51,6 +52,9 @@ export function CanvasAssetDock({ picker, selectedScene, hasPermission, runActio
           <Upload size={15} /> Assets
         </summary>
         <div className="canvas-asset-dock-body">
+          {onBoardImages && <button type="button" className="ghost-button" onClick={() => onBoardImages()}>
+            <Upload aria-hidden="true" size={15} /> Add or paste an image
+          </button>}
           <select aria-label="Canvas asset folder" value={canvasAssetFolder} onChange={(event) => { setCanvasAssetFolder(event.target.value); setCanvasAssetId(""); }}>
             <option value="all">All asset folders</option>
             {canvasAssetFolderOptions.map((folder) => (

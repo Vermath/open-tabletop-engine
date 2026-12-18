@@ -39,7 +39,9 @@ import { templateTargets, tokenCenter } from "@open-tabletop/core";
 export { tokenCenter };
 import { aimArea, type TemplateBrush } from "./templates/aim.js";
 import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
-import { hasTokenDropData, readTokenDropData, type TokenDropPayload } from "./token-drag.js";
+import type { TokenDropPayload } from "./token-drag.js";
+import type { BoardImages } from "./board-image-import.js";
+import { boardDropEvents } from "./board-drop.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { DynamicVisibilityMask } from "./scene-visibility-mask.js";
 import { useMapMemory } from "./scene-memory-view.js";
@@ -54,7 +56,6 @@ import { useInterfacePresence } from "./interface-presence.js";
 import { preferredMapRenderer, useBoardCanvasLayers } from "./board-canvas-layers.js";
 import { BoardDarknessLayer, BoardDifficultTerrainLayer, BoardLightingLayer, BoardStructureHandles, BoardVisionMaskLayer, BoardWallLayer, type BoardStructureHandlers } from "./board-layers.js";
 import { useStableHandlers, useStructurallyStable } from "./board-render-stability.js";
-import { readPinDrag, scenePinMime } from "./scene-pin-drag.js";
 import { ForegroundTools, type SceneForegroundProps } from "./scene-foreground-editor.js";
 import { SceneLevelMarkers, SceneLevelTools } from "./scene-level-tools.js";
 import type { SceneLevelProps } from "./scene-level-client.js";
@@ -295,7 +296,7 @@ export function MapLayerStack(props: { scene?: Scene; showGeometry?: boolean; on
 }
 
 
-export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & DoorProps & { boardOverlay?: React.ReactNode; boardFrame?: BoardFrame; showGeometry?: boolean; tableSignals?: TableSignals; canShareRuler?: boolean; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibration?: GridAlignment; templateShape: SceneTemplateShape; templateBrush?: TemplateBrush; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean | "reveal"): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
+export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & DoorProps & { boardOverlay?: React.ReactNode; boardFrame?: BoardFrame; showGeometry?: boolean; tableSignals?: TableSignals; canShareRuler?: boolean; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibration?: GridAlignment; templateShape: SceneTemplateShape; templateBrush?: TemplateBrush; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onBoardImages?: BoardImages; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean | "reveal"): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
   boardRenderCounts.scene += 1;
   const [showTokenNames, setShowTokenNames] = useState(false);
   useEffect(() => {
@@ -1346,6 +1347,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       <p id={keyboardInstructionsId} className="sr-only">
         {props.readOnly ? "Read-only player map. Scroll to zoom and drag to pan." : "Scroll to zoom the map and right-drag to pan it. Focus a movable token and use arrow keys to move it by one cell. Use Page Up and Page Down for the other hex directions. Hold Shift for one-pixel movement and press Shift+F10 for token actions. For measurement, drawing, fog, and calibration tools, focus the board, use arrow keys to position the cursor, Enter or Space to start and finish, and Escape to cancel."}
         {measuringRoute && " Shift Enter pins a ruler waypoint. Backspace removes the last one."}
+        {props.onBoardImages && " Drop or paste an image to preview it before placing it."}
       </p>
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{keyboardStatus}</span>
       <div
@@ -1364,38 +1366,15 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         tabIndex={0}
         onKeyDown={props.readOnly ? undefined : handleBoardKeyDown}
         onPointerDownCapture={takeOverBoardWithPointer}
-      onDragEnter={(event) => {
-        if (calibrationActive || !props.canDropToken || props.fogBrushMode || props.annotationTool || !hasTokenDropData(event.dataTransfer)) return;
-        event.preventDefault();
-        setDropActive(true);
-      }}
-      onDragOver={(event) => {
-        if (props.onSavePin && event.dataTransfer.types.includes(scenePinMime)) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; return; }
-        if (calibrationActive || !props.canDropToken || props.fogBrushMode || props.annotationTool || !hasTokenDropData(event.dataTransfer)) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "copy";
-        if (!dropActive) setDropActive(true);
-      }}
-      onDragLeave={(event) => {
-        if (isClientPointInsideBoard(event.clientX, event.clientY)) return;
-        setDropActive(false);
-      }}
-      onDrop={(event) => {
-        setDropActive(false);
-        const target = props.onSavePin && readPinDrag(event.dataTransfer);
-        if (target) {
-          event.preventDefault();
-          const point = boardPoint(event.clientX, event.clientY);
-          if (point) selectPin({ kind: "add", target, point });
-          return;
-        }
-        if (calibrationActive || !props.canDropToken || props.fogBrushMode || props.annotationTool) return;
-        const payload = readTokenDropData(event.dataTransfer);
-        const point = boardPoint(event.clientX, event.clientY);
-        if (!payload || !point) return;
-        event.preventDefault();
-        void mutationAction.runAction(`Place ${payload.name ?? "token"}`, () => props.onTokenDrop(payload, point));
-      }}
+        {...boardDropEvents({
+          enabled: !props.readOnly && !props.visionPreviewLabel && !calibrationActive && !props.fogBrushMode && !props.annotationTool,
+          active: dropActive, setActive: setDropActive, point: boardPoint, contains: isClientPointInsideBoard,
+          images: props.onBoardImages,
+          pin: props.onSavePin ? (target, point) => selectPin({ kind: "add", target, point }) : undefined,
+          token: props.canDropToken ? (payload, point) => {
+            void mutationAction.runAction(`Place ${payload.name ?? "token"}`, () => props.onTokenDrop(payload, point));
+          } : undefined
+        })}
       onPointerDown={(event) => {
         const point = boardPoint(event.clientX, event.clientY);
         if (!point) return;

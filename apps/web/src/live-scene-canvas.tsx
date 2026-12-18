@@ -7,7 +7,7 @@ import { useReconciledVision, type VisionReconciliation } from "./vision-reconci
 const MemoizedSceneCanvas = memoWithEventProps(SceneCanvas, [
   "onSelect", "onInspectToken", "onSelectMany", "onSelectBackgroundAsset",
   "onClearSelection", "onMoved", "onTokenMovePersist", "onTokenResizePersist",
-  "onTokenResizeCommit", "onTokenLayerCycle", "onTokenDrop", "onFogStroke", "onAnnotationCreate",
+  "onTokenResizeCommit", "onTokenLayerCycle", "onTokenDrop", "onBoardImages", "onFogStroke", "onAnnotationCreate",
   "onLevelCommand", "onSelectLevel", "onCreateLevel",
   "onDoorInteraction",
   "onOpenLamp", "onSwitchLamp",

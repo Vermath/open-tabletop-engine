@@ -101,7 +101,7 @@ export function tableShortcut(event: BoardKeyboardEventLike, state: TableShortcu
   if (state.canUpdateScene && Object.hasOwn(editTools, key)) return editTools[key as keyof typeof editTools];
 }
 
-function isEditableShortcutTarget(target: unknown): boolean {
+export function isEditableShortcutTarget(target: unknown): boolean {
   if (!target || typeof target !== "object") return false;
   const candidate = target as { tagName?: unknown; isContentEditable?: unknown };
   if (candidate.isContentEditable === true) return true;
