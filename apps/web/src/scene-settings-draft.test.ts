@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
-import { changedSceneSettings, creationDraftKey, editSettings, newSceneDraft, sceneSettings, settingsDraftKey, validNewSceneDraft, validSettingsDraft } from "./scene-settings-draft.js";
+import { changedSceneSettings, creationDraftKey, editSettings, newSceneDraft, sceneSettings, settingsDraftKey, storedSceneEdits, validNewSceneDraft, validSettingsDraft } from "./scene-settings-draft.js";
 
 const snapshot = createBlankCanvasDemoSnapshot();
 const scene = snapshot.scenes[0]!;
@@ -29,7 +29,22 @@ describe("scene manager device draft", () => {
     expect(settingsDraftKey(scene, { ...member, id: "new-seat" })).not.toEqual(key);
     expect(settingsDraftKey(scene, { ...member, role: "player" })).not.toEqual(key);
     expect(settingsDraftKey(scene, { ...member, createdAt: "new-seat" })).not.toEqual(key);
+    const reappointed = { ...member, updatedAt: "new-grant" };
+    expect(settingsDraftKey(scene, reappointed)).not.toEqual(key);
+    expect(creationDraftKey(scene.campaignId, reappointed)).not.toEqual(creationDraftKey(scene.campaignId, member));
     expect(settingsDraftKey({ ...scene, createdAt: "new-scene" }, member)).not.toEqual(key);
+  });
+
+  it("requires fresh activation while still flagging a change in the currently active map", () => {
+    const privateScene = { ...scene, active: false };
+    const draft = editSettings(privateScene, { active: true, name: "Waiting room" })!;
+    expect(validSettingsDraft(draft, scene.id)).toBe(false);
+    const saved = storedSceneEdits(draft)!;
+    expect(saved.changes).toEqual({ name: "Waiting room" });
+    expect(validSettingsDraft(saved, scene.id)).toBe(true);
+    expect(draft.changes.active).toBe(true);
+    expect(changedSceneSettings({ ...scene, updatedAt: "activated" }, saved)).toEqual(["active scene"]);
+    expect(storedSceneEdits(editSettings(privateScene, { active: true }))).toBeUndefined();
   });
 
   it("replays just the edited keys and clears the draft when the user reverts them", () => {
@@ -50,7 +65,7 @@ describe("scene manager device draft", () => {
     const draft = editSettings(scene, { folder: "Dawn" })!;
     expect(validSettingsDraft(draft, "other")).toBe(false);
     expect(validSettingsDraft({ ...draft, before: { name: scene.name } }, scene.id)).toBe(false);
-    for (const changes of [{}, { width: Infinity }, { name: [] }, { active: 1 }, { gridType: "unknown" }, { visibilityMode: "private" }, { walls: [] }]) {
+    for (const changes of [{}, "invalid", null, { width: Infinity }, { name: [] }, { active: 1 }, { gridType: "unknown" }, { visibilityMode: "private" }, { walls: [] }]) {
       expect(validSettingsDraft({ ...draft, changes }, scene.id)).toBe(false);
     }
   });

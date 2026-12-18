@@ -9,7 +9,7 @@ import { MapThumbnail } from "./animated-map.js";
 import { createPreparedSceneMap, newPreparedSceneMapPayload, reviewSceneMapPreparation, type useSceneMapPreparation } from "./scene-map-preparation.js";
 import { sceneMapConfigurationChanged, sceneMapConfigurationMetadata } from "./scene-background-calibration.js";
 import { normalizeSceneGridType, normalizeSceneVisibilityMode, SceneGridFields, SceneVisibilityField, sceneGridSummary } from "./scene-grid-fields.js";
-import { changedSceneSettings, editSettings, sceneSettings, settingsDraftKey, validSettingsDraft, type SceneSettingsDraft } from "./scene-settings-draft.js";
+import { changedSceneSettings, editSettings, sceneSettings, settingsDraftKey, storedSceneEdits, validSettingsDraft, type SceneSettingsDraft } from "./scene-settings-draft.js";
 import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import { formatNumber } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -73,7 +73,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
   const { sceneDuplicationBusy, runSceneDuplication, removeFromSelection } = library;
   const draftKey = blankCanvasDemoOpen ? undefined : settingsDraftKey(selectedScene, options.editingSeat);
   const [stored, setChanges, device] = useDeviceDraft<SceneSettingsDraft | null>(draftKey, null,
-    (value): value is SceneSettingsDraft => validSettingsDraft(value, selectedScene?.id), (value) => value ?? undefined);
+    (value): value is SceneSettingsDraft => validSettingsDraft(value, selectedScene?.id), storedSceneEdits);
   const pending = stored && stored.sceneId === selectedScene?.id ? stored : null;
   const sceneEditDirty = !!pending;
   const draft = { ...sceneSettings(selectedScene), ...pending?.changes };

@@ -27,13 +27,14 @@ export interface SceneSettingsDraft {
 }
 
 export function settingsDraftKey(scene?: Scene, seat?: CampaignMemberInfo) {
-  if (!scene || !seat || scene.campaignId !== seat.campaignId || !seat.permissions.includes("scene.update")) return;
-  return localDraftKeyForSeat("scene-settings", seat, scene.id, scene.createdAt);
+  if (!scene || !seat?.updatedAt || scene.campaignId !== seat.campaignId ||
+      !seat.permissions.includes("scene.read") || !seat.permissions.includes("scene.update")) return;
+  return localDraftKeyForSeat("scene-settings", seat, seat.updatedAt, scene.id, scene.createdAt);
 }
 
 export function creationDraftKey(campaignId?: string, seat?: CampaignMemberInfo) {
-  if (!seat || !campaignId || campaignId !== seat.campaignId || !seat.permissions.includes("scene.create")) return;
-  return localDraftKeyForSeat("scene-create", seat);
+  if (!seat?.updatedAt || !campaignId || campaignId !== seat.campaignId || !seat.permissions.includes("scene.create")) return;
+  return localDraftKeyForSeat("scene-create", seat, seat.updatedAt);
 }
 
 export function newSceneDraft() {
@@ -73,7 +74,15 @@ export function validSettingsDraft(value: unknown, sceneId?: string): value is S
   if (!value || typeof value !== "object" || !sceneId) return false;
   const draft = value as Partial<SceneSettingsDraft>;
   return Object.keys(draft).length === 4 && draft.sceneId === sceneId && typeof draft.revision === "string" &&
-    validFields(draft.before, false) && validFields(draft.changes, true);
+    validFields(draft.before, false) && !!draft.changes && validFields(draft.changes, true) && !Object.hasOwn(draft.changes, "active");
+}
+
+/** Live status in the baseline still detects a concurrent activation. The
+ * user's pending decision to publish a scene belongs only to this form. */
+export function storedSceneEdits(draft: SceneSettingsDraft | null) {
+  if (!draft) return;
+  const { active: _active, ...changes } = draft.changes;
+  return Object.keys(changes).length ? { ...draft, changes } : undefined;
 }
 
 /** Keep just the changed fields on top of the authoritative scene. A

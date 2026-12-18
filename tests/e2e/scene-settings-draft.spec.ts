@@ -114,6 +114,20 @@ test("restored scene setup stays private until submitted and never restores acti
     await button(setup, "Discard new scene draft").click();
     await expect(setup.getByLabel("Scene name")).toHaveValue("");
     expect(await draft()).toBeUndefined();
+    const editForm = page.getByRole("form", { name: "Edit scene " + title, exact: true });
+    const activate = editForm.getByLabel("Activate for players on save");
+    await editForm.getByLabel("Edit scene folder").fill("Secret staircase");
+    await activate.check();
+    await expect(activate).toBeChecked();
+    await page.reload();
+    await expectEmberTable(page);
+    const manager = await edit(page);
+    const tab = manager.locator(".scene-tab").filter({ hasText: title });
+    if (await tab.getAttribute("aria-pressed") !== "true") await tab.click();
+    await expect(editForm.getByLabel("Edit scene folder")).toHaveValue("Secret staircase");
+    await expect(activate).not.toBeChecked();
+    await button(editForm, "Discard").click();
+    expect(await (await request.get(tableApi + "/scenes/" + shared.id, { headers: gm })).json()).toMatchObject({ active: false, folder: "Secret floor" });
   } finally {
     for (const added of created.reverse()) {
       const url = tableApi + "/scenes/" + added.id;
