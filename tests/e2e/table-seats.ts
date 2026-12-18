@@ -20,5 +20,15 @@ export async function tableSeat(page: Page, seat: "gm" | "player", address = "/"
 /** The first visitor also waits for the dev server to compile the workspace.
  * Keep ordinary interaction assertions on their shorter default timeout. */
 export async function expectEmberTable(page: Page) {
+  // Vite's experimental lazy bundler can send its fallback document during a
+  // cold reload. A different tab may consume the only HMR reload notification.
+  const bundling = page.getByRole("heading", { name: "Bundling in progress", exact: true });
+  if (await bundling.isVisible()) {
+    try { await bundling.waitFor({ state: "hidden", timeout: 3_000 }); }
+    catch (error) {
+      if (!await bundling.isVisible()) throw error;
+      await page.reload();
+    }
+  }
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault", { timeout: 20_000 });
 }
