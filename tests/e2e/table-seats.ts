@@ -2,6 +2,13 @@ import { expect, type Page } from "@playwright/test";
 
 export const tableApi = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}/api/v1`;
 
+/** Vite calls the fixture API directly. The built client uses the web server's same-origin proxy. */
+export function tableRoute(endpoint: string) {
+  const proxy = new URL(endpoint);
+  proxy.port = process.env.OTTE_E2E_WEB_PORT ?? "5174";
+  return (candidate: string | URL) => String(candidate) === endpoint || String(candidate) === proxy.href;
+}
+
 /** Each seat needs a separate BrowserContext. Use the project's disposable API fixture. */
 export async function tableSeat(page: Page, seat: "gm" | "player", address = "/") {
   const response = await page.request.post(tableApi + "/auth/login", { data: { email: seat + "@example.test" } });

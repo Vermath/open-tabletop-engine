@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { LibraryCopyReceipt } from "../../packages/api-contracts/src/library-copy.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const route = tableApi + "/campaigns/camp_demo/library-copy";
+const copyRequest = tableRoute(route);
 
 async function post(page: Page, path: string, data: object) {
   const response = await page.request.post(tableApi + path, {
@@ -100,7 +101,7 @@ test("review private journal links and independent art before copying between ca
     await expect(button("Copy selected items")).toBeDisabled();
     await dialog.getByRole("checkbox", { name: /I reviewed the copies/ }).check();
     await evidence(page, dialog, info, "library-review");
-    const result = page.waitForResponse((response) => response.request().method() === "POST" && response.url() === route);
+    const result = page.waitForResponse((response) => response.request().method() === "POST" && copyRequest(response.url()));
     await button("Copy selected items").click();
     const response = await result;
     expect(response.status(), (await response.text()).slice(0, 190)).toBe(201);
@@ -151,7 +152,7 @@ test("phone selection survives a stale source and an exact retry recovers one in
   await dialog.getByRole("checkbox", { name: /I reviewed the copies/ }).check();
   await evidence(page, dialog, info, "library-phone-review");
   let lost = "";
-  await page.route(route, async (intercept) => {
+  await page.route(copyRequest, async (intercept) => {
     if (intercept.request().method() !== "POST" || lost) return intercept.continue();
     const response = await intercept.fetch();
     expect(response.status(), (await response.text()).slice(0, 180)).toBe(201);
@@ -160,7 +161,7 @@ test("phone selection survives a stale source and an exact retry recovers one in
   });
   await button("Copy selected items").click();
   await expect(dialog.getByRole("alert")).toContainText("Retry this same selection");
-  const replay = page.waitForResponse((response) => response.url() === route && response.request().method() === "POST");
+  const replay = page.waitForResponse((response) => copyRequest(response.url()) && response.request().method() === "POST");
   await button("Retry copy").click();
   expect((await replay).request().headers()["idempotency-key"]).toBe(lost);
   await expect(dialog.getByText("Copied to The Ember Vault")).toBeVisible();

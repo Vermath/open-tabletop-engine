@@ -3,9 +3,10 @@ import { expect, test, type Page } from "@playwright/test";
 import type { ChatMessage } from "../../packages/core/src/types.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { capture } from "./map-drawing.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const url = tableApi + "/chat/messages";
+const chatRequest = tableRoute(url);
 const composer = (seat: Page) => seat.getByRole("textbox", { name: "Chat message", exact: true });
 const draft = (seat: Page) => seat.getByRole("status", { name: "Chat reply target" });
 const message = (seat: Page, body: string) => seat.locator(".chat-rail-stream article").filter({
@@ -23,7 +24,7 @@ test("a GM replies to a player privately and the phone keeps that audience throu
   const secret = "I sign the warning " + randomUUID().slice(0, 6);
   const posts: ChatMessage[] = [];
   const sent = async (seat: Page, send: () => Promise<unknown>) => {
-    const received = seat.waitForResponse((res) => res.url() === url && res.request().method() === "POST", { timeout: 20_000 });
+    const received = seat.waitForResponse((res) => chatRequest(res.url()) && res.request().method() === "POST", { timeout: 20_000 });
     await send();
     const response = await received;
     expect(response.ok(), await response.text()).toBe(true);

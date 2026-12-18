@@ -3,9 +3,10 @@ import { expect, test, type Page } from "@playwright/test";
 import type { ChatMessage } from "../../packages/core/src/types.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { capture } from "./map-drawing.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const chatUrl = tableApi + "/chat/messages";
+const chatRequest = tableRoute(chatUrl);
 const composer = (page: Page) => page.getByRole("textbox", { name: "Chat message", exact: true });
 const preview = (page: Page) => page.locator(".chat-inline-preview");
 const result = (page: Page, text: string) => page.locator(".chat-roll-card").filter({
@@ -19,7 +20,7 @@ test("rolls only on confirmation and keeps one verifiable result through private
   const player = await phone.newPage();
   const posts: ChatMessage[] = [];
   const send = async (seat: Page, action: () => Promise<unknown>, confirmed = true) => {
-    const pending = seat.waitForResponse((res) => res.url() === chatUrl && res.request().method() === "POST");
+    const pending = seat.waitForResponse((res) => chatRequest(res.url()) && res.request().method() === "POST");
     await action();
     const response = await pending;
     expect(response.ok(), await response.text()).toBe(true);
