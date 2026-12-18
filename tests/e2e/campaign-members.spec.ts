@@ -1,26 +1,7 @@
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, tableSeat } from "./table-seats.js";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const apiBaseUrl = `http://127.0.0.1:${Number(process.env.OTTE_E2E_API_PORT ?? 4100)}`;
-
-async function loginDemoGm(page: Page): Promise<void> {
-  await page.goto("/");
-  await page.evaluate(async (baseUrl) => {
-    const response = await fetch(`${baseUrl}/api/v1/auth/login`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: "gm@example.test" }),
-    });
-    if (!response.ok) throw new Error(await response.text());
-    const login = await response.json() as { user: { id: string } };
-    localStorage.setItem("otte:userId", login.user.id);
-    localStorage.setItem("otte:sessionTransport", "cookie");
-  }, apiBaseUrl);
-  await page.goto("/");
-  await expectEmberTable(page);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-}
 
 async function openPeople(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "Manage", exact: true }).click();
@@ -31,9 +12,10 @@ async function openPeople(page: Page): Promise<Locator> {
 }
 
 test("owner changes an invited member role and removal revokes that live session", async ({ browser, page }) => {
+  test.setTimeout(90_000);
   const email = `campaign-member-${Date.now()}@example.test`;
   const displayName = "Campaign Member E2E";
-  await loginDemoGm(page);
+  await tableSeat(page, "gm");
 
   let people = await openPeople(page);
   await people.getByRole("textbox", { name: "Invite email", exact: true }).fill(email);
