@@ -117,6 +117,31 @@ async function receiving(page: Page) {
   });
 }
 
+// Validate the pixels presented to the guest, including scaling, video layout
+// and decoding. The first frame after replacing a track may still be blank.
+async function chartIsVisible(guest: Seat) {
+  const frame = await guest.remote.locator("video").screenshot({ timeout: 3_000 });
+  return guest.page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + data;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 144;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const pixels = ctx.getImageData(50, 32, 156, 65).data;
+    let green = 0;
+    let lettering = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const red = pixels[i]!, g = pixels[i + 1]!, b = pixels[i + 2]!;
+      if (g > 42 && g > red + 14 && g > b + 4) green++;
+      if (red > 140 && g > 120 && b < red - 12) lettering++;
+    }
+    return green > 6_000 && lettering > 50;
+  }, frame.toString("base64"));
+}
+
 async function inviteAside(gm: Seat) {
   await gm.button("Private conversation").click();
   await gm.panel.getByRole("checkbox").check();
@@ -173,6 +198,7 @@ test("two real peers join muted, share media, step aside privately and return wi
       const [r, g, b] = ctx.getImageData(100, 100, 1, 1).data;
       return g! > 42 && g! > r! && g! > b!;
     }), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => chartIsVisible(guest), { timeout: 20_000 }).toBe(true);
     await proof(guest, info, "table-call-shared-phone");
     await proof(gm, info, "table-call-share");
     await gm.button("Minimize table call").click();
@@ -227,4 +253,32 @@ test("two real peers join muted, share media, step aside privately and return wi
   } finally {
     await mobile.close();
   }
+});
+
+test("denied devices and cancelled sharing keep the seat muted and allow an explicit retry", async ({ page }) => {
+  test.setTimeout(60_000);
+  const gm = await showCall(page, "gm");
+  await gm.button("Join muted").click();
+  await expect(gm.panel).toContainText("Your seat is open");
+  await page.evaluate(() => {
+    const devices = navigator.mediaDevices;
+    const original = devices.getUserMedia.bind(devices);
+    devices.getUserMedia = async () => {
+      devices.getUserMedia = original;
+      throw new DOMException("Denied in the fixture", "NotAllowedError");
+    };
+    devices.getDisplayMedia = async () => { throw new DOMException("Cancelled in the fixture", "AbortError"); };
+  });
+  await gm.button("Unmute microphone").click();
+  await expect(gm.panel).toContainText("Access to your microphone was blocked");
+  await expect(gm.button("Unmute microphone")).toBeEnabled();
+  await gm.button("Share screen").click();
+  await expect(gm.panel).toContainText("Screen sharing was cancelled or blocked");
+  expect(await gm.liveTracks()).toEqual([]);
+  await gm.button("Unmute microphone").click();
+  await expect.poll(gm.liveTracks).toEqual(["audio"]);
+  await expect(gm.button("Mute microphone")).toBeEnabled();
+  await expect(gm.panel).not.toContainText("was blocked");
+  await gm.button("Leave table call").click();
+  await expect.poll(gm.liveTracks).toEqual([]);
 });
