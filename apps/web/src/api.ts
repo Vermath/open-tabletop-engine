@@ -3478,7 +3478,7 @@ export async function apiCheckMapAsset(asset: MapAsset, signal: AbortSignal): Pr
 }
 
 /** Use the authorized original for local pixel analysis, independent of CDN CORS. */
-export async function apiMapImageBlob(asset: MapAsset, signal: AbortSignal): Promise<Blob> {
+export async function apiMapImageBlob(asset: Pick<MapAsset, "id" | "mimeType">, signal: AbortSignal): Promise<Blob> {
   const response = await mapBlobResponse(asset.id, signal);
   if (response.headers.get("content-type")?.split(";")[0] !== asset.mimeType || !asset.mimeType.startsWith("image/")) {
     await response.body?.cancel();

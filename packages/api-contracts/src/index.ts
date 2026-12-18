@@ -6,6 +6,9 @@ export type * from "./character-portability.js";
 import { sceneLevelSchemas } from "./scene-level-schemas.js";
 import { pageClipSchemas } from "./page-clip.js";
 export { pageClipLimits, type PageClipInput, type PageClipResult } from "./page-clip.js";
+import { libraryCopySchemas } from "./library-copy.js";
+export { libraryCopyLimits, libraryCopyKinds } from "./library-copy.js";
+export type * from "./library-copy.js";
 
 import { cardDeckSchemas } from "./card-deck-schemas.js";
 export { cardBacks, cardSymbols, cardDeckLimits } from "./card-deck-schemas.js";
@@ -184,6 +187,8 @@ export const routes = {
   importUniversalVtt: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/scenes/import-universal-vtt`,
   pageClips: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/page-clips`,
+  libraryCopy: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/library-copy`,
+  libraryCopyPreview: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/library-copy/preview`,
   sceneDuplications: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/scene-duplications`,
   campaignCall: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/call`,
@@ -873,6 +878,9 @@ const endpointSpecs = [
   ["POST", "/api/v1/campaigns/{campaignId}/scenes"],
   ["POST", "/api/v1/campaigns/{campaignId}/scenes/import-universal-vtt"],
   ["POST", "/api/v1/campaigns/{campaignId}/page-clips"],
+  ["GET", "/api/v1/campaigns/{campaignId}/library-copy"],
+  ["POST", "/api/v1/campaigns/{campaignId}/library-copy/preview"],
+  ["POST", "/api/v1/campaigns/{campaignId}/library-copy"],
   ["POST", "/api/v1/campaigns/{campaignId}/scene-duplications"],
   ["GET", "/api/v1/campaigns/{campaignId}/call"],
   ["GET", "/api/v1/campaigns/{campaignId}/table-display"],
@@ -6044,6 +6052,7 @@ const componentSchemas = {
     },
   },
   ...pageClipSchemas,
+  ...libraryCopySchemas,
   UniversalVttImportOptions: {
     type: "object",
     additionalProperties: false,
@@ -14862,6 +14871,35 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
       "409": errorResponse("Campaign revision or request identity changed"),
       "413": errorResponse("Clipping exceeds the file, image or storage limit"),
       "422": errorResponse("Clipping rejected by upload policy"),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/library-copy": {
+    parameters: [{ name: "sourceCampaignId", in: "query", required: false, schema: idSchema }],
+    responses: {
+      "200": jsonResponse("Eligible campaign libraries and optional source catalog", schemaRef("LibraryCatalog")),
+      "403": errorResponse("Both campaigns require an active owner or GM seat in the same workspace"),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/library-copy/preview": {
+    requestBody: jsonRequestBody(schemaRef("LibraryCopyDraft")),
+    responses: {
+      "200": jsonResponse("Private preview with resolved names, references, credits and selection fingerprint", schemaRef("LibraryCopyPreview")),
+      "400": errorResponse("Invalid selection or attribution"),
+      "403": errorResponse("Campaign library access denied"),
+      "409": errorResponse("Campaign or selected records changed"),
+      "413": errorResponse("Selection exceeds a size limit"),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/library-copy": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("LibraryCopyRequest")),
+    responses: {
+      "201": jsonResponse("Independent private copies and a credits journal", schemaRef("LibraryCopyReceipt")),
+      "400": errorResponse("Invalid selection, attribution or approval"),
+      "403": errorResponse("Campaign library access denied"),
+      "409": errorResponse("Review, access or an image changed"),
+      "413": errorResponse("Selection exceeds image or storage limits"),
+      "422": errorResponse("Asset rejected by upload policy"),
     },
   },
   "POST /api/v1/campaigns/{campaignId}/scene-duplications": {

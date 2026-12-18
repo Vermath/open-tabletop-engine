@@ -146,6 +146,11 @@ import type {
   UniversalVttImportResult,
   PageClipInput,
   PageClipResult,
+  LibraryCatalog,
+  LibraryCopyDraft,
+  LibraryCopyPreview,
+  LibraryCopyRequest,
+  LibraryCopyReceipt,
   ScenePathMeasurement,
   SystemCapability,
   SystemManifestData,
@@ -169,6 +174,7 @@ import type {
 export { campaignArchiveStreamContentType };
 export type { TableDisplayBoard, TableDisplayResponse } from "@open-tabletop/api-contracts";
 export type { PageClipInput, PageClipResult };
+export type { LibraryCatalog, LibraryCopyDraft, LibraryCopyPreview, LibraryCopyRequest, LibraryCopyReceipt };
 export type { DeclarativeActionRequest, DeclarativeActorSheet, DeclarativeQuickRoll, DeclarativeResourceCost, SystemManifestIdentity };
 
 export interface OpenTabletopClientOptions {
@@ -3289,6 +3295,18 @@ export class OpenTabletopClient {
 
   async createPageClip(campaignId: string, input: PageClipInput, idempotencyKey: string): Promise<PageClipResult> {
     return this.post(routes.pageClips(campaignId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async libraryCatalog(campaignId: string, sourceCampaignId?: string): Promise<LibraryCatalog> {
+    return this.get(routes.libraryCopy(campaignId) + (sourceCampaignId ? "?" + new URLSearchParams({ sourceCampaignId }) : ""));
+  }
+
+  async previewLibraryCopy(campaignId: string, draft: LibraryCopyDraft): Promise<LibraryCopyPreview> {
+    return this.post(routes.libraryCopyPreview(campaignId), draft);
+  }
+
+  async copyLibraryItems(campaignId: string, input: LibraryCopyRequest, idempotencyKey: string): Promise<LibraryCopyReceipt> {
+    return this.post(routes.libraryCopy(campaignId), input, { "Idempotency-Key": idempotencyKey });
   }
 
   async duplicateScenes(

@@ -139,6 +139,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.endsWith("/scene-duplications")) return { excluded: "human_confirmed_scene_duplication" };
   if (path.endsWith("/scenes/import-universal-vtt")) return { excluded: "human_reviewed_map_import" };
   if (path.endsWith("/page-clips")) return { excluded: "human_reviewed_clipping" };
+  if (path.includes("/library-copy")) return { excluded: "human_approved_cross_campaign_copy" };
   if (path.includes("/archive-import-operations")) return { excluded: "human_confirmed_archive_recovery" };
   if (path.endsWith("/character-claims") || path.endsWith("/claim-offer") || path.endsWith("/actors/{actorId}/claim")) return { excluded: "human_character_ownership_lifecycle" };
   if (path.includes("/character-transfers")) return { excluded: "human_character_ownership_lifecycle" };
@@ -12188,6 +12189,16 @@ describe("api", () => {
       { method: "POST", url: "/api/v1/campaigns/camp_demo/scenes/import-universal-vtt", headers: { "idempotency-key": "auth-matrix-map-import" }, payload: { name: "Map", sourceFileName: "map.uvtt", document: "{}", expectedCampaignUpdatedAt: "2000-01-01T00:00:00.000Z" } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/page-clips", headers: { "idempotency-key": "auth-matrix-page-clip" }, payload: { title: "Clue", destination: "handout", width: 50, height: 50, pngBase64: "AA==", expectedCampaignUpdatedAt: "2000-01-01T00:00:00.000Z" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/fog-presets" },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/library-copy" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/library-copy/preview", payload: {
+        sourceCampaignId: "camp_missing", expectedUpdatedAt: "2026-01-01T00:00:00.000Z", expectedSourceUpdatedAt: "2026-01-01T00:00:00.000Z",
+        selection: [{ kind: "scene", id: "scn_missing", expectedUpdatedAt: "2026-01-01T00:00:00.000Z" }], credit: "Original work",
+      } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/library-copy", headers: { "idempotency-key": "auth-matrix-library-copy" }, payload: {
+        sourceCampaignId: "camp_missing", expectedUpdatedAt: "2026-01-01T00:00:00.000Z", expectedSourceUpdatedAt: "2026-01-01T00:00:00.000Z",
+        selection: [{ kind: "scene", id: "scn_missing", expectedUpdatedAt: "2026-01-01T00:00:00.000Z" }], credit: "Original work",
+        confirmRights: true, fingerprint: "a".repeat(64),
+      } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/fog-presets", payload: { name: "No Auth Preset", sceneId: "scn_vault_entry" } },
       { method: "DELETE", url: "/api/v1/campaigns/camp_demo/fog-presets/fogp_missing?expectedUpdatedAt=2026-07-13T00%3A00%3A00.000Z" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/assets" },
@@ -12680,6 +12691,7 @@ describe("api", () => {
       ["GET /api/v1/campaigns/{campaignId}/actors/{actorId}/calculation-overrides", "calculation overrides require private actor access"],
       ["GET /api/v1/scenes/{sceneId}/player-preview", "player preview requires game master access"],
       ["GET /api/v1/campaigns/{campaignId}/table-display", "table display requires campaign and scene update"],
+      ["GET /api/v1/campaigns/{campaignId}/library-copy", "copying requires an owner or GM seat in both campaigns"],
       ["GET /api/v1/scenes/{sceneId}/rendering/diagnostics", "rendering diagnostics require scene update"],
       ["GET /api/v1/scenes/{sceneId}/delegations", "scene delegation roster requires scene update"],
       ["GET /api/v1/scenes/{sceneId}/edits", "scene edit history requires scene update"],
@@ -13105,6 +13117,8 @@ describe("api", () => {
       ["POST /api/v1/campaigns/{campaignId}/scene-duplications", 409],
       ["POST /api/v1/campaigns/{campaignId}/scenes/import-universal-vtt", 409],
       ["POST /api/v1/campaigns/{campaignId}/page-clips", 409],
+      ["POST /api/v1/campaigns/{campaignId}/library-copy/preview", 403],
+      ["POST /api/v1/campaigns/{campaignId}/library-copy", 403],
       ["POST /api/v1/scenes/{sceneId}/compendium-monster-placements", 409],
       ["POST /api/v1/scenes/{sceneId}/compendium-monster-placements/{placementId}/history", 409],
       ["POST /api/v1/scenes/{sceneId}/encounter-monster-placements", 409],

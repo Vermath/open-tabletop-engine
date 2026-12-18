@@ -2024,6 +2024,18 @@ describe("OpenTabletopClient", () => {
         { destination: "handout", title: "Harbor path", width: 80, height: 40, pngBase64: "iVBORw==", expectedCampaignUpdatedAt: "2026-07-13T00:00:00.000Z" },
         "private-page-clip",
       ),
+      client.libraryCatalog(campaignId, "other-campaign"),
+      client.previewLibraryCopy(campaignId, {
+        sourceCampaignId: "other-campaign", expectedSourceUpdatedAt: "2026-07-13T00:00:00.000Z",
+        expectedUpdatedAt: "2026-07-13T00:00:00.000Z", credit: "Original work",
+        selection: [{ kind: "scene", id: sceneId, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }],
+      }),
+      client.copyLibraryItems(campaignId, {
+        sourceCampaignId: "other-campaign", expectedSourceUpdatedAt: "2026-07-13T00:00:00.000Z",
+        expectedUpdatedAt: "2026-07-13T00:00:00.000Z", credit: "Original work",
+        selection: [{ kind: "scene", id: sceneId, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }],
+        fingerprint: "a".repeat(64), confirmRights: true,
+      }, "library-copy-client"),
       client.duplicateScenes(
         campaignId,
         {

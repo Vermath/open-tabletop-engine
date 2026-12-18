@@ -10,6 +10,7 @@
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
     "./audio-cue": { "types": "./dist/audio-cue.d.ts", "default": "./dist/audio-cue.js" },
     "./page-clip": { "types": "./dist/page-clip.d.ts", "default": "./dist/page-clip.js" },
+    "./library-copy": { "types": "./dist/library-copy.d.ts", "default": "./dist/library-copy.js" },
     "./*": "./*"
   },
   "scripts": {
@@ -34,6 +35,8 @@
     "dist/card-deck-schemas.d.ts",
     "dist/page-clip.js",
     "dist/page-clip.d.ts",
+    "dist/library-copy.js",
+    "dist/library-copy.d.ts",
     "dist/event-types.js",
     "dist/event-types.d.ts",
     "dist/table-tools.js",

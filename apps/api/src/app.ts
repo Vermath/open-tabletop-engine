@@ -395,6 +395,7 @@ import { registerSceneDelegationRoutes } from "./scene-delegation-routes.js";
 import { exceedsSceneVisionBudget, MAX_SCENE_LIGHTS, MAX_SCENE_WALLS, SceneVisionBudgetError } from "./scene-vision-budget.js";
 import { registerUniversalVttImportRoute } from "./universal-vtt-import.js";
 import { registerPageClipRoutes } from "./page-clip-routes.js";
+import { registerLibraryCopyRoutes } from "./library-copy-routes.js";
 import type { ImageImportDependencies } from "./asset-upload.js";
 import { foundryAdapterId } from "@open-tabletop/core";
 import { foundryPermissions, foundryRollbackPermissions, prepareFoundryWorld } from "./foundry-world-import.js";
@@ -4486,6 +4487,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   };
   registerUniversalVttImportRoute(app, imageImports);
   registerPageClipRoutes(app, imageImports);
+  registerLibraryCopyRoutes(app, imageImports);
 
   registerSceneDelegationRoutes(app, {
     store,
@@ -20749,6 +20751,7 @@ function idempotencyRecordIsSafe(record: EngineState["idempotencyRecords"][numbe
 function idempotencyPathIsEligible(path: string): boolean {
   const pathname = path.split("?")[0] ?? path;
   if (pathname.endsWith("/characters/import/preview")) return false;
+  if (pathname.endsWith("/library-copy/preview")) return false;
   if (pathname === "/api/v1/auth" || pathname.startsWith("/api/v1/auth/")) return false;
   // A party request owns a campaign- and creator-scoped key for its full lifetime.
   if (/^\/api\/v1\/campaigns\/[^/]+\/party-roll-requests$/.test(pathname)) return false;

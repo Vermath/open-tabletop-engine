@@ -4,6 +4,7 @@ import { useEffect, useState, type RefObject } from "react";
 import { apiDelete, apiPatch, apiPost, type Snapshot } from "./api.js";
 import type { InspectorTab } from "./workspace-navigation.js";
 import { CampaignRulesProfilePanel } from "./campaign-rules-profile.js";
+import { LibraryCopyControl } from "./library-copy-control.js";
 import { DeferredPanel, LazyCampaignWebhooksPanel } from "./deferred-panels.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -179,6 +180,10 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
           <button className="ghost-button wide" type="submit" disabled={!campaignEditName.trim()}>
             <Check size={16} /> Save Campaign
           </button>
+          {!selectedCampaign.archivedAt && snapshot.members.some((member) => member.userId === currentUserId &&
+            member.campaignId === selectedCampaign.id && (member.role === "owner" || member.role === "gm")) &&
+            <LibraryCopyControl key={selectedCampaign.id + ":" + currentUserId} campaignId={selectedCampaign.id} campaignName={selectedCampaign.name}
+              refresh={async () => { await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} />}
           <p className="account-summary">
             Campaign status: {selectedCampaign.archivedAt ? `Archived ${formatDateTime(selectedCampaign.archivedAt)}` : "Active"}
           </p>
