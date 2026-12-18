@@ -507,17 +507,6 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const mapImageRef = useRef<HTMLImageElement>(null);
   const mapUrl = props.backgroundAsset && assetBlobUrl(props.backgroundAsset);
   const imageKey = props.backgroundAsset && sceneMapImageKey(props.backgroundAsset, props.scene, props.boardCurrentUserId, getSessionTransportEpoch(), props.deviceSeat);
-  const canvasLayers = useBoardCanvasLayers({
-    enabled: mapRenderer === "canvas",
-    motionPaused,
-    viewportRef,
-    boardRef,
-    imageRef: mapImageRef,
-    imageKey,
-    scene: props.scene,
-    boardWidth: boardDimensions.width,
-    boardHeight: boardDimensions.height
-  });
 
   useEffect(() => {
     setKeyboardCursor({ x: Math.round(props.scene.width / 2), y: Math.round(props.scene.height / 2) });
@@ -669,6 +658,19 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     previousBoardLayoutRef.current = { sceneId: props.scene.id, zoom: props.zoom, ...layout,
       scroll: { x: viewport.scrollLeft, y: viewport.scrollTop }, viewport: size };
   }, [boardDimensions.height, boardDimensions.width, viewportSize.width, viewportSize.height, props.zoom, props.scene.id]);
+
+  // Check canvas coverage only after zoom has anchored the viewport.
+  const canvasLayers = useBoardCanvasLayers({
+    enabled: mapRenderer === "canvas",
+    motionPaused,
+    viewportRef,
+    boardRef,
+    imageRef: mapImageRef,
+    imageKey,
+    scene: props.scene,
+    boardWidth: boardDimensions.width,
+    boardHeight: boardDimensions.height
+  });
 
   useEffect(() => {
     // React registers wheel listeners as passive, which cannot stop the page from scrolling or zooming.
