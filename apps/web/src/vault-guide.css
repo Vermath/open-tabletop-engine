@@ -111,7 +111,8 @@
     border-top: none;
     border-left: 1px solid var(--accent-border);
   }
-  .vault-guide .vault-guide-actions { flex-direction: column; gap: 4px; grid-column: 1 / -1; }
+  .vault-guide .vault-guide-actions { gap: 4px; grid-column: 1 / -1; }
+  .vault-guide .vault-guide-actions:has(.vault-hero) { flex-direction: column; }
   .vault-guide .vault-guide-actions button { padding: 4px 8px; gap: 2px 8px; }
   .vault-guide .vault-guide-actions .vault-hero { grid-template-columns: 30px 1fr; justify-content: start; }
   .vault-guide .vault-hero img { width: 30px; height: 30px; }
