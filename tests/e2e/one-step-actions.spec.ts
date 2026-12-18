@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { randomUUID } from "node:crypto";
 import type { DndRulesMutationUndoDescriptor } from "../../packages/core/src/index.js";
 import type { Locator, Page } from "@playwright/test";
@@ -6,7 +7,7 @@ import { expect, test } from "@playwright/test";
 async function openValenActions(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await expect(page.locator(".scene-board")).toBeVisible();
   await page.locator("#inspector-tab-actors").click();
   // Exact name: an earlier test in a full run leaves a "Valen Ash Copy" beside the seeded character.

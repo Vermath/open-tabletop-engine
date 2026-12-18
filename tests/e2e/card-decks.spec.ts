@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
 
 const collection = tableApi + "/campaigns/camp_demo/card-decks";
 
@@ -114,7 +114,7 @@ test("two seats deal, pass, play blind, reveal, discard and recover their privat
     await expect(player.hand).toHaveCount(2);
     const retained = await player.hand.first().getAttribute("aria-label");
     await peer.reload();
-    await expect(peer.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+    await expectEmberTable(peer);
     if (!(await player.launch.isVisible())) await peer.getByRole("button", { name: "Chat · full screen" }).click();
     await player.open();
     await player.deck.selectOption(deckId);

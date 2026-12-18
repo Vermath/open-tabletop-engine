@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -29,7 +30,7 @@ async function login(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo", exact: true }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 }
 
 async function uploadMap(page: Page, scene: Scene) {
@@ -60,7 +61,7 @@ async function createMapScene(page: Page, { height = 760, withMap = true } = {})
 
 async function openScene(page: Page, scene: Scene): Promise<Locator> {
   await page.reload();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await page.getByRole("button", { name: "Prep", exact: true }).click();
   const tab = page.locator(".scene-tab").filter({ hasText: scene.name });
   await expect(tab).toBeVisible();

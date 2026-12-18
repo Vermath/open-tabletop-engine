@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIResponse, type Page } from "@playwright/test";
@@ -26,7 +27,7 @@ async function loginDemoGm(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 }
 
 async function deleteRecord(page: Page, path: string) {

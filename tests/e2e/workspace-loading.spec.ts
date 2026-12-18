@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { expect, test, type Page } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 
@@ -53,13 +54,13 @@ async function gmApi<T>(page: Page, method: "GET" | "POST" | "PATCH", path: stri
 async function sceneSwitchFixture(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo", exact: true }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   const campaign = await gmApi<{ updatedAt: string }>(page, "GET", "/api/v1/campaigns/camp_demo");
   const scene = await gmApi<{ id: string; name: string }>(page, "POST", "/api/v1/campaigns/camp_demo/scenes", {
     name: "Switch target " + crypto.randomUUID().slice(0, 8), expectedUpdatedAt: campaign.updatedAt
   });
   await page.reload();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   const target = page.locator(".scene-tabs button.scene-tab").filter({ hasText: scene.name });
   const path = /\/api\/v1\/campaigns\/camp_demo\/snapshot/;
   let release!: () => void;
@@ -121,7 +122,7 @@ test("a scene draft edited while the destination loads stays on the original sce
 test("a search result opens the requested scene across worlds", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo", exact: true }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   const campaignPath = "/api/v1/campaigns/camp_demo";
   const revision = async () => (await gmApi<{ updatedAt: string }>(page, "GET", campaignPath)).updatedAt;
   const world = await gmApi<{ id: string }>(page, "POST", campaignPath + "/worlds", {
@@ -134,7 +135,7 @@ test("a search result opens the requested scene across worlds", async ({ page })
     name: "Hidden Harbor " + crypto.randomUUID().slice(0, 8), worldId: world.id, expectedUpdatedAt: await revision()
   });
   await page.reload();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
   await page.route("**/api/v1/campaigns/camp_demo/snapshot*", async (route) => {
@@ -159,12 +160,12 @@ test("a search result opens the requested scene across worlds", async ({ page })
 test("the empty saved-encounter action is disabled during the first save", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo", exact: true }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   const campaign = await gmApi<{ name: string }>(page, "POST", "/api/v1/campaigns", {
     name: "Encounter test " + crypto.randomUUID().slice(0, 8)
   });
   await page.reload();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await page.locator("details.campaign-switcher > summary").click();
   await page.getByRole("navigation", { name: "Campaigns" }).getByRole("button", { name: campaign.name, exact: true }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText(campaign.name);

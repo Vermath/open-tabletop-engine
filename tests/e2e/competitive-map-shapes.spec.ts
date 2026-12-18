@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -31,14 +32,14 @@ async function login(page: Page) {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo", exact: true }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   const cookies = await page.context().cookies(apiBaseUrl);
   expect(cookies.some((cookie) => cookie.name === "otte_session" || cookie.name === "__Host-otte_session")).toBe(true);
   await expect.poll(async () => (await snapshot(page, "scn_vault_entry")).user.id).toBe("usr_demo_gm");
 }
 async function openScene(page: Page, scene: Scene) {
   await page.reload();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await page.getByRole("button", { name: "Prep", exact: true }).click();
   const sceneTab = page.locator(".scene-tab").filter({ hasText: scene.name });
   await expect(sceneTab).toBeVisible();

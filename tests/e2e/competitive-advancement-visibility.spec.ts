@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expect, test, type Page } from "@playwright/test";
 import type { Actor, Campaign, Scene, Token } from "../../packages/core/src/types.js";
@@ -35,7 +36,7 @@ test("competitive advancement loads for visible actor Stats, not Chat token inte
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo", exact: true }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 
   const created = await api<{ actor: Actor }>(page, "POST", `/api/v1/campaigns/${campaignId}/systems/dnd-5e-srd/characters`, {
     templateId: "fighter", name: "Advancement visibility fighter", ownerUserId: "usr_demo_gm",
@@ -56,7 +57,7 @@ test("competitive advancement loads for visible actor Stats, not Chat token inte
   });
 
   await page.reload();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await page.getByRole("button", { name: "Live Table", exact: true }).click();
   await page.locator(".scene-tab").filter({ hasText: scene.name }).click();
   const showInspector = page.getByRole("button", { name: "Show inspector", exact: true });

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { test } from "./active-scene-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
 
 const live = "/#/c/camp_demo/live/";
 
@@ -109,7 +109,7 @@ test("Back from a second campaign restores the original authorized scene", async
     await page.getByRole("navigation", { name: "Campaigns" }).getByRole("button", { name, exact: true }).click();
     await expect(page).toHaveURL(new RegExp("#/c/" + id + "/live"));
     await page.goBack();
-    await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+    await expectEmberTable(page);
     await expect(page.locator(".scene-board")).toHaveAttribute("data-scene-id", "scn_vault_entry");
   } finally {
     const current = await (await request.get(api, { headers: gm })).json();
