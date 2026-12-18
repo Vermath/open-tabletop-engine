@@ -4,6 +4,7 @@ import { Boxes, Check, ChevronRight, ChevronUp, Crosshair, Dices, Eraser, Eye, F
 import { useEffect, useReducer, useRef, useState, type ComponentProps } from "react";
 import { apiGet, apiPost, type Snapshot } from "./api.js";
 import { isAdversaryActor } from "./actor-rails.js";
+import { isVaultDemoActor, vaultDemoChecks } from "./ember-vault-actors.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
 import { memoWithEventProps } from "./memo-with-event-props.js";
 import { useStructurallyStable } from "./board-render-stability.js";
@@ -284,7 +285,7 @@ export function actorActionPreviewRevisions(
   };
 }
 
-export function ActorPanel(inputProps: TokenLampProps & { campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken(patch: Partial<Token>): void; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
+export function ActorPanel(inputProps: TokenLampProps & { onDemoCheck?(formula: string, label: string): Promise<void>; campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken(patch: Partial<Token>): void; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
   const props = inputProps.token && inputProps.token.actorId !== inputProps.actor?.id
     ? { ...inputProps, actor: undefined }
     : inputProps;
@@ -299,7 +300,17 @@ export function ActorPanel(inputProps: TokenLampProps & { campaignId: string; ac
   const [conditionOverrideReason, setConditionOverrideReason] = useState("");
   const [damageReviewOpen, setDamageReviewOpen] = useState(false);
   const [purchaseQuantities, setPurchaseQuantities] = useState<Record<string, number>>({});
-  const [coreStatistics, setCoreStatistics] = useState<{ actorId: string; stats: ActorCoreStatistics } | undefined>();
+  const [serverStatistics, setCoreStatistics] = useState<{ actorId: string; stats: ActorCoreStatistics } | undefined>();
+  const demoActor = props.onDemoCheck && isVaultDemoActor(props.actor) ? props.actor : undefined;
+  const demoChecks = demoActor && vaultDemoChecks(demoActor);
+  const coreStatistics = demoActor
+    ? { actorId: demoActor.id, stats: actorCoreStatistics({ data: demoActor.data, quickRolls: demoChecks }, { actorType: demoActor.type }) }
+    : serverStatistics;
+  function rollStatistic(rollId: string) {
+    if (!demoActor) return props.useActorAction(rollId, { consumeResources: false });
+    const check = demoChecks?.find((item) => item.id === rollId);
+    if (check) void tokenAction.runAction(check.label, () => props.onDemoCheck!(check.formula, demoActor.name + " · " + check.label));
+  }
   const [coreStatisticsLoading, setCoreStatisticsLoading] = useState(false);
   const [runtimeSheet, setRuntimeSheet] = useState<{ scope: string; sheet: ActorSheetResponse }>();
   const [sheetError, setSheetError] = useState("");
@@ -539,7 +550,7 @@ export function ActorPanel(inputProps: TokenLampProps & { campaignId: string; ac
     .sort()
     .join("|");
   useEffect(() => {
-    if (!coreStatisticsActorId || !coreStatisticsSystemId) {
+    if (demoActor || !coreStatisticsActorId || !coreStatisticsSystemId) {
       setCoreStatistics(undefined);
       setCoreStatisticsLoading(false);
       return;
@@ -573,7 +584,7 @@ export function ActorPanel(inputProps: TokenLampProps & { campaignId: string; ac
       cancelled = true;
       controller.abort();
     };
-  }, [actorSheetScope, coreStatisticsActorId, coreStatisticsSystemId, coreStatisticsActorRevision, coreStatisticsActorType, coreStatisticsItemRevision, sheetRefresh]);
+  }, [actorSheetScope, coreStatisticsActorId, coreStatisticsSystemId, coreStatisticsActorRevision, coreStatisticsActorType, coreStatisticsItemRevision, sheetRefresh, demoActor]);
   const tokenOwnerIds = props.token?.ownerUserIds ?? [];
   const playerOwnerIds = tokenPlayerOwnerIds(props.members);
   const setTokenOwner = (userId: string, checked: boolean) => {
@@ -1162,7 +1173,7 @@ export function ActorPanel(inputProps: TokenLampProps & { campaignId: string; ac
                 <CoreStatisticsSection
                   stats={coreStatistics.stats}
                   canRoll={props.canUseAction}
-                  onRoll={(rollId) => props.useActorAction(rollId, { consumeResources: false })}
+                  onRoll={rollStatistic}
                 />
               )}
               {(conditions.length > 0 || resources.length > 0 || combatState.length > 0 || Boolean(rage) || Boolean(concentration)) && (
@@ -1281,11 +1292,11 @@ export function ActorPanel(inputProps: TokenLampProps & { campaignId: string; ac
             <CoreStatisticsSection
               stats={coreStatistics.stats}
               canRoll={props.canUseAction}
-              onRoll={(rollId) => props.useActorAction(rollId, { consumeResources: false })}
+              onRoll={rollStatistic}
             />
           )}
-          {!adversary && <CharacterExportControl key={`export:${actorSheetScope}`} actor={props.actor} userId={props.currentUserId} members={props.members} />}
-          {!adversary && coreStatistics?.actorId === props.actor.id && props.actor.ownerUserId === props.currentUserId && (
+          {!demoActor && !adversary && <CharacterExportControl key={`export:${actorSheetScope}`} actor={props.actor} userId={props.currentUserId} members={props.members} />}
+          {!demoActor && !adversary && coreStatistics?.actorId === props.actor.id && props.actor.ownerUserId === props.currentUserId && (
             <OfflineSheetControl key={actorSheetScope} actor={props.actor} userId={props.currentUserId} stats={coreStatistics.stats}
               hp={hp} armor={armorClass?.value} resources={resources} conditions={conditions} />
           )}
@@ -1297,7 +1308,7 @@ export function ActorPanel(inputProps: TokenLampProps & { campaignId: string; ac
             <input id="actor-hp-tab" aria-label={damageRequiresReview ? "Actor sheet healing target HP" : "Actor sheet current HP"} aria-describedby={damageRequiresReview ? "actor-hp-tab-guidance" : undefined} key={`sheet:${props.actor.id}:${hp?.current ?? 0}`} type="number" min={damageRequiresReview ? hp?.current ?? 0 : 0} max={hp?.max} defaultValue={hp?.current ?? 0} disabled={!props.canUpdateActor} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
           </div>
           {damageRequiresReview && <p id="actor-hp-tab-guidance" className="admin-status">This field heals only. To reduce HP, use Reviewed typed damage below.</p>}
-          {props.xpProgress && (
+          {!demoActor && props.xpProgress && (
             <div className="xp-row">
               <div className="xp-bar" role="meter" aria-label={`Experience ${props.xpProgress.xp}${props.xpProgress.nextLevelXp ? ` of ${props.xpProgress.nextLevelXp}` : ""}`} aria-valuemin={props.xpProgress.previousLevelXp} aria-valuemax={props.xpProgress.nextLevelXp ?? props.xpProgress.xp} aria-valuenow={props.xpProgress.xp}>
                 <div className="xp-bar-fill" style={{ width: `${props.xpProgress.nextLevelXp ? Math.max(0, Math.min(100, Math.round(((props.xpProgress.xp - props.xpProgress.previousLevelXp) / Math.max(1, props.xpProgress.nextLevelXp - props.xpProgress.previousLevelXp)) * 100))) : 100}%` }} />
@@ -1316,10 +1327,10 @@ export function ActorPanel(inputProps: TokenLampProps & { campaignId: string; ac
               )}
             </div>
           )}
-          <details className="actor-maintenance-disclosure actor-rest-disclosure">
+          {!demoActor && <details className="actor-maintenance-disclosure actor-rest-disclosure">
             <summary>Rest &amp; recovery</summary>
             <HitDiceRestCard actor={props.actor} canRest={props.canRestActor} onPreviewRest={props.onPreviewRestActor} onRest={props.onRestActor} />
-          </details>
+          </details>}
           {props.actor.systemId === "dnd-5e-srd" && (
             <details className="actor-maintenance-disclosure actor-damage-disclosure" open={damageReviewOpen} onToggle={(event) => setDamageReviewOpen(event.currentTarget.open)}>
               <summary>Damage &amp; defenses</summary>
@@ -1837,7 +1848,7 @@ const MemoizedActorPanel = memoWithEventProps(ActorPanel, [
   "onPreviewRestActor", "onRestActor", "onTypedDamageApplied", "updateActorData", "onActorUpdated",
   "toggleActorCondition", "updateItemData", "changeActorAttunement", "assignItemToActor",
   "onSpellPreparationApplied", "updateToken", "onUploadTokenImage", "targetToken", "targetTokens",
-  "deleteToken", "deleteActor", "updateTokenVision", "useActorAction", "onImportCompendiumEntry",
+  "deleteToken", "deleteActor", "updateTokenVision", "useActorAction", "onDemoCheck", "onImportCompendiumEntry",
   "onPurchaseCompendiumEntry", "onPlaceActor",
   "onOpenLamp", "onSwitchLamp",
 ]);

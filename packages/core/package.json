@@ -27,6 +27,8 @@
     "dist/annotation-geometry.d.ts",
     "dist/character-portability.js",
     "dist/character-portability.d.ts",
+    "dist/ember-vault-layout.js",
+    "dist/ember-vault-layout.d.ts",
     "dist/events.js",
     "dist/events.d.ts",
     "dist/compatibility.js",

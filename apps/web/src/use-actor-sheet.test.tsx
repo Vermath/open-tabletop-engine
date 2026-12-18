@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
+import { createVaultDemoSnapshot } from "./ember-vault-demo.js";
 import { useActorRecords, type ActorRecords } from "./use-actor-records.js";
 import { useActorSheet } from "./use-actor-sheet.js";
 import { useWorkspaceRequests, type WorkspaceRequests } from "./use-workspace-requests.js";
@@ -10,10 +11,10 @@ import { useWorkspaceRequests, type WorkspaceRequests } from "./use-workspace-re
 const timestamp = "2026-07-17T12:00:00.000Z";
 const newer = "2026-07-17T12:00:01.000Z";
 
-function sheetFixture(systemId = "generic-fantasy") {
+function sheetFixture(systemId = "generic-fantasy", trialActor?: Actor) {
   const snapshot = createBlankCanvasDemoSnapshot(timestamp);
   const campaignId = snapshot.campaigns[0]!.id;
-  const actor: Actor = {
+  const actor: Actor = trialActor ?? {
     id: "hero", name: "Robin", type: "character", campaignId, systemId, permissions: {},
     data: { hp: { current: 14, max: 20 } }, createdAt: timestamp, updatedAt: timestamp
   };
@@ -37,7 +38,7 @@ function sheetFixture(systemId = "generic-fantasy") {
     });
     sheet = useActorSheet({
       snapshotRef, realtimeSelectionRef, records, requests, refresh, selectedActor: actor, setStatus,
-      reportError, onDeleted: vi.fn(), setLastDndRulesUndo: vi.fn()
+      reportError, onDeleted: vi.fn(), setLastDndRulesUndo: vi.fn(), localDemo: !!trialActor
     });
     return null;
   }
@@ -52,6 +53,29 @@ afterEach(() => {
 });
 
 describe("actor sheet updates", () => {
+  it("keeps trial HP, data and conditions local and applies same-tick edits in order", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(timestamp));
+    const { actor, sheet, rendered } = sheetFixture(undefined, createVaultDemoSnapshot(timestamp).actors[0]!);
+    const request = vi.fn();
+    vi.stubGlobal("fetch", request);
+    sheet.adjustActorHp(actor, -3);
+    sheet.adjustActorHp(actor, -2);
+    expect(rendered().data.hp).toEqual({ current: 19, max: 24 });
+    await sheet.updateActorHp(actor, 1000);
+    expect(rendered().data.hp).toEqual({ current: 24, max: 24 });
+    await sheet.updateActorHp(actor, -10);
+    await sheet.updateActorData(actor, { armorClass: 18 });
+    sheet.toggleActorCondition(actor, "blessed");
+    sheet.toggleActorCondition(actor, "poisoned");
+    sheet.toggleActorCondition(actor, "blessed");
+    expect(rendered().data).toMatchObject({ hp: { current: 0, max: 24 }, armorClass: 18, conditions: ["poisoned"] });
+    expect(rendered().updatedAt > actor.updatedAt).toBe(true);
+    expect(actor.data.hp).toEqual({ current: 24, max: 24 });
+    await vi.runAllTimersAsync();
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("accumulates rapid HP changes in one optimistic write", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("window", globalThis);

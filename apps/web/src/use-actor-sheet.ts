@@ -1,6 +1,7 @@
 import type { Actor, Combat, Dnd5eSrdCombatVitalsKind, Dnd5eSrdCombatVitalsMutationResult, DndRulesMutationUndoDescriptor } from "@open-tabletop/core";
 import { useRef, type RefObject } from "react";
 import { apiDelete, apiPatch, apiPost } from "./api.js";
+import { isVaultDemoActor } from "./ember-vault-actors.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { actorHitPoints, formatActorConditions, parseActorConditions } from "./actor-sheet-data.js";
 import { errorMessage, formatNumber, numericValue } from "./sheet-format.js";
@@ -10,6 +11,7 @@ import type { ActorRecords } from "./use-actor-records.js";
 import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
 interface ActorSheetOptions {
+  localDemo?: boolean;
   snapshotRef: SnapshotUpdates["snapshotRef"];
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   requests: Pick<WorkspaceRequests,
@@ -29,7 +31,7 @@ interface ActorSheetOptions {
 /** Serialize sheet edits per actor. Retain confirmed revisions while React applies snapshot updates. */
 export function useActorSheet(options: ActorSheetOptions) {
   const {
-    snapshotRef, realtimeSelectionRef, requests, records, refresh, selectedActor, nextLevelXp,
+    snapshotRef, realtimeSelectionRef, requests, records, refresh, selectedActor, nextLevelXp, localDemo,
     setLastDndRulesUndo, setStatus, reportError, onDeleted
   } = options;
   const {
@@ -110,10 +112,23 @@ export function useActorSheet(options: ActorSheetOptions) {
     }
   }
 
+  function updateTrialActor(actor: Actor, patch: Record<string, unknown>) {
+    const latest = latestAuthoritativeActor(actor);
+    // Keep same-tick clicks ordered even before the next React render.
+    const updatedAt = new Date(Math.max(Date.now(), Date.parse(latest.updatedAt) + 1)).toISOString();
+    applyActorToSnapshot({ ...latest, data: { ...latest.data, ...patch }, updatedAt });
+    setStatus(`${actor.name} updated for this demo tab`);
+  }
+
   // Steppers accumulate a running total in a ref (so rapid clicks add up even
   // before React re-renders), apply optimistically for instant feedback, and
   // debounce a single PATCH instead of one blocking full refresh per click.
   function adjustActorHp(actor: Actor, delta: number) {
+    if (localDemo && isVaultDemoActor(actor)) {
+      const hp = actorHitPoints(latestAuthoritativeActor(actor));
+      if (hp) void updateActorHp(actor, hp.current + delta);
+      return;
+    }
     if (actor.systemId === "dnd-5e-srd" && delta < 0) { setStatus("D&D damage is rules-managed. Open Stats, then use Reviewed typed damage."); return; }
     const pending = hpAdjustRef.current.get(actor.id);
     const base = pending ?? actorHitPoints(actor) ?? { current: 0, max: 0 };
@@ -137,6 +152,10 @@ export function useActorSheet(options: ActorSheetOptions) {
     if (!Number.isFinite(current)) return;
     const hp = actorHitPoints(actor);
     const safeCurrent = Math.max(0, Math.floor(current));
+    if (localDemo && isVaultDemoActor(actor)) {
+      const limit = actorHitPoints(latestAuthoritativeActor(actor))?.max ?? safeCurrent;
+      return updateTrialActor(actor, { hp: { current: Math.min(limit, safeCurrent), max: limit } });
+    }
     const next = { current: safeCurrent, max: hp?.max ?? safeCurrent };
     if (actor.systemId !== "dnd-5e-srd") applyActorHpToSnapshot(actor.id, next);
     const request = beginWorkspaceBoundRequest();
@@ -144,6 +163,7 @@ export function useActorSheet(options: ActorSheetOptions) {
   }
 
   async function updateActorData(actor: Actor, patch: Record<string, unknown>) {
+    if (localDemo && isVaultDemoActor(actor)) return updateTrialActor(actor, patch);
     // Apply the authoritative response immediately so sheet edits (conditions,
     // attributes) reflect on the board without waiting on a snapshot reload.
     const queuedRequest = beginWorkspaceBoundRequest();
@@ -200,6 +220,11 @@ export function useActorSheet(options: ActorSheetOptions) {
   // actor revision at execution time. Applications use a stable retry key.
   // Removals carry the same optimistic revision in the query string.
   function toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }) {
+    if (localDemo && isVaultDemoActor(actor)) {
+      const active = parseActorConditions(formatActorConditions(latestAuthoritativeActor(actor)));
+      const conditions = active.includes(conditionId) ? active.filter((id) => id !== conditionId) : [...active, conditionId];
+      return updateTrialActor(actor, { conditions });
+    }
     const previous = actorConditionQueueRef.current.get(actor.id) ?? Promise.resolve(undefined);
     const request = beginWorkspaceBoundRequest();
     const run = previous.then(async (previousActor) => {
