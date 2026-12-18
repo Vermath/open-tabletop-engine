@@ -9,6 +9,7 @@ Open **Table tools** in the Live Table header. The button shows unanswered quest
 - **Timer** runs one shared countdown from one second through 24 hours. A GM can pause, resume, restart or clear it. Refreshing the browser or restarting the server preserves the deadline.
 - **Clocks** tracks a goal or danger in 2–12 segments. GMs can add up to 24 clocks, change names and colors, advance or undo progress, and remove clocks. All players see the same progress.
 - **Dates** shows times shared from the Session Desk in each member’s local time zone. Members can revise availability, RSVP and download a confirmed event for their calendar.
+- **Rules** lets authorized GMs [link triggers to reminders, narration, sounds and progress clocks](./table-rules.md). The GM can review each decision, allow a previewed rule to run automatically or pause all rules.
 - **Request pause** is available on every tab, including for observers. The signal shows no name and freezes a running countdown. Check in with the group before using **End pause**. The GM can resume the timer separately. The signal leaves the map, chat and other controls available.
 
 ## Finding a session time
