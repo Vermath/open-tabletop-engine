@@ -22,6 +22,8 @@ The **Levels** window lists every connected floor. Select a floor to inspect it 
 
 A player sees the floor their character has reached. A player controlling several characters may have access to more than one floor. Placing an extra piece on a draft map during prep does not grant that access. The shared display follows the active scene.
 
+In **Manage → Scenes**, check **Activation history** for the latest time this map went live. Expand **Earlier activations** to see prior visits. The host keeps the last 20 per scene. The previous scene uses its current name. If it was deleted or you no longer have access, the panel says **Previous scene unavailable**.
+
 Only authorized prep roles receive the scene’s activation history. Players cannot see previous map IDs in that history, even after you remove the last passage. See [Run a two-floor encounter](gm-map-guide.md) to rehearse the route from a player’s viewpoint.
 
 ## Saves and integrations

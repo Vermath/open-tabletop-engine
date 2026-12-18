@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { APIResponse, Locator, Page, Response } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { ChatMessage, DiceRoll } from "../../packages/core/src/index.js";
+import type { ChatMessage, DiceRoll, SceneActivationHistoryEntry } from "../../packages/core/src/index.js";
+import { sceneActivationHistoryLimit } from "../../packages/core/src/scene-activation.js";
 import {
   DND_5E_SRD_PREPARED_SPELL_CAPACITY,
   dnd5eSrdCompendium,
@@ -861,22 +862,6 @@ async function getNewestSceneTokenByName(page: Page, name: string): Promise<E2ET
   );
 }
 
-async function getSceneSortOrderByName(page: Page, name: string): Promise<number> {
-  return page.evaluate(
-    async ({ apiBaseUrl, name }) => {
-      const response = await fetch(`${apiBaseUrl}/api/v1/campaigns/camp_demo/scenes`, {
-        credentials: "include"
-      });
-      if (!response.ok) throw new Error(await response.text());
-      const scenes = (await response.json()) as Array<{ name: string; sortOrder: number }>;
-      const scene = scenes.find((item) => item.name === name);
-      if (!scene) throw new Error(`Scene ${name} not found`);
-      return scene.sortOrder;
-    },
-    { apiBaseUrl, name }
-  );
-}
-
 async function dragTokenByName(page: Page, tokenName: string, deltaX: number, deltaY: number) {
   const tokenButton = page.getByRole("button", { name: `Token ${tokenName}` });
   await expect(tokenButton).toBeVisible();
@@ -1230,16 +1215,21 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(page.getByRole("textbox", { name: "Edit scene name" })).toHaveValue("Vault Entry");
   const sceneActivationHistory = page.getByRole("region", { name: "Scene activation history" });
   await expect(sceneActivationHistory).toContainText("Activation history");
-  // Earlier journeys may already have visited other maps. Confirm the exact
-  // history served to this GM, then verify the transition below adds one row.
-  const vaultScenes = await expectJsonResponse<Array<{ id: string; activationHistory?: unknown[] }>>(
-    await page.request.get(apiBaseUrl + "/api/v1/campaigns/camp_demo/scenes", { headers: gmApiHeaders }),
-  );
-  const priorActivations = vaultScenes.find(scene => scene.id === "scn_vault_entry")?.activationHistory?.length ?? 0;
-  expect(priorActivations).toBeGreaterThanOrEqual(1);
-  await expect(sceneActivationHistory.locator("strong").first()).toHaveText(
-    priorActivations + (priorActivations === 1 ? " activation" : " activations"),
-  );
+  // Other journeys can fill the history. Verify the exact retained rows,
+  // including a new entry when the displayed count is already at the limit.
+  const readScene = async (name: string) => {
+    const scenes = await expectJsonResponse<Array<{ id: string; name: string; sortOrder: number; activationHistory?: SceneActivationHistoryEntry[] }>>(
+      await page.request.get(apiBaseUrl + "/api/v1/campaigns/camp_demo/scenes"),
+    );
+    const scene = scenes.find(row => row.name === name);
+    if (!scene) throw new Error(`Scene ${name} not found`);
+    return scene;
+  };
+  const countLabel = (count: number) => (count === sceneActivationHistoryLimit ? "Latest " : "") +
+    count + (count === 1 ? " activation" : " activations");
+  const before = (await readScene("Vault Entry")).activationHistory ?? [];
+  expect(before.length).toBeGreaterThanOrEqual(1);
+  await expect(sceneActivationHistory.locator("strong").first()).toHaveText(countLabel(before.length));
   const sceneStateComparison = page.getByRole("region", { name: "Scene state comparison" });
   await expect(sceneStateComparison).toContainText("Selected scene");
   await expect(sceneStateComparison).toContainText("Selected scene is the active player scene.");
@@ -1290,23 +1280,32 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await page.getByRole("button", { name: "Move visible scenes" }).click();
   await expect(sceneTab(page, "Vault Entry Reorder")).toContainText("prep/bulk");
   await expect(page.getByRole("textbox", { name: "Edit scene folder" })).toHaveValue("prep/bulk");
-  const reorderSortOrderBeforeMove = await getSceneSortOrderByName(page, "Vault Entry Reorder");
+  const { id: duplicateId, sortOrder: reorderSortOrderBeforeMove } = await readScene("Vault Entry Reorder");
   await expect(page.getByRole("button", { name: "Move Up" })).toBeEnabled();
   await page.getByRole("button", { name: "Move Up" }).click();
-  await expect.poll(() => getSceneSortOrderByName(page, "Vault Entry Reorder")).toBeLessThan(reorderSortOrderBeforeMove);
+  const currentOrder = async () => (await readScene("Vault Entry Reorder")).sortOrder;
+  await expect.poll(currentOrder).toBeLessThan(reorderSortOrderBeforeMove);
   await expect(page.getByRole("button", { name: "Move Down" })).toBeEnabled();
   await page.getByRole("button", { name: "Move Down" }).click();
-  await expect.poll(() => getSceneSortOrderByName(page, "Vault Entry Reorder")).toBe(reorderSortOrderBeforeMove);
+  await expect.poll(currentOrder).toBe(reorderSortOrderBeforeMove);
   await page.getByRole("button", { name: "Activate", exact: true }).click();
   await expect(page.getByRole("button", { name: "Activate", exact: true })).toBeDisabled();
   await expect(sceneActivationHistory).toContainText("1 activation");
-  await expect(sceneActivationHistory).toContainText("previous active scn_vault_entry");
+  await expect(sceneActivationHistory).toContainText("Previous scene · Vault Entry");
+  await expect(sceneActivationHistory).not.toContainText("scn_vault_entry");
   await page.getByRole("textbox", { name: "Confirm scene delete" }).fill("Vault Entry Reorder");
   await page.getByRole("button", { name: "Delete Scene", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Edit scene name" })).toHaveValue("Vault Entry");
   await expect(statusMessage(page, "Vault Entry Reorder deleted; Vault Entry is now live")).toBeVisible();
   await expect(page.getByRole("button", { name: "Activate", exact: true })).toBeDisabled();
-  await expect(sceneActivationHistory.locator("strong").first()).toHaveText((priorActivations + 1) + " activations");
+  const after = (await readScene("Vault Entry")).activationHistory ?? [];
+  expect(after.slice(0, -1)).toEqual(before.slice(1 - sceneActivationHistoryLimit));
+  expect(after.at(-1)).toMatchObject({ sceneId: "scn_vault_entry", source: "activate", previousActiveSceneId: duplicateId });
+  expect(before.some(entry => entry.id === after.at(-1)?.id)).toBe(false);
+  await expect(sceneActivationHistory.locator("strong").first()).toHaveText(countLabel(after.length));
+  await expect(sceneActivationHistory).toContainText("Previous scene unavailable");
+  await sceneActivationHistory.getByText("Earlier activations", { exact: true }).click();
+  await expect(sceneActivationHistory.getByRole("listitem")).toHaveCount(after.length - 1);
   await closeManage(page);
 
   await expect(page.getByRole("button", { name: "Add token" })).toBeVisible();

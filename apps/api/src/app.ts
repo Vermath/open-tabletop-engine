@@ -147,7 +147,7 @@ import { campaignCharacterClaimRoster, characterClaimOption } from "./character-
 import { createTemplateItems } from "./character-portability.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { registerCompendiumPlacementRoutes } from "./compendium-placement-routes.js";
-import { isGridType, sceneGridSize, sceneGridOrigin, snapTokenCenterToGrid } from "@open-tabletop/core";
+import { appendSceneActivationHistory, isGridType, sceneGridSize, sceneGridOrigin, snapTokenCenterToGrid } from "@open-tabletop/core";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { basename, extname, resolve } from "node:path";
@@ -20340,13 +20340,6 @@ function canReadAssetRecord(store: StateStore, userId: string, asset: MapAsset):
 
 function compareScenesForDisplay(left: Scene, right: Scene): number {
   return left.sortOrder - right.sortOrder || left.createdAt.localeCompare(right.createdAt) || left.name.localeCompare(right.name);
-}
-
-function appendSceneActivationHistory(scene: Scene, input: { activatedAt: string; activatedByUserId?: string; previousActiveSceneId?: string; deactivatedSceneIds: string[]; source: "create" | "activate" }) {
-  const history = scene.activationHistory ?? [];
-  history.push({ id: createId("sact"), sceneId: scene.id, activatedAt: input.activatedAt, activatedByUserId: input.activatedByUserId, previousActiveSceneId: input.previousActiveSceneId, deactivatedSceneIds: input.deactivatedSceneIds, source: input.source });
-  if (history.length > 20) history.splice(0, history.length - 20);
-  scene.activationHistory = history;
 }
 
 function activateSceneForCampaignSession(store: StateStore, scene: Scene, userId: string, activatedAt: string): void {

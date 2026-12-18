@@ -363,7 +363,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
           </small>
         )}
         <DeferredPanel label="scene comparison">
-          <LazySceneComparisonPanel selectedScene={selectedScene} activeScene={activeScene} snapshot={snapshot} annotationExpiryNow={annotationExpiryNow} />
+          <LazySceneComparisonPanel selectedScene={selectedScene} activeScene={activeScene} accessibleScenes={accessibleScenes} snapshot={snapshot} annotationExpiryNow={annotationExpiryNow} />
         </DeferredPanel>
         <div className="button-row">
           <button className="ghost-button" type="submit" disabled={missing || !draft.name.trim() || changed.length > 0}>

@@ -1,4 +1,4 @@
-import type { Scene } from "@open-tabletop/core";
+import { sceneActivationHistoryLimit, type Scene, type SceneActivationHistoryEntry } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
 import { sceneGridSummary } from "./scene-grid-fields.js";
@@ -7,17 +7,54 @@ import { formatDateTime, formatNumber } from "./sheet-format.js";
 interface SceneComparisonProps {
   selectedScene: Scene;
   activeScene?: Scene;
+  accessibleScenes: readonly Scene[];
   snapshot: Pick<Snapshot, "tokens" | "assets">;
   annotationExpiryNow: number;
 }
 
+function SceneActivationHistory({ selectedScene, accessibleScenes }: Pick<SceneComparisonProps, "selectedScene" | "accessibleScenes">) {
+  // The host appends in write order. For equal timestamps the last write wins.
+  const history = [...(selectedScene.activationHistory ?? [])].reverse()
+    .sort((a, b) => Date.parse(b.activatedAt) - Date.parse(a.activatedAt))
+    .slice(0, sceneActivationHistoryLimit);
+  const [latest, ...earlier] = history;
+
+  function eventRow({ source, activatedAt, previousActiveSceneId }: SceneActivationHistoryEntry) {
+    const previous = previousActiveSceneId && accessibleScenes.find(
+      (scene) => scene.id === previousActiveSceneId && scene.campaignId === selectedScene.campaignId
+    )?.name.trim();
+    return (
+      <p>
+        <strong>{source === "create" ? "Created and activated" : "Activated"}</strong> · <time dateTime={activatedAt}>{formatDateTime(activatedAt)}</time>
+        {previousActiveSceneId && <><br /><span>{previous ? `Previous scene · ${previous}` : "Previous scene unavailable"}</span></>}
+      </p>
+    );
+  }
+
+  return (
+    <section className="operator-item" aria-label="Scene activation history">
+      <div className="operator-row">
+        <span>Activation history</span>
+        <strong>{history.length === sceneActivationHistoryLimit && "Latest "}{formatNumber(history.length)} activation{history.length === 1 ? "" : "s"}</strong>
+      </div>
+      {latest ? eventRow(latest) : <p>No recorded activations yet.</p>}
+      {earlier.length > 0 && (
+        <details key={selectedScene.id}>
+          <summary className="tool-call-row">Earlier activations</summary>
+          <ol className="operator-list">
+            {earlier.map((entry) => <li key={entry.id}>{eventRow(entry)}</li>)}
+          </ol>
+        </details>
+      )}
+    </section>
+  );
+}
+
 /** Only compare rosters and activation history while the scene manager is open. */
-export function SceneComparisonPanel({ selectedScene, activeScene, snapshot, annotationExpiryNow }: SceneComparisonProps) {
+export function SceneComparisonPanel({ selectedScene, activeScene, accessibleScenes, snapshot, annotationExpiryNow }: SceneComparisonProps) {
   const selectedMapAsset = snapshot.assets.find((asset) => asset.id === selectedScene.backgroundAssetId);
   const selectedSceneTokens = snapshot.tokens.filter((token) => token.sceneId === selectedScene.id);
   const selectedCurrentAnnotations = activeSceneAnnotations(selectedScene.annotations, annotationExpiryNow);
-  const sceneActivationHistory = [...(selectedScene.activationHistory ?? [])].sort((left, right) => right.activatedAt.localeCompare(left.activatedAt));
-  const latestSceneActivation = sceneActivationHistory[0];
   const activeMapAsset = snapshot.assets.find((asset) => asset.id === activeScene?.backgroundAssetId);
   const liveCurrentAnnotations = activeSceneAnnotations(activeScene?.annotations, annotationExpiryNow);
   const activeSceneTokens = activeScene ? snapshot.tokens.filter((token) => token.sceneId === activeScene.id) : [];
@@ -78,23 +115,7 @@ export function SceneComparisonPanel({ selectedScene, activeScene, snapshot, ann
 
   return (
     <>
-      <section className="asset-pressure-list" aria-label="Scene activation history">
-        <div className="operator-row tool-call-row">
-          <span>Activation history</span>
-          <strong>{formatNumber(sceneActivationHistory.length)} activation{sceneActivationHistory.length === 1 ? "" : "s"}</strong>
-        </div>
-        {latestSceneActivation ? (
-          <div className="operator-row tool-call-row">
-            <span>Latest activation</span>
-            <strong>
-              {formatDateTime(latestSceneActivation.activatedAt)}
-              {latestSceneActivation.previousActiveSceneId ? `; previous active ${latestSceneActivation.previousActiveSceneId}` : ""}
-            </strong>
-          </div>
-        ) : (
-          <p className="account-summary">No recorded activations yet.</p>
-        )}
-      </section>
+      <SceneActivationHistory selectedScene={selectedScene} accessibleScenes={accessibleScenes} />
       <section className="asset-pressure-list" aria-label="Scene state comparison">
         <div className="operator-row tool-call-row">
           <span>Selected scene</span>
