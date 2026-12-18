@@ -115,6 +115,7 @@ test("a private view stays local and a player can visit and leave a spotlight wi
     await expect(button(player, "Spotlight a place")).toHaveCount(0);
     await button(player, "Close reactions and effects").tap();
     const start = await position(player);
+    const original = await position(page);
     const gm = await panel(page);
     await gm.locator("summary").click();
     await gm.getByRole("textbox", { name: "Map view name" }).fill(privateName);
@@ -155,6 +156,14 @@ test("a private view stays local and a player can visit and leave a spotlight wi
     const quiet = await panel(player);
     await quiet.getByRole("checkbox").check();
     await button(player, "Close reactions and effects").tap();
+    await button(page, "Zoom battle map in").click();
+    await expect.poll(async () => (await position(page))[0]).toBeGreaterThan(original[0]!);
+    await panel(page);
+    await button(page, "Go to " + privateName).click();
+    await expect.poll(async () => {
+      const restored = await position(page);
+      return Math.max(...restored.map((value, i) => Math.abs(value - original[i]!)));
+    }).toBeLessThanOrEqual(1);
     await panel(page);
     await button(page, "Remove " + privateName).click();
     await expect(button(page, "Go to " + privateName)).toHaveCount(0);

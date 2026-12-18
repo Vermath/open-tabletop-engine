@@ -896,6 +896,16 @@ socket.addEventListener("message", (message) => {
 
 Use `client.connectRealtime(campaignId)` to send the bearer token through the `otte.auth.<token>` websocket subprotocol when a framework or custom WebSocket implementation owns socket construction.
 
+### Map spotlights
+
+A GM can invite the table to look at a location using the campaign socket.
+
+```json
+{"type":"table.signal","signal":{"kind":"spotlight","sceneId":"scn_vault_entry","at":{"x":590,"y":330},"zoom":2}}
+```
+
+Use scene coordinates and a finite zoom factor from 0.5 to 6. Sending requires `chat.write` and `scene.update`. Receiving requires `chat.read`. Each seat must have access to the scene and sight of the point. A spotlight uses the same envelope, rejection reasons and cooldown as sketches. No camera position changes on delivery. Following or dismissing a spotlight sends no reply. Bookmark labels remain in browser storage and the server does not persist the signal.
+
 ### Temporary party sketches
 
 Send one completed stroke on the campaign socket. The client converts shapes into a polyline before transmission.
