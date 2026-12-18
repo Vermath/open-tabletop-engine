@@ -6,6 +6,7 @@ const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8");
 const actorPlacementTraySource = readFileSync(resolve(__dirname, "actor-placement-tray.tsx"), "utf8");
 const sceneCanvasSource = readFileSync(resolve(__dirname, "scene-canvas.tsx"), "utf8");
+const tokenMotionSource = readFileSync(resolve(__dirname, "board-token-motion.ts"), "utf8");
 const boardTokenSource = readFileSync(resolve(__dirname, "board-token.tsx"), "utf8");
 const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
 
@@ -66,8 +67,8 @@ describe("actor panel layout", () => {
   });
 
   it("keeps board tokens readable inside a full grid square", () => {
-    expect(sceneCanvasSource).toContain("const tokenVisualScale = 0.92;");
-    expect(sceneCanvasSource).toContain("const largeTokenVisualScale = 0.96;");
+    expect(tokenMotionSource).toContain("const tokenVisualScale = 0.92;");
+    expect(tokenMotionSource).toContain("const largeTokenVisualScale = 0.96;");
     expect(sceneCanvasSource).toContain("tokenCoordinatesFromCenter");
   });
 

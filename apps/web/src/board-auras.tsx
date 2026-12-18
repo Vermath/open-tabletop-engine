@@ -1,4 +1,5 @@
 import type { Token } from "@open-tabletop/core";
+import { previewFrame, useTokenMotion, type TokenMotion } from "./board-token-motion.js";
 import { auraRim, auraShape, auraStyle, auraUnit, displayAuras, type AuraFrame, type AuraMap } from "./token-auras.js";
 import "./board-auras.css";
 
@@ -7,16 +8,18 @@ interface Props {
   tokens: Token[];
   selectedId?: string;
   pixel: number;
+  motion?: TokenMotion;
   frame(token: Token): AuraFrame;
 }
 
 /** A single board-space layer, clipped alongside terrain by fog and roofs.
  * Rings are passive guides. They create no light, movement or rules effects. */
-export function BoardAuras({ scene, tokens, selectedId, pixel, frame }: Props) {
+export function BoardAuras({ scene, tokens, selectedId, pixel, frame, motion }: Props) {
+  const draft = useTokenMotion(motion);
   if (!tokens.length) return null;
   const rings = tokens.flatMap((token) => {
     const selected = token.id === selectedId;
-    const position = frame(token);
+    const position = previewFrame(draft, token.id) ?? frame(token);
     const labelRows: number[] = [];
     return displayAuras(scene, token).map((aura, index) => {
       const { color, pattern } = auraStyle(aura.color);

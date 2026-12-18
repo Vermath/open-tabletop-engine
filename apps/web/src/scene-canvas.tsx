@@ -48,6 +48,8 @@ import { lampAccess, type TokenLampProps } from "./token-lamp-access.js";
 import { ForegroundMessages, SceneForegroundLayer } from "./scene-foreground-layer.js";
 import { ScenePinDialog, ScenePinMarkers, type PinSelection, type ScenePinProps } from "./scene-map-pins.js";
 import { BoardToken, type BoardTokenHandlers } from "./board-token.js";
+import { createTokenPointer, tokenPosition, type TokenMotion } from "./board-token-motion.js";
+export { tokenVisualScale, largeTokenVisualScale, tokenVisualScaleFor } from "./board-token-motion.js";
 import { BoardAuras } from "./board-auras.js";
 import { auraLabel, displayAuras } from "./token-auras.js";
 import { safeLightCssColor } from "./light-color.js";
@@ -287,9 +289,6 @@ export const tokenLayers: Array<{ id: TokenLayer; label: string; compactLabel: s
 
 export const tokenLayerRanks: Record<TokenLayer, number> = { map: 0, player: 1, gm: 2 };
 
-export const tokenVisualScale = 0.92;
-
-export const largeTokenVisualScale = 0.96;
 
 export const battleMapZoomMin = 0.5;
 
@@ -494,12 +493,6 @@ export function tokenIntersectsRect(token: Pick<Token, "x" | "y" | "width" | "he
 }
 
 
-export function tokenVisualScaleFor(token: Pick<Token, "width" | "height">, gridSize: number): number {
-  const largestSideInCells = Math.max(token.width, token.height) / Math.max(1, gridSize);
-  return largestSideInCells > 1.1 ? largeTokenVisualScale : tokenVisualScale;
-}
-
-
 export function tokenFrame(token: Pick<Token, "x" | "y" | "width" | "height">): TokenFrame {
   return { x: token.x, y: token.y, width: token.width, height: token.height };
 }
@@ -582,8 +575,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   }, []);
   const mutationAction = useRetryableAction(props.scene.id);
   const calibrationActive = Boolean(props.onCalibrationPoint);
-  const [tokenDrag, setTokenDrag] = useState<TokenDragDraft | null>(null);
-  const [tokenResize, setTokenResize] = useState<TokenResizeDraft | null>(null);
+  const [tokenMotion, setTokenMotion] = useState<TokenMotion>();
+  const [tokenPointer] = useState(() => createTokenPointer(setTokenMotion));
   const [tokenFrameOverrides, setTokenFrameOverrides] = useState<TokenFrameOverrides>({});
   const [dropActive, setDropActive] = useState(false);
   const [mapPanning, setMapPanning] = useState(false);
@@ -591,8 +584,6 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const [fogStroke, setFogStroke] = useState<FogStrokeDraft | null>(null);
   const [annotationDraft, setAnnotationDraft] = useState<AnnotationDraft | null>(null);
   const [annotationMoveDraft, setAnnotationMoveDraft] = useState<AnnotationMoveDraft | null>(null);
-  const tokenDragRef = useRef<TokenDragDraft | null>(null);
-  const tokenResizeRef = useRef<TokenResizeDraft | null>(null);
   const pointerSelectedTokenRef = useRef<string | null>(null);
   const mapPanRef = useRef<MapPanDraft | null>(null);
   const selectionBoxRef = useRef<SelectionBoxDraft | null>(null);
@@ -909,10 +900,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   function openTokenMenu(tokenId: string, position: ViewportPoint) {
     if (props.readOnly || calibrationActive) return;
-    tokenDragRef.current = null;
-    setTokenDrag(null);
-    tokenResizeRef.current = null;
-    setTokenResize(null);
+    tokenPointer.clear();
     tokenMenuOpenerRef.current = boardRef.current?.querySelector<HTMLElement>(`[data-token-id="${CSS.escape(tokenId)}"]`) ?? null;
     setTokenMenu({ tokenId, x: position.x, y: position.y });
   }
@@ -1038,7 +1026,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const menuLamp = !props.readOnly && !props.visionPreviewLabel && lampAccess(props, tokenMenuToken, props.boardCurrentUserId, props.actors);
   const closePlanner = useCallback(() => planFor(undefined), []);
   const plannerToken = planner ? tokens.find((token) => token.id === planner) : undefined;
-  const planningEnabled = !calibrationActive && !props.annotationTool && !props.fogBrushMode && !tokenDrag && !tokenResize;
+  const planningEnabled = !calibrationActive && !props.annotationTool && !props.fogBrushMode && !tokenMotion;
   const selectedMover = planningEnabled && props.selectedTokenIds.length === 1 && planningSeat(props, selectedViewportToken) ? selectedViewportToken : undefined;
   const plannerRole = planningEnabled && planningSeat(props, plannerToken);
   useEffect(closePlanner, [closePlanner, menuScope, props.activeTokenLayer, props.readOnly, props.annotationTool, props.fogBrushMode]);
@@ -1048,9 +1036,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     // A wheel or pinch zoom keeps the point under the pointer fixed; do not pull the view back to the selection.
     const zoomedAtPointer = skipTokenRecentreRef.current;
     skipTokenRecentreRef.current = false;
-    if (zoomedAtPointer || !token || tokenDragRef.current || tokenResizeRef.current) return;
+    if (zoomedAtPointer || !token || tokenPointer.drag || tokenPointer.resize) return;
     const frame = window.requestAnimationFrame(() => {
-      if (tokenDragRef.current || tokenResizeRef.current) return;
+      if (tokenPointer.drag || tokenPointer.resize) return;
       const viewport = viewportRef.current;
       const board = boardRef.current;
       if (!viewport || !board || board.clientWidth <= 0 || board.clientHeight <= 0) return;
@@ -1101,8 +1089,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       clearSelectionOnClick: !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.button === 0
     };
     setMapPanning(true);
-    tokenDragRef.current = null;
-    setTokenDrag(null);
+    tokenPointer.clear();
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -1147,8 +1134,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     };
     selectionBoxRef.current = next;
     setSelectionBox(next);
-    tokenDragRef.current = null;
-    setTokenDrag(null);
+    tokenPointer.clear();
     mapPanRef.current = null;
     setMapPanning(false);
     event.preventDefault();
@@ -1194,13 +1180,6 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   function renderedTokenFrame(token: Token): TokenFrame {
     return tokenFrameOverrides[token.id] ?? tokenFrame(token);
-  }
-
-  function displayTokenFrame(token: Token): TokenFrame {
-    if (tokenResize?.tokenId === token.id) return tokenResize.frame;
-    const origin = tokenDrag?.origins[token.id];
-    if (!tokenDrag || !origin) return renderedTokenFrame(token);
-    return { ...tokenFrame(token), x: origin.x + tokenDrag.x - tokenDrag.startX, y: origin.y + tokenDrag.y - tokenDrag.startY };
   }
 
   function tokenPositionFromPointer(token: Token, clientX: number, clientY: number, offsetX: number, offsetY: number): Pick<TokenDragDraft, "x" | "y"> | undefined {
@@ -1271,8 +1250,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         preserveExisting: selectedTokenIdSet.has(token.id) && props.selectedTokenIds.length > 1
       }
     };
-    tokenDragRef.current = next;
-    setTokenDrag(next);
+    tokenPointer.start(props.scene, next);
     pointerSelectedTokenRef.current = token.id;
     event.preventDefault();
     event.stopPropagation();
@@ -1280,7 +1258,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   }
 
   function moveTokenDrag(clientX: number, clientY: number, pointerId: number) {
-    const current = tokenDragRef.current;
+    const current = tokenPointer.drag;
     if (!current || current.pointerId !== pointerId) return;
     const token = tokens.find((item) => item.id === current.tokenId);
     if (!token) return;
@@ -1289,23 +1267,20 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     const constrained = constrainedTokenDragPosition(current, position.x, position.y);
     if (current.x === constrained.x && current.y === constrained.y) return;
     const next = { ...current, ...constrained };
-    tokenDragRef.current = next;
-    setTokenDrag(next);
+    tokenPointer.move(next);
   }
 
   function cancelTokenDrag(pointerId: number) {
-    if (tokenDragRef.current?.pointerId !== pointerId) return;
+    if (tokenPointer.drag?.pointerId !== pointerId) return;
     pointerSelectedTokenRef.current = null;
-    tokenDragRef.current = null;
-    setTokenDrag(null);
+    tokenPointer.clear();
   }
 
   function finishTokenDrag(pointerId: number) {
-    const current = tokenDragRef.current;
+    const current = tokenPointer.drag;
     if (!current || current.pointerId !== pointerId) return;
     const movedTokens = finishedTokenDragChanges(props.scene, tokens, current);
-    tokenDragRef.current = null;
-    setTokenDrag(null);
+    tokenPointer.clear();
     // Selection may open the inspector or recenter the board; wait until pointer coordinates are final.
     if (tokens.some((token) => token.id === current.tokenId)) props.onSelect(current.tokenId, current.selectionOptions);
     if (movedTokens.length === 0 || selectionHasMovementLock(Object.keys(current.origins))) {
@@ -1334,10 +1309,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     if (calibrationActive || !props.canResizeToken || !activeLayerTokenIds.has(token.id) || props.fogBrushMode || props.annotationTool) return;
     const origin = renderedTokenFrame(token);
     const next = { tokenId: token.id, pointerId: event.pointerId, handle, origin, frame: origin, selectionOptions: { preserveExisting: selectedTokenIdSet.has(token.id) } };
-    tokenResizeRef.current = next;
-    setTokenResize(next);
-    tokenDragRef.current = null;
-    setTokenDrag(null);
+    tokenPointer.start(props.scene, next);
     pointerSelectedTokenRef.current = token.id;
     event.preventDefault();
     event.stopPropagation();
@@ -1345,31 +1317,28 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   }
 
   function moveTokenResize(clientX: number, clientY: number, pointerId: number): boolean {
-    const current = tokenResizeRef.current;
+    const current = tokenPointer.resize;
     if (!current || current.pointerId !== pointerId) return false;
     const point = boardPoint(clientX, clientY, { clamp: true });
     if (!point) return true;
     const frame = tokenResizeFrameFromPoint(props.scene, current.origin, current.handle, point);
     if (!tokenFrameChanged(current.frame, frame)) return true;
     const next = { ...current, frame };
-    tokenResizeRef.current = next;
-    setTokenResize(next);
+    tokenPointer.move(next);
     return true;
   }
 
   function cancelTokenResize(pointerId: number) {
-    if (tokenResizeRef.current?.pointerId !== pointerId) return;
+    if (tokenPointer.resize?.pointerId !== pointerId) return;
     pointerSelectedTokenRef.current = null;
-    tokenResizeRef.current = null;
-    setTokenResize(null);
+    tokenPointer.clear();
   }
 
   function finishTokenResize(pointerId: number) {
-    const current = tokenResizeRef.current;
+    const current = tokenPointer.resize;
     if (!current || current.pointerId !== pointerId) return;
     const token = tokens.find((item) => item.id === current.tokenId);
-    tokenResizeRef.current = null;
-    setTokenResize(null);
+    tokenPointer.clear();
     if (!token) return;
     props.onSelect(token.id, current.selectionOptions);
     if (!tokenFrameChanged(tokenFrame(token), current.frame)) return;
@@ -1765,25 +1734,25 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       if (token) startTokenDrag(token, event);
     },
     pointerMove(tokenId, event) {
-      if (tokenDragRef.current?.tokenId !== tokenId || tokenDragRef.current.pointerId !== event.pointerId) return;
+      if (tokenPointer.drag?.tokenId !== tokenId || tokenPointer.drag.pointerId !== event.pointerId) return;
       event.preventDefault();
       event.stopPropagation();
       moveTokenDrag(event.clientX, event.clientY, event.pointerId);
     },
     pointerUp(tokenId, event) {
-      if (tokenDragRef.current?.tokenId !== tokenId || tokenDragRef.current.pointerId !== event.pointerId) return;
+      if (tokenPointer.drag?.tokenId !== tokenId || tokenPointer.drag.pointerId !== event.pointerId) return;
       event.preventDefault();
       event.stopPropagation();
       finishTokenDrag(event.pointerId);
     },
     pointerCancel(tokenId, event) {
-      if (tokenDragRef.current?.tokenId !== tokenId || tokenDragRef.current.pointerId !== event.pointerId) return;
+      if (tokenPointer.drag?.tokenId !== tokenId || tokenPointer.drag.pointerId !== event.pointerId) return;
       event.preventDefault();
       event.stopPropagation();
       cancelTokenDrag(event.pointerId);
     },
     lostPointerCapture(tokenId, event) {
-      if (tokenDragRef.current?.tokenId === tokenId && tokenDragRef.current.pointerId === event.pointerId) cancelTokenDrag(event.pointerId);
+      if (tokenPointer.drag?.tokenId === tokenId && tokenPointer.drag.pointerId === event.pointerId) cancelTokenDrag(event.pointerId);
     },
     resizePointerDown(tokenId, handleId, event) {
       event.stopPropagation();
@@ -1842,7 +1811,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         data-map-renderer={mapRenderer}
         data-show-token-names={showTokenNames || undefined}
         data-compact-geometry={compactGeometry || undefined}
-        className={`scene-board ${!calibrationActive && (props.fogBrushMode || props.annotationTool) ? "brush-mode" : ""} ${calibrationActive ? "grid-calibration-mode" : ""} ${tokenDrag && !tokenDrag.settling ? "token-drag-active" : ""} ${tokenResize ? "token-resize-active" : ""} ${selectionBox ? "token-selecting" : ""} ${dropActive ? "drop-active" : ""} ${mapPanning ? "map-panning" : ""}`}
+        className={`scene-board ${!calibrationActive && (props.fogBrushMode || props.annotationTool) ? "brush-mode" : ""} ${calibrationActive ? "grid-calibration-mode" : ""} ${tokenMotion?.moving ? "token-drag-active" : ""} ${tokenMotion && !tokenMotion.moving ? "token-resize-active" : ""} ${selectionBox ? "token-selecting" : ""} ${dropActive ? "drop-active" : ""} ${mapPanning ? "map-panning" : ""}`}
         style={boardStyle}
         role="group"
         aria-label={`${props.scene.name} ${props.readOnly ? "read-only player map" : "interactive battle map"}`}
@@ -1901,8 +1870,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         if (props.annotationTool) {
           if (event.button !== 0 || annotationDraftRef.current) return;
           event.currentTarget.setPointerCapture(event.pointerId);
-          tokenDragRef.current = null;
-          setTokenDrag(null);
+          tokenPointer.clear();
           if (props.annotationTool === "ping") {
             showLocalPing(point);
             void mutationAction.runAction("Place ping", () => props.onAnnotationCreate("ping", [point]));
@@ -1919,8 +1887,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
           return;
         }
         event.currentTarget.setPointerCapture(event.pointerId);
-        tokenDragRef.current = null;
-        setTokenDrag(null);
+        tokenPointer.clear();
         const next = { pointerId: event.pointerId, mode: props.fogBrushMode, points: [point] };
         fogStrokeRef.current = next;
         setFogStroke(next);
@@ -1944,7 +1911,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         moveTokenDrag(event.clientX, event.clientY, event.pointerId);
       }}
       onPointerUp={(event) => {
-        if (tokenResizeRef.current?.pointerId === event.pointerId) {
+        if (tokenPointer.resize?.pointerId === event.pointerId) {
           finishTokenResize(event.pointerId);
           return;
         }
@@ -2058,7 +2025,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       />
       <BoardDifficultTerrainLayer width={props.scene.width} height={props.scene.height} regions={difficultTerrain}
         cell={props.scene.gridSize} originX={props.scene.gridOrigin?.x} originY={props.scene.gridOrigin?.y} />
-      <BoardAuras scene={props.scene} tokens={auraTokens} frame={displayTokenFrame} selectedId={props.selectedTokenId} pixel={drawingPixel} />
+      <BoardAuras scene={props.scene} tokens={auraTokens} frame={renderedTokenFrame} selectedId={props.selectedTokenId} pixel={drawingPixel}
+        motion={tokenMotion && auraTokens.some((token) => tokenMotion.includes(token.id)) ? tokenMotion : undefined} />
       <BoardWallLayer width={props.scene.width} height={props.scene.height} walls={sceneWalls} />
       {(renderedAnnotations.length > 0 || localPings.length > 0) && (
         <svg className="annotation-layer" viewBox={`0 0 ${props.scene.width} ${props.scene.height}`} aria-label="Scene annotations">
@@ -2105,8 +2073,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
                   event.preventDefault();
                   event.stopPropagation();
                   event.currentTarget.setPointerCapture(event.pointerId);
-                  tokenDragRef.current = null;
-                  setTokenDrag(null);
+                  tokenPointer.clear();
                   startAnnotationMove(annotation, boardPoint(event.clientX, event.clientY), event.pointerId, handle.mode, handle.pointIndex);
                 }}
                 onPointerMove={(event) => {
@@ -2200,12 +2167,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         );
       })()}
       {orderedTokens.map((token) => {
-        const displayFrame = displayTokenFrame(token);
-        const visualScale = tokenVisualScaleFor(displayFrame, props.scene.gridSize);
-        const visualWidth = displayFrame.width * visualScale;
-        const visualHeight = displayFrame.height * visualScale;
-        const visualX = displayFrame.x + (displayFrame.width - visualWidth) / 2;
-        const visualY = displayFrame.y + (displayFrame.height - visualHeight) / 2;
+        const position = tokenPosition(props.scene, renderedTokenFrame(token));
+        const motion = tokenMotion?.includes(token.id) ? tokenMotion : undefined;
         const tokenImageAsset = token.imageAssetId ? tokenImageAssets.get(token.imageAssetId) : undefined;
         const selected = selectedTokenIdSet.has(token.id);
         const layer = tokenLayer(token);
@@ -2234,12 +2197,10 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
             targeted={Boolean(token.targetedByUserIds?.length)}
             auraCount={auras?.length ?? 0}
             auraDescription={auras?.map((aura) => auraLabel(props.scene, aura)).join(". ")}
-            dragging={Boolean(tokenDrag?.origins[token.id])}
+            dragging={Boolean(motion?.moving)}
+            motion={motion}
             turnState={isCurrentTurn ? "current" : isNextTurn ? "next" : undefined}
-            left={(visualX / props.scene.width) * 100}
-            top={(visualY / props.scene.height) * 100}
-            width={(visualWidth / props.scene.width) * 100}
-            height={(visualHeight / props.scene.height) * 100}
+            {...position}
             rotation={token.rotation}
             elevation={token.elevation ?? 0}
             hpRatio={tokenHpRatio}

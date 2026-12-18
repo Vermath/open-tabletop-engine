@@ -13,9 +13,9 @@ const base: BoardTokenProps = {
 };
 const render = (overrides: Partial<BoardTokenProps> = {}) => renderToStaticMarkup(<BoardToken {...base} {...overrides} />);
 
-// Every prop but the two stable references must be a primitive, or the default memo comparison would not be exact.
+// Only handlers, the handle list and the active gesture may be references.
 type ReferenceProps = { [Key in keyof BoardTokenProps]-?: BoardTokenProps[Key] extends string | number | boolean | undefined ? never : Key }[keyof BoardTokenProps];
-const onlyStableReferences: Exclude<ReferenceProps, "handlers" | "resizeHandles"> extends never ? true : false = true;
+const onlyStableReferences: Exclude<ReferenceProps, "handlers" | "resizeHandles" | "motion"> extends never ? true : false = true;
 
 describe("board token", () => {
   it("is memoised with the default comparison over primitive props", () => {

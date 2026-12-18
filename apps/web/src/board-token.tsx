@@ -4,6 +4,7 @@ import { conditionIcons } from "./status-icons.js";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { memo, useId } from "react";
 import { boardRenderCounts } from "./board-render-counts.js";
+import { previewFrame, tokenPosition, useTokenMotion, type TokenMotion } from "./board-token-motion.js";
 import { formatNumber } from "./sheet-format.js";
 import "./board-token.css";
 
@@ -54,6 +55,7 @@ export interface BoardTokenProps {
   auraCount: number;
   auraDescription?: string;
   dragging: boolean;
+  motion?: TokenMotion;
   turnState: "current" | "next" | undefined;
   /** Position and size as percentages of the scene. */
   left: number;
@@ -81,6 +83,8 @@ export interface BoardTokenProps {
 export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
   boardRenderCounts.token += 1;
   const { id, handlers, hpRatio } = props;
+  const frame = previewFrame(useTokenMotion(props.motion), id);
+  const position = props.motion && frame ? tokenPosition(props.motion.scene, frame) : props;
   const isCurrentTurn = props.turnState === "current";
   const isNextTurn = props.turnState === "next";
   const turnStateLabel = isCurrentTurn ? "current turn" : isNextTurn ? "up next" : undefined;
@@ -101,10 +105,10 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
       data-token-id={id}
       aria-haspopup={props.readOnly ? undefined : "menu"}
       style={{
-        left: `${props.left}%`,
-        top: `${props.top}%`,
-        width: `${props.width}%`,
-        height: `${props.height}%`,
+        left: `${position.left}%`,
+        top: `${position.top}%`,
+        width: `${position.width}%`,
+        height: `${position.height}%`,
         pointerEvents: props.calibrationActive ? "none" : undefined,
         "--token-tint": tokenTint(id),
       } as CSSProperties}

@@ -112,6 +112,46 @@ async function settledCounts(page: Page): Promise<RenderCounts> {
   throw new Error("The board never stopped rendering");
 }
 
+test("a pointer drag paints the moving piece without rendering the scene on each frame", async ({ page }) => {
+  test.setTimeout(180_000);
+  await login(page);
+  const { scene, tokens } = await createBusyScene(page);
+  const board = await openScene(page, scene);
+  const moved = tokens[11]!;
+  const piece = board.locator(`button[data-token-id="${moved.id}"]`);
+  await piece.scrollIntoViewIfNeeded();
+  const start = (await piece.boundingBox())!;
+  const x = start.x + start.width / 2, y = start.y + start.height / 2;
+  const delta = (await board.boundingBox())!.width * (100 / scene.width);
+  const pieceX = () => piece.evaluate((node) => parseFloat((node as HTMLElement).style.left));
+  const startX = await pieceX();
+  const path = `/api/v1/scenes/${scene.id}/tokens/move`;
+  const writes: unknown[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === path) writes.push(request.postDataJSON());
+  });
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect(board).toHaveClass(/token-drag-active/);
+  const before = await settledCounts(page);
+  await page.mouse.move(x + delta, y, { steps: 32 });
+  await expect.poll(pieceX).toBeGreaterThan(startX + 5);
+  const after = await renderCounts(page);
+  expect(after.token - before.token).toBeGreaterThan(0);
+  expect(after.token - before.token).toBeLessThanOrEqual(64); // Development strict mode can double a paint.
+  expect(after.scene - before.scene).toBe(0);
+  expect(after.walls - before.walls).toBe(0);
+  expect(after.lighting - before.lighting).toBe(0);
+  expect(writes).toEqual([]);
+  const response = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === path);
+  await page.mouse.up();
+  expect((await response).ok()).toBe(true);
+  expect(writes).toHaveLength(1);
+  await expect(board).not.toHaveClass(/token-drag-active/);
+  await expect.poll(async () => (await api<Token[]>(page, "GET", `/api/v1/scenes/${scene.id}/tokens`))
+    .find(({ id }) => id === moved.id)?.x).toBe(moved.x + 100);
+});
+
 test("moving one token re-renders that token, not the board", async ({ page }) => {
   test.setTimeout(180_000);
   await login(page);
