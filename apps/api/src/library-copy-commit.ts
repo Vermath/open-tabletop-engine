@@ -118,6 +118,10 @@ function makeCopies(before: EngineState, plan: LibraryPlan, assets: Map<string, 
       case "table": {
         const input = validatedTable({ ...source.row, name, visibility: "gm_only" });
         if (!input) throw new LibraryCopyError(409, "A rollable table changed. Review again.");
+        input.entries = input.entries.map(({ text, weight, link }) => {
+          const journalId = link?.kind === "journal" && target("journal", link.id);
+          return journalId ? { text, weight, link: { kind: "journal" as const, id: journalId } } : { text, weight };
+        });
         next.rollableTables.push({ ...base, ...input });
         break;
       }

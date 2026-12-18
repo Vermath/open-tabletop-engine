@@ -16,7 +16,8 @@ Open the **destination** campaign, then **Manage → Campaign → Copy from anot
 | Journal | The current text as a private draft. Folder placement and direct links to scenes, journals, encounters or handouts are retained when both ends are selected. |
 | Encounter | A saved name and compatible threat roster. Its new summary uses this table’s party. Maps suggested by linked tokens are separate, optional copies. |
 | Handout | Current text and only the selected attached images. An image-only handout needs at least one selected image. |
-| Table or deck | A GM-only definition. Decks receive a fresh shuffle, empty hands, empty table and disabled player draws. |
+| Table | A GM-only definition with the same results and weights. Select a linked journal to reconnect its rows to the new private copy. Review shows the new journal name or **Link omitted** for unchecked, unavailable, actor and item links. |
+| Deck | A GM-only definition with a fresh shuffle, empty hands, empty table and disabled player draws. |
 | Image | A fresh PNG or lossless WebP in the destination Prep library, accessible to map editors. The same selected image can serve several records. |
 
 The tool omits actor sheets, tokens, chat, user assignments, previous audiences, read receipts, combat, annotations, exploration, floor passages, overlays and record histories. It never follows an unchecked reference or imports a whole collection. Review free text for private details and external references before approval.

@@ -123,7 +123,15 @@ export function libraryCatalog(
   for (const row of state.rollableTables) {
     if (row.campaignId !== source.id) continue;
     if (!validatedTable(row)) { catalog.unavailable++; continue; }
-    add({ kind: "table", row }, row.name, `${counted(row.entries.length, "weighted result")} · ${row.category}`);
+    const journals = new Set<string>();
+    let unsupported = false;
+    for (const { link } of row.entries) {
+      if (link?.kind === "journal") journals.add(link.id);
+      else if (link) unsupported = true;
+    }
+    add({ kind: "table", row }, row.name, `${counted(row.entries.length, "weighted result")} · ${row.category}`,
+      [...journals].map((id) => ({ kind: "journal", id, relation: "journal link" })),
+      unsupported ? ["Character or item links omitted"] : []);
   }
   for (const row of state.cardDecks) {
     if (row.campaignId !== source.id) continue;

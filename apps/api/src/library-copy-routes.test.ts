@@ -327,6 +327,62 @@ describe("cross-campaign library copy", () => {
     expect(store.state.tokens.some((token) => token.sceneId === map.id)).toBe(false);
   });
 
+  it("remaps only selected table journals, keeping result weights and omitting foreign or unsupported targets", async () => {
+    const { store, get, review, copy } = await setup();
+    const { state } = store;
+    const table = state.rollableTables.find((row) => row.id === "tbl_old")!;
+    const note = state.journals.find((row) => row.id === "jnl_old")!;
+    state.journals.push({ ...note, id: "jnl_away", campaignId: destinationId });
+    const actor = { ...state.actors[0]!, campaignId: sourceId, id: "act_unlisted", name: "Quiet captain" };
+    state.actors.push(actor);
+    state.items.push(createTimestamped("itm", {
+      id: "itm_unlisted", name: "Hidden seal", campaignId: sourceId, actorId: actor.id, systemId: actor.systemId, type: "loot", data: {},
+    }));
+    table.entries = [
+      { text: "Ebb", weight: 2, link: { kind: "journal", id: note.id } },
+      { text: "Flow", weight: 3, link: { kind: "journal", id: "jnl_hidden" } },
+      { text: "Storm", weight: 4, link: { kind: "journal", id: "jnl_away" } },
+      { text: "Breeze", weight: 5, link: { kind: "actor", id: actor.id } },
+      { text: "Still", weight: 6, link: { kind: "item", id: "itm_unlisted" } },
+      { text: "Dawn", weight: 7, link: { kind: "journal", id: note.id } },
+    ];
+    const original = structuredClone(table);
+    const catalog = await get(catalogPath);
+    expect(catalog.json<LibraryCatalog>().items.find((item) => item.id === table.id)).toMatchObject({
+      dependencies: [note.id, "jnl_hidden"].map((id) => ({ kind: "journal", id, relation: "journal link" })),
+      omissions: ["Character or item links omitted", "Some linked records are unavailable"],
+    });
+    expect(catalog.body).not.toMatch(/jnl_away|act_unlisted|itm_unlisted|Quiet captain|Hidden seal/);
+    const { plan, approved } = await review([table.id, note.id]);
+    expect(plan.items[0]).toMatchObject({
+      linked: 1, omitted: 1, details: [
+        "2 × Ebb · Journal · Harbor log (2)", "3 × Flow · Link omitted", "4 × Storm · Link omitted",
+        "5 × Breeze · Link omitted", "6 × Still · Link omitted", "7 × Dawn · Journal · Harbor log (2)",
+      ].join("\n"),
+    });
+    expect(JSON.stringify(plan)).not.toMatch(/jnl_hidden|jnl_away|act_unlisted|itm_unlisted|Quiet captain|Hidden seal|Another secret/);
+    const response = await copy(approved);
+    expect(response.statusCode, response.body.slice(0, 180)).toBe(201);
+    const { created } = response.json<LibraryCopyReceipt>();
+    expect(created.map((entry) => entry.kind)).toEqual(["table", "journal"]);
+    const copied = store.state.rollableTables.find((row) => row.id === created[0]!.id)!;
+    const journalId = created[1]!.id;
+    expect(store.state.journals.find((row) => row.id === journalId)).toMatchObject({
+      campaignId: destinationId, title: "Harbor log (2)", visibility: "gm_only",
+    });
+    expect(copied.visibility).toBe("gm_only");
+    expect(copied.entries).toEqual(original.entries.map(({ text, weight, link }) => link?.id === note.id
+      ? { text, weight, link: { kind: "journal", id: journalId } } : { text, weight }));
+    expect(JSON.stringify([copied, created])).not.toMatch(/jnl_old|jnl_hidden|jnl_away|act_unlisted|itm_unlisted|tbl_old/);
+    expect(store.state.actors).toEqual(state.actors);
+    expect(store.state.items).toEqual(state.items);
+    expect(store.state.rollableTables.find((row) => row.id === table.id)).toEqual(original);
+    const playerView = await get("/api/v1/campaigns/camp_demo/snapshot", player);
+    expect(playerView.statusCode).toBe(200);
+    expect(playerView.body).not.toContain(copied.id);
+    expect(playerView.body).not.toContain(journalId);
+  });
+
   it("checks selection, permission, explicit consent and exact content again on commit", async () => {
     const { store, source, draft, review, preview, copy, clue, scene, post } = await setup();
     const input = await draft(["hnd_old"]);
@@ -344,6 +400,19 @@ describe("cross-campaign library copy", () => {
     const map = (await review(["scn_old", "hnd_old"])).approved;
     scene().mapPins![0]!.x++;
     expect((await copy(map)).statusCode).toBe(409);
+    const table = store.state.rollableTables.find((row) => row.id === "tbl_old")!;
+    table.entries[0]!.link = { kind: "journal", id: "jnl_old" };
+    table.entries.push({ text: "Flow", weight: 1 });
+    const reviewed = await review(["tbl_old", "jnl_old"]);
+    // Moving a link changes the approved row even when the dependencies and revision are unchanged.
+    table.entries[1]!.link = table.entries[0]!.link;
+    delete table.entries[0]!.link;
+    expect((await copy(reviewed.approved)).statusCode).toBe(409);
+    const linked = await review(["tbl_old", "jnl_old"]);
+    store.state.journals = store.state.journals.filter((row) => row.id !== "jnl_old");
+    const missing = await copy(linked.approved);
+    expect(missing.statusCode).toBe(409);
+    expect(missing.body).not.toMatch(/jnl_old|Harbor log|Selected journal body/);
     const fresh = (await review(["hnd_old"])).approved;
     source().updatedAt = "2099-01-01T00:00:00.000Z";
     expect((await copy(fresh)).statusCode).toBe(409);
@@ -364,13 +433,20 @@ describe("cross-campaign library copy", () => {
       }
     }
     const { store, destination, scene, files, review, copy } = await setup(new FailingStore(), true);
-    const { approved } = await review(["scn_old", scene().backgroundAssetId!]);
+    store.state.rollableTables.find((row) => row.id === "tbl_old")!.entries[0]!.link = { kind: "journal", id: "jnl_old" };
+    const { approved } = await review(["scn_old", scene().backgroundAssetId!, "tbl_old", "jnl_old"]);
+    const records = structuredClone([store.state.rollableTables, store.state.journals]);
     const before = await files();
     const key = randomUUID();
     expect((await copy(approved, key)).statusCode).toBe(500);
     expect(await files()).toEqual(before);
+    expect([store.state.rollableTables, store.state.journals]).toEqual(records);
     expect(store.state.auditLogs.some((row) => row.action === "library.copied")).toBe(false);
     expect(destination().updatedAt).toBe(approved.expectedUpdatedAt);
-    expect((await copy(approved, key)).statusCode).toBe(201);
+    const retry = await copy(approved, key);
+    expect(retry.statusCode).toBe(201);
+    const { created } = retry.json<LibraryCopyReceipt>();
+    const table = store.state.rollableTables.find((row) => row.id === created[2]!.id)!;
+    expect(table.entries[0]!.link).toEqual({ kind: "journal", id: created[3]!.id });
   });
 });

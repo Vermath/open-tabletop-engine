@@ -103,7 +103,7 @@ function noticesFor(state: EngineState, sourceId: string) {
   };
 }
 
-function reviewText(source: CopySource, selected: Set<string>) {
+function reviewText(source: CopySource, selected: ReadonlyMap<string, string>) {
   switch (source.kind) {
     case "journal": {
       const labels = (source.row.links ?? []).flatMap((link) =>
@@ -118,7 +118,12 @@ function reviewText(source: CopySource, selected: Set<string>) {
         definition.cards.map((card) => [card.copies + " × " + card.name, card.symbol, card.text].filter(Boolean).join(" · ")).join("\n");
       return `Card back · ${source.row.input.back}\n${faces}`;
     }
-    case "table": return source.row.entries.map((entry) => entry.weight + " × " + entry.text).join("\n");
+    case "table": return source.row.entries.map(({ text, weight, link }) => {
+      const result = weight + " × " + text;
+      if (!link) return result;
+      const journal = link.kind === "journal" && selected.get(libraryKey({ kind: "journal", id: link.id }));
+      return result + (journal ? " · Journal · " + journal : " · Link omitted");
+    }).join("\n");
     case "image": return "New image file with embedded metadata removed.";
     case "scene": {
       const { row } = source;
@@ -136,8 +141,8 @@ export function prepareLibraryCopy(state: EngineState, context: LibraryContext, 
   const credit = clean(draft.credit);
   if (!credit || credit.length > libraryCopyLimits.credit) throw invalid("Add a source credit or an original work statement.");
   const byId = new Map(items.map((item) => [libraryKey(item), item]));
-  const selected = new Set(draft.selection.map(libraryKey));
-  if (!selected.size || selected.size !== draft.selection.length || selected.size > libraryCopyLimits.records) throw invalid("Choose 1 to 40 different library items.");
+  const count = draft.selection.length;
+  if (!count || count > libraryCopyLimits.records || new Set(draft.selection.map(libraryKey)).size !== count) throw invalid("Choose 1 to 40 different library items.");
   const uniqueName = namesFor(state, destination.id);
   let imageBytes = 0;
   const entries: PlannedCopy[] = draft.selection.map((choice) => {
@@ -163,6 +168,7 @@ export function prepareLibraryCopy(state: EngineState, context: LibraryContext, 
     body: [credit, ...entries.map(noticesFor(state, source.id))].join("\n\n"),
   };
   if (credits.body.length > 100_000) throw new LibraryCopyError(413, "Choose fewer items so all license notices fit in the credits journal.");
+  const selected = new Map(entries.map(({ item, name }) => [libraryKey(item), name]));
   const reviewed = entries.map(({ item, source, name, encounter }) => {
     const linked = item.dependencies.filter((target) => selected.has(libraryKey(target))).length;
     if (source.kind === "handout" && !source.row.body.trim() && !linked) throw invalid(`Select an image for “${name}” or remove this empty handout.`);
