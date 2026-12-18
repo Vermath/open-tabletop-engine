@@ -1,14 +1,10 @@
-import type { Actor, DiceRoll, DiceRollTerm } from "@open-tabletop/core";
+import type { Actor, DiceRoll } from "@open-tabletop/core";
+import { selectableD20Faces as heroicInspirationDieChoicesForRoll, type D20Choice as HeroicInspirationDieChoice } from "@open-tabletop/dice-engine";
 import { Dices, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { apiGet, apiPost } from "./api.js";
 
-export interface HeroicInspirationDieChoice {
-  termIndex: number;
-  resultIndex: number;
-  value: number;
-  kept: boolean;
-}
+export { heroicInspirationDieChoicesForRoll, type HeroicInspirationDieChoice };
 
 interface GrantResult {
   awardedTo: "actor" | "recipient";
@@ -21,13 +17,6 @@ interface RerollResult {
   originalRoll: DiceRoll;
   reroll: DiceRoll;
   mustUseNewRoll: true;
-}
-
-export function heroicInspirationDieChoicesForRoll(roll: Pick<DiceRoll, "terms">): HeroicInspirationDieChoice[] {
-  const termIndex = roll.terms.findIndex(isSelectableD20Term);
-  if (termIndex < 0) return [];
-  const term = roll.terms[termIndex]!;
-  return term.results!.map((value, resultIndex) => ({ termIndex, resultIndex, value, kept: (term.kept ?? []).includes(value) }));
 }
 
 export function HeroicInspirationCard(props: { campaignId: string; actor: Actor; actors: Actor[]; canManage: boolean; canReroll: boolean }) {
@@ -134,12 +123,6 @@ export function HeroicInspirationCard(props: { campaignId: string; actor: Actor;
       {status && <div className="empty-state compact" role="status">{status}</div>}
     </section>
   );
-}
-
-function isSelectableD20Term(term: DiceRollTerm): boolean {
-  if (term.type !== "die" || term.sides !== 20 || !Array.isArray(term.results)) return false;
-  if (term.results.length === 1 && (term.count === undefined || term.count === 1)) return term.keep === undefined && term.drop === undefined;
-  return term.results.length === 2 && term.count === 2 && (term.keep === "highest" || term.keep === "lowest") && term.keepCount === 1 && term.drop === undefined;
 }
 
 function errorText(error: unknown): string {

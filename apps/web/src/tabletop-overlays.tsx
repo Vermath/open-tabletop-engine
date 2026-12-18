@@ -163,9 +163,11 @@ export function DiceCastOverlay(props: { casts: DiceCastPlan[] }) {
         <div className={["dice-cast", cast.settleMs === 0 && "dice-cast-static", cast.highlight && `dice-cast-${cast.highlight}`].filter(Boolean).join(" ")} key={cast.rollId}>
           <div className="dice-cast-dice">
             {cast.dice.map((die) => {
-              const shape = dieShapeName(die.sides);
+              const shape = dieShapeName(die.fate ? 6 : die.sides);
               const points = dieShapePoints(shape);
-              const face = die.value >= die.sides ? "crit" : die.value === 1 ? "fumble" : "plain";
+              const face = die.fate ? "plain" : die.success !== undefined ? (die.success ? "crit" : "plain")
+                : die.value >= die.sides ? "crit" : die.value === 1 ? "fumble" : "plain";
+              const value = die.fate ? (die.value < 0 ? "−" : die.value > 0 ? "+" : "0") : die.value;
               const style = {
                 "--cast-delay": `${die.delayMs}ms`,
                 "--cast-spin-x": `${die.spinXTurns}turn`,
@@ -180,7 +182,7 @@ export function DiceCastOverlay(props: { casts: DiceCastPlan[] }) {
                   <svg viewBox="0 0 48 48" aria-hidden="true">
                     {points ? <polygon className="dice-cast-face" points={points} /> : <rect className="dice-cast-face" x="5" y="5" width="38" height="38" rx="8" />}
                   </svg>
-                  <strong>{die.value}</strong>
+                  <strong>{value}</strong>
                 </span>
               );
             })}

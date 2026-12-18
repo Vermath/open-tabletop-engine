@@ -1,10 +1,14 @@
-import { distributionForTerms, effectiveKeptCount, type DiceDistribution } from "./probability.js";
+import { distributionForTerms, effectiveKeptCount, faceRange, type DiceDistribution } from "./probability.js";
+import { scoreKeptDice, type DiceSuccess } from "./pools.js";
+export { meetsDiceTarget, scoreKeptDice, type DiceSuccess } from "./pools.js";
 export { diceChance, type DiceChance, type DiceComparison, type DiceDistribution } from "./probability.js";
 
 export interface ParsedDie {
   type: "die";
   count: number;
   sides: number;
+  fate?: true;
+  success?: DiceSuccess;
   sign?: -1;
   keep?: "highest" | "lowest";
   keepCount?: number;
@@ -32,6 +36,8 @@ export interface RollTerm {
   sign?: -1;
   count?: number;
   sides?: number;
+  fate?: true;
+  success?: DiceSuccess;
   results?: number[];
   kept?: number[];
   exploded?: number[];
@@ -58,8 +64,9 @@ export interface RollOptions {
 
 export * from "./macros.js";
 export * from "./inline-roll.js";
+export * from "./d20.js";
 
-const diePattern = /^(\d*)d(\d+|%)(?:(kh|kl|dh|dl)(\d*))?(?:r(\d+))?(!)?$/i;
+const diePattern = /^(\d*)d(\d+|%|f)(?:(kh|kl|dh|dl)(\d*))?(?:r(\d+))?(!)?(?:(>=|<=|≥|≤)(\d+))?$/i;
 const bindingPattern = /^@([a-zA-Z0-9_.-]+)$/;
 const MAX_FORMULA_LENGTH = 4096;
 const MAX_TERMS = 100;
@@ -100,7 +107,7 @@ export function rollFormula(formula: string, options: RollOptions = {}): RollRes
       const exploded: number[] = [];
       const rerolled: number[] = [];
       for (let i = 0; i < term.count; i += 1) {
-        let value = rollDieWithRerolls(term, rng, rerolled);
+        let value = term.fate ? rollDie(3, rng) - 2 : rollDieWithRerolls(term, rng, rerolled);
         let explosionsForDie = 0;
         results.push(value);
         while (term.explode && value === term.sides) {
@@ -112,9 +119,12 @@ export function rollFormula(formula: string, options: RollOptions = {}): RollRes
         }
       }
       const kept = keepResults(results, term);
-      const sign = term.sign === -1 ? -1 : 1;
-      terms.push(compactRollTerm({ type: "die", sign: term.sign, count: term.count, sides: term.sides, results, kept, exploded, keep: term.keep, keepCount: term.keepCount, drop: term.drop, dropCount: term.dropCount, reroll: term.reroll, rerolled }));
-      total += sign * kept.reduce((sum, item) => sum + item, 0);
+      terms.push(compactRollTerm({
+        type: "die", sign: term.sign, count: term.count, sides: term.sides, fate: term.fate, success: term.success,
+        results, kept, exploded, keep: term.keep, keepCount: term.keepCount,
+        drop: term.drop, dropCount: term.dropCount, reroll: term.reroll, rerolled,
+      }));
+      total += scoreKeptDice(kept, term.success, term.sign);
     }
   }
 
@@ -181,8 +191,7 @@ export function probabilityRange(formula: string): { min: number; max: number } 
       if (term.type === "binding") return range;
       if (term.explode && term.reroll !== term.sides) throw new Error("Probability range is unbounded for exploding dice");
       const keptCount = effectiveKeptCount(term);
-      const faceMin = term.reroll === 1 ? 2 : 1;
-      const faceMax = term.reroll === term.sides ? term.sides - 1 : term.sides;
+      const { low: faceMin, high: faceMax } = faceRange(term);
       if (term.sign === -1) return { min: range.min - keptCount * faceMax, max: range.max - keptCount * faceMin };
       return { min: range.min + keptCount * faceMin, max: range.max + keptCount * faceMax };
     },
@@ -210,8 +219,18 @@ function parseToken(rawToken: string): ParsedTerm {
   if (dieMatch) {
     const count = Number(dieMatch[1] || "1");
     if (!Number.isInteger(count) || count < 1 || count > MAX_DICE_PER_TERM) throw new Error(`Dice count must be between 1 and ${MAX_DICE_PER_TERM}: ${count}`);
-    const sides = dieMatch[2] === "%" ? 100 : Number(dieMatch[2]);
+    const fate = dieMatch[2]?.toLowerCase() === "f" ? true : undefined;
+    if (fate && (dieMatch[5] || dieMatch[6] || dieMatch[7])) {
+      throw new Error("Fate dice support keep and drop. Use numbered dice for rerolls, explosions and success targets.");
+    }
+    const sides = fate ? 3 : dieMatch[2] === "%" ? 100 : Number(dieMatch[2]);
     if (!Number.isInteger(sides) || sides < 2) throw new Error(`Die sides must be at least 2: ${sides}`);
+    const success: DiceSuccess | undefined = dieMatch[7] ? {
+      comparison: dieMatch[7] === ">=" || dieMatch[7] === "≥" ? "atLeast" : "atMost", target: Number(dieMatch[8]),
+    } : undefined;
+    if (success && (!Number.isSafeInteger(sides) || !Number.isSafeInteger(success.target) || success.target < 1 || success.target > sides)) {
+      throw new Error(`Success target must be a face between 1 and ${sides}.`);
+    }
     const keepOrDrop = dieMatch[3]?.toLowerCase();
     const keep = keepOrDrop === "kh" ? "highest" : keepOrDrop === "kl" ? "lowest" : undefined;
     const drop = keepOrDrop === "dh" ? "highest" : keepOrDrop === "dl" ? "lowest" : undefined;
@@ -226,6 +245,8 @@ function parseToken(rawToken: string): ParsedTerm {
       sign: sign === -1 ? -1 : undefined,
       count,
       sides,
+      fate,
+      success,
       keep,
       keepCount,
       drop,
@@ -234,6 +255,7 @@ function parseToken(rawToken: string): ParsedTerm {
       explode: Boolean(dieMatch[6])
     });
   }
+  if (/[<>≥≤]/.test(token)) throw new Error("Use one inclusive success target after the dice term, like 6d10>=8 or 3d6<=2.");
   const bindingMatch = token.match(bindingPattern);
   if (bindingMatch?.[1]) return sign === -1 ? { type: "binding", path: bindingMatch[1], sign: -1 } : { type: "binding", path: bindingMatch[1] };
   const numeric = Number(token);

@@ -2323,6 +2323,10 @@ export interface DiceRollTerm {
   sign?: -1;
   sides?: number;
   count?: number;
+  /** dF has three equally likely outcomes, stored directly as -1, 0 and 1. */
+  fate?: true;
+  /** Count matching kept faces instead of adding their values. */
+  success?: { comparison: "atLeast" | "atMost"; target: number };
   results?: number[];
   kept?: number[];
   exploded?: number[];

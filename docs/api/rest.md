@@ -151,13 +151,13 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `GET|POST /api/v1/campaigns/{campaignId}/journal`
 - `GET|PATCH|DELETE /api/v1/journal/{entryId}`; `specific_characters` entries are visible to users who own an actor listed in `visibleToActorIds`.
 - `GET|POST /api/v1/campaigns/{campaignId}/handouts`; `GET|PATCH|DELETE /api/v1/handouts/{handoutId}`; and `POST /api/v1/handouts/{handoutId}/read` provide audience-scoped handouts and idempotent per-user read receipts.
-- `POST /api/v1/dice/roll`
+- `POST /api/v1/dice/roll` accepts ordinary dice, [success pools and Fate dice](./dice-pools.md).
 - `GET /api/v1/campaigns/{campaignId}/rolls`
 - `GET|POST /api/v1/campaigns/{campaignId}/dice-macros` lists or saves [named dice macros with sheet fields and prompts](./dice-macros.md).
 - `GET|POST /api/v1/campaigns/{campaignId}/card-decks`, `POST .../{deckId}/actions` and `DELETE .../{deckId}` manage [playing cards, custom decks, private hands and shared plays](./card-decks.md).
 - `GET|POST /api/v1/campaigns/{campaignId}/rollable-tables`, `PATCH|DELETE .../{tableId}` and `POST .../{tableId}/draw` support [weighted tables, unique draws and linked results](./rollable-tables.md).
 - `PATCH|DELETE /api/v1/dice-macros/{macroId}`
-- `GET|POST /api/v1/chat/messages` supports [audience-checked replies](./chat-replies.md). Whispers require active campaign recipients with chat access.
+- `GET|POST /api/v1/chat/messages` supports [audience-checked replies](./chat-replies.md) and [explicit inline rolls](./inline-rolls.md). Whispers require active campaign recipients with chat access.
 - `DELETE /api/v1/chat/messages/{messageId}` requires `chat.moderate`.
 - `GET /api/v1/campaigns/{campaignId}/chat/export?format=json|ndjson` exports only chat messages visible to the caller and appends a redacted `chat.export` audit row.
 - `GET|POST /api/v1/campaigns/{campaignId}/encounters`

@@ -20,6 +20,7 @@ A character or macro edit during review requires checking the current version. R
 | Input | Meaning |
 | --- | --- |
 | `1d20`, `2d20kh1`, `2d20kl1`, `adv`, `dis` | A leading d20 can switch modes in review. Ordinary dice notation, including keep, drop, reroll and explode, is supported. |
+| `6d10>=8`, `3d6<=2`, `4dF+2` | [Count successes or roll signed dice](dice-pools.md). A trailing prompt such as `+@ask.bonus` adds to the result. |
 | `@attributes.strength` | The ability modifier, calculated as floor of (score − 10) / 2. The legacy spellings `@abilities.str.mod` and `@str-mod` also work. |
 | `@level`, `@proficiencyBonus` | Existing numeric fields on the selected sheet. |
 | `@aptitudes.pilot`, `@skills.resolve` | Numeric values directly under the named section, when present. |

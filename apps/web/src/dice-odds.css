@@ -47,7 +47,8 @@
   letter-spacing: 0.07em;
 }
 .dice-odds .odds-editor input { flex: 1; font-family: var(--font-mono, monospace); font-size: var(--type-control); }
-.dice-odds .odds-variants { gap: 5px; }
+.dice-odds .odds-variants { gap: 5px; flex-wrap: wrap; }
+.dice-odds .odds-hint { font-size: var(--type-small); color: var(--muted); }
 .dice-odds .odds-variants button {
   flex: 1 1 auto;
   min-height: 30px;

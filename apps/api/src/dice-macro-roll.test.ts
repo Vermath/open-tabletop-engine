@@ -26,6 +26,42 @@ async function harness() {
 }
 
 describe("reviewed table macro rolls", () => {
+  it("resolves pool macros and signed inline rolls with one verifiable record per attempt", async () => {
+    const { app, store, create, roll } = await harness();
+    try {
+      const saved = await create("Count lanterns", "6d10>=8+@ask.bonus");
+      const review: DiceMacroReview = {
+        macroId: saved.id, expectedMacroUpdatedAt: saved.updatedAt, visibility: "public", inputs: [{ name: "bonus", value: 1 }],
+      };
+      const before = store.state.rolls.length;
+      const key = randomUUID();
+      const formula = "6d10>=8+1";
+      const submit = () => roll(player, formula, review, {}, key);
+      const response = await submit();
+      expect(response.statusCode, response.body).toBe(200);
+      const pool = store.state.rolls.at(-1)!;
+      expect(pool.terms[0]?.success).toEqual({ comparison: "atLeast", target: 8 });
+      expect(pool.total).toBe(1 + pool.terms[0]!.kept!.filter((face) => face >= 8).length);
+      expect((await submit()).json()).toEqual(response.json());
+      expect((await roll(player, "6d10>=7+1", review)).statusCode).toBe(409);
+      expect((await roll(player, "6d10>8")).statusCode).toBe(400);
+      const inline = await app.inject({ method: "POST", url: "/api/v1/chat/messages", headers: headers(gm),
+        payload: { campaignId, inlineRoll: true, body: "My fate [[4dF+2]]" } });
+      expect(inline.statusCode, inline.body).toBe(200);
+      const fate = store.state.rolls.at(-1)!;
+      expect(fate.terms[0]).toMatchObject({ fate: true, count: 4, sides: 3 });
+      expect(fate.terms[0]?.kept?.every((face) => [-1, 0, 1].includes(face))).toBe(true);
+      expect(inline.json()).toMatchObject({ body: "My fate " + fate.total, rollId: fate.id });
+      for (const record of [pool, fate]) {
+        const replay = await app.inject({ method: "GET", url: path + "/rolls/" + record.id + "/verify", headers: headers(player) });
+        expect(replay.json()).toMatchObject({ verified: true, recomputed: { total: record.total } });
+      }
+      expect(store.state.rolls).toHaveLength(before + 2);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("checks partial edits against the saved macro without publishing a private formula", async () => {
     const { app, store, create } = await harness();
     try {

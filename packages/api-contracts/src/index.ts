@@ -7432,6 +7432,15 @@ const componentSchemas = {
       sign: { type: "integer", enum: [-1] },
       sides: { type: "integer", minimum: 1 },
       count: { type: "integer", minimum: 1 },
+      fate: { type: "boolean", enum: [true], description: "Three equally likely dF outcomes are stored as -1, 0 and 1." },
+      success: {
+        type: "object", required: ["comparison", "target"], additionalProperties: false,
+        description: "A matching kept face contributes one success. The term sign applies to the count.",
+        properties: {
+          comparison: { type: "string", enum: ["atLeast", "atMost"] },
+          target: { type: "integer", minimum: 1 },
+        },
+      },
       results: arrayOf({ type: "integer" }),
       kept: arrayOf({ type: "integer" }),
       exploded: arrayOf({ type: "integer" }),

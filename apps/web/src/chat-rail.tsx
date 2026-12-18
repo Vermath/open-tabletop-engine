@@ -77,6 +77,7 @@ export function diceFormulaRangeLabel(formula: string): string {
   if (formula.includes("@")) return "Roll to review the character values and prompts.";
   if (!formula.trim()) return "Enter a formula to preview its possible total.";
   const range = safeProbabilityRange(formula.trim());
+  if (range && /^[^+-]*(?:>=|<=|≥|≤)\s*\d+\s*$/.test(formula)) return `Possible successes: ${formatNumber(range.min)} to ${formatNumber(range.max)}`;
   return range ? `Possible total: ${formatNumber(range.min)} to ${formatNumber(range.max)}` : "Range unavailable: check the notation or use a bounded formula.";
 }
 
@@ -269,6 +270,7 @@ function CampaignChatRail(props: ChatRailProps) {
           {!props.docked && !trayHidden && <DiceOddsLauncher key={JSON.stringify([props.campaignId, props.currentUserId])} formula={props.diceFormula} onApply={props.setDiceFormula} />}
           <details>
             <summary>Dice notation</summary>
+            <p><code>6d10&gt;=8</code> counts kept dice showing 8 or higher. <code>3d6&lt;=2</code> counts 2 or lower. <code>4dF</code> rolls four Fate dice (−1, 0, +1).</p>
             <p><code>NdS</code> dice, <code>d%</code> percentile, <code>+/-</code> modifiers, <code>kh/kl/dh/dl</code> keep or drop, <code>rN</code> reroll a face, <code>!</code> explode, and <code>adv/dis</code> advantage or disadvantage.</p>
           </details>
         </div>
