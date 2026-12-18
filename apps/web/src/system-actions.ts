@@ -23,11 +23,11 @@ export function prepareSystemActivation(campaign: CampaignRevision, system: Syst
   return { path: `/api/v1/campaigns/${encodeURIComponent(campaign.id)}/systems/${encodeURIComponent(system.id)}/install`, payload, idempotencyKey: sharedMutationIdempotencyKey(`system-activate:${campaign.id}:${system.id}`, campaign.updatedAt, payload) };
 }
 
-export function prepareDeclarativeCharacter(campaignId: string, system: SystemRuntimeInfo, name: string, ownerUserId: string, attemptId: string) {
+export function prepareDeclarativeCharacter(campaign: CampaignRevision, system: SystemRuntimeInfo, name: string, ownerUserId: string, attemptId: string) {
   if (system.definition?.kind !== "declarative-v1" || system.binding?.systemId !== system.id) throw new Error("Bind an installed rules version before creating a character.");
   if (!name.trim()) throw new Error("Enter a character name.");
-  const payload = { systemId: system.id, name: name.trim(), ...(ownerUserId ? { ownerUserId } : {}) };
-  return { path: `/api/v1/campaigns/${encodeURIComponent(campaignId)}/actors`, payload, idempotencyKey: sharedMutationIdempotencyKey(`declarative-character:${campaignId}:${attemptId}`, "", payload) };
+  const payload = { expectedUpdatedAt: campaign.updatedAt, systemId: system.id, name: name.trim(), ...(ownerUserId ? { ownerUserId } : {}) };
+  return { path: `/api/v1/campaigns/${encodeURIComponent(campaign.id)}/actors`, payload, idempotencyKey: sharedMutationIdempotencyKey(`declarative-character:${campaign.id}:${attemptId}`, campaign.updatedAt, payload) };
 }
 
 export type AdvancementOptionInfo = {

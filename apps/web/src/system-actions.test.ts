@@ -91,14 +91,14 @@ describe("declarative registration and character requests", () => {
   });
 
   it("creates from host actor defaults and uses distinct keys for distinct character intents", () => {
-    const request = prepareDeclarativeCharacter(campaign.id, system(), "  Mira  ", "owner-one", "first-attempt");
+    const request = prepareDeclarativeCharacter(campaign, system(), "  Mira  ", "owner-one", "first-attempt");
     expect(request.path).toBe("/api/v1/campaigns/campaign%2Fone/actors");
-    expect(request.payload).toEqual({ systemId: "custom/fantasy", name: "Mira", ownerUserId: "owner-one" });
+    expect(request.payload).toEqual({ expectedUpdatedAt: campaign.updatedAt, systemId: "custom/fantasy", name: "Mira", ownerUserId: "owner-one" });
     expect(request.payload).not.toHaveProperty("data");
     expect(request.payload).not.toHaveProperty("type");
-    expect(prepareDeclarativeCharacter(campaign.id, system(), "Mira", "owner-one", "first-attempt").idempotencyKey).toBe(request.idempotencyKey);
-    expect(prepareDeclarativeCharacter(campaign.id, system(), "Mira", "owner-one", "second-attempt").idempotencyKey).not.toBe(request.idempotencyKey);
-    expect(prepareDeclarativeCharacter(campaign.id, system(), "Mira", "", "third-attempt").payload).not.toHaveProperty("ownerUserId");
+    expect(prepareDeclarativeCharacter(campaign, system(), "Mira", "owner-one", "first-attempt").idempotencyKey).toBe(request.idempotencyKey);
+    expect(prepareDeclarativeCharacter(campaign, system(), "Mira", "owner-one", "second-attempt").idempotencyKey).not.toBe(request.idempotencyKey);
+    expect(prepareDeclarativeCharacter(campaign, system(), "Mira", "", "third-attempt").payload).not.toHaveProperty("ownerUserId");
   });
 
   it("requires a binding for the selected declarative system and a nonblank character name", () => {
@@ -107,9 +107,9 @@ describe("declarative registration and character requests", () => {
       { ...system(), binding: { ...previousIdentity, systemId: "another-system" } },
       { ...system(), definition: undefined }
     ]) {
-      expect(() => prepareDeclarativeCharacter(campaign.id, target, "Mira", "", "attempt")).toThrow("Bind an installed rules version");
+      expect(() => prepareDeclarativeCharacter(campaign, target, "Mira", "", "attempt")).toThrow("Bind an installed rules version");
     }
-    expect(() => prepareDeclarativeCharacter(campaign.id, system(), " \t ", "", "attempt")).toThrow("Enter a character name");
+    expect(() => prepareDeclarativeCharacter(campaign, system(), " \t ", "", "attempt")).toThrow("Enter a character name");
   });
 });
 
