@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { createPortal } from "react-dom";
 import type { JournalCreateOptions } from "./journal-panel.js";
 import type { CampaignMemberInfo } from "./api.js";
-import { saveReviewedReplay, useReplayDraft } from "./session-replay-draft.js";
+import { discardReplayDrafts, saveReviewedReplay, useReplayDraft, type BlockedReplayDiscard } from "./session-replay-draft.js";
 import { sessionRecapScope, type SessionRecapSnapshot } from "./session-recap.js";
 import { partialRecapHistory } from "./session-recap-sources.js";
 import {
@@ -124,10 +124,11 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
   const replay = buildReplay(draft, sources.filter((source) => picked.has(source.key)), partial);
   const ready = replayReady(replay);
   const [cursor, setCursor] = useState("");
-  const [confirmClose, setConfirmClose] = useState<false | "ready" | "changed">(false);
+  const [confirmClose, setConfirmClose] = useState<false | "ready" | "changed" | BlockedReplayDiscard>(false);
+  const refusal = typeof confirmClose === "object" ? confirmClose : undefined;
   const [preview, setPreview] = useState<string>();
   const [recovery, setRecovery] = useState<{ saved: ReplayAudience; remaining: ReplayAudience }>();
-  const showDeviceStatus = confirmClose !== "changed" && (!recovery || (recovery.remaining !== audience && active.edited));
+  const showDeviceStatus = !refusal && confirmClose !== "changed" && (!recovery || (recovery.remaining !== audience && active.edited));
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -143,6 +144,14 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
     if (!shared.canKeep() || !privateCopy.canKeep()) return setConfirmClose("changed");
     if (keep) return onClose();
     setConfirmClose("ready");
+  }
+
+  function discard() {
+    if (busy) return;
+    const result = discardReplayDrafts({ public: shared, gm_only: privateCopy });
+    if (!result) return onClose();
+    setPreview(undefined);
+    setConfirmClose({ ...result, discarded: result.discarded ?? refusal?.discarded });
   }
 
   function update(patch: Partial<ReplayDraft>) {
@@ -276,12 +285,20 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
     {(error || stale) && <p className="replay-error" role="alert">
       {stale ? "Sources changed while you were reading. Return to the editor and review your picks." : error}
     </p>}
-    {confirmClose ? <footer>
+    {refusal ? <footer>
+      <span role="alert">
+        {refusal.discarded && (refusal.discarded === "public" ? "Public draft discarded. " : "GM draft discarded. ")}
+        Couldn’t discard the {refusal.blocked === "public" ? "public" : "GM"} draft. Copy unsaved edits before closing.
+      </span>
+      <button type="button" className="ghost-button" onClick={() => setConfirmClose(false)}>Keep editing</button>
+      <button type="button" className="ghost-button" onClick={onClose}>Close and lose unsaved edits</button>
+      <button type="button" className="primary-button" onClick={discard}>Retry discard</button>
+    </footer> : confirmClose ? <footer>
       {confirmClose === "ready" ? <span>Keep your drafts on this device?</span>
         : <span role="alert">A saved draft changed or could not be verified. Keep editing and copy your work before closing.</span>}
       <button type="button" className="ghost-button" onClick={() => setConfirmClose(false)}>Keep editing</button>
       {confirmClose === "ready" && <button type="button" className="primary-button" onClick={() => requestClose(true)}>Keep drafts and close</button>}
-      <button type="button" className="ghost-button" onClick={() => { shared.clear(); privateCopy.clear(); onClose(); }}>Discard</button>
+      <button type="button" className="ghost-button" onClick={discard}>Discard</button>
     </footer> : preview ? <footer>
       <button type="button" className="ghost-button" disabled={busy} onClick={() => { setPreview(undefined); setError(""); }}>
         <PenLine size={14} aria-hidden="true" /> Edit

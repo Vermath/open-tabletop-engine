@@ -541,11 +541,9 @@ export function SessionEditor(props: {
   }
 
   function reloadDraft() {
-    if (props.busy) return;
-    const latest = sessionDraftFromSession(props.session, props.nextNumber);
+    if (props.busy || !device.discard(undefined)) return;
     props.onDraftChange?.();
-    device.reset(undefined);
-    setBaseline(latest);
+    setBaseline(sessionDraftFromSession(props.session, props.nextNumber));
   }
   return (
     <form className="lore-editor session-editor" aria-label={props.session ? `Edit session ${props.session.title}` : "Plan campaign session"} onSubmit={(event) => { event.preventDefault(); void saveDraft(); }}>

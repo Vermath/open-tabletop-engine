@@ -25,8 +25,7 @@ export function useTableDraft<T extends object>(key: string | undefined, initial
     notice: <>
       <DeviceDraftNotice status={device.status} />
       {saved && <button type="button" disabled={busy} className="ghost-button" onClick={() => {
-        reset();
-        afterDiscard?.();
+        if (!busy && device.discard(undefined)) afterDiscard?.();
       }}>Discard draft</button>}
     </>,
   };
