@@ -123,12 +123,13 @@ describe("web bundle boundaries", () => {
       { type: "chunk", fileName: "shared.js", code: "x", imports: ["index.js"] }
     ];
     expect(entryChunkBudgetFailures(graph, 3, 6)).toEqual([]);
+    expect(entryChunkBudgetFailures(graph.filter(chunk => chunk.fileName !== "table.js"))).toEqual([expect.stringContaining("live workspace")]);
     expect(entryChunkBudgetFailures(graph, 3, 5)).toEqual(["index.js + table.js initial static graph is 6 bytes (budget 5)"]);
     expect(entryChunkBudgetFailures(graph, 2, 6)).toEqual(["index.js initial static graph is 3 bytes (budget 2)"]);
   });
 
   it("keeps expensive vendor runtimes out of the application entry", () => {
-    expect(webManualChunk("/node_modules/lucide-react/dist/esm/icons/mail.js")).toBe("entry-icons");
+    expect(webManualChunk("/node_modules/lucide-react/dist/esm/icons/mail.mjs")).toBe("entry-icons");
     expect(webManualChunk("/node_modules/lucide-react/dist/esm/icons/sword.js")).toBe("table-icons");
     expect(webManualChunk("D:/repo/node_modules/react-dom/client.js")).toBe("react-vendor");
     expect(webManualChunk("D:/repo/node_modules/html-to-image/es/index.js")).toBe("image-export");

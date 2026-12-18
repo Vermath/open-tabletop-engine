@@ -185,6 +185,7 @@ export function entryChunkBudgetFailures(chunks: BuildChunkBudgetInput[], budget
   const main = entries.find(chunk => /(?:^|[/\\])index\.html$/.test(chunk.facadeModuleId ?? ""));
   const app = chunks.find(chunk => /[/\\]src[/\\]App\.tsx$/.test(chunk.facadeModuleId ?? ""));
   if (main && app) failures.push(...check([main.fileName, app.fileName], tableBudget));
+  else if (main) failures.push("The live workspace must be a separately budgeted dynamic entry.");
   return failures;
 }
 
@@ -205,7 +206,7 @@ const entryIcons = new Set(["check", "chevron-left", "chevron-right", "dices", "
 export function webManualChunk(id: string): string | undefined {
   const normalized = id.replaceAll("\\", "/");
   if (normalized.includes("/node_modules/react/") || normalized.includes("/node_modules/react-dom/")) return "react-vendor";
-  const icon = /\/node_modules\/lucide-react\/dist\/esm\/icons\/([\w-]+)\.js$/.exec(normalized);
+  const icon = /\/node_modules\/lucide-react\/dist\/esm\/icons\/([\w-]+)\.m?js$/.exec(normalized);
   if (icon) return entryIcons.has(icon[1]!) ? "entry-icons" : "table-icons";
   if (normalized.includes("/node_modules/@3d-dice/")) return "dice-runtime";
   if (normalized.includes("/node_modules/html-to-image/")) return "image-export";
