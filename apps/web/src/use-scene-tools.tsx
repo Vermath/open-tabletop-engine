@@ -3,31 +3,28 @@ import { Grip, Hand, X } from "lucide-react";
 import { lazy, useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import { apiGet, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { DeferredPanel, deferredPanelImporters } from "./deferred-panels.js";
-import { annotationLayers, useMapToolPreferences } from "./map-tool-preferences.js";
+import { useMapToolPreferences } from "./map-tool-preferences.js";
 import { devicePreferenceKeyForSeat } from "./table-seat.js";
 import { pingAnnotationTtlSeconds } from "./annotation-expiry.js";
 import { annotationColor, annotationToolLabel, annotationToolShowsSettings, defaultAnnotationLayer } from "./board-drawing.js";
-import { formatFogHistoryEntry, formatNumber, formatVisionPointSample, titleCaseLabel } from "./sheet-format.js";
+import { formatFogHistoryEntry, formatVisionPointSample, titleCaseLabel } from "./sheet-format.js";
 import { useSceneMemory } from "./use-scene-memory.js";
 import { InterfaceSurface } from "./interface-surfaces.js";
 import { useMovablePanel } from "./movable-panel.js";
 import type { ActiveAnnotationTool, AnnotationTool } from "./workspace-types.js";
 import { sceneEditCommands, type SceneEditOptions } from "./scene-edit-commands.js";
-import { DrawingPalette } from "./sketch/palette.js";
-import { DrawingEditor } from "./sketch/drawing-editor.js";
-import { GroupPanel } from "./sketch/groups.js";
 import { currentMapResult, currentMapSeat } from "./map-tool-session.js";
 import { useTerrainBrush } from "./terrain/brush.js";
-import { aimArea, brushFromArea, templateFields, type TemplateBrush } from "./templates/aim.js";
+import { aimArea, templateFields } from "./templates/aim.js";
+import type { AnnotationPanelActions } from "./annotation-settings.js";
 import { useTemplateCopy } from "./templates/copy.js";
-import { TemplatePalette } from "./templates/palette.js";
-import { TemplateReview, type TemplateActions } from "./templates/review.js";
 import type { Reviewer } from "./line-of-fire/control.js";
 import { sketchPath, textOnlyDrawing } from "./sketch/stroke.js";
 import type { TableSignals } from "./table-signals.js";
 import type { WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
 const FogPresets = lazy(deferredPanelImporters.fogPresets);
+const AnnotationSettings = lazy(deferredPanelImporters.annotationSettings);
 
 export { hasUnmodeledMixedDamageType } from "./templates/aim.js";
 
@@ -43,10 +40,6 @@ export interface SceneToolOptions extends Omit<SceneEditOptions, "runSharedMutat
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   requests: Pick<WorkspaceRequests, "runSharedMutation" | "currentWorkspaceRequestIdentity" | "workspaceIdentityIsCurrent" | "beginAppendMutation" | "completeAppendMutation">;
   closeCalibration(): void;
-}
-
-interface AnnotationPanelActions extends TemplateActions {
-  selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null;
 }
 
 /** Fog, drawing and measurement tools share one active mode, with independent persistent settings. */
@@ -78,16 +71,11 @@ export function useSceneTools(options: SceneToolOptions) {
     snapshot.membershipScope?.sessionEpoch, options.mapSeat?.permissions, options.mapSeat?.id,
     options.mapSeat?.role, options.mapSeat?.createdAt, options.mapSeat?.updatedAt]);
   const [activeScope, setActiveScope] = useState(toolScope);
-  const {
-    layers, setLayers, annotationVisibility, setAnnotationVisibility, visibleAnnotationLayers, setVisibleAnnotationLayers,
-    drawingStyle, changeBrush, templateBrush: personalTemplate, setTemplateBrush: rememberTemplate
-  } = useMapToolPreferences(options.mapSeat, selectedScene, canSave, canSketch);
+  const preferences = useMapToolPreferences(options.mapSeat, selectedScene, canSave, canSketch);
+  const { layers, annotationVisibility, visibleAnnotationLayers, setVisibleAnnotationLayers, drawingStyle } = preferences;
   const copy = useTemplateCopy(options, annotationTool === "template" && canSave && !options.localGeometry && !options.disableMapMemory,
     () => setAnnotationTool(null));
-  const templateBrush = copy.current?.brush ?? personalTemplate;
-  const setTemplateBrush = (brush: TemplateBrush) => copy.current ? copy.update({ brush }) : rememberTemplate(brush);
-  const layerKind = annotationTool === "drawing" ? "drawing" : "template";
-  const annotationLayer = layers[layerKind] ?? defaultAnnotationLayer(layerKind);
+  const templateBrush = copy.current?.brush ?? preferences.templateBrush;
   const [annotationGroupLabel, setAnnotationGroupLabel] = useState("Session prep");
   const terrain = useTerrainBrush({
     preferenceKey: devicePreferenceKeyForSeat("terrain-brush", options.mapSeat),
@@ -430,127 +418,31 @@ export function useSceneTools(options: SceneToolOptions) {
   }
 
   function renderAnnotationPanel(actions: AnnotationPanelActions) {
-    const { selectedOverlay } = actions;
     return (
-      <InterfaceSurface key={toolScope} open={activeScope === toolScope && Boolean(annotationPanelOpen && !fogBrushMode && annotationTool && annotationToolShowsSettings(annotationTool))} render={(closing) => {
-        const sceneAnnotationHistory = [...(selectedScene?.annotationHistory ?? [])].sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-        const annotationLayerCounts = selectedCurrentAnnotations.reduce<Record<string, number>>((counts, annotation) => {
-          const layer = annotation.layer ?? defaultAnnotationLayer(annotation.kind);
-          counts[layer] = (counts[layer] ?? 0) + 1;
-          return counts;
-        }, {});
-        const templates = selectedCurrentAnnotations.filter((annotation) => annotation.kind === "template");
-        const area = templates.find((entry) => selectedOverlay?.type === "annotation" && entry.id === selectedOverlay.id) ?? templates.at(-1);
-        return (
-          <section className="table-tool-panel annotation-panel movable-panel" data-interface-exit={closing || undefined} inert={closing} aria-label="Annotation layers and history" style={annotationToolPanel.style} {...annotationToolPanel.panelProps}>
-            <header className="annotation-panel-header floating-panel-header" title="Drag panel" {...annotationToolPanel.dragHandleProps}>
-              <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
-              <div>
-                <strong>{painting ? "Paint terrain" : temporary ? "Party sketch" : "Annotations"}</strong>
-                <span>{painting ? "Difficult ground" : temporary ? "Live only" : annotationTool ? annotationToolLabel(annotationTool) + " settings" : ""}</span>
-              </div>
-              <button className="icon-button" type="button" aria-label="Close annotation settings" onClick={() => setAnnotationPanelOpen(false)}>
-                <X size={15} />
-              </button>
-            </header>
-            {annotationTool === "drawing" && <DrawingPalette style={ink} terrain={terrain} canSave={canSave} table={options.sketchTable}
-              grid={selectedScene?.gridType !== "gridless"} onChange={changeBrush} />}
-            {!temporary && !painting && <>
-            {annotationTool === "template" && selectedScene && <TemplatePalette scene={selectedScene} brush={templateBrush}
-              picker={copy.picker} change={setTemplateBrush} replace={(next) => { copy.clear(); rememberTemplate(next); }} />}
-            <div className="annotation-panel-grid">
-              <select aria-label="Annotation layer" value={annotationLayer} onChange={(event) => setLayers({ ...layers, [layerKind]: event.target.value as SceneAnnotationLayer })}>
-                <option value="measurement">Measurement</option>
-                <option value="effects">Effects</option>
-                <option value="drawings">Drawings</option>
-                <option value="notes">Notes</option>
-              </select>
-              {hasPermission("token.reveal") && <label>Visible to <select aria-label="Annotation visibility" disabled={!!copy.current}
-                value={copy.current?.audience ?? annotationVisibility} onChange={(event) => setAnnotationVisibility(event.target.value as "public" | "gm")}><option value="public">Everyone at the table</option><option value="gm">GM only</option></select></label>}
-              <input aria-label="Annotation group label" value={copy.current?.group ?? annotationGroupLabel} placeholder="Group label"
-                onChange={(event) => copy.current ? copy.update({ group: event.target.value }) : setAnnotationGroupLabel(event.target.value)} />
-              {annotationTool === "template" && <input aria-label="Annotation group color" type="color" value={templateBrush.color}
-                onChange={(event) => setTemplateBrush({ ...templateBrush, color: event.target.value })} />}
+      <InterfaceSurface key={toolScope} open={activeScope === toolScope && Boolean(annotationPanelOpen && !fogBrushMode && annotationTool && annotationToolShowsSettings(annotationTool))} render={(closing) => (
+        <section className="table-tool-panel annotation-panel movable-panel" data-interface-exit={closing || undefined} inert={closing} aria-label="Annotation layers and history" style={annotationToolPanel.style} {...annotationToolPanel.panelProps}>
+          <header className="annotation-panel-header floating-panel-header" title="Drag panel" {...annotationToolPanel.dragHandleProps}>
+            <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
+            <div>
+              <strong>{painting ? "Paint terrain" : temporary ? "Party sketch" : "Annotations"}</strong>
+              <span>{painting ? "Difficult ground" : temporary ? "Live only" : annotationTool ? annotationToolLabel(annotationTool) + " settings" : ""}</span>
             </div>
-            {hasPermission("token.reveal") && selectedOverlay?.type === "annotation" && selectedCurrentAnnotations.filter((annotation) => annotation.id === selectedOverlay.id).map((annotation) => (
-              <label key={annotation.id}>Selected {annotationToolLabel(annotation.kind)} visible to
-                <select aria-label="Selected annotation visibility" value={annotation.visibility ?? "public"} onChange={(event) => setSceneAnnotationVisibility(annotation, event.target.value as "public" | "gm").catch((error) => reportError(error))}>
-                  <option value="public">Everyone at the table</option>
-                  <option value="gm">GM only</option>
-                </select>
-              </label>
-            ))}
-            {annotationTool === "drawing" && canSave && selectedScene && (options.mapSeat || options.localGeometry) &&
-              <DrawingEditor annotations={selectedCurrentAnnotations} sceneId={selectedScene.id} visible={visibleAnnotationLayers}
-                reveal={hasPermission("token.reveal")} selected={selectedOverlay?.type === "annotation" ? selectedOverlay.id : undefined}
-                save={async (mark, changes) => {
-                  const saved = await editMark(mark, "text", changes);
-                  if (saved) setQuietStatus("Drawing updated");
-                  return saved;
-                }} />}
-            <details className="annotation-panel-section">
-              <summary>Layer visibility</summary>
-              <div className="asset-pressure-list" role="group" aria-label="Annotation layer visibility">
-                {annotationLayers.map((layer) => (
-                  <label className="inline-check" key={layer}>
-                    <input type="checkbox" checked={visibleAnnotationLayers[layer]} onChange={(event) => setAnnotationLayerVisible(layer, event.target.checked)} />
-                    <span>Show {titleCaseLabel(layer)} annotations</span>
-                  </label>
-                ))}
-              </div>
-              <div className="asset-pressure-list" role="region" aria-label="Annotation layer summary">
-                {Object.keys(annotationLayerCounts).length === 0 ? (
-                  <span className="panel-empty">No annotations yet</span>
-                ) : (
-                  Object.entries(annotationLayerCounts).map(([layer, count]) => (
-                    <div className="operator-row tool-call-row" key={layer}>
-                      <span>{titleCaseLabel(layer)}</span>
-                      <strong>{formatNumber(count)}</strong>
-                    </div>
-                  ))
-                )}
-              </div>
-            </details>
-            {selectedScene && <GroupPanel options={options} scene={selectedScene} visible={visibleAnnotationLayers}
-              color={copy.current ? undefined : annotationGroupColor} write={patchSceneChildMutation} undo={undoSceneEdit} />}
-            <details className="annotation-panel-section">
-              <summary>History</summary>
-              <div className="asset-pressure-list" role="region" aria-label="Annotation history">
-                {sceneAnnotationHistory.length === 0 ? (
-                  <span className="panel-empty">No annotation history yet</span>
-                ) : (
-                  sceneAnnotationHistory.slice(0, 3).map((entry) => (
-                    <div className="operator-row tool-call-row" key={entry.id}>
-                      <span>{titleCaseLabel(entry.action)} {annotationToolLabel(entry.kind)}{entry.visibility === "gm" ? " · GM only" : ""}</span>
-                      <strong>{entry.groupLabel ?? entry.groupId ?? titleCaseLabel(entry.layer ?? defaultAnnotationLayer(entry.kind))}</strong>
-                    </div>
-                  ))
-                )}
-              </div>
-            </details>
-            {!copy.current && (annotationTool === "template" || area) && <details className="annotation-panel-section" open={annotationTool === "template" && Boolean(area)}>
-              <summary>Area template</summary>
-              <div role="region" aria-label="Area template automation">
-                {area && selectedScene ? <TemplateReview key={area.id + ":" + area.updatedAt} area={area} scene={selectedScene}
-                  reviewer={options.reviewer}
-                  tokens={snapshot.tokens} actions={actions} local={!!options.localGeometry} report={reportError}
-                  canRoll={hasPermission("dice.roll")} canApply={hasPermission("actor.update") || hasPermission("token.update")}
-                  refresh={async () => { await editMark(area, "refresh", { radius: area.radius }); }}
-                  reuse={() => {
-                    setTemplateBrush(brushFromArea(selectedScene, area));
-                    setAnnotationVisibility(area.visibility ?? "public");
-                    if (annotationTool !== "template") toggleAnnotationTool("template");
-                    setQuietStatus("Template ready. Aim on the map.");
-                  }} /> : <span className="panel-empty">Place a template to review affected figures.</span>}
-              </div>
-            </details>}
-            </>}
-            <button className="floating-panel-resize-handle" type="button" aria-label="Resize annotation panel" title="Resize panel" {...annotationToolPanel.resizeHandleProps}>
-              <Grip size={13} aria-hidden="true" />
+            <button className="icon-button" type="button" aria-label="Close annotation settings" onClick={() => setAnnotationPanelOpen(false)}>
+              <X size={15} />
             </button>
-          </section>
-        );
-      }} />
+          </header>
+          <DeferredPanel label="annotation settings">
+            <AnnotationSettings options={options} actions={actions} tool={annotationTool} preferences={preferences}
+              ink={ink} terrain={terrain} copy={copy} templateBrush={templateBrush} showDetails={!temporary && !painting}
+              groupLabel={annotationGroupLabel} groupColor={annotationGroupColor} setGroupLabel={setAnnotationGroupLabel}
+              setLayerVisible={setAnnotationLayerVisible} setVisibility={setSceneAnnotationVisibility} editMark={editMark}
+              write={patchSceneChildMutation} undo={undoSceneEdit} toggleTool={toggleAnnotationTool} />
+          </DeferredPanel>
+          <button className="floating-panel-resize-handle" type="button" aria-label="Resize annotation panel" title="Resize panel" {...annotationToolPanel.resizeHandleProps}>
+            <Grip size={13} aria-hidden="true" />
+          </button>
+        </section>
+      )} />
     );
   }
 

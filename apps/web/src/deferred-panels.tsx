@@ -31,6 +31,8 @@ export const deferredPanelImporters = {
   tableTools: () => import("./table-tools-panel.js"),
   levels: () => import("./scene-level-editor.js"),
   mapMemory: () => import("./scene-memory-dialog.js"),
+  annotationSettings: () => import("./annotation-settings.js"),
+  sceneComparison: () => import("./scene-comparison-panel.js"),
   fogPresets: () => import("./fog-presets.js"),
   lamp: () => import("./token-lamp-dialog.js"),
   movement: () => import("./movement-planner.js"),
@@ -97,6 +99,7 @@ export const LazyCampaignRulesProfilePanel = lazy(async () => ({ default: (await
 export const LazyCampaignMembersPanel = lazy(async () => ({ default: (await deferredPanelImporters.campaignPeople()).CampaignMembersPanel }));
 export const LazyCampaignOwnershipTransfer = lazy(async () => ({ default: (await deferredPanelImporters.campaignPeople()).CampaignOwnershipTransfer }));
 export const LazyOrganizationInviteRoster = lazy(async () => ({ default: (await deferredPanelImporters.campaignPeople()).OrganizationInviteRoster }));
+export const LazySceneComparisonPanel = lazy(async () => ({ default: (await deferredPanelImporters.sceneComparison()).SceneComparisonPanel }));
 export const LazySceneDelegationPanel = lazy(async () => ({ default: (await deferredPanelImporters.sceneDelegation()).SceneDelegationPanel }));
 export const LazyCombatSetupDialog = lazy(async () => ({ default: (await deferredPanelImporters.combatSetup()).CombatSetupDialog }));
 export const LazyDeviceStoragePanel = lazy(async () => ({ default: (await deferredPanelImporters.deviceStorage()).DeviceStoragePanel }));

@@ -2,7 +2,7 @@ import { browserUuid } from "./browser-uuid.js";
 import { SceneSettingsForm } from "./scene-settings-form.js";
 import type { MapAsset, PermissionName, Scene, SceneDuplicationRequest, SceneDuplicationResult } from "@open-tabletop/core";
 import { Check, ChevronLeft, ChevronRight, Eye, FileText, Plus, RotateCcw, UserX } from "lucide-react";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useState } from "react";
 import { apiDelete, apiPatch, apiPost, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { normalizeSceneGridSize, normalizeSceneSizeValue, sceneDimensionsFromCells, type SceneSizePreset } from "./scene-size.js";
 import { sceneDeleteConfirmationMatches } from "./scene-tabs.js";
@@ -15,7 +15,7 @@ import { useDeviceDraft } from "./use-device-draft.js";
 import { formatNumber } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { resolveSceneBackground, SceneBackgroundField, SceneSizePresets } from "./scene-manager-fields.js";
-import { SceneComparisonPanel } from "./scene-comparison-panel.js";
+import { DeferredPanel, LazySceneComparisonPanel } from "./deferred-panels.js";
 import type { DemoSceneInput } from "./use-scene-creation.js";
 import type { SceneLibrary } from "./use-scene-library.js";
 import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests } from "./use-workspace-requests.js";
@@ -65,6 +65,7 @@ function sceneFormChecked(form: HTMLFormElement | undefined, name: string, fallb
 
 /** Keep a dirty form intact through snapshot refreshes. The submitted form wins over queued React state. */
 export function useSceneEditor(options: SceneEditorOptions) {
+  const activationHint = useId();
   const {
     selectedScene, campaignId, sceneId, orderedScenes, accessibleScenes, snapshotRef, requests, refresh,
     library, blankCanvasDemoOpen, sceneMapPreparation, createDemoScene, hasPermission, applySceneToSnapshot,
@@ -349,13 +350,21 @@ export function useSceneEditor(options: SceneEditorOptions) {
           <input
             type="checkbox"
             name="sceneEditActive"
+            aria-describedby={selectedScene.active ? undefined : activationHint}
             checked={draft.active}
             disabled={selectedScene.active}
             onChange={(event) => updateDraft({ active: event.target.checked })}
           />
           <span>{selectedScene.active ? "Active player scene; activate another scene to change" : "Activate for players on save"}</span>
         </label>
-        <SceneComparisonPanel selectedScene={selectedScene} activeScene={activeScene} snapshot={snapshot} annotationExpiryNow={annotationExpiryNow} />
+        {!selectedScene.active && (
+          <small className="mini-form-meta" id={activationHint} aria-live="polite">
+            {draft.active ? "Saving will switch the player map to this scene." : "Selected scene is prep-only until activated."}
+          </small>
+        )}
+        <DeferredPanel label="scene comparison">
+          <LazySceneComparisonPanel selectedScene={selectedScene} activeScene={activeScene} snapshot={snapshot} annotationExpiryNow={annotationExpiryNow} />
+        </DeferredPanel>
         <div className="button-row">
           <button className="ghost-button" type="submit" disabled={missing || !draft.name.trim() || changed.length > 0}>
             <Check size={16} /> Save

@@ -196,6 +196,7 @@ test("restored scene setup stays private until submitted and never restores acti
     await editForm.getByLabel("Edit scene folder").fill("Secret staircase");
     await activate.check();
     await expect(activate).toBeChecked();
+    await expect(activate).toHaveAccessibleDescription("Saving will switch the player map to this scene.");
     await page.reload();
     await expectEmberTable(page);
     const manager = await edit(page);
@@ -203,6 +204,7 @@ test("restored scene setup stays private until submitted and never restores acti
     if (await tab.getAttribute("aria-pressed") !== "true") await tab.click();
     await expect(editForm.getByLabel("Edit scene folder")).toHaveValue("Secret staircase");
     await expect(activate).not.toBeChecked();
+    await expect(activate).toHaveAccessibleDescription("Selected scene is prep-only until activated.");
     await button(editForm, "Discard").click();
     expect(await (await request.get(tableApi + "/scenes/" + shared.id, { headers: gm })).json()).toMatchObject({ active: false, folder: "Secret floor" });
   } finally {

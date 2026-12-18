@@ -43,10 +43,6 @@ export function SceneComparisonPanel({ selectedScene, activeScene, snapshot, ann
     activeScene
       ? [
           {
-            label: "Active state",
-            detail: selectedScene.id === activeScene.id ? "Selected scene is live for players" : "Selected scene is prep-only until activated"
-          },
-          {
             label: "Dimensions and grid",
             detail:
               selectedScene.width === activeScene.width && selectedScene.height === activeScene.height && selectedScene.gridType === activeScene.gridType && selectedScene.gridSize === activeScene.gridSize
