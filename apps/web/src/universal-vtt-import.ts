@@ -107,11 +107,14 @@ export async function reviewUniversalVttFile(
   return { sourceFileName: file.name, document, plan, previewUrl };
 }
 
+export type MapImportResult = Pick<UniversalVttImportResult, "scene" | "asset" | "campaignUpdatedAt">
+  & Partial<Pick<UniversalVttImportResult, "deduplicated" | "warnings">>;
+
 /**
  * Folds a completed import into the loaded snapshot without overwriting any
  * campaign, scene or asset revision that is already newer than the result.
  */
-export function mergeUniversalVttImportResult(current: Pick<Snapshot, "campaigns" | "scenes" | "assets">, result: UniversalVttImportResult): Pick<Snapshot, "campaigns" | "scenes" | "assets"> {
+export function mergeMapImportResult(current: Pick<Snapshot, "campaigns" | "scenes" | "assets">, result: MapImportResult): Pick<Snapshot, "campaigns" | "scenes" | "assets"> {
   return {
     campaigns: current.campaigns.map((campaign) => campaign.id === result.scene.campaignId && campaign.updatedAt < result.campaignUpdatedAt
       ? { ...campaign, updatedAt: result.campaignUpdatedAt } : campaign),

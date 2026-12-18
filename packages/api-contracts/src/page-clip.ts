@@ -2,6 +2,7 @@ import type { Handout, MapAsset, Scene } from "./domain-types.js";
 
 export const pageClipLimits = {
   side: 4096,
+  cellsPerSide: 200,
   pixels: 8 * 1024 * 1024,
   bytes: 8 * 1024 * 1024,
   title: 160,
@@ -15,7 +16,7 @@ export type PageClipInput = {
   pngBase64: string;
   title: string;
   expectedCampaignUpdatedAt: string;
-} & ({ destination: "scene" } | { destination: "handout"; caption?: string });
+} & ({ destination: "scene"; squareGridSize?: number } | { destination: "handout"; caption?: string });
 
 export type PageClipResult = {
   campaignUpdatedAt: string;
@@ -40,7 +41,8 @@ export const pageClipSchemas = {
   PageClipInput: {
     oneOf: [
       { type: "object", additionalProperties: false, required: [...Object.keys(input), "destination"],
-        properties: { ...input, destination: { type: "string", enum: ["scene"] } } },
+        properties: { ...input, destination: { type: "string", enum: ["scene"] },
+          squareGridSize: { ...size, description: "Pixels per square. Both dimensions must be whole multiples, up to 200 squares per side. Omit for a gridless map." } } },
       { type: "object", additionalProperties: false, required: [...Object.keys(input), "destination"],
         properties: { ...input, destination: { type: "string", enum: ["handout"] }, caption: { type: "string", maxLength: pageClipLimits.caption } } },
     ]

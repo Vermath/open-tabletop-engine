@@ -93,6 +93,31 @@ describe("page clip upload", () => {
     expect(store.state.scenes.find((scene) => scene.campaignId === campaignId && scene.active)?.id).toBe(active);
   });
 
+  it("creates a private calibrated map from exact square cells and refuses partial grids before writing", async () => {
+    const { page, store, post, get, files } = await fixture();
+    const input = {
+      destination: "scene", title: "Pier at dusk", width: page.width, height: page.height, squareGridSize: 20,
+      pngBase64: page.pngBase64, expectedCampaignUpdatedAt: page.expectedCampaignUpdatedAt
+    };
+    expect((await post(input, "denied", player)).statusCode).toBe(403);
+    expect((await post({ ...page, squareGridSize: 20 })).statusCode).toBe(400);
+    for (const squareGridSize of [0, 2.5, 16, 30, 50, 4097]) {
+      expect((await post({ ...input, squareGridSize })).statusCode).toBe(400);
+    }
+    expect(await files()).toEqual([]);
+    const first = await post(input, "photo");
+    expect(first.statusCode, first.body.slice(0, 240)).toBe(201);
+    const result = first.json<PageClipResult>();
+    expect(result).toMatchObject({ destination: "scene", scene: {
+      active: false, backgroundAssetId: result.asset.id, width: 160, height: 120, gridType: "square", gridSize: 20,
+      metadata: { mapCalibrationComplete: true, gridOverlayVisible: false }
+    } });
+    expect((await get(result.asset.url, player)).statusCode).toBe(404);
+    expect((await post(input, "photo")).json()).toEqual(result);
+    expect((await post({ ...input, squareGridSize: 10 }, "photo")).statusCode).toBe(409);
+    expect(store.state.scenes.filter((scene) => scene.backgroundAssetId === result.asset.id)).toHaveLength(1);
+  });
+
   it("requires upload and destination grants and refuses malformed PNGs, raw source data or oversized clips before writing", async () => {
     const { store, page, png, post, files, revision } = await fixture();
     expect((await post(page, "denied", player)).statusCode).toBe(403);

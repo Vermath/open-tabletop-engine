@@ -1,7 +1,7 @@
 import { pageClipLimits, type PageClipInput } from "@open-tabletop/api-contracts/page-clip";
 import { cover, fullPage, highlighter, inkColors, pageSize, type Mark, type PageEdit, type Size } from "./page-clip-geometry.js";
 
-export type PagePreview = Size & { png: Blob; reduced: boolean };
+export type PagePreview = Size & { png: Blob; reduced: boolean; squareGridSize?: number };
 
 export function canvasFor({ width, height }: Size) {
   const canvas = document.createElement("canvas");
@@ -98,6 +98,12 @@ export async function rasterChunks(encoded: Blob): Promise<Blob> {
 export async function previewPage(paper: HTMLCanvasElement, state: PageEdit, signal: AbortSignal): Promise<PagePreview> {
   const rendered = canvasFor(state.crop);
   paintPage(rendered, paper, state, true);
+  return encodePreview(rendered, signal);
+}
+
+/** Accept only a disposable, flattened canvas. A reduced photo still needs
+ * whole pixels per square, even if its original cell size was odd. */
+export async function encodePreview(rendered: HTMLCanvasElement, signal: AbortSignal, squareGridSize?: number): Promise<PagePreview> {
   let output = rendered;
   try {
     signal.throwIfAborted();
@@ -106,13 +112,16 @@ export async function previewPage(paper: HTMLCanvasElement, state: PageEdit, sig
       signal.throwIfAborted();
       // Only resample the flattened image, so hidden pixels cannot bleed into
       // the export around a redaction when a large photograph is reduced.
-      output = canvasFor({ width: Math.max(1, Math.floor(rendered.width / 2)), height: Math.max(1, Math.floor(rendered.height / 2)) });
+      const step = squareGridSize ?? 2;
+      const half = Math.max(1, Math.floor(step / 2));
+      output = canvasFor({ width: Math.max(1, Math.floor(rendered.width / step) * half), height: Math.max(1, Math.floor(rendered.height / step) * half) });
+      if (squareGridSize) squareGridSize = half;
       opaqueCanvas(output).drawImage(rendered, 0, 0, output.width, output.height);
       png = await asPng(output);
     }
     signal.throwIfAborted();
     if (png.size > pageClipLimits.bytes) throw new Error("The clipping is larger than 8 MiB. Select a smaller area.");
-    return { width: output.width, height: output.height, png: await rasterChunks(png), reduced: output !== rendered };
+    return { width: output.width, height: output.height, png: await rasterChunks(png), reduced: output !== rendered, squareGridSize };
   } finally {
     output.width = 0;
     rendered.width = 0;
@@ -127,5 +136,6 @@ export async function clipPayload(preview: PagePreview, destination: "scene" | "
     reader.readAsDataURL(preview.png);
   });
   const shared = { title: title.trim(), width: preview.width, height: preview.height, pngBase64, expectedCampaignUpdatedAt };
-  return destination === "handout" ? { ...shared, destination, caption: caption.trim() } : { ...shared, destination };
+  return destination === "handout" ? { ...shared, destination, caption: caption.trim() }
+    : { ...shared, destination, squareGridSize: preview.squareGridSize };
 }

@@ -21,6 +21,17 @@ The PDF.js worker loads from this application's own bundle when a PDF is selecte
 
 The browser paints the crop, marks and opaque covers onto one image and strips ancillary PNG chunks. Cropped and covered pixels, other pages, embedded text, source filename and original metadata stay out of the clipped file. Closing the dialog discards the editing session. Keep your original if you will need to edit it later.
 
+## Straighten a photographed grid
+
+Open **Prep → Straighten photo** to make a separate map from a scan, PDF page or camera photo. Use a flat surface with all four corners in view. This corrects perspective and rotation. A curled page or a strong fisheye lens can still leave bowed grid lines.
+
+1. Tap four grid intersections clockwise, starting with the top left. They should form a rectangle on the physical map. Leave a margin around private notes. Drag the numbered handles to refine the selection. The magnifier shows the active point. Use the arrow pad or focus a handle and press arrow keys to move one pixel, or hold **Shift** for ten.
+2. Count the **squares** along the top and down the side. For example, eleven vertical lines enclose ten columns. Enter the columns and rows. The gold guides follow the slant of the page. Heavy lines appear every five squares. Sides longer than 80 squares show the heavy lines only.
+3. Use **Turn result** for a clockwise quarter turn. The corner numbers and square counts rotate together. **Preview** straightens just the selected area locally. Check edges at **Actual size** and use **Check grid** to compare the printed lines to the playing grid. **Edit** returns to the corners.
+4. Download the PNG locally or give the map a title and choose **Create map**. Only the reviewed image, title, dimensions, grid size and campaign revision are needed to save. The original photo, filename and corner coordinates stay on this device. Closing before creation discards the session.
+
+The new scene opens in Prep with square snapping and a hidden overlay so printed grid lines stay clear. The active scene stays on the table. Use [Calibrate grid](../dogfood/grid-alignment.md) to show the overlay or adjust the calibration. You can also [trace walls and lights](../dogfood/map-tracing.md) on the result.
+
 ## Saving through the API
 
 `POST /api/v1/campaigns/{campaignId}/page-clips` accepts a `PageClipInput`. In the TypeScript client use `client.createPageClip(campaignId, input, idempotencyKey)`.
@@ -32,6 +43,7 @@ The browser paints the crop, marks and opaque covers onto one image and strips a
 | `caption` | Optional for a handout only, up to 4,000 characters |
 | `pngBase64` | A flattened PNG in standard base64 without a data URL prefix, up to 8 MiB decoded |
 | `width` and `height` | Exact integer pixel dimensions, 1–4,096 per side and up to 8,388,608 pixels total |
+| `squareGridSize` | Optional for a scene only. Whole pixels per square, 1–4,096. Both dimensions must be exact multiples, up to 200 squares on each side. Omit for a gridless scene. |
 | `expectedCampaignUpdatedAt` | Current campaign revision from the reviewed snapshot |
 
 Both saves require `scene.create` for the new image. A handout also requires `handout.create` and `handout.readSecret`. The server checks the PNG and dimensions, runs configured asset scanning and quota checks, and re-encodes the image on an opaque background. The asset, renditions, campaign revision and destination record are committed together. A `201` response includes the new asset, campaign revision and handout or scene. The audit entry omits title, caption and pixels.

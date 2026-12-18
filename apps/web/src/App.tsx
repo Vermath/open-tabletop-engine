@@ -39,7 +39,7 @@ import type { Actor, AiMemoryFact, AiThread, AiToolCall, ChatMessage, Combat, Co
 import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RefreshCw, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { UniversalVttImportResult } from "./api.js";
+import { PhotoMapLauncher } from "./photo-map/control.js";
 import { LazyUniversalVttImportPanel } from "./deferred-panels.js";
 import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
 import { actorForSelection, actorRoster, campaignParty } from "./actor-rails.js";
@@ -154,7 +154,7 @@ import { isTableToolsUpdate, withTableTools, type TableToolsUpdate } from "./tab
 import { CampaignCallControl } from "./call-panel.js";
 import { NativeCallControl } from "./table-call/control.js";
 import { useStatusToasts } from "./status-toasts.js";
-import { mergeUniversalVttImportResult } from "./universal-vtt-import.js";
+import { mergeMapImportResult, type MapImportResult } from "./universal-vtt-import.js";
 import { compareScenesForDisplay, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
 
 import { baseUrl as apiBase } from "./api.js";
@@ -1343,7 +1343,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           if (localKey) setSnapshot((current) => ({ ...current, journals: [...current.journals, localKey] }));
         }
         setSceneManagementOpen(false);
-        finishUniversalVttImport(result);
+        finishMapImport(result);
         setStatus(`${result.scene.name} ready in Prep${result.scene.mapPins?.length ? " · Private room key saved" : ""}`);
         if (!blankCanvasDemoOpen) void refresh(campaignId, result.scene.id, { syncStatus: false }).catch(reportError);
       },
@@ -1755,10 +1755,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     return { ...input, id: nextBlankCanvasDemoId("scn_demo"), campaignId, sortOrder: input.sortOrder ?? (Math.max(0, ...snapshotRef.current.scenes.map((scene) => scene.sortOrder)) + 1), walls: [], lights: [], fog: [], annotations: [], createdAt: timestamp, updatedAt: timestamp };
   }
 
-  function finishUniversalVttImport(result: UniversalVttImportResult) {
+  function finishMapImport(result: MapImportResult) {
     if (result.scene.campaignId !== realtimeSelectionRef.current.campaignId || result.asset.campaignId !== result.scene.campaignId) return;
     invalidateInFlightRefreshes();
-    setSnapshot((current) => ({ ...current, ...mergeUniversalVttImportResult(current, result) }));
+    setSnapshot((current) => ({ ...current, ...mergeMapImportResult(current, result) }));
     setUniversalVttImportOpen(false);
     resetSceneFilters();
     setSelectedWorldId("all");
@@ -1766,7 +1766,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setSceneId(result.scene.id);
     setWorkspaceMode("prep");
     showScene();
-    setStatus(`${result.scene.name} ${result.deduplicated ? "import confirmed" : "imported"}; ready in preparation${result.warnings.length ? ` · ${result.warnings.length} import notes reviewed` : ""}`);
+    setStatus(`${result.scene.name} ${result.deduplicated ? "import confirmed" : "imported"} · Ready in Prep${result.warnings?.length ? ` · ${result.warnings.length} import notes reviewed` : ""}`);
   }
 
   async function applySceneGridCalibration(calibration: GridApproval): Promise<void> {
@@ -3715,6 +3715,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           <div className="workspace-scene-tools" hidden={!showScenePrepControls}>
             <div className="button-row prep-primary-actions" aria-label="Primary preparation actions">
               {!blankCanvasDemoOpen && hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty} onClick={() => setUniversalVttImportOpen(true)}><Upload size={14} aria-hidden="true" /> Import map</button>}
+              {!blankCanvasDemoOpen && !playerPreview.open && selectedCampaign && hasPermission("scene.create") &&
+                <PhotoMapLauncher key={`${campaignId}:${currentUserId}:${getSessionTransportEpoch()}`} disabled={sceneEditDirty} campaignId={campaignId}
+                  campaignUpdatedAt={selectedCampaign.updatedAt} onImported={finishMapImport} refresh={async () => { await refresh(); }} />}
               {hasPermission("combat.manage") && (
                 <button className="ghost-button" type="button" onClick={planSystemEncounter}>
                   <Swords size={14} /> Encounters
@@ -4188,7 +4191,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             campaignUpdatedAt={selectedCampaign.updatedAt}
             canImport={!blankCanvasDemoOpen && hasPermission("scene.create")}
             onClose={() => setUniversalVttImportOpen(false)}
-            onImported={finishUniversalVttImport}
+            onImported={finishMapImport}
           />
         </DeferredPanel>
       )}

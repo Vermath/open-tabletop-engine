@@ -20,4 +20,4 @@ For a flat-top hex grid, measure down a column of centers. For pointy-top hexago
 3. Toggle **Preview grid on map** to compare with the printed lines. Clear **Show grid during play** if the artwork already shows a grid. Tokens will still snap and measurements will still use the new size.
 4. Choose **Apply** to save the shape, spacing, origin and grid visibility. Closing the tool discards the preview. The image, canvas dimensions and placed pieces stay in place. Changing the grid can affect future movement, snapping and range calculations.
 
-The grid follows the map axes. For a rotated scan or a stretched photo, straighten the image before uploading. For play without snapping, choose **Gridless** in scene settings. Once the map is aligned you can [trace its walls and lights](map-tracing.md).
+The grid follows the map axes. For a rotated scan or tilted photo, use [Prep → Straighten photo](../api/page-clips.md#straighten-a-photographed-grid) to mark four corners and create a separate calibrated map. For play without snapping, choose **Gridless** in scene settings. Once the map is aligned you can [trace its walls and lights](map-tracing.md).

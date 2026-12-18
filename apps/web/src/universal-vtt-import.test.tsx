@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "./api.js";
 import {
-  mergeUniversalVttImportResult, previewUniversalVttLayout,
+  mergeMapImportResult, previewUniversalVttLayout,
   reviewUniversalVttFile, universalVttRecovery, universalVttSceneName
 } from "./universal-vtt-import.js";
 import { UniversalVttPreview } from "./universal-vtt-preview.js";
@@ -87,7 +87,7 @@ describe("local Universal VTT review", () => {
       asset: { id: "asset", updatedAt: "2", createdAt: "2", campaignId: "c", name: "Map", sizeBytes: 100, url: "/map", mimeType: "image/png" },
       campaignUpdatedAt: "2", deduplicated: false, warnings: [],
     };
-    const next = mergeUniversalVttImportResult(current, imported);
+    const next = mergeMapImportResult(current, imported);
     expect(next.scenes).toEqual([...current.scenes, imported.scene]);
     expect(next.assets).toEqual([imported.asset]);
     expect(next.campaigns[0]?.updatedAt).toBe("2");
@@ -96,6 +96,6 @@ describe("local Universal VTT review", () => {
       scenes: [{ ...imported.scene, name: "Edited", updatedAt: "3" }],
       assets: [{ ...imported.asset, name: "Edited", updatedAt: "3" }]
     };
-    expect(mergeUniversalVttImportResult(later, imported)).toEqual(later);
+    expect(mergeMapImportResult(later, imported)).toEqual(later);
   });
 });
