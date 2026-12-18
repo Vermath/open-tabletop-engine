@@ -10,6 +10,7 @@ import { hotbarStoragePrefix } from "./personal-hotbar-state.js";
 import { notebookKey, offlineNotebookPointer } from "./offline-notebook.js";
 import { sessionOnlyMarker } from "./personal-notebook-store.js";
 import { tableStorageKey } from "./table-path.js";
+import { catchUpKey } from "./table-catch-up-position.js";
 import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "./table-seat.js";
 
 const seat = { id: "u", user: { id: "a:b" }, userId: "a:b", role: "gm", active: true, campaignId: "c:d", createdAt: "now" } as CampaignMemberInfo;
@@ -35,13 +36,14 @@ describe("reviewing this seat's device data", () => {
       "otte:sessionTransport", "otte:sessionToken", "unrelated", "/t/tbl_other:" + notes, "otte:notebook",
       notebookKey({ ...seat, userId: "b" }), notebookKey({ ...seat, role: "player" }),
       localDraftKeyForSeat("chat", { ...seat, id: "rejoined" })!,
+      catchUpKey({ ...seat, id: "rejoined" }),
       localDraftKeyForSeat("chat", { ...seat, createdAt: "now2" })!,
       localDraftKey("handout", campaignId, userId + ":x", "new"),
       cameraLink("other", campaignId, userId).storageKey(scene),
       hotbarStoragePrefix(apiBase, userId, campaignId + "a") + "1",
     ];
     const remove = [
-      notes, draft, localDraftKey("handout", campaignId, userId, "new"),
+      notes, draft, localDraftKey("handout", campaignId, userId, "new"), catchUpKey(seat),
       cameraLink(apiBase, campaignId, userId).storageKey(scene),
       devicePreferenceKeyForSeat("camera", seat, scene.id)!, localDraftKeyForSeat("dice", seat)!,
       hotbarStoragePrefix(apiBase, userId, campaignId) + "page:Social:0",

@@ -1,6 +1,7 @@
 import type { Actor, AiEvaluationRun, AiMemoryFact, AiThread, AiToolCall, AiUsageMetrics, AudioTrack, AuditLog, CalculationOverride, Campaign, CampaignMember, CampaignPresence, ChatMessage, Combat, ContentImportBatch, RollableTable, DiceMacro, DiceRoll, DiceRollFairness, EmailOutboxMessage, Encounter, FogPreset, Item, JobStatus, JobType, JournalEntry, MapAsset, OrganizationMember, OrganizationMemberRole, OrganizationWorkspace, PermissionName, Proposal, Scene, SystemManifestSchemas, SystemManifestIdentity, DeclarativeSystemDefinition, ScimAssignableRole, ScimGroup, ScimGroupRoleMapping, Token, User, UserRole, UserSession, VisionSnapshot, WorldRecord, WorldRelation } from "@open-tabletop/core";
 import type { TableRules, TableTools, TokenFaceSet } from "@open-tabletop/api-contracts";
 import type { ReceivedTableTools } from "./table-tools-state.js";
+import type { HandoutLibraryItem } from "./handout-library-state.js";
 import type { CardDeck } from "@open-tabletop/core";
 import { clearOutboxes } from "./table-outbox-store.js";
 import { mediaForSnapshot } from "./media-delivery.js";
@@ -774,6 +775,7 @@ export interface Snapshot {
   items: Item[];
   vision?: VisionSnapshot;
   journals: JournalEntry[];
+  handouts?: HandoutLibraryItem[];
   chat: ChatMessage[];
   rolls: DiceRoll[];
   diceMacros: DiceMacro[];
@@ -825,6 +827,7 @@ interface CampaignSnapshotPayload {
   calculationOverrides: CalculationOverride[];
   items: Item[];
   journals: JournalEntry[];
+  handouts?: HandoutLibraryItem[];
   chat: ChatMessage[];
   rolls: DiceRoll[];
   diceMacros: DiceMacro[];
@@ -3599,7 +3602,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
   const canReadActors = currentMember?.permissions.includes("actor.read") ?? false;
   const canViewAiOperations = currentMember?.permissions.includes("ai.proposeChanges") ?? false;
   const activeCombatId = campaignSnapshot.combats.find((combat) => combat.active)?.id;
-  const [assetStorage, audioTracks, contentImports, aiThreads, aiUsage, aiToolCalls, plugins, systems, combatAudit] = await Promise.all([
+  const [assetStorage, audioTracks, contentImports, aiThreads, aiUsage, aiToolCalls, plugins, systems, combatAudit, handouts] = await Promise.all([
     bundled.assetStorage !== undefined
       ? Promise.resolve(bundled.assetStorage)
       : !hasBundledResources && canReadScenes
@@ -3612,7 +3615,10 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
     bundled.aiToolCalls !== undefined ? Promise.resolve(bundled.aiToolCalls) : canViewAiOperations ? snapshotGet<AiToolCall[]>(`/api/v1/campaigns/${selectedCampaignId}/ai/tool-calls`) : Promise.resolve([]),
     bundled.plugins !== undefined ? Promise.resolve(bundled.plugins) : snapshotGet<PluginRuntimeInfo[]>(`/api/v1/campaigns/${selectedCampaignId}/plugins`),
     bundled.systems !== undefined ? Promise.resolve(bundled.systems) : snapshotGet<SystemRuntimeInfo[]>(`/api/v1/campaigns/${selectedCampaignId}/systems`),
-    bundled.combatAudit !== undefined ? Promise.resolve(bundled.combatAudit) : activeCombatId ? snapshotGet<AuditLog[]>(`/api/v1/combats/${activeCombatId}/audit`) : Promise.resolve([])
+    bundled.combatAudit !== undefined ? Promise.resolve(bundled.combatAudit) : activeCombatId ? snapshotGet<AuditLog[]>(`/api/v1/combats/${activeCombatId}/audit`) : Promise.resolve([]),
+    // Current snapshots already include the seat's library. Only older servers need a side request.
+    !currentMember?.permissions.includes("handout.read") ? [] : campaignSnapshot.handouts
+      ?? snapshotGet<HandoutLibraryItem[]>(`/api/v1/campaigns/${selectedCampaignId}/handouts`).catch(() => undefined),
   ]);
   const activeSystem = systems.find((system) => system.active) ?? systems[0];
   const activeSystemId = activeSystem?.id;
@@ -3653,6 +3659,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
     calculationOverrides: campaignSnapshot.calculationOverrides ?? [],
     items: campaignSnapshot.items,
     journals: campaignSnapshot.journals,
+    handouts,
     chat: campaignSnapshot.chat,
     rolls: campaignSnapshot.rolls,
     diceMacros: campaignSnapshot.diceMacros,

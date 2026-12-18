@@ -21,6 +21,18 @@ export function useTableCatchUp(context: CatchUpContext | undefined, serverNow: 
   const pending = !!missed?.count;
 
   useEffect(() => {
+    if (!view || !position) return;
+    function synchronize(event: StorageEvent) {
+      if (!view || !position || (event.key && event.key !== view.key)) return;
+      const mark = loadPosition(view.key);
+      if (mark?.bookmarked) setCursor({ key: view.key, mode: "bookmark", mark });
+      else if (current?.mode === "bookmark") setCursor({ key: view.key, mode: "away", mark: mark ?? position });
+    }
+    window.addEventListener("storage", synchronize);
+    return () => window.removeEventListener("storage", synchronize);
+  }, [view, position, current?.mode]);
+
+  useEffect(() => {
     const hide = () => setVisible(false);
     const check = () => setVisible(!document.hidden);
     document.addEventListener("visibilitychange", check);
@@ -36,7 +48,8 @@ export function useTableCatchUp(context: CatchUpContext | undefined, serverNow: 
   useEffect(() => {
     if (!view || !position) return;
     if (!current) {
-      setCursor({ key: view.key, mode: "away", mark: loadPosition(view.key) ?? position });
+      const mark = loadPosition(view.key);
+      setCursor({ key: view.key, mode: mark?.bookmarked ? "bookmark" : "away", mark: mark ?? position });
       return;
     }
     const next = advanceCursor(current, position, !!connected && visible, pending);
@@ -52,7 +65,7 @@ export function useTableCatchUp(context: CatchUpContext | undefined, serverNow: 
     since: current.mark.through,
     mark(mode: "live" | "bookmark") {
       if (!connected) return;
-      setSaved(savePosition(view.key, position));
+      setSaved(savePosition(view.key, position, mode));
       setCursor({ key: view.key, mark: position, mode });
     },
   };

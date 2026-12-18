@@ -153,6 +153,8 @@ The engine retains up to 1,000 eligible idempotency responses across the server.
 - `GET|POST /api/v1/campaigns/{campaignId}/journal`
 - `GET|PATCH|DELETE /api/v1/journal/{entryId}`; `specific_characters` entries are visible to users who own an actor listed in `visibleToActorIds`.
 - `GET|POST /api/v1/campaigns/{campaignId}/handouts`; `GET|PATCH|DELETE /api/v1/handouts/{handoutId}`; and `POST /api/v1/handouts/{handoutId}/read` provide audience-scoped handouts and idempotent per-user read receipts.
+  - Send `expectedUpdatedAt` on `POST .../read` to acknowledge the edition that was opened. A stale revision returns `409` and an unavailable handout returns `404`. Older clients can still acknowledge the current edition with an empty body. The SDK supports `markHandoutRead(handoutId, expectedUpdatedAt)`.
+  - `readByUserIds` is response-only and scoped to the active reader unless they have `handout.update`. Editing the title, body or attached asset list clears receipts. Read acknowledgements do not change `updatedAt`. See [handout links and reading progress](./table-tools.md#handouts-and-reading-progress).
 - `POST /api/v1/dice/roll` accepts ordinary dice, [success pools and Fate dice](./dice-pools.md).
 - `GET /api/v1/campaigns/{campaignId}/rolls`
 - `GET|POST /api/v1/campaigns/{campaignId}/dice-macros` lists or saves [named dice macros with sheet fields and prompts](./dice-macros.md).

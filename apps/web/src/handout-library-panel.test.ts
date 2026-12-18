@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { clearHandoutDraftAfterConfirmedSave, HandoutEditor, handoutPayload, mergeHandoutReadReceipt, storedHandoutDraft, upsertHandoutItem, type HandoutDraft, type HandoutLibraryItem } from "./handout-library-panel.js";
 import { isPresentation, presentationSeatAccess, PresentToPlayers } from "./presentation.js";
-import type { CampaignMemberInfo } from "./api.js";
+import type { CampaignMemberInfo, Snapshot } from "./api.js";
+import { handoutAudience, handoutEventUpdate, handoutsForSeat, updateHandoutsForSeat } from "./handout-library-state.js";
 import { removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
 
@@ -102,9 +103,9 @@ describe("handout collection updates", () => {
     expect(upsertHandoutItem([realtime], response, true)).toEqual([response]);
   });
 
-  it("keeps newer read receipts when an older save response resolves", () => {
-    const current = handout("handout-1", { title: "Old title", readByUserIds: ["user-2"] });
-    const saveResponse = handout("handout-1", { title: "Updated title", readByUserIds: ["user-1"] });
+  it("keeps concurrent receipt updates within the same edition", () => {
+    const current = handout("handout-1", { readByUserIds: ["user-2"] });
+    const saveResponse = handout("handout-1", { readByUserIds: ["user-1"] });
 
     expect(upsertHandoutItem([current], saveResponse)).toEqual([
       { ...saveResponse, readByUserIds: ["user-2", "user-1"] }
@@ -125,9 +126,72 @@ describe("handout collection updates", () => {
       updatedAt: "2026-01-02T00:00:00.000Z"
     });
 
-    expect(upsertHandoutItem([realtime], staleSave)).toEqual([
-      { ...realtime, readByUserIds: ["user-2", "user-1"] }
-    ]);
+    expect(upsertHandoutItem([realtime], staleSave)).toEqual([realtime]);
+    expect(upsertHandoutItem([staleSave], realtime)).toEqual([realtime]);
+    expect(mergeHandoutReadReceipt([realtime], staleSave)).toEqual([realtime]);
+    expect(mergeHandoutReadReceipt([staleSave], realtime)).toEqual([staleSave]);
+  });
+
+  it("applies an existing handout edition locally and requests a new snapshot on asset, roster or audience changes", () => {
+    const current = handout("handout-1");
+    const revised = { ...current, updatedAt: "2026-01-02T00:00:00.000Z", body: "New edition" };
+    const apply = handoutEventUpdate([current], "handout.updated", revised)!;
+    expect(apply([current])).toEqual([revised]);
+    expect(apply([])).toEqual([]);
+    expect(handoutEventUpdate([current], "handout.updated", { ...revised, assetIds: ["new"] })).toBeUndefined();
+    expect(handoutEventUpdate([current], "handout.updated", { ...revised, visibility: "gm_only" })).toBeUndefined();
+    expect(handoutEventUpdate([current], "handout.updated", { ...revised, campaignId: "elsewhere" })).toBeUndefined();
+    expect(handoutEventUpdate([current], "handout.updated", { refreshRequired: true })).toBeUndefined();
+    expect(handoutEventUpdate([current], "handout.deleted", current)).toBeUndefined();
+    expect(handoutEventUpdate([], "handout.updated", revised)).toBeUndefined();
+  });
+
+  it("never applies a late receipt to a new session, membership or campaign", () => {
+    const member: CampaignMemberInfo = {
+      id: "seat", campaignId: "campaign-1", userId: "reader", user: { id: "reader", displayName: "Aster" },
+      role: "player", active: true, permissions: ["campaign.read", "handout.read"], createdAt: "original", updatedAt: "today",
+    };
+    const entry = handout("letter");
+    const snapshot = {
+      membershipScope: { campaignId: member.campaignId, userId: member.userId, sessionEpoch: 2 }, members: [member],
+      session: { user: member.user }, handouts: [entry],
+    } as unknown as Snapshot;
+    const mark = () => [{ ...entry, readByUserIds: [member.userId] }];
+    expect(handoutsForSeat(snapshot, member)).toEqual([entry]);
+    expect(handoutsForSeat(snapshot, undefined)).toEqual([]);
+    expect(updateHandoutsForSeat(snapshot, member, 2, mark).handouts).toEqual(mark());
+    expect(updateHandoutsForSeat(snapshot, member, 1, mark)).toBe(snapshot);
+    expect(updateHandoutsForSeat(snapshot, member, 2, () => [{ ...entry, campaignId: "elsewhere" }])).toBe(snapshot);
+    for (const seat of [{ ...member, id: "rejoined" }, { ...member, role: "gm" as const }, { ...member, permissions: [] }]) {
+      const replaced = { ...snapshot, members: [seat] };
+      expect(updateHandoutsForSeat(replaced, member, 2, mark)).toBe(replaced);
+    }
+  });
+
+  it("counts only recorded opens by active players entitled to the saved edition", () => {
+    const reader: CampaignMemberInfo = {
+      id: "seat", campaignId: "campaign-1", userId: "reader", user: { id: "reader", displayName: "Aster" },
+      role: "player", active: true, permissions: ["campaign.read", "handout.read"], createdAt: "original", updatedAt: "today",
+    };
+    const other = { ...reader, id: "seat-b", userId: "other", user: { id: "other", displayName: "Blake" } };
+    const players = [reader, other, { ...reader, active: false }, { ...reader, campaignId: "outside" }, { ...reader, permissions: [] }];
+    const entry = handout("letter", { readByUserIds: ["reader", "former"] });
+    expect(handoutAudience(entry, players, [])).toEqual({ count: 2, opened: [reader] });
+    const limited = { ...entry, visibility: "specific_players" as const, visibleToUserIds: [other.userId] };
+    expect(handoutAudience(limited, players, [])).toEqual({ count: 1, opened: [] });
+    const letter = { ...limited, visibility: "specific_characters" as const, visibleToActorIds: ["hero"] };
+    const actors = [{ id: "hero", campaignId: entry.campaignId, ownerUserId: reader.userId }] as Snapshot["actors"];
+    expect(handoutAudience(letter, players, actors)).toEqual({ count: 1, opened: [reader] });
+    expect(handoutAudience({ ...letter, visibility: "gm_only" }, players, actors)).toEqual({ count: 0, opened: [] });
+    const manager: CampaignMemberInfo = { ...reader, id: "gm-seat", user: { id: "gm", displayName: "Alex" }, userId: "gm",
+      role: "gm", permissions: ["campaign.read", "handout.read", "handout.update"] };
+    const details = (canManage: boolean) => renderToStaticMarkup(createElement(HandoutEditor, {
+      campaignId: entry.campaignId, currentUserId: manager.userId, item: letter, worlds: [], members: [manager, reader, other],
+      actors, assets: [], canManage, busy: false, onSave: async () => true, onCancel: () => undefined,
+    }));
+    expect(details(true)).toContain("Player opens · 1 of 1");
+    expect(details(true)).toContain("Aster");
+    expect(details(false)).not.toContain("Player opens");
   });
 
   it("does not resurrect an item removed while a read receipt was pending", () => {

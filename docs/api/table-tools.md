@@ -18,13 +18,13 @@ While you prepare a poll, countdown or progress clock, the editor saves your unf
 
 ## Returning after a break
 
-Open **Table tools → Catch up** to see the current scene and turn, outstanding questions, party checks and the five most recent public updates. Choose a row to jump to its source. Opening a request leaves the decision to you.
+Open **Table tools → Catch up** to see the current scene and turn, outstanding questions, party checks and the five most recent public updates. Players also see their unread handouts under **Waiting for you**. Choose a row to jump to its source. Opening a request leaves the decision to you.
 
 When you hide the tab, disconnect or leave the live table, the browser keeps your place. **Step away** bookmarks the current moment even if you leave the tab visible. On return, **Catch up** shows changes since that point. **Show earlier updates** reveals ten more at a time. **Mark as seen** resumes live tracking on this device. Answering a check or visiting a journal leaves your bookmark intact.
 
 The list uses the current seat’s loaded history. It includes standalone public messages and linked public rolls from other people, plus shared journal titles. Whispers, replies, concealed dice, private notes and GM-only rolls stay out. A warning appears if the history window is incomplete. The board shows the latest visible scene, round and turn, so several changes can appear as one update.
 
-The local bookmark contains a timestamp, scene, combat and visible turn identifiers, and the round number. It is scoped to the table, campaign, membership and role. No message text, names, journal content or dice results are stored in it. Clearing browser data clears the bookmark. With storage disabled, it lasts only while the live table stays open.
+The local bookmark contains a timestamp, scene, combat and visible turn identifiers, the round number and whether you chose **Step away**. It survives a reload even when nothing has changed. Following live play in another tab leaves that bookmark in place until you choose **Resume live** or **Mark as seen**. The bookmark is scoped to the table, account, campaign, membership and role. It contains no names, messages, handout content or dice results. Clear it with **View and play settings** in device storage. If storage is disabled it lasts only while the live table stays open.
 
 ## Taking personal notes
 
@@ -52,6 +52,14 @@ The server receives a record when you submit the form. If the saved version has 
 **Campaign canon review** keeps unfinished note text on the reviewer's device. Reopening the journal loads the saved decision. If someone revised the entry, copy any local text you want to keep before loading the latest review. **Apply review** saves the decision and note to the campaign. Readers can see the status. Only campaign managers can read the note.
 
 **Selected players** follows the chosen accounts. **Character owners** follows the current owners of the chosen characters. Switching to **GM only** removes the previous audience. To share again, select the recipients again. Former readers get a refresh without the private text or record ID. A read receipt checks the current audience on every attempt. Revoking access cannot erase files, notes or screenshots that people already saved.
+
+## Handouts and reading progress
+
+The chain icon on a saved handout copies a link. Anyone following it signs in with their own seat. The link opens only if their current campaign snapshot includes that handout. Neither a link nor a browser bookmark grants access.
+
+Opening a row in **Handouts** records an open for that edition. Following a link or jumping from **Catch up** or search lets you review it first. Choose **Mark as read** to acknowledge it. A late acknowledgement for an earlier edition cannot mark the new one read.
+
+Editors see **Player opens** for the saved handout’s active player audience. Expand it to see who opened this edition. An open does not establish that someone read the text. The server keeps each account's progress across devices. Changing the title, text or attachments starts a fresh edition. Changing tags or moving the same handout between worlds keeps existing progress. Other players see only their own receipt.
 
 ## Preparing a world
 

@@ -161,8 +161,11 @@ describe("workspace-bound async operations", () => {
     expect(appSource).toContain("if (workspaceRequestIsCurrent(campaignId, currentUserId)) setHandouts(update);");
   });
 
-  it("coalesces realtime world and handout events into a side-collection reload", () => {
-    expect(appSource).toContain('event.type.startsWith("world.") || event.type.startsWith("handout.")');
+  it("coalesces world updates and applies revision-aware handout changes to the active seat", () => {
+    expect(appSource).toContain('event.type.startsWith("world.")');
+    expect(appSource).toContain('handoutEventUpdate(handouts, event.type, payload)');
+    expect(appSource).toContain('updateHandoutsForSeat(current, librarySeat, sessionTransportEpoch, update)');
+    expect(appSource).not.toContain('apiGet<HandoutLibraryItem[]>');
     expect(appSource).toContain("if (loreRealtimeRefreshPendingRef.current)");
     expect(appSource).toContain("setLoreReloadVersion((version) => version + 1);");
   });

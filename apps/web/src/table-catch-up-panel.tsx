@@ -1,7 +1,7 @@
 import type { TableTools } from "@open-tabletop/api-contracts";
 import { ArrowUpRight, BookOpen, Bookmark, CalendarDays, Check, CircleCheck, Dices, MapPin, MessageSquare, Swords, Vote, type LucideIcon } from "lucide-react";
 import { useState } from "react";
-import { pendingChecks, type CatchUpItem } from "./table-catch-up.js";
+import { pendingChecks, pendingHandouts, type CatchUpItem } from "./table-catch-up.js";
 import type { TableCatchUp } from "./use-table-catch-up.js";
 import "./table-catch-up.css";
 
@@ -35,6 +35,7 @@ export function TableCatchUpPanel({ review, tools, playerId, now, onTool, onItem
   close(): void;
 }) {
   const [limit, setLimit] = useState(10);
+  const [libraryLimit, setLibraryLimit] = useState(5);
   const { context, view, pending, missed, bookmarked, since, mark, saved } = review;
   if (!context.connected) return <p role="status">Waiting for the live table to reconnect…</p>;
   const { scene, combat } = view;
@@ -44,6 +45,7 @@ export function TableCatchUpPanel({ review, tools, playerId, now, onTool, onItem
   const vote = playerId && poll && !poll.closedAt && !poll.myVote;
   const dates = tools.schedules.filter((row) => !row.myReply && row.times.some((time) => Date.parse(time) > now));
   const rolls = pendingChecks(context);
+  const handouts = pendingHandouts(context);
   const held = pending || bookmarked;
 
   return <div className="table-tools-stack table-catch-up">
@@ -60,7 +62,7 @@ export function TableCatchUpPanel({ review, tools, playerId, now, onTool, onItem
     </div>
     {!saved && <p role="status">Browser storage is unavailable. This bookmark lasts only while the live table stays open.</p>}
 
-    {(ready || vote || dates.length > 0 || rolls.length > 0) && <div>
+    {(ready || vote || dates.length > 0 || rolls.length > 0 || handouts.length > 0) && <div>
       <h4>Waiting for you</h4>
       <ul>
         {ready && <Jump icon={CircleCheck} label="Ready check" text="Ready to continue?" onClick={() => onTool("ready")} />}
@@ -69,7 +71,12 @@ export function TableCatchUpPanel({ review, tools, playerId, now, onTool, onItem
           onClick={() => { close(); context.openRequest(row.id); }} />)}
         {dates.map((row) => <Jump key={row.id} icon={CalendarDays} label={row.times.length === 1 ? "RSVP" : "Share availability"}
           text={row.label} onClick={() => onTool("dates", row.id)} />)}
+        {handouts.slice(0, libraryLimit).map((row) => <Jump key={"open:" + row.id} icon={BookOpen} label="Unread handout"
+          text={row.title} onClick={() => { close(); context.selectHandout(row.id); context.selectInspectorTab("handouts"); }} />)}
       </ul>
+      {handouts.length > libraryLimit && <button type="button" className="ghost-button" onClick={() => setLibraryLimit((n) => n + 5)}>
+        Show more handouts · {handouts.length - libraryLimit} more
+      </button>}
     </div>}
 
     {(scene || combat || missed?.combat) && <div>

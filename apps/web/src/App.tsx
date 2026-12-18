@@ -108,7 +108,7 @@ import { prepareEncounterCombatants, type EncounterStagingPlan } from "./encount
 import { CombatSetupDialog } from "./combat-setup-dialog.js";
 import { canonicalSceneIdForWorldFilter, selectedSceneForWorldFilter, worldFilterMatchesScene, type LoreCollectionLoadState, type WorldAtlasFilter } from "./world-scene-filter.js";
 import type { WorldAtlasWorld } from "./world-atlas-panel.js";
-import type { HandoutLibraryItem } from "./handout-library-panel.js";
+import { handoutEventUpdate, handoutsForSeat, updateHandoutsForSeat, type HandoutLibraryUpdate } from "./handout-library-state.js";
 import { CampaignSearchPanel, campaignSearchAnchorId, campaignSearchDestination, campaignSearchTypeHasRenderedAnchor, type CampaignSearchResult } from "./campaign-search-panel.js";
 import { TacticalMapAids } from "./tactical-map-aids.js";
 import { fireReviewer } from "./line-of-fire/control.js";
@@ -338,11 +338,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const { inspectorOpen, setInspectorOpen, prepScenePreview, setPrepScenePreview, shortPhone, showScene } = useWorkspacePanelVisibility(launch.kind === "vault");
   const [sceneManagementOpen, setSceneManagementOpen] = useState(false);
   const [worlds, setWorlds] = useState<WorldAtlasWorld[]>([]);
-  const [handouts, setHandouts] = useState<HandoutLibraryItem[]>([]);
   const [worldsLoadState, setWorldsLoadState] = useState<LoreCollectionLoadState>("idle");
-  const [handoutsLoadState, setHandoutsLoadState] = useState<LoreCollectionLoadState>("idle");
   const [worldsLoadError, setWorldsLoadError] = useState("");
-  const [handoutsLoadError, setHandoutsLoadError] = useState("");
   const [loreReloadVersion, setLoreReloadVersion] = useState(0);
   const loreRealtimeRefreshPendingRef = useRef(false);
   const [selectedWorldId, setSelectedWorldId] = useState<WorldAtlasFilter>("all");
@@ -470,7 +467,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const canPreviewPlayer = hasPermission("campaign.update") && hasPermission("actor.readPrivate") && (hasPermission("scene.update") || selectedScene?.permissions?.[currentUserId]?.includes("scene.update") === true);
   const playerPreview = usePlayerPreview({ campaignId, sceneId: selectedScene?.id, viewerId: currentUserId, canPreview: canPreviewPlayer, members: snapshot.members, revision: snapshot });
   const liveTable = snapshotReady && !blankCanvasDemoOpen && !playerPreview.open;
-  const deviceSeat = liveTable ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined;
+  const librarySeat = snapshotReady && !blankCanvasDemoOpen ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined;
+  const deviceSeat = liveTable ? librarySeat : undefined;
+  const handouts = useMemo(() => handoutsForSeat(snapshot, librarySeat), [snapshot.handouts, librarySeat]);
+  const setHandouts = (update: HandoutLibraryUpdate) => setSnapshot((current) => updateHandoutsForSeat(current, librarySeat, sessionTransportEpoch, update));
   const { sceneEditDirty, clearSceneDeleteConfirm, renderSceneEditor } = useSceneEditor({
     editingSeat: workspaceMode === "manage" && manageCategory === "scenes" ? deviceSeat : undefined,
     selectedScene, campaignId, sceneId, orderedScenes, accessibleScenes, snapshotRef, requests, refresh,
@@ -715,11 +715,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   function clearLoreWorkspaceState() {
     loreRealtimeRefreshPendingRef.current = false;
     setWorlds([]);
-    setHandouts([]);
     setWorldsLoadState("idle");
-    setHandoutsLoadState("idle");
     setWorldsLoadError("");
-    setHandoutsLoadError("");
     setSelectedWorldId("all");
   }
 
@@ -881,12 +878,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       else startTransition(() => setSnapshot((current) => sameSnapshotValue(current.vision, vision) ? current : { ...current, vision }));
     }
     if (lore) {
-      const [nextWorlds, nextHandouts, worldRecords, worldRelations] = lore;
+      const [nextWorlds, worldRecords, worldRelations] = lore;
       loreRealtimeRefreshPendingRef.current = false;
       setWorlds([...nextWorlds].sort((left, right) => left.name.localeCompare(right.name)));
-      setHandouts(nextHandouts);
       setWorldsLoadState("ready");
-      setHandoutsLoadState("ready");
       setSnapshot((current) => ({ ...current, worldRecords, worldRelations }));
     }
     return undefined;
@@ -951,13 +946,17 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (!event || typeof event.type !== "string" || event.campaignId !== campaignId) return "ignored";
     if (event.type === "scene.doors.changed") return "vision";
     const payload = event.payload;
-    if (payload?.refreshRequired === true) { if (event.type.startsWith("handout.") || event.type.startsWith("actor.")) loreRealtimeRefreshPendingRef.current = true; return "snapshot"; }
-    // Deleting a world detaches world-linked actors, journals, handouts, and
-    // records. Reconcile that cascade from the authoritative snapshot.
-    if (event.type === "world.deleted") return "snapshot";
-    if (event.type.startsWith("world.") || event.type.startsWith("handout.")) {
+    if (payload?.refreshRequired === true) return "snapshot";
+    if (event.type.startsWith("handout.")) {
+      const update = handoutEventUpdate(handouts, event.type, payload);
+      if (!update) return "snapshot";
+      setHandouts(update);
+      return "applied";
+    }
+    if (event.type.startsWith("world.")) {
       loreRealtimeRefreshPendingRef.current = true;
-      return "lore";
+      // Deleting a world also detaches actors, journals and handouts.
+      return event.type === "world.deleted" ? "snapshot" : "lore";
     }
     if (event.type === "tableTools.updated" && isTableToolsUpdate(payload)) {
       applyTableTools(payload);
@@ -1089,11 +1088,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   useEffect(() => {
     if (!snapshotReady || blankCanvasDemoOpen || !campaignId) {
       setWorlds([]);
-      setHandouts([]);
       setWorldsLoadState("idle");
-      setHandoutsLoadState("idle");
       setWorldsLoadError("");
-      setHandoutsLoadError("");
       setSelectedWorldId("all");
       return;
     }
@@ -1102,9 +1098,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const loreRequestIsCurrent = () =>
       !controller.signal.aborted && workspaceRequestIsCurrent(loreRequest.campaignId, loreRequest.userId);
     setWorldsLoadState("loading");
-    setHandoutsLoadState("loading");
     setWorldsLoadError("");
-    setHandoutsLoadError("");
     void settleWorkspaceLoreLoad(
       apiGet<WorldAtlasWorld[]>(`/api/v1/campaigns/${loreRequest.campaignId}/worlds`, { signal: controller.signal }),
       loreRequestIsCurrent,
@@ -1115,18 +1109,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       (error) => {
         setWorldsLoadError(`Worlds could not be loaded: ${errorMessage(error)}`);
         setWorldsLoadState("error");
-      }
-    );
-    void settleWorkspaceLoreLoad(
-      apiGet<HandoutLibraryItem[]>(`/api/v1/campaigns/${loreRequest.campaignId}/handouts`, { signal: controller.signal }),
-      loreRequestIsCurrent,
-      (nextHandouts) => {
-        setHandouts(nextHandouts);
-        setHandoutsLoadState("ready");
-      },
-      (error) => {
-        setHandoutsLoadError(`Handouts could not be loaded: ${errorMessage(error)}`);
-        setHandoutsLoadState("error");
       }
     );
     return () => controller.abort();
@@ -3069,7 +3051,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     await refresh(campaignId, sceneId);
   }
 
-  const { selectedJournalId, selectJournal } = useWorkspaceHistory({
+  const { selectedJournalId, selectJournal, selectedHandoutId, selectHandout } = useWorkspaceHistory({
+    handouts,
     ready: snapshotReady && !sessionEntry && !blankCanvasDemoOpen, signedOut: authRequired && !blankCanvasDemoOpen,
     snapshot, currentUserId, campaignId, workspace: workspaceMode, sceneId: selectedScene?.id ?? "", sceneSwitchTarget,
     actorId: selectedActor?.id === selectedActorId ? selectedActorId : undefined, tab, inspectorVisible,
@@ -3088,7 +3071,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       setWorkspaceMode(workspace);
       if (workspace !== "live" && workspace !== "prep") return;
       if (target?.kind === "actor") selectActor(target.id);
-      else if (target) selectInspectorTab(target.kind === "panel" ? target.id : "journal");
+      else if (target) selectInspectorTab(target.kind === "panel" ? target.id : target.kind === "handout" ? "handouts" : "journal");
       else {
         if (restoring && selectedActorId) selectSingleToken("");
         liveLayout.setFullPanel(false);
@@ -3238,6 +3221,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         return;
       }
       selectActor(targetActor.id);
+    } else if (result.type === "handout") {
+      if (!handouts.some((handout) => handout.id === result.id)) {
+        setCampaignSearchFocus(undefined);
+        setStatus("This handout is no longer available to this seat.");
+        return;
+      }
+      selectHandout(result.id);
     } else if (result.type === "journal") {
       selectJournal(result.id);
     } else if (result.type === "compendium") {
@@ -3744,7 +3734,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             sceneActive={canManageScenes && selectedScene && workspaceMode !== "manage" && !sceneWorkspaceHidden ? selectedScene.active : undefined}
           />
           {workspaceMode === "live" && liveMember && <LiveTableActions
-            catchUp={{ epoch: sessionTransportEpoch, connected: realtimeUiState === "connected", concealedRollIds, selectInspectorTab, selectJournal, selectScene }}
+            catchUp={{ epoch: sessionTransportEpoch, connected: realtimeUiState === "connected", concealedRollIds, selectInspectorTab, selectJournal, selectHandout, selectScene }}
             key={`${campaignId}:${currentUserId}:${liveMember.role}`}
             member={liveMember} snapshot={snapshot} canManage={canManagePartyRolls}
             table={tableSignals} sceneId={selectedScene?.id} showMap={sceneWorkspaceHidden ? toggleInspector : undefined}
@@ -4083,7 +4073,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {tab === "handouts" && <HandoutLibraryPanel pageClipAccess={{
               scene: !blankCanvasDemoOpen && hasPermission("scene.create"),
               handout: !blankCanvasDemoOpen && hasPermission("scene.create") && hasPermission("handout.create") && hasPermission("handout.readSecret"),
-            }} key={`handouts:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} currentUserId={currentUserId} handouts={handouts} worlds={worlds} members={snapshot.members} actors={partyActors} assets={snapshot.assets} canPresent={hasPermission("campaign.update") && hasPermission("handout.update")} canCreate={hasPermission("handout.create")} canUpdate={hasPermission("handout.update")} canDelete={hasPermission("handout.delete")} loadState={handoutsLoadState} loadError={handoutsLoadError} onRetryLoad={() => setLoreReloadVersion((version) => version + 1)} onHandoutsChange={(update) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setHandouts(update); }} onRefreshSharedState={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); if (workspaceRequestIsCurrent(campaignId, currentUserId)) setLoreReloadVersion((version) => version + 1); }} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
+            }} key={`handouts:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} currentUserId={currentUserId} handouts={handouts} worlds={worlds} members={snapshot.members} actors={partyActors} assets={snapshot.assets} canPresent={hasPermission("campaign.update") && hasPermission("handout.update")} canCreate={hasPermission("handout.create")} canUpdate={hasPermission("handout.update")} canDelete={hasPermission("handout.delete")} selectedHandoutId={selectedHandoutId} onSelectHandout={selectHandout}
+              loadState={snapshot.handouts || blankCanvasDemoOpen ? "ready" : "error"}
+              onRetryLoad={() => void refreshLiveTable().catch(reportError)}
+              onHandoutsChange={(update) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setHandouts(update); }} onRefreshSharedState={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); if (workspaceRequestIsCurrent(campaignId, currentUserId)) setLoreReloadVersion((version) => version + 1); }} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
             {tab === "journal" && (
               <JournalPanel
                 notebook={liveMember && snapshot.membershipScope?.sessionEpoch === sessionTransportEpoch ? {

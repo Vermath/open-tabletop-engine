@@ -1,0 +1,69 @@
+import type { Actor, Handout } from "@open-tabletop/core";
+import type { CampaignMemberInfo, Snapshot } from "./api.js";
+import { activeTableSeat } from "./table-seat.js";
+
+export type HandoutLibraryItem = Handout & Required<Pick<Handout, "visibleToUserIds" | "visibleToActorIds" | "tags" | "readByUserIds">>;
+export type HandoutLibraryUpdate = (current: HandoutLibraryItem[]) => HandoutLibraryItem[];
+
+export function handoutsForSeat(snapshot: Snapshot, seat?: CampaignMemberInfo) {
+  return seat?.active && seat.permissions.includes("handout.read") && seat.permissions.includes("campaign.read")
+    ? snapshot.handouts?.filter((item) => item.campaignId === seat.campaignId) ?? [] : [];
+}
+
+/** A late read receipt must never repopulate another account's library. */
+export function updateHandoutsForSeat(current: Snapshot, seat: CampaignMemberInfo | undefined, epoch: number, update: HandoutLibraryUpdate) {
+  if (!seat || !current.handouts) return current;
+  const member = activeTableSeat(current, seat.campaignId, seat.userId, epoch);
+  if (!member || member.id !== seat.id || member.role !== seat.role || member.createdAt !== seat.createdAt
+    || !member.permissions.includes("handout.read") || !member.permissions.includes("campaign.read")) return current;
+  const handouts = update(current.handouts);
+  if (handouts === current.handouts || handouts.some((item) => item.campaignId !== member.campaignId)) return current;
+  return { ...current, handouts };
+}
+
+function sameRevision(a: HandoutLibraryItem, b: HandoutLibraryItem) {
+  return a.campaignId === b.campaignId && a.id === b.id && a.updatedAt === b.updatedAt;
+}
+
+function withReceipts(item: HandoutLibraryItem, receipt: HandoutLibraryItem) {
+  return { ...item, readByUserIds: [...new Set([...item.readByUserIds, ...receipt.readByUserIds])] };
+}
+
+export function upsertHandoutItem(items: HandoutLibraryItem[], updated: HandoutLibraryItem, prependNew = false) {
+  const index = items.findIndex((item) => item.id === updated.id && item.campaignId === updated.campaignId);
+  const existing = items[index];
+  // PATCH may finish after a socket removal. Only a create can add a row.
+  if (!existing) return prependNew ? [updated, ...items] : items;
+  if (existing.updatedAt > updated.updatedAt) return items;
+  const next = items.slice();
+  next[index] = sameRevision(existing, updated)
+    ? { ...updated, readByUserIds: withReceipts(existing, updated).readByUserIds }
+    : updated;
+  return next;
+}
+
+export function mergeHandoutReadReceipt(items: HandoutLibraryItem[], receipt: HandoutLibraryItem) {
+  return items.map((item) => sameRevision(item, receipt) ? withReceipts(item, receipt) : item);
+}
+
+/** A change to access, assets or linked content needs the full seat projection. */
+export function handoutEventUpdate(items: HandoutLibraryItem[], type: string, payload: unknown): HandoutLibraryUpdate | undefined {
+  if (type !== "handout.updated" || !payload || typeof payload !== "object") return;
+  const entry = payload as HandoutLibraryItem;
+  const prior = items.find((item) => item.id === entry.id && item.campaignId === entry.campaignId);
+  if (!prior || typeof entry.updatedAt !== "string" || typeof entry.title !== "string" || typeof entry.body !== "string"
+    || entry.visibility !== prior.visibility || !Array.isArray(entry.tags) || !Array.isArray(entry.readByUserIds)
+    || !Array.isArray(entry.visibleToActorIds) || !Array.isArray(entry.visibleToUserIds) || !Array.isArray(entry.assetIds)
+    || entry.assetIds.length !== prior.assetIds.length || entry.assetIds.some((asset, i) => asset !== prior.assetIds[i])) return;
+  return (current) => upsertHandoutItem(current, entry);
+}
+
+export function handoutAudience(item: HandoutLibraryItem, members: CampaignMemberInfo[], actors: Actor[]) {
+  const owners = new Set(actors.filter((actor) => actor.campaignId === item.campaignId && item.visibleToActorIds.includes(actor.id))
+    .map((actor) => actor.ownerUserId));
+  const players = members.filter((member) => member.campaignId === item.campaignId && member.userId === member.user.id
+    && member.active && member.role === "player" && member.permissions.includes("campaign.read") && member.permissions.includes("handout.read")
+    && (item.visibility === "public" || (item.visibility === "specific_players" && item.visibleToUserIds.includes(member.userId))
+      || (item.visibility === "specific_characters" && owners.has(member.userId))));
+  return { count: players.length, opened: players.filter((member) => item.readByUserIds.includes(member.userId)) };
+}

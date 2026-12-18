@@ -6,6 +6,7 @@ import { hotbarPagePrefix, hotbarPages, hotbarSize, hotbarStoragePrefix } from "
 import { notebookKey, offlineNotebookPointer, sessionOnlyMarker } from "./offline-notebook.js";
 import { tableStorageKey } from "./table-path.js";
 import { seatStorageScope } from "./table-seat.js";
+import { catchUpKey } from "./table-catch-up-position.js";
 
 export const deviceCategories = {
   notebook: "My notes",
@@ -26,6 +27,7 @@ function categories(seat: CampaignMemberInfo, apiBase: string) {
   const { userId, campaignId } = seat;
   const keys = new Map<string, DeviceCategory>();
   keys.set(notebookKey(seat), "notebook");
+  keys.set(catchUpKey(seat), "settings");
   keys.set(personalMacroKey(apiBase, campaignId, userId), "macros");
   keys.set(tableStorageKey(palettePinKey(campaignId, userId)), "shortcuts");
   const hotbar = hotbarStoragePrefix(apiBase, userId, campaignId);

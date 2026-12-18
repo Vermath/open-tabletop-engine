@@ -1,3 +1,6 @@
+import { WorkspaceLinkButton } from "./workspace-link.js";
+import { handoutAudience, mergeHandoutReadReceipt, upsertHandoutItem, type HandoutLibraryItem, type HandoutLibraryUpdate } from "./handout-library-state.js";
+export { mergeHandoutReadReceipt, upsertHandoutItem, type HandoutLibraryItem, type HandoutLibraryUpdate } from "./handout-library-state.js";
 import { HandoutAssetGallery } from "./handout-asset-gallery.js";
 export { HandoutAssetGallery } from "./handout-asset-gallery.js";
 import { PresentToPlayers } from "./presentation.js";
@@ -7,7 +10,7 @@ import type { PageClipResult } from "@open-tabletop/api-contracts";
 import type { Actor, MapAsset, Visibility } from "@open-tabletop/core";
 import { BookOpen, Check, Eye, FileText, Link2, Plus, Save, Scissors, Search, Trash2, Users } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { apiDelete, apiPatch, apiPost, getSessionTransportEpoch, type Snapshot } from "./api.js";
+import { ApiError, apiDelete, apiPatch, apiPost, getSessionTransportEpoch, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
 import { localDraftKey } from "./local-draft-storage.js";
 import { loreSeat, useLoreDraft } from "./lore-device-draft.js";
@@ -17,24 +20,6 @@ import { isStaleWriteError, sharedMutationIdempotencyKey, staleDraftPreservedMes
 import type { LoreCollectionLoadState, WorldAtlasWorld } from "./world-atlas-panel.js";
 
 const PageClipDialog = lazy(() => import("./page-clip-dialog.js"));
-
-export interface HandoutLibraryItem {
-  id: string;
-  campaignId: string;
-  worldId?: string;
-  title: string;
-  body: string;
-  visibility: Visibility;
-  visibleToUserIds: string[];
-  visibleToActorIds: string[];
-  assetIds: string[];
-  tags: string[];
-  readByUserIds: string[];
-  createdBy?: string;
-  updatedBy?: string;
-  createdAt: string;
-  updatedAt: string;
-}
 
 export type HandoutReadFilter = "all" | "unread" | "read";
 
@@ -51,27 +36,6 @@ export interface HandoutDraft {
   tags: string;
 }
 
-export type HandoutLibraryUpdate = (current: HandoutLibraryItem[]) => HandoutLibraryItem[];
-
-export function upsertHandoutItem(items: HandoutLibraryItem[], updated: HandoutLibraryItem, prependNew = false): HandoutLibraryItem[] {
-  if (items.some((item) => item.id === updated.id)) {
-    return items.map((item) => {
-      if (item.id !== updated.id) return item;
-      const content = item.updatedAt.localeCompare(updated.updatedAt) > 0 ? item : updated;
-      return { ...content, readByUserIds: [...new Set([...item.readByUserIds, ...updated.readByUserIds])] };
-    });
-  }
-  // Only a create response may introduce an item. A delayed read/update
-  // response must not resurrect an item removed by a concurrent delete.
-  return prependNew ? [updated, ...items] : items;
-}
-
-export function mergeHandoutReadReceipt(items: HandoutLibraryItem[], receipt: HandoutLibraryItem): HandoutLibraryItem[] {
-  return items.map((item) => item.id === receipt.id
-    ? { ...item, readByUserIds: [...new Set([...item.readByUserIds, ...receipt.readByUserIds])] }
-    : item);
-}
-
 export function parseHandoutTags(value: string): string[] {
   return [...new Set(value.split(",").map((tag) => tag.trim()).filter(Boolean))];
 }
@@ -85,8 +49,8 @@ export function filterHandoutLibrary(items: HandoutLibraryItem[], input: { query
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 }
 
-export function markHandoutRead(handoutId: string): Promise<HandoutLibraryItem> {
-  return apiPost<HandoutLibraryItem>(`/api/v1/handouts/${handoutId}/read`, {});
+export function markHandoutRead(handoutId: string, expectedUpdatedAt: string): Promise<HandoutLibraryItem> {
+  return apiPost<HandoutLibraryItem>(`/api/v1/handouts/${encodeURIComponent(handoutId)}/read`, { expectedUpdatedAt });
 }
 
 export function persistHandout(campaignId: string, campaignUpdatedAt: string, input: HandoutDraft): Promise<HandoutLibraryItem> {
@@ -137,6 +101,8 @@ export function HandoutLibraryPanel(props: {
   campaignUpdatedAt: string;
   currentUserId: string;
   handouts: HandoutLibraryItem[];
+  selectedHandoutId?: string;
+  onSelectHandout?(id: string): void;
   worlds: WorldAtlasWorld[];
   members: Snapshot["members"];
   actors: Actor[];
@@ -156,7 +122,10 @@ export function HandoutLibraryPanel(props: {
   const [query, setQuery] = useState("");
   const [worldFilter, setWorldFilter] = useState("");
   const [readFilter, setReadFilter] = useState<HandoutReadFilter>("all");
-  const [selectedId, setSelectedId] = useState("");
+  const [localId, setLocalId] = useState("");
+  const selectedId = props.selectedHandoutId ?? localId;
+  const setSelectedId = props.onSelectHandout ?? setLocalId;
+  const [opening, setOpening] = useState("");
   const [creating, setCreating] = useState(false);
   const [clipping, setClipping] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -171,6 +140,8 @@ export function HandoutLibraryPanel(props: {
   }, [props.handouts, selectedId]);
 
   useEffect(() => {
+    setDeleteArmed(false);
+    if (selectedId) setCreating(false);
     if (!creating && !selectedId) return;
     const editor = editorRef.current;
     if (!editor) return;
@@ -191,12 +162,20 @@ export function HandoutLibraryPanel(props: {
     setSelectedId(item.id);
     setCreating(false);
     setDeleteArmed(false);
-    if (item.readByUserIds.includes(props.currentUserId)) return;
+    if (item.readByUserIds.includes(props.currentUserId) || opening === item.id) return;
+    setOpening(item.id);
     try {
-      const updated = await markHandoutRead(item.id);
+      const updated = await markHandoutRead(item.id, item.updatedAt);
       props.onHandoutsChange((current) => mergeHandoutReadReceipt(current, updated));
-    } catch {
-      // Reading remains available even when an older server does not support read receipts.
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 409 || error.status === 404)) {
+        props.onStatus("The handout changed. Check the latest version before marking it read.");
+        await props.onRefreshSharedState().catch(() => props.onStatus("Refresh to see the current handout."));
+      } else {
+        props.onStatus("Could not mark this handout read. Open it again to retry.");
+      }
+    } finally {
+      setOpening((id) => id === item.id ? "" : id);
     }
   }
 
@@ -265,7 +244,8 @@ export function HandoutLibraryPanel(props: {
             {props.canCreate && <button className="primary-button" type="button" aria-label="Create handout" title="Create handout" onClick={() => { setCreating(true); setSelectedId(""); }}><Plus size={15} aria-hidden="true" /> Create handout</button>}
           </div>
         </div>
-        <p className="account-summary">Keep campaign documents together and choose who can read each one.</p>
+        <p className="account-summary">{props.canUpdate ? "Keep campaign documents together and choose who can read each one."
+          : "Opening a handout from the list marks this edition as read for the GM."}</p>
       </div>
 
       {clipping && <Suspense fallback={<span role="status">Opening page editor…</span>}>
@@ -345,6 +325,8 @@ export function HandoutLibraryPanel(props: {
               actors={props.actors}
               assets={props.assets}
               canManage={selected ? props.canUpdate : props.canCreate}
+              opening={selected?.id === opening}
+              onRead={selected ? () => void openHandout(selected) : undefined}
               busy={busy}
               onSave={saveHandout}
               onCancel={() => { setCreating(false); setSelectedId(""); setDeleteArmed(false); }}
@@ -424,6 +406,8 @@ export function HandoutEditor(props: {
   actors: Actor[];
   assets: MapAsset[];
   canManage: boolean;
+  opening?: boolean;
+  onRead?(): void;
   busy: boolean;
   onSave(input: HandoutDraft): Promise<boolean>;
   onCancel(): void;
@@ -444,7 +428,9 @@ export function HandoutEditor(props: {
   const stale = Boolean(props.item && props.item.updatedAt !== draft.expectedUpdatedAt);
   const canSaveTargets = draft.visibility !== "specific_players" || draft.visibleToUserIds.length > 0;
   const canSaveCharacters = draft.visibility !== "specific_characters" || draft.visibleToActorIds.length > 0;
-  const readCount = props.item?.readByUserIds.length ?? 0;
+  const audience = props.item && member?.permissions.includes("handout.read")
+    ? handoutAudience(props.item, props.members, props.actors) : undefined;
+  const opened = props.item?.readByUserIds.includes(props.currentUserId);
   const linkedAssets = props.assets.filter((asset) => draft.assetIds.includes(asset.id));
   const updateDraft = editor.update;
   const saveDraft = async () => {
@@ -460,8 +446,19 @@ export function HandoutEditor(props: {
     <form className="lore-editor handout-editor" aria-label={props.item ? `Edit handout ${props.item.title}` : "Create handout"} onSubmit={(event) => { event.preventDefault(); void saveDraft(); }}>
       <div className="lore-editor-title">
         <strong>{props.item ? "Handout details" : "New handout"}</strong>
-        {props.item && <span><Eye size={13} /> Read by {formatNumber(readCount)}</span>}
+        {props.item && <div className="button-row wrap">
+          {!props.canManage && (opened ? <span><Check size={14} /> Read</span> : props.onRead &&
+            <button className="ghost-button small" type="button" disabled={props.opening || props.busy} onClick={props.onRead}>
+              {props.opening ? "Marking read…" : "Mark as read"}
+            </button>)}
+          <WorkspaceLinkButton campaignId={props.campaignId} kind="handout" id={props.item.id} label={`Copy handout link for ${props.item.title}`} />
+        </div>}
       </div>
+      {audience && audience.count > 0 && <details className="lore-link-drawer">
+        <summary><Eye size={14} aria-hidden="true" /> Player opens · {audience.opened.length} of {audience.count}</summary>
+        <p>{audience.opened.length ? audience.opened.map(({ user }) => user.displayName).join(", ") : "No opens recorded yet."}</p>
+        <p className="muted-copy">The list covers the saved edition and current audience. Changes to the title, text or images reset these opens.</p>
+      </details>}
       {props.canManage && editor.notice}
       {stale && editor.touched && props.item && (
         <div className="lore-load-state error editor-conflict" role="alert">

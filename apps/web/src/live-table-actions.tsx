@@ -12,14 +12,15 @@ export interface CatchUpNavigation {
   epoch: number;
   connected: boolean;
   concealedRollIds: ReadonlySet<string>;
-  selectInspectorTab(tab: "chat" | "combat" | "journal"): void;
+  selectInspectorTab(tab: "chat" | "combat" | "journal" | "handouts"): void;
   selectScene(id: string, worldId?: string): boolean;
   selectJournal(id: string): void;
+  selectHandout(id: string): void;
 }
 
 interface LiveTableActionsProps {
   snapshot: Pick<Snapshot, "members" | "actors" | "partyRollRequests" | "tableTools" | "tableRules" | "scenes"
-    | "journals" | "combats" | "history" | "session" | "membershipScope" | "chat" | "rolls">;
+    | "journals" | "handouts" | "combats" | "history" | "session" | "membershipScope" | "chat" | "rolls">;
   member: CampaignMemberInfo;
   catchUp?: CatchUpNavigation;
   table: TableSignals;

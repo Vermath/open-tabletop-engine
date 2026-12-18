@@ -678,6 +678,21 @@ describe("loadSnapshot", () => {
     );
   });
 
+  it("uses authorized handouts from the snapshot and requests a legacy collection only when missing", async () => {
+    const permissions = ["campaign.read", "handout.read"];
+    const bundled = bundledSnapshotResources();
+    const path = "/api/v1/campaigns/camp_demo/handouts";
+    const current = mockLoadSnapshotFetch({ bundled, permissions, handouts: [{ id: "current" }] });
+    expect((await loadSnapshot("camp_demo")).handouts).toEqual([{ id: "current" }]);
+    expect(current.requests).not.toContain(path);
+    const legacy = mockLoadSnapshotFetch({ bundled, permissions });
+    expect((await loadSnapshot("camp_demo")).handouts).toEqual([{ id: "legacy" }]);
+    expect(legacy.requests.filter((url) => url === path)).toHaveLength(1);
+    const denied = mockLoadSnapshotFetch({ bundled, permissions: ["campaign.read"] });
+    expect((await loadSnapshot("camp_demo")).handouts).toEqual([]);
+    expect(denied.requests).not.toContain(path);
+  });
+
   it("does not request character templates from a data-only external system", async () => {
     const { requests } = mockLoadSnapshotFetch({
       bundled: undefined,
@@ -827,7 +842,7 @@ function stubSessionStorage(): void {
 }
 type BundledSnapshotResources = ReturnType<typeof bundledSnapshotResources>;
 
-function mockLoadSnapshotFetch(input: { bundled?: Partial<BundledSnapshotResources>; systems?: unknown[]; permissions?: string[]; assets?: MapAsset[] }) {
+function mockLoadSnapshotFetch(input: { handouts?: unknown[]; bundled?: Partial<BundledSnapshotResources>; systems?: unknown[]; permissions?: string[]; assets?: MapAsset[] }) {
   const requests: string[] = [];
   const routes = new Map<string, unknown>([
     ["/api/v1/auth/session", sessionFixture()],
@@ -835,7 +850,8 @@ function mockLoadSnapshotFetch(input: { bundled?: Partial<BundledSnapshotResourc
     ["/api/v1/organization/workspace-defaults", { id: "org_demo", name: "Demo Workspace" }],
     ["/api/v1/organization/members", []],
     ["/api/v1/organization/invites", []],
-    ["/api/v1/campaigns/camp_demo/snapshot", { ...campaignSnapshotFixture(input.bundled, input.permissions), assets: input.assets ?? [] }],
+    ["/api/v1/campaigns/camp_demo/snapshot", { ...campaignSnapshotFixture(input.bundled, input.permissions), assets: input.assets ?? [], handouts: input.handouts }],
+    ["/api/v1/campaigns/camp_demo/handouts", [{ id: "legacy" }]],
     ["/api/v1/campaigns/camp_demo/assets/storage", { campaignId: "camp_demo", assetCount: 1 }],
     ["/api/v1/campaigns/camp_demo/audio", [{ id: "aud_1", campaignId: "camp_demo", name: "Fallback Audio" }]],
     ["/api/v1/campaigns/camp_demo/content-imports", [{ id: "imp_1", campaignId: "camp_demo" }]],

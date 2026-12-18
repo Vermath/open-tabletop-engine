@@ -94,7 +94,7 @@ describe("feature-surface API mutations", () => {
     const revision = "2026-07-13T00:00:00.000Z";
     await persistHandout("camp-1", revision, draft);
     await persistHandout("camp-1", revision, { ...draft, id: "handout-1", expectedUpdatedAt: revision, worldId: "", visibility: "public" });
-    await markHandoutRead("handout-1");
+    await markHandoutRead("handout-1", revision);
     await deleteLibraryHandout("handout-1", revision);
 
     expect(requestSummary(requests)).toEqual([
@@ -105,6 +105,7 @@ describe("feature-surface API mutations", () => {
     ]);
     expect(requestBody(requests[0]!)).toMatchObject({ title: "Vault Warning", body: "Do not wake it.", visibleToUserIds: ["usr-1"], visibleToActorIds: [], tags: ["vault", "clue"] });
     expect(requestBody(requests[1]!)).toMatchObject({ worldId: null, visibleToUserIds: [], visibleToActorIds: [] });
+    expect(requestBody(requests[2]!)).toEqual({ expectedUpdatedAt: revision });
   });
 
   it("wires journal edits and deletion to the existing lifecycle routes", async () => {

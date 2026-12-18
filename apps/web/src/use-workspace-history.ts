@@ -9,6 +9,7 @@ interface WorkspaceHistoryOptions {
   ready: boolean;
   signedOut: boolean;
   snapshot: Snapshot;
+  handouts: NonNullable<Snapshot["handouts"]>;
   campaignId: string;
   currentUserId: string;
   workspace: WorkspaceRoute["workspace"];
@@ -55,11 +56,14 @@ export function useWorkspaceHistory(options: WorkspaceHistoryOptions) {
   const { snapshot, campaignId, currentUserId, workspace, sceneId, tab, sceneSwitchTarget } = options;
   const [pending, setPending] = useState(destination);
   const [journalId, selectJournal] = useState("");
+  const [handoutId, selectHandout] = useState("");
   const committed = useRef<{ hash: string; userId: string; index: number } | undefined>(undefined);
   const replace = useRef(true);
   const seen = useRef(window.location.hash);
   const selectedJournalId = tab === "journal" && snapshot.journals.some((entry) =>
     entry.campaignId === campaignId && entry.id === journalId) ? journalId : "";
+  const selectedHandoutId = tab === "handouts" && options.handouts.some((entry) =>
+    entry.campaignId === campaignId && entry.id === handoutId) ? handoutId : "";
 
   useLayoutEffect(() => {
     // Traversing fragments fires both events in many browsers. Process each address once.
@@ -86,6 +90,7 @@ export function useWorkspaceHistory(options: WorkspaceHistoryOptions) {
       seen.current = window.location.hash;
       setPending(undefined);
       selectJournal("");
+      selectHandout("");
       return;
     }
     if (!options.ready || !isWorkspaceAddress(window.location) || snapshot.session?.user.id !== currentUserId) return;
@@ -96,6 +101,7 @@ export function useWorkspaceHistory(options: WorkspaceHistoryOptions) {
       committed.current = undefined;
       setPending(undefined);
       selectJournal("");
+      selectHandout("");
       replace.current = true;
     } else if (pending) {
       const { route, phase } = pending;
@@ -114,7 +120,7 @@ export function useWorkspaceHistory(options: WorkspaceHistoryOptions) {
       }
       const action = route && resolveWorkspaceRoute(route, {
         campaignId, accessibleScenes: options.accessibleScenes, campaigns: snapshot.campaigns,
-        actors: snapshot.actors, journals: snapshot.journals,
+        actors: snapshot.actors, journals: snapshot.journals, handouts: options.handouts,
         canUsePrepWorkspace: options.canUsePrepWorkspace, canUseAiStudioWorkspace: options.canUseAiStudioWorkspace
       });
       if (route && action === "campaign" && !phase) {
@@ -132,6 +138,7 @@ export function useWorkspaceHistory(options: WorkspaceHistoryOptions) {
         }
         if (target === sceneId) {
           selectJournal(route.target?.kind === "journal" ? route.target.id : "");
+          selectHandout(route.target?.kind === "handout" ? route.target.id : "");
           options.openRoute(route, Boolean(previous));
           setPending(undefined);
           return;
@@ -143,6 +150,7 @@ export function useWorkspaceHistory(options: WorkspaceHistoryOptions) {
     }
 
     if (journalId && !selectedJournalId) selectJournal("");
+    if (handoutId && !selectedHandoutId) selectHandout("");
     if (sceneSwitchTarget) return;
     const route: WorkspaceRoute = { campaignId, workspace, sceneId };
     if ((workspace === "live" || workspace === "prep") && options.inspectorVisible) {
@@ -151,6 +159,8 @@ export function useWorkspaceHistory(options: WorkspaceHistoryOptions) {
         if (options.actorId) route.target = { kind: "actor", id: options.actorId };
       } else if (selectedJournalId) {
         route.target = { kind: "journal", id: selectedJournalId };
+      } else if (selectedHandoutId) {
+        route.target = { kind: "handout", id: selectedHandoutId };
       } else {
         route.target = { kind: "panel", id: tab };
       }
@@ -165,5 +175,5 @@ export function useWorkspaceHistory(options: WorkspaceHistoryOptions) {
     replace.current = false;
   });
 
-  return { selectedJournalId, selectJournal };
+  return { selectedJournalId, selectJournal, selectedHandoutId, selectHandout };
 }
