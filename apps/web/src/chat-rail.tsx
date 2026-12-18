@@ -19,6 +19,7 @@ import { addDieToFormula, adjustDiceModifier, diceQuickPresets, diceTraySides, r
 import { errorMessage, formatDateTime, formatNumber, formatRollTermDetail, formatRollTermName, rollTermTotal, safeProbabilityRange, titleCaseLabel } from "./sheet-format.js";
 import { RollableTablesPanel } from "./rollable-tables-panel.js";
 import type { TableMutation } from "./rollable-table-actions.js";
+import type { TableLinks } from "./rollable-table-links.js";
 import type { MutateCardDeck } from "./card-deck-actions.js";
 import { ChatLogLauncher } from "./chat-log-launcher.js";
 import { chatBodyError, chatBodyLimit, chatDraftLimit, parseChatCommand } from "./chat-command.js";
@@ -42,6 +43,7 @@ export type ChatRailProps = ChatVoiceProps & {
   onPin?(): void;
   onExportHistory?(format: ChatExportFormat): Promise<void>;
   tables?: RollableTable[];
+  tableLinks?: TableLinks;
   tableControlsKey?: string;
   tableDraftKey?: string;
   cardDecks?: CardDeck[];

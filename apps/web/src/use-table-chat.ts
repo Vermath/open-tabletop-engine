@@ -11,6 +11,7 @@ import { chatSpeakers, reviewSpeaker } from "./chat-speaker.js";
 import type { CollectionCreation } from "./creation-receipt.js";
 import type { MacroControls } from "./dice-macro-state.js";
 import { submitTableMutation } from "./rollable-table-actions.js";
+import { tableLinkIndex, type TableSources } from "./rollable-table-links.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { downloadBlob, titleCaseLabel } from "./sheet-format.js";
 import { plainDraft, tableControlsKey, tableDraftKey, useDiceFormulas, validChatDraft, type ChatDraft } from "./table-device.js";
@@ -27,6 +28,7 @@ interface TableChatOptions extends SnapshotUpdates {
   currentUserId: string;
   deviceSeat?: CampaignMemberInfo;
   messages: ChatMessage[];
+  tableSources?: TableSources;
   actors?: Snapshot["actors"];
   members?: Snapshot["members"];
   diceFormula: string;
@@ -68,6 +70,9 @@ export function useTableChat(options: TableChatOptions) {
   const sameSeat = (value: typeof draft) => value.campaignId === campaignId && value.currentUserId === currentUserId;
   const { command, replyId, speakAs, whisperTo } = sameSeat(draft) ? draft : empty;
   const speakerOptions = useMemo(() => chatSpeakers(seat, options.actors), [seat, options.actors]);
+  const { journals, items, rollableTables } = options.tableSources ?? {};
+  const tableLinks = useMemo(() => journals && items ? tableLinkIndex(seat, options.actors, { journals, items, rollableTables }) : undefined,
+    [seat, options.actors, journals, items, rollableTables]);
   const replyTarget = replyId ? messages.find((message) => message.id === replyId && message.campaignId === campaignId) : undefined;
   const hasInline = command.includes("[[") && command.includes("]]");
   const privateReply = replyId && replyTarget?.visibility !== "public";
@@ -314,7 +319,7 @@ export function useTableChat(options: TableChatOptions) {
   }
 
   const rail = {
-    command, replyTarget, replyAudience, commandAudience, inlinePreview, savedDiceFormulas, recentDiceCount,
+    command, replyTarget, replyAudience, commandAudience, inlinePreview, savedDiceFormulas, recentDiceCount, tableLinks,
     speakerOptions, speaker, onSpeakAs: (actor) => updateComposer({ speakAs: actor }),
     whisperTo, onWhisperTo: draftKey && seat?.active ? chooseWhisper : undefined,
     chatDraftStatus: device.status, tableControlsKey: tableControlsKey(seat),

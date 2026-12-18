@@ -1476,7 +1476,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     refresh: refreshTable,
   });
   const { rail: chatActions, rollDice, resetComposer, exportChatHistory, beginChatDraft } = useTableChat({
-    campaignId, currentUserId, messages: snapshot.chat, actors: snapshot.actors, members: snapshot.members, deviceSeat, diceFormula, diceVisibility, requests,
+    campaignId, currentUserId, messages: snapshot.chat, actors: snapshot.actors, members: snapshot.members, tableSources: snapshot, deviceSeat, diceFormula, diceVisibility, requests,
     snapshotRef, setSnapshot, outbox, macroDesk, refreshTable, invalidateInFlightRefreshes,
     demo: blankCanvasDemoOpen ? { sceneId: selectedScene?.id, nextId: nextBlankCanvasDemoId } : undefined,
     setStatus, setRollStatusAfterDiceReveal
