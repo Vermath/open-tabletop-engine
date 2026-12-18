@@ -38,4 +38,13 @@ describe("local draft storage", () => {
     expect(storage.getItem("old")).toBe(rawValue);
     expect(writeLocalDraft("missing", { name: "No storage" }, undefined)).toBe(false);
   });
+
+  it("lets editors open and discard when a device exposes storage but blocks access", () => {
+    const denied = () => { throw new DOMException("Storage blocked", "SecurityError"); };
+    const storage = { getItem: denied, setItem: denied, removeItem: denied };
+    expect(inspectLocalDraft("blocked", storage)).toEqual({ status: "missing" });
+    expect(readLocalDraft("blocked", storage)).toBeUndefined();
+    expect(writeLocalDraft("blocked", { name: "Fire" }, storage)).toBe(false);
+    expect(() => removeLocalDraft("blocked", storage)).not.toThrow();
+  });
 });

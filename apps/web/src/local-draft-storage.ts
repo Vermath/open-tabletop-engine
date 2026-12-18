@@ -26,7 +26,13 @@ export function readLocalDraft<T>(key: string, storage: DraftStorage | undefined
 /** Reads without deleting data that a newer client or a manual recovery may understand. */
 export function inspectLocalDraft<T>(key: string, storage: DraftStorage | undefined = browserStorage()): LocalDraftReadResult<T> {
   if (!storage) return { status: "missing" };
-  const rawValue = storage.getItem(key);
+  let rawValue: string | null;
+  try {
+    rawValue = storage.getItem(key);
+  } catch {
+    // Some browsers expose the storage object but deny individual reads.
+    return { status: "missing" };
+  }
   if (rawValue === null) return { status: "missing" };
   try {
     const parsed = JSON.parse(rawValue) as Partial<LocalDraftEnvelope<T>> | null;

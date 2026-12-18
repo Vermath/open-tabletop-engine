@@ -1,0 +1,105 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { localDraftKey, readLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
+import { createDeviceDraft, DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+
+const key = localDraftKey("test", "one", "campaign");
+const values = new Map<string, string>();
+function valid(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 100;
+}
+
+beforeEach(() => {
+  values.clear();
+  vi.stubGlobal("window", { localStorage: {
+    getItem: (id: string) => values.get(id) ?? null,
+    setItem: (id: string, value: string) => { values.set(id, value); },
+    removeItem: (id: string) => { values.delete(id); },
+  } });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+it("reads scoped drafts without auto-writing server defaults and supports memory-only edits", () => {
+  const first = createDeviceDraft(key, () => "GM note", valid);
+  const notify = vi.fn();
+  const unsubscribe = first.subscribe(notify);
+  expect(values.size).toBe(0);
+  first.setValue((value) => value + " 1");
+  first.setValue((value) => value + "2");
+  expect(notify).toHaveBeenCalledTimes(2);
+  expect(first.snapshot()).toEqual({ value: "GM note 12", status: "saved" });
+  expect(createDeviceDraft(key, "", valid).snapshot()).toEqual({ value: "GM note 12", status: "restored" });
+  const other = createDeviceDraft(localDraftKey("test", "two", "campaign"), "Other", valid);
+  expect(other.snapshot()).toEqual({ value: "Other", status: "idle" });
+  const memory = createDeviceDraft(undefined, "", valid);
+  memory.setValue("Temporary");
+  expect(memory.snapshot()).toEqual({ value: "Temporary", status: "idle" });
+  expect(values.size).toBe(1);
+  unsubscribe();
+  first.reset("Saved", first.snapshot());
+  expect(notify).toHaveBeenCalledTimes(2);
+  expect(values.size).toBe(0);
+  expect(first.snapshot()).toEqual({ value: "Saved", status: "idle" });
+});
+
+it("can project or erase persisted data without mutating the working copy", () => {
+  const editor = createDeviceDraft(key, "", valid, (text) => text.startsWith("/") ? undefined : text.trim());
+  editor.setValue("  ordinary  ");
+  expect(readLocalDraft(key)).toBe("ordinary");
+  expect(editor.snapshot().value).toBe("  ordinary  ");
+  editor.setValue("/private");
+  expect(values.size).toBe(0);
+  expect(editor.snapshot()).toEqual({ value: "/private", status: "idle" });
+});
+
+it("does not overwrite another tab, clear a later edit, or erase a draft after stale success", () => {
+  const editor = createDeviceDraft(key, "", valid);
+  editor.setValue("First");
+  const submitted = editor.snapshot();
+  editor.setValue("Newer");
+  editor.reset("", submitted);
+  expect(editor.snapshot().value).toBe("Newer");
+  const other = createDeviceDraft(key, "", valid);
+  other.setValue("Third");
+  editor.setValue("Fourth");
+  expect(editor.snapshot()).toEqual({ value: "Fourth", status: "conflict" });
+  editor.reset("", editor.snapshot());
+  expect(readLocalDraft(key)).toBe("Third");
+  const old = other.snapshot();
+  writeLocalDraft(key, "Later copy");
+  other.reset("", old);
+  expect(readLocalDraft(key)).toBe("Later copy");
+  expect(other.snapshot().status).toBe("conflict");
+});
+
+it("keeps malformed and newer records untouched while allowing edits in memory", () => {
+  for (const raw of ["{", JSON.stringify({ version: 2, value: "future" }), JSON.stringify({ version: 1, value: 42 })]) {
+    values.set(key, raw);
+    const editor = createDeviceDraft(key, "Safe", valid);
+    expect(editor.snapshot()).toEqual({ value: "Safe", status: "conflict" });
+    editor.setValue("Unsaved");
+    editor.reset("", editor.snapshot());
+    expect(values.get(key)).toBe(raw);
+  }
+});
+
+it("warns about unavailable storage and quota without making the editor unusable", () => {
+  vi.stubGlobal("window", { localStorage: { getItem: () => null, setItem: () => { throw new Error("Quota exceeded"); } } });
+  const editor = createDeviceDraft(key, "Safe", valid);
+  editor.setValue("Still here");
+  expect(editor.snapshot()).toEqual({ value: "Still here", status: "failed" });
+  expect(renderToStaticMarkup(<DeviceDraftNotice status={editor.snapshot().status} />)).toContain('role="alert"');
+});
+
+it("shows a restored device value without publishing or writing on first render", () => {
+  function Editor() {
+    const [value, , device] = useDeviceDraft(key, "", valid);
+    return <><span>{value}</span><DeviceDraftNotice status={device.status} /></>;
+  }
+  writeLocalDraft(key, "Pending");
+  const before = values.get(key);
+  const html = renderToStaticMarkup(<Editor />);
+  expect(html).toContain("Pending");
+  expect(html).toContain("Draft restored from this device");
+  expect(values.get(key)).toBe(before);
+});
