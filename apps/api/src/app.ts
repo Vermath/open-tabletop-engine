@@ -1458,24 +1458,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (requestedVersion && requestedVersion !== apiVersion) {
       return reply.code(400).send({ error: "unsupported_api_version", message: `Requested API version ${requestedVersion} is not supported by this endpoint`, supportedVersions: [apiVersion] });
     }
-    if ((request.url.split("?")[0] ?? request.url) === "/api/v1/import/campaign/stream") {
-      if (workerAuthorizationRequested(request.headers)) {
-        const worker = authenticateWorkerPrincipal(request.headers);
-        if (!worker.ok) return reply.code(worker.statusCode).send({ error: "worker_authentication_failed", message: worker.message });
-      } else {
-        const userId = currentUserIdWithoutSessionTouch(store, request.headers);
-        if (!userId) return unauthorized(reply, "Bearer session required");
-        Reflect.set(request, archiveStreamAuthenticatedUserSymbol, userId);
-      }
-      if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Campaign import requires an Idempotency-Key header");
-      const contentEncoding = opaqueHeaderText(request.headers["content-encoding"]);
-      if (contentEncoding && contentEncoding.toLowerCase() !== "identity") {
-        return reply.code(415).send({
-          error: "unsupported_campaign_archive_encoding",
-          message: "Campaign archive streams must use identity content encoding so compressed and uncompressed limits remain enforceable",
-        });
-      }
-    }
   });
   app.addHook("onSend", async (request, reply, payload) => {
     reply.header(apiVersionHeader, apiVersion);
@@ -1556,6 +1538,27 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (!origin || browserAllowedOrigins.includes(origin)) return callback(null, true);
       return callback(null, false);
     },
+  });
+  // Let CORS handle the browser's unauthenticated preflight. Check the actual
+  // upload before parsing a single frame, including on retries after review.
+  app.addHook("onRequest", async (request, reply) => {
+    if (request.method !== "POST" || request.routeOptions.url !== "/api/v1/import/campaign/stream") return;
+    if (workerAuthorizationRequested(request.headers)) {
+      const worker = authenticateWorkerPrincipal(request.headers);
+      if (!worker.ok) return reply.code(worker.statusCode).send({ error: "worker_authentication_failed", message: worker.message });
+    } else {
+      const userId = currentUserIdWithoutSessionTouch(store, request.headers);
+      if (!userId) return unauthorized(reply, "Bearer session required");
+      Reflect.set(request, archiveStreamAuthenticatedUserSymbol, userId);
+    }
+    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Campaign import requires an Idempotency-Key header");
+    const contentEncoding = opaqueHeaderText(request.headers["content-encoding"]);
+    if (contentEncoding && contentEncoding.toLowerCase() !== "identity") {
+      return reply.code(415).send({
+        error: "unsupported_campaign_archive_encoding",
+        message: "Campaign archive streams must use identity content encoding so compressed and uncompressed limits remain enforceable",
+      });
+    }
   });
   await app.register(websocket);
   app.addHook("onRequest", async (request, reply) => {

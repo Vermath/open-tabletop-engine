@@ -12,6 +12,32 @@ const player = "usr_demo_player";
 const headers = (userId = gm, key = randomUUID() as string) => ({ "x-user-id": userId, "idempotency-key": key });
 
 describe("reviewed campaign imports", () => {
+  it("lets the configured web app preflight streamed confirmation and authenticates the upload before parsing", async () => {
+    const app = await buildApp({ store: new MemoryStateStore() });
+    const origin = "http://127.0.0.1:5173";
+    const url = route + "/stream?mode=upsert&scope=all&expectedReviewFingerprint=" + "a".repeat(64);
+    const preflight = (from: string) => app.inject({
+      method: "OPTIONS", url, headers: {
+        origin: from, "access-control-request-method": "POST",
+        "access-control-request-headers": "authorization,content-type,idempotency-key",
+      },
+    });
+    try {
+      const check = await preflight(origin);
+      expect(check.statusCode).toBe(204);
+      expect(check.headers["access-control-allow-origin"]).toBe(origin);
+      expect(check.headers["access-control-allow-credentials"]).toBe("true");
+      expect(check.headers["access-control-allow-headers"]).toContain("idempotency-key");
+      expect((await preflight("https://another.invalid")).headers["access-control-allow-origin"]).toBeUndefined();
+      const upload = await app.inject({
+        method: "POST", url, headers: { origin, "content-type": CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE },
+        payload: Buffer.from("not an archive"),
+      });
+      expect(upload.statusCode).toBe(401);
+      expect(upload.headers["access-control-allow-origin"]).toBe(origin);
+    } finally { await app.close(); }
+  });
+
   it("resolves conflicts on parent-owned rows against existing state", () => {
     const store = new MemoryStateStore();
     const archive = makeArchive(store.state, "camp_demo");
