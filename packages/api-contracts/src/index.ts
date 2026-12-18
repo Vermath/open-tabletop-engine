@@ -5037,6 +5037,17 @@ const componentSchemas = {
       serverAdmins: schemaRef("ServerAdminPosture"),
       organization: schemaRef("OrganizationWorkspace"),
       organizations: arrayOf(schemaRef("OrganizationWorkspaceInfo")),
+      workspaceResources: schemaRef("SessionWorkspaceResources"),
+    },
+  },
+  SessionWorkspaceResources: {
+    type: "object",
+    additionalProperties: false,
+    required: ["campaigns", "organizationMembers"],
+    properties: {
+      campaigns: arrayOf(schemaRef("Campaign")),
+      organizationMembers: arrayOf(schemaRef("OrganizationMember")),
+      organizationInvites: arrayOf(schemaRef("OrganizationInvite")),
     },
   },
   OrganizationWorkspace: {
@@ -13663,6 +13674,13 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "GET /api/v1/auth/session": {
+    parameters: [{
+      name: "include",
+      in: "query",
+      required: false,
+      schema: { type: "string", enum: ["workspace"] },
+      description: "Include visible campaigns and members of the active organization, plus invitations for workspace managers.",
+    }],
     responses: {
       "200": jsonResponse(
         "Current authenticated user session",

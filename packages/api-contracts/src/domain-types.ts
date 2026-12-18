@@ -215,6 +215,17 @@ export interface CampaignInvite extends Timestamps {
   revokedAt?: string;
 }
 
+/** Opt-in startup data scoped to the active workspace and the current user's permissions. */
+export interface SessionWorkspaceResources {
+  campaigns: Campaign[];
+  organizationMembers: Array<OrganizationMember & { user: Pick<User, "id" | "displayName" | "email"> }>;
+  /** Only present for workspace managers. Never includes invite secrets. */
+  organizationInvites?: Array<Omit<CampaignInvite, "tokenHash"> & {
+    status: "pending" | "accepted" | "expired" | "revoked";
+    campaign: Pick<Campaign, "id" | "name">;
+  }>;
+}
+
 export interface World extends Timestamps {
   id: ID;
   campaignId: ID;

@@ -1045,7 +1045,7 @@ describe("api contracts", () => {
       "cursor",
       "offset",
     ]);
-    expect(parameterNames("/api/v1/auth/session")).toEqual([]);
+    expect(parameterNames("/api/v1/auth/session")).toEqual(["include"]);
     expect(parameterNames("/api/v1/campaigns/{campaignId}")).toEqual([
       "campaignId",
     ]);

@@ -1,5 +1,5 @@
 import type { Actor, AiEvaluationRun, AiMemoryFact, AiThread, AiToolCall, AiUsageMetrics, AudioTrack, AuditLog, CalculationOverride, Campaign, CampaignMember, CampaignPresence, ChatMessage, Combat, ContentImportBatch, RollableTable, DiceMacro, DiceRoll, DiceRollFairness, EmailOutboxMessage, Encounter, FogPreset, Item, JobStatus, JobType, JournalEntry, MapAsset, OrganizationMember, OrganizationMemberRole, OrganizationWorkspace, PermissionName, Proposal, Scene, SystemManifestSchemas, SystemManifestIdentity, DeclarativeSystemDefinition, ScimAssignableRole, ScimGroup, ScimGroupRoleMapping, Token, User, UserRole, UserSession, VisionSnapshot, WorldRecord, WorldRelation } from "@open-tabletop/core";
-import type { TableRules, TableTools, TokenFaceSet } from "@open-tabletop/api-contracts";
+import type { SessionWorkspaceResources, TableRules, TableTools, TokenFaceSet } from "@open-tabletop/api-contracts";
 import type { ReceivedTableTools } from "./table-tools-state.js";
 import type { HandoutLibraryItem } from "./handout-library-state.js";
 import type { CardDeck } from "@open-tabletop/core";
@@ -3572,13 +3572,18 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
     });
     return readApiJson<T>(response);
   };
-  const [session, campaigns, workspaceDefaults, organizationMembers] = await Promise.all([
-    snapshotGet<SessionInfo>("/api/v1/auth/session"),
-    snapshotGet<Campaign[]>("/api/v1/campaigns"),
-    snapshotGet<OrganizationWorkspace>("/api/v1/organization/workspace-defaults"),
-    snapshotGet<OrganizationMemberInfo[]>("/api/v1/organization/members")
+  const { workspaceResources, ...session } = await snapshotGet<SessionInfo & { workspaceResources?: SessionWorkspaceResources }>(
+    "/api/v1/auth/session?include=workspace"
+  );
+  // Older hosts ignore include. Keep their individual reads, while respecting intentional omissions in the bundle.
+  const [campaigns, workspaceDefaults, organizationMembers, organizationInvites] = await Promise.all([
+    workspaceResources?.campaigns ?? snapshotGet<Campaign[]>("/api/v1/campaigns"),
+    (workspaceResources && session.organization) ?? snapshotGet<OrganizationWorkspace>("/api/v1/organization/workspace-defaults"),
+    workspaceResources?.organizationMembers ?? snapshotGet<OrganizationMemberInfo[]>("/api/v1/organization/members"),
+    !canManageActiveOrganization(session) ? [] : workspaceResources
+      ? workspaceResources.organizationInvites ?? []
+      : snapshotGet<OrganizationInviteInfo[]>("/api/v1/organization/invites").catch(() => [])
   ]);
-  const organizationInvites = canManageActiveOrganization(session) ? await snapshotGet<OrganizationInviteInfo[]>("/api/v1/organization/invites").catch(() => []) : [];
   const selectedCampaignId = campaigns.find((campaign) => campaign.id === campaignId)?.id ?? campaigns[0]?.id;
   if (!selectedCampaignId) {
     if (getSessionTransportEpoch() === snapshotSessionEpoch) {

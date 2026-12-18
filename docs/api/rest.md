@@ -35,7 +35,7 @@ The engine retains up to 1,000 eligible idempotency responses across the server.
 - `POST /api/v1/auth/register`
 - `POST /api/v1/auth/login`
 - `POST /api/v1/auth/logout`
-- `GET /api/v1/auth/session`
+- `GET /api/v1/auth/session` returns the active session and workspace defaults. For startup, `GET /api/v1/auth/session?include=workspace` (SDK `client.session({ include: "workspace" })`) also returns `workspaceResources` with the active workspace’s readable campaigns and organization members. Only workspace managers receive `organizationInvites`, with the same fields as the invitations list. The response is private and marked `no-store`. When an older host omits `workspaceResources`, read the separate campaigns, defaults, members and permitted invitation endpoints. A missing invitations field inside a bundle never triggers a second lookup.
 - `POST /api/v1/auth/session/upgrade-cookie`
 - `POST /api/v1/auth/session/upgrade-cookie/confirm`
 - `POST /api/v1/auth/password-reset/request`

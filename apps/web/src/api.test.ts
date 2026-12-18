@@ -724,7 +724,38 @@ describe("loadSnapshot", () => {
     expect(requests).not.toContain("/api/v1/campaigns/camp_demo/systems/data-driven-test/character-templates");
   });
 
-  it("uses bundled side resources from the campaign snapshot without fan-out", async () => {
+  it("opens a workspace and a campaign in two authenticated reads", async () => {
+    const organization = { id: "org_demo", name: "Active workspace" };
+    const organizationMembers = [{ id: "member_1" }];
+    const organizationInvites = [{ id: "inv_1", status: "pending" }];
+    const session = { ...sessionFixture(), organization };
+    const { requests } = mockLoadSnapshotFetch({
+      session: { ...session, workspaceResources: { campaigns: [campaignFixture()], organizationMembers, organizationInvites } },
+      bundled: bundledSnapshotResources()
+    });
+
+    const snapshot = await loadSnapshot("camp_demo");
+
+    expect(snapshot.session).toEqual(session);
+    expect(snapshot.workspaceDefaults).toEqual(organization);
+    expect(snapshot.organizationMembers).toEqual(organizationMembers);
+    expect(snapshot.organizationInvites).toEqual(organizationInvites);
+    expect(requests).toEqual(["/api/v1/auth/session?include=workspace", "/api/v1/campaigns/camp_demo/snapshot"]);
+  });
+
+  it("respects an empty workspace and intentionally omitted invitations", async () => {
+    const { requests } = mockLoadSnapshotFetch({
+      session: { ...sessionFixture(), workspaceResources: { campaigns: [], organizationMembers: [] } }
+    });
+
+    const snapshot = await loadSnapshot("former_campaign");
+
+    expect(snapshot.campaigns).toEqual([]);
+    expect(snapshot.organizationInvites).toEqual([]);
+    expect(requests).toEqual(["/api/v1/auth/session?include=workspace"]);
+  });
+
+  it("keeps separate workspace reads for older hosts with a bundled campaign snapshot", async () => {
     const bundled = bundledSnapshotResources();
     const { requests } = mockLoadSnapshotFetch({ bundled });
 
@@ -741,7 +772,7 @@ describe("loadSnapshot", () => {
     expect(snapshot.combatAudit).toEqual(bundled.combatAudit);
     expect(snapshot.characterTemplates).toEqual(bundled.characterTemplates);
     expect(requests).toEqual([
-      "/api/v1/auth/session",
+      "/api/v1/auth/session?include=workspace",
       "/api/v1/campaigns",
       "/api/v1/organization/workspace-defaults",
       "/api/v1/organization/members",
@@ -860,10 +891,10 @@ function stubSessionStorage(): void {
 }
 type BundledSnapshotResources = ReturnType<typeof bundledSnapshotResources>;
 
-function mockLoadSnapshotFetch(input: { handouts?: unknown[]; bundled?: Partial<BundledSnapshotResources>; systems?: unknown[]; permissions?: string[]; assets?: MapAsset[] }) {
+function mockLoadSnapshotFetch(input: { session?: unknown; handouts?: unknown[]; bundled?: Partial<BundledSnapshotResources>; systems?: unknown[]; permissions?: string[]; assets?: MapAsset[] }) {
   const requests: string[] = [];
   const routes = new Map<string, unknown>([
-    ["/api/v1/auth/session", sessionFixture()],
+    ["/api/v1/auth/session?include=workspace", input.session ?? sessionFixture()],
     ["/api/v1/campaigns", [campaignFixture()]],
     ["/api/v1/organization/workspace-defaults", { id: "org_demo", name: "Demo Workspace" }],
     ["/api/v1/organization/members", []],
