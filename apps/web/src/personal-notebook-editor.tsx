@@ -33,9 +33,10 @@ const blank: NoteDraft = { text: "", task: false, link: "" };
 const sameDraft = (a: NoteDraft, b: NoteDraft) => a.text === b.text && a.task === b.task && a.link === b.link;
 const draftOf = (row: PersonalNote) => ({ text: row.text, task: row.task, link: row.link ? targetKey(row.link) : "" });
 
-export function NotebookEditor({ storageKey, online, close }: {
+export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
   storageKey: string;
   online?: LiveNotebook;
+  shortcutRemoved?: boolean;
   close(): void;
 }) {
   const [memory] = useState(() => new Map<string, string>());
@@ -45,6 +46,7 @@ export function NotebookEditor({ storageKey, online, close }: {
   const filesButton = useRef<HTMLButtonElement>(null);
   const keepEditing = useRef<HTMLButtonElement>(null);
   const promptId = useId();
+  const storageHint = useId();
   const lengthHint = useId();
   const keepNote = useRef<HTMLButtonElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
@@ -102,6 +104,14 @@ export function NotebookEditor({ storageKey, online, close }: {
     window.addEventListener("storage", check);
     return () => window.removeEventListener("storage", check);
   }, [device, book.key, book.raw]);
+
+  // A removed shortcut can leave unsaved text in a second tab. Show only that
+  // text for copying or download. A sign-out unmounts this editor immediately.
+  useLayoutEffect(() => {
+    if (!shortcutRemoved) return;
+    if (!unsaved || !dirty || !draft.text) close();
+    else input.current?.focus();
+  }, [shortcutRemoved, close, unsaved, dirty, draft.text]);
 
   // Only warn when this tab has changes the notebook failed to keep.
   // A normal autosave or an intentional session-only choice needs no prompt.
@@ -310,6 +320,20 @@ export function NotebookEditor({ storageKey, online, close }: {
     })}</ul>
   ), [actions, rows, targets, changed, editing, dirty, deleting, tooLong]);
 
+  if (shortcutRemoved) return <dialog className="personal-notebook" ref={dialog} aria-label="Unsaved draft" aria-modal="true"
+    onCancel={event => { event.preventDefault(); input.current?.focus(); }}>
+    <header><NotebookPen size={20} aria-hidden="true" /><h2>Unsaved draft</h2></header>
+    <div className="notebook-body">
+      <p role="alert" id={storageHint}>The offline shortcut changed. Copy or download this draft before closing.</p>
+      <textarea ref={input} rows={5} readOnly aria-label="Draft text" aria-describedby={storageHint} value={draft.text} />
+      {error && <p role="alert">{error}</p>}
+      <div className="notebook-actions">
+        <button type="button" className="primary-button" onClick={downloadDraft}>Save draft file</button>
+        <button type="button" className="ghost-button" onClick={close}>Discard and close</button>
+      </div>
+    </div>
+  </dialog>;
+
   return <dialog className="personal-notebook" ref={dialog} aria-label="My notes" aria-modal="true"
     onCancel={(event) => { event.preventDefault(); cancelPrompt(); }}
     onKeyDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
@@ -332,7 +356,7 @@ export function NotebookEditor({ storageKey, online, close }: {
       <button type="button" className="ghost-button" onClick={confirmDiscard}>{prompt === "close" ? "Discard and close" : "Discard"}</button>
     </div>}
     <div className="notebook-body" inert={!!prompt || undefined}>
-      <p className="notebook-status">{storageMessage} Nothing is shared with the table.</p>
+      <p className="notebook-status" id={storageHint}>{storageMessage} Nothing is shared with the table.</p>
       {book.problem && <p role="alert">{book.problem === "damaged"
         ? "The saved notebook could not be read. Its contents are untouched. You can still take temporary notes."
         : "Browser storage is unavailable. You can still take temporary notes."}</p>}
@@ -368,7 +392,7 @@ export function NotebookEditor({ storageKey, online, close }: {
               : remaining + " characters left"}
           </small>}
           <textarea ref={input} rows={3} aria-label="Personal note" aria-keyshortcuts="Control+Enter Meta+Enter"
-            value={draft.text} aria-invalid={tooLong || undefined} aria-describedby={remaining <= 200 ? lengthHint : undefined}
+            value={draft.text} aria-invalid={tooLong || undefined} aria-describedby={remaining <= 200 ? `${storageHint} ${lengthHint}` : storageHint}
             placeholder="A clue, a promise, a question for next time…" autoComplete="off"
             onChange={(event) => changeDraft({ ...draft, text: event.target.value })}
             onKeyDown={(event) => {

@@ -16,16 +16,23 @@ function eligible(seat: CampaignMemberInfo) {
     && seat.permissions.includes("journal.read");
 }
 
+/** Identity guard for a draft that's already open. It cannot grant notebook access. */
+export function activeNotebookOwner(key: string | null): key is string {
+  try {
+    if (tableMount || !key?.startsWith(prefix)) return false;
+    const scope: unknown = JSON.parse(key.slice(prefix.length));
+    return Array.isArray(scope) && scope.length === 5 && scope.every(part => typeof part === "string" && part)
+      && key === prefix + JSON.stringify(scope) && activeOfflineUser(scope[1]);
+  } catch { return false; }
+}
+
 // Only an explicit choice in the live workspace can enable this shortcut.
 // Never enumerate notebook keys or duplicate the writing in a second store.
 export function readOfflineNotebook() {
   try {
     if (tableMount) return;
     const key = localStorage.getItem(pointer);
-    if (!key?.startsWith(prefix)) return;
-    const scope: unknown = JSON.parse(key.slice(prefix.length));
-    if (!Array.isArray(scope) || scope.length !== 5 || scope.some(part => typeof part !== "string" || !part)
-      || key !== prefix + JSON.stringify(scope) || !activeOfflineUser(scope[1])) return;
+    if (!activeNotebookOwner(key)) return;
     if (localStorage.getItem(key) !== sessionOnlyMarker) return key;
   } catch { /* The notebook stays private when browser storage is unavailable. */ }
 }
