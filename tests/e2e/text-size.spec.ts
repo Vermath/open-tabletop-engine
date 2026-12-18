@@ -10,9 +10,13 @@ async function capture(page: Page, info: TestInfo, name: string) {
 }
 
 async function expectScale(page: Page, multiplier: number) {
-  const ratio = await page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize) /
-    parseFloat(getComputedStyle(document.documentElement).fontSize));
-  expect(ratio).toBeCloseTo(14 / 16 * multiplier, 3);
+  const { body, root } = await page.evaluate(() => ({
+    body: parseFloat(getComputedStyle(document.body).fontSize),
+    root: parseFloat(getComputedStyle(document.documentElement).fontSize),
+  }));
+  // Engines quantize fractional CSS pixels. Firefox reports 18.1875 for
+  // 14px at 130%. Compare within a single layout unit at either root size.
+  expect(Math.abs(body - root * 14 / 16 * multiplier)).toBeLessThanOrEqual(1 / 60);
 }
 
 async function expectWholeRollLabels(page: Page) {
