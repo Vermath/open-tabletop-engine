@@ -241,8 +241,18 @@ test.describe("final strict browser acceptance", () => {
 
     await page.reload();
     await expectEmberTable(page);
-    await page.getByRole("button", { name: "Open character creator", exact: true }).click();
+    const origins = "**/character-origins";
+    const open = page.getByRole("button", { name: "Open character creator", exact: true });
     const recovery = page.getByRole("dialog", { name: "Recover character draft?" });
+    // A failed catalog lookup must not turn an in-progress character into a name-only draft.
+    await page.route(origins, (route) => route.fulfill({ status: 503, json: { message: "Unavailable" } }));
+    await open.click();
+    await expect(recovery).toContainText("Your saved choices are unchanged.");
+    await expect(recovery.getByRole("button", { name: "Resume saved draft" })).toHaveCount(0);
+    await recovery.getByRole("button", { name: "Keep and close", exact: true }).click();
+    await expect(recovery).toBeHidden();
+    await page.unroute(origins);
+    await open.click();
     await expect(recovery).toContainText("A saved character is waiting in this browser");
     await recovery.getByRole("button", { name: "Resume saved draft" }).click();
 
