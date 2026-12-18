@@ -31,6 +31,7 @@
 .audio-desk-body > *, .audio-library > *, .audio-editor > * { flex-shrink: 0; }
 .audio-desk-body > .audio-library { flex: 1 1 auto; min-height: 108px; }
 .audio-library { overflow: auto; overscroll-behavior: contain; padding: 3px 3px 10px; margin-inline: -3px; }
+.audio-library[hidden] { display: none; }
 .audio-desk :is(button, input, select), .audio-unlock button { min-width: 0; }
 .audio-desk :is(button, summary) { cursor: pointer; }
 .audio-desk button:disabled { opacity: 0.58; cursor: not-allowed; }

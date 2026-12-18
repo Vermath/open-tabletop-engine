@@ -5,7 +5,6 @@ import { ApiError, apiDelete, apiPatch, apiPost, apiUploadAsset } from "./api.js
 import { useLocalAudio } from "./use-local-audio.js";
 import { audioTrackNameFromFile } from "./audio-workspace.js";
 import type { AppendMutationAttempt } from "./append-mutation-idempotency.js";
-import { errorMessage } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
@@ -19,18 +18,17 @@ interface SoundboardOptions {
   requests: Pick<WorkspaceRequests, "runWorkspaceBoundAction" | "workspaceBoundRequestIsCurrent" | "beginAppendMutation" | "completeAppendMutation">;
   refresh: RefreshWorkspace;
   setStatus(message: string): void;
-  reportError(error: unknown): void;
 }
 
 export function useSoundboard(options: SoundboardOptions) {
-  const { campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus, reportError } = options;
+  const { campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus } = options;
   const { runWorkspaceBoundAction, workspaceBoundRequestIsCurrent, beginAppendMutation, completeAppendMutation } = requests;
   const [audioSoundboardOpen, setAudioSoundboardOpen] = useState(false);
   const userId = realtimeSelectionRef.current.userId;
   const { playback, listening } = useLocalAudio(campaignId, userId, audioSoundboardOpen, Boolean(options.canManage));
 
   function refreshAudio(campaignId: string) {
-    return refresh(campaignId, realtimeSelectionRef.current.sceneId);
+    return refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
   }
 
   function latestTrack(track: AudioTrack) {
@@ -73,18 +71,14 @@ export function useSoundboard(options: SoundboardOptions) {
   async function createAudioTrack(input: { name: string; url: string; kind: AudioTrack["kind"]; loop: boolean }) {
     const attemptScope = "audio-track:url";
     const attempt = beginAppendMutation(attemptScope, { campaignId, ...input });
-    try {
-      await runWorkspaceBoundAction(
-        (request) => apiPost<AudioTrack>(`/api/v1/campaigns/${request.campaignId}/audio`, input, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey }),
-        async (_track, request) => {
-          completeAppendMutation(attemptScope, attempt);
-          setStatus(`Added ${input.name} to the soundboard`);
-          await refreshAudio(request.campaignId);
-        }
-      );
-    } catch (error) {
-      reportError(error);
-    }
+    await runWorkspaceBoundAction(
+      (request) => apiPost<AudioTrack>(`/api/v1/campaigns/${request.campaignId}/audio`, input, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey }),
+      async (_track, request) => {
+        completeAppendMutation(attemptScope, attempt);
+        setStatus(`Added ${input.name} to the soundboard`);
+        await refreshAudio(request.campaignId);
+      }
+    );
   }
 
   async function uploadAudioTrack(file: File, input: { name?: string; kind: AudioTrack["kind"]; loop: boolean }) {
@@ -93,70 +87,57 @@ export function useSoundboard(options: SoundboardOptions) {
     const uploadAttempt = beginAppendMutation(uploadScope, { campaignId, name: file.name, size: file.size, type: file.type, lastModified: file.lastModified, kind: input.kind });
     const trackScope = "audio-track:upload";
     let trackAttempt: AppendMutationAttempt | undefined;
-    try {
-      setStatus(`Uploading ${file.name} to the soundboard...`);
-      await runWorkspaceBoundAction(
-        async (request) => {
-          const result = await apiUploadAsset({
-            campaignId: request.campaignId,
-            file,
-            folder: "audio",
-            tags: ["audio", input.kind]
-          }, { signal: request.controller.signal, idempotencyKey: uploadAttempt.idempotencyKey });
-          if (!workspaceBoundRequestIsCurrent(request)) return;
-          const payload = {
-            name,
-            url: result.asset.url,
-            kind: input.kind,
-            loop: input.loop
-          };
-          trackAttempt = beginAppendMutation(trackScope, { campaignId: request.campaignId, ...payload });
-          return apiPost<AudioTrack>(`/api/v1/campaigns/${request.campaignId}/audio`, payload, { signal: request.controller.signal, idempotencyKey: trackAttempt.idempotencyKey });
-        },
-        async (_track, request) => {
-          completeAppendMutation(uploadScope, uploadAttempt);
-          if (trackAttempt) completeAppendMutation(trackScope, trackAttempt);
-          setStatus(`Uploaded ${name} to the soundboard`);
-          await refreshAudio(request.campaignId);
-        }
-      );
-    } catch (error) {
-      setStatus(`Audio upload failed: ${errorMessage(error)}`);
-    }
+    await runWorkspaceBoundAction(
+      async (request) => {
+        const result = await apiUploadAsset({
+          campaignId: request.campaignId,
+          file,
+          folder: "audio",
+          tags: ["audio", input.kind]
+        }, { signal: request.controller.signal, idempotencyKey: uploadAttempt.idempotencyKey });
+        if (!workspaceBoundRequestIsCurrent(request)) return;
+        const payload = {
+          name,
+          url: result.asset.url,
+          kind: input.kind,
+          loop: input.loop
+        };
+        trackAttempt = beginAppendMutation(trackScope, { campaignId: request.campaignId, ...payload });
+        return apiPost<AudioTrack>(`/api/v1/campaigns/${request.campaignId}/audio`, payload, { signal: request.controller.signal, idempotencyKey: trackAttempt.idempotencyKey });
+      },
+      async (_track, request) => {
+        completeAppendMutation(uploadScope, uploadAttempt);
+        if (trackAttempt) completeAppendMutation(trackScope, trackAttempt);
+        setStatus(`Uploaded ${name} to the soundboard`);
+        await refreshAudio(request.campaignId);
+      }
+    );
   }
 
   async function toggleAudioTrack(track: AudioTrack) {
-    try {
-      await runWorkspaceBoundAction(
-        (request) => {
-          const latest = latestTrack(track);
-          const payload = { playing: !latest.playing, expectedUpdatedAt: latest.updatedAt };
-          return apiPatch<AudioTrack>(`/api/v1/audio/${track.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`audio:toggle:${track.id}`, latest.updatedAt, payload) });
-        },
-        async (_updated, request) => {
-          await refreshAudio(request.campaignId);
-        }
-      );
-    } catch (error) {
-      reportError(error);
-    }
+    await runWorkspaceBoundAction(
+      (request) => {
+        const latest = latestTrack(track);
+        const payload = { playing: !latest.playing, expectedUpdatedAt: latest.updatedAt };
+        return apiPatch<AudioTrack>(`/api/v1/audio/${track.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`audio:toggle:${track.id}`, latest.updatedAt, payload) });
+      },
+      async (_updated, request) => {
+        await refreshAudio(request.campaignId);
+      }
+    );
   }
 
   async function deleteAudioTrack(track: AudioTrack) {
-    try {
-      await runWorkspaceBoundAction(
-        (request) => {
-          const latest = latestTrack(track);
-          return apiDelete<AudioTrack>(`/api/v1/audio/${track.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`audio:delete:${track.id}`, latest.updatedAt, {}) });
-        },
-        async (_deleted, request) => {
-          setStatus(`Removed ${track.name} from the soundboard`);
-          await refreshAudio(request.campaignId);
-        }
-      );
-    } catch (error) {
-      reportError(error);
-    }
+    await runWorkspaceBoundAction(
+      (request) => {
+        const latest = latestTrack(track);
+        return apiDelete<AudioTrack>(`/api/v1/audio/${track.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`audio:delete:${track.id}`, latest.updatedAt, {}) });
+      },
+      async (_deleted, request) => {
+        setStatus(`Removed ${track.name} from the soundboard`);
+        await refreshAudio(request.campaignId);
+      }
+    );
   }
 
   return {

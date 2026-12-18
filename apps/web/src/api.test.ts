@@ -722,6 +722,23 @@ describe("loadSnapshot", () => {
     );
     expect(requests).toContain("/api/v1/assets/asset_audio/delivery-url");
   });
+
+  it("shares a fresh delivery request per snapshot and discards imported playback links", async () => {
+    const track = {
+      id: "song", campaignId: "camp_demo", name: "Song", playing: true,
+      url: "/api/v1/assets/asset_audio/blob", deliveryUrl: "https://invalid.example/old"
+    };
+    const bundled = { ...bundledSnapshotResources(), audioTracks: [
+      track, { ...track, id: "song_2" }, { ...track, id: "waiting", playing: false, url: "/api/v1/assets/waiting/blob" }
+    ] };
+    const { requests } = mockLoadSnapshotFetch({ bundled, assets: [assetFixture({ id: "asset_audio", url: track.url, mimeType: "audio/wav" })] });
+    const snapshot = await loadSnapshot("camp_demo");
+    expect(requests.filter((url) => url.endsWith("delivery-url"))).toEqual(["/api/v1/assets/asset_audio/delivery-url"]);
+    expect(JSON.stringify(snapshot.audioTracks)).not.toContain("invalid.example");
+    expect(snapshot.audioTracks[2]).not.toHaveProperty("deliveryUrl");
+    await loadSnapshot("camp_demo");
+    expect(requests.filter((url) => url.endsWith("delivery-url"))).toHaveLength(2);
+  });
 });
 function assetFixture(overrides: Partial<MapAsset> & { deliveryUrl?: string } = {}): MapAsset & { deliveryUrl?: string } {
   return {
@@ -754,7 +771,7 @@ function stubSessionStorage(): void {
 }
 type BundledSnapshotResources = ReturnType<typeof bundledSnapshotResources>;
 
-function mockLoadSnapshotFetch(input: { bundled?: Partial<BundledSnapshotResources>; systems?: unknown[]; permissions?: string[] }) {
+function mockLoadSnapshotFetch(input: { bundled?: Partial<BundledSnapshotResources>; systems?: unknown[]; permissions?: string[]; assets?: MapAsset[] }) {
   const requests: string[] = [];
   const routes = new Map<string, unknown>([
     ["/api/v1/auth/session", sessionFixture()],
@@ -762,7 +779,7 @@ function mockLoadSnapshotFetch(input: { bundled?: Partial<BundledSnapshotResourc
     ["/api/v1/organization/workspace-defaults", { id: "org_demo", name: "Demo Workspace" }],
     ["/api/v1/organization/members", []],
     ["/api/v1/organization/invites", []],
-    ["/api/v1/campaigns/camp_demo/snapshot", campaignSnapshotFixture(input.bundled, input.permissions)],
+    ["/api/v1/campaigns/camp_demo/snapshot", { ...campaignSnapshotFixture(input.bundled, input.permissions), assets: input.assets ?? [] }],
     ["/api/v1/campaigns/camp_demo/assets/storage", { campaignId: "camp_demo", assetCount: 1 }],
     ["/api/v1/campaigns/camp_demo/audio", [{ id: "aud_1", campaignId: "camp_demo", name: "Fallback Audio" }]],
     ["/api/v1/campaigns/camp_demo/content-imports", [{ id: "imp_1", campaignId: "camp_demo" }]],

@@ -516,7 +516,7 @@ export function App() {
   const currentTurnCombatant = combatTurnCombatant(activeCombat, "current");
   const nextTurnCombatant = combatTurnCombatant(activeCombat, "next");
   const { audioSoundboardOpen, setAudioSoundboardOpen, playback, controls: soundboardControls } = useSoundboard({
-    campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus, reportError,
+    campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus: setQuietStatus,
     canManage: canUpdateScenes, followLive: workspaceMode === "live", sceneDraftDirty: sceneDraftDirtyRef
   });
   const {

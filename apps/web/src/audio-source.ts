@@ -49,7 +49,7 @@ export async function loadSound(state: DesiredAudioState, signal: AbortSignal): 
   const managed = /^\/api\/v1\/assets\/([\w.-]+)\/blob$/.exec(state.sourceUrl);
   if (managed && state.url === state.sourceUrl) return temporary(await apiAudioBlob(managed[1]!, signal));
   const url = state.url;
-  if (/^[^\S ]|[\\\u0000-\u001f\u007f]/.test(url)) throw new Error("Invalid audio path.");
+  if (url !== url.trim() || /[\\\u0000-\u001f\u007f]/.test(url)) throw new Error("Invalid audio path.");
   if (/^https?:\/\//i.test(url)) {
     const parsed = new URL(url);
     if (!parsed.username && !parsed.password) return { url };

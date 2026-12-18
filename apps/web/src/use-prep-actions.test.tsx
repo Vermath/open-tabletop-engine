@@ -33,7 +33,7 @@ function prepWorkspace() {
       }
     });
     soundboard = useSoundboard({
-      campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus, reportError: vi.fn()
+      campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus
     });
     return null;
   }
@@ -85,6 +85,18 @@ describe("journal actions", () => {
 });
 
 describe("soundboard actions", () => {
+  it("reports failed file and link requests to the open form so it can keep the draft", async () => {
+    vi.stubGlobal("window", { crypto: globalThis.crypto });
+    const { controls, refresh, setStatus } = prepWorkspace();
+    vi.spyOn(api, "apiUploadAsset").mockRejectedValue(new Error("File rejected"));
+    vi.spyOn(api, "apiPost").mockRejectedValue(new Error("Link rejected"));
+    const options = { kind: "music", name: "Retain me", loop: true } as const;
+    await expect(controls.onCreateTrack({ ...options, url: "unsupported:example" })).rejects.toThrow("Link rejected");
+    await expect(controls.onUploadTrack(new File(["bad"], "bad.mp3"), options)).rejects.toThrow("File rejected");
+    expect(refresh).not.toHaveBeenCalled();
+    expect(setStatus).not.toHaveBeenCalled();
+  });
+
   it("toggles against the current revision even when playback changed remotely", async () => {
     const { campaignId, snapshotRef, controls, refresh } = prepWorkspace();
     const track: AudioTrack = {

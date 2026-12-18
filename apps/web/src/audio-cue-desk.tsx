@@ -205,12 +205,12 @@ export default function AudioCueDesk(props: Props) {
 
   return <>
     <div className="audio-tabs" role="group" aria-label="Soundboard tools">
-      {(["Cues", "Tracks", "Playlists"] as const).map((label) => <button type="button" key={label} aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}
+      {(["Cues", "Tracks", "Playlists"] as const).map((label) => <button type="button" key={label} disabled={props.busy} aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}
     </div>
     {temporary && <p role="alert">Browser storage is unavailable. Changes will be lost when you close this panel.</p>}
-    <div className="audio-library" key={tab + String(Boolean(editing)) + String(Boolean(ordering))}>
-      {tab === "Tracks" && props.children}
-      {tab === "Cues" && (editing ? <CueEditor controller={props} initial={editing} cancel={() => setEditing(undefined)}
+    <div className="audio-library" hidden={tab !== "Tracks"}>{props.children}</div>
+    <div className="audio-library" hidden={tab !== "Cues"} key={editing ? "cue-editor" : "cues"}>
+      {editing ? <CueEditor controller={props} initial={editing} cancel={() => setEditing(undefined)}
         save={(cue) => { saveDesk({ ...desk, cues: storeRecord(desk.cues, cue) }); setEditing(undefined); }}
         remove={() => { saveDesk({ ...desk, cues: desk.cues.filter((cue) => cue.id !== editing.id) }); setEditing(undefined); }} /> : <>
         <div className="audio-row audio-tools">
@@ -221,11 +221,13 @@ export default function AudioCueDesk(props: Props) {
         <h3>Quick cues</h3>
         {starterCues.map((cue) => card(weather ? cue : { ...cue, weather: undefined }, true))}
         <small className="audio-help"><Play size={12} /> Replace the table mix · <Headphones size={13} /> Preview privately for 12s</small>
-      </>)}
-      {tab === "Playlists" && (ordering ? <PlaylistEditor initial={ordering} tracks={props.tracks} cancel={() => setOrdering(undefined)}
+      </>}
+    </div>
+    <div className="audio-library" hidden={tab !== "Playlists"} key={ordering ? "playlist-editor" : "playlists"}>
+      {ordering ? <PlaylistEditor initial={ordering} tracks={props.tracks} cancel={() => setOrdering(undefined)}
         save={(list) => { saveDesk({ ...desk, playlists: storeRecord(desk.playlists, list) }); setOrdering(undefined); }}
         remove={() => { saveDesk({ ...desk, playlists: desk.playlists.filter((list) => list.id !== ordering.id) }); setOrdering(undefined); }} /> : <>
-        <button type="button" className="ghost-button small" disabled={!files(props.tracks).length || desk.playlists.length >= maxPlaylists}
+        <button type="button" className="ghost-button small" disabled={props.busy || !files(props.tracks).length || desk.playlists.length >= maxPlaylists}
           onClick={() => setOrdering({ id: "", name: "", trackIds: [], next: 0 })}><Plus size={15} /> New playlist</button>
         <small>{files(props.tracks).length ? "Play next when the moment is right. Each step replaces only its own layer and the order repeats." : "Add files in Tracks to build a playlist."}</small>
         {desk.playlists.map((list) => {
@@ -243,7 +245,7 @@ export default function AudioCueDesk(props: Props) {
               : <p role="alert">The next track is missing. Edit this playlist to remove it.</p>}
           </div>;
         })}
-      </>)}
+      </>}
     </div>
   </>;
 }

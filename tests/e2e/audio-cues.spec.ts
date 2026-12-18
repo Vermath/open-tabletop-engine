@@ -114,12 +114,17 @@ test("a GM previews privately, moves the table and respects a phone player's loc
     await gm.getByLabel("Scene destination").selectOption("scn_vault_entry");
     await gm.getByLabel("Music source").selectOption("otte:sound/harp");
     await gm.getByLabel("Effect source").selectOption("otte:sound/bell");
+    await button(gm, "Tracks").click();
+    await button(gm, "Cues").click();
+    await expect(gm.getByLabel("Cue name")).toHaveValue(privateName);
+    await expect(gm.getByLabel("Scene destination")).toHaveValue("scn_vault_entry");
     await capture(page, info, "cue-editor");
     await button(gm, "Save cue").click();
     await expect(button(gm, "Play cue " + privateName)).toBeEnabled();
     expect(payloads).toHaveLength(1);
     await page.reload();
     await button(page, "Soundboard").click();
+    await expect(button(gm, "Play cue " + privateName)).toBeEnabled();
     await capture(page, info, "quick-cues");
     const activated = cueResponse(page);
     await button(gm, "Play cue " + privateName).click();
@@ -179,6 +184,16 @@ test("a GM orders uploaded songs, advances by hand and keeps the current ambienc
   try {
     await button(page, "Soundboard").click();
     await button(panel, "Tracks").click();
+    await panel.getByText("Link an audio file", { exact: true }).click();
+    await panel.getByLabel("Track name").fill("Retain this draft");
+    await panel.getByLabel("Track URL").fill("unsupported:example");
+    await button(panel, "Add").click();
+    await expect(panel.getByRole("alert")).toContainText("Add audio track failed");
+    await expect(panel.getByLabel("Track name")).toHaveValue("Retain this draft");
+    await expect(panel.getByLabel("Track URL")).toHaveValue("unsupported:example");
+    await button(panel, "Dismiss").click();
+    await panel.getByLabel("Track name").fill("");
+    await panel.getByLabel("Track URL").fill("");
     await panel.getByLabel("Track kind").selectOption("music");
     for (const [i, name] of names.entries()) {
       await panel.getByLabel("Upload audio file").setInputFiles({ name: name + ".wav", mimeType: "audio/wav", buffer: wave(220 + 110 * i) });
@@ -193,11 +208,14 @@ test("a GM orders uploaded songs, advances by hand and keeps the current ambienc
       await button(panel, "Add track").click();
     }
     await button(panel, "Move Nightfall up").click();
+    await button(panel, "Tracks").click();
+    await button(panel, "Playlists").click();
+    await expect(panel.getByLabel("Playlist name")).toHaveValue(playlist);
     await capture(page, info, "playlist-edit");
     await button(panel, "Save playlist").click();
     await button(panel, "Cues").click();
     await button(panel, "Play cue Fireside").click();
-    await expect(panel).toContainText("Crackling fire");
+    await expect(panel.locator(".audio-now")).toContainText("Crackling fire");
     await button(panel, "Playlists").click();
     for (const name of ["Nightfall", "Low tide"]) {
       const applied = cueResponse(page);

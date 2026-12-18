@@ -3403,49 +3403,36 @@ function absoluteApiUrl(url: string): string {
   return `${baseUrl.replace(/\/+$/, "")}${normalizedUrl}`;
 }
 
-async function assetDeliveryUrl(assetId: string): Promise<{ url: string; expiresAt: string }> {
-  return apiPost<{ url: string; expiresAt: string }>(`/api/v1/assets/${assetId}/delivery-url`, { expiresInSeconds: 300, disposition: "inline" });
-}
+/** Share signing work between the library and live tracks for this single snapshot. */
+async function withMediaDeliveryUrls(assets: MapAsset[], audioTracks: AudioTrack[]) {
+  const pending = new Map<string, Promise<{ url: string }>>();
+  function delivery(assetId: string) {
+    const previous = pending.get(assetId);
+    if (previous) return previous;
+    const next = apiPost<{ url: string }>(`/api/v1/assets/${encodeURIComponent(assetId)}/delivery-url`, { expiresInSeconds: 300, disposition: "inline" });
+    pending.set(assetId, next);
+    return next;
+  }
 
-async function withAssetDeliveryUrls(assets: MapAsset[]): Promise<MapAsset[]> {
   // The desktop's signed delivery origin is local to the host. Relay media uses
   // the session-protected blob path under the current table instead.
-  if (tableMount) return assets;
-  return Promise.all(
-    assets.map(async (asset) => {
-      if (!asset.url.startsWith("/api/v1/assets/")) return asset;
-      try {
-        const delivery = await assetDeliveryUrl(asset.id);
-        return { ...asset, deliveryUrl: delivery.url } satisfies DisplayMapAsset;
-      } catch {
-        return asset;
-      }
-    })
-  );
-}
-
-async function withAudioDeliveryUrls(audioTracks: AudioTrack[]): Promise<AudioTrack[]> {
-  return Promise.all(
-    audioTracks.map(async (row) => {
-      // Only trust URLs minted for this snapshot, never a persisted or imported delivery URL.
-      const { deliveryUrl: _prior, ...track } = row as DisplayAudioTrack;
-      if (!track.playing || tableMount) return track;
-      const assetId = managedAssetIdFromUrl(track.url);
-      if (!assetId) return track;
-      try {
-        const delivery = await assetDeliveryUrl(assetId);
-        return { ...track, deliveryUrl: delivery.url } satisfies DisplayAudioTrack;
-      } catch {
-        return track;
-      }
-    })
-  );
-}
-
-function managedAssetIdFromUrl(url: string | undefined): string | undefined {
-  if (!url) return undefined;
-  const match = /^\/api\/v1\/assets\/([^/?#]+)\/blob(?:[?#].*)?$/.exec(url);
-  return match?.[1];
+  const library = assets.map(async (asset) => {
+    if (tableMount || !asset.url.startsWith("/api/v1/assets/")) return asset;
+    try {
+      return { ...asset, deliveryUrl: (await delivery(asset.id)).url } satisfies DisplayMapAsset;
+    } catch { return asset; }
+  });
+  const audio = audioTracks.map(async (row) => {
+    // Only trust URLs minted for this snapshot, never a persisted or imported delivery URL.
+    const { deliveryUrl: _prior, ...track } = row as DisplayAudioTrack;
+    if (!track.playing || tableMount) return track;
+    const assetId = /^\/api\/v1\/assets\/([\w.-]+)\/blob$/.exec(track.url)?.[1];
+    if (!assetId) return track;
+    try {
+      return { ...track, deliveryUrl: (await delivery(assetId)).url } satisfies DisplayAudioTrack;
+    } catch { return track; }
+  });
+  return Promise.all([Promise.all(library), Promise.all(audio)]);
 }
 
 async function mapBlobResponse(assetId: string, signal: AbortSignal, tableDisplay = false): Promise<Response> {
@@ -3627,7 +3614,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
       : !hasBundledResources && canReadActors && activeSystemId && (activeSystem.runtimeCapabilities ?? []).includes("character-templates")
         ? await snapshotGet<CharacterTemplateInfo[]>(`/api/v1/campaigns/${selectedCampaignId}/systems/${activeSystemId}/character-templates`)
         : [];
-  const [displayAssets, displayAudioTracks] = await Promise.all([withAssetDeliveryUrls(campaignSnapshot.assets), withAudioDeliveryUrls(audioTracks)]);
+  const [displayAssets, displayAudioTracks] = await withMediaDeliveryUrls(campaignSnapshot.assets, audioTracks);
   return {
     session,
     workspaceDefaults,

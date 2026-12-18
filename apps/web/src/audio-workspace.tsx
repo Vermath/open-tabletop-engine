@@ -64,6 +64,7 @@ export function AudioPlaybackLayer(props: Playback & { panelOpen: boolean; onTog
 function ListeningControls(props: Panel & { busy: boolean; stopAll(): void }) {
   const sites = [...new Set(props.tracks.map((track) => linkedSite(track.url)).filter(Boolean))];
   const playing = props.tracks.filter((track) => track.playing);
+  const ongoing = playing.filter((track) => track.loop && track.kind !== "sfx").map((track) => track.name).join(" + ");
   const blocked = props.status === "blocked";
   const unavailable = props.status === "unavailable";
   const settingsNeeded = props.status === "files" || props.status === "linked";
@@ -95,8 +96,8 @@ function ListeningControls(props: Panel & { busy: boolean; stopAll(): void }) {
     {props.auditionName
       ? <div className="audio-preview" role="status"><span>Private preview · {props.auditionName}</span><button type="button" className="ghost-button small" onClick={props.onEndAudition}>End preview</button></div>
       : <div className="audio-now" role="status" data-live={Boolean(playing.length)}>
-        <AudioLines size={16} /><strong>{playing.length ? "Live" : "Quiet"}</strong>
-        <span>{playing.filter((track) => track.kind !== "sfx").map((track) => track.name).join(" + ") || (playing.length ? "One-shot effect" : "No audio playing")}</span>
+        <AudioLines size={16} /><strong>{ongoing ? "Live" : playing.length ? "Last played" : "Quiet"}</strong>
+        <span>{ongoing || playing[0]?.name || "No audio playing"}</span>
       </div>}
   </>;
 }
@@ -125,8 +126,10 @@ function TrackLibrary(props: Controls & { busy: boolean; run(label: string, task
       {!tracks.length && <li className="audio-soundboard-empty">Upload a soundtrack, ambience or effect to use it in cues and playlists.</li>}
       {tracks.map((track) => {
         const effect = track.kind === "sfx";
-        const toggle = () => effect ? props.play(playTrackCommand(props.tracks, track)) : props.onToggleTrack(track);
         const stop = !effect && track.playing;
+        const toggle = () => effect
+          ? props.play(playTrackCommand(props.tracks, track))
+          : props.run(stop ? "Stop track" : "Play track", () => props.onToggleTrack(track));
         return <li key={track.id} className={!stop ? "audio-track" : "audio-track playing"}>
           <button className="icon-button" type="button" disabled={props.busy} aria-label={(stop ? "Stop " : "Play ") + track.name} onClick={toggle}>
             {stop ? <Pause size={15} /> : <Play size={15} />}
@@ -134,7 +137,7 @@ function TrackLibrary(props: Controls & { busy: boolean; run(label: string, task
           <span className="audio-track-name" title={track.name}>{track.name}</span>
           {deleting === track.id ? <>
             <button type="button" className="ghost-button small" onClick={() => setDeleting(undefined)}>Cancel</button>
-            <button type="button" className="ghost-button small" disabled={props.busy} onClick={() => props.onDeleteTrack(track)}>Remove</button>
+            <button type="button" className="ghost-button small" disabled={props.busy} onClick={() => props.run("Remove track", () => props.onDeleteTrack(track))}>Remove</button>
           </> : <>
             <span className="audio-track-kind">{kindNames[track.kind]}</span>
             <button className="icon-button" type="button" aria-label={"Delete " + track.name} title="Delete" onClick={() => setDeleting(track.id)}><Trash2 size={15} /></button>
@@ -144,8 +147,8 @@ function TrackLibrary(props: Controls & { busy: boolean; run(label: string, task
     </ul>
     <form className="audio-soundboard-add" onSubmit={(event) => { event.preventDefault(); props.run("Add audio track", submit); }}>
       <div className="audio-soundboard-add-row">
-        <input value={name} maxLength={120} placeholder="Track name" aria-label="Track name" onChange={(event) => setName(event.target.value)} />
-        <select value={kind} aria-label="Track kind" onChange={(event) => setKind(event.target.value as AudioTrack["kind"])}>
+        <input value={name} disabled={props.busy} maxLength={120} placeholder="Track name" aria-label="Track name" onChange={(event) => setName(event.target.value)} />
+        <select value={kind} disabled={props.busy} aria-label="Track kind" onChange={(event) => setKind(event.target.value as AudioTrack["kind"])}>
           <option value="ambient">Ambience</option><option value="music">Music</option><option value="sfx">Effect</option>
         </select>
       </div>
@@ -161,7 +164,7 @@ function TrackLibrary(props: Controls & { busy: boolean; run(label: string, task
       <details className="audio-links">
         <summary>Link an audio file</summary>
         <p>Each device must allow linked sites before playing external audio. Use links without private tokens.</p>
-        <div><input value={url} placeholder="https://… or /audio/…" aria-label="Track URL" onChange={(event) => setUrl(event.target.value)} />
+        <div><input value={url} disabled={props.busy} placeholder="https://… or /audio/…" aria-label="Track URL" onChange={(event) => setUrl(event.target.value)} />
           <button className="primary-button" type="submit" disabled={props.busy || !name.trim() || !url.trim()}><Plus size={15} /> Add</button>
         </div>
       </details>
