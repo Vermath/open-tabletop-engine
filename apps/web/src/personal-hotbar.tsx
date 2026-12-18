@@ -1,5 +1,5 @@
 import type { Actor, DeclarativeActorSheet, Item, PermissionName, RollableTable, Token } from "@open-tabletop/core";
-import { Backpack, BookOpen, MessageCircle, Pencil, Plus, Scan } from "lucide-react";
+import { Backpack, BookOpen, Columns3, Map, MessageCircle, Pencil, Plus, Scan } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { actorActionOptions, itemDisplayLabel } from "./actor-sheet-data.js";
 import { actorActionTargetLabel, scopedActorActionTargetIds } from "./action-preview-state.js";
@@ -50,6 +50,8 @@ export function PersonalHotbar(props: Props) {
   const [itemRequest, showItem] = useState<ItemPin>();
   const [targetRequest, setTargetRequest] = useState<{ pin: ActorPin; sceneId: string }>();
   const [busy, setBusy] = useState(false);
+  const [slotsOpen, setSlotsOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const pending = useRef(false);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const canRoll = props.permissions.includes("dice.roll");
@@ -94,14 +96,16 @@ export function PersonalHotbar(props: Props) {
     if (editIndex !== undefined || busy || itemRequest || targetRequest) return;
     function activateKey(event: KeyboardEvent) {
       const shortcut = hotbarShortcut(event);
-      if (!shortcut || !buttons.current[0]?.getClientRects().length) return;
+      const row = toggle.current?.parentElement;
+      if (!shortcut || !row?.getClientRects().length || getComputedStyle(row).visibility !== "visible") return;
       if (shortcut.page) {
         event.preventDefault();
+        if (toggle.current?.getClientRects().length) setSlotsOpen(true);
         changePage(shortcut.page);
         return;
       }
       const button = buttons.current[shortcut.slot];
-      if (!button || button.disabled || !button.hasAttribute("data-assigned")) return;
+      if (!button?.getClientRects().length || button.disabled || !button.hasAttribute("data-assigned")) return;
       event.preventDefault();
       button.click();
     }
@@ -196,7 +200,20 @@ export function PersonalHotbar(props: Props) {
     if (targetRequest && (!targetPin || !targetAction)) setTargetRequest(undefined);
   }, [itemRequest, !!card, targetRequest, !!targetPin, !!targetAction]);
   return <>
-    <div className="personal-hotbar" role="group" aria-label="Personal action hotbar">
+    <div className="personal-hotbar" role="group" aria-label="Personal action hotbar" data-mobile-mode={slotsOpen ? "slots" : "map"}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !slotsOpen || !toggle.current?.getClientRects().length || event.target instanceof HTMLSelectElement) return;
+        event.stopPropagation();
+        setSlotsOpen(false);
+        toggle.current.focus({ preventScroll: true });
+      }}>
+      <button type="button" className="hotbar-switch" ref={toggle} aria-expanded={slotsOpen} disabled={busy}
+        aria-keyshortcuts={slotsOpen ? "Escape" : "Shift+1 Shift+2 Shift+3"}
+        title={slotsOpen ? "Return to map tools" : `Show ${page} hotbar`}
+        aria-label={slotsOpen ? "Show map tools" : "Show hotbar slots"} onClick={() => setSlotsOpen(!slotsOpen)}>
+        {slotsOpen ? <Map size={16} aria-hidden="true" /> : <Columns3 size={16} aria-hidden="true" />}
+        {slotsOpen ? "Map" : "Slots"}
+      </button>
       <select aria-label="Hotbar page" aria-keyshortcuts="Shift+1 Shift+2 Shift+3" value={page} disabled={busy}
         title="Shift+1 Play · Shift+2 Combat · Shift+3 Social" onChange={(event) => changePage(event.target.value as HotbarPage)}>
         {hotbarPages.map((name) => <option key={name}>{name}</option>)}

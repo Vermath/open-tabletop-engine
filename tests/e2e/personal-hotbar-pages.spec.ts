@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { openTable, test } from "./active-scene-fixture.js";
+import { capture } from "./map-drawing.js";
 import { tableApi } from "./table-seats.js";
 
 const gm = { "x-user-id": "usr_demo_gm" };
@@ -74,7 +75,7 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
     const attack = item.getByRole("button", { name: /Longsword Attack/ });
     await expect(attack).toBeVisible();
     expect(rolls).toEqual([]);
-    if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("bag-card.png"), animations: "disabled" });
+    await capture(page, info, "bag-card");
     await attack.click();
     const target = page.getByRole("dialog", { name: "Target for Longsword Attack" });
     await target.getByRole("button", { name: "Use action" }).click();
@@ -104,11 +105,21 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
     await page.setViewportSize({ width: 375, height: 770 });
     const show = page.getByRole("button", { name: "Show scene", exact: true });
     if (await show.isVisible()) await show.click();
-    await expect(current).toBeInViewport();
-    await expect(edit).toBeInViewport();
-    await expect(weapon).toBeInViewport();
+    const slots = bar.getByRole("button", { name: "Show hotbar slots" });
+    const tools = page.getByRole("group", { name: "Map tools", exact: true });
+    await expect(slots).toBeInViewport({ ratio: 1 });
+    await expect(current).toBeHidden();
+    await expect(tools).toBeVisible();
+    await capture(page, info, "hotbar-tools-phone");
+    await slots.press("1");
+    await expect(item).toBeHidden();
+    await slots.click();
+    await expect(tools).toBeHidden();
+    await expect(current).toBeInViewport({ ratio: 1 });
+    await expect(edit).toBeInViewport({ ratio: 1 });
+    await expect(weapon).toBeInViewport({ ratio: 1 });
     await expect(weapon).toBeEnabled();
-    if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("hotbar-phone.png"), animations: "disabled" });
+    await capture(page, info, "hotbar-phone");
     await weapon.click();
     await expect(attack).toBeInViewport();
     const changed = await request.patch(actorUrl, { headers: mutation(), data: { expectedUpdatedAt: await revision(), ownerUserId: "usr_demo_gm" } });
@@ -117,14 +128,70 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
     await expect(bar.getByRole("button", { name: "Slot 1: Unavailable" })).toBeDisabled();
     await page.reload();
     if (await show.isVisible()) await show.click();
+    await slots.click();
     await expect(current).toHaveValue("Combat");
     await expect(bar.getByRole("button", { name: "Slot 1: Unavailable" })).toBeDisabled();
     await expect(bar).not.toContainText("Longsword");
     await current.selectOption("Play");
     await expect(bar.getByRole("button", { name: "Slot 2: Unavailable" })).toBeDisabled();
     await expect(bar).not.toContainText("Hotbar scout");
+    await bar.getByRole("button", { name: "Show map tools" }).click();
+    await expect(tools).toBeVisible();
+    await slots.press("Shift+2");
+    await expect(current).toHaveValue("Combat");
+    await edit.press("Escape");
+    await expect(slots).toBeFocused();
+    await expect(tools).toBeVisible();
   } finally {
     const removed = await request.delete(actorUrl, { headers: mutation(), params: { expectedUpdatedAt: await revision() } });
     expect(removed.ok(), await removed.text()).toBe(true);
+  }
+});
+
+test("map tools and personal slots stay reachable as a signed-in GM rotates the table", async ({ page, activeTestScene }, info) => {
+  test.setTimeout(90_000);
+  const map = await openTable(page, activeTestScene.name);
+  await page.evaluate(() => document.fonts.ready);
+  const tools = page.getByRole("group", { name: "Map tools", exact: true });
+  const bar = page.getByRole("group", { name: "Personal action hotbar" });
+  const slots = bar.getByRole("button", { name: "Show hotbar slots" });
+  const back = bar.getByRole("button", { name: "Show map tools" });
+  const show = page.getByRole("button", { name: "Show scene", exact: true });
+  const inspect = page.getByRole("button", { name: "Show inspector", exact: true });
+  // Same rotations as the production navigation test, with an authenticated live table.
+  for (const [width, height] of [
+    [320, 568], [360, 740], [390, 844], [640, 840], [641, 840], [768, 1024],
+    [844, 390], [900, 640], [901, 640], [1024, 768], [1040, 760], [1041, 760], [1366, 800],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    if (width === 320 || width === 844) await show.click();
+    if (width === 360 || width === 900) await inspect.click();
+    await expect(map).toBeVisible();
+    await expect(tools).toBeVisible();
+    const checkTargets = async (selector: string) => {
+      await expect.poll(() => page.locator(selector).evaluateAll(elements => elements.flatMap(element => {
+        const rect = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        if (rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight &&
+          element.contains(hit) && Math.min(rect.width, rect.height) >= (innerWidth <= 900 ? 44 : 30)) return [];
+        return [element.getAttribute("aria-label"), rect.toJSON(), hit?.className];
+      })), { message: "Hotbar and map targets at " + width }).toEqual([]);
+    };
+    if (width <= 900) {
+      await expect(slots).toBeInViewport({ ratio: 1 });
+      await checkTargets(".table-area > .toolbar .tool:visible, .hotbar-switch:visible");
+      const dock = (await tools.boundingBox())!;
+      if ([320, 641, 844].includes(width)) await capture(page, info, "hotbar-tools-" + width);
+      await slots.click();
+      await expect(tools).toBeHidden();
+      await expect(back).toBeVisible();
+      expect(Math.abs((await bar.boundingBox())!.y - dock.y), "One shared row at " + width).toBeLessThan(3);
+    } else {
+      await expect(slots).toBeHidden();
+    }
+    await expect(bar.getByRole("combobox", { name: "Hotbar page" })).toHaveValue("Play");
+    await checkTargets(".personal-hotbar > :is(select, button):visible, .hotbar-slots > button:first-child");
+    if ([320, 641, 844, 901].includes(width)) await capture(page, info, "hotbar-live-" + width);
+    if (width <= 900) await back.click();
   }
 });

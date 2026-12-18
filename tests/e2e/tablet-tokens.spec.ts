@@ -186,13 +186,22 @@ test("compact board actions dismiss, retain editor work through rotation and kee
   await expect(board).toBeVisible();
   await reachable(toggle);
   await expect(foreground).toBeHidden();
+  const slots = button("Show hotbar slots");
+  await reachable(slots);
+  await reachable(page.locator(".tool-more > summary"));
+  await capture(page, info, "short-board");
+  await slots.tap();
+  await reachable(button("Show map tools"));
+  await expect(page.getByRole("group", { name: "Map tools", exact: true })).toBeHidden();
   await reachable(button("Edit hotbar"));
   await expect.poll(async () => {
     const icon = (await toggle.boundingBox())!;
     const bar = (await page.locator(".personal-hotbar").boundingBox())!;
     return icon.y + icon.height <= bar.y;
   }).toBe(true);
-  await capture(page, info, "short-board");
+  await capture(page, info, "short-board-slots");
+  await button("Show map tools").tap();
+  await reachable(slots);
   await toggle.tap();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   for (const name of ["Place map pin", "Foreground", "Levels"]) await reachable(button(name));

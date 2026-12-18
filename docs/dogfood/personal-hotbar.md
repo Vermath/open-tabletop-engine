@@ -1,6 +1,8 @@
 # Personal hotbar
 
-Choose an empty slot below the live map, select a shortcut type and pin it. Long action and item lists include a name filter. To change an occupied slot, use **Edit hotbar**, choose its number, then replace or clear the shortcut. On narrow screens swipe the slots sideways. The page selector and edit button stay in view.
+Choose an empty slot below the live map, select a shortcut type and pin it. Long action and item lists include a name filter. To change an occupied slot, use **Edit hotbar**, choose its number, then replace or clear the shortcut.
+
+On phones, tap **Slots** beside the map tools and swipe the slots sideways. The page selector and edit button stay in view. Tap **Map** or press **Escape** on a slot to bring the map tools back.
 
 | Page | Switch with | Example setup |
 | --- | --- | --- |
@@ -8,7 +10,7 @@ Choose an empty slot below the live map, select a shortcut type and pin it. Long
 | Combat | Shift+2 | Weapon card, healing item, attack action |
 | Social | Shift+3 | Message GMs, public emote, rumor table |
 
-The pages start empty except for any previous shortcuts, which stay on Play. Each page holds six slots. Press **1** through **6** to use an assigned slot on the current page. Shortcuts pause while typing, choosing from a list, reviewing a dialog or planning a move.
+The pages start empty except for any previous shortcuts, which stay on Play. Each page holds six slots. The page shortcuts above also open a folded hotbar. Press **1** through **6** to use an assigned slot on the visible page. Shortcuts pause while typing, choosing from a list, reviewing a dialog or planning a move.
 
 ## Try it at the table
 

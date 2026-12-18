@@ -18,6 +18,7 @@
   width: 6.8em;
   padding: 4px 6px;
 }
+.hotbar-switch { display: none; }
 .hotbar-slots {
   display: flex;
   gap: var(--space-1);
@@ -55,13 +56,82 @@
 .hotbar-editor .primary-button { white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 900px), (pointer: coarse) {
   .personal-hotbar :is(select, button) { min-height: 44px; }
-  .hotbar-slots > button { min-width: 44px; max-width: 10.5em; }
+  .personal-hotbar > .icon-button { min-width: 44px; }
+  .hotbar-slots > button { min-width: 44px; max-width: min(100%, 10.5em); }
   .personal-hotbar > select { width: 6.2em; }
 }
 @media (max-width: 900px) {
-  /* Mobile map tools occupy the bottom 56px with an 8px inset. */
-  .map-play-surface > .personal-hotbar { margin-bottom: 68px; }
-  .personal-hotbar > .icon-button { min-width: 44px; }
+  /* Share a single row. Keep the map tools' More menu anchored on the right. */
+  .table-area:has(.personal-hotbar) { padding-inline: 8px; padding-bottom: 8px; }
+  .table-area:has(.personal-hotbar[data-mobile-mode="slots"]) > .toolbar { visibility: hidden; }
+  .table-area:has(.personal-hotbar) > .toolbar {
+    container: live-map-tools / inline-size;
+    left: 68px;
+    flex-wrap: nowrap;
+    justify-content: safe center;
+  }
+  .table-area:has(.personal-hotbar) > .toolbar:not(:has(.tool-more[open])) { overflow-x: auto; scrollbar-width: none; }
+  .table-area:has(.personal-hotbar) > .toolbar > .tool-more > summary { min-height: 44px; }
+  .table-area:has(.personal-hotbar) > .toolbar:not(:has(.tool-more)) .tool-mobile-secondary { display: inline-flex; }
+  .map-play-surface > .personal-hotbar {
+    grid-template-columns: 44px auto minmax(0, 1fr) 44px;
+    height: 56px;
+    margin-top: 4px;
+    padding: 5px;
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-m);
+  }
+  .personal-hotbar[data-mobile-mode="map"] { justify-self: start; grid-template-columns: 44px; }
+  .personal-hotbar[data-mobile-mode="map"] > :not(.hotbar-switch) { display: none; }
+  .personal-hotbar .hotbar-switch {
+    display: inline-flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    width: 44px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-s);
+    color: var(--accent-strong);
+    background: var(--accent-soft);
+    font-size: var(--type-small);
+  }
+  .personal-hotbar .hotbar-slots { padding: 0; scrollbar-width: none; }
+  .personal-hotbar .hotbar-slots > button:focus-visible { outline-offset: -3px; }
+}
+@container live-map-tools (width < 610px) {
+  .toolbar:has(.tool-more) .toolbar-group > .tool-mobile-secondary { display: none; }
+  .tool-more-mobile-only { display: contents; }
+  .toolbar > .tool-more > summary { flex-direction: column; gap: 0; width: 44px; padding-inline: 0; }
+}
+/* Preserve the tablet's stacked portrait layout. Let the map and inspector
+   share a row in landscape without squeezing the tools below phone width. */
+@media (min-width: 641px) and (max-width: 900px) and (orientation: portrait) {
+  .table-grid.workspace-live[data-inspector-open="true"]:has(.personal-hotbar) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 56%) minmax(0, 44%);
+  }
+  .table-grid.workspace-live:has(.personal-hotbar) > :is(.scene-workspace, .inspector) { min-height: 0; }
+}
+@media (min-width: 641px) and (max-width: 900px) and (orientation: landscape) {
+  .table-grid.workspace-live[data-inspector-open="true"]:has(.personal-hotbar) {
+    grid-template-columns: minmax(320px, 1fr) minmax(0, min(392px, 48%));
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+@media (max-width: 372px), (min-width: 641px) and (max-width: 725px) and (orientation: landscape) {
+  /* Keep all six GM tools at 44px even on a 320px screen. */
+  .table-area:has(.personal-hotbar) { padding-inline: 3px; }
+  .table-area:has(.personal-hotbar) > .toolbar {
+    left: 50px;
+    right: 3px;
+    padding-inline: 0;
+    gap: 0;
+    justify-content: space-evenly;
+  }
+  .map-play-surface > .personal-hotbar { padding-inline: 0; }
 }
 @media (min-width: 901px) {
   .table-area:has(.personal-hotbar) > .map-layer-dock[data-collapsed="true"] { bottom: 58px; }
