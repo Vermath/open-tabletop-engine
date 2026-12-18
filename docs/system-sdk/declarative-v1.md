@@ -1,5 +1,7 @@
 # External systems with declarative-v1
 
+For a visual way to create a package, see [Make a playable character sheet](sheet-builder.md). The browser editor supports flat character fields, quick rolls and fixed resource costs.
+
 `declarative-v1` lets an external JSON package describe bounded actor and item data, actor sheet fields, dice rolls, and fixed resource costs. The trusted host interprets these declarations and applies the caller's normal permissions. Packages provide no JavaScript, functions, remote schema references, or executable entrypoints.
 
 This guide describes the workspace implementation. `@open-tabletop/system-sdk` and `@open-tabletop/api-client` are currently private workspace packages and still depend on `@open-tabletop/core`. Their package license labels do not establish a standalone permissive dependency closure. Publishing and any dependency or licensing changes require separate review and the user's approval.

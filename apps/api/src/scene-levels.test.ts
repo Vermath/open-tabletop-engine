@@ -174,6 +174,40 @@ describe("linked floors", () => {
     expect(store.state.auditLogs.filter(({ action }) => action === "scene.levels.travel")).toHaveLength(2);
   });
 
+  it("allows a traveller to knock from a separate floor and invalidates the request on return", async () => {
+    const door = { id: "cellar-door", kind: "door" as const, x1: 550, x2: 550, y1: 275, y2: 375,
+      blocksMovement: true, blocksVision: true, playerAccess: "ask" as const, open: false };
+    scene(cellar).walls.push(door, { ...door, id: "prep-door", x1: 250, x2: 250, y1: 175, y2: 275 });
+    await connectFloors();
+    const act = (interaction: object, userId: string, key: string = crypto.randomUUID(), expectedUpdatedAt = scene(cellar).updatedAt) =>
+      app.inject({ method: "PATCH", url: path + cellar + "/walls/" + door.id,
+        headers: { "x-user-id": userId, "idempotency-key": key }, payload: { expectedUpdatedAt, interaction } });
+    const ask = () => ({ action: "ask", tokenId: hero, expectedTokenUpdatedAt: token().updatedAt, open: true });
+    const requests = async () => (await get(path + ground + "/vision", gm)).json<VisionSnapshot>().doorPrompts ?? [];
+    expect((await act(ask(), player)).statusCode).toBe(404);
+    expect((await post(ground, travel(), player)).statusCode).toBe(200);
+    const offers = (await snapshot()).json().vision.doorOffers;
+    expect(offers).toHaveLength(1);
+    expect(offers[0]).toMatchObject({ wallId: door.id, tokenId: hero, access: "ask" });
+    const issued = ask(), oldRevision = scene(cellar).updatedAt, key = crypto.randomUUID();
+    expect((await act(issued, player, key, oldRevision)).statusCode).toBe(200);
+    const [request] = await requests();
+    expect(request).toMatchObject({ sceneId: cellar, tokenName: token().name, wallId: door.id });
+    const waiting = await snapshot(other);
+    for (const hidden of [cellar, door.id, request!.id, hero]) expect(waiting.body).not.toContain(hidden);
+    expect((await post(cellar, travel([hero], cellar), player)).statusCode).toBe(200);
+    expect(await requests()).toHaveLength(0);
+    const stale = await act(issued, player, key, oldRevision);
+    expect(stale.statusCode).toBe(404);
+    expect(stale.body).not.toContain(door.id);
+    expect((await act({ action: "approve", requestId: request!.id }, gm)).statusCode).toBe(409);
+    expect((await post(ground, travel(), player)).statusCode).toBe(200);
+    expect((await act(ask(), player)).statusCode).toBe(200);
+    const current = (await requests())[0]!;
+    expect((await act({ action: "approve", requestId: current.id }, gm)).statusCode).toBe(200);
+    expect(scene(cellar).walls.find(({ id }) => id === door.id)?.open).toBe(true);
+  });
+
   it("retains separate private discoveries after leaving, restoring a link and revisiting its floor", async () => {
     token().lamp = { lit: true, ownerControl: true, brightRadius: 40, dimRadius: 70, color: "#a9ccee", facing: 270, angle: 45, animation: "none" };
     for (const floor of [ground, cellar]) {
@@ -261,6 +295,7 @@ describe("linked floors", () => {
     expect(scene().active).toBe(false);
     expect(scene().coverOverrides).toEqual([]);
     expect(scene().annotations[0]!.affectedTokenIds).toEqual([]);
+    expect(scene().annotations[0]!.effectHint).toContain("0 affected tokens");
     expect((await snapshot()).body).not.toContain(cover.id);
     expect(token().sceneId).toBe(cellar);
     expect(token(companion).sceneId).toBe(cellar);
@@ -274,6 +309,7 @@ describe("linked floors", () => {
     expect(scene().active).toBe(true);
     expect(scene().coverOverrides).toEqual([cover]);
     expect(scene().annotations[0]!.affectedTokenIds).toEqual([hero, companion]);
+    expect(scene().annotations[0]!.effectHint).toContain("2 affected tokens");
     expect(scene().levels?.undo).toBeUndefined();
     expect((await post(ground, inverse)).statusCode).toBe(409);
     expect((await post(ground, party())).statusCode).toBe(200);

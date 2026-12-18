@@ -1,5 +1,7 @@
 # System SDK
 
+To design and play a character sheet in the browser, follow the [Sheet builder guide](sheet-builder.md). It includes a practice mission, portable drafts and the steps to publish an exact version for a campaign.
+
 External authors can use the bounded [declarative-v1 integration](declarative-v1.md) for inline actor/item schemas, editable actor fields, quick rolls, and fixed resource costs. Start with the original [Lantern Road example](../../packages/system-sdk/examples/lantern-road/system.json). The guide covers exact version binding, permissioned API calls, and current integration verification limits.
 
 The capability list below describes the broader built-in runtime surface. External declarative packages implement only the capabilities supported by the trusted declarative adapter.
