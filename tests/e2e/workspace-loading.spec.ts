@@ -92,7 +92,15 @@ test("scene switching retries when a realtime token edit supersedes the pending 
     await started;
     // Keep scene tabs available but prevent actions on the outgoing map.
     await expect(page.locator(".prep-primary-actions")).toHaveAttribute("inert", "");
-    await expect(calibrate).toHaveCount(0);
+    // Inert buttons stay mounted. Check browser focus and pointer hit
+    // testing directly while the original scene remains visible.
+    const outgoing = page.locator(".prep-primary-actions button").filter({ hasText: "Calibrate grid" });
+    expect(await outgoing.evaluate((button) => {
+      button.focus();
+      const rect = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return document.activeElement === button || button.contains(hit);
+    })).toBe(false);
     const tokens = await gmApi<Array<{ id: string; x: number; updatedAt: string }>>(page, "GET", "/api/v1/scenes/scn_vault_entry/tokens");
     const token = tokens.find(({ id }) => id === "tok_valen");
     if (!token) throw new Error("The vault is missing Valen's seeded token");
