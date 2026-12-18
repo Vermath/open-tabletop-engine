@@ -14,6 +14,8 @@ A new desktop share, membership or role opens a separate notebook, even if the c
 2. Open **My notes → Files → Review backup** at the new table. Check the list and choose **Add reviewed notes** to import all listed entries, or **Cancel** to leave the notebook unchanged. The file contains readable text and omits record links. Keep it private.
 3. To resume an unfinished draft, paste the downloaded text into the editor. Reconnect any links by hand.
 
+If the host has already stopped sharing, **keep the original tab open**. If you can still open **My notes**, download both files there before reloading. A closed link cannot bring the live app back. A download is a separate plain file on your device.
+
 If you host a table, let players know before a planned role change or before you stop sharing. You can stop immediately. Their private writing stays on their devices.
 
 ## Where to look

@@ -34,9 +34,7 @@ export async function assertApiCompatibility(
     throw new ApiCompatibilityError("API health did not return a JSON identity.");
   }
   if (!response.ok) {
-    const detail = typeof (health as { message?: unknown } | undefined)?.message === "string"
-      ? (health as { message: string }).message
-      : `API health returned HTTP ${response.status}.`;
+    const detail = responseErrorMessage(health, `API health returned HTTP ${response.status}.`, response);
     throw new ApiCompatibilityError(detail);
   }
   const issue = apiCompatibilityIssue(health);
@@ -209,10 +207,7 @@ export async function loginSession(userId = getSessionUserId(), options: { persi
     await waitForSeededDemoLoginRetry(options.signal);
     response = await requestLogin();
   }
-  if (!response.ok) throw new Error(await response.text());
-  const login = (await response.json()) as SessionLoginInfo;
-  if (options.persist !== false) await confirmAndStoreBrowserSession(login);
-  return login;
+  return readSessionResponse<SessionLoginInfo>(response, options.persist);
 }
 
 function isTransientFetchFailure(error: unknown): boolean {
@@ -248,10 +243,7 @@ export async function loginPasswordSession(input: { email: string; password: str
     body: JSON.stringify(input),
     signal: options.signal,
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  const login = (await response.json()) as SessionLoginInfo;
-  if (options.persist !== false) await confirmAndStoreBrowserSession(login);
-  return login;
+  return readSessionResponse<SessionLoginInfo>(response, options.persist);
 }
 
 export async function registerSession(input: { email: string; displayName: string; password: string }, options: { persist?: boolean; signal?: AbortSignal } = {}): Promise<SessionLoginInfo> {
@@ -261,10 +253,7 @@ export async function registerSession(input: { email: string; displayName: strin
     body: JSON.stringify(input),
     signal: options.signal,
   });
-  if (!response.ok) throw new Error(await response.text());
-  const login = (await response.json()) as SessionLoginInfo;
-  if (options.persist !== false) await confirmAndStoreBrowserSession(login);
-  return login;
+  return readSessionResponse<SessionLoginInfo>(response, options.persist);
 }
 
 export async function logoutSession(): Promise<{ ok: boolean }> {
@@ -273,8 +262,7 @@ export async function logoutSession(): Promise<{ ok: boolean }> {
       method: "POST",
       headers: await sessionHeaders()
     });
-    if (!response.ok) throw new Error(await response.text());
-    return response.json() as Promise<{ ok: boolean }>;
+    return readApiJson<{ ok: boolean }>(response);
   } finally {
     clearSession();
   }
@@ -287,10 +275,7 @@ export async function changePasswordSession(input: { currentPassword: string; ne
     body: JSON.stringify(input),
     signal: options.signal
   });
-  if (!response.ok) throw new Error(await response.text());
-  const login = (await response.json()) as SessionLoginInfo;
-  if (options.persist !== false) await confirmAndStoreBrowserSession(login);
-  return login;
+  return readSessionResponse<SessionLoginInfo>(response, options.persist);
 }
 
 export async function loadMfaStatus(options: ApiRequestOptions = {}): Promise<MfaInfo> {
@@ -298,8 +283,7 @@ export async function loadMfaStatus(options: ApiRequestOptions = {}): Promise<Mf
     headers: await sessionHeaders(),
     signal: options.signal
   });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<MfaInfo>;
+  return readApiJson<MfaInfo>(response);
 }
 
 export async function enrollTotpMfa(input: { currentPassword: string }, options: ApiRequestOptions = {}): Promise<TotpEnrollInfo> {
@@ -309,8 +293,7 @@ export async function enrollTotpMfa(input: { currentPassword: string }, options:
     body: JSON.stringify(input),
     signal: options.signal
   });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<TotpEnrollInfo>;
+  return readApiJson<TotpEnrollInfo>(response);
 }
 
 export async function confirmTotpMfa(input: { code: string }, options: ApiRequestOptions = {}): Promise<TotpConfirmInfo> {
@@ -320,8 +303,7 @@ export async function confirmTotpMfa(input: { code: string }, options: ApiReques
     body: JSON.stringify(input),
     signal: options.signal
   });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<TotpConfirmInfo>;
+  return readApiJson<TotpConfirmInfo>(response);
 }
 
 export async function disableTotpMfa(input: { currentPassword: string; mfaCode?: string; recoveryCode?: string }, options: ApiRequestOptions = {}): Promise<TotpConfirmInfo> {
@@ -331,15 +313,13 @@ export async function disableTotpMfa(input: { currentPassword: string; mfaCode?:
     body: JSON.stringify(input),
     signal: options.signal
   });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<TotpConfirmInfo>;
+  return readApiJson<TotpConfirmInfo>(response);
 }
 
 export async function loadBootstrapStatus(): Promise<BootstrapStatus> {
   await assertApiCompatibility();
   const response = await apiFetch(`${baseUrl}/api/v1/auth/bootstrap`);
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<BootstrapStatus>;
+  return readApiJson<BootstrapStatus>(response);
 }
 
 export async function bootstrapOwnerSession(input: { email: string; displayName: string; password: string; campaignName: string; campaignDescription?: string; defaultSystemId?: string }, options: { persist?: boolean; signal?: AbortSignal } = {}): Promise<BootstrapOwnerInfo> {
@@ -349,10 +329,7 @@ export async function bootstrapOwnerSession(input: { email: string; displayName:
     body: JSON.stringify(input),
     signal: options.signal,
   });
-  if (!response.ok) throw new Error(await response.text());
-  const login = (await response.json()) as BootstrapOwnerInfo;
-  if (options.persist !== false) await confirmAndStoreBrowserSession(login);
-  return login;
+  return readSessionResponse<BootstrapOwnerInfo>(response, options.persist);
 }
 
 export async function requestPasswordReset(email: string): Promise<{ ok: boolean }> {
@@ -361,8 +338,7 @@ export async function requestPasswordReset(email: string): Promise<{ ok: boolean
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ email })
   });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<{ ok: boolean }>;
+  return readApiJson<{ ok: boolean }>(response);
 }
 
 export async function confirmPasswordResetSession(input: { token: string; password: string }, options: { persist?: boolean; signal?: AbortSignal } = {}): Promise<SessionLoginInfo> {
@@ -372,10 +348,7 @@ export async function confirmPasswordResetSession(input: { token: string; passwo
     body: JSON.stringify(input),
     signal: options.signal,
   });
-  if (!response.ok) throw new Error(await response.text());
-  const login = (await response.json()) as SessionLoginInfo;
-  if (options.persist !== false) await confirmAndStoreBrowserSession(login);
-  return login;
+  return readSessionResponse<SessionLoginInfo>(response, options.persist);
 }
 
 export interface InvitePreviewInfo {
@@ -388,8 +361,7 @@ export async function loadInvitePreview(token: string, options: { signal?: Abort
   const response = await apiFetch(`${baseUrl}/api/v1/invites/preview?token=${encodeURIComponent(token)}`, {
     signal: options.signal
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  return response.json() as Promise<InvitePreviewInfo>;
+  return readApiJson<InvitePreviewInfo>(response);
 }
 
 export async function acceptInviteSession(
@@ -403,10 +375,7 @@ export async function acceptInviteSession(
     body: JSON.stringify({ ...input, expectedUpdatedAt: preview.expectedUpdatedAt }),
     signal: options.signal
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  const accepted = (await response.json()) as InviteAcceptInfo;
-  if (options.persist !== false) await confirmAndStoreBrowserSession(accepted);
-  return accepted;
+  return readSessionResponse<InviteAcceptInfo>(response, options.persist);
 }
 
 /** Commits a response selected by stale-result guards before changing browser credentials. */
@@ -440,14 +409,12 @@ export async function startOidcLogin(returnTo = window.location.origin + window.
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ returnTo })
   });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<OidcStartInfo>;
+  return readApiJson<OidcStartInfo>(response);
 }
 
 export async function loadOidcConfig(): Promise<OidcConfigInfo> {
   const response = await apiFetch(`${baseUrl}/api/v1/auth/oidc/config`);
-  if (!response.ok) throw new Error(await response.text());
-  return response.json() as Promise<OidcConfigInfo>;
+  return readApiJson<OidcConfigInfo>(response);
 }
 
 async function ensureSessionToken(): Promise<string> {
@@ -518,6 +485,12 @@ async function assertUpgradeUser(response: Response, expectedUserId: string): Pr
   }
 }
 
+async function readSessionResponse<T extends SessionLoginInfo>(response: Response, persist: boolean | undefined): Promise<T> {
+  const login = await readApiJson<T>(response);
+  if (persist !== false) await confirmAndStoreBrowserSession(login);
+  return login;
+}
+
 async function confirmAndStoreBrowserSession(login: SessionLoginInfo): Promise<void> {
   try {
     await assertAuthenticatedCookieSession(login.user.id);
@@ -569,6 +542,11 @@ async function assertUpgradeConfirmation(response: Response, expectedUserId: str
   }
 }
 
+async function readApiJson<T>(response: Response): Promise<T> {
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  return response.json() as Promise<T>;
+}
+
 async function apiErrorFromResponse(response: Response): Promise<ApiError> {
   const text = await response.text();
   let body: unknown;
@@ -584,7 +562,21 @@ async function apiErrorFromResponse(response: Response): Promise<ApiError> {
 }
 
 function responseErrorMessage(body: unknown, text: string, response: Response): string {
-  if (isPlainObject(body) && typeof body.message === "string" && body.message.trim()) return body.message;
+  if (isPlainObject(body)) {
+    if (typeof body.message === "string" && body.message.trim()) return body.message;
+    if (tableMount) {
+      switch (body.error) {
+        case "host_offline":
+        case "host_disconnected": return "The host is offline. Keep this tab open to save your notes.";
+        case "unknown_table":
+        case "table_expired": return "This link is no longer active. Ask the host for a fresh invite.";
+        case "host_response_timeout": return "The host took too long to respond. Check the table before trying again.";
+        case "rate_limited":
+        case "request_buffer_full":
+        case "too_many_http_requests": return "The relay is busy. Try again in a moment.";
+      }
+    }
+  }
   if (text.trim()) return text;
   return `${response.status} ${response.statusText || "Request failed"}`;
 }
@@ -611,8 +603,7 @@ export async function apiGet<T>(path: string, options: ApiRequestOptions = {}): 
     headers: await sessionHeaders(),
     signal: options.signal
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  return response.json() as Promise<T>;
+  return readApiJson<T>(response);
 }
 
 export async function apiChatExport(campaignId: string, format: "json" | "ndjson", signal: AbortSignal): Promise<Blob> {
@@ -664,8 +655,7 @@ export async function apiAnalyzePdfContentImport(
     body: input.file,
     signal: options.signal
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  return response.json() as Promise<ContentImportBatch>;
+  return readApiJson<ContentImportBatch>(response);
 }
 
 export async function apiPatch<T>(path: string, body: unknown, options: ApiRequestOptions = {}): Promise<T> {
@@ -675,8 +665,7 @@ export async function apiPatch<T>(path: string, body: unknown, options: ApiReque
     body: JSON.stringify(body),
     signal: options.signal
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  return response.json() as Promise<T>;
+  return readApiJson<T>(response);
 }
 
 export async function apiDelete<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
@@ -690,8 +679,7 @@ export async function apiDelete<T>(path: string, options: ApiRequestOptions = {}
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     signal: options.signal
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  return response.json() as Promise<T>;
+  return readApiJson<T>(response);
 }
 
 export async function updateWorkspaceDefaults(input: Partial<OrganizationWorkspace>, options: ApiRequestOptions = {}): Promise<OrganizationWorkspace> {
@@ -3568,8 +3556,7 @@ export async function apiUploadAsset(input: { campaignId: string; sceneId?: stri
     body: input.file,
     signal: options.signal
   });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  return response.json() as Promise<{ asset: MapAsset; scene?: Scene }>;
+  return readApiJson<{ asset: MapAsset; scene?: Scene }>(response);
 }
 
 export async function verifyDiceRoll(campaignId: string, rollId: string, signal?: AbortSignal): Promise<DiceRollVerification> {
@@ -3583,8 +3570,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
     const response = await apiFetch(`${baseUrl}${path}`, {
       headers: snapshotHeaders
     });
-    if (!response.ok) throw new Error(await response.text());
-    return response.json() as Promise<T>;
+    return readApiJson<T>(response);
   };
   const [session, campaigns, workspaceDefaults, organizationMembers] = await Promise.all([
     snapshotGet<SessionInfo>("/api/v1/auth/session"),

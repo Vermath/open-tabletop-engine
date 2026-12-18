@@ -41,7 +41,7 @@ The relay stores table slug metadata and host-token hashes only. Campaign state,
 
 While Internet Sharing is connected, **Copy scene link**, **Copy character link** and **Copy journal link** use the current public table address. These links omit the invitation token. Recipients still need their own account and access to the requested record. After starting a new share, send the new address. A previous publication may have expired.
 
-Each shared link opens a separate notebook for a remote player. Before a planned stop, let players [save a backup and any unfinished text](../api/device-storage.md#before-joining-a-new-link-or-changing-roles). Players can review a backup on the next link. **Stop** remains immediate and leaves device copies alone.
+Each shared link opens a separate notebook for a remote player. Before a planned stop, let players [save a backup and any unfinished text](../api/device-storage.md#before-joining-a-new-link-or-changing-roles). Players can review a backup on the next link. **Stop** remains immediate and leaves device copies alone. A player with the live table still open can try **My notes → Files** in that tab before reloading. An unavailable invite page explains what to do without echoing the invitation.
 
 The relay limits requests per source IP in each one-minute window. Direct downloads of fingerprinted client scripts, styles and fonts have a separate limit of 1,024 requests. They do not consume the 120 requests available for table actions and other traffic. The per-table limits on simultaneous transfers, bytes and sockets still apply to every transfer. If you update a self-hosted relay, update the Worker as well as the desktop app.
 
@@ -60,7 +60,7 @@ pnpm --filter @open-tabletop/desktop dist --publish never
 Run `pnpm e2e:desktop` with Electron and Playwright Chromium installed. On a headless Linux worker use `xvfb-run -a -s "-screen 0 1536x1080x24" pnpm e2e:desktop`. The checks create temporary profiles and fictional tables, then remove them.
 
 - A full quit and restart verifies the same web address, personal notes and drafts, and the shared message in SQLite.
-- A local Wrangler instance handles an invitation and a phone-sized browser joins. The player reloads their notebook and sends chat. The host stops sharing at 200% zoom. No public relay is needed.
+- A local Wrangler instance handles an invitation and a phone-sized browser joins. The player reloads their notebook and sends chat. The host stops sharing at 200% zoom. The player checks the old link and exports a note and draft from the still-open table tab. No public relay is needed.
 
 These checks cover the development build. Verify signed installers and a real public relay separately.
 
