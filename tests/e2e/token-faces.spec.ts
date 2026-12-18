@@ -49,6 +49,32 @@ test("a GM changes one token between day and night, undo and redo refresh anothe
     expect(snapshot.ok(), await snapshot.text()).toBe(true);
     expect(await snapshot.text()).not.toContain(night.id);
     expect(await snapshot.text()).not.toContain("Secret ritual");
+
+    // The secret face is first. Editing a GM label must not flip the default marker to it.
+    const artwork = controls.getByRole("combobox", { name: "Token image asset" });
+    await artwork.selectOption({ label: "Default marker" });
+    await expect(artwork).toHaveValue("");
+    await expect(seen).toHaveCount(0);
+    await button(controls, "Edit token faces").click();
+    await expect(button(dialog, "Show face 1")).toHaveAttribute("aria-pressed", "false");
+    await expect(button(dialog, "Save faces")).toBeDisabled();
+    await dialog.getByLabel("Private label 2").fill("Morning light");
+    const renamed = page.waitForResponse(response => response.request().method() === "PATCH" && response.url().endsWith("/tokens/" + token.id));
+    await button(dialog, "Save faces").click();
+    const saved = await renamed;
+    expect(saved.ok(), await saved.text()).toBe(true);
+    expect(saved.request().postDataJSON().faceChange).not.toHaveProperty("imageAssetId");
+    expect(await saved.json()).not.toHaveProperty("imageAssetId");
+    await expect(dialog).toHaveCount(0);
+    await expect(owner).toBeVisible();
+    await expect(seen).toHaveCount(0);
+    await button(controls, "Edit token faces").click();
+    await expect(dialog.getByLabel("Private label 2")).toHaveValue("Morning light");
+    await button(dialog, "Show face 2").click();
+    await button(dialog, "Save faces").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(seen).toHaveAttribute("src", new RegExp(day.id));
+
     await button(controls, "Next face").click();
     await expect(seen).toHaveAttribute("src", new RegExp(night.id), { timeout: 12_000 });
     await expect(seen).toBeVisible();
