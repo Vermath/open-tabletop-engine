@@ -40,6 +40,10 @@ services:
       OTTE_ASSET_QUOTA_BYTES: ${OTTE_ASSET_QUOTA_BYTES:-}
       OTTE_ASSET_RETENTION_DAYS: ${OTTE_ASSET_RETENTION_DAYS:-}
       OTTE_ASSET_CDN_BASE_URL: ${OTTE_ASSET_CDN_BASE_URL:-}
+      # Optional native calls. TURN credentials stay on the API.
+      OTTE_TABLE_CALLS: ${OTTE_TABLE_CALLS:-}
+      OTTE_TABLE_CALL_ICE_URLS: ${OTTE_TABLE_CALL_ICE_URLS:-}
+      OTTE_TABLE_CALL_TURN_SECRET: ${OTTE_TABLE_CALL_TURN_SECRET:-}
       # Optional voice and video embed; off unless OTTE_CALL_EMBED_URL is set.
       OTTE_CALL_EMBED_URL: ${OTTE_CALL_EMBED_URL:-}
       OTTE_CALL_ROOM_SECRET: ${OTTE_CALL_ROOM_SECRET:-}
@@ -137,6 +141,7 @@ services:
     environment:
       OTTE_ASSET_CDN_BASE_URL: ${OTTE_ASSET_CDN_BASE_URL:-}
       OTTE_CALL_EMBED_URL: ${OTTE_CALL_EMBED_URL:-}
+      OTTE_TABLE_CALLS: ${OTTE_TABLE_CALLS:-}
     ports:
       - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-5173}:80"
     healthcheck:

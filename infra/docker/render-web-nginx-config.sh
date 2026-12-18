@@ -90,7 +90,10 @@ if [ -n "$call_origin" ]; then
   OTTE_WEB_PERMISSIONS_POLICY="camera=(self \"$call_origin\"), geolocation=(), microphone=(self \"$call_origin\"), display-capture=(self \"$call_origin\")"
 else
   OTTE_CALL_FRAME_DIRECTIVE=
-  OTTE_WEB_PERMISSIONS_POLICY="camera=(), geolocation=(), microphone=()"
+  case "${OTTE_TABLE_CALLS:-}" in
+    direct|relay) OTTE_WEB_PERMISSIONS_POLICY="camera=(self), geolocation=(), microphone=(self), display-capture=(self)" ;;
+    *) OTTE_WEB_PERMISSIONS_POLICY="camera=(), geolocation=(), microphone=()" ;;
+  esac
 fi
 export OTTE_CALL_FRAME_DIRECTIVE OTTE_WEB_PERMISSIONS_POLICY
 

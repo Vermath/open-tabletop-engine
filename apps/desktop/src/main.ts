@@ -37,7 +37,8 @@ async function main(): Promise<void> {
   const webOptions: WebStaticRuntimeOptions = {
     host: "127.0.0.1",
     port: 0,
-    root: resolveWebRoot()
+    root: resolveWebRoot(),
+    tableCalls: env.OTTE_TABLE_CALLS?.trim()
   };
   webRuntime = await startWebStaticRuntime(webOptions);
   // Bind first so cookie authentication trusts this exact renderer origin.

@@ -427,6 +427,9 @@ describe("deployment smoke", () => {
     expect(compose.match(/OTTE_CALL_EMBED_URL: \$\{OTTE_CALL_EMBED_URL:-\}/g)).toHaveLength(2);
     expect(compose).toContain("OTTE_CALL_ROOM_SECRET: ${OTTE_CALL_ROOM_SECRET:-}");
     expect(nginxRenderer).not.toContain("connect-src https:");
+    expect(nginx).toContain("types { text/javascript mjs; }");
+    expect(compose.match(/OTTE_TABLE_CALLS: \$\{OTTE_TABLE_CALLS:-\}/g)).toHaveLength(2);
+    expect(compose.match(/OTTE_TABLE_CALL_TURN_SECRET: /g)).toHaveLength(1);
     expect(nginx).toContain("proxy_set_header Host $http_host;");
     expect(nginx).toContain("proxy_set_header X-Forwarded-Host $http_host;");
     expect(nginx).not.toContain("proxy_set_header Host $host;");
