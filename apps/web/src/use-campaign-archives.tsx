@@ -171,7 +171,7 @@ export function useCampaignArchives(options: CampaignArchiveOptions) {
       setArchiveImportRollbackPreview(undefined);
       setStatus(result.conflicts.length > 0 ? `Rollback preserved ${result.conflicts.length} changed records` : "Archive import rolled back");
       if (result.campaignUpdatedAt) {
-        await refresh(campaignId);
+        await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
         await loadArchiveImportOperations();
       } else {
         await recoverDeletedArchiveImportWorkspace({ fallbackCampaignId, clearRecoveryState: () => { setArchiveImportOperations([]); setSelectedArchiveImportOperationId(""); }, selectWorkspaceContext, refreshWorkspace: (targetCampaignId, targetSceneId) => refresh(targetCampaignId, targetSceneId, { syncStatus: false }) });
