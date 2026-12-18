@@ -31,8 +31,6 @@ async function fixture() {
   registerAdminIdentityRoutes(app, {
     store,
     requireServerAdmin: () => "usr_admin",
-    adminUserInfo: (entry) => ({ ...entry, disabled: Boolean(entry.disabledAt), membershipCount: 0, identityCount: 0, sessionCount: store.state.sessions.filter((candidate) => candidate.userId === entry.id).length }),
-    publicUser: (entry) => ({ id: entry.id, displayName: entry.displayName, createdAt: entry.createdAt, updatedAt: entry.updatedAt }),
     appendAudit: (_actor, audit) => audits.push(audit),
     appendReadAudit: (_actor, audit) => audits.push(audit),
     emailDeliveryOptions: { webhookUrl: "https://mail.example.test", fetchImpl },

@@ -1,3 +1,14 @@
+import {
+  type PublicUser,
+  defaultUserPreferences,
+  publicMfaInfo,
+  publicUser,
+  isTotpEnabled,
+  isDisabledUser,
+  normalizeEmail,
+  normalizeDisplayName
+} from "./user-profile.js";
+import { isLocalhostUrl, sanitizeReturnTo, passwordResetUrl, passwordResetTtlMs, sessionTtlDays } from "./auth-links.js";
 import { broadcastActorUpdated } from "./campaign-record-write.js";
 import {
   compendiumProvenanceFromValue,
@@ -78,7 +89,7 @@ import {
 } from "./campaign-record-access.js";
 import { registerAudioRoutes } from "./audio-routes.js";
 import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
-import { isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
+import { clampNumber, numberFromRecord, booleanFromRecord, stringFromRecord, isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
 import { cloneJsonValue, cloneRecord, stableJson, hashStableJson } from "./stable-json.js";
 import { matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
 import { badRequest, unauthorized, forbidden, notFound, conflict, errorMessage, storageRecoveryBusy } from "./route-errors.js";
@@ -218,7 +229,6 @@ import {
   type TokenMoveBatchRequest,
   type TokenLayer,
   type User,
-  type UserMfaSettings,
   type UserRole,
   type UserSession,
   type Visibility,
@@ -409,7 +419,7 @@ import { registerAdminRetentionRoutes } from "./admin-retention-routes.js";
 import { registerAdminAssetRoutes } from "./admin-asset-routes.js";
 import { registerScimRoutes, scimIdempotencyIdentityFromHeaders, scimIdempotencyRequestRepresentation, scimReplayResponseHeaders } from "./scim-routes.js";
 import { PluginOperatorMutationError, assertPluginRegistryRevision, assertPluginReviewRevision, pluginInstallAuditSummary, pluginRegistryRevision, withPluginRegistryMutationLock } from "./plugin-system-operator.js";
-import { deliverEmailMessage, publicEmailOutboxMessage } from "./email-outbox.js";
+import { deliverEmailMessage, emailWebhookTimeoutMs, emailWebhookUrl, publicEmailOutboxMessage } from "./email-outbox.js";
 import { normalizeOperatorTargetSetHash, operatorTargetSetHash } from "./operator-mutation.js";
 import { aiProviderConfiguration, aiRetentionExpiresAt, annotateAiToolOutput, normalizeAiCampaignPolicyInput, resolveAiInstallationPolicy, resolveEffectiveAiPolicy, validateAiContextScopes } from "./ai-safety.js";
 import { measureScenePath, type CoverLevel, type DifficultTerrainRegion, type SceneCoverOverride, type ScenePathMeasurement } from "@open-tabletop/core";
@@ -2110,7 +2120,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     appendReadAudit: appendSerializedReadAudit
   };
   registerAdminIdentityRoutes(app, {
-    ...adminRoutes, adminUserInfo: (user) => adminUserInfo(store, user), publicUser, disconnectSession: disconnectRealtimeSession
+    ...adminRoutes, disconnectSession: disconnectRealtimeSession
   });
   registerAdminRetentionRoutes(app, adminRoutes);
   app.get("/api/v1/admin/auth/config", async (request, reply) => {
@@ -17013,21 +17023,6 @@ function isProposalChange(value: unknown): value is ProposalChange {
   return typeof value.entity === "string" && typeof value.action === "string" && isRecord(value.data) && ["campaign", "scene", "token", "actor", "item", "journal", "chat", "roll", "diceMacro", "encounter", "combat", "asset", "fogPreset"].includes(value.entity) && ["create", "update", "delete"].includes(value.action);
 }
 
-function stringFromRecord(record: Record<string, unknown>, key: string): string | undefined {
-  const value = record[key];
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
-function numberFromRecord(record: Record<string, unknown>, key: string, min: number, max: number): number | undefined {
-  const value = record[key];
-  return typeof value === "number" ? clampNumber(value, min, max) : undefined;
-}
-
-function booleanFromRecord(record: Record<string, unknown>, key: string): boolean | undefined {
-  const value = record[key];
-  return typeof value === "boolean" ? value : undefined;
-}
-
 function recordFromRecord(record: Record<string, unknown>, key: string): Record<string, unknown> | undefined {
   const value = record[key];
   return isRecord(value) ? value : undefined;
@@ -17148,11 +17143,6 @@ function normalizeFogPoints(points: unknown[] | undefined, scene: Scene): Vision
 
 function polygonCenter(points: VisionPoint[]): VisionPoint {
   return { x: Math.round(points.reduce((sum, point) => sum + point.x, 0) / points.length), y: Math.round(points.reduce((sum, point) => sum + point.y, 0) / points.length) };
-}
-
-function clampNumber(value: number, min: number, max: number): number | undefined {
-  if (!Number.isFinite(value)) return undefined;
-  return Math.max(min, Math.min(max, value));
 }
 
 function clampLightIntensity(value: number): number {
@@ -17322,10 +17312,6 @@ function normalizeCampaignRulesProfile(value: unknown): { ok: true; value: Campa
     toggles[key] = enabled;
   }
   return { ok: true, value: { profileId, rulesVersion, toggles } };
-}
-
-function defaultUserPreferences(): UserPreferences {
-  return { theme: "midnight", dice3dEnabled: true, reducedMotion: false, chatNotifications: "mentions" };
 }
 
 function normalizeUserPreferences(value: unknown, current?: UserPreferences): { ok: true; value: UserPreferences } | { ok: false; error: string } {
@@ -20800,18 +20786,6 @@ function requestBaseUrl(headers: Record<string, string | string[] | undefined>):
   return normalizedBrowserOrigin(host ? `${protocol}://${host}` : undefined) ?? "http://localhost:4000";
 }
 
-function sanitizeReturnTo(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  try {
-    const url = new URL(value);
-    const allowedOrigins = new Set([process.env.OTTE_WEB_ORIGIN, ...(process.env.OTTE_OIDC_ALLOWED_RETURN_ORIGINS?.split(",") ?? [])].map((origin) => origin?.trim().replace(/\/+$/, "")).filter((origin): origin is string => Boolean(origin)));
-    if (isLocalhostUrl(url) || allowedOrigins.has(url.origin)) return url.toString();
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
-
 function ssoRedirectUrl(returnTo: string, token: string, userId: string): string {
   const url = new URL(returnTo);
   url.hash = new URLSearchParams({ ssoToken: token, ssoUserId: userId }).toString();
@@ -20839,10 +20813,6 @@ function isAllowedIssuerUrl(value: string): boolean {
   } catch {
     return false;
   }
-}
-
-function isLocalhostUrl(url: URL): boolean {
-  return url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "::1";
 }
 
 function base64Url(input: Buffer): string {
@@ -20988,14 +20958,6 @@ function markMfaVerified(user: User): void {
   user.updatedAt = now;
 }
 
-function isTotpEnabled(mfa: UserMfaSettings | undefined): mfa is UserMfaSettings & { totpSecret: string; totpEnabledAt: string } {
-  return Boolean(mfa?.totpSecret && mfa.totpEnabledAt);
-}
-
-function publicMfaInfo(mfa: UserMfaSettings | undefined): PublicMfaInfo {
-  return { totpEnabled: isTotpEnabled(mfa), totpPending: Boolean(mfa?.totpSecret && mfa.totpPendingAt && !mfa.totpEnabledAt), recoveryCodeCount: mfa?.recoveryCodeHashes?.length ?? 0, enabledAt: mfa?.totpEnabledAt, lastVerifiedAt: mfa?.lastVerifiedAt };
-}
-
 function generateTotpSecret(): string {
   return base32Encode(randomBytes(20));
 }
@@ -21090,39 +21052,6 @@ function base32Decode(input: string): Buffer {
     }
   }
   return Buffer.from(bytes);
-}
-
-function passwordResetUrl(token: string, requestedReturnTo: string | undefined): string | undefined {
-  const configured = process.env.OTTE_PASSWORD_RESET_URL?.trim();
-  const returnTo = configured || sanitizeReturnTo(requestedReturnTo) || (process.env.OTTE_WEB_ORIGIN ? `${process.env.OTTE_WEB_ORIGIN.replace(/\/+$/, "")}/reset-password` : undefined);
-  if (!returnTo) return undefined;
-  try {
-    const url = new URL(returnTo);
-    url.searchParams.set("token", token);
-    return url.toString();
-  } catch {
-    return undefined;
-  }
-}
-
-function emailWebhookUrl(): string | undefined {
-  return process.env.OTTE_EMAIL_WEBHOOK_URL?.trim() || undefined;
-}
-
-function emailWebhookTimeoutMs(): number {
-  const value = Number(process.env.OTTE_EMAIL_WEBHOOK_TIMEOUT_MS);
-  return Number.isFinite(value) ? Math.max(500, Math.min(30_000, value)) : 5_000;
-}
-
-function passwordResetTtlMs(): number {
-  const value = Number(process.env.OTTE_PASSWORD_RESET_TTL_MINUTES);
-  const minutes = Number.isFinite(value) ? Math.max(5, Math.min(24 * 60, value)) : 60;
-  return minutes * 60 * 1000;
-}
-
-function sessionTtlDays(): number {
-  const value = Number(process.env.OTTE_SESSION_TTL_DAYS);
-  return Number.isFinite(value) ? Math.max(1, Math.min(90, value)) : 7;
 }
 
 function equalOpaqueTokens(left: string, right: string): boolean {
@@ -21585,10 +21514,6 @@ function redactedEmailOutboxOperationMessage(message: EmailOutboxMessage) {
   return { id: safeMessage.id, to: safeMessage.to, subject: safeMessage.subject, status: safeMessage.status, provider: safeMessage.provider, createdAt: safeMessage.createdAt, updatedAt: safeMessage.updatedAt, sentAt: safeMessage.sentAt, error: safeMessage.error, metadata: safeMessage.metadata };
 }
 
-function adminUserInfo(store: StateStore, user: User): PublicUser & { disabled: boolean; membershipCount: number; identityCount: number; sessionCount: number } {
-  return { ...publicUser(user), disabled: isDisabledUser(user), membershipCount: store.state.members.filter((member) => member.userId === user.id).length, identityCount: store.state.identities.filter((identity) => identity.userId === user.id).length, sessionCount: store.state.sessions.filter((session) => session.userId === user.id && Date.parse(session.expiresAt) > Date.now()).length };
-}
-
 function workerExecutionUserId(store: StateStore, reply: FastifyReply, execution: WorkerJobExecution): string | FastifyReply {
   const userId = execution.job.createdByUserId;
   if (!userId || !isActiveUserId(store, userId)) return forbidden(reply, "Worker job creator is unavailable");
@@ -21623,22 +21548,6 @@ function normalizeExportLimit(value: string | number | undefined, fallback: numb
   if (value === undefined || (typeof value === "string" && value.trim() === "")) return fallback;
   const limit = Number(value);
   return Number.isInteger(limit) && limit > 0 && limit <= 10_000 ? limit : fallback;
-}
-
-interface PublicMfaInfo {
-  totpEnabled: boolean;
-  totpPending: boolean;
-  recoveryCodeCount: number;
-  enabledAt?: string;
-  lastVerifiedAt?: string;
-}
-
-type PublicUser = Omit<User, "passwordHash" | "mfa" | "scim"> & { mfa?: PublicMfaInfo };
-
-function publicUser(user: User): PublicUser {
-  const { passwordHash: _passwordHash, mfa, scim: _scim, ...safeUser } = user;
-  const safeMfa = mfa ? publicMfaInfo(mfa) : undefined;
-  return { ...safeUser, preferences: { ...defaultUserPreferences(), ...user.preferences }, ...(safeMfa ? { mfa: safeMfa } : {}) };
 }
 
 async function resolveCharacterTransferRequest(store: StateStore, broadcast: (event: EngineEvent) => void, request: FastifyRequest<{ Params: { campaignId: string; transferId: string }; Body: CharacterTransferResolutionBody }>, reply: FastifyReply, resolution: "accepted" | "declined" | "cancelled"): Promise<unknown> {
@@ -21720,17 +21629,6 @@ function isInvitableRole(value: unknown): value is UserRole {
 function inviteExpirationDays(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value)) return 14;
   return Math.min(30, Math.max(1, Math.trunc(value)));
-}
-
-function normalizeEmail(value: unknown): string | undefined {
-  const email = typeof value === "string" ? value.trim().toLowerCase() : undefined;
-  if (!email || !email.includes("@") || email.length > 254) return undefined;
-  return email;
-}
-
-function normalizeDisplayName(value: unknown): string | undefined {
-  const displayName = typeof value === "string" ? value.trim() : undefined;
-  return displayName && displayName.length <= 80 ? displayName : undefined;
 }
 
 function isUsablePassword(value: string | undefined): value is string {
@@ -22361,10 +22259,6 @@ function serverAdminRuntimePosture(store?: StateStore): { configured: boolean; c
 function isActiveUserId(store: StateStore, userId: string): boolean {
   const user = store.state.users.find((item) => item.id === userId);
   return Boolean(user && !isDisabledUser(user));
-}
-
-function isDisabledUser(user: User): boolean {
-  return Boolean(user.disabledAt);
 }
 
 function legacyUserHeaderEnabled(): boolean {

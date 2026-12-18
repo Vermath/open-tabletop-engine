@@ -1,3 +1,4 @@
+import { normalizeDisplayName, normalizeEmail, isDisabledUser } from "./user-profile.js";
 import { protocolJson } from "./stable-json.js";
 import { appendServerAuditLog, type ServerAuditLogInput } from "./server-audit.js";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -1042,20 +1043,6 @@ function regularError(reply: FastifyReply, status: number, message: string): Fas
 function publicUser(user: User): Omit<User, "passwordHash" | "mfa" | "scim"> {
   const { passwordHash: _passwordHash, mfa: _mfa, scim: _scim, ...safeUser } = user;
   return safeUser;
-}
-
-function isDisabledUser(user: User): boolean {
-  return Boolean(user.disabledAt);
-}
-
-function normalizeEmail(value: unknown): string | undefined {
-  const email = typeof value === "string" ? value.trim().toLowerCase() : undefined;
-  return email && email.includes("@") && email.length <= 254 ? email : undefined;
-}
-
-function normalizeDisplayName(value: unknown): string | undefined {
-  const displayName = typeof value === "string" ? value.trim() : undefined;
-  return displayName && displayName.length <= 80 ? displayName : undefined;
 }
 
 function normalizeText(value: unknown): string | undefined {

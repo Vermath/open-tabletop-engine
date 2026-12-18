@@ -2,12 +2,19 @@ export function countBy<T>(
   items: readonly T[],
   keyForItem: (item: T) => string,
 ): Record<string, number> {
+  return Object.fromEntries(countMapBy(items, keyForItem));
+}
+
+export function countMapBy<T>(
+  items: readonly T[],
+  keyForItem: (item: T) => string,
+): Map<string, number> {
   const counts = new Map<string, number>();
   for (const item of items) {
     const key = keyForItem(item);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return Object.fromEntries(counts);
+  return counts;
 }
 
 export function topCountEntries(

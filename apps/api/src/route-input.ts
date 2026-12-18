@@ -27,3 +27,22 @@ export function opaqueHeaderText(value: string | string[] | undefined): string |
   const raw = Array.isArray(value) ? value[0] : value;
   return raw && raw.length > 0 ? raw : undefined;
 }
+
+export function clampNumber(value: number, min: number, max: number): number | undefined {
+  if (!Number.isFinite(value)) return undefined;
+  return Math.max(min, Math.min(max, value));
+}
+
+export function numberFromRecord(record: Record<string, unknown>, key: string, min: number, max: number): number | undefined {
+  const value = record[key];
+  return typeof value === "number" ? clampNumber(value, min, max) : undefined;
+}
+
+export function booleanFromRecord(record: Record<string, unknown>, key: string): boolean | undefined {
+  const value = record[key];
+  return typeof value === "boolean" ? value : undefined;
+}
+
+export function stringFromRecord(record: Record<string, unknown>, key: string): string | undefined {
+  return normalizeNonEmptyString(record[key]);
+}
