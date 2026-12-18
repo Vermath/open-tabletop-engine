@@ -16,7 +16,7 @@ import type {
 import { writePinDrag } from "./scene-pin-drag.js";
 import { Film, Folder, History, Link2, NotebookPen, PencilLine, Plus, Save, ScrollText, Trash2, X } from "lucide-react";
 import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
-import { lazy, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, type CampaignSessionInfo, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
@@ -27,10 +27,9 @@ import { JournalCanonReview } from "./journal-canon-review.js";
 import { loreSeat, useLoreDraft } from "./lore-device-draft.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 import type { SessionRecapSnapshot } from "./session-recap.js";
-import { DeferredPanel, LazySessionReplayEditor, LazySessionReplayViewer } from "./deferred-panels.js";
+import { DeferredPanel, LazyPersonalNotebook as PersonalNotebook, LazySessionReplayEditor, LazySessionReplayViewer } from "./deferred-panels.js";
 import type { NotebookContext } from "./personal-notebook.js";
-
-const PersonalNotebook = lazy(() => import("./personal-notebook-panel.js"));
+import { canUseNotebook } from "./offline-notebook.js";
 
 type JournalCreateDraft = Omit<JournalDraft, "expectedUpdatedAt"> & { pendingKey?: string };
 
@@ -137,9 +136,8 @@ interface JournalPanelProps {
 
 export function JournalPanel(props: JournalPanelProps) {
   const [openSession, setOpenSession] = useState<Map<string, string>>();
-  const seat = props.notebook && props.members.find((row) => row.active && row.campaignId === props.campaignId
-    && row.userId === props.currentUserId && row.user.id === props.currentUserId
-    && row.permissions.includes("campaign.read") && row.permissions.includes("journal.read"));
+  const seat = props.notebook && props.members.find((row) => row.campaignId === props.campaignId
+    && row.userId === props.currentUserId && canUseNotebook(row));
   const notebookButton = useRef<HTMLButtonElement>(null);
   const writerView = { actors: props.recapSource?.actors ?? props.actors, hasNotes: Boolean(seat && props.onOpenJournal) };
   function openNotebook() {

@@ -1,5 +1,7 @@
 import { RefreshCw } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
+import type { CampaignMemberInfo } from "./api.js";
+import { canUseNotebook } from "./offline-notebook.js";
 import { DeferredPanelErrorBoundary, type DeferredPanelBoundaryProps } from "./deferred-panel-boundary.js";
 
 /**
@@ -16,6 +18,7 @@ export const deferredPanelImporters = {
   encounters: () => import("./encounter-builder.js"),
   combat: () => import("./combat-panel.js"),
   journal: () => import("./journal-panel.js"),
+  notebook: () => import("./personal-notebook-panel.js"),
   worlds: () => import("./world-atlas-panel.js"),
   handouts: () => import("./handout-library-panel.js"),
   sessions: () => import("./session-desk-panel.js"),
@@ -56,6 +59,29 @@ export const deferredPanelImporters = {
 /** Backward-compatible name for direct-navigation tests and consumers. */
 export const nonAiPanelImporters = deferredPanelImporters;
 
+/** Load just the code while the host is reachable. Opening a journal or
+ * downloading a draft in this tab must still work after sharing stops.
+ * Don't inspect device writing or opt anyone into an offline shortcut. */
+export function useNotebookAccess(seat?: CampaignMemberInfo) {
+  const enabled = Boolean(seat && canUseNotebook(seat));
+  useEffect(() => {
+    if (!enabled) return;
+    let disposed = false;
+    function prepare() {
+      void Promise.all([deferredPanelImporters.journal(), deferredPanelImporters.notebook()]).catch(() => {
+        if (!disposed) window.addEventListener("online", prepare, { once: true });
+      });
+    }
+    prepare();
+    return () => {
+      disposed = true;
+      window.removeEventListener("online", prepare);
+    };
+  }, [enabled]);
+  return enabled;
+}
+
+export const LazyPersonalNotebook = lazy(deferredPanelImporters.notebook);
 export const LazyAudioSoundboard = lazy(async () => ({ default: (await deferredPanelImporters.soundboard()).AudioSoundboard }));
 export const LazyCampaignSetupSteps = lazy(async () => ({ default: (await deferredPanelImporters.campaignSetup()).CampaignSetupSteps }));
 export const LazyFirstSessionSetupChecklist = lazy(async () => ({ default: (await deferredPanelImporters.campaignSetup()).FirstSessionSetupChecklist }));

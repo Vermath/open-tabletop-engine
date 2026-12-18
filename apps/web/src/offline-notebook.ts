@@ -11,7 +11,7 @@ export function notebookKey({ campaignId, userId, id, createdAt, role }: Campaig
   return prefix + JSON.stringify([campaignId, userId, id, createdAt, role]);
 }
 
-function eligible(seat: CampaignMemberInfo) {
+export function canUseNotebook(seat: CampaignMemberInfo) {
   return seat.active && seat.userId === seat.user.id && seat.permissions.includes("campaign.read")
     && seat.permissions.includes("journal.read");
 }
@@ -39,7 +39,7 @@ export function readOfflineNotebook() {
 
 export function allowOfflineNotebook(seat: CampaignMemberInfo) {
   try {
-    if (tableMount || !eligible(seat) || !activeOfflineUser(seat.userId)) return false;
+    if (tableMount || !canUseNotebook(seat) || !activeOfflineUser(seat.userId)) return false;
     const key = notebookKey(seat);
     if (localStorage.getItem(key) === sessionOnlyMarker) return false;
     localStorage.setItem(pointer, key);
@@ -61,7 +61,7 @@ export function reconcileOfflineNotebook(userId: string, campaigns: { id: string
   if (!key) return;
   const [campaign, author] = JSON.parse(key.slice(prefix.length)) as string[];
   if (author !== userId || !campaigns.some(c => c.id === campaign)
-    || (campaign === selectedId && !members?.some(seat => eligible(seat) && notebookKey(seat) === key))) {
+    || (campaign === selectedId && !members?.some(seat => canUseNotebook(seat) && notebookKey(seat) === key))) {
     forgetOfflineNotebook(key);
   }
 }

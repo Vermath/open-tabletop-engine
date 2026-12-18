@@ -69,15 +69,16 @@ test("a player joins the desktop relay, recovers a private note and sees shared 
       await book.getByRole("button", { name: "Add note", exact: true }).click();
       await note.fill(marker);
       await expect(book).toContainText("Draft saved on this device");
-      await player.reload();
-      await expectCurrentCampaign(player, campaign);
-      await selectInspectorPanel(player, "Journal");
-      await player.getByRole("button", { name: "My notes", exact: true }).click();
-      await expect(note).toHaveValue(marker);
       await book.getByRole("button", { name: "Files and storage" }).click();
       await expect(book).toContainText("before the host stops sharing");
       await expect(book.getByRole("checkbox", { name: "Open My notes offline" })).toHaveCount(0);
       await book.getByRole("button", { name: "Close my notes" }).click();
+      await selectInspectorPanel(player, "Chat");
+      // Routing disables the browser HTTP cache. Start in chat with a fresh
+      // page and don't open the notebook again until sharing has stopped.
+      await player.route("**/*", route => route.continue());
+      await player.reload();
+      await expectCurrentCampaign(player, campaign);
       await selectInspectorPanel(player, "Chat");
       await sendChat(player, shared);
       await expect(player.getByLabel("Chat messages")).toContainText(shared);
@@ -90,6 +91,10 @@ test("a player joins the desktop relay, recovers a private note and sees shared 
       await tools.click();
       await stop.scrollIntoViewIfNeeded();
       await expect(stop).toBeInViewport({ ratio: 1 });
+      const lateScripts: string[] = [];
+      player.on("request", request => {
+        if (request.resourceType() === "script") lateScripts.push(new URL(request.url()).pathname);
+      });
       await stop.click();
       await expect(share).toBeEnabled();
       await expect(copy).toBeDisabled();
@@ -121,6 +126,7 @@ test("a player joins the desktop relay, recovers a private note and sees shared 
       };
       expect(await download("Save draft file")).toBe(marker);
       expect(await download("Save backup")).toContain(marker + " entry");
+      expect(lateScripts).toEqual([]);
       expect(leaks).toEqual([]);
     } finally {
       await app.close();

@@ -116,6 +116,7 @@ import {
   LazyEncounterBuilderDialog as EncounterBuilderDialog,
   LazyCombatPanel as CombatPanel,
   LazyJournalPanel as JournalPanel,
+  useNotebookAccess,
   LazyWorldAtlasPanel as WorldAtlasPanel,
   LazyHandoutLibraryPanel as HandoutLibraryPanel,
   LazySessionDeskPanel as SessionDeskPanel,
@@ -511,6 +512,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const roster = useMemo(() => actorRoster(snapshot.actors, snapshot.tokens, selectedScene?.id, snapshot.assets),
     [snapshot.actors, snapshot.tokens, selectedScene?.id, snapshot.assets]);
   const { partyActors, adversaryActors } = roster;
+  const notebookAvailable = useNotebookAccess(deviceSeat);
   const personalNotes = useMemo(() => new Map<string, string>(), [currentUserId, sessionTransportEpoch]);
   const tokenNoteDrafts = useMemo<TokenNoteDrafts>(() => new Map(), [campaignId, currentUserId, sessionTransportEpoch,
     librarySeat?.id, librarySeat?.role, librarySeat?.createdAt, librarySeat?.updatedAt]);
@@ -3914,7 +3916,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               onHandoutsChange={(update) => { if (loreIsCurrent()) setHandouts(update); }} {...loreCallbacks} />}
             {tab === "journal" && (
               <JournalPanel
-                notebook={liveMember && snapshot.membershipScope?.sessionEpoch === sessionTransportEpoch ? {
+                notebook={notebookAvailable ? {
                   session: personalNotes, scenes: accessibleScenes,
                   openScene: (id) => { if (selectScene(id) && sceneWorkspaceHidden) toggleInspector(); },
                   openActor: (id) => { selectActor(id); selectInspectorTab("actors"); }

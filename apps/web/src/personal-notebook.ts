@@ -1,5 +1,6 @@
 import type { Actor, JournalEntry, Scene } from "@open-tabletop/core";
 import type { CampaignMemberInfo } from "./api.js";
+import { canUseNotebook } from "./offline-notebook.js";
 export { notebookKey } from "./offline-notebook.js";
 
 export interface NotebookContext {
@@ -39,7 +40,7 @@ export function notebookTargets(seat: CampaignMemberInfo, journals: JournalEntry
   function add(row: NoteTarget) {
     if (row.id && row.id.length <= 512) available.set(targetKey(row), row);
   }
-  if (!seat.active || seat.userId !== seat.user.id || !permissions.includes("campaign.read") || !permissions.includes("journal.read")) return available;
+  if (!canUseNotebook(seat)) return available;
   const owned = new Set(actors.filter((row) => row.campaignId === campaignId && row.ownerUserId === seat.userId).map((row) => row.id));
   for (const row of journals) {
     if (row.campaignId !== campaignId || row.kind === "folder") continue;

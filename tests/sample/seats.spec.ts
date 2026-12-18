@@ -110,6 +110,37 @@ test("the GM loads people and scene access tools only when opening those setting
   expect([...downloads]).toEqual(["campaign-people-panels", "scene-delegation-panel"]);
 });
 
+test("an open player seat can start a notebook after disconnecting without a prior visit or offline shortcut", async ({ page, context }) => {
+  const marker = "offline-" + crypto.randomUUID();
+  const sent = watchForSentText(page, marker);
+  const scripts = new Set<string>();
+  page.on("requestfinished", request => {
+    const section = new URL(request.url()).pathname.match(/\/assets\/(journal-panel|personal-notebook-panel)-[\w-]+\.js$/)?.[1];
+    if (section) scripts.add(section);
+  });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Join as player" })).toBeVisible();
+  expect([...scripts]).toEqual([]);
+  await page.getByRole("button", { name: "Join as player" }).click();
+  await expectEmberTable(page);
+  await expect.poll(() => [...scripts].sort()).toEqual(["journal-panel", "personal-notebook-panel"]);
+
+  const open = async () => {
+    await selectInspectorPanel(page, "Journal");
+    await page.getByRole("button", { name: "My notes", exact: true }).click();
+    return page.getByRole("dialog", { name: "My notes" });
+  };
+  await context.setOffline(true);
+  const editor = await open();
+  await editor.getByLabel("Personal note", { exact: true }).fill(marker);
+  await expect(editor).toContainText("Draft saved on this device");
+  await context.setOffline(false);
+  await page.reload();
+  await expectEmberTable(page);
+  await expect((await open()).getByLabel("Personal note", { exact: true })).toHaveValue(marker);
+  expect(sent).toEqual([]);
+});
+
 test("a player's messages follow them to a second browser but private notes and drafts stay on the first", async ({ page, browser, baseURL }) => {
   const marker = "private-" + crypto.randomUUID();
   const published = "I took the brass key " + crypto.randomUUID().slice(0, 8);

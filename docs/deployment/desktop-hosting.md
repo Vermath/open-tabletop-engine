@@ -68,7 +68,7 @@ pnpm --filter @open-tabletop/desktop dist --publish never
 Run `pnpm e2e:desktop` with Electron and Playwright Chromium installed. On a headless Linux worker use `xvfb-run -a -s "-screen 0 1536x1080x24" pnpm e2e:desktop`. The checks create temporary profiles and fictional tables, then remove them.
 
 - A full quit and restart verifies the same web address, personal notes and drafts, and the shared message in SQLite.
-- A local Wrangler instance handles an invitation and a phone-sized browser joins. The player reloads their notebook and sends chat. The host stops sharing at 200% zoom. The player checks the old link and exports a note and draft from the still-open table tab. No public relay is needed.
+- A local Wrangler instance handles an invitation and a phone-sized browser joins. The player reloads into chat with the browser HTTP cache disabled and sends a message. The host stops sharing at 200% zoom before the player returns to the notebook. The player checks the old link and exports a note and draft from the still-open table tab. No public relay is needed.
 - Five players share a single relay address with a desktop GM. They listen for the GM’s message, send chat together, save private drafts and reload all five profiles. They resume chat and check all 14 public lines on the host. The test checks for private writing in network requests, WebSocket frames and SQLite.
 
 These checks cover the development build. Verify signed installers and a real public relay separately.
