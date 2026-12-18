@@ -21,7 +21,7 @@ export function featureFor(geometry: Geometry, selection?: Selection): Feature |
 }
 
 export function setBarrierKind(wall: Wall, kind: WallKind): Wall {
-  const { open: _open, locked: _locked, ...line } = wall;
+  const { open: _open, locked: _locked, playerAccess: _access, ...line } = wall;
   return {
     ...line, kind, blocksVision: kind !== "window", blocksMovement: kind !== "terrain",
     ...(kind === "door" || kind === "window" ? { open: false } : {}),

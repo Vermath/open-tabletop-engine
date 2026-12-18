@@ -20,6 +20,7 @@ export type EngineEventType =
   | "scene.deleted"
   | "scene.activated"
   | "scene.levels.changed"
+  | "scene.doors.changed"
   | "token.created"
   | "token.updated"
   | "token.moved"

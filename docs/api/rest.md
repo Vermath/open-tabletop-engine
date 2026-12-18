@@ -391,6 +391,14 @@ GMs can opt a scene into [individual or shared map memory](../dogfood/map-memory
 
 GM seats can drag a journal entry or handout onto the map, or use **Place map pin** and enter scene coordinates. A marker opens its linked entry. The scene PATCH accepts `mapPin` with `id`, `label`, `x`, `y`, `targetType` (`journal` or `handout`), `targetId`, and `audience` (`gm` or `readers`). Sending the same ID moves or edits that marker. Sending `mapPin: { "remove": "<id>" }` removes it. Each request edits one pin and requires the scene's `expectedUpdatedAt`, an `Idempotency-Key`, and `scene.update`, `campaign.update`, and `token.reveal` permissions. Readers see shared markers only while they can read the scene and linked entry. GM markers also require `token.reveal`. Scoped scene archives include the linked entries. Human exports require access to the restricted content included in the selected scope.
 
+### Nearby doors and windows
+
+For [player-operated doors and windows](../dogfood/interactive-doors.md), editors with `scene.update` and `token.reveal` can set `Wall.playerAccess` to `gm` (default), `ask` or `operate`. An ordinary scene read by a player omits this setting. Use the current seat's vision response for `doorOffers` and private GM `doorPrompts`. The `open` flag on an offer describes the current state. On a prompt or action it describes the requested state.
+
+Submit `PATCH /api/v1/scenes/{sceneId}/walls/{wallId}` with an `Idempotency-Key` and only `expectedUpdatedAt` and `interaction`. The scene revision comes from the offer's vision response or the prompt's `sceneUpdatedAt`. For `interaction.action` of `use` or `ask`, include `tokenId`, `expectedTokenUpdatedAt` from the offer's `tokenUpdatedAt`, and the desired `open` boolean. For `withdraw`, `decline` or `approve`, include `requestId`. Only an explicit GM approval with `unlock: true` can unlock a requested door.
+
+Use a new key for each new intent, including asking again after a decline. Requests expire in two minutes. A `scene.doors.changed` event signals recipients to refresh vision. The server rechecks control, current revisions, range and live sight before applying an ordinary wall edit. Read-only previews and shared displays omit door actions. Campaign archives include wall access settings and exclude the private request queue.
+
 ### Area templates
 
 [Area templates](../dogfood/area-templates.md) use the scene annotation routes with `kind: "template"`, `templateShape` (`circle`, `line` or `cone`), scene-space `points` and optional `radius`. Optional fields include `templateSaveAbility`, `templateSaveDc`, `templateDamageFormula` and `templateDamageType`. Creating or updating a template calculates `affectedTokenIds` from current token positions. Moving a token alone leaves that snapshot intact. Reapply the current radius to refresh the list.

@@ -133,6 +133,7 @@ import { withDomBoardForCapture } from "./board-canvas-layers.js";
 import { TableDisplayControls } from "./table-display-controls.js";
 import { saveForegroundTile } from "./scene-foreground-client.js";
 import { sceneLevelControls } from "./scene-level-client.js";
+import { doorControls } from "./door-client.js";
 import { useTokenLamp } from "./use-token-lamp.js";
 import { hasLampMotion } from "./scene-motion.js";
 import { cardDeckEventUpdate, submitCardDeckMutation, type CardDeckMutation } from "./card-deck-actions.js";
@@ -941,6 +942,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       return "ignored";
     }
     if (!event || typeof event.type !== "string" || event.campaignId !== campaignId) return "ignored";
+    if (event.type === "scene.doors.changed") return "vision";
     const payload = event.payload;
     if (payload?.refreshRequired === true) { if (event.type.startsWith("handout.") || event.type.startsWith("actor.")) loreRealtimeRefreshPendingRef.current = true; return "snapshot"; }
     // Deleting a world detaches world-linked actors, journals, handouts, and
@@ -1357,6 +1359,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     disabled: playerPreview.open || blankCanvasDemoOpen,
   });
   const geometry = useSceneGeometry({
+    canManageDoors: hasPermission("token.reveal") && !blankCanvasDemoOpen,
     scene: selectedScene, asset: selectedMapAsset, tokens: snapshot.tokens, userId: currentUserId, live: workspaceMode === "live",
     canEdit: hasPermission("scene.update") && !playerPreview.open, disabled: sceneEditDirty, local: blankCanvasDemoOpen,
     selected: selectedOverlay, clearSelection: () => setSelectedOverlay(null), applySceneToSnapshot, runWorkspaceBoundAction, setStatus
@@ -4491,6 +4494,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 combatActive={Boolean(activeCombat)}
                 tableSignals={workspaceMode === "live" && !sceneWorkspaceHidden && liveMember?.permissions.includes("chat.read") ? tableSignals : undefined}
                 {...(!blankCanvasDemoOpen && !playerPreview.open && sceneLevelControls({ requests, refresh, selectScene, createScene, hasPermission, scenes: orderedScenes, currentSceneId: () => realtimeSelectionRef.current.sceneId }))}
+                {...(!blankCanvasDemoOpen && !playerPreview.open && doorControls({ requests, refresh, hasPermission, currentSceneId: () => realtimeSelectionRef.current.sceneId }))}
                 onSaveForeground={hasPermission("campaign.update") && hasPermission("scene.update") && hasPermission("token.reveal") && !blankCanvasDemoOpen && !playerPreview.open
                   ? async (scene, foregroundTile) => {
                     const request = currentWorkspaceRequestIdentity();

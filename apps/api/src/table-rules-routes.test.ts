@@ -197,6 +197,39 @@ describe("GM table rules", () => {
     } finally { await app.close(); }
   });
 
+  it("fires once for a player opening and a GM approval, never on a request or retry", async () => {
+    const { app, store, arm, current, post } = await harness();
+    try {
+      const floor = () => store.state.scenes[0]!;
+      const token = store.state.tokens[0]!;
+      Object.assign(token, { x: 650, y: 225, width: 50, height: 50 });
+      floor().fog = [];
+      floor().walls[0]!.playerAccess = "operate";
+      await arm(draft(door, { mode: "automatic", repeat: true }));
+      const write = (data: object, user: string, key: string = randomUUID()) =>
+        post(data, key, user, scenePath + "/walls/" + door.wallId, "PATCH");
+      const use = (action: "use" | "ask") => ({ expectedUpdatedAt: floor().updatedAt,
+        interaction: { action, open: true, tokenId: token.id, expectedTokenUpdatedAt: token.updatedAt } });
+      const command = use("use");
+      const first = await write(command, player, "player-opens");
+      expect(first.statusCode, first.body.slice(0, 300)).toBe(200);
+      expect((await write(command, player, "player-opens")).headers["idempotency-replayed"]).toBe("true");
+      expect((await current()).history).toHaveLength(1);
+      expect((await write({ open: false, playerAccess: "ask", expectedUpdatedAt: floor().updatedAt }, gm)).statusCode).toBe(200);
+      expect((await write(use("ask"), player)).statusCode).toBe(200);
+      expect((await current()).history).toHaveLength(1);
+      const approval = { expectedUpdatedAt: floor().updatedAt, interaction: { action: "approve", requestId: store.state.doorRequests[0]!.id } };
+      store.fail = true;
+      expect((await write(approval, gm)).statusCode).toBe(500);
+      expect(floor().walls[0]!.open).toBe(false);
+      expect(store.state.doorRequests).toHaveLength(1);
+      expect((await current()).history).toHaveLength(1);
+      expect((await write(approval, gm)).statusCode).toBe(200);
+      expect((await current()).history).toHaveLength(2);
+      expect(store.state.chat.filter((row) => row.body === shared)).toHaveLength(2);
+    } finally { await app.close(); }
+  });
+
   it("fires only on door opening and rolls back the action and source together on a failed flush", async () => {
     const { app, store, arm, current, toggle } = await harness();
     try {

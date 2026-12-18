@@ -433,7 +433,10 @@ import { rollFormulaWithFairness, verifyDiceRollRecord as verifyFairDiceRollReco
 import { applyHeroicInspirationReroll, heroicInspirationDieChoices } from "./heroic-inspiration.js";
 import { OperationsObservability, operationsMetricsEnabled } from "./operations-observability.js";
 import { containsForegroundData, foregroundContains, foregroundFitsScene, prepareForegroundEdit, projectForegroundTiles, resolveForeground, type ResolvedForeground } from "./scene-foreground.js";
-import { canManageMemory, configureMemory, memoryForScene, memorySeat, projectMemory, rememberSight, resetChangedSurface } from "./scene-memory.js";
+import { canManageMemory, configureMemory, memoryForScene, projectMemory, rememberSight, resetChangedSurface } from "./scene-memory.js";
+import { boardPlayerSeat, isTokenOwnedByUser } from "./board-seat.js";
+import { doorManager, doorOffers, doorPrompts, hasDoorAccess, validDoorAccess, withoutDoorActions } from "./door-offers.js";
+import { interactWithDoor, parseDoorInteraction } from "./door-interaction.js";
 import { canEditLamp, canUseLamp, isLampPatch, lampFrames, lampPatch, visibleLamps, type LampPatch } from "./token-lamp.js";
 import { fitsLevelArea, levelOffers, seatFloors } from "./scene-levels.js";
 import { applyLevelCommand } from "./scene-level-mutations.js";
@@ -3351,6 +3354,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const gridFields = normalizeSceneGridFields(request.body);
     if (!gridFields.ok) return badRequest(reply, gridFields.error);
     const userId = currentUserId(store, request.headers);
+    if (request.body.walls?.some((wall) => wall.playerAccess !== undefined)) {
+      if (!doorManager(store, userId!, request.params.campaignId)) return forbidden(reply, "Only a GM can set door access.");
+      if (!validDoorAccess(request.body.walls)) return badRequest(reply, "Invalid player door access.");
+    }
     const worldId = typeof request.body.worldId === "string" ? request.body.worldId : undefined;
     if (worldId && !store.state.worlds.some((world) => world.id === worldId && world.campaignId === request.params.campaignId)) {
       return badRequest(reply, "Scene worldId must reference a world in the same campaign");
@@ -3403,6 +3410,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (!source) return notFound(reply, "Scene not found");
       if (source.foregroundTiles?.length && !canManageForeground(store, userId, campaign.id)) return forbidden(reply, "Duplicating scenes with foreground areas requires campaign.update and token.reveal");
       if (source.levels && !canManageLevels(store, userId, campaign.id)) return forbidden(reply, "Only the GM can copy linked floors");
+      if (hasDoorAccess(source) && !doorManager(store, userId, campaign.id)) return forbidden(reply, "Only a GM can copy player door settings.");
       const readable = requireScenePermission(store, reply, request.headers, source, "scene.read");
       if (readable !== true) return readable;
       const revision = requireExpectedRevision(reply, { resourceType: "scene", resourceId: source.id, currentUpdatedAt: source.updatedAt, expectedUpdatedAt: value.expectedUpdatedAt, current: source, label: "Scene duplication source" });
@@ -3900,7 +3908,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         tokens,
         actors: withinCallerScope(snapshot.actors.filter((actor) => actorIds.has(actor.id)), requester.actors),
         assets: withinCallerScope(snapshot.assets.filter((asset) => assetIds.has(asset.id)), requester.assets),
-        vision: snapshot.vision ? { ...snapshot.vision, polygons: snapshot.vision.polygons.filter((polygon) => polygon.source !== "token" || tokenIds.has(polygon.sourceId)) } : undefined,
+        vision: snapshot.vision ? { ...withoutDoorActions(snapshot.vision), polygons: snapshot.vision.polygons.filter((polygon) => polygon.source !== "token" || tokenIds.has(polygon.sourceId)) } : undefined,
         chat: projection ? [] : withinCallerScope(snapshot.chat.filter((message) => message.visibility === "public" || message.userId === requesterUserId || message.recipientUserIds.includes(requesterUserId)), requester.chat),
         combats: projection ? [] : withinCallerScope(snapshot.combats.filter((combat) => combat.active), requester.combats).map((combat) => {
           const readable = requester.combats.find((candidate) => candidate.id === combat.id)!;
@@ -3943,7 +3951,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (memoryForScene(store.state, scene) && !canManageMemory(store, userId, campaignId)) return forbidden(reply, "Only a GM can preview player discoveries");
       viewerId = previewUserId;
     }
-    if (!request.query.includeTokens) return visionSnapshotForUser(store, viewerId, campaignId, scene);
+    const view = (cache?: TokenVisibilityCache) => {
+      const vision = visionSnapshotForUser(store, viewerId, campaignId, scene, cache);
+      return viewerId === userId ? vision : withoutDoorActions(vision);
+    };
+    if (!request.query.includeTokens) return view();
     if (!canCampaign(store, userId, campaignId, "token.read") || !canCampaign(store, viewerId, campaignId, "token.read")) return forbidden(reply, "Token read permission required");
     const cache = createTokenVisibilityCache();
     const sceneTokens = store.state.tokens.filter((token) => token.sceneId === scene.id);
@@ -3951,7 +3963,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const imageIds = new Set(visibleTokens.flatMap((token) => token.imageAssetId ? [token.imageAssetId] : []));
     const foregroundImages = new Set(scene.foregroundTiles?.flatMap((tile) => tile.kind === "image" && tile.imageAssetId && (tile.audience === "players" || canManageForeground(store, viewerId, campaignId)) ? [tile.imageAssetId] : []));
     return {
-      ...visionSnapshotForUser(store, viewerId, campaignId, scene, cache),
+      ...view(cache),
       sceneUpdatedAt: scene.updatedAt,
       visibleTokens,
       ...(foregroundImages.size ? { visibleForegroundAssets: store.state.assets.filter((asset) => asset.campaignId === campaignId && foregroundImages.has(asset.id) && isPresentationImage(asset)) } : {}),
@@ -4171,6 +4183,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalizedBody = normalizeScenePatch(request.body);
     if (!normalizedBody.ok) return badRequest(reply, normalizedBody.error);
     const body = normalizedBody.value;
+    if (body.walls && (hasDoorAccess(body) || hasDoorAccess(scene))) {
+      if (!doorManager(store, userId!, campaignId)) return forbidden(reply, "Only a GM can set door access.");
+      if (!validDoorAccess(body.walls)) return badRequest(reply, "Invalid player door access.");
+    }
     if ((body.width || body.height) && scene.foregroundTiles?.some((tile) => !foregroundFitsScene(tile, body.width ?? scene.width, body.height ?? scene.height))) return badRequest(reply, "Move foreground areas inside the new map bounds before resizing");
     if ((body.width || body.height) && scene.levels?.links.some((link) => !fitsLevelArea(link, body.width ?? scene.width, body.height ?? scene.height))) return badRequest(reply, "Move the landings inside the new map bounds first");
     if ((body.walls || body.lights) && exceedsSceneVisionBudget(body.walls ?? scene.walls, body.lights ?? scene.lights, store.state.tokens, scene.id)) throw new SceneVisionBudgetError();
@@ -4247,6 +4263,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (JSON.stringify(privateState(scene.annotations)) !== JSON.stringify(privateState(previous))) return forbidden(reply, "Undoing GM annotation changes requires token.reveal permission");
     }
     const undoState = scene.sceneEditHistory?.at(-1)?.state;
+    if (undoState && !doorManager(store, userId, campaignId) && (hasDoorAccess(scene) || hasDoorAccess(undoState)) &&
+        JSON.stringify(undoState.walls) !== JSON.stringify(scene.walls)) return forbidden(reply, "Only a GM can restore player door settings.");
     if (undoState && scene.levels?.links.some((link) => !fitsLevelArea(link, undoState.width, undoState.height))) return conflict(reply, "Move the landings inside the previous map bounds before undoing this edit");
     if (undoState && !canManageForeground(store, userId, campaignId) && JSON.stringify(scene.foregroundTiles ?? []) !== JSON.stringify(undoState.foregroundTiles ?? [])) return forbidden(reply, "Undoing foreground edits requires campaign.update and token.reveal");
     const undone = undoSceneEdit(scene, store.state.tokens);
@@ -4552,7 +4570,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return scene;
   });
 
-  app.post<{ Params: { sceneId: string }; Body: { x1: number; y1: number; x2: number; y2: number; blocksVision?: boolean; blocksMovement?: boolean; kind?: WallKind; open?: boolean; locked?: boolean } }>("/api/v1/scenes/:sceneId/walls", async (request, reply) => {
+  app.post<{ Params: { sceneId: string }; Body: WallEditInput }>("/api/v1/scenes/:sceneId/walls", async (request, reply) => {
     const campaignId = campaignIdForScene(store, request.params.sceneId);
     if (!campaignId) return notFound(reply, "Scene not found");
     const userId = requireUser(store, reply, request.headers);
@@ -4561,6 +4579,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
     if (allowed !== true) return allowed;
     if (scene.walls.length >= MAX_SCENE_WALLS) return badRequest(reply, `Scene walls are limited to ${MAX_SCENE_WALLS}`);
+    if (request.body?.interaction !== undefined) return badRequest(reply, "Use an existing door or window.");
+    if (request.body?.playerAccess !== undefined && !doorManager(store, userId, campaignId)) return forbidden(reply, "Only a GM can set door access.");
     const normalized = normalizeWallPatch(request.body ?? {});
     if ("error" in normalized) return badRequest(reply, normalized.error);
     if (normalized.patch.x1 === undefined || normalized.patch.y1 === undefined || normalized.patch.x2 === undefined || normalized.patch.y2 === undefined) {
@@ -4568,7 +4588,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     const kind: WallKind = normalized.patch.kind ?? "wall";
     const defaults = wallDefaultsForKind(kind);
-    const wall = { id: createId("wall"), x1: normalized.patch.x1, y1: normalized.patch.y1, x2: normalized.patch.x2, y2: normalized.patch.y2, blocksVision: normalized.patch.blocksVision ?? defaults.blocksVision, blocksMovement: normalized.patch.blocksMovement ?? defaults.blocksMovement, kind, ...(kind === "door" || kind === "window" ? { open: normalized.patch.open ?? false } : {}), ...(normalized.patch.locked === undefined ? {} : { locked: normalized.patch.locked }) };
+    const wall = { id: createId("wall"), x1: normalized.patch.x1, y1: normalized.patch.y1, x2: normalized.patch.x2, y2: normalized.patch.y2, blocksVision: normalized.patch.blocksVision ?? defaults.blocksVision, blocksMovement: normalized.patch.blocksMovement ?? defaults.blocksMovement, kind, ...(kind === "door" || kind === "window" ? { open: normalized.patch.open ?? false } : {}), ...(normalized.patch.locked === undefined ? {} : { locked: normalized.patch.locked }), ...(normalized.patch.playerAccess ? { playerAccess: normalized.patch.playerAccess } : {}) };
+    if (!validDoorAccess([wall])) return badRequest(reply, "Invalid player door access.");
     if (exceedsSceneVisionBudget([...scene.walls, wall], scene.lights, store.state.tokens, scene.id)) throw new SceneVisionBudgetError();
     captureSceneEditSnapshot(scene, userId, "scene.wall.create");
     scene.walls.push(wall);
@@ -4579,17 +4600,43 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return scene;
   });
 
-  app.patch<{ Params: { sceneId: string; wallId: string }; Body: Partial<Pick<Wall, "x1" | "y1" | "x2" | "y2" | "blocksVision" | "blocksMovement" | "kind" | "open" | "locked">> }>("/api/v1/scenes/:sceneId/walls/:wallId", async (request, reply) => {
+  app.patch<{ Params: { sceneId: string; wallId: string }; Body: WallEditInput }>("/api/v1/scenes/:sceneId/walls/:wallId", async (request, reply) => {
     const campaignId = campaignIdForScene(store, request.params.sceneId);
     if (!campaignId) return notFound(reply, "Scene not found");
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
-    const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
+    const interaction = parseDoorInteraction(request.body);
+    if (request.body?.interaction !== undefined && !interaction) return badRequest(reply, "Use one door action without other edits.");
+    const review = interaction?.action === "approve" || interaction?.action === "decline";
+    const allowed = !interaction || review ? requireScenePermission(store, reply, request.headers, scene, "scene.update")
+      : requireCampaignPermission(store, reply, request.headers, campaignId, "token.move");
     if (allowed !== true) return allowed;
+    if ((review || request.body?.playerAccess !== undefined) && !doorManager(store, userId, campaignId)) return forbidden(reply, "Only a GM can set door access.");
+    if (interaction && !canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
     const wall = scene.walls.find((item) => item.id === request.params.wallId);
     if (!wall) return notFound(reply, "Wall not found");
-    const normalized = normalizeWallPatch(request.body ?? {}, wall);
+    if (!interaction && wall.playerAccess !== undefined && !doorManager(store, userId, campaignId)) return forbidden(reply, "Only a GM can edit a player door.");
+    let changes = request.body ?? {};
+    if (interaction) {
+      if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Door actions require an Idempotency-Key header.");
+      const revision = requireExpectedRevision(reply, { resourceType: "scene", resourceId: scene.id, current: { id: scene.id, updatedAt: scene.updatedAt },
+        currentUpdatedAt: scene.updatedAt, expectedUpdatedAt: request.body.expectedUpdatedAt, label: "Door action" });
+      if (revision !== true) return revision;
+      const result = interactWithDoor({
+        store, scene, userId, wall, command: interaction,
+        offers: (player) => visionSnapshotForUser(store, player, campaignId, scene).doorOffers,
+      });
+      if ("error" in result) return conflict(reply, result.error);
+      if ("queued" in result) {
+        appendServerAuditLog(store, userId, { campaignId, action: "scene.door." + interaction.action, targetType: "wall", targetId: wall.id, after: { sceneId: scene.id } });
+        store.save();
+        broadcast(createEvent({ campaignId, type: "scene.doors.changed", targetId: campaignId, payload: { refreshRequired: true } }));
+        return scenePayloadForUser(store, userId, scene);
+      }
+      changes = result.patch;
+    }
+    const normalized = normalizeWallPatch(changes, wall);
     if ("error" in normalized) {
       appendRenderingAuthoringFailureAudit(store, userId, { campaignId, sceneId: scene.id, attemptedAction: "scene.wall.update", targetType: "wall", targetId: wall.id, reason: "invalid_wall_update", message: normalized.error });
       store.save();
@@ -4604,6 +4651,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       normalized.patch.blocksMovement ??= true;
     }
     const candidate = { ...wall, ...normalized.patch };
+    if (!validDoorAccess([candidate])) return badRequest(reply, "Invalid player door access.");
     if (Math.hypot(candidate.x2 - candidate.x1, candidate.y2 - candidate.y1) < 0.001) {
       appendRenderingAuthoringFailureAudit(store, userId, { campaignId, sceneId: scene.id, attemptedAction: "scene.wall.update", targetType: "wall", targetId: wall.id, reason: "invalid_wall_update", message: "Wall endpoints must not be identical" });
       store.save();
@@ -4613,11 +4661,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (exceedsSceneVisionBudget(scene.walls.map((item) => item === wall ? candidate : item), scene.lights, store.state.tokens, scene.id)) throw new SceneVisionBudgetError();
     captureSceneEditSnapshot(scene, userId, "scene.wall.update");
     Object.assign(wall, normalized.patch);
-    scene.updatedAt = nowIso();
+    scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
+    if (store.state.doorRequests.some((request) => request.sceneId === scene.id)) {
+      store.state.doorRequests = store.state.doorRequests.filter((request) => request.sceneId !== scene.id);
+      broadcast(createEvent({ campaignId, type: "scene.doors.changed", targetId: campaignId, payload: { refreshRequired: true } }));
+    }
     appendServerAuditLog(store, userId, { campaignId, action: "scene.wall.update", targetType: "wall", targetId: wall.id, before: { sceneId: scene.id, wall: before }, after: { sceneId: scene.id, wall: { ...wall } } });
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
-    return scene;
+    return interaction ? scenePayloadForUser(store, userId, scene) : scene;
   });
 
   app.delete<{ Params: { sceneId: string; wallId: string } }>("/api/v1/scenes/:sceneId/walls/:wallId", async (request, reply) => {
@@ -4630,6 +4682,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (allowed !== true) return allowed;
     const index = scene.walls.findIndex((item) => item.id === request.params.wallId);
     if (index < 0) return notFound(reply, "Wall not found");
+    if (scene.walls[index]?.playerAccess !== undefined && !doorManager(store, userId, campaignId)) return forbidden(reply, "Only a GM can remove a player door.");
     captureSceneEditSnapshot(scene, userId, "scene.wall.delete");
     const deleted = scene.walls.splice(index, 1)[0]!;
     scene.updatedAt = nowIso();
@@ -16624,6 +16677,7 @@ function prepareProposalChanges(store: StateStore, campaignId: string, userId: s
     const change = proposalChangeFromInput(rawChange);
     if (!change) return { error: "invalid_proposal_change", message: `Proposal change ${index + 1} is invalid` };
     if (change.entity === "scene" && containsForegroundData(change.data)) return { error: "invalid_proposal_change", message: "Edit the foreground through the scene foreground command" };
+    if (change.entity === "scene" && hasDoorAccess(change.data)) return { error: "invalid_proposal_change", message: "Set player access directly on a door or window." };
     if (change.entity === "scene" && ("levels" in change.data || "occupiedLevel" in change.data)) return { error: "invalid_proposal_change", message: "Edit passages through the levels command" };
     if (change.entity === "scene" && "mapPins" in change.data) return { error: "invalid_proposal_change", message: "Edit map pins through the scene map pin command" };
     changes.push(change);
@@ -17947,7 +18001,9 @@ function wallDefaultsForKind(kind: WallKind): Pick<Wall, "blocksVision" | "block
   return { blocksVision: true, blocksMovement: true };
 }
 
-function normalizeWallPatch(body: Partial<Pick<Wall, "x1" | "y1" | "x2" | "y2" | "blocksVision" | "blocksMovement" | "kind" | "open" | "locked">>, current?: Wall): { patch: Partial<Wall> } | { error: string } {
+type WallEditInput = Partial<Omit<Wall, "id">> & { interaction?: unknown; expectedUpdatedAt?: string };
+
+function normalizeWallPatch(body: WallEditInput, current?: Wall): { patch: Partial<Wall> } | { error: string } {
   const patch: Partial<Wall> = {};
   for (const key of ["x1", "y1", "x2", "y2"] as const) {
     if (body[key] === undefined) continue;
@@ -17964,8 +18020,14 @@ function normalizeWallPatch(body: Partial<Pick<Wall, "x1" | "y1" | "x2" | "y2" |
     if (body.blocksMovement === undefined) patch.blocksMovement = defaults.blocksMovement;
     if (body.kind !== "door" && body.kind !== "window") patch.open = undefined;
     if (body.kind !== "door") patch.locked = undefined;
+    if (current && body.kind !== current.kind) patch.playerAccess = undefined;
   }
   const kind = body.kind ?? current?.kind ?? "wall";
+  if (body.playerAccess !== undefined) {
+    if (kind !== "door" && kind !== "window") return { error: "Only doors and windows accept player access." };
+    if (!["operate", "ask", "gm"].includes(body.playerAccess)) return { error: "Choose a player door access setting." };
+    patch.playerAccess = body.playerAccess;
+  }
   if (body.locked !== undefined) {
     if (typeof body.locked !== "boolean" || kind !== "door") return { error: "Only doors accept a boolean lock state" };
     patch.locked = body.locked;
@@ -19842,7 +19904,7 @@ function rememberSceneSight(store: StateStore, scene: Scene, travellers: Token[]
   if (!present.length) return;
   const cache = createTokenVisibilityCache();
   rememberSight(store.state, scene, present,
-    (userId) => isActiveUserId(store, userId) && !canReadHiddenTokens(store, userId, scene.campaignId) && Boolean(memorySeat(store, userId, scene)),
+    (userId) => !canReadHiddenTokens(store, userId, scene.campaignId) && Boolean(boardPlayerSeat(store, userId, scene)),
     (userId, token) => isTokenOwnedByUser(store, userId, token),
     (userId, tokens) => {
       const visibility = sceneVisibilityForCache(store, scene, cache);
@@ -19924,10 +19986,6 @@ function isScenePositionVisible(store: StateStore, userId: string, scene: Scene,
   return isPointVisibleInSceneVision(center, liveSight(store, userId, scene, visibility, covered, sceneTokens));
 }
 
-function isTokenOwnedByUser(store: StateStore, userId: string, token: Token): boolean {
-  return Boolean(token.ownerUserIds?.includes(userId) || (token.actorId && store.state.actors.some((actor) => actor.id === token.actorId && actor.ownerUserId === userId)));
-}
-
 function characterOfferIsAuthorized(store: StateStore, actor: Actor): boolean {
   if (actor.characterClaimOffered !== true) return false;
   // A starter-created offer belongs to the campaign owner.
@@ -20000,12 +20058,22 @@ function visionSnapshotForUser(store: StateStore, userId: string, campaignId: st
     ? [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...lightPolygons] : lightPolygons };
   if (strict) snapshot.strictVisibility = true;
   if (memory) {
-    const seat = restricted && isActiveUserId(store, userId) ? memorySeat(store, userId, scene) : undefined;
+    const seat = restricted ? boardPlayerSeat(store, userId, scene) : undefined;
     snapshot.mapMemory = projectMemory(memory, scene, seat, snapshot.polygons, overhead?.covered ?? []);
   }
   if (scene.levels && canCampaign(store, userId, campaignId, "token.move") && canCampaign(store, userId, campaignId, "token.read")) {
     const offers = levelOffers(store.state, scene, snapshot);
     if (offers.length) snapshot.levelOffers = offers;
+  }
+  if (restricted) {
+    const offers = doorOffers(store, userId, scene, snapshot, overhead?.covered ?? []);
+    if (offers.length) {
+      snapshot.sceneUpdatedAt = scene.updatedAt;
+      snapshot.doorOffers = offers;
+    }
+  } else {
+    const prompts = doorPrompts(store, userId, campaignId);
+    if (prompts.length) snapshot.doorPrompts = prompts;
   }
   return snapshot;
 }
@@ -20878,6 +20946,10 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
   if (!userId || !canCampaign(store, userId, event.campaignId, "campaign.read")) return undefined;
   if (event.type === "scene.levels.changed") return canCampaign(store, userId, event.campaignId, "scene.read")
     ? redactedRealtimeEvent(event, { refreshRequired: true }) : undefined;
+  if (event.type === "scene.doors.changed") {
+    const pending = store.state.doorRequests.some((row) => row.campaignId === event.campaignId && row.userId === userId && Date.parse(row.expiresAt) > Date.now());
+    return pending || doorManager(store, userId, event.campaignId) ? redactedRealtimeEvent(event, { refreshRequired: true }) : undefined;
+  }
   if (event.type.startsWith("campaign.member.") && isRecord(event.payload) && "source" in event.payload && !canCampaign(store, userId, event.campaignId, "campaign.update")) {
     return redactedRealtimeEvent(event, publicCampaignMember(event.payload));
   }
@@ -21043,7 +21115,7 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
       return event.type === "scene.activated" && readableScene.levels ? levelRefreshEvent(event) : undefined;
     }
     if (!readableScene && !canAccessPreparedScenes(store, userId, event.campaignId)) return undefined;
-    if (scene && (Array.isArray(scene.annotations) || Array.isArray(scene.foregroundTiles) || scene.levels)) return redactedRealtimeEvent(event, scenePayloadForUser(store, userId, scene as Scene));
+    if (scene && (Array.isArray(scene.annotations) || Array.isArray(scene.foregroundTiles) || scene.levels || Array.isArray(scene.walls))) return redactedRealtimeEvent(event, scenePayloadForUser(store, userId, scene as Scene));
     if (scene && "fogHistory" in scene && !canCampaign(store, userId, event.campaignId, "token.reveal")) {
       const { fogHistory: _fogHistory, ...playerScene } = scene;
       return { ...event, payload: withoutSceneEditHistory(playerScene as Scene) };
@@ -22897,6 +22969,10 @@ function canManageLevels(store: StateStore, userId: string, campaignId: string):
 function canExportLinkedSceneContent(store: StateStore, userId: string, archive: CampaignArchive): boolean {
   const campaignId = archive.manifest.campaignId;
   if (archive.data.tableRules.some((board) => board.rules.length) && !ruleManager(store, campaignId, userId)) return false;
+  if (!doorManager(store, userId, campaignId) && (archive.data.scenes.some(hasDoorAccess) ||
+    archive.data.proposals.some((proposal) => [...proposal.changesJson, ...(proposal.inverseChangesJson ?? [])].some(
+      (change) => change.entity === "scene" && hasDoorAccess(change.data)) ||
+      proposal.revertGuardsJson?.some((guard) => guard.entity === "scene" && hasDoorAccess(guard.expected))))) return false;
   if (!canManageLevels(store, userId, campaignId) && (archive.data.scenes.some((scene) => scene.levels) ||
     archive.data.proposals.some((proposal) => [...proposal.changesJson, ...(proposal.inverseChangesJson ?? [])].some(
       (change) => change.entity === "scene" && "levels" in change.data) ||
@@ -22940,6 +23016,9 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
     const { levels: _levels, activationHistory: _activations, ...visible } = result;
     const occupied = !scene.active && seatFloors(store.state, scene.campaignId, userId)?.has(scene.id);
     result = occupied ? { ...visible, occupiedLevel: true } : visible;
+  }
+  if (hasDoorAccess(result) && !doorManager(store, userId, scene.campaignId)) {
+    result = { ...result, walls: result.walls.map(({ playerAccess: _access, ...wall }) => wall) };
   }
   if (reveal) return result;
   // Fog history records hidden and since-removed fog geometry; it is GM data, like GET /fog/history.
@@ -22998,17 +23077,18 @@ function projectSceneResponseForUser(store: StateStore, userId: string, payload:
     })) : [];
     const projected = sceneCampaignId ? scenePayloadForUser(store, userId, {
       ...data, id: sceneId ?? "", campaignId: sceneCampaignId,
+      ...(data.walls !== undefined ? { walls: Array.isArray(data.walls) ? data.walls.filter(isRecord) : [] } : {}),
       annotations: annotationRecords(data.annotations),
       ...(data.annotationHistory !== undefined ? { annotationHistory: annotationRecords(data.annotationHistory) } : {}),
     } as unknown as Scene) : undefined;
-    for (const key of ["levels", "foregroundTiles", "mapPins", "annotations", "annotationHistory", "sceneEditHistory", "fogHistory"] as const) {
+    for (const key of ["walls", "levels", "foregroundTiles", "mapPins", "annotations", "annotationHistory", "sceneEditHistory", "fogHistory"] as const) {
       if (data[key] === undefined) continue;
       if (projected && key in projected) projectedData[key] = projected[key];
       else delete projectedData[key];
     }
     return { ...payload, data: projectedData };
   }
-  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.annotations) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels))) return scenePayloadForUser(store, userId, payload as unknown as Scene);
+  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.annotations) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels) || hasDoorAccess(payload))) return scenePayloadForUser(store, userId, payload as unknown as Scene);
   // Include proposal wrappers and rollback guards: their expected scenes are
   // authoritative internally, but must use the same caller projection on the wire.
   let result = payload;
@@ -24266,6 +24346,7 @@ function removeCampaignRecords(store: StateStore, campaignId: string): void {
   store.state.worlds = store.state.worlds.filter((item) => item.campaignId !== campaignId);
   store.state.scenes = store.state.scenes.filter((item) => item.campaignId !== campaignId);
   store.state.sceneMemories = store.state.sceneMemories.filter((item) => item.campaignId !== campaignId);
+  store.state.doorRequests = store.state.doorRequests.filter((item) => item.campaignId !== campaignId);
   store.state.assets = store.state.assets.filter((item) => item.campaignId !== campaignId);
   store.state.tokens = store.state.tokens.filter((item) => !sceneIds.has(item.sceneId));
   store.state.actors = store.state.actors.filter((item) => item.campaignId !== campaignId);
@@ -24305,6 +24386,7 @@ function removeSceneRecords(store: StateStore, sceneId: string): void {
 
   store.state.scenes = store.state.scenes.filter((item) => item.id !== sceneId);
   store.state.sceneMemories = store.state.sceneMemories.filter((item) => item.sceneId !== sceneId);
+  store.state.doorRequests = store.state.doorRequests.filter((item) => item.sceneId !== sceneId);
   store.state.tokens = store.state.tokens.filter((item) => item.sceneId !== sceneId);
   store.state.chat = store.state.chat.filter((item) => item.sceneId !== sceneId);
   store.state.fogPresets = store.state.fogPresets.filter((item) => item.sourceSceneId !== sceneId);

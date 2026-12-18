@@ -6,6 +6,7 @@ import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, isTokenLamp, ma
 import { validArchivedTableRules } from "./table-rules-validation.js";
 import { validArchivedTableClock } from "./table-tools.js";
 import { validForegroundCollection } from "./scene-foreground.js";
+import { validDoorAccess } from "./door-offers.js";
 import { pairedLink, validArchivedLevels } from "./scene-levels.js";
 import type { Scene } from "@open-tabletop/core";
 import { createHash } from "node:crypto";
@@ -261,6 +262,9 @@ export function validateCampaignArchiveShape(
     if (collection === "sceneMemories" && records.length > 0) {
       return { ok: false, error: "Map memories belong to the original table" };
     }
+    if (collection === "doorRequests" && records.length > 0) {
+      return { ok: false, error: "Live door requests belong to the original table" };
+    }
     if (collection === "campaignArchiveImportOperations" && records.length > 0) {
       return { ok: false, error: "Campaign archive operational recovery data is not portable" };
     }
@@ -471,6 +475,9 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
     }
     if (record.mapPins !== undefined && !validMapPinCollection(record.mapPins)) return "mapPins must contain valid distinct journal or handout pins";
     for (const gridState of sceneStates(record)) {
+      if (Array.isArray(gridState.walls) && (!gridState.walls.every(isRecord) || !validDoorAccess(gridState.walls as unknown as Scene["walls"]))) {
+        return "walls must contain valid player door access settings";
+      }
       if (gridState.weather !== undefined && !isSceneWeather(gridState.weather)) return "weather needs a supported effect and intensity from 1 to 100";
       if (gridState.difficultTerrain !== undefined) {
         const terrain = gridState.difficultTerrain;

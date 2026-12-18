@@ -10,6 +10,7 @@ interface Props {
   geometry: Geometry;
   feature?: Feature;
   join: boolean;
+  canManageDoors?: boolean;
   width: number;
   onSelect(selection?: Selection): void;
   onChange(change: Change): void;
@@ -38,7 +39,7 @@ function Check({ label, checked, onCheck, disabled }: { label: string; checked: 
     onChange={(event) => onCheck(event.target.checked)} />{label}</label>;
 }
 
-function BarrierSettings({ scene, geometry, feature: wall, width, onChange, join }: Props & { feature: Wall }) {
+function BarrierSettings({ scene, geometry, feature: wall, width, onChange, join, canManageDoors }: Props & { feature: Wall }) {
   const kind = wall.kind ?? "wall";
   const patch = (changes: Partial<Wall>) => onChange(update(geometry, { ...wall, ...changes }, join));
   const door = kind === "door";
@@ -56,6 +57,16 @@ function BarrierSettings({ scene, geometry, feature: wall, width, onChange, join
     {door || kind === "window" ? <div>
       <Check label={door ? "Open door" : "Open window"} checked={!!wall.open} disabled={wall.locked} onCheck={(open) => patch({ open })} />
       {door && <Check label="Lock door" checked={!!wall.locked} onCheck={(locked) => patch({ locked, open: locked ? false : !!wall.open })} />}
+      {canManageDoors && <label className="trace-detail">Player access
+        <select value={wall.playerAccess ?? "gm"} onChange={(event) => patch({ playerAccess: event.target.value as Wall["playerAccess"] })}>
+          <option value="gm">GM only</option>
+          <option value="ask">Ask GM</option>
+          <option value="operate">Nearby players</option>
+        </select>
+      </label>}
+      {wall.playerAccess === "ask" ? <p>Players in reach can ask you privately. {wall.locked && "Approval unlocks and opens this door."}</p> :
+        wall.playerAccess === "operate" && <p>{wall.locked ? "Players see a lock. Only a GM can unlock it." :
+          "A player can open or close it with a nearby token in clear sight."}</p>}
     </div> : <div className="trace-actions">
       <button type="button" className="ghost-button" onClick={() => onChange(fitPortal(geometry, wall, midpoint(wall), "door", width))}>
         <DoorOpen size={15} /> Insert door

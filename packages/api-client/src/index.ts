@@ -172,6 +172,7 @@ import type {
   VisionPointSample,
   VisionSnapshot,
   Wall,
+  DoorInteraction,
   World,
   WorldRecord,
   WorldRelation,
@@ -3683,7 +3684,7 @@ export class OpenTabletopClient {
   async updateWall(
     sceneId: string,
     wallId: string,
-    input: Partial<Wall> & { expectedUpdatedAt: string },
+    input: (Partial<Wall> | { interaction: DoorInteraction }) & { expectedUpdatedAt: string },
     idempotencyKey: string,
   ): Promise<Scene> {
     return this.patch(routes.sceneWall(sceneId, wallId), input, {

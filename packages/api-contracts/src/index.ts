@@ -6650,6 +6650,8 @@ const componentSchemas = {
       foreground: schemaRef("SceneForegroundView"),
       visibleForegroundAssets: arrayOf(schemaRef("MapAsset")),
       levelOffers: arrayOf(schemaRef("SceneLevelOffer")),
+      doorOffers: arrayOf(schemaRef("DoorOffer")),
+      doorPrompts: arrayOf(schemaRef("DoorPrompt")),
       mapMemory: schemaRef("SceneMemoryView"),
       strictVisibility: { type: "boolean" },
     },
@@ -6680,6 +6682,49 @@ const componentSchemas = {
       blockedBy: arrayOf({ type: "object", additionalProperties: true }),
     },
   },
+  DoorInteraction: {
+    description: "Standalone wall PATCH. The server rechecks the traveller, reach, sight and authority on every action.",
+    oneOf: [
+      {
+        type: "object", additionalProperties: false, required: ["action", "tokenId", "expectedTokenUpdatedAt", "open"],
+        properties: {
+          action: { type: "string", enum: ["use", "ask"] }, tokenId: idSchema,
+          expectedTokenUpdatedAt: dateTimeSchema, open: { type: "boolean" },
+        },
+      },
+      {
+        type: "object", additionalProperties: false, required: ["action", "requestId"],
+        properties: { action: { const: "approve" }, requestId: idSchema, unlock: { type: "boolean" } },
+      },
+      {
+        type: "object", additionalProperties: false, required: ["action", "requestId"],
+        properties: { action: { type: "string", enum: ["decline", "withdraw"] }, requestId: idSchema },
+      },
+    ],
+  },
+  DoorOffer: {
+    type: "object", additionalProperties: false,
+    required: ["wallId", "tokenId", "tokenUpdatedAt", "kind", "access", "open", "locked", "x", "y"],
+    properties: {
+      wallId: idSchema, tokenId: idSchema, tokenUpdatedAt: dateTimeSchema, kind: { type: "string", enum: ["door", "window"] },
+      access: { type: "string", enum: ["operate", "ask"] }, open: { type: "boolean" }, locked: { type: "boolean" },
+      x: { type: "number" }, y: { type: "number" },
+      request: {
+        type: "object", additionalProperties: false, required: ["id", "expiresAt", "declined"],
+        properties: { id: idSchema, expiresAt: dateTimeSchema, declined: { type: "boolean" } },
+      },
+    },
+  },
+  DoorPrompt: {
+    type: "object", additionalProperties: false,
+    required: ["id", "wallId", "sceneId", "sceneName", "sceneUpdatedAt", "tokenName", "playerName", "kind", "open", "locked", "expiresAt", "x", "y"],
+    properties: {
+      id: idSchema, wallId: idSchema, sceneId: idSchema, sceneName: stringSchema, sceneUpdatedAt: dateTimeSchema,
+      x: { type: "number" }, y: { type: "number" },
+      tokenName: stringSchema, playerName: stringSchema, kind: { type: "string", enum: ["door", "window"] },
+      open: { type: "boolean" }, locked: { type: "boolean" }, expiresAt: dateTimeSchema,
+    },
+  },
   Wall: {
     type: "object",
     additionalProperties: false,
@@ -6695,6 +6740,7 @@ const componentSchemas = {
       kind: { type: "string", enum: ["wall", "terrain", "door", "window"] },
       open: { type: "boolean" },
       locked: { type: "boolean" },
+      playerAccess: { type: "string", enum: ["gm", "ask", "operate"] },
     },
   },
   WallInput: {
@@ -6710,6 +6756,7 @@ const componentSchemas = {
       kind: { type: "string", enum: ["wall", "terrain", "door", "window"] },
       open: { type: "boolean" },
       locked: { type: "boolean" },
+      playerAccess: { type: "string", enum: ["gm", "ask", "operate"] },
     },
   },
   LightSource: {
@@ -15318,7 +15365,15 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "PATCH /api/v1/scenes/{sceneId}/walls/{wallId}": {
-    requestBody: jsonRequestBody(schemaRef("WallInput")),
+    requestBody: jsonRequestBody({
+      oneOf: [
+        schemaRef("WallInput"),
+        {
+          type: "object", additionalProperties: false, required: ["interaction"],
+          properties: { interaction: schemaRef("DoorInteraction") },
+        },
+      ],
+    }),
     responses: {
       "200": jsonResponse(
         "Updated scene with patched wall",

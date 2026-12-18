@@ -28,6 +28,7 @@ export interface EditorProps {
   asset?: MapAsset;
   tokens: Token[];
   selection?: Selection;
+  canManageDoors?: boolean;
   launcher?: HTMLElement;
   onSave(base: Scene, patch: TracePatch): Promise<void>;
   onClose(): void;
@@ -204,6 +205,7 @@ export default function GeometryDialog(props: EditorProps) {
             {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n} {n === 1 ? "cell" : "cells"} · {Number((n * cell).toFixed(2))} px</option>)}
           </select></label>}
         <GeometryInspector scene={base} geometry={geometry} feature={feature} join={settings.join} width={settings.width}
+          canManageDoors={props.canManageDoors}
           onSelect={select} onChange={(next) => { if (change(next)) choose("select"); }} />
         <p>Hold Alt for a free edit. Coordinates and light ranges use map pixels.</p>
       </section>

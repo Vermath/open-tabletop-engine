@@ -564,6 +564,55 @@ export type FogHistoryAction = "create" | "delete" | "undo";
 
 export type WallKind = "wall" | "terrain" | "door" | "window";
 
+/** Omitted on existing maps. Player use is opt-in per door or window. */
+export type DoorAccess = "gm" | "ask" | "operate";
+
+export type DoorInteraction =
+  | { action: "use" | "ask"; tokenId: ID; expectedTokenUpdatedAt: string; open: boolean }
+  | { action: "approve"; requestId: ID; unlock?: boolean }
+  | { action: "decline" | "withdraw"; requestId: ID };
+
+export interface DoorOffer extends VisionPoint {
+  wallId: ID;
+  kind: "door" | "window";
+  tokenId: ID;
+  tokenUpdatedAt: string;
+  access: "operate" | "ask";
+  open: boolean;
+  locked: boolean;
+  request?: { id: ID; expiresAt: string; declined: boolean };
+}
+
+/** A private review receipt for a scene editor. No general scene read carries requests. */
+export interface DoorPrompt extends VisionPoint {
+  id: ID;
+  sceneId: ID;
+  sceneName: string;
+  sceneUpdatedAt: string;
+  tokenName: string;
+  playerName: string;
+  wallId: ID;
+  kind: "door" | "window";
+  open: boolean;
+  locked: boolean;
+  expiresAt: string;
+}
+
+export interface StoredDoorRequest extends Timestamps {
+  id: ID;
+  campaignId: ID;
+  sceneId: ID;
+  sceneUpdatedAt: string;
+  tokenId: ID;
+  tokenUpdatedAt: string;
+  userId: ID;
+  memberId: ID;
+  wallId: ID;
+  open: boolean;
+  declined: boolean;
+  expiresAt: string;
+}
+
 export interface Wall {
   id: ID;
   x1: number;
@@ -577,6 +626,7 @@ export interface Wall {
   open?: boolean;
   /** A locked door stays closed until a scene editor unlocks it. */
   locked?: boolean;
+  playerAccess?: DoorAccess;
 }
 
 export interface CampaignRulesProfile {
@@ -762,6 +812,8 @@ export interface VisionSnapshot {
   foreground?: SceneForegroundView;
   visibleForegroundAssets?: MapAsset[];
   levelOffers?: SceneLevelOffer[];
+  doorOffers?: DoorOffer[];
+  doorPrompts?: DoorPrompt[];
   mapMemory?: SceneMemoryView;
   /** Render authored fog and magical darkness with an opaque live-sight mask. */
   strictVisibility?: boolean;
@@ -3584,6 +3636,7 @@ export interface EngineState {
   tableRules: StoredTableRules[];
   tableTools: StoredTableTools[];
   sceneMemories: StoredSceneMemory[];
+  doorRequests: StoredDoorRequest[];
   tableClocks: TableClock[];
   diceMacros: DiceMacro[];
   rollableTables: RollableTable[];

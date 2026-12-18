@@ -13,6 +13,7 @@ export async function tableSeat(page: Page, seat: "gm" | "player", address = "/"
     localStorage.setItem("otte:sessionTransport", "cookie");
   }, user.id as string);
   await page.goto(address);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  // Each new seat loads the lazy workspace graph from the dev server.
+  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault", { timeout: 20_000 });
   if (address === "/") await page.getByRole("button", { name: "Live Table", exact: true }).click();
 }

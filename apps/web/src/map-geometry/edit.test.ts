@@ -86,7 +86,9 @@ describe("precise map placement", () => {
     const opened = update(change.geometry, { ...door!, open: true }, true).geometry.walls;
     expect(blocked(opened)).toBe(false);
     expect(canSee(opened)).toBe(true);
-    const window = update(change.geometry, setBarrierKind(door!, "window"), true).geometry.walls;
+    const window = update(change.geometry, setBarrierKind({ ...door!, locked: true, playerAccess: "operate" }, "window"), true).geometry.walls;
+    expect(window[1]!.playerAccess).toBeUndefined();
+    expect(window[1]!.locked).toBeUndefined();
     expect(blocked(window)).toBe(true);
     expect(canSee(window)).toBe(true);
     expect(problem(map, { walls: opened, lights: [] })).toBeUndefined();

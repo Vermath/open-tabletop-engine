@@ -17,6 +17,7 @@ interface Options {
   userId: string;
   tokens: Token[];
   canEdit: boolean;
+  canManageDoors?: boolean;
   live: boolean;
   disabled: boolean;
   local: boolean;
@@ -113,6 +114,7 @@ export function useSceneGeometry(options: Options) {
     </>,
     dialog: open && session?.scope === scope && scene && createPortal(<Suspense fallback={<span role="status">Opening walls and lights…</span>}>
       <Editor key={scope} scene={scene} asset={asset} tokens={tokens} selection={session.selection} launcher={session.launcher}
+        canManageDoors={options.canManageDoors}
         onSave={(base, patch) => save(base, patch, "geometry")} onClose={() => setSession(undefined)} />
     </Suspense>, document.body),
   };

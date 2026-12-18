@@ -5,7 +5,7 @@ import {
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { isRecord } from "./route-input.js";
 import { memoryRaster } from "./scene-memory-mask.js";
-import { canCampaign, canReadSceneRecord } from "./campaign-record-access.js";
+import { canCampaign } from "./campaign-record-access.js";
 import type { StateStore } from "./store.js";
 
 type State = Pick<EngineState, "sceneMemories" | "members">;
@@ -13,13 +13,6 @@ type State = Pick<EngineState, "sceneMemories" | "members">;
 export function canManageMemory(store: StateStore, userId: string, campaignId: string) {
   return canCampaign(store, userId, campaignId, "scene.update") && canCampaign(store, userId, campaignId, "campaign.update") &&
     canCampaign(store, userId, campaignId, "token.reveal");
-}
-
-export function memorySeat(store: StateStore, userId: string, scene: Scene) {
-  const seat = store.state.members.find((member) => member.campaignId === scene.campaignId && member.userId === userId && member.role === "player");
-  if (!seat || !canReadSceneRecord(store, userId, scene) || !canCampaign(store, userId, scene.campaignId, "token.read") ||
-      !canCampaign(store, userId, scene.campaignId, "token.move")) return;
-  return seat;
 }
 
 function surface(scene: Scene) {

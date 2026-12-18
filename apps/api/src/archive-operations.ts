@@ -1511,6 +1511,8 @@ export function archiveWithoutConflicts(archive: CampaignArchive, conflicts: Arr
 }
 
 export function mergeArchive(state: EngineState, archive: CampaignArchive): Record<keyof EngineState, number> {
+  const restoredScenes = new Set(archive.data.scenes.map((row) => row.id));
+  state.doorRequests = state.doorRequests.filter((request) => !restoredScenes.has(request.sceneId));
   // A replacement may reuse IDs and dimensions with different artwork.
   // Retain this host's visibility mode, but discard past discoveries.
   if (state.sceneMemories.length) {
@@ -1602,6 +1604,7 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     tableRules: upsertRecords(state.tableRules, archive.data.tableRules ?? []),
     tableTools: 0,
     sceneMemories: 0,
+    doorRequests: 0,
     tableClocks: upsertRecords(state.tableClocks, archive.data.tableClocks ?? []),
     campaignWebhooks: 0,
     campaignWebhookDeliveries: 0,

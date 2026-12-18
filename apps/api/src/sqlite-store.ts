@@ -91,6 +91,7 @@ const stateCollections = [
   "tableRules",
   "tableTools",
   "sceneMemories",
+  "doorRequests",
   "tableClocks",
   "diceMacros",
   "rollableTables",

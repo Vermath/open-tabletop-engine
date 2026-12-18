@@ -3,7 +3,9 @@ import type { Snapshot } from "./api.js";
 import { sameSnapshotValue } from "./realtime-snapshot-delta.js";
 
 export function applySceneVision(snapshot: Snapshot, response: VisionSnapshot): Snapshot {
-  const { visibleTokens, visibleTokenAssets, visibleForegroundAssets, sceneUpdatedAt, ...vision } = response;
+  const { visibleTokens, visibleTokenAssets, visibleForegroundAssets, sceneUpdatedAt, ...sight } = response;
+  // Never bind an older door offer to a more recent wall edit.
+  const vision = sight.doorOffers?.length ? { ...sight, sceneUpdatedAt } : sight;
   if (!visibleTokens) return { ...snapshot, vision };
 
   const scene = snapshot.scenes.find(({ id }) => id === vision.sceneId);

@@ -20,6 +20,8 @@ The editor starts with the scene’s current walls, portals and lights. The grid
 
 ## Save and play
 
+To [let players use nearby doors and windows](interactive-doors.md), select the opening and set **Player access** to **Ask GM** or **Nearby players**. Existing maps start with **GM only**.
+
 Choose **Save map edits** to apply changed wall and light lists as a single undoable edit. The editor leaves background, grid, tokens, fog and annotations intact. If another GM edits the scene, **Review latest** merges independent changes for inspection before saving. A conflicting edit to the same feature or a changed map requires a fresh draft. Close and choose **Discard changes** to leave without saving.
 
 During play, double-click a door to open it, or select it and choose **Lock door**. **Layers → Wall & light handles** controls the editing handles for this view. Illustrated Live Table maps start with only portals interactive. In Prep, smaller maps also show other handles by default. This preference does not change other people's views. **Undo scene edit** rolls back the latest scene edit. In Blank Canvas it restores the last local change to walls and lights, and the whole session stays in this tab.

@@ -1,0 +1,102 @@
+/* The marker is a bearing only. Active tokens and drag paths stay reachable. */
+.door-marker {
+  position: absolute;
+  z-index: 6;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  box-shadow: var(--shadow-2);
+  background: var(--surface-1);
+  color: var(--accent-strong);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.door-marker[data-locked=true] { color: var(--brass); }
+.scene-board[data-board-capture=true] > .door-marker { display: none; }
+
+.map-play-surface > .scene-canvas-tools:has(> .nearby-door) {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  max-width: calc(100% - 24px);
+}
+.nearby-door {
+  display: grid;
+  gap: var(--space-1);
+  width: fit-content;
+  max-width: min(20rem, 100%);
+  min-width: 0;
+  padding: var(--space-1);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-m);
+  background: var(--glass);
+  box-shadow: var(--shadow-2);
+}
+.nearby-door :is(select, button) {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  white-space: normal;
+}
+.nearby-door > small {
+  padding-inline: var(--space-1);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--paper);
+}
+.nearby-door > p,
+.door-requests > p[role=alert] {
+  margin: 0;
+  padding: var(--space-1);
+  color: var(--red);
+  overflow-wrap: anywhere;
+}
+.scene-canvas-tools .review-doors { color: var(--accent-strong); gap: var(--space-1); }
+.review-doors b { font-size: var(--type-small); }
+.door-requests {
+  width: min(28rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: var(--space-4);
+  color: var(--paper);
+  background: var(--surface-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-3);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.door-requests::backdrop { background: color-mix(in srgb, var(--color-black) 62%, transparent); }
+.door-requests header,
+.door-requests article > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.door-requests header > svg { color: var(--accent-strong); }
+.door-requests h2 { margin: 0; font: 600 var(--type-title) var(--font-display); flex: 1; }
+.door-requests article {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  margin-top: var(--space-2);
+}
+.door-requests small, .door-requests p { color: var(--muted); }
+.door-requests article button { min-height: 44px; white-space: normal; }
+@media (min-width: 901px) and (max-width: 1250px) {
+  .map-play-surface > .scene-canvas-tools:has(> .nearby-door) {
+    left: 112px;
+    max-width: calc(100% - 126px);
+  }
+}
+@media (max-width: 900px) {
+  .nearby-door { max-width: min(15rem, 100%); }
+}
