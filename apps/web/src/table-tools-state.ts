@@ -2,7 +2,7 @@ import type { TableClock, TableSchedule, TableTimer, TableTools, TableToolsUpdat
 import type { Snapshot } from "./api.js";
 
 export type { TableToolsUpdate } from "@open-tabletop/api-contracts";
-export type TableToolsTab = "ready" | "poll" | "timer" | "clocks" | "dates";
+export type TableToolsTab = "ready" | "poll" | "timer" | "clocks" | "dates" | "rules";
 export type ReceivedTableTools = TableTools & { receivedAt: number };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -74,7 +74,7 @@ export function nextSharedDate(schedules: TableSchedule[], now: number): TableSc
   return upcoming.find((item) => !item.myReply) ?? upcoming[0];
 }
 
-interface TableToolsStatus {
+export interface TableToolsStatus {
   tab: TableToolsTab;
   text: string;
   description: string;

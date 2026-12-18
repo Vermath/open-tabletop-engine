@@ -1,12 +1,14 @@
 import type { TableToolsUpdate } from "@open-tabletop/api-contracts";
-import { CalendarDays, ChartPie, CircleCheck, Hand, Pause, Timer, UsersRound, Vote, X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent } from "react";
+import { CalendarDays, ChartPie, CircleCheck, Hand, Pause, Timer, UsersRound, Vote, Workflow, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { CampaignMemberInfo } from "./api.js";
 import { useTableAction } from "./table-tools-action.js";
 import { PollPanel, ReadyCheckPanel } from "./table-tools-questions.js";
 import { TableClocksPanel, TableTimerPanel } from "./table-tools-time.js";
-import { countdownMs, serverTime, tableToolsStatus, type ReceivedTableTools, type TableToolsTab } from "./table-tools-state.js";
+import { countdownMs, serverTime, tableToolsStatus, type ReceivedTableTools, type TableToolsStatus, type TableToolsTab } from "./table-tools-state.js";
+import { TableRuleAlert } from "./table-rules-alert.js";
+import type { TableRuleContext } from "./table-rules-state.js";
 import { TableDatesPanel } from "./table-schedule-panel.js";
 import "./table-tools.css";
 
@@ -15,8 +17,11 @@ interface TableToolsPanelProps {
   currentUserId: string;
   members: CampaignMemberInfo[];
   canManage: boolean;
+  ruleContext?: TableRuleContext;
   onUpdate(update: TableToolsUpdate): void;
 }
+
+const LazyTableRulesPanel = lazy(() => import("./table-rules-panel.js").then(({ TableRulesPanel }) => ({ default: TableRulesPanel })));
 
 const tabs = {
   ready: { label: "Ready", Icon: CircleCheck },
@@ -24,8 +29,9 @@ const tabs = {
   timer: { label: "Timer", Icon: Timer },
   clocks: { label: "Clocks", Icon: ChartPie },
   dates: { label: "Dates", Icon: CalendarDays },
+  rules: { label: "Rules", Icon: Workflow },
 };
-const tabIds = Object.keys(tabs) as TableToolsTab[];
+const allTabs = Object.keys(tabs) as TableToolsTab[];
 
 function useCountdown(tools: ReceivedTableTools) {
   const [, tick] = useReducer((count) => count + 1, 0);
@@ -55,11 +61,14 @@ function useCountdown(tools: ReceivedTableTools) {
   return Math.ceil(countdownMs(tools) / 1000);
 }
 
-export function TableToolsPanel({ tools, currentUserId, members, canManage, onUpdate }: TableToolsPanelProps) {
+export function TableToolsPanel({ tools, currentUserId, members, canManage, ruleContext, onUpdate }: TableToolsPanelProps) {
   const launcher = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<TableToolsTab>("ready");
+  const [selectedTab, setTab] = useState<TableToolsTab>("ready");
+  const rules = canManage && ruleContext?.board.campaignId === tools.campaignId ? ruleContext : undefined;
+  const tabIds = allTabs.filter((item) => item !== "rules" || !!rules);
+  const tab = selectedTab === "rules" && !rules ? "ready" : selectedTab;
   const id = useId();
   const operation = useTableAction(tools.campaignId, onUpdate);
   // A stalled clock edit or poll request must never disable the pause signal.
@@ -69,12 +78,15 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, onUp
     && member.active && member.permissions.includes("chat.write")).map(({ user }) => ({ id: user.id, name: user.displayName }));
   const playerId = players.find((player) => player.id === currentUserId)?.id;
   const now = serverTime(tools);
-  const status = tableToolsStatus(tools, playerId, players.length, seconds, now);
   const paused = tools.pauseRequestedAt;
+  const waiting = rules?.board.pending.length;
+  const status: TableToolsStatus = !paused && waiting
+    ? { tab: "rules", tone: "prompt", text: "Review " + waiting, description: "Table rules awaiting GM review · " + waiting }
+    : tableToolsStatus(tools, playerId, players.length, seconds, now);
   const StatusIcon = paused ? Hand : !status.text ? UsersRound
     : status.tab === "timer" && tools.timer?.remainingMs ? Pause : tabs[status.tab].Icon;
   const active = { ready: !!tools.readyCheck && !tools.readyCheck.closedAt, poll: !!tools.poll,
-    timer: !!tools.timer, clocks: !!tools.clocks.length, dates: !!tools.schedules.length };
+    timer: !!tools.timer, clocks: !!tools.clocks.length, dates: !!tools.schedules.length, rules: !!waiting };
   const controls = { tools, canManage, busy: operation.busy, send: operation.send };
   const questions = { ...controls, playerId, players };
 
@@ -107,6 +119,9 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, onUp
     timer: <TableTimerPanel {...controls} seconds={seconds} />,
     clocks: <TableClocksPanel {...controls} />,
     dates: <TableDatesPanel {...controls} now={now} />,
+    rules: rules && <Suspense fallback={<p role="status">Loading rules…</p>}>
+      <LazyTableRulesPanel {...rules} userId={currentUserId} active={tab === "rules"} safetyPause={!!paused} clocks={tools.clocks} />
+    </Suspense>,
   };
 
   return <div className="table-tools-control">
@@ -118,7 +133,9 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, onUp
       {status.text && <span>{status.text}</span>}
     </button>
     <span className="sr-only" id={id + "-status"} role={paused ? "alert" : "status"}>{status.description}</span>
+    {rules && <TableRuleAlert board={rules.board} muted={open || !!paused} open={() => { setTab("rules"); setOpen(true); }} />}
     {open && createPortal(<dialog className="table-tools-dialog" aria-label="Table tools" aria-modal="true" ref={dialog}
+      data-rules={tab === "rules" || undefined}
       onCancel={() => setOpen(false)} onKeyDown={(event) => event.stopPropagation()}>
       <header>
         <UsersRound aria-hidden="true" size={21} />

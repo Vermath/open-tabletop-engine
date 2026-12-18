@@ -5,7 +5,7 @@ import type { TableSignals } from "./table-signals.js";
 import type { TableToolsUpdate } from "./table-tools-state.js";
 
 interface LiveTableActionsProps {
-  snapshot: Pick<Snapshot, "members" | "actors" | "partyRollRequests" | "tableTools">;
+  snapshot: Pick<Snapshot, "members" | "actors" | "partyRollRequests" | "tableTools" | "tableRules" | "scenes">;
   member: CampaignMemberInfo;
   table: TableSignals;
   sceneId?: string;
@@ -33,7 +33,10 @@ export function LiveTableActions({ snapshot, member, canManage, canRoll, onRefre
       <LazyPartyRollPanel campaignId={campaignId} currentUserId={userId} canManage={canManage} requests={requests} onRefresh={onRefresh} />
     </DeferredPanel>}
     {tools?.campaignId === campaignId && <DeferredPanel label="table tools">
-      <LazyTableToolsPanel tools={tools} members={snapshot.members} currentUserId={userId} canManage={canManage} onUpdate={onUpdate} />
+      <LazyTableToolsPanel tools={tools} members={snapshot.members} currentUserId={userId} canManage={canManage} onUpdate={onUpdate}
+        ruleContext={canManage && snapshot.tableRules?.campaignId === campaignId ? {
+          board: snapshot.tableRules, scenes: snapshot.scenes.filter((scene) => scene.campaignId === campaignId), onRefresh,
+        } : undefined} />
     </DeferredPanel>}
   </div>;
 }

@@ -1,0 +1,122 @@
+.rule-workspace :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.rule-workspace h3:focus { outline: none; }
+.rule-workspace :is(button, label, p, li, small, strong) { overflow-wrap: anywhere; }
+.rule-workspace .table-tools-error { max-height: none; border-radius: var(--radius-s); }
+.rule-toggle, .rule-heading, .rule-submit, .rule-audience {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rule-toggle, .rule-submit { justify-content: space-between; }
+.rule-toggle {
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--radius-m);
+  background: color-mix(in srgb, var(--teal) 8%, var(--surface-1));
+  color: var(--teal);
+  font-size: var(--type-body);
+  font-weight: 600;
+}
+.rule-toggle[data-paused] { background: var(--accent-soft); color: var(--accent-strong); }
+.rule-toggle > span { margin-right: auto; }
+.rule-toggle :is(svg, button), .rule-heading button, .rule-badge, .rule-submit button { flex: none; }
+.rule-heading { flex-wrap: wrap; }
+.rule-heading :is(h3, strong) { margin-right: auto; }
+.rule-heading time { color: var(--muted); font-size: var(--type-small); }
+.rule-workspace h4 { font-size: var(--type-small); }
+.rule-badge {
+  padding: 3px 8px;
+  border-radius: var(--radius-s);
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-3);
+}
+.rule-badge:is([data-state="armed"], [data-state="ran"]) {
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 12%, var(--surface-1));
+}
+.rule-badge[data-state="blocked"] {
+  color: var(--tool-alert);
+  background: color-mix(in srgb, var(--red) 12%, var(--surface-1));
+}
+.rule-list, .rule-event, .rule-preview, .rule-decision, .rule-delete {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.rule-list h4 { padding-top: 5px; }
+.rule-row, .rule-event, .rule-preview, .rule-decision {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+}
+.rule-preview, .rule-decision { border-color: var(--accent-border); }
+.rule-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--paper);
+  text-align: left;
+}
+.rule-row:hover { border-color: var(--accent-border); background: var(--accent-soft); }
+.rule-row > span:first-of-type { flex: 1; min-width: 0; }
+.rule-row small { display: block; margin-top: 2px; }
+.rule-row svg { flex: none; color: var(--muted); }
+.rule-row svg:first-child, .rule-audience svg { color: var(--accent-strong); }
+.rule-effects, .rule-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+.rule-fields > :only-child { grid-column: 1 / -1; }
+.rule-effects {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.rule-effects :is(p, li), .rule-reminder {
+  color: var(--paper);
+  font-size: var(--type-body);
+  white-space: pre-wrap;
+}
+.rule-effects h4 { margin-bottom: 6px; }
+.rule-effects li + li { margin-top: 5px; }
+.rule-reminder { padding-left: 10px; border-left: 2px solid var(--accent-strong); }
+.rule-editor textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-0);
+  color: var(--paper);
+  font: 400 var(--type-control)/1.35 var(--font-sans);
+  resize: vertical;
+}
+.rule-editor textarea::placeholder { color: var(--muted); }
+.rule-workspace label.rule-check {
+  display: flex;
+  gap: 9px;
+  align-self: end;
+  align-items: center;
+  min-height: 39px;
+  cursor: pointer;
+}
+.rule-check input { flex: none; width: 17px; height: 17px; margin: 0; }
+.rule-consent { padding: 10px 12px; border-radius: var(--radius-s); background: var(--accent-soft); }
+.rule-submit { padding-top: 12px; border-top: 1px solid var(--line); }
+.rule-submit p { font-size: var(--type-body); }
+
+@media (max-width: 560px) {
+  .rule-fields, .rule-effects { grid-template-columns: minmax(0, 1fr); }
+  .rule-editor textarea { font-size: var(--type-title); }
+  .rule-row { gap: 8px; padding-inline: 10px; }
+  .rule-row > svg:last-child { display: none; }
+  .rule-workspace > .rule-heading:has(.primary-button) > h3 { flex-basis: 100%; }
+  .rule-workspace > .rule-heading:has(.primary-button) > button { flex: 1 1 auto; }
+  .rule-workspace .table-tools-error { flex-wrap: wrap; }
+  .rule-workspace .table-tools-error > span { flex-basis: 100%; }
+}

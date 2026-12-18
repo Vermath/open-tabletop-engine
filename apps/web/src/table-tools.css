@@ -25,6 +25,40 @@
 }
 .table-tools-launcher[data-tone="done"] { border-color: var(--teal); color: var(--teal); }
 
+.table-rule-alert {
+  position: fixed;
+  top: max(72px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 88;
+  display: flex;
+  align-items: center;
+  width: min(25rem, calc(100vw - 24px));
+  padding: 4px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-3);
+}
+.table-rule-alert > button:first-child {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--accent-strong);
+  font-size: var(--type-body);
+  text-align: left;
+}
+.table-rule-alert > button:first-child:hover { background: var(--accent-soft); }
+.table-rule-alert [role="status"] > * { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.table-rule-alert [role="status"] > span { margin-top: 3px; color: var(--paper); }
+
 .table-tools-dialog {
   --tool-pad: var(--space-5);
   --tool-alert: color-mix(in srgb, var(--red) 68%, var(--paper));
@@ -43,6 +77,7 @@
   overscroll-behavior: contain;
 }
 .table-tools-dialog[open] { display: flex; flex-direction: column; }
+.table-tools-dialog[data-rules] { width: min(40rem, calc(100vw - 24px)); height: min(46rem, calc(100dvh - 24px)); }
 .table-tools-dialog::backdrop { background: color-mix(in srgb, var(--color-black) 56%, transparent); }
 .table-tools-dialog :is(h2, h3, h4, p, ul, fieldset) { margin: 0; }
 .table-tools-dialog :is(h2, h3) { font: 620 var(--type-heading)/1.18 var(--font-display); }
@@ -103,6 +138,7 @@
   background: var(--surface-0);
   border-radius: var(--radius-m);
 }
+.table-tools-tabs:has(> button:nth-child(6)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .table-tools-tabs button {
   display: flex;
   align-items: center;
@@ -258,6 +294,8 @@
   .table-tools-dialog .table-clock-colors label { flex-direction: column; min-height: 54px; gap: 3px; font-size: var(--type-small); }
 }
 @media (max-width: 385px) {
+  .table-tools-tabs:has(> button:nth-child(6)) { gap: 1px; }
+  .table-tools-tabs:has(> button:nth-child(6)) button { font-size: var(--type-small); padding-inline: 0; }
   .table-clock-list li { grid-template-columns: 58px minmax(0, 1fr); }
   .table-clock-controls { grid-column: 1 / -1; justify-content: end; }
   .table-tools-dialog footer > svg { display: none; }
