@@ -10,7 +10,7 @@ import { clipPayload, previewPage, type PagePreview } from "./page-clip-output.j
 import { firstTool, PageClipTools, PagePicker } from "./page-clip-tools.js";
 import { PhotoMapEditor } from "./photo-map/editor.js";
 import { fullPhoto, photoLayout, type PhotoGrid } from "./photo-map/projection.js";
-import { previewPhoto } from "./photo-map/render.js";
+import { countPhotoGrid, previewPhoto } from "./photo-map/render.js";
 import { errorMessage, formatStorageBytes } from "./sheet-format.js";
 import { isStaleWriteError } from "./shared-mutation.js";
 import "./page-clip.css";
@@ -27,7 +27,7 @@ type Props = {
 type EditingPage = { paper: HTMLCanvasElement; number: number; history: PageHistory; grid?: PhotoGrid };
 type Review = PagePreview & { url: string; revision: string };
 type Attempt = { payload: PageClipInput; key: string };
-type Busy = "Opening file" | "Loading page" | "Preparing preview" | "Saving" | "Refreshing";
+type Busy = "Opening file" | "Loading page" | "Counting squares" | "Preparing preview" | "Saving" | "Refreshing";
 type Destination = PageClipInput["destination"];
 
 function SourcePicker({ choose, compact }: { choose(file: File): void; compact: boolean }) {
@@ -182,6 +182,16 @@ export default function PageClipDialog({ campaignId, campaignUpdatedAt, access, 
     });
   }
 
+  function countSquares() {
+    const grid = page?.grid;
+    if (!page || !grid) return;
+    void run("Counting squares", async (signal) => {
+      const counted = await countPhotoGrid(page.paper, grid, signal);
+      signal.throwIfAborted();
+      setPage({ ...page, grid: counted });
+    });
+  }
+
   function save() {
     if (!preview || stale || !title.trim() || !access[destination]) return;
     void run("Saving", async (signal) => {
@@ -265,7 +275,7 @@ export default function PageClipDialog({ campaignId, campaignUpdatedAt, access, 
       </div>
       {!page && <div className="page-clip-entry"><p>Choose another page above or replace this file.</p></div>}
       {page && <div className="page-clip-work" inert={pending}>
-        {page.grid ? <PhotoMapEditor key={page.number} paper={page.paper} grid={page.grid}
+        {page.grid ? <PhotoMapEditor key={page.number} paper={page.paper} grid={page.grid} count={countSquares}
           change={(grid) => { if (!pending) { setPage({ ...page, grid }); setError(""); } }} /> : <>
         <PageClipCanvas paper={page.paper} key={page.number} state={page.history.now} {...settings}
           apply={(next) => update(editPage(page.history, next))} needLabel={() => labelRef.current?.focus()} />

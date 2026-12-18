@@ -1,10 +1,11 @@
 import { pageClipLimits } from "@open-tabletop/api-contracts/page-clip";
+import { countPrintedSquares } from "../map-trace/grid.js";
 import type { Size } from "../page-clip-geometry.js";
-import { photoLayout, project, type Corners, type PhotoGrid } from "./projection.js";
+import { photoLayout, project, type Corners, type Matrix, type PhotoGrid } from "./projection.js";
 
 export type PhotoPixels = Size & { data: Uint8ClampedArray };
-export type PhotoRequest = { source: PhotoPixels; grid: PhotoGrid };
-export type PhotoRaster = ReturnType<typeof straighten>;
+export type PhotoRequest = { source: PhotoPixels; grid: PhotoGrid; count?: boolean };
+export type PhotoResult = ReturnType<typeof processPhoto>;
 
 /** Clip each scanline to the pixel centres inside all four edges. The
  * interpolation kernel must never pull in a note just outside the selection. */
@@ -31,13 +32,10 @@ function scanlines({ width, height }: Size, corners: Corners) {
   return rows;
 }
 
-export function straighten({ source, grid }: PhotoRequest) {
+function sample({ source, grid }: PhotoRequest, matrix: Matrix, { width, height }: Size) {
   const { width: w, height: h, data: input } = source;
   if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0 || Math.max(w, h) > pageClipLimits.side ||
       w * h > pageClipLimits.pixels || input.length !== w * h * 4) throw new Error("Check the page dimensions.");
-  const layout = photoLayout(source, grid);
-  if ("error" in layout) throw new Error(layout.error);
-  const { width, height, squareGridSize, matrix } = layout;
   const rows = scanlines(source, grid.corners);
   const data = new Uint8ClampedArray(width * height * 4);
   let offset = 0;
@@ -61,5 +59,36 @@ export function straighten({ source, grid }: PhotoRequest) {
       data[offset++] = 255;
     }
   }
-  return { width, height, squareGridSize, data };
+  return data;
+}
+
+export function straighten(request: PhotoRequest) {
+  const layout = photoLayout(request.source, request.grid);
+  if ("error" in layout) throw new Error(layout.error);
+  const { width, height, squareGridSize, matrix } = layout;
+  return { width, height, squareGridSize, data: sample(request, matrix, layout) };
+}
+
+export function suggestSquares(request: PhotoRequest) {
+  const layout = photoLayout(request.source, { ...request.grid, columns: 1, rows: 1 });
+  if ("error" in layout) return;
+  const { span, matrix } = layout;
+  for (const scale of [1, .5]) {
+    const size = (side: number) => Math.round(Math.min(1440, side) * scale);
+    const width = size(span.width), height = size(span.height);
+    const data = sample(request, matrix, { width, height });
+    const gray = new Uint8Array(width * height);
+    for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
+      gray[i] = (77 * data[p]! + 150 * data[p + 1]! + 29 * data[p + 2]!) >> 8;
+    }
+    const found = countPrintedSquares(gray, width, height);
+    if (found && Math.max(found.columns, found.rows) <= pageClipLimits.cellsPerSide) return found;
+  }
+}
+
+export function processPhoto(request: PhotoRequest) {
+  if (!request.count) return straighten(request);
+  const counts = suggestSquares(request);
+  if (!counts) throw new Error("No regular grid found. Check the four intersections or enter the counts yourself.");
+  return counts;
 }

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import PageClipDialog from "../page-clip-dialog.js";
 import { PhotoMapEditor } from "./editor.js";
 import { fullPhoto, gridLines, moveCorner, photoLayout, project, turnPhoto, type PhotoGrid } from "./projection.js";
-import { straighten, type PhotoPixels } from "./raster.js";
+import { processPhoto, straighten, suggestSquares, type PhotoPixels } from "./raster.js";
 
 const photo = { width: 192, height: 216 };
 const grid: PhotoGrid = {
@@ -35,7 +35,7 @@ describe("photo to square map", () => {
     expect(html).toContain('capture="environment"');
     expect(html).toContain("Your original stays on this device");
     expect(html).not.toContain("Create map");
-    const editing = renderToStaticMarkup(<PhotoMapEditor paper={photo as HTMLCanvasElement} grid={grid} change={vi.fn()} />);
+    const editing = renderToStaticMarkup(<PhotoMapEditor paper={photo as HTMLCanvasElement} grid={grid} change={vi.fn()} count={vi.fn()} />);
     expect(editing.match(/data-corner="/g)).toHaveLength(4);
     expect(editing).toContain('aria-label="Nudge right"');
     expect(editing).toContain("Shift for ten");
@@ -71,6 +71,36 @@ describe("photo to square map", () => {
       }
     }
     expect(result.data.every((byte, i) => i % 4 !== 2 || byte === 241)).toBe(true);
+  });
+
+  it("counts printed axes independently of the current settings, even through perspective, noise or a missing line", () => {
+    const zoom = 3;
+    const corners = grid.corners.map(({ x, y }) => ({ x: zoom * x, y: zoom * y })) as PhotoGrid["corners"];
+    const selection = { corners, columns: 1, rows: 90 };
+    for (const [columns, rows, light, missing] of [[8, 6, true, 0], [21, 17, false, 7], [12, 26, true, 3]] as const) {
+      const source = pixels(photo.width * zoom, photo.height * zoom, (x, y) => {
+        const py = (y + .5) / zoom, px = (x + .5) / zoom;
+        const v = (py - 16) / (134 + py / 4);
+        const u = (px * (1 - v / 4) - 32 + 20 * v) / 120;
+        const line = (n: number, span: number) => Math.abs(n - Math.round(n)) * span < 1.15 && Math.round(n) !== missing;
+        const gridLine = line(u * columns, 420 / columns) || line(v * rows, 550 / rows);
+        const value = (gridLine === light ? 207 : 58) + (x * 33 + y * 13) % 41;
+        return [value, value, value];
+      });
+      expect(suggestSquares({ source, grid: selection })).toEqual({ columns, rows });
+      expect(suggestSquares({ source, grid: turnPhoto(selection) })).toEqual({ columns: rows, rows: columns });
+    }
+  });
+
+  it("refuses counts on blank, striped or partially cropped art", () => {
+    for (const value of [
+      () => 168,
+      (x: number) => x % 32 < 2 ? 65 : 225,
+      (x: number, y: number) => (x + 16) % 32 < 2 || y % 20 < 2 ? 65 : 225
+    ]) {
+      const source = pixels(384, 240, (x, y) => Array(3).fill(value(x, y)));
+      expect(() => processPhoto({ source, grid: fullPhoto(source), count: true })).toThrow(/No regular grid/);
+    }
   });
 
   it("uses pixel centres for aligned maps and rotates without interpolation or orientation drift", () => {

@@ -94,6 +94,11 @@ test("a GM straightens a tilted scan with handles and keys then imports exactly 
   await first.press("Shift+ArrowRight");
   await expect.poll(async () => (await first.boundingBox())!.x).toBeGreaterThan(start!.x + 1);
   await first.press("Shift+ArrowLeft");
+  await columns.fill("16");
+  await rows.fill("9");
+  await button(dialog, "Count squares").click();
+  await expect(columns).toHaveValue("8", { timeout: 15_000 });
+  await expect(rows).toHaveValue("6");
   await button(dialog, "Turn result").click();
   await expect(columns).toHaveValue("6");
   await expect(rows).toHaveValue("8");

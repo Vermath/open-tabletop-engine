@@ -78,11 +78,32 @@ function fitTrain(peaks: number[], length: number): Train | undefined {
   return best;
 }
 
-export function detectPrintedGrid(gray: Uint8Array, width: number, height: number): PrintedGrid | undefined {
+function printedAxes(gray: Uint8Array, width: number, height: number) {
   const x = fitTrain(gridProfile(gray, width, height, 1, width), width);
   if (!x) return;
   const y = fitTrain(gridProfile(gray, height, width, width, 1), height);
-  if (!y || Math.abs(x.step - y.step) > Math.max(0.22, Math.min(x.step, y.step) * 0.012)) return;
+  if (y) return { x, y };
+}
+
+/** A perspective-corrected crop has straight lines but an unknown aspect
+ * ratio. Fit both axes independently and require a line at each cut edge. */
+export function countPrintedSquares(gray: Uint8Array, width: number, height: number) {
+  const axes = printedAxes(gray, width, height);
+  if (!axes) return;
+  function count({ matches, first, step }: Train, length: number) {
+    const cells = Math.round(length / step);
+    const aligned = (offset: number) => Math.abs(offset - Math.round(offset / step) * step) < Math.min(6, step * .15);
+    if (matches >= (cells - 1) * .7 && aligned(first) && aligned(length - first)) return cells;
+  }
+  const columns = count(axes.x, width), rows = count(axes.y, height);
+  if (columns && rows) return { columns, rows };
+}
+
+export function detectPrintedGrid(gray: Uint8Array, width: number, height: number): PrintedGrid | undefined {
+  const axes = printedAxes(gray, width, height);
+  if (!axes) return;
+  const { x, y } = axes;
+  if (Math.abs(x.step - y.step) > Math.max(0.22, Math.min(x.step, y.step) * 0.012)) return;
   const size = (x.step * x.matches + y.step * y.matches) / (x.matches + y.matches);
   // Centre the fitted grid about observed lines so tiny sampling errors
   // are spread over both ends of the map instead of accumulating at one end.

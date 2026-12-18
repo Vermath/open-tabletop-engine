@@ -78,7 +78,8 @@ export function photoLayout(size: Size, { corners, columns, rows }: PhotoGrid) {
     side / Math.max(columns, rows), Math.sqrt(pixels / (columns * rows))));
   return {
     width: columns * squareGridSize, height: rows * squareGridSize, squareGridSize,
-    matrix: homography(corners), lowResolution: Math.min(horizontal, vertical) < 12
+    matrix: homography(corners), lowResolution: Math.min(horizontal, vertical) < 12,
+    span: { width: horizontal * columns, height: vertical * rows }
   } as const;
 }
 

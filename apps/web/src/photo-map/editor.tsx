@@ -5,7 +5,7 @@ import { onPaper, type Point } from "../page-clip-geometry.js";
 import { cornerNames, fullPhoto, gridLines, moveCorner, photoLayout, turnPhoto, type PhotoGrid } from "./projection.js";
 import "./photo-map.css";
 
-type Props = { paper: HTMLCanvasElement; grid: PhotoGrid; change(grid: PhotoGrid): void };
+type Props = { paper: HTMLCanvasElement; grid: PhotoGrid; change(grid: PhotoGrid): void; count(): void };
 type Drag = { id: number; offset?: Point; initial: PhotoGrid };
 const arrows = [
   ["Up", 0, -1, ArrowUp], ["Left", -1, 0, ArrowLeft],
@@ -24,7 +24,7 @@ function Magnifier({ paper, point }: Pick<Props, "paper"> & { point: Point }) {
   return <div className="photo-map-detail"><canvas ref={canvas} width="120" height="120" aria-hidden="true" /></div>;
 }
 
-export function PhotoMapEditor({ paper, grid, change }: Props) {
+export function PhotoMapEditor({ paper, grid, change, count }: Props) {
   const stage = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | undefined>(undefined);
@@ -147,7 +147,11 @@ export function PhotoMapEditor({ paper, grid, change }: Props) {
       <p id={hint}>Tap four intersections clockwise from the top left or drag the handles. Focus a handle and use arrows for one pixel, Shift for ten.</p>
     </section>
     <section className="page-clip-tools" aria-label="Printed grid">
-      <h3>Count the squares</h3>
+      <div className="page-clip-bar">
+        <h3>Printed grid</h3>
+        <button type="button" className="ghost-button" onClick={count}
+          title="Look for regular lines inside the four corners. Check the suggested counts before saving.">Count squares</button>
+      </div>
       <div className="page-clip-fields photo-map-counts">
         {(["columns", "rows"] as const).map((field) => <label key={field}>{field === "columns" ? "Columns" : "Rows"}
           <input type="number" inputMode="numeric" min="1" max={pageClipLimits.cellsPerSide} value={grid[field] || ""}
