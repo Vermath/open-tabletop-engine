@@ -4,6 +4,12 @@
 
 Frame figures vary from run to run (keyboard moves by plus or minus five slow frames on the same build). Take three runs of each thing you compare, on the same machine, in the same session.
 
+## Measuring the host’s visibility work
+
+Run `pnpm --filter @open-tabletop/api exec vitest run src/visibility-cache.test.ts` to count sight calculations separately from browser rendering. The fixture includes an owned piece carrying a light, visible and obscured targets, a private token, portraits, a cover ruling and a saved annotation.
+
+Within one synchronous scene read, the host can reuse a seat's fog, light and token sight geometry for the visible pieces and their attached records. A snapshot and the matching response projection can share those results only while sending that exact payload. The next request recalculates them, even if the scene revision is unchanged. Moving a piece or transferring control can change sight independently of the map revision.
+
 ## Options
 
 | Variable | Effect |

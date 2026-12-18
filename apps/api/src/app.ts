@@ -1455,12 +1455,25 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     return payload;
   });
-  app.addHook("preSerialization", async (request, _reply, payload) => {
+  // A read may cross the response projection hook synchronously inside
+  // reply.send. Never retain its visibility decisions across an await, a
+  // different payload or an idempotent replay.
+  const sceneReads = new WeakMap<FastifyReply, { payload: object; cache: TokenVisibilityCache }>();
+  function sendSceneRead(reply: FastifyReply, userId: string, campaignId: string, read: (cache: TokenVisibilityCache) => object) {
+    const cache = createSceneReadCache(userId, campaignId);
+    const payload = read(cache);
+    sceneReads.set(reply, { payload, cache });
+    try { return reply.send(payload); }
+    finally { sceneReads.delete(reply); }
+  }
+  app.addHook("preSerialization", async (request, reply, payload) => {
     const userId = currentUserIdWithoutSessionTouch(store, request.headers);
     if (!userId) return payload;
     // Child scene mutations and revision conflicts can return a whole scene.
     // Apply the same projection as reads before those responses are cached.
-    return projectSceneResponseForUser(store, userId, payload);
+    const read = sceneReads.get(reply);
+    const cache = read && read.payload === payload && read.cache.snapshot?.userId === userId ? read.cache : undefined;
+    return projectSceneResponseForUser(store, userId, payload, undefined, cache);
   });
   app.addHook("onResponse", async (request, reply) => {
     const startedAt = Reflect.get(request, operationsRequestStartedAtSymbol);
@@ -2753,7 +2766,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (allowed !== true) return allowed;
     const campaign = store.state.campaigns.find((item) => item.id === request.params.campaignId);
     if (!campaign) return notFound(reply, "Campaign not found");
-    return { ...boundCampaignSnapshotHistory(buildCampaignSnapshot(store, userId, campaign, { sceneId: request.query.sceneId, assetStorage, pluginRegistry }), request.query.historyLimit), presences: campaignPresence(campaign.id, userId) };
+    return sendSceneRead(reply, userId, campaign.id, (visibilityCache) => ({
+      ...boundCampaignSnapshotHistory(buildCampaignSnapshot(store, userId, campaign, {
+        sceneId: request.query.sceneId, assetStorage, pluginRegistry, visibilityCache,
+      }), request.query.historyLimit),
+      presences: campaignPresence(campaign.id, userId),
+    }));
   });
 
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/members", async (request, reply) => {
@@ -3204,7 +3222,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, request.params.campaignId);
     if (activeOrganization !== true) return activeOrganization;
     if (!canCampaign(store, userId, request.params.campaignId, "campaign.read")) return forbidden(reply, "Missing permission: campaign.read");
-    return readableScenesForUser(store, userId, request.params.campaignId).sort(compareScenesForDisplay).map((scene) => scenePayloadForUser(store, userId, scene));
+    return sendSceneRead(reply, userId, request.params.campaignId, (cache) =>
+      readableScenesForUser(store, userId, request.params.campaignId).sort(compareScenesForDisplay)
+        .map((scene) => scenePayloadForUser(store, userId, scene, cache)));
   });
 
   app.post<{ Params: { campaignId: string }; Body: Partial<Scene> }>("/api/v1/campaigns/:campaignId/scenes", async (request, reply) => {
@@ -3664,7 +3684,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, campaignId);
     if (activeOrganization !== true) return activeOrganization;
     if (!canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
-    return scenePayloadForUser(store, userId, scene);
+    return sendSceneRead(reply, userId, campaignId, (cache) => scenePayloadForUser(store, userId, scene, cache));
   });
 
   app.post<{ Params: { sceneId: string }; Body: SceneLevelCommand }>("/api/v1/scenes/:sceneId/levels", async (request, reply) => {
@@ -3849,8 +3869,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!request.query.includeTokens) return view();
     if (!canCampaign(store, userId, campaignId, "token.read") || !canCampaign(store, viewerId, campaignId, "token.read")) return forbidden(reply, "Token read permission required");
     const cache = createTokenVisibilityCache();
-    const sceneTokens = store.state.tokens.filter((token) => token.sceneId === scene.id);
-    const visibleTokens = visibleTokensForUser(store, viewerId, campaignId, sceneTokens, cache);
+    const visibleTokens = visibleTokensForUser(store, viewerId, campaignId, { sceneId: scene.id }, cache);
     const imageIds = new Set(visibleTokens.flatMap((token) => token.imageAssetId ? [token.imageAssetId] : []));
     const foregroundImages = new Set(scene.foregroundTiles?.flatMap((tile) => tile.kind === "image" && tile.imageAssetId && (tile.audience === "players" || canManageForeground(store, viewerId, campaignId)) ? [tile.imageAssetId] : []));
     return {
@@ -4766,12 +4785,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const userId = currentUserId(store, request.headers)!;
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
     if (!canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
-    return visibleTokensForUser(
-      store,
-      userId,
-      campaignId,
-      store.state.tokens.filter((item) => item.sceneId === request.params.sceneId),
-    );
+    return visibleTokensForUser(store, userId, campaignId, { sceneId: scene.id });
   });
 
   app.post<{ Params: { sceneId: string }; Body: Partial<Token> & { tokenFaces?: TokenFace[] } }>("/api/v1/scenes/:sceneId/tokens", async (request, reply) => {
@@ -17461,6 +17475,8 @@ function permissionsForUser(store: StateStore, userId: string, campaignId: strin
 interface TokenVisibilityCache {
   scenes: Map<string, CachedSceneVisibility | { key: string; overBudget: true }>;
   levelAccess?: Map<string, Set<string>>;
+  /** Limited to the synchronous scene or campaign read that created the cache. */
+  snapshot?: { userId: string; campaignId: string; visible: WeakMap<Token, boolean> };
 }
 
 interface CachedSceneVisibility {
@@ -17485,10 +17501,31 @@ function createTokenVisibilityCache(): TokenVisibilityCache {
   return { scenes: new Map() };
 }
 
-function visibleTokensForUser(store: StateStore, userId: string, campaignId: string, tokens: Token[], cache?: TokenVisibilityCache): Token[] {
-  if (canReadHiddenTokens(store, userId, campaignId) && canAccessPreparedScenes(store, userId, campaignId)) return tokens;
+function createSceneReadCache(userId: string, campaignId: string): TokenVisibilityCache {
+  return { ...createTokenVisibilityCache(), snapshot: { userId, campaignId, visible: new WeakMap() } };
+}
+
+// Only a full scene read may share the store's sight polygons. Ad hoc sets
+// (copies, previews and tools) must still cast from their own supplied pieces.
+type TokenSource = Token[] | { sceneId: string } | { sceneIds: ReadonlySet<string> };
+
+function visibleTokensForUser(store: StateStore, userId: string, campaignId: string, source: TokenSource, cache?: TokenVisibilityCache): Token[] {
+  const tokens = Array.isArray(source) ? source : "sceneId" in source
+    ? store.state.tokens.filter((token) => token.sceneId === source.sceneId)
+    : store.state.tokens.filter((token) => source.sceneIds.has(token.sceneId));
+  const canReveal = canReadHiddenTokens(store, userId, campaignId);
+  if (canReveal && canAccessPreparedScenes(store, userId, campaignId)) return tokens;
   const visibilityCache = cache ?? createTokenVisibilityCache();
-  return tokens.filter((token) => isTokenVisibleToUser(store, userId, campaignId, token, tokens, visibilityCache));
+  const provided = Array.isArray(source) ? source : undefined;
+  const snapshot = !provided && visibilityCache.snapshot;
+  const decisions = snapshot && snapshot.userId === userId && snapshot.campaignId === campaignId ? snapshot.visible : undefined;
+  return tokens.filter((token) => {
+    const previous = decisions?.get(token);
+    if (previous !== undefined) return previous;
+    const visible = isTokenVisibleToUser(store, userId, campaignId, token, provided, visibilityCache, canReveal);
+    decisions?.set(token, visible);
+    return visible;
+  });
 }
 
 function rememberSceneSight(store: StateStore, scene: Scene, travellers: Token[], checked?: PreparedTokenMoveBatchCommand["checkedPlan"]) {
@@ -17522,7 +17559,7 @@ function movementContextForUser(store: StateStore, userId: string, scene: Scene)
   const combat = store.state.combats.some((entry) => entry.campaignId === campaignId && entry.active);
   return {
     vision: canReadHiddenTokens(store, userId, campaignId) ? undefined : visionSnapshotForUser(store, userId, campaignId, scene, cache),
-    combatTokens: combat ? visibleTokensForUser(store, userId, campaignId, store.state.tokens.filter((token) => token.sceneId === scene.id), cache) : undefined,
+    combatTokens: combat ? visibleTokensForUser(store, userId, campaignId, { sceneId: scene.id }, cache) : undefined,
   };
 }
 
@@ -17538,8 +17575,8 @@ function canMoveToken(store: StateStore, userId: string, campaignId: string, tok
   return canCampaign(store, userId, campaignId, "token.move") && isTokenOwnedByUser(store, userId, token);
 }
 
-function isTokenVisibleToUser(store: StateStore, userId: string, campaignId: string, token: Token, sceneTokens?: Token[], cache?: TokenVisibilityCache): boolean {
-  const canReveal = canReadHiddenTokens(store, userId, campaignId);
+function isTokenVisibleToUser(store: StateStore, userId: string, campaignId: string, token: Token, sceneTokens?: Token[], cache?: TokenVisibilityCache,
+  canReveal = canReadHiddenTokens(store, userId, campaignId)): boolean {
   if (!canReveal && (tokenLayer(token) === "gm" || token.hidden)) return false;
   const scene = store.state.scenes.find((item) => item.id === token.sceneId);
   if (!scene) return false;
@@ -17695,7 +17732,7 @@ function ownedVisionPolygonsForUser(store: StateStore, userId: string, scene: Sc
 }
 
 function computeOwnedVisionPolygonsForUser(store: StateStore, userId: string, scene: Scene, sceneTokens?: Token[]): VisionPolygon[] {
-  const tokens = sceneTokens ?? store.state.tokens.filter((item) => item.sceneId === scene.id);
+  const tokens = sceneTokens ?? store.state.tokens;
   return tokens.filter((item) => item.sceneId === scene.id && !item.hidden && tokenLayer(item) === "player" && item.visionEnabled && tokenVisionOuterRadius(item) > 0 && isTokenOwnedByUser(store, userId, item)).flatMap((token) => computeTokenVisionPolygons(scene, token));
 }
 
@@ -19718,7 +19755,9 @@ interface CampaignSnapshotBundled {
  * per-collection fan-out into one payload while reusing the exact filters each list
  * route applies, so a caller never sees state a dedicated endpoint would withhold.
  */
-function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Campaign, options: { sceneId?: string; assetStorage?: AssetStorage; pluginRegistry: PluginRuntimeRegistry }): CampaignSnapshotResult {
+function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Campaign, options: {
+  sceneId?: string; assetStorage?: AssetStorage; pluginRegistry: PluginRuntimeRegistry; visibilityCache?: TokenVisibilityCache;
+}): CampaignSnapshotResult {
   const campaignId = campaign.id;
   const permissions = permissionsForUser(store, userId, campaignId);
   const canReadCampaign = canCampaign(store, userId, campaignId, "campaign.read");
@@ -19740,18 +19779,12 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
   const activeScene = scenes.find((scene) => scene.active);
   const selectedScene = (options.sceneId ? scenes.find((scene) => scene.id === options.sceneId) : undefined) ?? activeScene ?? scenes[0];
   const campaignSceneIds = new Set(scenes.map((scene) => scene.id));
-  const visibilityCache = createTokenVisibilityCache();
+  const visibilityCache = options.visibilityCache ?? createSceneReadCache(userId, campaignId);
   const tokens = canScene
-    ? visibleTokensForUser(
-        store,
-        userId,
-        campaignId,
-        store.state.tokens.filter((token) => campaignSceneIds.has(token.sceneId)),
-        visibilityCache,
-      )
+    ? visibleTokensForUser(store, userId, campaignId, { sceneIds: campaignSceneIds }, visibilityCache)
     : [];
   const vision = canScene && selectedScene ? visionSnapshotForUser(store, userId, campaignId, selectedScene, visibilityCache) : undefined;
-  const readableAssetIds = canScene ? readableAssetIdsForUser(store, userId, campaignId) : new Set<string>();
+  const readableAssetIds = canScene ? readableAssetIdsForUser(store, userId, campaignId, visibilityCache) : new Set<string>();
   const readableAssets = canScene ? store.state.assets.filter((asset) => asset.campaignId === campaignId && readableAssetIds.has(asset.id)) : [];
   const readableWorldRecords = canWorld ? store.state.worldRecords.filter((record) => record.campaignId === campaignId && (canManage || record.visibility === "public")) : [];
   const readableWorldRecordIds = new Set(readableWorldRecords.map((record) => record.id));
@@ -19808,7 +19841,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     worlds: canWorld ? store.state.worlds.filter((world) => world.campaignId === campaignId) : [],
     worldRecords: readableWorldRecords,
     worldRelations: readableWorldRelations,
-    scenes: scenes.map((scene) => scenePayloadForUser(store, userId, scene)),
+    scenes: scenes.map((scene) => scenePayloadForUser(store, userId, scene, visibilityCache)),
     ...(selectedScene ? { selectedSceneId: selectedScene.id } : {}),
     ...(activeScene ? { activeSceneId: activeScene.id } : {}),
     ...(vision ? { vision } : {}),
@@ -19989,7 +20022,7 @@ function canReadMapPinTarget(store: StateStore, userId: string, campaignId: stri
   return journalLinkTargetVisibleToUser(store, userId, campaignId, pin.targetType, pin.targetId);
 }
 
-function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): Scene {
+function scenePayloadForUser(store: StateStore, userId: string, scene: Scene, visibilityCache?: TokenVisibilityCache): Scene {
   const stripped = withoutSceneEditHistory(scene);
   let result = stripped;
   const reveal = canCampaign(store, userId, scene.campaignId, "token.reveal");
@@ -20044,7 +20077,7 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
   const publicAnnotations = (scene.annotations ?? []).filter((mark) => sceneAnnotationIsPublic(mark) && allowed(mark.id));
   const history = scene.annotationHistory?.filter((entry) => sceneAnnotationIsPublic(entry) && allowed(entry.annotationId));
   const visibleTokenIds = scene.coverOverrides?.length || publicAnnotations.some((mark) => mark.affectedTokenIds?.length) || history?.some((entry) => entry.affectedTokenIds?.length)
-    ? new Set(visibleTokensForUser(store, userId, scene.campaignId, store.state.tokens.filter((token) => token.sceneId === scene.id)).map((token) => token.id))
+    ? new Set(visibleTokensForUser(store, userId, scene.campaignId, { sceneId: scene.id }, visibilityCache).map((token) => token.id))
     : new Set<string>();
   return {
     ...playerScene,
@@ -20060,8 +20093,8 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
   };
 }
 
-function projectSceneResponseForUser(store: StateStore, userId: string, payload: unknown, campaignId?: string): unknown {
-  if (Array.isArray(payload)) return payload.map((entry) => projectSceneResponseForUser(store, userId, entry, campaignId));
+function projectSceneResponseForUser(store: StateStore, userId: string, payload: unknown, campaignId?: string, readCache?: TokenVisibilityCache): unknown {
+  if (Array.isArray(payload)) return payload.map((entry) => projectSceneResponseForUser(store, userId, entry, campaignId, readCache));
   if (!isRecord(payload)) return payload;
   const payloadCampaignId = typeof payload.campaignId === "string" ? payload.campaignId : campaignId;
   if (payload.entity === "scene" && isRecord(payload.data)) {
@@ -20091,13 +20124,13 @@ function projectSceneResponseForUser(store: StateStore, userId: string, payload:
     }
     return { ...payload, data: projectedData };
   }
-  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.annotations) || Array.isArray(payload.coverOverrides) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels) || Array.isArray(payload.walls) || payload.soundZones !== undefined || payload.sceneMix !== undefined)) return scenePayloadForUser(store, userId, payload as unknown as Scene);
+  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.annotations) || Array.isArray(payload.coverOverrides) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels) || Array.isArray(payload.walls) || payload.soundZones !== undefined || payload.sceneMix !== undefined)) return scenePayloadForUser(store, userId, payload as unknown as Scene, readCache);
   // Include proposal wrappers and rollback guards: their expected scenes are
   // authoritative internally, but must use the same caller projection on the wire.
   let result = payload;
   for (const key of ["scene", "current", "scenes", "proposal", "proposals", "changesJson", "inverseChangesJson", "revertGuardsJson", "expected"]) {
     if (payload[key] === undefined) continue;
-    const projected = projectSceneResponseForUser(store, userId, payload[key], payloadCampaignId);
+    const projected = projectSceneResponseForUser(store, userId, payload[key], payloadCampaignId, readCache);
     if (projected !== payload[key]) result = { ...result, [key]: projected };
   }
   return result;
@@ -20368,7 +20401,7 @@ function requireScenePermission(store: StateStore, reply: FastifyReply, headers:
   return canScenePermission(store, userId, scene, permission) ? true : forbidden(reply, `Missing permission: ${permission}`);
 }
 
-function readableAssetIdsForUser(store: StateStore, userId: string, campaignId: string): Set<string> {
+function readableAssetIdsForUser(store: StateStore, userId: string, campaignId: string, visibilityCache?: TokenVisibilityCache): Set<string> {
   if (canAccessPreparedScenes(store, userId, campaignId)) {
     return new Set(store.state.assets.filter((asset) => asset.campaignId === campaignId).map((asset) => asset.id));
   }
@@ -20382,12 +20415,7 @@ function readableAssetIdsForUser(store: StateStore, userId: string, campaignId: 
       if (tile.audience === "players" && tile.kind === "image" && tile.imageAssetId) ids.add(tile.imageAssetId);
     }
   }
-  const visibleTokens = visibleTokensForUser(
-    store,
-    userId,
-    campaignId,
-    store.state.tokens.filter((token) => sceneIds.has(token.sceneId)),
-  );
+  const visibleTokens = visibleTokensForUser(store, userId, campaignId, { sceneIds }, visibilityCache);
   for (const token of visibleTokens) {
     if (token.imageAssetId) ids.add(token.imageAssetId);
     if (token.actorId) {
