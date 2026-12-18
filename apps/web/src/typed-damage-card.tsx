@@ -35,7 +35,7 @@ interface Review {
 export function TypedDamageCard(props: Props) {
   const { scope, actor, campaignId, canApply } = props;
   // The whole draft, preview, retry keys and pending request belong to this seat.
-  if (!canApply || actor.campaignId !== campaignId || actor.systemId !== "dnd-5e-srd") {
+  if (!canApply || actor.campaignId !== campaignId || actor.systemId !== "dnd-5e-srd" || ("redacted" in actor && actor.redacted === true)) {
     return <p className="account-summary">Reviewing damage requires permission to edit this character.</p>;
   }
   const key = JSON.stringify([campaignId, scope?.viewerId, scope?.sceneId, scope?.manageAll, actor.id]);
@@ -149,7 +149,7 @@ function DamageEditor({ actor, actors, campaignId, scope, onApplied }: Props) {
   return <div className="typed-damage" role="group" aria-label={review ? "Review damage" : "Typed damage"}
     ref={root} tabIndex={-1} aria-busy={Boolean(pending)}>
     {review ? <>
-      {fresh || pending === "apply"
+      {pending === "apply" ? <p role="status">Applying the reviewed changes…</p> : fresh
         ? <DamageReview preview={review.preview} plan={review.plan} catalog={catalog} />
         : <p role="alert">The review is out of date. Edit damage and check the recipients before trying again.</p>}
       {ready && <label className="damage-check">

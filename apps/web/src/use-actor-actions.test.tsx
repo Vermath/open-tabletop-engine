@@ -54,7 +54,7 @@ function actionFixture() {
     return null;
   }
   renderToStaticMarkup(<Probe />);
-  return { actions, actor, review, setStatus, notifications, selectInspectorTab, snapshotRef, realtimeSelectionRef };
+  return { actions, actor, review, setStatus, notifications, selectInspectorTab, snapshotRef, realtimeSelectionRef, records };
 }
 
 afterEach(() => {
@@ -63,6 +63,20 @@ afterEach(() => {
 });
 
 describe("actor decisions", () => {
+  it("offers a single group undo for prepared damage and ignores a late result from another table", () => {
+    const { actions, actor, notifications, realtimeSelectionRef, records } = actionFixture();
+    const second = { ...actor, id: "ally" };
+    const result = { applied: true as const, actor, actors: [actor, second], previews: [], rulesMutationId: undo.mutationId, undo };
+    actions.applyTypedDamageResult(result);
+    expect(records.applyActorToSnapshot.mock.calls).toEqual([[actor], [second]]);
+    expect(notifications.setQuietStatus).toHaveBeenCalledWith("Damage applied to 2 characters");
+    expect(notifications.pushToast).toHaveBeenCalledWith("Damage applied to 2 characters", "info", 12000,
+      expect.objectContaining({ id: undo.mutationId, label: "Undo" }));
+    realtimeSelectionRef.current.campaignId = "other";
+    actions.applyTypedDamageResult(result);
+    expect(notifications.pushToast).toHaveBeenCalledOnce();
+    expect(records.applyActorToSnapshot).toHaveBeenCalledTimes(2);
+  });
   it("prepares before review and commits only the reviewed ticket against the actor revision", async () => {
     const { actions, actor, review, snapshotRef, notifications } = actionFixture();
     const updated = { ...actor, name: "Ari after action" };

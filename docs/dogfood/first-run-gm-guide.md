@@ -72,6 +72,8 @@ The [dice odds guide](./dice-odds.md) explains comparisons, exact totals and sup
 
 Select a token and open **Token settings**. Choose **Leader** to mark it, then **Add aura** to draw a measured ring. Use the preview to see who’s inside. The [markers and auras guide](./markers-and-auras.md) explains targeting, distance and character conditions.
 
+In a D&D game, choose **Review damage** beside a character’s HP and **Use my marks** to bring those targets into one [damage review](./review-damage.md). Check each result before applying the hit.
+
 ## Change the mood
 
 Open **Soundboard** and use the headphones beside **Fireside** to listen privately. Choose the cue’s play button to bring harp music and a crackling fire to the whole table. No files or links are required. Use **Stop all** to end playback for everyone.

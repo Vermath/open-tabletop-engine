@@ -33,12 +33,15 @@ export interface DamageCatalog {
 export function damageCatalog(primary: Actor, actors: readonly Actor[], scope?: DamageScope): DamageCatalog {
   const entries = new Map<string, DamageRecipient>();
   const names = new Map<string, number>();
+  const suffixes = new Map<string, number>();
   const key = (actor: Actor) => actor.name.toLowerCase().trim();
   for (const actor of [primary, ...actors]) {
     if (entries.has(actor.id) || actor.campaignId !== primary.campaignId || actor.systemId !== "dnd-5e-srd") continue;
-    if (scope && !scope.manageAll && actor.id !== primary.id && actor.ownerUserId !== scope.viewerId) continue;
+    if ("redacted" in actor && actor.redacted === true) continue;
+    if (scope && !scope.manageAll && actor.id !== primary.id && (!scope.viewerId || actor.ownerUserId !== scope.viewerId)) continue;
     entries.set(actor.id, { actor, label: actor.name, onMap: false });
     names.set(key(actor), (names.get(key(actor)) ?? 0) + 1);
+    suffixes.set(actor.id.slice(-6), (suffixes.get(actor.id.slice(-6)) ?? 0) + 1);
   }
   const marked = new Set<string>();
   let ignored = 0;
@@ -59,7 +62,8 @@ export function damageCatalog(primary: Actor, actors: readonly Actor[], scope?: 
     }
   }
   for (const entry of entries.values()) {
-    if ((names.get(key(entry.actor)) ?? 0) > 1) entry.label += " · " + entry.actor.id.slice(-6);
+    const suffix = entry.actor.id.slice(-6);
+    if ((names.get(key(entry.actor)) ?? 0) > 1) entry.label += " · " + ((suffixes.get(suffix) ?? 0) > 1 ? entry.actor.id : suffix);
   }
   return { entries, marked: [...marked], ignored, duplicateMarks };
 }
@@ -130,26 +134,31 @@ export function planDamage(draft: DamageDraft, catalog: DamageCatalog): DamagePl
   if (ids.length > maxDamageRecipients) return "Choose up to 50 characters for one review.";
   if (ids.some((id) => !catalog.entries.has(id))) return "A character is no longer available. Choose the recipients again.";
   const base = { operation: "typed-damage", prepare: true, ...(draft.criticalHit ? { criticalHit: true } : {}) } as const;
-  const actorId = ids[0]!;
-  const targetActorIds = ids.slice(1);
+  const included = ids.filter((id) => draft.rulings[id] !== "none");
+  const skipped = ids.filter((id) => draft.rulings[id] === "none");
+  if (!included.length) return "Everyone is skipped. Include at least one recipient.";
+  if (draft.mode !== "amount" && included.some((id) => draft.rulings[id] === "half")) {
+    return "Half damage needs a fixed amount. Choose Full or Skip to continue with this input.";
+  }
+  const actorId = included[0]!;
+  const targetActorIds = included.slice(1);
   if (draft.mode === "components") {
     const components = normalizedMixedDamageComponents(draft.components);
     if (!components) return "Give each component a damage type and a whole amount of zero or more.";
     if (!components.some((part) => part.amount > 0)) return "Enter a positive amount for at least one component.";
-    return { actorId, skipped: [], request: { ...base, components, targetActorIds } };
+    return { actorId, skipped, request: { ...base, components, targetActorIds } };
   }
   const damageType = draft.damageType.trim().toLowerCase();
   if (!damageType) return "Choose a damage type.";
   if (draft.mode === "formula") {
     if (!draft.formula.trim()) return "Enter a damage formula.";
-    return { actorId, skipped: [], request: { ...base, formula: draft.formula.trim(), damageType, targetActorIds } };
+    return { actorId, skipped, request: { ...base, formula: draft.formula.trim(), damageType, targetActorIds } };
   }
   if (!validDamageAmount(draft.amount)) return "Enter a whole number of damage points.";
   const amount = Number(draft.amount);
   const applied: string[] = [];
-  const skipped: string[] = [];
   const targetDamages: Array<{ actorId: string; amount: number }> = [];
-  for (const id of ids) {
+  for (const id of included) {
     const adjusted = ruledDamage(amount, draft.rulings[id]);
     if (adjusted <= 0) {
       skipped.push(id);

@@ -34,7 +34,7 @@ export function DamageInputs({ draft, edit }: Inputs) {
   return <>
     <label className="damage-mode">
       <span>Damage</span>
-      <select aria-label="Typed damage input" value={mode} onChange={(event) => edit({ mode: event.target.value as DamageDraft["mode"], rulings: {} })}>
+      <select aria-label="Typed damage input" value={mode} onChange={(event) => edit({ mode: event.target.value as DamageDraft["mode"] })}>
         <option value="amount">Fixed amount</option>
         <option value="formula">Server roll formula</option>
         <option value="components">Mixed damage components</option>
@@ -77,7 +77,7 @@ export function DamageRecipients({ catalog, draft, edit }: Inputs & { catalog: D
   const choices = [...catalog.entries.values()].sort((a, b) => Number(b.onMap) - Number(a.onMap) || a.label.localeCompare(b.label));
   const query = search.trim().toLowerCase();
   const matches = query ? choices.filter(({ label }) => label.toLowerCase().includes(query)) : choices;
-  const amount = validDamageAmount(draft.amount) ? Number(draft.amount) : undefined;
+  const amount = draft.mode === "amount" && validDamageAmount(draft.amount) ? Number(draft.amount) : undefined;
   const copied = draft.copiedMarks !== undefined;
   const changed = marksChanged(draft, catalog);
   function toggle(id: string) {
@@ -90,7 +90,8 @@ export function DamageRecipients({ catalog, draft, edit }: Inputs & { catalog: D
     <div className="damage-split">
       <strong>Recipients · {selected.length}</strong>
       {Boolean(catalog.marked.length) && <button className="ghost-button small" type="button"
-        onClick={() => edit({ recipients: catalog.marked, copiedMarks: catalog.marked, rulings: {} })}>
+        onClick={() => edit({ recipients: catalog.marked, copiedMarks: catalog.marked,
+          rulings: Object.fromEntries(Object.entries(draft.rulings).filter(([id]) => catalog.marked.includes(id))) })}>
         <Crosshair size={14} /> Use my marks · {catalog.marked.length}
       </button>}
     </div>
@@ -102,12 +103,13 @@ export function DamageRecipients({ catalog, draft, edit }: Inputs & { catalog: D
       const label = catalog.entries.get(id)?.label ?? "Unavailable";
       return <div key={id} className="damage-recipient">
         <strong>{label}</strong>
-        {draft.mode === "amount" && <select aria-label={"Damage for " + label} value={draft.rulings[id] ?? "full"}
+        <select aria-label={"Damage for " + label} value={draft.rulings[id] ?? "full"}
           onChange={(event) => edit({ rulings: { ...draft.rulings, [id]: event.target.value as DamageRuling } })}>
           <option value="full">Full{amount === undefined ? "" : " · " + amount}</option>
-          <option value="half">Half{amount === undefined ? "" : " · " + ruledDamage(amount, "half")}</option>
+          {(draft.mode === "amount" || draft.rulings[id] === "half") &&
+            <option value="half" disabled={draft.mode !== "amount"}>Half{amount === undefined ? "" : " · " + ruledDamage(amount, "half")}</option>}
           <option value="none">Skip · 0</option>
-        </select>}
+        </select>
         <button className="icon-button" type="button" aria-label={"Remove recipient " + label} title="Remove recipient"
           onClick={() => toggle(id)}><X size={15} /></button>
       </div>;
