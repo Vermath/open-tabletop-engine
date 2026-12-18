@@ -4,6 +4,8 @@ In **Chat**, choose **Macros** to review a saved roll or build one from a formul
 
 ## Rolling at the table
 
+For a one-off die inside a sentence, [roll directly in chat](inline-rolls.md) with `[[1d20+2]]` and **Roll and send**.
+
 1. Choose **New macro**, give it a name and try `1d20 + @attributes.strength + @ask.bonus`.
 2. Use a sample character to insert fields from that sheet. Only the expression is saved. Each person chooses their own character at roll time.
 3. Choose **This device** for a personal shortcut. Campaign managers can choose **Campaign**, which starts at **GM only**. Choosing **Public** shares a campaign macro’s name and formula with seats that can roll.

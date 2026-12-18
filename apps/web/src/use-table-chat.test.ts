@@ -77,6 +77,58 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("table chat actions", () => {
+  it("sends bracketed prose literally unless the author confirms an inline roll with the previewed audience", async () => {
+    const t = table();
+    const text = "I light [[2d6+1]] lanterns.";
+    const draft = t.draft(text);
+    expect(draft.inlinePreview).toEqual({ formula: "2d6+1", audience: { visibility: "public", recipientUserIds: [] } });
+    await draft.onSubmitCommand();
+    expect(t.post.mock.calls[0]![0].data).toMatchObject({ body: text, visibility: "public" });
+    expect(t.post.mock.calls[0]![0].data).not.toHaveProperty("inlineRoll");
+    Object.assign(t.first, { userId: "owl", visibility: "whisper", recipientUserIds: [t.userId] });
+    const reply = t.draft("/me " + text, t.first);
+    const audience = { visibility: "whisper", recipientUserIds: ["owl"] };
+    expect(reply.inlinePreview).toEqual({ formula: "2d6+1", audience });
+    const pending = reply.onSubmitCommand("inline");
+    t.draft("My next reply");
+    await pending;
+    expect(t.post.mock.calls[1]![0]).toEqual({ kind: "chat", data: {
+      campaignId: t.campaignId, type: "emote", body: text, ...audience, inlineRoll: true, replyToMessageId: t.first.id,
+    } });
+    expect(t.render().rail).toMatchObject({ command: "My next reply", replyTarget: t.first });
+    t.render().resetComposer();
+    await t.draft("/gm " + text).onSubmitCommand("inline");
+    expect(t.post.mock.calls[2]![0].data).toMatchObject({ body: text, inlineRoll: true, visibility: "gm_only" });
+    await t.draft('/w "Blue Owl" ' + text).onSubmitCommand("inline");
+    expect(t.post.mock.calls[3]![0].data).toMatchObject({ body: text, inlineRoll: true, ...audience });
+  });
+
+  it("refuses a malformed or ambiguous inline request without switching to another action", async () => {
+    const t = table();
+    for (const text of ["[[d20]] [[d6]]", "/w Blue [[d6]]", "/r [[1d20]]", "/macro [[1d20]]", "plain text"]) {
+      await t.draft(text).onSubmitCommand("inline");
+      expect(t.render().rail.command).toBe(text);
+    }
+    expect(t.post).not.toHaveBeenCalled();
+    expect(t.macroDesk.command).not.toHaveBeenCalled();
+    expect(t.reveal).not.toHaveBeenCalled();
+  });
+
+  it("resolves a local inline message and its result in the same demo update", async () => {
+    const t = table(true);
+    await t.draft("/gm [[d6]] shadows", t.first).onSubmitCommand("inline");
+    const message = t.snapshot().chat.at(-1)!;
+    const roll = t.snapshot().rolls.at(-1)!;
+    expect(message).toMatchObject({ inlineRollAt: 0, body: roll.total + " shadows", rollId: roll.id, type: "gm",
+      visibility: "gm_only", replyToMessageId: t.first.id });
+    expect(roll).toMatchObject({ formula: "d6", label: "Inline roll", visibility: "gm_only" });
+    expect(roll).not.toHaveProperty("fairness");
+    expect(message).not.toHaveProperty("inlineRoll");
+    expect(t.reveal).toHaveBeenCalledOnce();
+    await expect(t.render().rail.onEditMessage(message, "9 shadows")).rejects.toThrow("cannot be edited");
+    expect(t.post).not.toHaveBeenCalled();
+  });
+
   it("starts unsent GM and emote drafts without replacing a pending message or reply", () => {
     const t = table();
     const frame = vi.fn();

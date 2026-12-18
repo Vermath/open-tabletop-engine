@@ -42,7 +42,7 @@ function directReadSideEffects(handlerSource: string): string[] {
     [/\bstore\.state\.[A-Za-z0-9_]+\s*=/, "primary-state assignment"],
     [/\bstore\.state\.[A-Za-z0-9_]+\.(?:push|splice)\s*\(/, "primary-state collection mutation"],
     [/\bappendAssetDeliveryAuditLog\s*\(/, "direct asset-audit mutation"],
-    [/\bsaveCampaignRecord\s*\(/, "campaign record mutation"],
+    [/\b(?:saveCampaignRecord|saveTableMessage)\s*\(/, "campaign record mutation"],
     [/\bsaveCharacter\s*\(/, "character creation"],
     [/\b(?:saveActorChange|applyCompendiumItem)\s*\(/, "actor or item mutation"],
     [/\b(?:createContentItem|advanceCampaignAggregateRevision)\s*\(/, "content revision"],

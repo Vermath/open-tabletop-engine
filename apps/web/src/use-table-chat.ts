@@ -1,9 +1,10 @@
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
 import { useState } from "react";
 import { apiChatExport, apiDelete, apiPatch, type Snapshot } from "./api.js";
-import { blankCanvasChatMessage, blankCanvasTableRoll } from "./blank-canvas-demo.js";
+import { blankCanvasPost } from "./blank-canvas-demo.js";
 import { submitCardDeckMutation } from "./card-deck-actions.js";
 import { parseChatCommand } from "./chat-command.js";
+import { inlineRollPreview } from "./chat-inline-roll.js";
 import type { ChatRailProps } from "./chat-rail.js";
 import { chatAudience } from "./chat-recipient.js";
 import type { MacroControls } from "./dice-macro-state.js";
@@ -45,10 +46,14 @@ export function useTableChat(options: TableChatOptions) {
   const sameSeat = (value: typeof draft) => value.campaignId === campaignId && value.currentUserId === currentUserId;
   const { command, replyId } = sameSeat(draft) ? draft : empty;
   const replyTarget = replyId ? messages.find((message) => message.id === replyId && message.campaignId === campaignId) : undefined;
-  const privateDraft = replyId && replyTarget?.visibility !== "public" ? parseChatCommand(command) : undefined;
+  const hasInline = command.includes("[[") && command.includes("]]");
+  const draftCommand = hasInline || (replyId && replyTarget?.visibility !== "public") ? parseChatCommand(command) : undefined;
   const replyAudience = !replyId || replyTarget?.visibility === "public" ? undefined : replyTarget
-    ? chatAudience(privateDraft, snapshotRef.current.members, campaignId, currentUserId, replyTarget)
+    ? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId, replyTarget)
     : { error: "The original message is unavailable. Clear the reply to choose a new audience." };
+  const inlinePreview = hasInline && draftCommand?.kind === "chat" && draftCommand.body.includes("[[")
+    ? inlineRollPreview(draftCommand.body, replyAudience ?? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId))
+    : undefined;
 
   function updateComposer(patch: { command?: string; replyId?: string }) {
     setDraft((value) => ({ ...(sameSeat(value) ? value : empty), ...patch }));
@@ -88,15 +93,7 @@ export function useTableChat(options: TableChatOptions) {
     assertCurrent();
     const fromChat = origin === "chat-command";
     if (demo) {
-      const author = { campaignId, userId: currentUserId };
-      const roll = action.kind === "roll"
-        ? blankCanvasTableRoll({ ...author, id: demo.nextId("roll_demo") }, action.data.formula, action.data.visibility, demoLabel)
-        : undefined;
-      const message = blankCanvasChatMessage({ ...author, id: demo.nextId("chat_demo"), sceneId: demo.sceneId },
-        action.kind === "chat" ? action.data : {
-          body: action.data.formula, type: "roll", visibility: action.data.visibility, recipientUserIds: [],
-          rollId: roll?.id, replyToMessageId: fromChat ? replyTarget?.id : undefined
-        });
+      const { message, roll } = blankCanvasPost(demo, currentUserId, action, demoLabel, fromChat ? replyTarget?.id : undefined);
       setSnapshot((current) => ({ ...current, chat: [...current.chat, message], rolls: roll ? [...current.rolls, roll] : current.rolls }));
       if (fromChat) clearSubmitted();
       if (roll) setRollStatusAfterDiceReveal(roll, `Rolled ${roll.total} for this demo tab`);
@@ -129,10 +126,13 @@ export function useTableChat(options: TableChatOptions) {
     return send("table", { kind: "roll", data: { campaignId, formula, visibility: diceVisibility, label: "Table roll" } }, demoLabel);
   }
 
-  async function submitChatCommand() {
+  async function submitChatCommand(mode?: "inline") {
     assertCurrent();
     if (replyAudience && "error" in replyAudience) return setStatus(replyAudience.error);
-    const parsed = privateDraft ?? parseChatCommand(command);
+    const inline = mode === "inline" ? inlinePreview : undefined;
+    if (mode === "inline" && !inline) return setStatus("Add one inline roll to a chat message.");
+    if (inline && "error" in inline) return setStatus(inline.error);
+    const parsed = draftCommand ?? parseChatCommand(command);
     if (!parsed) return;
     if (parsed.kind === "error") return setStatus(parsed.message);
     if (parsed.kind === "macro") {
@@ -143,11 +143,11 @@ export function useTableChat(options: TableChatOptions) {
     if (parsed.kind === "roll") {
       return send("chat-command", { kind: "roll", data: { campaignId, formula: parsed.formula, visibility: parsed.visibility, label: "Table roll" } });
     }
-    const audience = replyAudience ?? chatAudience(parsed, snapshotRef.current.members, campaignId, currentUserId);
+    const audience = inline?.audience ?? replyAudience ?? chatAudience(parsed, snapshotRef.current.members, campaignId, currentUserId);
     if ("error" in audience) return setStatus(audience.error);
     const type = parsed.messageType === "plain" && audience.visibility === "whisper" ? "whisper" : parsed.messageType;
     return send("chat-command", { kind: "chat", data: {
-      campaignId, body: parsed.body, type, ...audience, replyToMessageId: replyTarget?.id
+      campaignId, body: parsed.body, type, ...audience, ...(inline && { inlineRoll: true as const }), replyToMessageId: replyTarget?.id
     } });
   }
 
@@ -155,6 +155,7 @@ export function useTableChat(options: TableChatOptions) {
     assertCurrent();
     if (message.campaignId !== campaignId) throw new Error("This message belongs to another campaign.");
     if (change.kind === "edit" && message.userId !== currentUserId) throw new Error("You can only edit your own messages.");
+    if (change.kind === "edit" && message.inlineRollAt !== undefined) throw new Error("Inline roll results cannot be edited.");
     const marked = change.kind === "moderate" ? "marked " + titleCaseLabel(change.moderationStatus) : undefined;
     if (demo) {
       const updatedAt = new Date().toISOString();
@@ -211,7 +212,7 @@ export function useTableChat(options: TableChatOptions) {
   }
 
   const rail = {
-    command, replyTarget, replyAudience, savedDiceFormulas,
+    command, replyTarget, replyAudience, inlinePreview, savedDiceFormulas,
     setCommand: (text) => updateComposer({ command: text }),
     onReplyToMessage: (message) => {
       if (command.trim() && replyAudience && message.id !== replyId) return setStatus("Finish or clear your private reply first.");

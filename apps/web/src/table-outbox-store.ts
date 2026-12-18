@@ -2,7 +2,7 @@ import type { ChatMessage, DiceMacroReview, DiceRoll } from "@open-tabletop/core
 import { tableStorageKey } from "./table-path.js";
 
 export type OutboundAction =
-  | { kind: "chat"; data: Pick<ChatMessage, "campaignId" | "visibility" | "body" | "type" | "recipientUserIds" | "replyToMessageId"> }
+  | { kind: "chat"; data: Pick<ChatMessage, "campaignId" | "visibility" | "body" | "type" | "recipientUserIds" | "replyToMessageId"> & { inlineRoll?: true } }
   | { kind: "roll"; data: Pick<DiceRoll, "campaignId" | "visibility" | "formula" | "label"> & { macro?: DiceMacroReview } };
 export type PendingPost = OutboundAction & { idempotencyKey: string; userId: string; queuedAt: number };
 
@@ -26,6 +26,7 @@ function validPost(value: unknown, campaignId: string, userId: string): value is
     return typeof formula === "string" && (label === undefined || typeof label === "string");
   }
   if (entry.kind !== "chat") return false;
+  if (entry.data.inlineRoll !== undefined && entry.data.inlineRoll !== true) return false;
   return typeof entry.data.body === "string" && ["plain", "emote", "gm", "ooc", "whisper"].includes(entry.data.type) &&
     Array.isArray(entry.data.recipientUserIds) && entry.data.recipientUserIds.every((id) => typeof id === "string") &&
     (visibility !== "whisper" || entry.data.recipientUserIds.length > 0);

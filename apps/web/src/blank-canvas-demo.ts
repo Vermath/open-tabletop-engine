@@ -1,7 +1,8 @@
 import { permissionsForRole } from "@open-tabletop/core";
 import type { ChatMessage, DiceRoll, MapAsset, Scene, SceneMapPin } from "@open-tabletop/core";
-import { rollFormula } from "@open-tabletop/dice-engine";
+import { parseInlineRoll, renderInlineRoll, rollFormula } from "@open-tabletop/dice-engine";
 import type { Snapshot } from "./api.js";
+import type { OutboundAction } from "./table-outbox-store.js";
 
 export const blankCanvasDemoUserId = "usr_blank_canvas_demo";
 export const blankCanvasDemoOrganizationId = "org_blank_canvas_demo";
@@ -10,7 +11,7 @@ export const blankCanvasDemoSceneId = "scn_blank_canvas_demo";
 export const blankCanvasDemoSystemId = "generic-fantasy";
 export const blankCanvasDemoNotice = "Demo mode: changes are local to this tab and reset when you leave or refresh.";
 
-type DemoChatInput = Pick<ChatMessage, "body" | "type" | "visibility" | "recipientUserIds" | "rollId" | "replyToMessageId">;
+type DemoChatInput = Pick<ChatMessage, "body" | "type" | "visibility" | "recipientUserIds" | "rollId" | "replyToMessageId" | "inlineRollAt">;
 
 export function blankCanvasTableRoll(identity: Pick<DiceRoll, "id" | "campaignId" | "userId">, formula: string, visibility: DiceRoll["visibility"], label: string): DiceRoll {
   const timestamp = new Date().toISOString();
@@ -21,6 +22,24 @@ export function blankCanvasTableRoll(identity: Pick<DiceRoll, "id" | "campaignId
 export function blankCanvasChatMessage(identity: Pick<ChatMessage, "id" | "campaignId" | "sceneId" | "userId">, input: DemoChatInput): ChatMessage {
   const timestamp = new Date().toISOString();
   return { ...identity, ...input, createdAt: timestamp, updatedAt: timestamp };
+}
+
+export function blankCanvasPost(
+  demo: { sceneId?: string; nextId(prefix: string): string }, userId: string, action: OutboundAction, label: string, replyToMessageId?: string,
+) {
+  const { campaignId, visibility } = action.data;
+  const inline = action.kind === "chat" && action.data.inlineRoll ? parseInlineRoll(action.data.body) : undefined;
+  const formula = action.kind === "roll" ? action.data.formula : inline?.formula;
+  const roll = formula !== undefined
+    ? blankCanvasTableRoll({ campaignId, userId, id: demo.nextId("roll_demo") }, formula, visibility, inline ? "Inline roll" : label)
+    : undefined;
+  const text: DemoChatInput = action.kind === "chat"
+    ? { type: action.data.type, body: action.data.body, visibility, recipientUserIds: action.data.recipientUserIds, replyToMessageId: action.data.replyToMessageId }
+    : { type: "roll", body: action.data.formula, visibility, recipientUserIds: [], replyToMessageId };
+  const message = blankCanvasChatMessage({ campaignId, userId, sceneId: demo.sceneId, id: demo.nextId("chat_demo") }, {
+    ...text, ...(roll && { rollId: roll.id }), ...(inline && roll && renderInlineRoll(inline, roll.total)),
+  });
+  return { message, roll };
 }
 
 const blankCanvasDemoPermissions = permissionsForRole("gm");

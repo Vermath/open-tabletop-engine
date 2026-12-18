@@ -1,4 +1,4 @@
-import type { CampaignMember, ChatMessage, PermissionGrant, PermissionName, UserRole } from "./types.js";
+import type { CampaignMember, ChatMessage, DiceRoll, PermissionGrant, PermissionName, UserRole } from "./types.js";
 
 const rolePermissions: Record<UserRole, PermissionName[]> = {
   owner: [
@@ -154,6 +154,15 @@ export function permissionsForRole(role: UserRole): PermissionName[] {
 }
 
 type ReplyParent = Pick<ChatMessage, "userId" | "recipientUserIds" | "visibility">;
+
+/** An inline result may grant its author replay access only for the exact
+ * roll they sent. A message containing bracketed prose is always just text. */
+export function matchesInlineRoll(message: ChatMessage, roll: DiceRoll): message is ChatMessage & { inlineRollAt: number } {
+  const at = message.inlineRollAt;
+  return at !== undefined && Number.isInteger(at) && at >= 0 && message.rollId === roll.id &&
+    message.campaignId === roll.campaignId && message.visibility === roll.visibility &&
+    message.userId === roll.userId && Number.isSafeInteger(roll.total) && message.body.startsWith(String(roll.total), at);
+}
 
 export function chatReplyParticipants(parent: ReplyParent) {
   const participants = new Set(parent.visibility === "whisper" ? parent.recipientUserIds : []);

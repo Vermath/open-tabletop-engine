@@ -7,7 +7,9 @@ import { type ListPaginationQuery, normalizeListPagination, paginateList } from 
 import type { ServerAuditLogInput } from "./server-audit.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { apiContractPolicy } from "@open-tabletop/api-contracts";
-import { allowsChatReply, createEvent, createTimestamped, nowIso, type ChatMessage, type MessageType } from "@open-tabletop/core";
+import { allowsChatReply, createTimestamped, nowIso, type ChatMessage, type DiceRoll, type MessageType } from "@open-tabletop/core";
+import { parseInlineRoll, renderInlineRoll } from "@open-tabletop/dice-engine";
+import { makeTableRoll, saveTableMessage } from "./table-roll.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
 import { countBy } from "./collection-counts.js";
@@ -20,7 +22,7 @@ interface ChatRoutes extends CampaignRouteDependencies {
 }
 
 export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoutes) {
-  const { store, broadcast, requireCampaignPermission, requireUser, appendSerializedReadAudit, workspaceIdForRequest } = dependencies;
+  const { store, requireCampaignPermission, requireUser, appendSerializedReadAudit, workspaceIdForRequest } = dependencies;
   const messagesFor = (userId: string, campaignId: string) =>
     store.state.chat.filter((message) => message.campaignId === campaignId && canReadChatMessage(store, userId, message));
 
@@ -81,10 +83,26 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     if (!rollLink.ok) return rollLink.reply;
     const replyToMessageId = normalizeChatReplyToMessageId(store, body.campaignId, userId, body.replyToMessageId, visibility, recipientUserIds, reply);
     if (replyToMessageId && typeof replyToMessageId !== "string") return replyToMessageId;
-    const message = createTimestamped("msg", { campaignId: body.campaignId, sceneId: body.sceneId, userId, type: body.type ?? (visibility === "whisper" ? "whisper" : "plain"), body: body.body, visibility, recipientUserIds, rollId: rollLink.rollId, replyToMessageId }) satisfies ChatMessage;
-    store.state.chat.push(message);
-    store.save();
-    broadcast(createEvent({ campaignId: message.campaignId, type: "chat.message.created", actorUserId: message.userId, targetId: message.id, payload: message }));
+    let roll: DiceRoll | undefined;
+    let text: Pick<ChatMessage, "body" | "inlineRollAt"> = { body: body.body };
+    const type = body.type ?? (visibility === "whisper" ? "whisper" : "plain");
+    if (body.inlineRoll) {
+      const canRoll = requireCampaignPermission(store, reply, request.headers, body.campaignId, "dice.roll");
+      if (canRoll !== true) return canRoll;
+      try {
+        const expression = parseInlineRoll(body.body);
+        roll = makeTableRoll({ campaignId: body.campaignId, userId, formula: expression.formula, label: "Inline roll", visibility });
+        text = renderInlineRoll(expression, roll.total);
+        if (!isChatText(text.body)) return badRequest(reply, CHAT_MESSAGE_BODY_VALIDATION_MESSAGE);
+      } catch (error) {
+        return badRequest(reply, error instanceof Error ? error.message : "Invalid inline dice formula.");
+      }
+    }
+    const message = createTimestamped("msg", {
+      campaignId: body.campaignId, sceneId: body.sceneId, userId, type, ...text, visibility, recipientUserIds,
+      rollId: roll?.id ?? rollLink.rollId, replyToMessageId,
+    }) satisfies ChatMessage;
+    saveTableMessage(dependencies, message, roll);
     return message;
   });
 
@@ -98,6 +116,7 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     if (!canModerate && !canEditOwn) return forbidden(reply, "Missing permission: chat.write or chat.moderate");
     if (message.rollableTableId) return badRequest(reply, "Table draw results cannot be edited");
     if (message.cardDeckId) return badRequest(reply, "Card plays cannot be edited");
+    if (message.inlineRollAt !== undefined) return badRequest(reply, "Inline roll results cannot be edited");
     if (!isRecord(request.body)) return badRequest(reply, "Chat message payload must be an object");
     if (!isChatText(request.body.body)) return badRequest(reply, CHAT_MESSAGE_BODY_VALIDATION_MESSAGE);
     const before = messageAuditSummary(message);
@@ -161,6 +180,7 @@ interface ChatMessageCreateBody {
   visibility?: ChatMessage["visibility"];
   recipientUserIds?: string[];
   rollId?: string;
+  inlineRoll?: boolean;
   replyToMessageId?: unknown;
 }
 
@@ -212,6 +232,13 @@ function parseChatMessageCreateBody(input: unknown, reply: FastifyReply): { ok: 
     if (typeof input.rollId !== "string") return { ok: false, reply: badRequest(reply, "Chat rollId must be a string") };
     const rollId = input.rollId.trim();
     if (rollId) body.rollId = rollId;
+  }
+  if (input.inlineRoll !== undefined) {
+    if (typeof input.inlineRoll !== "boolean") return { ok: false, reply: badRequest(reply, "inlineRoll must be a boolean") };
+    if (input.inlineRoll && (body.rollId || (body.type && !["plain", "emote", "ooc", "whisper", "gm"].includes(body.type)))) {
+      return { ok: false, reply: badRequest(reply, "Use an inline roll in a new text message without a linked roll.") };
+    }
+    body.inlineRoll = input.inlineRoll;
   }
   body.replyToMessageId = input.replyToMessageId;
   return { ok: true, body };

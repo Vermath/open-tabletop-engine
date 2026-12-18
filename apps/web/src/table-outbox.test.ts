@@ -31,6 +31,22 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("table outbox", () => {
+  it("preserves literal vs inline intent and the exact private audience over a reload", async () => {
+    const { instance, state, send } = harness();
+    const tab = instance();
+    const stop = tab.start();
+    const data = { ...whisper.data, body: "[[1d20]]", replyToMessageId: "thread" };
+    await tab.post({ kind: "chat", data }, options("literal"));
+    await tab.post({ kind: "chat", data: { ...data, inlineRoll: true } }, options("inline"));
+    stop();
+    state.online = true;
+    const restored = instance();
+    restored.start();
+    await vi.runAllTimersAsync();
+    expect(send.mock.calls.map(([item]) => item.data)).toEqual([data, { ...data, inlineRoll: true }]);
+    expect(send.mock.calls.map(([item]) => item.idempotencyKey)).toEqual(["literal", "inline"].map((id) => options(id).idempotencyKey));
+  });
+
   it("sends ordered commands once after a reload, including deliberate repeated rolls", async () => {
     const { instance, state, send, reconciled } = harness();
     const tab = instance();

@@ -57,6 +57,7 @@ export interface RollOptions {
 }
 
 export * from "./macros.js";
+export * from "./inline-roll.js";
 
 const diePattern = /^(\d*)d(\d+|%)(?:(kh|kl|dh|dl)(\d*))?(?:r(\d+))?(!)?$/i;
 const bindingPattern = /^@([a-zA-Z0-9_.-]+)$/;

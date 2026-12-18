@@ -11,7 +11,7 @@ import { validDoorAccess } from "./door-offers.js";
 import { pairedLink, validArchivedLevels } from "./scene-levels.js";
 import type { Scene } from "@open-tabletop/core";
 import { createHash } from "node:crypto";
-import { sceneGridTypes, emptyState, type Actor, type CampaignArchive, type EngineState, type Item } from "@open-tabletop/core";
+import { sceneGridTypes, emptyState, matchesInlineRoll, type Actor, type CampaignArchive, type EngineState, type Item } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID, validateDnd5eSrdActor, validateDnd5eSrdItem } from "@open-tabletop/system-sdk";
 import { assertDeclarativeArchiveSystemRequirements, DeclarativeArchiveDependencyError } from "./declarative-system-archive.js";
 
@@ -302,6 +302,18 @@ export function validateCampaignArchiveShape(
   const campaigns = Array.isArray(data.campaigns) ? data.campaigns.filter(isRecord) : [];
   if (campaigns.length > 0 && !campaigns.some((campaign) => campaign.id === manifest.campaignId)) {
     return { ok: false, error: `Campaign archive manifest campaignId ${manifest.campaignId} does not match an archived campaign` };
+  }
+
+  const records = data as Partial<EngineState>;
+  if (records.chat?.some((message) => message.inlineRollAt !== undefined)) {
+    const rolls = new Map(records.rolls?.map((roll) => [roll.id, roll]));
+    for (const message of records.chat) {
+      if (message.inlineRollAt === undefined) continue;
+      const roll = message.rollId && rolls.get(message.rollId);
+      if (!roll || !matchesInlineRoll(message, roll)) {
+        return { ok: false, error: `Chat message ${message.id} must match its linked inline roll, author and audience` };
+      }
+    }
   }
 
   const files = value.files ?? [];

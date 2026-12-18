@@ -18,6 +18,8 @@ import type { TableMutation } from "./rollable-table-actions.js";
 import type { MutateCardDeck } from "./card-deck-actions.js";
 import { ChatLogLauncher } from "./chat-log-launcher.js";
 import type { ChatAudience } from "./chat-recipient.js";
+import { inlineRollParts, type InlinePreview } from "./chat-inline-roll.js";
+import "./chat-inline-roll.css";
 import "./chat-reply.css";
 import type { ChatExportFormat } from "./workspace-types.js";
 import { CardDeckLauncher } from "./card-deck-launcher.js";
@@ -39,6 +41,7 @@ export type ChatRailProps = {
   setCommand(value: string): void;
   replyTarget?: ChatMessage;
   replyAudience?: ChatAudience;
+  inlinePreview?: InlinePreview;
   messages: ChatMessage[];
   rolls: DiceRoll[];
   concealedRollIds: ReadonlySet<string>;
@@ -54,7 +57,7 @@ export type ChatRailProps = {
   onRollDice(): Promise<void>;
   onDamageRoll?(message: ChatMessage, roll: DiceRoll): void;
   onSaveDiceFormula(): Promise<void>;
-  onSubmitCommand(): Promise<void>;
+  onSubmitCommand(mode?: "inline"): Promise<void>;
   onClearReply(): void;
   currentUserId: string;
   onReplyToMessage(message: ChatMessage): void;
@@ -106,7 +109,8 @@ function CampaignChatRail(props: ChatRailProps) {
   const [followingLatest, setFollowingLatest] = useState(true);
   const [unseenMessageCount, setUnseenMessageCount] = useState(0);
   const memberNames = new Map(props.members.map((member) => [member.user.id, member.user.displayName]));
-  const messageById = new Map(props.messages.map((message) => [message.id, message]));
+  const visibleMessage = (message: ChatMessage) => !message.rollId || !props.concealedRollIds.has(message.rollId);
+  const messageById = new Map(props.messages.filter(visibleMessage).map((message) => [message.id, message]));
   const rollById = new Map(props.rolls.map((roll) => [roll.id, roll]));
   const sceneNames = new Map(props.scenes.map((scene) => [scene.id, scene.name]));
   const macros = props.canRollDice ? props.macroTools : undefined;
@@ -135,7 +139,7 @@ function CampaignChatRail(props: ChatRailProps) {
     } else if (added > 0) {
       setUnseenMessageCount((count) => count + added);
     }
-  }, [followingLatest, props.messages, trayHidden, tablesExpanded]);
+  }, [followingLatest, props.messages, trayHidden, tablesExpanded, props.concealedRollIds.size, Boolean(props.inlinePreview)]);
 
   const jumpToLatest = () => {
     const stream = streamRef.current;
@@ -288,7 +292,8 @@ function CampaignChatRail(props: ChatRailProps) {
           <ChevronDown size={14} /> {formatNumber(unseenMessageCount)} new {unseenMessageCount === 1 ? "message" : "messages"} - jump to latest
         </button>
       )}
-      <ChatComposer command={props.command} setCommand={props.setCommand} replyTarget={props.replyTarget}
+      <ChatComposer command={props.command} setCommand={props.setCommand} replyTarget={props.replyTarget && visibleMessage(props.replyTarget) ? props.replyTarget : undefined}
+        inlinePreview={props.canRollDice && props.canWrite !== false ? props.inlinePreview : undefined}
         replyAudience={props.replyAudience} memberNames={memberNames} currentUserId={props.currentUserId}
         onSubmitCommand={props.onSubmitCommand} onClearReply={props.onClearReply} />
     </section>
@@ -302,7 +307,7 @@ export function ChatMessageItem(props: { campaignId: string; onDamageRoll?: Chat
   const [editStatus, setEditStatus] = useState("");
   const [deleteConfirmation, setDeleteConfirmation] = useState(false);
   const [moderationStatus, setModerationStatus] = useState("");
-  const messageKind = props.roll || props.message.type === "roll" ? "roll" : props.message.type;
+  const messageKind = props.roll || props.message.rollId || props.message.type === "roll" ? "roll" : props.message.type;
   const author = props.memberNames.get(props.message.userId) ?? props.message.userId;
   const replyMessage = props.message.replyToMessageId ? props.messageById.get(props.message.replyToMessageId) : undefined;
   const recipientLabel = props.message.visibility === "whisper" ? props.message.recipientUserIds.map((recipientId) => props.memberNames.get(recipientId) ?? recipientId).join(", ") : "";
@@ -316,7 +321,7 @@ export function ChatMessageItem(props: { campaignId: string; onDamageRoll?: Chat
         {props.message.editedAt && <span className="chat-edited-label" title={`Edited ${formatDateTime(props.message.editedAt)}`}>edited</span>}
         {props.message.moderationStatus && props.message.moderationStatus !== "open" && <span className="chat-visibility"><ShieldCheck size={12} aria-hidden="true" /> {props.message.moderationStatus === "follow_up" ? "Follow up" : "Reviewed"}</span>}
         <span className="chat-message-actions">
-          {props.onReplyToMessage && <button className="chat-message-action" type="button" aria-label={`Reply to message from ${author}`} title="Reply" onClick={() => props.onReplyToMessage?.(props.message)}><Reply size={12} /></button>}
+          {props.onReplyToMessage && !props.rollConcealed && <button className="chat-message-action" type="button" aria-label={`Reply to message from ${author}`} title="Reply" onClick={() => props.onReplyToMessage?.(props.message)}><Reply size={12} /></button>}
           {props.canEdit && !props.message.cardDeckId && !editing && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={() => { setEditBody(props.message.body); setEditing(true); }}><PencilLine size={12} /></button>}
         </span>
         {props.canModerate && (props.onDeleteMessage || props.onModerateMessage) && (
@@ -370,6 +375,8 @@ export function ChatMessageItem(props: { campaignId: string; onDamageRoll?: Chat
         </form>
       ) : props.roll ? (
         <RollMessageCard campaignId={props.campaignId} onDamageRoll={props.onDamageRoll} message={props.message} roll={props.roll} concealed={props.rollConcealed === true} onRepeat={props.onRepeat} />
+      ) : props.rollConcealed ? (
+        <p className="chat-body">Roll result pending</p>
       ) : props.message.rollableTableId ? (
         <div className="rollable-chat-result">
           <small><Dices size={14} aria-hidden="true" /> Table draw</small>
@@ -379,7 +386,7 @@ export function ChatMessageItem(props: { campaignId: string; onDamageRoll?: Chat
         <p className="chat-body">{props.message.body}</p>
       )}
       {props.message.visibility === "whisper" && recipientLabel && <p className="chat-recipient-line">To {recipientLabel}</p>}
-      {props.message.rollId && !props.roll && <p className="chat-recipient-line">Roll result is not available in this snapshot.</p>}
+      {props.message.rollId && !props.roll && !props.rollConcealed && <p className="chat-recipient-line">Roll result is not available in this snapshot.</p>}
       {moderationStatus && <p className="chat-action-status" role="status">{moderationStatus}</p>}
     </article>
   );
@@ -390,7 +397,8 @@ export function RollMessageCard(props: { campaignId: string; onDamageRoll?: Chat
   const [verification, setVerification] = useState<DiceRollVerification | undefined>();
   const [verificationStatus, setVerificationStatus] = useState("");
   const [detailOpen, setDetailOpen] = useState(false);
-  const label = props.roll.label || props.message.body || "Roll";
+  const label = props.roll.label || (!props.concealed && props.message.body) || "Roll";
+  const inline = !props.concealed && inlineRollParts(props.message, props.roll);
   const highlight = props.concealed ? null : rollHighlight(props.roll.terms);
   const range = props.concealed ? undefined : safeProbabilityRange(props.roll.formula);
   const className = ["chat-roll-card", highlight ? `chat-roll-card-${highlight}` : "", props.concealed ? "chat-roll-card-pending" : ""].filter(Boolean).join(" ");
@@ -408,6 +416,7 @@ export function RollMessageCard(props: { campaignId: string; onDamageRoll?: Chat
   };
   return (
     <div id={campaignSearchAnchorId("roll", props.roll.id)} className={className} aria-busy={props.concealed ? "true" : undefined} tabIndex={-1}>
+      {inline && <p className="chat-body chat-inline-result">{inline.before}<strong>{inline.total}</strong>{inline.after}</p>}
       <button
         className="chat-roll-summary"
         type="button"
@@ -417,14 +426,14 @@ export function RollMessageCard(props: { campaignId: string; onDamageRoll?: Chat
         onClick={() => setDetailOpen((open) => !open)}
       >
         <span className="chat-roll-kind">{props.roll.visibility === "gm_only" ? "GM Roll" : "Roll"}</span>
-        <strong className="chat-roll-label">{label}</strong>
+        {!inline && <strong className="chat-roll-label">{label}</strong>}
         <code className="chat-roll-formula">{props.roll.formula}{range ? ` (${formatNumber(range.min)}-${formatNumber(range.max)})` : ""}</code>
         {highlight && (
           <em className={`chat-roll-flag chat-roll-flag-${highlight}`} aria-label={highlight === "crit" ? "Natural 20" : "Natural 1"}>
             {highlight === "crit" ? "Nat 20" : "Nat 1"}
           </em>
         )}
-        <strong className="chat-roll-total" aria-hidden="true">{props.concealed ? "..." : formatNumber(props.roll.total)}</strong>
+        {!inline && <strong className="chat-roll-total" aria-hidden="true">{props.concealed ? "..." : formatNumber(props.roll.total)}</strong>}
         {!props.concealed && <ChevronDown className={detailOpen ? "chat-roll-chevron open" : "chat-roll-chevron"} size={14} aria-hidden="true" />}
       </button>
       {detailOpen && !props.concealed && (
@@ -449,15 +458,15 @@ export function RollMessageCard(props: { campaignId: string; onDamageRoll?: Chat
             {props.onDamageRoll && publicDamageRoll(props.campaignId, props.message, props.roll, Boolean(props.concealed)) &&
               <button className="ghost-button small" type="button" aria-haspopup="dialog"
                 onClick={() => props.onDamageRoll?.(props.message, props.roll)}>Use total as damage</button>}
-            <button className="ghost-button small" type="button" onClick={() => void verify()}>
+            {props.roll.fairness && <button className="ghost-button small" type="button" onClick={() => void verify()}>
               <Check size={13} /> Replay recorded roll
-            </button>
+            </button>}
             {verificationStatus && (
               <span className={verification?.verified ? "verification-status verified" : "verification-status"} role="status">
                 {verificationStatus}
               </span>
             )}
-            <small className="chat-roll-replay-scope">Checks stored roll consistency; no pre-roll host commitment.</small>
+            <small className="chat-roll-replay-scope">{props.roll.fairness ? "Checks stored roll consistency with no pre-roll host commitment." : "No replay data for this roll."}</small>
           </div>
         </div>
       )}
@@ -484,7 +493,7 @@ export function diceVerificationReasonLabel(reason: DiceRollVerification["reason
 }
 
 
-type ComposerProps = Pick<ChatRailProps, "command" | "setCommand" | "replyTarget" | "replyAudience" | "currentUserId" | "onSubmitCommand" | "onClearReply"> & {
+type ComposerProps = Pick<ChatRailProps, "command" | "setCommand" | "replyTarget" | "replyAudience" | "inlinePreview" | "currentUserId" | "onSubmitCommand" | "onClearReply"> & {
   memberNames: ReadonlyMap<string, string>;
 };
 
@@ -492,20 +501,28 @@ export function ChatComposer(props: ComposerProps) {
   const [submitStatus, setSubmitStatus] = useState("");
   const [confirmClear, setClearing] = useState(false);
   const replyHint = useId();
-  const { replyTarget, replyAudience } = props;
+  const inlineHint = useId();
+  const { replyTarget, replyAudience, inlinePreview } = props;
   const privateDraft = Boolean(replyAudience && props.command.trim());
   const clearing = privateDraft && confirmClear;
   const blocked = Boolean(replyAudience && "error" in replyAudience) || clearing;
+  const audienceLabel = (audience: Exclude<ChatAudience, { error: string }>) => {
+    if (audience.visibility === "public") return "Everyone";
+    if (audience.visibility === "whisper") return "Whisper to " + audience.recipientUserIds.map((id) => props.memberNames.get(id) ?? id).join(", ") + " · Moderators can read";
+    return replyTarget?.visibility === "gm_only" && replyTarget.userId !== props.currentUserId
+      ? "GM only · The original author may not see this" : "You and the GMs";
+  };
   const notice = !replyAudience ? undefined
     : clearing ? "Removing this audience could make your draft public."
-    : "error" in replyAudience ? replyAudience.error
-    : replyAudience.visibility === "gm_only" ? (replyTarget?.userId === props.currentUserId ? "You and the GMs" : "GM only · The original author may not see this")
-    : "Whisper to " + replyAudience.recipientUserIds.map((id) => props.memberNames.get(id) ?? id).join(", ") + " · Moderators can read";
-  const submit = async () => {
-    if (blocked) return;
+    : "error" in replyAudience ? replyAudience.error : audienceLabel(replyAudience);
+  const preview = blocked ? undefined : inlinePreview;
+  const hint = [replyTarget || notice ? replyHint : "", preview ? inlineHint : ""].filter(Boolean).join(" ");
+  const sending = submitStatus === "Sending...";
+  const submit = async (mode?: "inline") => {
+    if (blocked || sending || (mode && (!preview || "error" in preview))) return;
     setSubmitStatus("Sending...");
     try {
-      await props.onSubmitCommand();
+      await props.onSubmitCommand(mode);
       setSubmitStatus("");
     } catch (error) {
       setSubmitStatus(`Send failed: ${errorMessage(error)}`);
@@ -533,23 +550,32 @@ export function ChatComposer(props: ComposerProps) {
         <MessageSquare size={16} />
         <textarea
           aria-label="Chat message"
-          aria-describedby={replyTarget || notice ? replyHint : undefined}
+          aria-describedby={hint || undefined}
           value={props.command}
-          placeholder="Message, /1d20 + 2, /roll 2d6, /gm secret, /w player message"
+          placeholder="Message, [[1d20+2]] to roll, /gm secret, /w player message"
           rows={2}
           onChange={(event) => { setClearing(false); props.setCommand(event.target.value); }}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.shiftKey) return;
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
-            void submit();
+            void submit(event.ctrlKey && props.command.includes("[[") ? "inline" : undefined);
           }}
         />
-        <button className="icon-button chat-send-button" type="submit" title="Send chat command" aria-label="Send chat command" disabled={blocked || !props.command.trim()}>
+        <button className="icon-button chat-send-button" type="submit" title={preview ? "Send as literal text" : "Send chat command"} aria-label="Send chat command" disabled={sending || blocked || !props.command.trim()}>
           <Send size={16} />
         </button>
       </div>
       {submitStatus && <p className="chat-action-status" role="alert">{submitStatus}</p>}
-      <p className="chat-command-reference">/roll /r /gmroll /gm /w /me /ooc /macro</p>
+      {preview ? (
+        <div className="chat-inline-preview">
+          <div role="status" id={inlineHint}>
+            {"error" in preview ? <span>{preview.error}</span> : <span><code>{preview.formula}</code>{!notice && " · " + audienceLabel(preview.audience)}</span>}
+            <small>{"error" in preview ? "Enter sends text." : "Enter sends text · Ctrl+Enter rolls"}</small>
+          </div>
+          {!("error" in preview) && <button type="button" className="ghost-button small" aria-keyshortcuts="Control+Enter"
+            disabled={sending} onClick={() => void submit("inline")}><Dices size={14} aria-hidden="true" /> Roll and send</button>}
+        </div>
+      ) : <p className="chat-command-reference">/roll /r /gmroll /gm /w /me /ooc /macro</p>}
     </form>
   );
 }

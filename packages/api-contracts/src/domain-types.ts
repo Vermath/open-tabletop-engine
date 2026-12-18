@@ -2057,6 +2057,8 @@ export interface ChatMessage extends Timestamps {
   visibility: "public" | "gm_only" | "whisper";
   recipientUserIds: ID[];
   rollId?: ID;
+  /** UTF-16 offset of the server-rendered total in body for an inline roll. */
+  inlineRollAt?: number;
   rollableTableId?: ID;
   cardDeckId?: ID;
   replyToMessageId?: ID;

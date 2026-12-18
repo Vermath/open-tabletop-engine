@@ -1,5 +1,6 @@
 import {
   hasPermission,
+  matchesInlineRoll,
   normalizeHandout,
   normalizeJournalEntry,
   type Actor,
@@ -297,6 +298,9 @@ export function canReadDiceRoll(store: StateStore, userId: string, roll: DiceRol
   if (roll.visibility === "whisper") {
     return roll.userId === userId || canModerate || Boolean(linkedMessage && linkedMessage.visibility === "whisper" && linkedMessage.recipientUserIds.includes(userId));
   }
+  // A GM note includes the inline total in the author's own chat text.
+  // Let them replay that exact record without opening other GM rolls.
+  if (linkedMessage && roll.userId === userId && matchesInlineRoll(linkedMessage, roll)) return true;
   return canModerate || canCampaign(store, userId, roll.campaignId, "journal.readSecret") || canCampaign(store, userId, roll.campaignId, "ai.readGmMemory");
 }
 

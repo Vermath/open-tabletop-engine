@@ -11,7 +11,7 @@ Use the reply arrow on a message. Check the audience above the text box before s
 
 Every sender can read their own sent messages while they retain chat access. **Moderators can read whispers.** The GM channel includes users with chat moderation, secret journal or GM memory access. This normally includes assistant GMs. Moderators and other GM readers do not become explicit participants just by viewing a message.
 
-The same private audience applies to `/me` and `/ooc`. Rolls and macros have separate audiences. Clear a private reply before invoking them. Clearing a reply with unsent private text asks whether to keep the reply attached or keep only the text. Check the audience again after detaching it.
+The same private audience applies to `/me`, `/ooc` and [inline rolls](inline-rolls.md). Type `I hear [[d6]] knocks` and choose **Roll and send** to roll directly in a reply. Slash rolls and macros have separate audiences. Clear a private reply before invoking them. Clearing a reply with unsent private text asks whether to keep the reply attached or keep only the text. Check the audience again after detaching it.
 
 If someone removes the original message or a recipient loses access, chat keeps your draft and blocks sending. A late response cannot remove the audience from a newer draft. Offline replies keep the chosen user IDs and parent ID in the tab’s outbox. On reconnect the server checks access again. A rejected queued message stays available for review or removal.
 
