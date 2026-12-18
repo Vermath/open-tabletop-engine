@@ -591,7 +591,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     importedActor, createdMonster, setCharacterCreatorOpen, setCharacterImportOpen, openCharacterCreator,
     createCharacterFromTemplate, createSystemMonster, renderCharacterDialogs
   } = useCharacterCreation({
-    campaignId, currentUserId, activeSystemId, selectActor, snapshot, realtimeSelectionRef, requests, records: actorRecords, refresh, selectInspectorTab, setStatus
+    campaignId, currentUserId, deviceSeat, activeSystemId, selectActor, snapshot, realtimeSelectionRef, requests, records: actorRecords, refresh, selectInspectorTab, setStatus
   });
   const {
     compendiumEntries, compendiumSearch, setCompendiumSearch, compendiumStatus,

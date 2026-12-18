@@ -1,6 +1,7 @@
 import type { Actor, Item } from "@open-tabletop/core";
 import { useState, type RefObject } from "react";
-import { apiGet, apiPost, type CharacterTemplateInfo, type Snapshot } from "./api.js";
+import { characterDraftKey } from "./character-draft-store.js";
+import { apiGet, apiPost, type CampaignMemberInfo, type CharacterTemplateInfo, type Snapshot } from "./api.js";
 import { systemEncounterThreatId } from "./system-actions.js";
 import type { CharacterCreateInput, CharacterCreatorRulesPreview, CharacterOriginsInfo } from "./character-creator-dialog.js";
 import type { CharacterImportOutcome } from "./character-import-dialog.js";
@@ -13,6 +14,7 @@ import type { RefreshWorkspace, WorkspaceRequests, WorkspaceSelection } from "./
 interface CharacterCreationOptions {
   campaignId: string;
   currentUserId: string;
+  deviceSeat?: CampaignMemberInfo;
   activeSystemId?: string;
   selectActor(actorId: string): void;
   snapshot: Pick<Snapshot, "systems" | "characterTemplates" | "members" | "actors">;
@@ -158,7 +160,8 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
         {characterCreatorOpen && (
           <DeferredPanel label="character creator">
             <LazyCharacterCreatorDialog
-              key={`character-creator:${campaignId}:${currentUserId}`}
+              key={characterDraftKey(options.deviceSeat) ?? `character-creator:${campaignId}:${currentUserId}`}
+              deviceSeat={options.deviceSeat}
               campaignId={campaignId}
               templates={snapshot.characterTemplates}
               origins={characterOrigins}

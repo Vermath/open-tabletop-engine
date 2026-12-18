@@ -3,14 +3,31 @@ import { resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { CharacterTemplateInfo } from "./api.js";
+import type { CampaignMemberInfo, CharacterTemplateInfo } from "./api.js";
 import {
   CharacterCreatorDialog,
   recoverableCharacterCreatorDraft,
   storedCharacterCreatorDraft,
   type StoredCharacterCreatorDraft
 } from "./character-creator-dialog.js";
-import { localDraftKey } from "./local-draft-storage.js";
+import { characterDraftKey, characterDraftStore } from "./character-draft-store.js";
+import { localDraftKey, readLocalDraft } from "./local-draft-storage.js";
+
+const member: CampaignMemberInfo = {
+  id: "seat-1", userId: "user-1", campaignId: "campaign-1", active: true, role: "player",
+  user: { id: "user-1", displayName: "Player", email: "player@example.test" },
+  permissions: ["campaign.read", "actor.create"],
+  createdAt: "2026-06-01T00:00:00Z", updatedAt: "2026-06-02T00:00:00Z"
+};
+
+function memoryStorage() {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); }
+  };
+}
 
 const fighterTemplate = {
   id: "fighter",
@@ -64,29 +81,79 @@ describe("character creator draft recovery", () => {
     expect(source).toContain("Discard and close");
     expect(source).toContain("Draft could not be saved in this browser.");
     expect(source).toContain("It remains stored unchanged until you explicitly discard it.");
-    expect(source).toContain("inspectLocalDraft<unknown>(draftStorageKey)");
-    expect(source).not.toContain("if (storedValue !== undefined && !draft) removeLocalDraft");
     expect(source).toContain("await props.onCreate(template, creationInput())");
-    expect(source).toContain("removeLocalDraft(draftStorageKey)");
+    expect(source).toContain("Another tab changed the draft.");
+  });
+
+  it("binds recovery to an active seat with character creation rights", () => {
+    const storage = memoryStorage();
+    const editor = characterDraftStore(member, storage);
+    expect(editor.change(validDraft)).toBe("saved");
+    expect(characterDraftStore(member, storage).initial).toMatchObject({ status: "ready", value: validDraft });
+    for (const transfer of [{ active: false }, { permissions: ["campaign.read"] }, { permissions: ["actor.create"] },
+      { role: "gm" }, { userId: "other" }, { id: "seat-2" }, { createdAt: "2026-06-07T10:20:30Z" }] as const) {
+      const next = { ...member, ...transfer, permissions: transfer.permissions ? [...transfer.permissions] : member.permissions };
+      expect(characterDraftStore(next, storage).initial.status).toBe("missing");
+    }
+  });
+
+  it("offers an earlier version only after the current seat began and moves it on explicit resume", () => {
+    const storage = memoryStorage();
+    const old = localDraftKey("character-creator", member.campaignId, member.userId);
+    const current = characterDraftKey(member)!;
+    const raw = JSON.stringify({ version: 1, savedAt: "2026-07-17T00:00:00Z", value: validDraft });
+    storage.setItem(old, raw);
+    expect(characterDraftStore({ ...member, updatedAt: "2026-07-18T00:00:00Z" }, storage).initial.status).toBe("missing");
+    const move = characterDraftStore(member, storage);
+    expect(move.legacy).toBe(true);
+    expect(storage.getItem(old)).toBe(raw);
+    expect(storage.getItem(current)).toBeNull();
+    expect(move.resume(validDraft)).toBe(true);
+    expect(readLocalDraft(current, storage)).toEqual(validDraft);
+    expect(storage.getItem(old)).toBeNull();
+    expect(move.change()).toBe("idle");
+    expect(characterDraftStore(member, storage).initial.status).toBe("missing");
+  });
+
+  it("preserves both editors if the original or destination changes during recovery", () => {
+    const storage = memoryStorage();
+    const old = localDraftKey("character-creator", member.campaignId, member.userId);
+    const current = characterDraftKey(member)!;
+    const raw = JSON.stringify({ version: 1, savedAt: "2026-07-17T00:00:00Z", value: validDraft });
+    storage.setItem(old, raw);
+    const first = characterDraftStore(member, storage);
+    storage.setItem(old, raw + " ");
+    expect(first.resume(validDraft)).toBe(false);
+    expect(first.discard()).toBe(false);
+    expect(storage.getItem(old)).toBe(raw + " ");
+    const second = characterDraftStore(member, storage);
+    storage.setItem(current, "another copy");
+    expect(second.resume(validDraft)).toBe(false);
+    expect(storage.getItem(current)).toBe("another copy");
+    expect(storage.getItem(old)).toBe(raw + " ");
+    storage.removeItem(current);
+    const racing = characterDraftStore(member, {
+      ...storage,
+      setItem: (key, value) => { storage.setItem(key, value); storage.setItem(old, "newer"); }
+    });
+    expect(racing.resume(validDraft)).toBe(false);
+    expect(storage.getItem(current)).toBeNull();
+    expect(storage.getItem(old)).toBe("newer");
   });
 
   it("renders a safe-discard decision without deleting a schema-invalid saved draft", () => {
-    const values = new Map<string, string>();
-    const storage = {
-      getItem: (key: string) => values.get(key) ?? null,
-      setItem: (key: string, value: string) => { values.set(key, value); },
-      removeItem: (key: string) => { values.delete(key); }
-    };
-    const key = localDraftKey("character-creator", "campaign-1", "user-1");
+    const storage = memoryStorage();
+    const key = characterDraftKey(member)!;
     const rawValue = JSON.stringify({ version: 1, savedAt: "2026-07-17T00:00:00.000Z", value: { ...validDraft, input: { ...validDraft.input, name: 4 } } });
-    values.set(key, rawValue);
+    storage.setItem(key, rawValue);
     const priorWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
     Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: storage } });
     try {
       const html = renderToStaticMarkup(createElement(CharacterCreatorDialog, {
         campaignId: "campaign-1",
         templates: [fighterTemplate],
-        members: [],
+        members: [member],
+        deviceSeat: member,
         currentUserId: "user-1",
         onClose: () => undefined,
         onCreate: async () => undefined
@@ -95,7 +162,7 @@ describe("character creator draft recovery", () => {
       expect(html).toContain("remains stored unchanged");
       expect(html).toContain("Discard draft");
       expect(html).not.toContain("Resume saved draft");
-      expect(values.get(key)).toBe(rawValue);
+      expect(storage.getItem(key)).toBe(rawValue);
     } finally {
       if (priorWindow) Object.defineProperty(globalThis, "window", priorWindow);
       else Reflect.deleteProperty(globalThis, "window");

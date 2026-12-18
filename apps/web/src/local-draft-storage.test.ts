@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inspectLocalDraft, localDraftKey, readLocalDraft, removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
+import { inspectLocalDraft, localDraftKey, openDraftCopy, readLocalDraft, removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 
 function memoryStorage() {
   const values = new Map<string, string>();
@@ -19,6 +19,38 @@ describe("local draft storage", () => {
     expect(readLocalDraft<{ name: string }>(key, storage)).toEqual({ name: "Ember" });
     removeLocalDraft(key, storage);
     expect(readLocalDraft(key, storage)).toBeUndefined();
+  });
+
+  it("checks the exact version for edits and late clears, including newer unknown formats", () => {
+    const storage = memoryStorage();
+    const first = openDraftCopy<string>("draft", storage);
+    const second = openDraftCopy<string>("draft", storage);
+    expect(first.change("one")).toBe("saved");
+    expect(second.change("two")).toBe("conflict");
+    const raw = storage.getItem("draft")!;
+    storage.setItem("draft", raw + " ");
+    expect(first.unchanged()).toBe(false);
+    expect(first.change()).toBe("conflict");
+    expect(storage.getItem("draft")).toBe(raw + " ");
+    const current = openDraftCopy<string>("draft", storage);
+    const future = JSON.stringify({ version: 3, value: "three" });
+    storage.setItem("draft", future);
+    expect(current.change("four")).toBe("conflict");
+    expect(storage.getItem("draft")).toBe(future);
+    expect(openDraftCopy("draft", storage).initial.status).toBe("unsupported");
+  });
+
+  it("does not mistake denied reads or ignored writes for an empty saved draft", () => {
+    const storage = memoryStorage();
+    storage.setItem("draft", "secret");
+    const denied = openDraftCopy("draft", { ...storage, getItem() { throw new Error("denied"); } });
+    expect(denied.change("other")).toBe("failed");
+    expect(denied.change()).toBe("failed");
+    expect(storage.getItem("draft")).toBe("secret");
+    const ignored = openDraftCopy("draft", { ...storage, setItem() {}, removeItem() {} });
+    expect(ignored.change("other")).toBe("failed");
+    expect(ignored.change()).toBe("failed");
+    expect(openDraftCopy(undefined, storage).change("memory")).toBe("idle");
   });
 
   it("preserves corrupt records for an explicit recovery or discard decision", () => {

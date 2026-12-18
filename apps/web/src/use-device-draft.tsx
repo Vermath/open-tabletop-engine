@@ -1,7 +1,7 @@
 import { useMemo, useState, useSyncExternalStore, type SetStateAction } from "react";
-import { inspectLocalDraft, removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
+import { openDraftCopy, type DraftWriteStatus } from "./local-draft-storage.js";
 
-export type DeviceDraftStatus = "idle" | "restored" | "saved" | "failed" | "conflict";
+export type DeviceDraftStatus = DraftWriteStatus | "restored";
 
 interface DraftSnapshot<T> {
   value: T;
@@ -14,9 +14,8 @@ type ForStorage<T> = (value: T) => T | undefined;
 
 /** A single editor bound to one device key. Reads and edits never send a request. */
 export function createDeviceDraft<T>(key: string | undefined, initial: Initial<T>, validate: Validate<T>, forStorage?: ForStorage<T>) {
-  const read = () => key ? inspectLocalDraft<unknown>(key) : { status: "missing" as const };
-  const stored = read();
-  let expected = JSON.stringify(stored);
+  const copy = openDraftCopy<T>(key);
+  const stored = copy.initial;
   let current: DraftSnapshot<T> = stored.status === "ready" && validate(stored.value)
     ? { value: stored.value, status: "restored" }
     : { value: typeof initial === "function" ? (initial as () => T)() : initial,
@@ -24,16 +23,7 @@ export function createDeviceDraft<T>(key: string | undefined, initial: Initial<T
   const listeners = new Set<() => void>();
 
   function persist(value: T | undefined): DeviceDraftStatus {
-    if (!key) return "idle";
-    // Never clear or overwrite a different tab's edits or a newer format.
-    if (current.status === "conflict" || JSON.stringify(read()) !== expected) return "conflict";
-    if (value === undefined) removeLocalDraft(key);
-    else if (!writeLocalDraft(key, value)) return "failed";
-    const latest = read();
-    if (value === undefined && latest.status !== "missing") return "failed";
-    if (value !== undefined && (latest.status !== "ready" || JSON.stringify(latest.value) !== JSON.stringify(value))) return "failed";
-    expected = JSON.stringify(latest);
-    return value === undefined ? "idle" : "saved";
+    return current.status === "conflict" ? "conflict" : copy.change(value);
   }
 
   function update(value: T, discard: boolean) {

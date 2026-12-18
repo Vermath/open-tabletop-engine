@@ -6,7 +6,7 @@ export interface LocalDraftEnvelope<T> {
   value: T;
 }
 
-type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export type LocalDraftReadResult<T> =
   | { status: "missing" }
@@ -33,6 +33,10 @@ export function inspectLocalDraft<T>(key: string, storage: DraftStorage | undefi
     // Some browsers expose the storage object but deny individual reads.
     return { status: "missing" };
   }
+  return decodeLocalDraft<T>(rawValue);
+}
+
+function decodeLocalDraft<T>(rawValue: string | null): LocalDraftReadResult<T> {
   if (rawValue === null) return { status: "missing" };
   try {
     const parsed = JSON.parse(rawValue) as Partial<LocalDraftEnvelope<T>> | null;
@@ -46,10 +50,41 @@ export function inspectLocalDraft<T>(key: string, storage: DraftStorage | undefi
   }
 }
 
+function encodeLocalDraft<T>(value: T): string {
+  return JSON.stringify({ version: 1, savedAt: new Date().toISOString(), value } satisfies LocalDraftEnvelope<T>);
+}
+
+export type DraftWriteStatus = "idle" | "saved" | "failed" | "conflict";
+
+/** Compare the exact copy a user reviewed. Do not reparse the whole draft on every keystroke. */
+export function openDraftCopy<T>(key: string | undefined, storage: DraftStorage | undefined = browserStorage()) {
+  function read() {
+    if (!key || !storage) return;
+    try { return storage.getItem(key); } catch { return; }
+  }
+  let expected = read();
+  function change(value?: T): DraftWriteStatus {
+    if (!key) return "idle";
+    if (!storage || expected === undefined) return "failed";
+    const latest = read();
+    if (latest === undefined) return "failed";
+    if (latest !== expected) return "conflict";
+    try {
+      const encoded = value === undefined ? null : encodeLocalDraft(value);
+      if (encoded === null) storage.removeItem(key);
+      else storage.setItem(key, encoded);
+      if (read() !== encoded) return "failed";
+      expected = encoded;
+      return encoded === null ? "idle" : "saved";
+    } catch { return "failed"; }
+  }
+  return { key, initial: decodeLocalDraft<T>(expected ?? null), change, unchanged: () => expected !== undefined && read() === expected };
+}
+
 export function writeLocalDraft<T>(key: string, value: T, storage: DraftStorage | undefined = browserStorage()): boolean {
   if (!storage) return false;
   try {
-    storage.setItem(key, JSON.stringify({ version: 1, savedAt: new Date().toISOString(), value } satisfies LocalDraftEnvelope<T>));
+    storage.setItem(key, encodeLocalDraft(value));
     return true;
   } catch {
     // Draft persistence is a recovery aid. Storage quotas or privacy settings

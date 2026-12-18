@@ -1,8 +1,9 @@
 import { Check, ChevronLeft, ChevronRight, UserPlus, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { Dnd5eAbility, Dnd5eAbilityScoreMethod, Dnd5eStandardArrayAssignment } from "@open-tabletop/core";
-import type { CharacterTemplateInfo, Snapshot } from "./api.js";
-import { inspectLocalDraft, localDraftKey, removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
+import type { CampaignMemberInfo, CharacterTemplateInfo, Snapshot } from "./api.js";
+import { characterDraftStore, type CharacterDraftStore } from "./character-draft-store.js";
+import type { DraftWriteStatus } from "./local-draft-storage.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
 import { errorMessage, prettyOriginId } from "./sheet-format.js";
 
@@ -543,6 +544,7 @@ export function validateCharacterCreatorInput(input: {
 
 interface CharacterCreatorDialogProps {
   campaignId: string;
+  deviceSeat?: CampaignMemberInfo;
   templates: CharacterTemplateInfo[];
   origins?: CharacterOriginsInfo;
   members: Snapshot["members"];
@@ -558,9 +560,11 @@ type CharacterCreatorStoredDraftState =
   | { status: "invalid" | "unsupported" | "corrupt" };
 
 export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
-  const draftStorageKey = localDraftKey("character-creator", props.campaignId, props.currentUserId);
+  const [store] = useState(() => characterDraftStore(props.deviceSeat?.campaignId === props.campaignId
+    && props.deviceSeat.userId === props.currentUserId ? props.deviceSeat : undefined));
+  const [recoveryError, setRecoveryError] = useState("");
   const [storedDraftState] = useState<CharacterCreatorStoredDraftState>(() => {
-    const stored = inspectLocalDraft<unknown>(draftStorageKey);
+    const stored = store.initial;
     if (stored.status === "missing") return { status: "missing" };
     if (stored.status !== "ready") return { status: stored.status };
     const draft = storedCharacterCreatorDraft(stored.value);
@@ -598,7 +602,9 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
             <button className="icon-button" type="button" aria-label="Close and keep saved character draft" onClick={props.onClose}><X size={16} /></button>
           </header>
           <div className="creator-body">
-            {recoverableDraft && (
+            {recoveryError && <p role="alert">{recoveryError}</p>}
+            {store.legacy && <p className="creator-note">This older draft belongs to your account and campaign. Resume to move it to your current seat.</p>}
+            {recoverableDraft && !store.legacy && (
               <p className="creator-note">
                 {props.templates.find((template) => template.id === recoverableDraft.templateId)?.name ?? recoverableDraft.templateId}
                 {recoverableDraft.input.name.trim() ? ` · ${recoverableDraft.input.name.trim()}` : ""}
@@ -610,14 +616,17 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
               className="ghost-button"
               type="button"
               onClick={() => {
-                removeLocalDraft(draftStorageKey);
-                setRecoveryDecision("fresh");
+                if (store.discard()) setRecoveryDecision("fresh");
+                else setRecoveryError("Could not remove this copy. Reopen the creator to review the latest draft.");
               }}
             >
               Discard draft
             </button>
             {recoverableDraft && (
-              <button className="ghost-button wide" type="button" onClick={() => setRecoveryDecision("resume")}>
+              <button className="ghost-button wide" type="button" onClick={() => {
+                if (store.resume(recoverableDraft)) setRecoveryDecision("resume");
+                else setRecoveryError("This copy changed or device storage is unavailable. Close and reopen the creator to try again.");
+              }}>
                 Resume saved draft
               </button>
             )}
@@ -631,7 +640,7 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
     <CharacterCreatorForm
       key={`${recoveryDecision}:${recoverableDraft?.templateId ?? "fresh"}`}
       {...props}
-      draftStorageKey={draftStorageKey}
+      store={store}
       initialDraft={recoveryDecision === "resume" ? recoverableDraft : undefined}
     />
   );
@@ -667,11 +676,11 @@ function CharacterDraftClosePrompt(props: {
 }
 
 function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
-  draftStorageKey: string;
+  store: CharacterDraftStore;
   initialDraft?: StoredCharacterCreatorDraft;
 }) {
   const steps = props.origins ? ["Class", "Origin", "Background", "Finish"] : ["Class", "Finish"];
-  const draftStorageKey = props.draftStorageKey;
+  const { store } = props;
   const storedDraft = props.initialDraft;
   const initialInput = storedDraft?.input;
   const initialAbilityIncreases = Object.entries(initialInput?.abilityScoreIncreases ?? {});
@@ -728,7 +737,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const [pactTomeCantripChoices, setPactTomeCantripChoices] = useState<string[]>(initialInput?.pactTomeCantripChoices ?? []);
   const [pactTomeRitualChoices, setPactTomeRitualChoices] = useState<string[]>(initialInput?.pactTomeRitualChoices ?? []);
   const [draftTouched, setDraftTouched] = useState(Boolean(storedDraft));
-  const [draftSaveStatus, setDraftSaveStatus] = useState<"idle" | "saved" | "failed">(storedDraft ? "saved" : "idle");
+  const [draftSaveStatus, setDraftSaveStatus] = useState<DraftWriteStatus>(storedDraft ? "saved" : "idle");
   const [closePromptOpen, setClosePromptOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
@@ -945,20 +954,19 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   }
 
   const stepName = steps[stepIndex] ?? "Class";
-  const validationIssues = validateCharacterCreatorInput({ template, origins, value: creationInput() });
   const draftSnapshot: StoredCharacterCreatorDraft = {
     templateId,
     stepIndex,
     input: creationInput()
   };
+  const validationIssues = validateCharacterCreatorInput({ template, origins, value: draftSnapshot.input });
   const draftFingerprint = JSON.stringify(draftSnapshot);
-  const rulesPreviewFingerprint = JSON.stringify({ templateId, input: creationInput() });
+  const rulesPreviewFingerprint = JSON.stringify({ templateId, input: draftSnapshot.input });
 
   useEffect(() => {
     if (!draftTouched) return;
-    const saved = writeLocalDraft(draftStorageKey, JSON.parse(draftFingerprint) as StoredCharacterCreatorDraft);
-    setDraftSaveStatus(saved ? "saved" : "failed");
-  }, [draftFingerprint, draftStorageKey, draftTouched]);
+    setDraftSaveStatus(store.change(JSON.parse(draftFingerprint) as StoredCharacterCreatorDraft));
+  }, [draftFingerprint, store, draftTouched]);
 
   useEffect(() => {
     if (!props.onPreview || !template || stepName !== "Finish" || validationIssues.length > 0) {
@@ -988,14 +996,20 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   }, [props.onPreview, rulesPreviewFingerprint, stepName, template?.id, validationIssues.length]);
 
   function discardDraft(): void {
-    removeLocalDraft(draftStorageKey);
+    const result = store.change();
+    if (result === "failed" && draftSaveStatus === "saved") {
+      setClosePromptOpen(false);
+      setError("This browser could not delete the saved copy. Keep the creator open and try again.");
+      return;
+    }
+    // A conflict belongs to a different editor. Discard this view without clearing their copy.
     props.onClose();
   }
 
   function keepDraftAndClose(): void {
-    const saved = writeLocalDraft(draftStorageKey, draftSnapshot);
-    setDraftSaveStatus(saved ? "saved" : "failed");
-    if (!saved) {
+    const result = store.change(draftSnapshot);
+    setDraftSaveStatus(result);
+    if (result !== "saved") {
       setClosePromptOpen(false);
       setError("This browser could not save the character draft. The creator stayed open so your work is not lost.");
       return;
@@ -1009,10 +1023,9 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     setError("");
     try {
       await props.onCreate(template, creationInput());
-      removeLocalDraft(draftStorageKey);
+      store.change();
     } catch (submitError) {
-      const saved = writeLocalDraft(draftStorageKey, draftSnapshot);
-      setDraftSaveStatus(saved ? "saved" : "failed");
+      setDraftSaveStatus(store.change(draftSnapshot));
       setError(errorMessage(submitError));
       setCreating(false);
     }
@@ -1046,6 +1059,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
             <h2>Create a character</h2>
             <p>{buildSummary || template?.name || "Choose a class to begin"}</p>
             {draftTouched && draftSaveStatus === "saved" && <small role="status">Draft saved in this browser.</small>}
+            {draftTouched && draftSaveStatus === "conflict" && <small role="alert">Another tab changed the draft. This version is only in this editor.</small>}
             {draftTouched && draftSaveStatus === "failed" && <small role="alert">Draft could not be saved in this browser.</small>}
           </div>
           <div className="inline-actions">
