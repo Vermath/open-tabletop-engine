@@ -1,11 +1,9 @@
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, tableSeat } from "./table-seats.js";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 async function openDemoTable(page: Page): Promise<Locator> {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo" }).click();
-  await expectEmberTable(page);
+  await tableSeat(page, "gm");
   const board = page.locator(".scene-board");
   await expect(board).toBeVisible();
   await (await board.elementHandle())!.waitForElementState("stable");
@@ -27,8 +25,9 @@ async function endCombatIfActive(page: Page) {
   if (await showInspector.isVisible()) await showInspector.click();
   await openInspectorTab(page, "combat");
   const panel = combatPanel(page);
+  await expect(panel).toBeVisible();
   const end = panel.getByRole("button", { name: "End combat", exact: true });
-  if (!(await end.isVisible().catch(() => false))) return;
+  if (!(await end.isVisible())) return;
   await end.click();
   await panel.getByRole("button", { name: "Confirm end combat" }).click();
   await expect(panel.getByRole("button", { name: "Review combatants" })).toBeVisible();
@@ -50,6 +49,7 @@ async function startCombat(page: Page) {
 }
 
 test("the initiative strip keeps turn order on the map while the inspector shows something else", async ({ page }) => {
+  test.slow(); // Includes starting, advancing and ending a real combat.
   await openDemoTable(page);
   const strip = page.locator(".initiative-strip");
   await endCombatIfActive(page);
@@ -107,6 +107,7 @@ test("the inspector can be resized, remembers its width and resets", async ({ pa
   const widened = Math.round((await inspector.boundingBox())!.width);
 
   await page.reload();
+  await expectEmberTable(page);
   await expect(page.locator(".scene-board")).toBeVisible();
   await expect.poll(async () => Math.round((await inspector.boundingBox())!.width)).toBe(widened);
 
@@ -123,6 +124,7 @@ test.describe("phone initiative strip", () => {
   test.use({ hasTouch: true });
   for (const width of [320, 390, 640]) {
     test(`turn controls stay below the collapsed map dock at ${width}px`, async ({ page }) => {
+      test.slow(); // Start on desktop, play by touch, then restore and end combat.
       await openDemoTable(page);
       await endCombatIfActive(page);
       try {

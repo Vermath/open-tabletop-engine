@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableSeat } from "./table-seats.js";
 
 test("pinning keeps a draft and a live second seat's chat beside actor controls", async ({ page, browser, baseURL }) => {
   test.setTimeout(90_000);
@@ -28,6 +28,7 @@ test("pinning keeps a draft and a live second seat's chat beside actor controls"
     await player.getByRole("button", { name: "Send chat command" }).click();
     await expect(dock.getByText(msg, { exact: true })).toBeInViewport();
     await page.reload();
+    await expectEmberTable(page);
     await expect(splitter).toHaveAttribute("aria-valuenow", "47");
     await expect(dock.getByText(msg, { exact: true })).toBeVisible();
     await dock.getByRole("button", { name: "Unpin chat" }).click();
