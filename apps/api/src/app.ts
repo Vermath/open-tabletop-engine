@@ -5,7 +5,7 @@ import { findSystemActor, campaignActorOwnerUserId } from "./system-actor-access
 import { systemRuntimeInfo, registeredSystemDetails } from "./system-details.js";
 import { registerSystemRoutes, registerSystemInstallRoutes } from "./system-routes.js";
 import { registerCharacterRoutes, registerCharacterImportRoutes } from "./character-routes.js";
-import { calculationOverrideContextForActor, systemSheetForStore, systemQuickRollsForStore, systemActionOptions } from "./actor-runtime.js";
+import { calculationOverrideContextForActor, systemSheetForStore, systemQuickRollsForStore, systemActionOptions, systemCastingRequestError, controlledCreatureSlotLevel } from "./actor-runtime.js";
 import { configuredBrowserOrigins, requestBrowserOrigins } from "./request-origin.js";
 import { type OidcProviderConfig, type OidcDiscoveryDocument, oidcProviderConfig, oidcHttpSecurityOptions, discoverOidc } from "./oidc-provider.js";
 import { serverAdminUserIds, serverAdminRuntimePosture, legacyUserHeaderEnabled, publicAuthRuntimeConfig } from "./auth-runtime-config.js";
@@ -720,6 +720,8 @@ interface SystemActorRollBody {
   spellSlotLevel?: number;
   resourceAmount?: number;
   useFreeResource?: boolean;
+  ritualCast?: boolean;
+  usePactSlot?: boolean;
   targetActorIds?: string[];
   effectChoice?: string;
   saveOutcomes?: Record<string, RulesSaveOutcome>;
@@ -10198,6 +10200,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
     if (!actor) return notFound(reply, "System actor not found");
     if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
+    const castingError = systemCastingRequestError(actor.systemId, request.body ?? {});
+    if (castingError) return badRequest(reply, castingError);
     if (isDeclarativeSystem(store.state, actor.systemId)) {
       if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Declarative actions require an Idempotency-Key header");
       const canChat = requireCampaignPermission(store, reply, request.headers, actor.campaignId, "chat.write");
@@ -10274,7 +10278,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const rollDefinition = requestedRoll ?? quickRolls.find((item) => item.id === `ability-${actionBody.ability}`) ?? quickRolls.find((item) => item.id === `aptitude-${actionBody.ability}`) ?? quickRolls[0];
     if (!rollDefinition) return notFound(reply, "No system roll is available for this actor");
     const spellSlotLevel = numberFromRecord(actionBody, "spellSlotLevel", 1, 9);
-    const actionOptions = systemActionOptions(spellSlotLevel, actionBody.resourceAmount, actionBody.useFreeResource);
+    const actionOptions = systemActionOptions(spellSlotLevel, actionBody.resourceAmount, actionBody.useFreeResource, actionBody);
     const baseResolvedFormula = systemActionFormula(actor, items, rollDefinition.id, actionOptions, calculationContext) ?? rollDefinition.formula;
     const resolvedRollDefinition = { ...rollDefinition, formula: baseResolvedFormula };
     let tacticalMindCheck: Dnd5eSrdTacticalMindCheck | undefined;
@@ -10326,6 +10330,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (controlledCreatureContext?.sceneId !== undefined && (typeof controlledCreatureContext.sceneId !== "string" || !controlledCreatureContext.sceneId.trim())) return badRequest(reply, "controlledCreature.sceneId must be a non-empty string");
       if (controlledCreatureContext?.token !== undefined && !isRecord(controlledCreatureContext.token)) return badRequest(reply, "controlledCreature.token must be an object");
       const resolutionNow = preparedAction?.preparedAt ?? nowIso();
+      const handoffSlotLevel = controlledCreatureSlotLevel(actor, actionOptions);
       const baseControlledCreatureHandoff = dndControlledCreatureActionHandoff({
         actor,
         items,
@@ -10335,7 +10340,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         ...(controlledCreatureContext?.sceneId ? { sceneId: controlledCreatureContext.sceneId } : {}),
         ...(controlledCreatureContext?.token ? { token: controlledCreatureContext.token } : {}),
         controllerUserId: userId,
-        ...(spellSlotLevel ? { spellSlotLevel } : {}),
+        ...(handoffSlotLevel ? { spellSlotLevel: handoffSlotLevel } : {}),
       });
       const actionKind = dnd5eSrdActionKind(resolvedRollDefinition);
       const continuationActivation = typeof resolvedRollDefinition.metadata?.activation === "string" ? resolvedRollDefinition.metadata.activation.toLowerCase() : "";
@@ -23857,7 +23862,7 @@ function applyPreparedControlledCreatureAction(
   const rollDefinition = systemQuickRolls(actor, items, calculationContext).find((roll) => roll.id === prepared.handoff.action.rollId);
   if (!rollDefinition) throw new Error("Prepared D&D action is no longer available for this actor");
   const spellSlotLevel = numberFromRecord(actionBody, "spellSlotLevel", 1, 9);
-  const actionOptions = systemActionOptions(spellSlotLevel, actionBody.resourceAmount, actionBody.useFreeResource);
+  const actionOptions = systemActionOptions(spellSlotLevel, actionBody.resourceAmount, actionBody.useFreeResource, actionBody);
   const formula = systemActionFormula(actor, items, rollDefinition.id, actionOptions, calculationContext) ?? rollDefinition.formula;
   const resolvedRollDefinition = { ...rollDefinition, formula };
   const masteryInput = normalizeSystemRollWeaponMasteryUse(actionBody.weaponMastery);

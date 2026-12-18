@@ -17,6 +17,7 @@ import {
   type Dnd5eSrdSubclassOption
 } from "./dnd-rules-completion.js";
 import { dnd5eSrdWizardRitualSpellAvailable } from "./dnd-spell-preparation.js";
+import { dnd5eSrdCastingProblem, dnd5eSrdCastingRolls, dnd5eSrdWarlockPactMagicSlotLevel } from "./dnd-casting.js";
 import { applyDnd5eSrdDeathSaveRoll, dnd5eSrdDeathSaveChatSuffix, type Dnd5eSrdDeathSaveSummary } from "./dnd-combat-progression.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel, dnd5eSrdClassLevel, type Dnd5eSrdClassLevel } from "./dnd-class-levels.js";
 import { dnd5eSrdExactMonsterInitiativeBonus, dnd5eSrdExactMonsterSaveBonus, dnd5eSrdExactMonsterSkillBonus } from "./dnd-monster-core-rolls.js";
@@ -39,6 +40,7 @@ import { validateDeclarativeSystemManifest } from "./declarative-system.js";
 export * from "./declarative-system.js";
 export * from "./dnd-calculation-explanations.js";
 export * from "./dnd-roll-identifiers.js";
+export { dnd5eSrdCastingRequestError, dnd5eSrdPactLevel } from "./dnd-casting.js";
 export { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION, dnd5eSrdXpThresholds, dnd5eSrdMulticlassPrerequisites, dnd5eSrdAbilityScoreImprovementLevels } from "./dnd-static-content.js";
 export * from "./dnd-validation-preview.js";
 export * from "./dnd-effect-lifecycle.js";
@@ -2244,7 +2246,7 @@ function dnd5eSrdEffectRolls(actor: Actor, items: Item[]): QuickRoll[] {
   return items.filter((item) => itemBelongsToActor(actor, item)).flatMap((item) => {
     if (item.type !== "spell" && item.type !== "item") return [];
     const data = recordValue(item.data);
-    if (!dnd5eSrdHasEffectRollData(data)) return [];
+    if (!dnd5eSrdHasEffectRollData(data) && !dnd5eSrdWizardRitualSpellAvailable(actor, item)) return [];
     return [dnd5eSrdEffectRoll(actor, item, data)];
   });
 }
@@ -9344,7 +9346,7 @@ export function dnd5eSrdSheet(actor: Actor, items: Item[] = []): GenericFantasyS
   const hitDicePoolSummary = hitDicePools.length > 0 ? hitDicePools.map((pool) => `${pool.max}${pool.size}`).join(" + ") : undefined;
   return fantasySheet(actor, items, {
     data: { ...actor.data, ...armorClassData, effectiveSpeed: speedDetails.value, speedDetails, ...(hitDicePoolSummary ? { hitDicePoolSummary } : {}) },
-    quickRolls: dnd5eSrdQuickRolls(actor, items),
+    quickRolls: dnd5eSrdCastingRolls(actor, items, dnd5eSrdQuickRolls(actor, items)),
     conditions: dnd5eSrdActorConditions(actor)
   });
 }
@@ -9905,16 +9907,19 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     // temporary Hit Points are never bypassed by that presentation shortcut.
     if (storedDamageType) metadata.damageType = storedDamageType;
   }
-  const ritualAvailable = requestedItem?.type === "spell" && dnd5eSrdWizardRitualSpellAvailable(input.actor, requestedItem);
-  let blocked = options.ritualCast && requestedItem?.type === "spell" && !ritualAvailable
-    ? { code: "ritual_cast_unavailable", reason: `${requestedItem.name} is not an eligible Wizard ritual in this actor's stored spellbook.` }
-    : requestedItem?.type === "spell" && recordValue(requestedItem.data).prepared === false && !(options.ritualCast && ritualAvailable)
+  let blocked = dnd5eSrdCastingProblem(input.actor, requestedItem, input.roll.id, options) ?? (
+    requestedItem?.type === "spell" && recordValue(requestedItem.data).prepared === false && !options.ritualCast
     ? { code: "spell_not_prepared", reason: `${requestedItem.name} must be prepared or explicitly cast as an eligible Wizard ritual before its actions can be used.` }
     : requestedItem && dnd5eSrdItemRequiresAttunement(requestedItem) && !dnd5eSrdItemModifiersAreActive(input.actor, requestedItem)
     ? { code: "attunement_required", reason: `${requestedItem.name} requires active attunement before its actions can be used.` }
     : options.ignoreSourceActionRestrictions
     ? undefined
-    : dnd5eSrdResolutionBlock(input.actor, actionKind);
+    : dnd5eSrdResolutionBlock(input.actor, actionKind));
+  if (!blocked && options.ritualCast) {
+    metadata.ritualCast = true;
+    warnings.push("Ritual casting takes 10 extra minutes. Check time and material costs with the GM.");
+  }
+  if (!blocked && options.usePactSlot) metadata.usePactSlot = true;
   if (!blocked) blocked = dnd5eSrdRagePreflight({ actor: input.actor, items, ...(requestedItem ? { requestedItem } : {}), roll: { id: input.roll.id, metadata }, consumeResources: Boolean(options.consumeResources) });
   const targetInputs = targets.length > 0 ? targets : [];
   if (!blocked && dnd5eSrdGuardedContinuation(input.roll, Boolean(input.combat))) {
@@ -11600,11 +11605,9 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
   if (dnd5eSrdActiveRageEffect(actor) && rollId === DND_5E_SRD_CONCENTRATION_ROLL_ID) {
     throw new Error("Rage is active, so this actor cannot maintain Concentration. End Rage before using this concentration action");
   }
-  const ritualAvailable = requestedItem?.type === "spell" && dnd5eSrdWizardRitualSpellAvailable(actor, requestedItem);
-  if (options.ritualCast && requestedItem?.type === "spell" && !ritualAvailable) {
-    throw new Error(`${requestedItem.name} is not an eligible Wizard ritual in this actor's stored spellbook`);
-  }
-  if (requestedItem?.type === "spell" && recordValue(requestedItem.data).prepared === false && !(options.ritualCast && ritualAvailable)) {
+  const castingProblem = dnd5eSrdCastingProblem(actor, requestedItem, rollId, options);
+  if (castingProblem) throw new Error(castingProblem.reason);
+  if (requestedItem?.type === "spell" && recordValue(requestedItem.data).prepared === false && !options.ritualCast) {
     throw new Error(`${requestedItem.name} must be prepared or explicitly cast as an eligible Wizard ritual before its actions can be used`);
   }
   if (requestedItem && dnd5eSrdItemRequiresAttunement(requestedItem) && !dnd5eSrdItemModifiersAreActive(actor, requestedItem)) {
@@ -16859,15 +16862,6 @@ function dnd5eSrdWarlockPactMagicSlotCount(level: number): number {
   if (normalized >= 17) return 4;
   if (normalized >= 11) return 3;
   if (normalized >= 2) return 2;
-  return 1;
-}
-
-function dnd5eSrdWarlockPactMagicSlotLevel(level: number): number {
-  const normalized = Math.max(1, Math.floor(level));
-  if (normalized >= 9) return 5;
-  if (normalized >= 7) return 4;
-  if (normalized >= 5) return 3;
-  if (normalized >= 3) return 2;
   return 1;
 }
 

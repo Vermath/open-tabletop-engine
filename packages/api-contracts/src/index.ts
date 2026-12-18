@@ -11457,6 +11457,8 @@ const componentSchemas = {
       spellSlotLevel: { type: "number" },
       resourceAmount: { type: "number" },
       useFreeResource: { type: "boolean" },
+      ritualCast: { type: "boolean", description: "Cast an eligible Wizard spellbook ritual at its base level without a slot. Incompatible with other casting resources." },
+      usePactSlot: { type: "boolean", description: "Use a Warlock Pact Magic slot at its fixed level. Incompatible with other casting resources." },
       effectChoice: stringSchema,
       saveOutcomes: {
         type: "object",

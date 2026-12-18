@@ -4,6 +4,8 @@ import {
   type SystemActionUseOptions,
   DND_5E_SRD_VERSION,
   dnd5eSrdCalculationExplanation,
+  dnd5eSrdCastingRequestError,
+  dnd5eSrdPactLevel,
   buildDnd5eSrdCalculationOverrideContext,
   type Dnd5eSrdCalculationOverrideContext,
 } from "@open-tabletop/system-sdk";
@@ -44,6 +46,22 @@ export function systemActionOptions(
   spellSlotLevel: number | undefined,
   resourceAmount?: number,
   useFreeResource?: boolean,
+  casting?: Pick<SystemActionUseOptions, "ritualCast" | "usePactSlot">,
 ): SystemActionUseOptions {
-  return { spellSlotLevel, resourceAmount, useFreeResource };
+  return {
+    spellSlotLevel, resourceAmount, useFreeResource,
+    ...(casting?.ritualCast !== undefined ? { ritualCast: casting.ritualCast } : {}),
+    ...(casting?.usePactSlot !== undefined ? { usePactSlot: casting.usePactSlot } : {})
+  };
+}
+
+export function systemCastingRequestError(systemId: string, body: Record<string, unknown>): string | undefined {
+  if (body.ritualCast === undefined && body.usePactSlot === undefined) return;
+  if (systemId !== DND_5E_SRD_SYSTEM_ID) return "Ritual and Pact Magic casting require the D&D SRD system.";
+  if (body.preparedPreviewKey !== undefined) return "Casting choices are already bound to the reviewed action.";
+  return dnd5eSrdCastingRequestError(body);
+}
+
+export function controlledCreatureSlotLevel(actor: Actor, options: SystemActionUseOptions): number | undefined {
+  return options.usePactSlot ? dnd5eSrdPactLevel(actor) : options.spellSlotLevel;
 }

@@ -2103,6 +2103,10 @@ export interface SystemActorRollInput {
   spellSlotLevel?: number;
   resourceAmount?: number;
   useFreeResource?: boolean;
+  /** Use Ritual Adept for an eligible Wizard spellbook spell. */
+  ritualCast?: boolean;
+  /** Cast at the Warlock's fixed Pact Magic level. */
+  usePactSlot?: boolean;
   effectChoice?: string;
   saveOutcomes?: Record<string, "success" | "failure">;
   weaponMastery?: Dnd5eSrdWeaponMasteryUseInput;
