@@ -1,4 +1,4 @@
-import type { Scene } from "@open-tabletop/core";
+import type { Scene, WorldRecord, WorldRelation } from "@open-tabletop/core";
 import type { ComponentProps, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -60,6 +60,8 @@ import { localDraftKey, readLocalDraft, writeLocalDraft } from "./local-draft-st
 import { SessionDeskPanel, SessionEditor, sessionDraftFromSession } from "./session-desk-panel.js";
 import { MarkdownDocument } from "./markdown-document.js";
 import { WorldAtlasPanel, type WorldAtlasWorld } from "./world-atlas-panel.js";
+import { WorldGraphPanel } from "./world-graph-panel.js";
+import { RecordInputs, RelationInputs } from "./world-graph-fields.js";
 
 interface ElementNode {
   type?: unknown;
@@ -427,6 +429,30 @@ describe("handout editor revision safety", () => {
 });
 
 describe("world editor revision safety", () => {
+  const seat: CampaignMemberInfo = { ...member, permissions: ["campaign.read", "world.read", "world.create", "world.update"] };
+
+  it("keeps edits and new worlds distinct, including after reload, concurrent changes or seat replacement", () => {
+    const props = worldProps();
+    props.seat = seat;
+    const atlas = () => render(() => WorldAtlasPanel(props));
+    change(atlas(), "New world name", "Unsent world");
+    change(atlas(), "World description", "Old seat's notes");
+    hooks.values = [];
+    props.worlds = [{ ...world(), description: "Latest notes", updatedAt: newRevision }];
+    const recovered = atlas();
+    expect(field(recovered, "New world name").props.value).toBe("Unsent world");
+    expect(field(recovered, "World description").props.value).toBe("Old seat's notes");
+    expect(button(recovered, "Save world").props.disabled).toBe(true);
+    call(button(recovered, "Discard draft and load latest"), "onClick");
+    expect(field(atlas(), "World description").props.value).toBe("Latest notes");
+    expect(field(atlas(), "New world name").props.value).toBe("Unsent world");
+    props.seat = { ...seat, id: "reassigned" };
+    expect(field(atlas(), "New world name").props.value).toBe("");
+    props.seat = { ...seat, permissions: ["campaign.read", "world.read"] };
+    expect(field(atlas(), "New world name").props.value).toBe("");
+    expect(hooks.apiPatch).not.toHaveBeenCalled();
+  });
+
   it("hydrates untouched world fields when an updated record arrives", () => {
     const props = worldProps();
     render(() => WorldAtlasPanel(props));
@@ -455,6 +481,86 @@ describe("world editor revision safety", () => {
     expect(hooks.apiPatch).toHaveBeenCalledWith("/api/v1/worlds/world-1", {
       name: "Silver coast", description: "Other GM atlas note", expectedUpdatedAt: newRevision
     }, expect.any(Object));
+  });
+});
+
+describe("world graph drafts and revision safety", () => {
+  const base = {
+    campaignId: "campaign-1", createdAt: oldRevision, updatedAt: oldRevision, createdByUserId: member.userId, updatedByUserId: member.userId,
+  };
+  const npc: WorldRecord = { ...base, id: "npc", kind: "npc", name: "Secret agent", summary: "A double agent", description: "Recorded",
+    tags: [], metadata: {}, visibility: "gm_only", lifecycle: "active" };
+  const inn: WorldRecord = { ...npc, id: "inn", name: "The old inn", kind: "location", summary: "", visibility: "public" };
+  const tie: WorldRelation = { ...base, id: "link", sourceRecordId: npc.id, targetRecordId: inn.id, type: "located_in",
+    label: "Spies on", notes: "Only at night", visibility: "gm_only" };
+  function graphProps(): ComponentProps<typeof WorldGraphPanel> {
+    return { campaignId: base.campaignId, campaignUpdatedAt: oldRevision, selectedWorldId: "all",
+      seat: { ...member, permissions: ["campaign.read", "world.read", "world.create", "world.update"] },
+      canCreate: true, canUpdate: true, canDelete: true, records: [npc, inn], relations: [tie],
+      onRecordsChange: vi.fn(), onRelationsChange: vi.fn(), onStatus: noop, onRefreshSharedState: asyncNoop };
+  }
+  const openSecret = (view: ReactNode) => call(find(view, (row) => row.props.className === "world-record-card"), "onClick");
+  const openTie = (view: ReactNode) => call(find(view, (row) => row.type === "button" && text(row as ReactNode).includes("Spies on")), "onClick");
+  const inputs = (view: ReactNode, form: string, component: unknown) =>
+    find(field(view, form) as ReactNode, (node) => node.type === component);
+
+  it("keeps old record drafts tied to the version they started on and hides their contents on loss of access", () => {
+    const props = graphProps();
+    const graph = () => render(() => WorldGraphPanel(props));
+    openSecret(graph());
+    const editor = () => inputs(graph(), "Edit world record Secret agent", RecordInputs);
+    call(editor(), "update", { description: "New secret" });
+    expect(find(graph(), (node) => node.type === "select" && node.props.value === "active").props.disabled).toBe(true);
+    hooks.values = [];
+    props.records = [{ ...npc, description: "Updated elsewhere", updatedAt: newRevision }, inn];
+    openSecret(graph());
+    expect(editor().props.fields).toMatchObject({ description: "New secret" });
+    expect(button(graph(), "Save record").props.disabled).toBe(true);
+    expect(text(graph())).toContain("Updated elsewhere");
+    submit(graph());
+    expect(hooks.apiPatch).not.toHaveBeenCalled();
+    props.canUpdate = props.canCreate = false;
+    props.seat = { ...member, role: "player", permissions: ["campaign.read", "world.read"] };
+    expect(text(graph())).not.toContain("Secret agent");
+    expect(nodes(graph()).some((node) => node.type === RecordInputs)).toBe(false);
+  });
+
+  it("keeps new records in their destination and never reassigns saved notes to a replacement endpoint", () => {
+    const props = graphProps();
+    const graph = () => render(() => WorldGraphPanel(props));
+    const record = () => inputs(graph(), "New world record", RecordInputs);
+    const relation = () => inputs(graph(), "New world relation", RelationInputs);
+    call(record(), "update", { name: "Private draft" });
+    call(relation(), "update", { notes: "Do not post this to a different record" });
+    props.selectedWorldId = "other";
+    expect(record().props.fields).toMatchObject({ name: "" });
+    props.selectedWorldId = "all";
+    props.records = [npc, { ...inn, id: "replacement" }];
+    expect(record().props.fields).toMatchObject({ name: "Private draft" });
+    expect(relation().props.fields).toMatchObject({ sourceId: npc.id, targetId: inn.id, notes: "Do not post this to a different record" });
+    expect(button(graph(), "Create relation").props.disabled).toBe(true);
+  });
+
+  it("blocks stale connection writes and explicitly clears removed labels and notes after reloading", async () => {
+    const props = graphProps();
+    const graph = () => render(() => WorldGraphPanel(props));
+    const form = "Edit selected world relation";
+    const changeConnection = (patch: object) => call(inputs(graph(), form, RelationInputs), "update", patch);
+    const save = () => call(field(graph(), form), "onSubmit", { preventDefault() {} });
+    openTie(graph());
+    changeConnection({ notes: "New notes" });
+    props.relations = [{ ...tie, notes: "Updated elsewhere", updatedAt: newRevision }];
+    expect(text(graph())).toContain("Updated elsewhere");
+    save();
+    expect(hooks.apiPatch).not.toHaveBeenCalled();
+    call(button(graph(), "Discard draft and load latest"), "onClick");
+    changeConnection({ label: "", notes: "" });
+    hooks.apiPatch.mockResolvedValue({ ...tie, updatedAt: newRevision, label: undefined, notes: undefined });
+    save();
+    await vi.waitFor(() => expect(props.onRelationsChange).toHaveBeenCalledTimes(1));
+    expect(hooks.apiPatch).toHaveBeenCalledWith("/api/v1/world-relations/link",
+      expect.objectContaining({ label: "", notes: "", expectedUpdatedAt: newRevision }), expect.anything());
+    expect(readLocalDraft(localDraftKeyForSeat("world-relation", props.seat, "edit", tie.id)!)).toBeUndefined();
   });
 });
 

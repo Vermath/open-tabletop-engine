@@ -48,6 +48,14 @@ If this browser has an older draft for your account, **Review an older device dr
 
 The server receives a record when you submit the form. If the saved version has changed, compare it with your draft and copy anything you want to keep before choosing **Discard draft and load latest**. A successful save or explicit discard clears the matching device copy. If another tab has edited it, the other copy stays intact.
 
+## Preparing a world
+
+In **Prep → Worlds**, an atlas name and description become visible to everyone with atlas access when you save. For private material, choose **Add graph record** and keep **GM only** selected. **Connect records** can link a person, place, faction or quest. Players see a shared connection and its notes only when both endpoints are public.
+
+New records and connections have separate device drafts for each destination world. **All** and **Unfiled** share the same destination for new material. Return to that world or open the same saved record to continue. A missing endpoint stays unselected until you choose a replacement. A device draft can contain private material in unencrypted browser storage.
+
+Before changing a record’s lifecycle, save or discard any edits. If someone else changes the record or connection, the editor shows the latest saved text alongside your draft. Copy anything to keep before discarding the old version. The server receives changes only through the explicit record, connection and lifecycle controls.
+
 ## Finding a session time
 
 Unsent session plans, date proposals and partial replies save on this device for the current campaign and seat. Reopen the same plan or question to continue. **Plan session** also reopens a new, unsaved plan. Use **Discard draft** to start over. Only an explicit save or submission changes campaign data. A newer saved revision or a change of time zone can require review before saving.
