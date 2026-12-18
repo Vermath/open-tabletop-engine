@@ -140,7 +140,7 @@ The engine retains up to 1,000 eligible idempotency responses across the server.
 - `PATCH|DELETE /api/v1/scenes/{sceneId}/walls/{wallId}`
 - `POST /api/v1/scenes/{sceneId}/lights`
 - `PATCH|DELETE /api/v1/scenes/{sceneId}/lights/{lightId}`
-- `POST /api/v1/scenes/{sceneId}/annotations`
+- `POST|PATCH /api/v1/scenes/{sceneId}/annotations`
 - `PATCH|DELETE /api/v1/scenes/{sceneId}/annotations/{annotationId}`
 - `GET|POST /api/v1/scenes/{sceneId}/tokens`
 - `POST /api/v1/tokens/{tokenId}/target`
@@ -442,6 +442,20 @@ The server and browser share `templateTargets` in `@open-tabletop/core`. A line 
 Scene responses filter target IDs and the count in `effectHint` for the receiving seat. Private templates require `token.reveal`. Placing a template requires `scene.update` and has no automatic dice, resource or hit-point changes.
 
 Deleting a token or moving it to another floor clears it from live templates on the old map. Undoing a scene edit restores only targets still present on that map. Each scene accepts up to 100 annotations. Creating a mark clears expired entries and can replace a ping at capacity. If every slot is in use by a saved mark, the request returns HTTP 409 without changing the scene.
+
+### Edit an annotation group
+
+`PATCH /api/v1/scenes/{sceneId}/annotations` takes an `Idempotency-Key`, the scene's `expectedUpdatedAt` and the complete set of reviewed `annotationIds` (1–100 unique IDs). Send one `action` per request.
+
+| Action | Extra fields | Result |
+| --- | --- | --- |
+| `move` | `delta` with numeric `x` and `y` in scene pixels | Snap the whole selection if any mark snaps, bound it to the scene edges and refresh affected token lists. |
+| `recolor` | `color` in `#RRGGBB` format | Set one color for every member. |
+| `delete` | None | Remove all reviewed marks. |
+
+An active editor must be able to read and update the scene. The server groups active marks by their `groupLabel` (falling back to `groupId`) and audience. GM-only groups require `token.reveal`. Unnamed marks form a separate group for each audience. Missing, expired, mixed and inaccessible sets all produce the same 404 response. An outdated scene revision returns 409 before any group changes.
+
+One successful request produces one scene revision, one scene update and one undo step. The SDK exposes `editSceneAnnotationGroup(sceneId, input, idempotencyKey)`.
 
 ### Terrain, distance and cover
 

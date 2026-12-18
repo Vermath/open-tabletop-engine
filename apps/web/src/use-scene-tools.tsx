@@ -1,11 +1,11 @@
-import { annotationTranslationDelta, createTimestamped, normalizeAnnotationRadius, templateTargets, tokenCenter, translatedAnnotationPoints, type FogHistoryEntry, type FogMode, type Scene, type SceneAnnotation, type SceneAnnotationKind, type SceneAnnotationLayer, type VisionPoint, type VisionPointSample } from "@open-tabletop/core";
+import { annotationTranslationDelta, createTimestamped, normalizeAnnotationRadius, templateTargets, tokenCenter, type FogHistoryEntry, type FogMode, type Scene, type SceneAnnotation, type SceneAnnotationKind, type SceneAnnotationLayer, type VisionPoint, type VisionPointSample } from "@open-tabletop/core";
 import { Grip, Hand, X } from "lucide-react";
 import { lazy, useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import { apiGet, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { DeferredPanel, deferredPanelImporters } from "./deferred-panels.js";
 import { annotationLayers, useMapToolPreferences } from "./map-tool-preferences.js";
 import { devicePreferenceKeyForSeat } from "./table-seat.js";
-import { annotationColor, annotationGroupKey, annotationToolLabel, annotationToolShowsSettings, defaultAnnotationLayer } from "./board-drawing.js";
+import { annotationColor, annotationToolLabel, annotationToolShowsSettings, defaultAnnotationLayer } from "./board-drawing.js";
 import { formatFogHistoryEntry, formatNumber, formatVisionPointSample, titleCaseLabel } from "./sheet-format.js";
 import { useSceneMemory } from "./use-scene-memory.js";
 import { InterfaceSurface } from "./interface-surfaces.js";
@@ -13,6 +13,7 @@ import { useMovablePanel } from "./movable-panel.js";
 import type { ActiveAnnotationTool, AnnotationTool } from "./workspace-types.js";
 import { sceneEditCommands, type SceneEditOptions } from "./scene-edit-commands.js";
 import { DrawingPalette } from "./sketch/palette.js";
+import { GroupPanel, currentMapEditor } from "./sketch/groups.js";
 import { useTerrainBrush } from "./terrain/brush.js";
 import { aimArea, brushFromArea, templateFields, type TemplateBrush } from "./templates/aim.js";
 import { useTemplateCopy } from "./templates/copy.js";
@@ -264,39 +265,6 @@ export function useSceneTools(options: SceneToolOptions) {
     if (!current || current.updatedAt !== mark.updatedAt) throw new Error("This annotation changed. Review the latest map first.");
   }
 
-  async function editAnnotationGroup(group: string, action: "delete" | "nudge" | "recolor") {
-    if (!selectedScene || !canSave || (action === "recolor" && copy.current)) return;
-    const annotations = selectedCurrentAnnotations.filter((annotation) => annotationGroupKey(annotation) === group);
-    if (annotations.length === 0) {
-      setStatus("No annotations in " + group);
-      return;
-    }
-    const delta = Math.max(1, selectedScene.gridSize || 25);
-    const patchFor = (annotation: SceneAnnotation) => action === "nudge"
-      ? { points: translatedAnnotationPoints(selectedScene, annotation.points, { x: delta, y: 0 }, annotation.snapToGrid) }
-      : { color: annotationGroupColor };
-    let scene = selectedScene;
-    if (options.localGeometry) {
-      const ids = new Set(annotations.map(({ id }) => id));
-      options.localGeometry.commit(scene, { annotations: (scene.annotations ?? []).flatMap((mark) => {
-        if (!ids.has(mark.id)) return [mark];
-        return action === "delete" ? [] : [patchLocalMark(scene, mark, patchFor(mark))];
-      }) });
-    } else for (const annotation of annotations) {
-      guardMark(scene, annotation);
-      const path = "/api/v1/scenes/" + selectedScene.id + "/annotations/" + annotation.id;
-      const scope = "scene:annotation:" + action + ":" + annotation.id;
-      if (action === "delete") {
-        scene = await deleteSceneChildMutation(scene, path, scope);
-      } else {
-        scene = await patchSceneChildMutation(scene, path, patchFor(annotation), scope);
-      }
-      applySceneToSnapshot(scene);
-    }
-    const verb = { delete: "Deleted", nudge: "Moved", recolor: "Recolored" }[action];
-    setStatus(verb + " " + annotations.length + " annotations in " + group);
-  }
-
   async function editMark(annotation: SceneAnnotation, action: "visibility" | "move" | "delete" | "refresh", patch?: Partial<SceneAnnotation>) {
     if (!selectedScene || annotation.sceneId !== selectedScene.id || !canSave) return;
     guardMark(selectedScene, annotation);
@@ -358,7 +326,9 @@ export function useSceneTools(options: SceneToolOptions) {
   async function undoSceneEdit() {
     if (!selectedScene) return;
     if (options.localGeometry) { options.localGeometry.undo(selectedScene); return; }
-    applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/undo`, {}, "scene:undo"));
+    const updated = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/undo`, {}, "scene:undo");
+    if (!currentMapEditor(options, selectedScene)) return;
+    applySceneToSnapshot(updated);
     setStatus("Scene edit undone");
     void refresh(campaignId, selectedScene.id, { syncStatus: false });
   }
@@ -444,11 +414,6 @@ export function useSceneTools(options: SceneToolOptions) {
           counts[layer] = (counts[layer] ?? 0) + 1;
           return counts;
         }, {});
-        const annotationGroupCounts = selectedCurrentAnnotations.reduce<Record<string, number>>((counts, annotation) => {
-          const group = annotationGroupKey(annotation);
-          counts[group] = (counts[group] ?? 0) + 1;
-          return counts;
-        }, {});
         const templates = selectedCurrentAnnotations.filter((annotation) => annotation.kind === "template");
         const area = templates.find((entry) => selectedOverlay?.type === "annotation" && entry.id === selectedOverlay.id) ?? templates.at(-1);
         return (
@@ -513,26 +478,8 @@ export function useSceneTools(options: SceneToolOptions) {
                 )}
               </div>
             </details>
-            <details className="annotation-panel-section">
-              <summary>Groups</summary>
-              <div className="asset-pressure-list" role="region" aria-label="Annotation group summary">
-                {Object.entries(annotationGroupCounts).slice(0, 4).map(([group, count]) => (
-                  <div className="operator-row tool-call-row" key={group}>
-                    <span>{group}</span>
-                    <strong>{formatNumber(count)}</strong>
-                    <button className="ghost-button" type="button" aria-label={`Nudge annotation group ${group}`} disabled={!hasPermission("scene.update")} onClick={() => editAnnotationGroup(group, "nudge").catch((error) => reportError(error))}>
-                      Nudge group
-                    </button>
-                    <button className="ghost-button" type="button" aria-label={`Recolor annotation group ${group}`} disabled={!canSave || !!copy.current} onClick={() => editAnnotationGroup(group, "recolor").catch((error) => reportError(error))}>
-                      Recolor group
-                    </button>
-                    <button className="ghost-button" type="button" aria-label={`Delete annotation group ${group}`} disabled={!hasPermission("scene.update")} onClick={() => editAnnotationGroup(group, "delete").catch((error) => reportError(error))}>
-                      Delete group
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </details>
+            {selectedScene && <GroupPanel options={options} scene={selectedScene} visible={visibleAnnotationLayers}
+              color={copy.current ? undefined : annotationGroupColor} write={patchSceneChildMutation} undo={undoSceneEdit} />}
             <details className="annotation-panel-section">
               <summary>History</summary>
               <div className="asset-pressure-list" role="region" aria-label="Annotation history">

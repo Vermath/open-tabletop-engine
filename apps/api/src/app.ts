@@ -498,9 +498,9 @@ import { applyTokenFaceChange, canManageTokenFaces, canRestoreTokenFaces, storeT
 import { fitsLevelArea, levelOffers, seatFloors } from "./scene-levels.js";
 import { applyLevelCommand, detachMapReferences } from "./scene-level-mutations.js";
 import {
-  annotationWithTargets, annotationsWithNewMark, appendSceneAnnotationHistory, ensureSceneAnnotations,
+  annotationWithTargets, annotationsWithNewMark, appendSceneAnnotationHistory, canEditAnnotationGroup, ensureSceneAnnotations,
   normalizeSceneAnnotationInput, normalizeSceneAnnotationKind, normalizeSceneAnnotationPatch, refreshTemplateTargets,
-  sceneAnnotationAuditSummary, type SceneAnnotationChange, type SceneAnnotationInput,
+  prepareAnnotationGroup, sceneAnnotationAuditSummary, type SceneAnnotationChange, type SceneAnnotationInput,
 } from "./scene-annotations.js";
 import { editMapPin, mapPinAccessMayChange, projectMapPins } from "./scene-map-pins.js";
 import { commitPreparedSceneDuplication, prepareSceneDuplication, sceneDuplicationPreview, SceneDuplicationError } from "./scene-duplication.js";
@@ -4299,10 +4299,36 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (requiredPermission === "scene.update") captureSceneEditSnapshot(scene, userId, "scene.annotation.create");
     scene.annotations = annotations;
     appendSceneAnnotationHistory(scene, userId, "create", normalized.annotation);
-    scene.updatedAt = nowIso();
+    scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
     appendServerAuditLog(store, userId, { campaignId, action: `scene.annotation.${kind}`, targetType: "sceneAnnotation", targetId: normalized.annotation.id, after: sceneAnnotationAuditSummary(normalized.annotation) });
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
+    return scenePayloadForUser(store, userId, scene);
+  });
+
+  app.patch<{ Params: { sceneId: string } }>("/api/v1/scenes/:sceneId/annotations", async (request, reply) => {
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    const scene = store.state.scenes.find((item) => item.id === request.params.sceneId);
+    if (!scene || !canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
+    const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
+    if (allowed !== true) return allowed;
+    if (!canEditAnnotationGroup(store, userId, scene)) return forbidden(reply, "Active campaign membership required");
+    const plan = prepareAnnotationGroup(store, userId, scene, request.body);
+    if ("error" in plan) {
+      if (plan.error === "invalid") return badRequest(reply, "Choose 1–100 unique annotation IDs and a move, recolor or delete action");
+      if (plan.error === "edge") return conflict(reply, "The group cannot move farther in this direction");
+      return notFound(reply, "Annotation group unavailable. Review the current map.");
+    }
+    captureSceneEditSnapshot(scene, userId, "scene.annotation.group." + plan.action);
+    scene.annotations = plan.annotations;
+    scene.updatedAt = plan.updatedAt;
+    for (const mark of plan.edited) appendSceneAnnotationHistory(scene, userId, plan.action === "delete" ? "delete" : "update", mark);
+    const { campaignId } = scene;
+    appendServerAuditLog(store, userId, { campaignId, action: "scene.annotation.group." + plan.action,
+      targetType: "scene", targetId: scene.id, after: { count: plan.edited.length } });
+    store.save();
+    broadcast(createEvent({ campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
     return scenePayloadForUser(store, userId, scene);
   });
 
@@ -4322,10 +4348,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if ("error" in normalized) return badRequest(reply, normalized.error);
     const before = { ...annotation, points: annotation.points.map((point) => ({ ...point })) };
     captureSceneEditSnapshot(scene, userId, "scene.annotation.update");
-    Object.assign(annotation, normalized.patch, { updatedAt: nowIso() });
+    scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
+    Object.assign(annotation, normalized.patch, { updatedAt: scene.updatedAt });
     refreshTemplateTargets(store, scene, annotation);
     appendSceneAnnotationHistory(scene, userId, "update", annotation);
-    scene.updatedAt = nowIso();
     appendServerAuditLog(store, userId, { campaignId, action: "scene.annotation.update", targetType: "sceneAnnotation", targetId: annotation.id, before: sceneAnnotationAuditSummary(before), after: sceneAnnotationAuditSummary(annotation) });
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
@@ -4346,7 +4372,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     captureSceneEditSnapshot(scene, userId, "scene.annotation.delete");
     const deleted = annotations.splice(index, 1)[0]!;
     appendSceneAnnotationHistory(scene, userId, "delete", deleted);
-    scene.updatedAt = nowIso();
+    scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
     appendServerAuditLog(store, userId, { campaignId, action: "scene.annotation.delete", targetType: "sceneAnnotation", targetId: deleted.id, before: sceneAnnotationAuditSummary(deleted) });
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
@@ -16522,6 +16548,7 @@ function sharedMutationCallerMayMutate(store: StateStore, userId: string, pathna
   if (world) return campaignPermission(world.campaignId, method === "DELETE" ? "world.delete" : "world.update");
   const scene = store.state.scenes.find((candidate) => candidate.id === record.id);
   if (scene) {
+    if (method === "PATCH" && pathname.endsWith("/annotations")) return canEditAnnotationGroup(store, userId, scene);
     if (scene.levels && !canReadSceneRecord(store, userId, scene)) return false;
     if (/\/compendium-monster-placements(?:\/[^/]+\/history)?$/.test(pathname)) {
       const undo = pathname.endsWith("/history") && isRecord(body) && body.direction === "undo";
@@ -20300,6 +20327,7 @@ function sceneReplayAllowed(store: StateStore, request: FastifyRequest, userId: 
   if (route.startsWith("/api/v1/scenes/:sceneId") && route !== "/api/v1/scenes/:sceneId/levels") {
     const { sceneId } = request.params;
     const scene = store.state.scenes.find((floor) => floor.id === sceneId);
+    if (request.method === "PATCH" && route.endsWith("/annotations")) return !!scene && canEditAnnotationGroup(store, userId, scene);
     if (isRecord(request.body) && request.body.sceneMix !== undefined) return !!scene &&
       canManageSceneMix(store, userId, scene.campaignId) && canReadSceneRecord(store, userId, scene);
     if (route.endsWith("/tokens/art")) return !!scene && canReadSceneRecord(store, userId, scene) &&

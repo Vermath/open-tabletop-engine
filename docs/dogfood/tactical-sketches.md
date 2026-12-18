@@ -43,7 +43,8 @@ In **Prep** or **Live Table**, choose **Drawing**. **Save to map** is the defaul
 
 - Switch back to **Select** and drag a drawing’s move handle to reposition it. Use the layer controls to hide drawings locally.
 - To remove just one mark, choose **Erase** and press its stroke. Release over the highlighted mark to erase it, or away from the stroke to cancel. **Undo scene edit** restores a removal.
-- Use **Groups** to move, recolour or remove several annotations with a shared group label.
+- Give related marks the same **Group label**. Under **Groups**, choose a direction and **Nudge** to move them together by one grid step or 10 pixels on a gridless map. **Recolor** uses the current brush color. **Delete** removes the group.
+- The GM-only group stays separate even when its name matches a public group. Show all layers used by the group before editing. Use **Undo group edit** to restore the entire group while this is still the latest scene edit.
 - **Blank Canvas** keeps drawing changes in the current tab. Temporary party sketches need a connected table.
 
 Players can send temporary marks with scene and chat access. Saved drawings require scene editing permission. GM-only marks also require hidden-token access.

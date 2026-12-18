@@ -719,6 +719,16 @@ export type SceneAnnotationKind = "ping" | "ruler" | "template" | "drawing";
 export type SceneAnnotationLayer = "measurement" | "effects" | "drawings" | "notes";
 export type SceneTemplateShape = "circle" | "line" | "cone";
 
+/** Review every active member of a single group and audience on one scene revision. */
+export type SceneAnnotationGroupRequest = {
+  expectedUpdatedAt: string;
+  annotationIds: ID[];
+} & (
+  | { action: "move"; delta: VisionPoint }
+  | { action: "recolor"; color: string }
+  | { action: "delete" }
+);
+
 export interface SceneAnnotation extends Timestamps {
   id: ID;
   sceneId: ID;

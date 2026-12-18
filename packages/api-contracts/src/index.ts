@@ -944,6 +944,7 @@ const endpointSpecs = [
   ["PATCH", "/api/v1/scenes/{sceneId}/lights/{lightId}"],
   ["DELETE", "/api/v1/scenes/{sceneId}/lights/{lightId}"],
   ["POST", "/api/v1/scenes/{sceneId}/annotations"],
+  ["PATCH", "/api/v1/scenes/{sceneId}/annotations"],
   ["PATCH", "/api/v1/scenes/{sceneId}/annotations/{annotationId}"],
   ["DELETE", "/api/v1/scenes/{sceneId}/annotations/{annotationId}"],
   ["GET", "/api/v1/scenes/{sceneId}/tokens"],
@@ -1670,6 +1671,11 @@ const campaignWebhookEnvelopeEventTypeValues = [
   ...campaignWebhookEventTypeValues,
   "webhook.test",
 ] as const;
+
+const annotationSelection = {
+  annotationIds: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: idSchema },
+  expectedUpdatedAt: dateTimeSchema,
+};
 
 const componentSchemas = {
   ...tableRuleSchemas,
@@ -6966,6 +6972,25 @@ const componentSchemas = {
       radius: { type: "number", minimum: 0 },
       expiresInSeconds: { type: "integer", minimum: 1 },
     },
+  },
+  SceneAnnotationGroupRequest: {
+    oneOf: [
+      {
+        type: "object", additionalProperties: false,
+        required: ["annotationIds", "expectedUpdatedAt", "action", "delta"],
+        properties: { ...annotationSelection, action: { type: "string", enum: ["move"] }, delta: schemaRef("VisionPoint") },
+      },
+      {
+        type: "object", additionalProperties: false,
+        required: ["annotationIds", "expectedUpdatedAt", "action", "color"],
+        properties: { ...annotationSelection, action: { type: "string", enum: ["recolor"] }, color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" } },
+      },
+      {
+        type: "object", additionalProperties: false,
+        required: ["annotationIds", "expectedUpdatedAt", "action"],
+        properties: { ...annotationSelection, action: { type: "string", enum: ["delete"] } },
+      },
+    ],
   },
   SceneAnnotationUpdateRequest: {
     type: "object",
@@ -15497,6 +15522,12 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
         "Updated scene with created annotation",
         schemaRef("Scene"),
       ),
+    },
+  },
+  "PATCH /api/v1/scenes/{sceneId}/annotations": {
+    requestBody: jsonRequestBody(schemaRef("SceneAnnotationGroupRequest")),
+    responses: {
+      "200": jsonResponse("Scene after a single undoable group edit", schemaRef("Scene")),
     },
   },
   "PATCH /api/v1/scenes/{sceneId}/annotations/{annotationId}": {

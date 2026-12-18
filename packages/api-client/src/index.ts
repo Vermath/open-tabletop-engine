@@ -154,6 +154,7 @@ import type {
   SceneLevelResult,
   SceneMemoryCommand,
   SceneAnnotation,
+  SceneAnnotationGroupRequest,
   SceneAnnotationKind,
   SceneDuplicationRequest,
   SceneDuplicationResult,
@@ -195,6 +196,7 @@ import type {
 } from "@open-tabletop/api-contracts";
 
 export { campaignArchiveStreamContentType };
+export type { SceneAnnotationGroupRequest };
 export type { TableDisplayBoard, TableDisplayResponse } from "@open-tabletop/api-contracts";
 export type { PageClipInput, PageClipResult };
 export type { LibraryCatalog, LibraryCopyDraft, LibraryCopyPreview, LibraryCopyRequest, LibraryCopyReceipt };
@@ -3507,6 +3509,16 @@ export class OpenTabletopClient {
     idempotencyKey: string,
   ): Promise<Scene> {
     return this.post(routes.sceneAnnotations(sceneId), input, {
+      "Idempotency-Key": idempotencyKey,
+    });
+  }
+
+  async editSceneAnnotationGroup(
+    sceneId: string,
+    input: SceneAnnotationGroupRequest,
+    idempotencyKey: string,
+  ): Promise<Scene> {
+    return this.patch(routes.sceneAnnotations(sceneId), input, {
       "Idempotency-Key": idempotencyKey,
     });
   }

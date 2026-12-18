@@ -1,9 +1,13 @@
 import {
-  annotationTranslationDelta, clampScenePoint, createTimestamped, normalizeAnnotationRadius,
+  annotationTranslationDelta, clampScenePoint, createTimestamped, normalizeAnnotationRadius, planAnnotationGroupEdit,
   snapScenePointToGrid, templateTargets, translatedAnnotationPoints,
-  type Scene, type SceneAnnotation, type SceneAnnotationKind, type SceneAnnotationLayer, type SceneTemplateShape, type VisionPoint,
+  type Scene, type SceneAnnotation, type SceneAnnotationGroupRequest, type SceneAnnotationKind, type SceneAnnotationLayer, type SceneTemplateShape, type VisionPoint,
 } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID } from "@open-tabletop/system-sdk";
+import { canCampaign, canReadSceneRecord, canScenePermission } from "./campaign-record-access.js";
+import { activeCampaignSeat } from "./campaign-seat.js";
+import { nextRevisionTimestamp } from "./revision-timestamp.js";
+import { isRecord } from "./route-input.js";
 import type { StateStore } from "./store.js";
 
 export type SceneAnnotationChange = Partial<Pick<SceneAnnotation,
@@ -14,6 +18,34 @@ export type SceneAnnotationChange = Partial<Pick<SceneAnnotation,
 export type SceneAnnotationInput = SceneAnnotationChange & { kind?: SceneAnnotationKind; templateShape?: string };
 
 const annotationLimit = 100;
+
+export function canEditAnnotationGroup(store: StateStore, userId: string, scene: Scene) {
+  return !!activeCampaignSeat(store.state, scene.campaignId, userId) && canReadSceneRecord(store, userId, scene) &&
+    canScenePermission(store, userId, scene, "scene.update");
+}
+
+function validGroupCommand(body: unknown): body is SceneAnnotationGroupRequest {
+  if (!isRecord(body) || typeof body.expectedUpdatedAt !== "string" || !Array.isArray(body.annotationIds)) return false;
+  const ids = body.annotationIds;
+  if (!ids.length || ids.length > annotationLimit || ids.some((id) => typeof id !== "string" || !id.length) ||
+      new Set(ids).size !== ids.length) return false;
+  const size = Object.keys(body).length;
+  if (body.action === "delete") return size === 3;
+  if (size !== 4) return false;
+  if (body.action === "recolor") return typeof body.color === "string" && /^#[a-f0-9]{6}$/i.test(body.color);
+  return body.action === "move" && isRecord(body.delta) && Object.keys(body.delta).length === 2 &&
+    Number.isFinite(body.delta.x) && Number.isFinite(body.delta.y);
+}
+
+/** Check the complete request before capturing undo or touching storage. */
+export function prepareAnnotationGroup(store: StateStore, userId: string, scene: Scene, body: unknown) {
+  if (!validGroupCommand(body)) return { error: "invalid" } as const;
+  const updatedAt = nextRevisionTimestamp(scene.updatedAt);
+  const plan = planAnnotationGroupEdit(scene, body, canCampaign(store, userId, scene.campaignId, "token.reveal"), updatedAt);
+  if (plan.error) return { error: plan.error };
+  if (body.action === "move") for (const mark of plan.edited) refreshTemplateTargets(store, scene, mark);
+  return { ...plan, updatedAt, action: body.action };
+}
 
 /** A player ping must never evict an authored drawing or template. Check
  * capacity before recording undo history, and keep the prior array intact. */

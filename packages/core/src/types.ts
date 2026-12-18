@@ -92,6 +92,7 @@ export type {
   ScenePathMeasurement,
   SceneAnnotationKind,
   SceneAnnotationLayer,
+  SceneAnnotationGroupRequest,
   SceneTemplateShape,
   SceneAnnotation,
   SceneAnnotationHistoryEntry,
