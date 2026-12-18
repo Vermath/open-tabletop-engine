@@ -49,6 +49,12 @@ If you host a table, let players know before a planned role change or before you
 
 Private and shared refer to the intended audience. A GM-only handout, a face-down card and a delegated character sheet still need server-enforced permissions. A personal shortcut can point to a shared record without copying the record or granting access to it. Live pointers, temporary gestures and call media do not become campaign records.
 
+### Switch tables or recover from a failed load
+
+The browser remembers your campaign and scene once the table loads. While switching, you’ll see **Loading campaign**. If the switch fails, the app tries to reopen the previous campaign. A direct campaign link opens its own table first and uses your current permissions.
+
+If the host copied or deleted a campaign but could not load the next screen, choose **Retry campaign load**. This reads the destination again. It does not copy or delete any more campaigns.
+
 ### Check a creation after a lost connection
 
 If you lose the reply after creating a character, return to the creator, choose **Resume saved draft**, then **Check original submission**. The host checks for the same character, including any changes since the first save. A check cannot add another character or grant extra gear.
