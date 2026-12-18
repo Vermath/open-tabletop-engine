@@ -74,8 +74,15 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     await panel.getByRole("checkbox", { name: "Task", exact: true }).check();
     await panel.getByRole("combobox", { name: "Link a table record" }).selectOption({ label: title });
     await button("Add task").click();
+    // A saved row can stay mounted while the player writes. Its actions
+    // must preserve the most recent keystroke in browser storage.
+    await input.fill(quick);
+    await input.pressSequentially(" at dusk");
     await button("Pin note").click();
     await expect(button("Pin note")).toHaveAttribute("aria-pressed", "true");
+    await expect(panel).toContainText("Pinned.");
+    expect(await saved(player)).toContain(quick + " at dusk");
+    await button("Discard draft").click();
     await panel.getByRole("searchbox").fill("wildwood");
     await expect(list).toContainText(task);
     if (process.env.OTTE_E2E_EVIDENCE === "true") {

@@ -2,6 +2,7 @@ import type { Actor, JournalEntry } from "@open-tabletop/core";
 import { ArrowLeft, ArrowUpRight, HardDrive, NotebookPen, PencilLine, Pin, Search, Trash2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CampaignMemberInfo } from "./api.js";
+import { useStableHandlers } from "./board-render-stability.js";
 import { readOfflineNotebook } from "./offline-notebook.js";
 import { downloadNotebook } from "./personal-notebook-download.js";
 import type { NotebookFiles } from "./personal-notebook-files.js";
@@ -64,7 +65,7 @@ export function NotebookEditor({ storageKey, online, close }: {
     ? notebookTargets(seat, journals, actors, context.scenes) : new Map<string, NoteTarget>(),
   [seat, journals, actors, context?.scenes]);
   const { notes, device } = book;
-  const rows = matchingNotes(notes, filter, search, targets);
+  const rows = useMemo(() => matchingNotes(notes, filter, search, targets), [notes, filter, search, targets]);
   const editing = notes.find((row) => row.id === draft.edit);
   const original = editing ? draftOf(editing) : blank;
   const dirty = !sameDraft(original, draft);
@@ -227,6 +228,51 @@ export function NotebookEditor({ storageKey, online, close }: {
     } else requestClose();
   }
 
+  // Typing updates the draft on every keystroke. Keep the saved entries
+  // mounted and route actions such as pinning through the latest draft.
+  const actions = useStableHandlers({
+    toggle, startEdit, follow, cancelPrompt,
+    askDelete(row: PersonalNote, control: HTMLButtonElement) {
+      deleteButton.current = control;
+      setDeleting(row.id);
+      focusNext(() => keepNote.current);
+    },
+    remove(row: PersonalNote, control: HTMLButtonElement, index: number) {
+      if (!save(notes.filter((note) => note.id !== row.id), "Deleted.")) return;
+      if (editing === row) startEdit();
+      if (control.matches(":focus-visible")) focusNext(() => nearbyNote(index));
+    },
+  });
+  const entries = useMemo(() => (
+    <ul ref={list} aria-label="Personal notes">{rows.map((row, index) => {
+      const timestamp = new Date(row.updatedAt).toISOString();
+      const source = row.link && targets.get(targetKey(row.link));
+      return <li key={row.id} data-done={row.done || undefined} data-pinned={row.pinned || undefined}>
+        <div className="notebook-actions" role="group" aria-label={`Actions for ${row.task ? "task" : "note"} ${index + 1}`}>
+          {row.task && <label><input type="checkbox" checked={row.done} disabled={changed || editing === row}
+            onChange={(event) => actions.toggle(row, "done", event.currentTarget, index)} /> {row.done ? "Done" : "To do"}</label>}
+          <time dateTime={timestamp}>{formatDateTime(timestamp)}</time>
+          <button type="button" className="icon-button" aria-label="Pin note" title="Pin note" aria-pressed={row.pinned}
+            disabled={changed} onClick={(event) => actions.toggle(row, "pinned", event.currentTarget, index)}><Pin size={15} /></button>
+          <button type="button" className="icon-button" data-edit-note aria-label="Edit note" title="Edit note" disabled={dirty || changed}
+            onClick={() => actions.startEdit(row)}><PencilLine size={15} /></button>
+          <button type="button" className="icon-button" aria-label="Delete note" title="Delete note" disabled={dirty || changed}
+            onClick={(event) => actions.askDelete(row, event.currentTarget)}><Trash2 size={15} /></button>
+        </div>
+        <p>{row.text}</p>
+        {row.link && (source ? <button type="button" className="ghost-button notebook-link" disabled={dirty} onClick={() => actions.follow(source)}>
+          <ArrowUpRight size={15} aria-hidden="true" /> {groups[source.kind]} · {source.name}
+        </button> : <small>Reference unavailable</small>)}
+        {deleting === row.id && <div className="notebook-confirm" role="alert">
+          <strong>Delete this {row.task ? "task" : "note"}?</strong>
+          <button type="button" ref={keepNote} className="ghost-button" onClick={actions.cancelPrompt}>Keep</button>
+          <button type="button" className="ghost-button" disabled={dirty || changed}
+            onClick={(event) => actions.remove(row, event.currentTarget, index)}>Delete</button>
+        </div>}
+      </li>;
+    })}</ul>
+  ), [actions, rows, targets, changed, editing, dirty, deleting]);
+
   return <dialog className="personal-notebook" ref={dialog} aria-label="My notes" aria-modal="true"
     onCancel={(event) => { event.preventDefault(); cancelPrompt(); }}
     onKeyDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
@@ -318,40 +364,7 @@ export function NotebookEditor({ storageKey, online, close }: {
             <button key={id} type="button" className="ghost-button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{filters[id]}</button>)}</div>
         </div>}
         {!rows.length && <p>{notes.length ? "No notes match this view." : online ? "Add a note to start your list, or open a backup in Files." : "Add a note to start your list."}</p>}
-        <ul ref={list} aria-label="Personal notes">{rows.map((row, index) => {
-          const source = row.link && targets.get(targetKey(row.link));
-          return <li key={row.id} data-done={row.done || undefined} data-pinned={row.pinned || undefined}>
-            <div className="notebook-actions" role="group" aria-label={`Actions for ${row.task ? "task" : "note"} ${index + 1}`}>
-              {row.task && <label><input type="checkbox" checked={row.done} disabled={changed || editing === row}
-                onChange={(event) => toggle(row, "done", event.currentTarget, index)} /> {row.done ? "Done" : "To do"}</label>}
-              <time dateTime={new Date(row.updatedAt).toISOString()}>{formatDateTime(new Date(row.updatedAt).toISOString())}</time>
-              <button type="button" className="icon-button" aria-label="Pin note" title="Pin note" aria-pressed={row.pinned}
-                disabled={changed} onClick={(event) => toggle(row, "pinned", event.currentTarget, index)}><Pin size={15} /></button>
-              <button type="button" className="icon-button" data-edit-note aria-label="Edit note" title="Edit note" disabled={dirty || changed}
-                onClick={() => startEdit(row)}><PencilLine size={15} /></button>
-              <button type="button" className="icon-button" aria-label="Delete note" title="Delete note" disabled={dirty || changed}
-                onClick={(event) => {
-                  deleteButton.current = event.currentTarget;
-                  setDeleting(row.id);
-                  focusNext(() => keepNote.current);
-                }}><Trash2 size={15} /></button>
-            </div>
-            <p>{row.text}</p>
-            {row.link && (source ? <button type="button" className="ghost-button notebook-link" disabled={dirty} onClick={() => follow(source)}>
-              <ArrowUpRight size={15} aria-hidden="true" /> {groups[source.kind]} · {source.name}
-            </button> : <small>Reference unavailable</small>)}
-            {deleting === row.id && <div className="notebook-confirm" role="alert">
-              <strong>Delete this {row.task ? "task" : "note"}?</strong>
-              <button type="button" ref={keepNote} className="ghost-button" onClick={cancelPrompt}>Keep</button>
-              <button type="button" className="ghost-button" disabled={dirty || changed}
-                onClick={(event) => {
-                  if (!save(notes.filter((note) => note.id !== row.id), "Deleted.")) return;
-                  if (editing === row) startEdit();
-                  if (event.currentTarget.matches(":focus-visible")) focusNext(() => nearbyNote(index));
-                }}>Delete</button>
-            </div>}
-          </li>;
-        })}</ul>
+        {entries}
       </>}
     </div>
   </dialog>;
