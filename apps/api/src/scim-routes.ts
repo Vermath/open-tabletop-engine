@@ -1,3 +1,4 @@
+import { findGroupForScimGroupRoleMapping, scimGroupRoleMappingMatchesGroup } from "./scim-group-match.js";
 import { normalizeDisplayName, normalizeEmail, isDisabledUser } from "./user-profile.js";
 import { protocolJson } from "./stable-json.js";
 import { appendServerAuditLog, type ServerAuditLogInput } from "./server-audit.js";
@@ -803,16 +804,6 @@ function removeScimGroupRoleMappingMemberships(store: StateStore, mappingId: str
   const before = store.state.members.length;
   store.state.members = store.state.members.filter((member) => member.source?.type !== "scim_group" || member.source.mappingId !== mappingId);
   return before - store.state.members.length;
-}
-
-function findGroupForScimGroupRoleMapping(store: StateStore, mapping: Pick<ScimGroupRoleMapping, "groupId" | "groupExternalId" | "groupDisplayName">): ScimGroup | undefined {
-  return store.state.scimGroups.find((group) => scimGroupRoleMappingMatchesGroup(mapping, group));
-}
-
-function scimGroupRoleMappingMatchesGroup(mapping: Pick<ScimGroupRoleMapping, "groupId" | "groupExternalId" | "groupDisplayName">, group: ScimGroup): boolean {
-  if (mapping.groupId && mapping.groupId === group.id) return true;
-  if (mapping.groupExternalId && mapping.groupExternalId === group.externalId) return true;
-  return Boolean(mapping.groupDisplayName && mapping.groupDisplayName.toLowerCase() === group.displayName.toLowerCase());
 }
 
 function combineScimGroupRoleSyncResults(results: ScimGroupRoleSyncResult[]): ScimGroupRoleSyncResult {

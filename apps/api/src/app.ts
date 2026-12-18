@@ -1,3 +1,7 @@
+import { configuredBrowserOrigins, requestBrowserOrigins } from "./request-origin.js";
+import { type OidcProviderConfig, type OidcDiscoveryDocument, oidcProviderConfig, oidcHttpSecurityOptions, discoverOidc } from "./oidc-provider.js";
+import { serverAdminUserIds, serverAdminRuntimePosture, legacyUserHeaderEnabled, publicAuthRuntimeConfig } from "./auth-runtime-config.js";
+import { registerAdminAuthRoutes } from "./admin-auth-routes.js";
 import {
   type PublicUser,
   defaultUserPreferences,
@@ -8,7 +12,7 @@ import {
   normalizeEmail,
   normalizeDisplayName
 } from "./user-profile.js";
-import { isLocalhostUrl, sanitizeReturnTo, passwordResetUrl, passwordResetTtlMs, sessionTtlDays } from "./auth-links.js";
+import { sanitizeReturnTo, passwordResetUrl, passwordResetTtlMs, sessionTtlDays } from "./auth-links.js";
 import { broadcastActorUpdated } from "./campaign-record-write.js";
 import {
   compendiumProvenanceFromValue,
@@ -223,8 +227,6 @@ import {
   type StoredSceneMemory,
   type SceneLevelCommand,
   type SceneEditableState,
-  type ScimGroup,
-  type ScimGroupRoleMapping,
   type Token,
   type TokenMoveBatchRequest,
   type TokenLayer,
@@ -413,13 +415,13 @@ import { buildEmberVaultStarter, seedDemoPresentation } from "./demo-presentatio
 import { linkEncounterToLiveSession, resolveSingleLiveCampaignSession } from "./encounter-session-link.js";
 import { authenticateWorkerPrincipal, workerAuthorizationRequested, workerIdempotencyAuthorizationHash, workerIdentityRuntimePosture } from "./worker-identity.js";
 import { ADMIN_JOB_TYPES, type PublicJobInfo } from "./admin-job-operations.js";
-import { adminSessionRiskReport, normalizeSessionRiskStaleDays, pruneExpiredPasswordResetTokens, publicSession, type AdminSessionRiskReason } from "./admin-identity-operations.js";
+import { pruneExpiredPasswordResetTokens, publicSession } from "./admin-identity-operations.js";
 import { registerAdminIdentityRoutes } from "./admin-identity-routes.js";
 import { registerAdminRetentionRoutes } from "./admin-retention-routes.js";
 import { registerAdminAssetRoutes } from "./admin-asset-routes.js";
 import { registerScimRoutes, scimIdempotencyIdentityFromHeaders, scimIdempotencyRequestRepresentation, scimReplayResponseHeaders } from "./scim-routes.js";
 import { PluginOperatorMutationError, assertPluginRegistryRevision, assertPluginReviewRevision, pluginInstallAuditSummary, pluginRegistryRevision, withPluginRegistryMutationLock } from "./plugin-system-operator.js";
-import { deliverEmailMessage, emailWebhookTimeoutMs, emailWebhookUrl, publicEmailOutboxMessage } from "./email-outbox.js";
+import { deliverEmailMessage, emailWebhookUrl } from "./email-outbox.js";
 import { normalizeOperatorTargetSetHash, operatorTargetSetHash } from "./operator-mutation.js";
 import { aiProviderConfiguration, aiRetentionExpiresAt, annotateAiToolOutput, normalizeAiCampaignPolicyInput, resolveAiInstallationPolicy, resolveEffectiveAiPolicy, validateAiContextScopes } from "./ai-safety.js";
 import { measureScenePath, type CoverLevel, type DifficultTerrainRegion, type SceneCoverOverride, type ScenePathMeasurement } from "@open-tabletop/core";
@@ -427,7 +429,7 @@ import { buildDndControlledCreaturePreview, commandDndControlledCreature, confir
 import { DND_CHARACTER_REVIEW_DATA_KEY, dndCharacterIsApproved, dndCharacterReviewEntry, dndCharacterReviewFingerprint, dndCharacterReviewPolicy, dndCharacterReviewValidation, readDndCharacterReview } from "./dnd-character-review.js";
 import { migrateDnd5eSrdStoredArmorClassIntent } from "./dnd-armor-class-intent.js";
 import { campaignWebhookEnvelope, campaignWebhookEnvelopeFromDelivery, campaignWebhookEventTypes, campaignWebhookSignedRequest, createCampaignWebhookTransport, isCampaignWebhookEventType, type CampaignWebhookTransport, type CampaignWebhookTransportResult } from "./campaign-webhooks.js";
-import { assertOidcEndpointUrl, oidcJsonRequest, type OidcHttpSecurityOptions } from "./oidc-http-security.js";
+import { oidcJsonRequest } from "./oidc-http-security.js";
 import { applyCalculationOverrides, registerCalculationOverrideRoutes } from "./calculation-override-routes.js";
 import { applyDnd5eSrdCalculationOverridesToRolls, applyDnd5eSrdCalculationOverridesToSheet, buildDnd5eSrdCalculationOverrideContext, dnd5eSrdActionKind, dnd5eSrdFormulaOverride, dnd5eSrdSafeOverrideFormula, type Dnd5eSrdCalculationOverrideContext } from "@open-tabletop/system-sdk";
 import { assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo, campaignAssetStorageInfo, createAssetCleanupScheduler, defaultAssetLifecycle, deleteStoredAssetObjects, isAssetDeliverable, isLocalhostRuntimeUrl, isValidAssetSignature, normalizeAssetLifecycleStatus, normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDecodeURIComponent, safeDownloadFileName, scanUploadedAsset, severityRank, signedAssetCacheControl, signedAssetDelivery, sourceStorageForAsset } from "./asset-operations.js";
@@ -1051,12 +1053,6 @@ interface AiToolOutputFieldExpectationInput {
   equals?: unknown;
 }
 
-interface RuntimeUrlConfig {
-  configured: boolean;
-  valid: boolean;
-  insecureInProduction: boolean;
-}
-
 interface OrganizationMemberCreateBody {
   userId?: unknown;
   email?: unknown;
@@ -1086,8 +1082,6 @@ interface ProposalCreateBody extends Partial<Pick<Proposal, "title" | "summary" 
   sourceId?: unknown;
   expectedUpdatedAt?: unknown;
 }
-
-type AdminAuthConnectionProvider = "oidc" | "scim";
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const store: StateStore = options.store ?? new FileStateStore();
@@ -2123,38 +2117,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     ...adminRoutes, disconnectSession: disconnectRealtimeSession
   });
   registerAdminRetentionRoutes(app, adminRoutes);
-  app.get("/api/v1/admin/auth/config", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const config = publicAuthRuntimeConfig(store);
-    appendSerializedReadAudit(adminUserId, { action: "admin.authConfig.inspect", targetType: "auth_config", after: { legacyUserHeader: config.legacyUserHeader } });
-    return config;
-  });
-
-  app.get<{ Querystring: AdminSessionRiskQuery }>("/api/v1/admin/auth/operations", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const staleDays = normalizeSessionRiskStaleDays(request.query.staleDays);
-    if (!staleDays) return badRequest(reply, "staleDays must be an integer from 1 to 365");
-    const operations = adminAuthOperationsSummary(store, staleDays, {
-      passwordWork: passwordVerifier.status(),
-      loginThrottle: loginAttemptThrottle.status(),
-    });
-    appendSerializedReadAudit(adminUserId, { action: "admin.authOperations.inspect", targetType: "auth_config", after: { staleDays, actionRequired: operations.actionRequired, actionReasons: operations.actionReasons, riskSessionCount: operations.sessions.totals.riskSessionCount, pendingEmailCount: operations.emailOutbox.statusCounts.pending ?? 0, passwordWorkSaturationCount: operations.authenticationCapacity.passwordWork.saturationCount, throttledLoginAttemptCount: operations.authenticationCapacity.loginThrottle.limitedAttempts } });
-    return operations;
-  });
-
-  app.post<{ Body: { provider?: string } }>("/api/v1/admin/auth/test-connection", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const provider = normalizeAdminAuthConnectionProvider(request.body?.provider);
-    if (!provider) return badRequest(reply, "provider must be oidc or scim");
-    const result = await testAdminAuthConnection(store, provider, request.headers);
-    appendSerializedReadAudit(adminUserId, { action: "admin.authConnection.test", targetType: "auth_config", after: { provider: result.provider, ok: result.ok, status: result.status, checks: result.checks.map((check) => ({ name: check.name, ok: check.ok })) } });
-    store.save();
-    return result;
-  });
-
+  registerAdminAuthRoutes(app, { ...adminRoutes, passwordVerifier, loginAttemptThrottle });
   registerAdminAuditRoutes(app, { ...adminRoutes, flushAssetReadAudit: assetReadAudit.flush });
 
   registerAdminStorageRoutes(app, {
@@ -20613,23 +20576,6 @@ function memberSessionInfo(store: StateStore, member: CampaignMember): CampaignM
   return { ...member, user: { id: member.userId, displayName: user?.displayName ?? member.userId, email: user?.email }, active: Boolean(user && !user.disabledAt), permissions: [...new Set([...permissionsForRole(member.role), ...grantPermissions])] };
 }
 
-interface OidcProviderConfig {
-  issuer: string;
-  clientId: string;
-  clientSecret?: string;
-  redirectUri: string;
-  scope: string;
-  displayName: string;
-  tokenAuth: "client_secret_basic" | "client_secret_post" | "none";
-}
-
-interface OidcDiscoveryDocument {
-  issuer: string;
-  authorization_endpoint: string;
-  token_endpoint: string;
-  userinfo_endpoint?: string;
-}
-
 interface OidcTokenResponse {
   access_token?: string;
   token_type?: string;
@@ -20643,14 +20589,6 @@ interface OidcClaims {
   email_verified?: unknown;
   name?: unknown;
   preferred_username?: unknown;
-}
-
-function oidcProviderConfig(headers: Record<string, string | string[] | undefined>): OidcProviderConfig | undefined {
-  const issuer = process.env.OTTE_OIDC_ISSUER?.replace(/\/+$/, "");
-  const clientId = process.env.OTTE_OIDC_CLIENT_ID;
-  if (!issuer || !clientId) return undefined;
-  if (!isAllowedIssuerUrl(issuer)) throw new Error("OTTE_OIDC_ISSUER must use HTTPS unless it is localhost or OTTE_OIDC_ALLOW_INSECURE=true");
-  return { issuer, clientId, clientSecret: process.env.OTTE_OIDC_CLIENT_SECRET, redirectUri: process.env.OTTE_OIDC_REDIRECT_URI ?? `${requestBaseUrl(headers)}/api/v1/auth/oidc/callback`, scope: process.env.OTTE_OIDC_SCOPE ?? "openid email profile", displayName: process.env.OTTE_OIDC_DISPLAY_NAME ?? "Single Sign-On", tokenAuth: oidcTokenAuthMethod(process.env.OTTE_OIDC_TOKEN_AUTH, process.env.OTTE_OIDC_CLIENT_SECRET) };
 }
 
 async function createOidcAuthorization(request: FastifyRequest, store: StateStore, config: OidcProviderConfig, requestedReturnTo: string | undefined, coordinator: DurableMutationCoordinator): Promise<{ authorizationUrl: string; expiresAt: string; provider: Pick<OidcProviderConfig, "issuer" | "clientId" | "scope" | "displayName" | "redirectUri">; transactionToken: string }> {
@@ -20702,17 +20640,6 @@ async function completeOidcCallback(request: FastifyRequest, store: StateStore, 
     flushStore(store);
     return { token: session.token, session: session.session, user, identity, returnTo: oauthState.returnTo };
   });
-}
-
-async function discoverOidc(config: OidcProviderConfig): Promise<OidcDiscoveryDocument> {
-  const discoveryUrl = `${config.issuer}/.well-known/openid-configuration`;
-  const security = oidcHttpSecurityOptions(config);
-  const document = await oidcJsonRequest<Partial<OidcDiscoveryDocument>>(discoveryUrl, {}, security);
-  if (document.issuer !== config.issuer) throw new Error("OIDC discovery issuer mismatch");
-  if (typeof document.authorization_endpoint !== "string" || typeof document.token_endpoint !== "string") throw new Error("OIDC discovery document is missing required endpoints");
-  if (typeof document.userinfo_endpoint !== "string") throw new Error("OIDC discovery document is missing userinfo_endpoint");
-  await Promise.all([assertOidcEndpointUrl(document.authorization_endpoint, security), assertOidcEndpointUrl(document.token_endpoint, security), assertOidcEndpointUrl(document.userinfo_endpoint, security)]);
-  return { issuer: document.issuer, authorization_endpoint: document.authorization_endpoint, token_endpoint: document.token_endpoint, userinfo_endpoint: document.userinfo_endpoint };
 }
 
 async function exchangeOidcCode(config: OidcProviderConfig, discovery: OidcDiscoveryDocument, oauthState: OAuthLoginState, code: string): Promise<OidcTokenResponse> {
@@ -20799,51 +20726,10 @@ function pruneExpiredOAuthStates(store: StateStore): void {
   store.state.oauthStates = store.state.oauthStates.filter((state) => Date.parse(state.expiresAt) > now);
 }
 
-function oidcTokenAuthMethod(value: string | undefined, clientSecret: string | undefined): OidcProviderConfig["tokenAuth"] {
-  if (value === "client_secret_post" || value === "none") return value;
-  if (value === "client_secret_basic") return value;
-  return clientSecret ? "client_secret_basic" : "none";
-}
-
-function requestBaseUrl(headers: Record<string, string | string[] | undefined>): string {
-  const configured = normalizedBrowserOrigin(process.env.OTTE_PUBLIC_URL);
-  if (configured) return configured;
-  const trustsProxy = trustedProxyHopsFromEnv() > 0;
-  const forwardedProtocol = trustsProxy ? singleForwardedHeader(headers["x-forwarded-proto"]) : undefined;
-  const protocol = forwardedProtocol?.toLowerCase() === "https" ? "https" : forwardedProtocol?.toLowerCase() === "http" ? "http" : "http";
-  const host = trustsProxy
-    ? singleForwardedHeader(headers["x-forwarded-host"]) ?? singleForwardedHeader(headers.host)
-    : singleForwardedHeader(headers.host);
-  return normalizedBrowserOrigin(host ? `${protocol}://${host}` : undefined) ?? "http://localhost:4000";
-}
-
 function ssoRedirectUrl(returnTo: string, token: string, userId: string): string {
   const url = new URL(returnTo);
   url.hash = new URLSearchParams({ ssoToken: token, ssoUserId: userId }).toString();
   return url.toString();
-}
-
-function oidcHttpSecurityOptions(config: OidcProviderConfig): OidcHttpSecurityOptions {
-  const issuerUrl = new URL(config.issuer);
-  const endpointOrigins = (process.env.OTTE_OIDC_ALLOWED_ENDPOINT_ORIGINS ?? "")
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-  const timeoutMs = Number(process.env.OTTE_OIDC_HTTP_TIMEOUT_MS);
-  const maxResponseBytes = Number(process.env.OTTE_OIDC_MAX_RESPONSE_BYTES);
-  return { issuer: config.issuer, allowedEndpointOrigins: endpointOrigins, allowInsecure: process.env.OTTE_OIDC_ALLOW_INSECURE === "true" || isLocalhostUrl(issuerUrl), allowPrivateNetwork: process.env.OTTE_OIDC_ALLOW_PRIVATE_NETWORK === "true", ...(Number.isSafeInteger(timeoutMs) ? { timeoutMs } : {}), ...(Number.isSafeInteger(maxResponseBytes) ? { maxResponseBytes } : {}) };
-}
-
-function isAllowedIssuerUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    if (url.username || url.password || url.hash) return false;
-    if (url.protocol === "https:") return true;
-    if (url.protocol !== "http:") return false;
-    return process.env.OTTE_OIDC_ALLOW_INSECURE === "true" || isLocalhostUrl(url);
-  } catch {
-    return false;
-  }
 }
 
 function base64Url(input: Buffer): string {
@@ -21089,38 +20975,6 @@ function equalOpaqueTokens(left: string, right: string): boolean {
   return safeStringEqual(hashSessionToken(left), hashSessionToken(right));
 }
 
-function configuredBrowserOrigins(): string[] {
-  const configured = [
-    process.env.OTTE_WEB_ORIGIN,
-    ...(process.env.OTTE_CORS_ALLOWED_ORIGINS?.split(",") ?? []),
-  ];
-  if (process.env.NODE_ENV !== "production") {
-    configured.push("http://localhost:5173", "http://127.0.0.1:5173");
-  }
-  return [...new Set(configured.map(normalizedBrowserOrigin).filter((value): value is string => Boolean(value)))];
-}
-
-function requestBrowserOrigins(request: FastifyRequest): string[] {
-  const trustsProxy = trustedProxyHopsFromEnv() > 0;
-  const host = trustsProxy ? singleForwardedHeader(request.headers["x-forwarded-host"]) ?? singleForwardedHeader(request.headers.host) : singleForwardedHeader(request.headers.host);
-  if (!host || /[\s/@\\]/.test(host)) return [];
-  const forwardedProtocol = trustsProxy ? singleForwardedHeader(request.headers["x-forwarded-proto"]) : undefined;
-  const protocol = forwardedProtocol?.toLowerCase() === "https" ? "https" : forwardedProtocol?.toLowerCase() === "http" ? "http" : request.protocol;
-  const origin = normalizedBrowserOrigin(`${protocol}://${host}`);
-  return origin ? [origin] : [];
-}
-
-function normalizedBrowserOrigin(value: string | undefined): string | undefined {
-  if (!value?.trim()) return undefined;
-  try {
-    const url = new URL(value.trim());
-    if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return undefined;
-    return url.origin;
-  } catch {
-    return undefined;
-  }
-}
-
 function authenticationClientIp(request: FastifyRequest): string {
   return proxyClientIdentity({
     remoteAddress: request.socket.remoteAddress,
@@ -21223,328 +21077,6 @@ function appendSetCookie(reply: FastifyReply, value: string): void {
   reply.header("set-cookie", [...values, value]);
 }
 
-function authRuntimeNumberEnv(name: string): { name: string; configured: boolean; value?: number } {
-  const rawValue = process.env[name]?.trim();
-  if (!rawValue) return { name, configured: false };
-  const value = Number(rawValue);
-  return Number.isFinite(value) && value >= 0 ? { name, configured: true, value } : { name, configured: true };
-}
-
-function invalidAuthRuntimeNumericEnvNames(): string[] {
-  return ["OTTE_EMAIL_WEBHOOK_TIMEOUT_MS", "OTTE_PASSWORD_RESET_TTL_MINUTES"]
-    .map(authRuntimeNumberEnv)
-    .filter((item) => item.configured && item.value === undefined)
-    .map((item) => item.name);
-}
-
-function runtimeUrlConfig(name: string): RuntimeUrlConfig {
-  const value = envText(name);
-  if (!value) return { configured: false, valid: true, insecureInProduction: false };
-  try {
-    const url = new URL(value);
-    const valid = url.protocol === "http:" || url.protocol === "https:";
-    const insecureInProduction = process.env.NODE_ENV === "production" && url.protocol === "http:" && !isLocalhostUrl(url);
-    return { configured: true, valid, insecureInProduction };
-  } catch {
-    return { configured: true, valid: false, insecureInProduction: false };
-  }
-}
-
-function authRuntimeUrlPosture() {
-  const passwordResetUrl = runtimeUrlConfig("OTTE_PASSWORD_RESET_URL");
-  const webOrigin = runtimeUrlConfig("OTTE_WEB_ORIGIN");
-  const emailWebhookUrl = runtimeUrlConfig("OTTE_EMAIL_WEBHOOK_URL");
-  const emailWebhookTokenConfigured = Boolean(envText("OTTE_EMAIL_WEBHOOK_TOKEN"));
-  const invalidNumericConfig = invalidAuthRuntimeNumericEnvNames();
-  const invalidUrlConfig = [passwordResetUrl.configured && !passwordResetUrl.valid ? "OTTE_PASSWORD_RESET_URL" : undefined, webOrigin.configured && !webOrigin.valid ? "OTTE_WEB_ORIGIN" : undefined, emailWebhookUrl.configured && !emailWebhookUrl.valid ? "OTTE_EMAIL_WEBHOOK_URL" : undefined].filter((name): name is string => Boolean(name));
-  const insecureUrlConfig = [passwordResetUrl.insecureInProduction ? "OTTE_PASSWORD_RESET_URL" : undefined, webOrigin.insecureInProduction ? "OTTE_WEB_ORIGIN" : undefined, emailWebhookUrl.insecureInProduction ? "OTTE_EMAIL_WEBHOOK_URL" : undefined].filter((name): name is string => Boolean(name));
-  const passwordResetLinkMissingInProduction = process.env.NODE_ENV === "production" && !passwordResetUrl.configured && !webOrigin.configured;
-  const emailWebhookTokenMissingInProduction = process.env.NODE_ENV === "production" && emailWebhookUrl.configured && emailWebhookUrl.valid && !emailWebhookTokenConfigured;
-  return { invalidUrlConfig, insecureUrlConfig, invalidNumericConfig, passwordReset: { configured: passwordResetUrl.configured, valid: passwordResetUrl.valid, insecureInProduction: passwordResetUrl.insecureInProduction, webOriginConfigured: webOrigin.configured, webOriginValid: webOrigin.valid, webOriginInsecureInProduction: webOrigin.insecureInProduction, linkMissingInProduction: passwordResetLinkMissingInProduction, ttlMinutes: Math.floor(passwordResetTtlMs() / 60_000) }, emailWebhook: { configured: emailWebhookUrl.configured, valid: emailWebhookUrl.valid, insecureInProduction: emailWebhookUrl.insecureInProduction, tokenConfigured: emailWebhookTokenConfigured, tokenMissingInProduction: emailWebhookTokenMissingInProduction, timeoutMs: emailWebhookTimeoutMs() } };
-}
-
-function authSessionRuntimePosture() {
-  const sessionTtl = authRuntimeNumberEnv("OTTE_SESSION_TTL_DAYS");
-  return { ttlDays: sessionTtlDays(), invalidNumericConfig: sessionTtl.configured && sessionTtl.value === undefined ? ["OTTE_SESSION_TTL_DAYS"] : [] };
-}
-
-function oidcRuntimePosture(): { configured: boolean; issuerConfigured: boolean; clientIdConfigured: boolean; clientSecretConfigured: boolean; redirectUriConfigured: boolean; allowedReturnOriginsConfigured: boolean; allowInsecureIssuer: boolean; tokenAuth: OidcProviderConfig["tokenAuth"]; invalidConfig: string[]; insecureConfig: string[]; missingInProduction: boolean } {
-  const issuer = envText("OTTE_OIDC_ISSUER")?.replace(/\/+$/, "");
-  const clientId = envText("OTTE_OIDC_CLIENT_ID");
-  const clientSecret = envText("OTTE_OIDC_CLIENT_SECRET");
-  const redirectUri = runtimeUrlConfig("OTTE_OIDC_REDIRECT_URI");
-  const tokenAuthValue = envText("OTTE_OIDC_TOKEN_AUTH");
-  const tokenAuth = oidcTokenAuthMethod(tokenAuthValue, clientSecret);
-  const allowInsecureIssuer = process.env.OTTE_OIDC_ALLOW_INSECURE === "true";
-  const invalidConfig: string[] = [];
-  const insecureConfig: string[] = [];
-  let issuerAllowed = true;
-
-  if (issuer) {
-    try {
-      const issuerUrl = new URL(issuer);
-      const supportedProtocol = issuerUrl.protocol === "http:" || issuerUrl.protocol === "https:";
-      issuerAllowed = supportedProtocol && (issuerUrl.protocol === "https:" || isLocalhostUrl(issuerUrl) || allowInsecureIssuer);
-      if (!issuerAllowed) invalidConfig.push("OTTE_OIDC_ISSUER");
-      if (process.env.NODE_ENV === "production" && issuerUrl.protocol === "http:" && !isLocalhostUrl(issuerUrl)) insecureConfig.push("OTTE_OIDC_ISSUER");
-    } catch {
-      issuerAllowed = false;
-      invalidConfig.push("OTTE_OIDC_ISSUER");
-    }
-  }
-  if (issuer && !clientId) invalidConfig.push("OTTE_OIDC_CLIENT_ID");
-  if (clientId && !issuer) invalidConfig.push("OTTE_OIDC_ISSUER");
-  if (redirectUri.configured && !redirectUri.valid) invalidConfig.push("OTTE_OIDC_REDIRECT_URI");
-  if (redirectUri.insecureInProduction) insecureConfig.push("OTTE_OIDC_REDIRECT_URI");
-  if (tokenAuthValue && tokenAuthValue !== "client_secret_basic" && tokenAuthValue !== "client_secret_post" && tokenAuthValue !== "none") invalidConfig.push("OTTE_OIDC_TOKEN_AUTH");
-  if ((tokenAuthValue === "client_secret_basic" || tokenAuthValue === "client_secret_post") && !clientSecret) invalidConfig.push("OTTE_OIDC_CLIENT_SECRET");
-
-  const configured = Boolean(issuer && clientId && issuerAllowed);
-  return { configured, issuerConfigured: Boolean(issuer), clientIdConfigured: Boolean(clientId), clientSecretConfigured: Boolean(clientSecret), redirectUriConfigured: redirectUri.configured, allowedReturnOriginsConfigured: Boolean(envText("OTTE_OIDC_ALLOWED_RETURN_ORIGINS")), allowInsecureIssuer, tokenAuth, invalidConfig: [...new Set(invalidConfig)], insecureConfig: [...new Set(insecureConfig)], missingInProduction: process.env.NODE_ENV === "production" && !configured };
-}
-
-function scimRuntimePosture(store?: StateStore): { configured: boolean; bearerTokenConfigured: boolean; serviceProviderConfigPath: string; usersPath: string; groupsPath: string; userCount: number; groupCount: number; mappingCount: number; matchedMappingCount: number } {
-  const mappings = store?.state.scimGroupRoleMappings ?? [];
-  return { configured: Boolean(envText("OTTE_SCIM_BEARER_TOKEN")), bearerTokenConfigured: Boolean(envText("OTTE_SCIM_BEARER_TOKEN")), serviceProviderConfigPath: "/api/v1/scim/v2/ServiceProviderConfig", usersPath: "/api/v1/scim/v2/Users", groupsPath: "/api/v1/scim/v2/Groups", userCount: store?.state.users.filter((user) => Boolean(user.scim)).length ?? 0, groupCount: store?.state.scimGroups.length ?? 0, mappingCount: mappings.length, matchedMappingCount: store ? mappings.filter((mapping) => Boolean(findGroupForScimGroupRoleMapping(store, mapping))).length : 0 };
-}
-
-interface AdminSessionRiskQuery {
-  staleDays?: string | number;
-}
-
-function summarizeSessionCleanupOperations(auditLogs: AuditLog[]) {
-  const riskRevokeRuns = auditLogs
-    .filter((log) => log.action === "admin.sessions.riskRevoke")
-    .slice()
-    .sort(sortTimestampsDesc)
-    .map((log) => {
-      const after = isRecord(log.after) ? log.after : {};
-      return { auditLogId: log.id, actorUserId: log.actorUserId, createdAt: log.createdAt, staleDays: numberFromRecord(after, "staleDays", 1, 365) ?? 30, dryRun: booleanFromRecord(after, "dryRun") ?? false, reasons: Array.isArray(after.reasons) ? after.reasons.filter((reason): reason is AdminSessionRiskReason => typeof reason === "string" && ["expired", "stale", "disabled_user", "unknown_user"].includes(reason)) : [], matched: numberFromRecord(after, "matched", 0, 1000000) ?? 0, revoked: numberFromRecord(after, "revoked", 0, 1000000) ?? 0 };
-    });
-  const singleSessionRevocations = auditLogs.filter((log) => log.action === "admin.session.revoke").length;
-  const userSessionRevocations = auditLogs.filter((log) => log.action === "admin.user.sessionsRevoke").length;
-  return { riskRevokeRunCount: riskRevokeRuns.length, riskRevokeDryRunCount: riskRevokeRuns.filter((run) => run.dryRun).length, riskRevokeMutationCount: riskRevokeRuns.filter((run) => !run.dryRun).length, riskRevokeMatchedCount: riskRevokeRuns.reduce((total, run) => total + run.matched, 0), riskRevokeRevokedCount: riskRevokeRuns.reduce((total, run) => total + run.revoked, 0), latestRiskRevokeAt: riskRevokeRuns[0]?.createdAt, singleSessionRevocationCount: singleSessionRevocations, userSessionRevocationRunCount: userSessionRevocations, recentRiskRevokeRuns: riskRevokeRuns.slice(0, 10) };
-}
-
-function adminAuthOperationsSummary(
-  store: StateStore,
-  staleDays: number,
-  authenticationCapacity: {
-    passwordWork: ReturnType<BoundedPasswordVerifier["status"]>;
-    loginThrottle: ReturnType<LoginAttemptThrottle["status"]>;
-  },
-) {
-  const nowMs = Date.now();
-  const runtime = publicAuthRuntimeConfig(store);
-  const sessionRisk = adminSessionRiskReport(store, staleDays);
-  const legacyHeaderUsage = summarizeLegacyUserHeaderUsage(store.state.auditLogs);
-  const loginFailures = summarizeAuthLoginFailures(store.state.auditLogs);
-  const pendingPasswordResets = store.state.passwordResetTokens.filter((reset) => !reset.usedAt && Date.parse(reset.expiresAt) > nowMs);
-  const expiredPasswordResets = store.state.passwordResetTokens.filter((reset) => !reset.usedAt && Date.parse(reset.expiresAt) <= nowMs);
-  const emailStatusCounts = countBy(store.state.emailOutbox, (message) => message.status);
-  const emailOutboxOperations = summarizeEmailOutboxOperations(store.state.emailOutbox, nowMs);
-  const failedEmailCount = emailStatusCounts.failed ?? 0;
-  const pendingEmailCount = emailStatusCounts.pending ?? 0;
-  const usersWithPassword = store.state.users.filter((user) => Boolean(user.passwordHash)).length;
-  const usersWithMfa = store.state.users.filter((user) => isTotpEnabled(user.mfa)).length;
-  const disabledUserSummaries = store.state.users
-    .filter(isDisabledUser)
-    .map((user) => ({ id: user.id, displayName: user.displayName, email: user.email, disabledAt: user.disabledAt, passwordResetRequired: Boolean(user.passwordResetRequired), sessionCount: store.state.sessions.filter((session) => session.userId === user.id).length, membershipCount: store.state.members.filter((member) => member.userId === user.id).length, identityCount: store.state.identities.filter((identity) => identity.userId === user.id).length }))
-    .sort((left, right) => right.sessionCount - left.sessionCount || left.displayName.localeCompare(right.displayName) || left.id.localeCompare(right.id));
-  const activePasswordUsersWithoutMfa = store.state.users
-    .filter((user) => !isDisabledUser(user) && Boolean(user.passwordHash) && !isTotpEnabled(user.mfa))
-    .map((user) => ({ id: user.id, displayName: user.displayName, email: user.email, passwordResetRequired: Boolean(user.passwordResetRequired), sessionCount: store.state.sessions.filter((session) => session.userId === user.id).length, identityCount: store.state.identities.filter((identity) => identity.userId === user.id).length }))
-    .sort((left, right) => right.sessionCount - left.sessionCount || left.displayName.localeCompare(right.displayName) || left.id.localeCompare(right.id));
-  const disabledUsers = store.state.users.filter(isDisabledUser).length;
-  const passwordResetRequiredUsers = store.state.users.filter((user) => user.passwordResetRequired).length;
-  const actionReasons = authOperationsActionReasons({
-    riskSessionCount: sessionRisk.totals.riskSessionCount,
-    disabledUserCount: disabledUsers,
-    passwordResetRequiredUserCount: passwordResetRequiredUsers,
-    failedEmailCount,
-    pendingEmailCount,
-    expiredPasswordResetCount: expiredPasswordResets.length,
-    legacyUserHeaderUsageCount: legacyHeaderUsage.usageCount,
-    blockedLegacyUserHeaderAttemptCount: legacyHeaderUsage.blockedAttemptCount,
-    loginFailureCount: loginFailures.failureCount,
-    productionLegacyHeaderEnabled: process.env.NODE_ENV === "production" && runtime.legacyUserHeader.enabled,
-    invalidAuthUrlConfigCount: runtime.authUrls.invalidUrlConfig.length,
-    insecureAuthUrlConfigCount: runtime.authUrls.insecureUrlConfig.length,
-    invalidAuthNumericConfigCount: runtime.authUrls.invalidNumericConfig.length,
-    invalidAuthSessionNumericConfigCount: runtime.sessions.invalidNumericConfig.length,
-    invalidOidcConfigCount: runtime.oidc.invalidConfig.length,
-    insecureOidcConfigCount: runtime.oidc.insecureConfig.length,
-    productionPasswordResetLinkMissing: runtime.authUrls.passwordReset.linkMissingInProduction,
-    productionEmailWebhookTokenMissing: runtime.authUrls.emailWebhook.tokenMissingInProduction,
-    productionOidcMissing: runtime.oidc.missingInProduction,
-    productionServerAdminsMissing: runtime.serverAdmins.missingInProduction,
-    productionWorkerPrincipalsMissing: runtime.workerPrincipals.missingInProduction,
-    productionWorkerPrincipalsInvalid: runtime.workerPrincipals.invalidInProduction,
-  });
-
-  return {
-    generatedAt: nowIso(),
-    authenticationCapacity,
-    actionRequired: actionReasons.length > 0,
-    actionReasons,
-    remediationQueue: authOperationsRemediationQueue({ actionReasons, sessionRisk, disabledUsers: disabledUserSummaries, activePasswordUsersWithoutMfa, passwordResetRequiredUserCount: passwordResetRequiredUsers, failedEmailCount, pendingEmailCount, expiredPasswordResetCount: expiredPasswordResets.length, oldestRetryableEmailAgeSeconds: emailOutboxOperations.oldestRetryableAgeSeconds, legacyUserHeaderMode: runtime.legacyUserHeader.mode, legacyHeaderUsage, loginFailures, authUrls: runtime.authUrls, authSessions: runtime.sessions, oidc: runtime.oidc, serverAdmins: runtime.serverAdmins, workerPrincipals: runtime.workerPrincipals }),
-    runtime,
-    legacyUserHeaderUsage: legacyHeaderUsage,
-    loginFailures,
-    users: { totalUserCount: store.state.users.length, activeUserCount: store.state.users.length - disabledUsers, disabledUserCount: disabledUsers, disabledUsers: disabledUserSummaries.slice(0, 10), passwordUserCount: usersWithPassword, passwordResetRequiredUserCount: passwordResetRequiredUsers, mfaEnabledUserCount: usersWithMfa, mfaCoverageRate: ratio(usersWithMfa, store.state.users.length), activePasswordUserWithoutMfaCount: activePasswordUsersWithoutMfa.length, activePasswordUsersWithoutMfa: activePasswordUsersWithoutMfa.slice(0, 10) },
-    sessions: { staleDays, totals: sessionRisk.totals, recentRiskSessions: sessionRisk.sessions.slice(0, 10), cleanupOperations: summarizeSessionCleanupOperations(store.state.auditLogs) },
-    passwordResets: { activeCount: pendingPasswordResets.length, expiredUnusedCount: expiredPasswordResets.length },
-    emailOutbox: { messageCount: store.state.emailOutbox.length, statusCounts: emailStatusCounts, webhookConfigured: Boolean(emailWebhookUrl()), retryableCount: pendingEmailCount + failedEmailCount, oldestRetryableAgeSeconds: emailOutboxOperations.oldestRetryableAgeSeconds, recentRetryableMessages: emailOutboxOperations.recentRetryableMessages },
-    identities: { identityCount: store.state.identities.length, providerCounts: countBy(store.state.identities, (identity) => identity.provider) },
-  };
-}
-
-function authOperationsActionReasons(input: { riskSessionCount: number; disabledUserCount: number; passwordResetRequiredUserCount: number; failedEmailCount: number; pendingEmailCount: number; expiredPasswordResetCount: number; legacyUserHeaderUsageCount: number; blockedLegacyUserHeaderAttemptCount: number; loginFailureCount: number; productionLegacyHeaderEnabled: boolean; invalidAuthUrlConfigCount: number; insecureAuthUrlConfigCount: number; invalidAuthNumericConfigCount: number; invalidAuthSessionNumericConfigCount: number; invalidOidcConfigCount: number; insecureOidcConfigCount: number; productionPasswordResetLinkMissing: boolean; productionEmailWebhookTokenMissing: boolean; productionOidcMissing: boolean; productionServerAdminsMissing: boolean; productionWorkerPrincipalsMissing: boolean; productionWorkerPrincipalsInvalid: boolean }) {
-  return [
-    input.invalidAuthUrlConfigCount > 0 ? "auth_runtime_url_config_invalid" : undefined,
-    input.insecureAuthUrlConfigCount > 0 ? "auth_runtime_url_insecure" : undefined,
-    input.invalidAuthNumericConfigCount > 0 ? "auth_runtime_numeric_config_invalid" : undefined,
-    input.invalidAuthSessionNumericConfigCount > 0 ? "auth_session_numeric_config_invalid" : undefined,
-    input.invalidOidcConfigCount > 0 ? "auth_oidc_config_invalid" : undefined,
-    input.insecureOidcConfigCount > 0 ? "auth_oidc_config_insecure" : undefined,
-    input.productionPasswordResetLinkMissing ? "auth_password_reset_link_unconfigured" : undefined,
-    input.productionEmailWebhookTokenMissing ? "auth_email_webhook_token_missing" : undefined,
-    input.productionOidcMissing ? "auth_oidc_unconfigured_in_production" : undefined,
-    input.productionServerAdminsMissing ? "auth_server_admins_unconfigured" : undefined,
-    input.productionWorkerPrincipalsMissing ? "worker_principal_unconfigured_in_production" : undefined,
-    input.productionWorkerPrincipalsInvalid ? "worker_token_hash_config_invalid" : undefined,
-    input.riskSessionCount > 0 ? "risk_sessions" : undefined,
-    input.disabledUserCount > 0 ? "disabled_users" : undefined,
-    input.passwordResetRequiredUserCount > 0 ? "password_reset_required_users" : undefined,
-    input.failedEmailCount > 0 ? "failed_email_delivery" : undefined,
-    input.pendingEmailCount > 0 ? "pending_email_delivery" : undefined,
-    input.expiredPasswordResetCount > 0 ? "expired_password_resets" : undefined,
-    input.legacyUserHeaderUsageCount > 0 ? "legacy_user_header_recent_usage" : undefined,
-    input.blockedLegacyUserHeaderAttemptCount > 0 ? "legacy_user_header_blocked_attempts" : undefined,
-    input.loginFailureCount > 0 ? "auth_login_failures" : undefined,
-    input.productionLegacyHeaderEnabled ? "legacy_user_header_enabled_in_production" : undefined,
-  ].filter((reason): reason is string => Boolean(reason));
-}
-
-function authOperationsRemediationQueue(input: {
-  actionReasons: string[];
-  sessionRisk: ReturnType<typeof adminSessionRiskReport>;
-  disabledUsers: Array<{ id: string; displayName: string; email?: string; disabledAt?: string; passwordResetRequired: boolean; sessionCount: number; membershipCount: number; identityCount: number }>;
-  activePasswordUsersWithoutMfa: Array<{ id: string; displayName: string; email?: string; passwordResetRequired: boolean; sessionCount: number; identityCount: number }>;
-  passwordResetRequiredUserCount: number;
-  failedEmailCount: number;
-  pendingEmailCount: number;
-  expiredPasswordResetCount: number;
-  oldestRetryableEmailAgeSeconds: number;
-  legacyUserHeaderMode: string;
-  legacyHeaderUsage: ReturnType<typeof summarizeLegacyUserHeaderUsage>;
-  loginFailures: ReturnType<typeof summarizeAuthLoginFailures>;
-  authUrls: ReturnType<typeof authRuntimeUrlPosture>;
-  authSessions: ReturnType<typeof authSessionRuntimePosture>;
-  oidc: ReturnType<typeof oidcRuntimePosture>;
-  serverAdmins: ReturnType<typeof serverAdminRuntimePosture>;
-  workerPrincipals: ReturnType<typeof workerIdentityRuntimePosture>;
-}) {
-  const remediations: Array<{ code: string; severity: "warning" | "critical"; action: string; affectedCount: number; samples?: Array<Record<string, unknown>> }> = [];
-  if (input.authUrls.invalidUrlConfig.length > 0 || input.authUrls.insecureUrlConfig.length > 0) {
-    remediations.push({ code: "fix_auth_runtime_url_configuration", severity: input.authUrls.invalidUrlConfig.length > 0 ? "critical" : "warning", action: "Fix password-reset, web-origin, or email-webhook URL configuration so auth operations can issue secure reset links and deliver email reliably.", affectedCount: input.authUrls.invalidUrlConfig.length + input.authUrls.insecureUrlConfig.length, samples: [...input.authUrls.invalidUrlConfig.map((name) => ({ env: name, reason: "invalid_url" })), ...input.authUrls.insecureUrlConfig.map((name) => ({ env: name, reason: "insecure_production_http" }))].slice(0, 5) });
-  }
-  if (input.authUrls.invalidNumericConfig.length > 0) {
-    remediations.push({ code: "fix_auth_runtime_numeric_configuration", severity: "warning", action: "Keep password-reset TTL and email-webhook timeout settings numeric and nonnegative so auth operations do not silently fall back or clamp unexpectedly.", affectedCount: input.authUrls.invalidNumericConfig.length, samples: input.authUrls.invalidNumericConfig.map((name) => ({ env: name, reason: "invalid_number" })).slice(0, 5) });
-  }
-  if (input.authSessions.invalidNumericConfig.length > 0) {
-    remediations.push({ code: "fix_auth_session_numeric_configuration", severity: "warning", action: "Keep session TTL settings numeric and nonnegative so production session lifetime does not silently fall back or clamp unexpectedly.", affectedCount: input.authSessions.invalidNumericConfig.length, samples: input.authSessions.invalidNumericConfig.map((name) => ({ env: name, reason: "invalid_number" })).slice(0, 5) });
-  }
-  if (input.oidc.invalidConfig.length > 0 || input.oidc.insecureConfig.length > 0) {
-    remediations.push({ code: "fix_auth_oidc_configuration", severity: input.oidc.invalidConfig.length > 0 ? "critical" : "warning", action: "Fix OIDC issuer, client, redirect URI, token-auth, or secret configuration so production SSO can start reliably without exposing provider secrets.", affectedCount: input.oidc.invalidConfig.length + input.oidc.insecureConfig.length, samples: [...input.oidc.invalidConfig.map((name) => ({ env: name, reason: "invalid_oidc_config" })), ...input.oidc.insecureConfig.map((name) => ({ env: name, reason: "insecure_production_http" }))].slice(0, 5) });
-  }
-  if (input.authUrls.passwordReset.linkMissingInProduction) {
-    remediations.push({ code: "configure_auth_password_reset_link", severity: "critical", action: "Configure OTTE_PASSWORD_RESET_URL or OTTE_WEB_ORIGIN in production so password-reset emails contain browser reset links instead of raw reset tokens.", affectedCount: 1, samples: [{ env: "OTTE_PASSWORD_RESET_URL", fallbackEnv: "OTTE_WEB_ORIGIN", reason: "missing_production_reset_link" }] });
-  }
-  if (input.authUrls.emailWebhook.tokenMissingInProduction) {
-    remediations.push({ code: "configure_auth_email_webhook_token", severity: "critical", action: "Configure OTTE_EMAIL_WEBHOOK_TOKEN for the production email webhook so password-reset delivery is authenticated.", affectedCount: 1, samples: [{ env: "OTTE_EMAIL_WEBHOOK_TOKEN", reason: "missing_production_webhook_token" }] });
-  }
-  if (input.oidc.missingInProduction) {
-    remediations.push({ code: "configure_oidc_sso", severity: "warning", action: "Configure OTTE_OIDC_ISSUER and OTTE_OIDC_CLIENT_ID for production SSO, or document that this deployment intentionally relies on local password accounts.", affectedCount: 1, samples: [{ env: "OTTE_OIDC_ISSUER", companionEnv: "OTTE_OIDC_CLIENT_ID", reason: "missing_production_oidc" }] });
-  }
-  if (input.serverAdmins.missingInProduction) {
-    remediations.push({ code: "configure_server_admins", severity: "critical", action: "Configure OTTE_ADMIN_USER_IDS in production so at least one trusted user can access server-admin operations.", affectedCount: 1, samples: [{ env: "OTTE_ADMIN_USER_IDS", reason: "missing_production_server_admins" }] });
-  }
-  if (input.workerPrincipals.missingInProduction || input.workerPrincipals.invalidInProduction) {
-    remediations.push({ code: "configure_worker_principals", severity: "critical", action: "Configure one or more named SHA-256 worker token hashes before enabling the production worker profile; rotate by temporarily retaining old and new hashes for the same worker ID.", affectedCount: Math.max(1, input.workerPrincipals.invalidEntryCount), samples: [{ env: "OTTE_WORKER_TOKEN_HASHES", companionEnv: "OTTE_WORKER_PROFILE_ENABLED", reason: input.workerPrincipals.missingInProduction ? "missing_production_worker_principal" : "invalid_worker_token_hash_config" }] });
-  }
-  if (input.actionReasons.includes("legacy_user_header_enabled_in_production")) {
-    remediations.push({ code: "disable_legacy_user_header", severity: "critical", action: "Disable legacy x-user-id compatibility in production and require bearer or OIDC authentication.", affectedCount: 1, samples: [{ mode: input.legacyUserHeaderMode }] });
-  }
-  if (input.legacyHeaderUsage.usageCount > 0) {
-    remediations.push({ code: "replace_legacy_user_header_clients", severity: "warning", action: "Identify recent x-user-id compatibility clients, migrate them to bearer or OIDC sessions, then disable legacy header compatibility.", affectedCount: input.legacyHeaderUsage.usageCount, samples: input.legacyHeaderUsage.recentSamples.slice(0, 5) });
-  }
-  if (input.legacyHeaderUsage.blockedAttemptCount > 0) {
-    remediations.push({ code: "investigate_blocked_legacy_user_header_clients", severity: "warning", action: "Investigate clients still attempting x-user-id after compatibility was disabled and migrate them to bearer or OIDC sessions.", affectedCount: input.legacyHeaderUsage.blockedAttemptCount, samples: input.legacyHeaderUsage.blockedSamples.slice(0, 5) });
-  }
-  if (input.loginFailures.failureCount > 0) {
-    const credentialOrMfaFailures = (input.loginFailures.reasonCounts.invalid_credentials ?? 0) + (input.loginFailures.reasonCounts.invalid_mfa ?? 0) + (input.loginFailures.reasonCounts.mfa_required ?? 0);
-    remediations.push({ code: "review_auth_login_failures", severity: credentialOrMfaFailures >= 5 ? "critical" : "warning", action: "Review recent failed login attempts for disabled accounts, reset-required users, credential failures, and MFA failures.", affectedCount: input.loginFailures.failureCount, samples: input.loginFailures.recentFailures.slice(0, 5).map((failure) => ({ userId: failure.userId, reason: failure.reason, statusCode: failure.statusCode, createdAt: failure.createdAt })) });
-  }
-  if (input.sessionRisk.totals.riskSessionCount > 0) {
-    remediations.push({ code: "revoke_risk_sessions", severity: input.sessionRisk.totals.unknownUserSessionCount > 0 || input.sessionRisk.totals.disabledUserSessionCount > 0 ? "critical" : "warning", action: "Review recent risk-session samples, then dry-run and revoke expired, stale, disabled-user, or unknown-user sessions.", affectedCount: input.sessionRisk.totals.riskSessionCount, samples: input.sessionRisk.sessions.slice(0, 5).map((item) => ({ sessionId: item.session.id, userId: item.user.id, reasons: item.reasons, lastSeenAgeDays: item.lastSeenAgeDays })) });
-  }
-  if (input.disabledUsers.length > 0) {
-    remediations.push({ code: "review_disabled_accounts", severity: "warning", action: "Review disabled accounts with active sessions or memberships and revoke sessions where access should remain blocked.", affectedCount: input.disabledUsers.length, samples: input.disabledUsers.slice(0, 5).map((user) => ({ userId: user.id, displayName: user.displayName, sessionCount: user.sessionCount, membershipCount: user.membershipCount })) });
-  }
-  if (input.passwordResetRequiredUserCount > 0) {
-    remediations.push({ code: "complete_required_password_resets", severity: "warning", action: "Issue reset emails or coordinate password changes for users flagged as requiring a password reset.", affectedCount: input.passwordResetRequiredUserCount });
-  }
-  if (input.failedEmailCount > 0 || input.pendingEmailCount > 0) {
-    remediations.push({ code: "retry_auth_email_delivery", severity: input.failedEmailCount > 0 ? "warning" : "warning", action: "Configure the email webhook if needed and retry failed or pending password-reset delivery messages.", affectedCount: input.failedEmailCount + input.pendingEmailCount, samples: [{ failed: input.failedEmailCount, pending: input.pendingEmailCount, oldestRetryableAgeSeconds: input.oldestRetryableEmailAgeSeconds }] });
-  }
-  if (input.expiredPasswordResetCount > 0) {
-    remediations.push({ code: "prune_expired_password_resets", severity: "warning", action: "Dry-run and prune expired password reset tokens so stale reset material does not accumulate.", affectedCount: input.expiredPasswordResetCount });
-  }
-  if (input.activePasswordUsersWithoutMfa.length > 0) {
-    remediations.push({ code: "enroll_password_users_in_mfa", severity: "warning", action: "Ask active password users without MFA to enroll TOTP or move them to SSO-only access.", affectedCount: input.activePasswordUsersWithoutMfa.length, samples: input.activePasswordUsersWithoutMfa.slice(0, 5).map((user) => ({ userId: user.id, displayName: user.displayName, sessionCount: user.sessionCount, passwordResetRequired: user.passwordResetRequired })) });
-  }
-  return remediations.sort((left, right) => authRemediationSeverityRank(right.severity) - authRemediationSeverityRank(left.severity) || right.affectedCount - left.affectedCount || left.code.localeCompare(right.code)).slice(0, 12);
-}
-
-function authRemediationSeverityRank(severity: "warning" | "critical"): number {
-  return severity === "critical" ? 2 : 1;
-}
-
-function summarizeAuthLoginFailures(auditLogs: AuditLog[]) {
-  const logs = auditLogs.filter((log) => log.action === "auth.login.failed").sort(sortTimestampsDesc);
-  const failures = logs.map((log) => {
-    const after = isRecord(log.after) ? log.after : {};
-    const userId = log.actorUserId ?? log.targetId;
-    return { auditLogId: log.id, userId, userKnown: Boolean(userId), reason: stringFromRecord(after, "reason") ?? "unknown", statusCode: numberFromRecord(after, "statusCode", 100, 599) ?? 0, createdAt: log.createdAt };
-  });
-  return { failureCount: failures.length, distinctKnownUserCount: new Set(failures.map((failure) => failure.userId).filter((userId): userId is string => Boolean(userId))).size, unknownIdentityCount: failures.filter((failure) => !failure.userKnown || failure.reason === "unknown_identity").length, reasonCounts: countBy(failures, (failure) => failure.reason), statusCounts: countBy(failures, (failure) => String(failure.statusCode)), recentFailures: failures.slice(0, 10) };
-}
-
-function summarizeLegacyUserHeaderUsage(auditLogs: AuditLog[]) {
-  const logs = auditLogs.filter((log) => log.action === "auth.legacyUserHeader").sort(sortTimestampsDesc);
-  const acceptedLogs = logs.filter((log) => legacyUserHeaderAuditStatus(log) !== "blocked");
-  const blockedLogs = logs.filter((log) => legacyUserHeaderAuditStatus(log) === "blocked");
-  const userCounts = countBy(acceptedLogs, (log) => log.actorUserId ?? "unknown");
-  const sample = (log: AuditLog) => ({ auditLogId: log.id, userId: log.actorUserId ?? log.targetId ?? "unknown", createdAt: log.createdAt, mode: (log.after as { mode?: string } | undefined)?.mode ?? "unknown", source: (log.after as { source?: string } | undefined)?.source ?? "unknown" });
-  return { usageCount: acceptedLogs.length, blockedAttemptCount: blockedLogs.length, distinctUserCount: Object.keys(userCounts).length, lastSeenAt: acceptedLogs[0]?.createdAt, lastBlockedAt: blockedLogs[0]?.createdAt, userCounts, recentSamples: acceptedLogs.slice(0, 10).map(sample), blockedSamples: blockedLogs.slice(0, 10).map(sample) };
-}
-
-function legacyUserHeaderAuditStatus(log: AuditLog): string {
-  return (log.after as { status?: string } | undefined)?.status ?? "accepted";
-}
-
-function summarizeEmailOutboxOperations(messages: EmailOutboxMessage[], nowMs: number) {
-  const retryable = messages.filter((message) => message.status === "pending" || message.status === "failed").sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-  const oldestRetryableAt = retryable[0]?.createdAt;
-  return { oldestRetryableAgeSeconds: oldestRetryableAt ? Math.max(0, Math.floor((nowMs - Date.parse(oldestRetryableAt)) / 1000)) : 0, recentRetryableMessages: retryable.slice(-10).reverse().map(redactedEmailOutboxOperationMessage) };
-}
-
-function redactedEmailOutboxOperationMessage(message: EmailOutboxMessage) {
-  const safeMessage = publicEmailOutboxMessage(message);
-  return { id: safeMessage.id, to: safeMessage.to, subject: safeMessage.subject, status: safeMessage.status, provider: safeMessage.provider, createdAt: safeMessage.createdAt, updatedAt: safeMessage.updatedAt, sentAt: safeMessage.sentAt, error: safeMessage.error, metadata: safeMessage.metadata };
-}
-
 function workerExecutionUserId(store: StateStore, reply: FastifyReply, execution: WorkerJobExecution): string | FastifyReply {
   const userId = execution.job.createdByUserId;
   if (!userId || !isActiveUserId(store, userId)) return forbidden(reply, "Worker job creator is unavailable");
@@ -21557,16 +21089,6 @@ function appendRenderingAuthoringFailureAudit(store: StateStore, userId: string,
 
 function isOptionalString(value: unknown): value is string | undefined {
   return value === undefined || typeof value === "string";
-}
-
-function findGroupForScimGroupRoleMapping(store: StateStore, mapping: ScimGroupRoleMapping): ScimGroup | undefined {
-  return store.state.scimGroups.find((group) => scimGroupRoleMappingMatchesGroup(mapping, group));
-}
-
-function scimGroupRoleMappingMatchesGroup(mapping: ScimGroupRoleMapping, group: ScimGroup): boolean {
-  if (mapping.groupId && mapping.groupId === group.id) return true;
-  if (mapping.groupExternalId && mapping.groupExternalId === group.externalId) return true;
-  return Boolean(mapping.groupDisplayName && mapping.groupDisplayName.toLowerCase() === group.displayName.toLowerCase());
 }
 
 function appendSystemAuditLog(store: StateStore, input: Omit<ServerAuditLogInput, "campaignId"> & { campaignId?: string }): AuditLog {
@@ -22230,12 +21752,6 @@ function revokeSessionFamily(store: StateStore, session: UserSession): Set<strin
   return revokedSessionIds;
 }
 
-function singleForwardedHeader(value: string | string[] | undefined): string | undefined {
-  if (Array.isArray(value) && value.length !== 1) return undefined;
-  const candidate = (Array.isArray(value) ? value[0] : value)?.trim();
-  return candidate && !candidate.includes(",") ? candidate : undefined;
-}
-
 function requireUser(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>): string | FastifyReply {
   const userId = currentUserId(store, headers);
   if (!userId) return unauthorized(reply, "Missing session token");
@@ -22269,87 +21785,9 @@ function isServerAdminUserId(userId: string): boolean {
   return serverAdminUserIds().has(userId);
 }
 
-function serverAdminUserIds(): Set<string> {
-  return new Set(
-    (process.env.OTTE_ADMIN_USER_IDS ?? "")
-      .split(",")
-      .map((value) => value.trim())
-      .filter(Boolean),
-  );
-}
-
-function serverAdminRuntimePosture(store?: StateStore): { configured: boolean; count: number; missingInProduction: boolean } {
-  const ids = serverAdminUserIds();
-  for (const user of store?.state.users ?? []) {
-    if (user.serverAdmin && !isDisabledUser(user)) ids.add(user.id);
-  }
-  const count = ids.size;
-  return { configured: count > 0, count, missingInProduction: process.env.NODE_ENV === "production" && count === 0 };
-}
-
 function isActiveUserId(store: StateStore, userId: string): boolean {
   const user = store.state.users.find((item) => item.id === userId);
   return Boolean(user && !isDisabledUser(user));
-}
-
-function legacyUserHeaderEnabled(): boolean {
-  if (process.env.NODE_ENV === "test") return true;
-  if (process.env.NODE_ENV === "production") return false;
-  return process.env.OTTE_ALLOW_LEGACY_USER_HEADER === "true";
-}
-
-function publicAuthRuntimeConfig(store?: StateStore): { nodeEnv: string; legacyUserHeader: { enabled: boolean; compatibilityFlagSet: boolean; productionHardFence: boolean; mode: "test" | "production_disabled" | "non_production_compatibility" | "disabled" }; authUrls: ReturnType<typeof authRuntimeUrlPosture>; sessions: ReturnType<typeof authSessionRuntimePosture>; oidc: ReturnType<typeof oidcRuntimePosture>; scim: ReturnType<typeof scimRuntimePosture>; serverAdmins: ReturnType<typeof serverAdminRuntimePosture>; workerPrincipals: ReturnType<typeof workerIdentityRuntimePosture> } {
-  const nodeEnv = process.env.NODE_ENV ?? "development";
-  const compatibilityFlagSet = process.env.OTTE_ALLOW_LEGACY_USER_HEADER === "true";
-  const productionHardFence = nodeEnv === "production";
-  const enabled = legacyUserHeaderEnabled();
-  const mode = nodeEnv === "test" ? "test" : productionHardFence ? "production_disabled" : enabled ? "non_production_compatibility" : "disabled";
-  return { nodeEnv, legacyUserHeader: { enabled, compatibilityFlagSet, productionHardFence, mode }, authUrls: authRuntimeUrlPosture(), sessions: authSessionRuntimePosture(), oidc: oidcRuntimePosture(), scim: scimRuntimePosture(store), serverAdmins: serverAdminRuntimePosture(store), workerPrincipals: workerIdentityRuntimePosture() };
-}
-
-function normalizeAdminAuthConnectionProvider(value: unknown): AdminAuthConnectionProvider | undefined {
-  return value === "oidc" || value === "scim" ? value : undefined;
-}
-
-async function testAdminAuthConnection(store: StateStore, provider: AdminAuthConnectionProvider, headers: Record<string, string | string[] | undefined>) {
-  return provider === "oidc" ? testOidcAdminConnection(headers) : testScimAdminConnection(store);
-}
-
-async function testOidcAdminConnection(headers: Record<string, string | string[] | undefined>) {
-  const testedAt = nowIso();
-  const posture = oidcRuntimePosture();
-  const checks = [
-    { name: "issuer_configured", ok: posture.issuerConfigured, detail: posture.issuerConfigured ? "set" : "missing" },
-    { name: "client_id_configured", ok: posture.clientIdConfigured, detail: posture.clientIdConfigured ? "set" : "missing" },
-    { name: "config_valid", ok: posture.invalidConfig.length === 0, detail: posture.invalidConfig.length === 0 ? "valid" : posture.invalidConfig.join(", ") },
-    { name: "config_secure", ok: posture.insecureConfig.length === 0, detail: posture.insecureConfig.length === 0 ? "secure" : posture.insecureConfig.join(", ") },
-  ];
-  if (!posture.configured || posture.invalidConfig.length > 0 || posture.insecureConfig.length > 0) {
-    return { provider: "oidc" as const, testedAt, ok: false, status: "blocked" as const, checks: [...checks, { name: "discovery_document", ok: false, detail: "configuration must be valid before discovery test" }] };
-  }
-  try {
-    const config = oidcProviderConfig(headers);
-    if (!config) {
-      return { provider: "oidc" as const, testedAt, ok: false, status: "blocked" as const, checks: [...checks, { name: "discovery_document", ok: false, detail: "oidc provider is not configured" }] };
-    }
-    const discovery = await discoverOidc(config);
-    return { provider: "oidc" as const, testedAt, ok: true, status: "passed" as const, checks: [...checks, { name: "discovery_document", ok: true, detail: "reachable" }, { name: "authorization_endpoint", ok: Boolean(discovery.authorization_endpoint), detail: discovery.authorization_endpoint ? "present" : "missing" }, { name: "token_endpoint", ok: Boolean(discovery.token_endpoint), detail: discovery.token_endpoint ? "present" : "missing" }, { name: "userinfo_endpoint", ok: Boolean(discovery.userinfo_endpoint), detail: discovery.userinfo_endpoint ? "present" : "missing" }] };
-  } catch {
-    return { provider: "oidc" as const, testedAt, ok: false, status: "failed" as const, checks: [...checks, { name: "discovery_document", ok: false, detail: "provider discovery failed" }] };
-  }
-}
-
-function testScimAdminConnection(store: StateStore) {
-  const testedAt = nowIso();
-  const posture = scimRuntimePosture(store);
-  const checks = [
-    { name: "bearer_token_configured", ok: posture.bearerTokenConfigured, detail: posture.bearerTokenConfigured ? "set" : "missing" },
-    { name: "service_provider_config", ok: posture.configured, detail: posture.configured ? "available" : "requires bearer token" },
-    { name: "users_endpoint", ok: posture.configured, detail: posture.usersPath },
-    { name: "groups_endpoint", ok: posture.configured, detail: posture.groupsPath },
-    { name: "group_role_mapping_readiness", ok: posture.matchedMappingCount === posture.mappingCount, detail: `${posture.matchedMappingCount}/${posture.mappingCount} mappings matched` },
-  ];
-  return { provider: "scim" as const, testedAt, ok: posture.configured && posture.matchedMappingCount === posture.mappingCount, status: posture.configured ? ("passed" as const) : ("blocked" as const), checks };
 }
 
 function requireCampaignPermission(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, campaignId: string, permission: PermissionName): true | FastifyReply {

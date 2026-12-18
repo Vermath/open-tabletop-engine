@@ -46,6 +46,50 @@ afterEach(async () => {
 });
 
 describe("admin identity routes", () => {
+  it("reports active sessions per account and redacts profile secrets from every operator view", async () => {
+    const { app, store, audits } = await fixture();
+    apps.push(app);
+    const userId = "usr_player";
+    const stamps = { createdAt: timestamp, updatedAt: timestamp };
+    const active = "9999-01-01T00:00:00.000Z";
+    store.state.users[1] = user(userId, {
+      passwordHash: "hidden-password",
+      mfa: { totpSecret: "hidden-secret", totpEnabledAt: timestamp, recoveryCodeHashes: ["hidden-code"] },
+      scim: { externalId: "hidden-profile" },
+    });
+    store.state.users.push(user("constructor"));
+    store.state.members.push({ ...stamps, id: "member", campaignId: "camp", userId, role: "player" });
+    store.state.identities.push({ ...stamps, id: "identity", userId, provider: "oidc", issuer: "https://id.example", subject: "hidden-subject" });
+    store.state.sessions.push(
+      session("active", userId, active),
+      session("expired", userId, "2000-01-01T00:00:00.000Z"),
+      session("orphan", "unknown", active)
+    );
+    const accounts = await app.inject({ method: "GET", url: "/api/v1/admin/users" });
+    expect(accounts.json()).toMatchObject([
+      { id: "usr_admin", membershipCount: 0, identityCount: 0, sessionCount: 0 },
+      { id: userId, membershipCount: 1, identityCount: 1, sessionCount: 1, mfa: { totpEnabled: true, recoveryCodeCount: 1 } },
+      { id: "constructor", membershipCount: 0, identityCount: 0, sessionCount: 0 }
+    ]);
+    const sessions = await app.inject({ method: "GET", url: "/api/v1/admin/sessions" });
+    expect(sessions.json()).toMatchObject([
+      { id: "active", user: { id: userId, mfa: { totpEnabled: true, recoveryCodeCount: 1 } } },
+      { id: "orphan", user: { id: "unknown", displayName: "Unknown user" } }
+    ]);
+    const risks = await app.inject({ method: "GET", url: "/api/v1/admin/sessions/risk" });
+    expect(risks.json()).toMatchObject({ totals: { totalSessionCount: 3, expiredSessionCount: 1, unknownUserSessionCount: 1 } });
+    const disabled = await app.inject({
+      method: "PATCH", url: "/api/v1/admin/users/" + userId,
+      headers: { "Idempotency-Key": "disable-user" },
+      payload: { expectedUpdatedAt: timestamp, disabled: true }
+    });
+    expect(disabled.json()).toMatchObject({ id: userId, disabled: true, sessionCount: 0 });
+    expect(audits.at(-1)).toMatchObject({ before: { sessionCount: 1 }, after: { sessionCount: 0 } });
+    for (const output of [accounts.body, sessions.body, risks.body, disabled.body, JSON.stringify(audits)]) {
+      expect(output).not.toMatch(/hidden-|sha256:|totpSecret|passwordHash|recoveryCodeHashes/);
+    }
+  });
+
   it("enforces K+R on user updates", async () => {
     const setup = await fixture();
     apps.push(setup.app);
