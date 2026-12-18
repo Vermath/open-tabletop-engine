@@ -23,7 +23,10 @@ import {
 } from "./release-evidence-diagnostics.mjs";
 import { ensureReleaseEvidenceOutputDirectory } from "./release-evidence-output.mjs";
 import "./test-release-evidence-process.mjs";
-import "./test-v1-release-evidence.mjs";
+
+// The v1 fixtures use synchronous child processes. Wait for the timed process
+// tree test to finish before blocking its startup and shutdown events.
+await import("./test-v1-release-evidence.mjs");
 
 const repoRoot = process.cwd();
 match(currentWorkspaceState(repoRoot).fingerprint, /^[0-9a-f]{64}$/);
@@ -125,8 +128,12 @@ function workflowStep(name) {
 
 match(releaseWorkflow, /timeout-minutes: 120/);
 match(releaseWorkflow, /fail-fast: false/);
+doesNotMatch(releaseWorkflow, /^\s*continue-on-error:/m);
+match(workflowStep("Install dependencies"), /run: pnpm install --frozen-lockfile/);
+strictEqual(releaseWorkflow.match(/run: pnpm security:audit/g)?.length, 1);
 for (const [stage, name, command] of [
   ["checks", "Run tests and cold builds", "pnpm release:smoke:checks"],
+  ["audit", "Audit production dependencies", "pnpm security:audit"],
   ["browser", "Run browser journeys", "pnpm e2e"],
   ["runtime", "Run runtime and recovery checks", "pnpm release:smoke:runtime"],
   ["packages", "Verify packages and generate SBOMs", "pnpm release:smoke:packages"],
@@ -153,6 +160,7 @@ match(uploadEvidence, /if-no-files-found: error/);
 const uploadTraces = workflowStep("Upload failed browser traces");
 match(uploadTraces, /failure\(\) && steps\.journeys\.outcome == 'failure'/);
 match(uploadTraces, /path: test-results\/\*\*\/trace\.zip/);
+match(uploadTraces, /retention-days: 7\b/);
 
 const issueAudit = workflowStep("Audit open release issues");
 match(issueAudit, /if: github\.event_name == 'push'/);

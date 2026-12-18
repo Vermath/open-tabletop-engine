@@ -62,13 +62,13 @@ describe("deployment smoke", () => {
       "pnpm --filter @open-tabletop/api exec vitest run src/deployment-smoke.test.ts",
     );
     expect(packageJson.scripts["release:smoke:offline"]).toBe(
-      "pnpm release:smoke:checks && pnpm e2e && pnpm release:smoke:runtime && pnpm release:smoke:packages",
+      "pnpm release:smoke:checks && pnpm security:audit && pnpm e2e && pnpm release:smoke:runtime && pnpm release:smoke:packages",
     );
     for (const journey of ["playwright.bootstrap.config.ts", "playwright.demo.config.ts", "pnpm e2e:web-build", "pnpm e2e:calls"]) {
       expect(packageJson.scripts.e2e).toContain(journey);
     }
     expect(packageJson.scripts["release:smoke:checks"]).toBe(
-      "pnpm v1:worktree:check && pnpm security:audit && pnpm gate:check:cold-pair && pnpm gate:diagnostics:test && pnpm gate:evidence:test",
+      "pnpm v1:worktree:check && pnpm gate:check:cold-pair && pnpm gate:diagnostics:test && pnpm gate:evidence:test",
     );
     expect(packageJson.scripts["security:audit"]).toBe(
       "node scripts/audit-production-dependencies.mjs",
