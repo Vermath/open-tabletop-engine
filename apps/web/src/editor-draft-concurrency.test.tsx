@@ -601,7 +601,7 @@ describe("discarding unpublished builder content", () => {
     expect(props.onPreview).not.toHaveBeenCalled();
   });
 
-  it.each(["failed", "conflict"])("keeps character creation open on a %s discard", (reason) => {
+  it.each(["failed", "conflict", "empty"])("discards character creation against the reviewed device state (%s)", (reason) => {
     const key = characterDraftKey(seat)!;
     const onClose = vi.fn();
     const onCreate = vi.fn(asyncNoop);
@@ -609,12 +609,22 @@ describe("discarding unpublished builder content", () => {
       campaignId, currentUserId: seat.userId, deviceSeat: seat, members: [seat], onClose, onCreate,
       templates: [{ id: "fighter", name: "Fighter", summary: "A martial class", systemId: "dnd-5e-srd", actorType: "character", items: [] }],
     })));
-    if (reason === "failed") vi.spyOn(window.localStorage, "setItem").mockImplementationOnce(() => { throw new Error("Quota"); });
+    if (reason === "empty") vi.spyOn(window.localStorage, "setItem").mockImplementationOnce(() => { throw new Error("Quota"); });
     call(field(view(), "Character creator"), "onInputCapture");
     const discard = button(view(), "Discard draft");
-    if (reason === "failed") blockNextRemoval();
-    else writeLocalDraft(key, "Other tab");
+    const prior = window.localStorage.getItem(key);
+    if (reason === "conflict") writeLocalDraft(key, "Other tab");
+    else blockNextRemoval();
     call(discard, "onClick");
+    if (reason === "empty") {
+      expect(prior).toBeNull();
+      expect(window.localStorage.removeItem).not.toHaveBeenCalled();
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(onCreate).not.toHaveBeenCalled();
+      return;
+    }
+    expect(prior).not.toBeNull();
+    if (reason === "failed") expect(window.localStorage.getItem(key)).toBe(prior);
     const prompt = find(view(), (node) => !!node.props?.onDiscard);
     expect(prompt.props.step).toBe(reason);
     expect(onClose).not.toHaveBeenCalled();

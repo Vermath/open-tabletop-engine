@@ -69,6 +69,9 @@ export function openDeviceCopy(key: string | undefined, storage: DraftStorage | 
     const latest = read();
     if (latest === undefined) return "failed";
     if (latest !== expected) return "conflict";
+    // A rejected write may never have left a copy to remove. Only a
+    // confirmed absence, both now and at the last read, permits this.
+    if (encoded === null && latest === null) return "idle";
     try {
       if (encoded === null) storage.removeItem(key);
       else storage.setItem(key, encoded);

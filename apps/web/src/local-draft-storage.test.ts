@@ -40,6 +40,17 @@ describe("local draft storage", () => {
     expect(openDraftCopy("draft", storage).initial.status).toBe("unsupported");
   });
 
+  it("lets someone clear an unsaved edit when storage is read-only and still empty", () => {
+    const storage = memoryStorage();
+    const denied = () => { throw new Error("read only"); };
+    const draft = openDraftCopy("draft", { ...storage, setItem: denied, removeItem: denied });
+    expect(draft.change("unsaved")).toBe("failed");
+    expect(draft.change()).toBe("idle");
+    storage.setItem("draft", "from another tab");
+    expect(draft.change()).toBe("conflict");
+    expect(storage.getItem("draft")).toBe("from another tab");
+  });
+
   it("does not mistake denied reads or ignored writes for an empty saved draft", () => {
     const storage = memoryStorage();
     storage.setItem("draft", "secret");
