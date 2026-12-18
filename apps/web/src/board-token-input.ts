@@ -293,14 +293,16 @@ export function scheduleTokenRecentre(input: RecentreInput) {
     const board = boardRef.current;
     if (!viewport || !board || board.clientWidth <= 0 || board.clientHeight <= 0) return;
     const visibleFrame = renderedTokenFrame(token);
-    const tokenCenterX = ((visibleFrame.x + visibleFrame.width / 2) / scene.width) * board.clientWidth;
-    const tokenCenterY = ((visibleFrame.y + visibleFrame.height / 2) / scene.height) * board.clientHeight;
+    // Scroll offsets start at the viewport, while tokens start inside the
+    // board border. Use the same coordinates when deciding and when panning.
+    const tokenCenterX = board.offsetLeft + board.clientLeft + ((visibleFrame.x + visibleFrame.width / 2) / scene.width) * board.clientWidth;
+    const tokenCenterY = board.offsetTop + board.clientTop + ((visibleFrame.y + visibleFrame.height / 2) / scene.height) * board.clientHeight;
     const compactViewport = viewport.clientWidth < 360 || viewport.clientHeight < 220;
     // Keep the map still only for the exact nudge just confirmed. Check the
     // whole piece against the middle half of the view after any manual pan.
     if (!compactViewport && keyboard?.zoom === input.zoom && keyboard.frame === visibleFrame && !tokenFrameChanged(token, visibleFrame)) {
-      const x = board.offsetLeft + board.clientLeft + tokenCenterX - viewport.scrollLeft;
-      const y = board.offsetTop + board.clientTop + tokenCenterY - viewport.scrollTop;
+      const x = tokenCenterX - viewport.scrollLeft;
+      const y = tokenCenterY - viewport.scrollTop;
       const halfWidth = visibleFrame.width * board.clientWidth / scene.width / 2;
       const halfHeight = visibleFrame.height * board.clientHeight / scene.height / 2;
       if (Math.abs(x - viewport.clientWidth / 2) + halfWidth <= viewport.clientWidth / 4 &&
