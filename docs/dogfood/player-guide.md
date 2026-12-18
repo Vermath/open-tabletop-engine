@@ -27,6 +27,10 @@ Open **Journal → My notes**, or press Ctrl+K or Command+K and enter **private 
 
 On a trusted browser, **My notes → Files** lets you make a backup or choose **Open My notes offline**. Browser storage is unencrypted. Notes saved there survive signing out. On a shared computer, choose **Use session only** before writing. See [what stays on this device](../api/device-storage.md) for recovery, backups and browser limits.
 
+## Send a journal entry
+
+If the GM has enabled player authoring, open **Journal → New journal record** or search for **shared notes**. Check **Visibility** before choosing **Create entry**. The default sends the record to GMs. You may want to send a secret to the GM that way. The game tells you if the entry will leave your journal when saved. To keep a private copy, write in **My notes** first.
+
 ## Expected Limits
 
 - GM-only notes, hidden tokens, private actor data, and pending AI proposals should not appear to player accounts.
