@@ -15,6 +15,10 @@ A level 1 spell starts on a level 1 slot. To upcast, select a higher level under
 
 Some spells grant a separate use through a species or class feature. Choose the named **no slot** option to spend that use. For example, a Forest Gnome can use **Gnome Speak with Animals** without spending a spell slot. Cantrips and at-will spells also show when they need no slot.
 
+**Pact Magic** uses a fixed slot level based on your Warlock level. If you also have ordinary spell slots, choose **Pact Magic** to spend from the separate pool. Check the level and remaining uses before confirming.
+
+With **Ritual Adept**, a Wizard can choose **Spellbook ritual · no slot** for an eligible spell in their spellbook. An unprepared ritual such as Alarm offers only this option. A prepared ritual such as Detect Magic also offers an ordinary cast. Allow 10 extra minutes for the ritual and check material costs with your GM. The table tracks the slot decision. You track time and components.
+
 When a combat attack grants a follow-up, choose the matching committed attack if prompted. The damage preview keeps that attack’s level and critical result. It does not spend another slot. For a new spell, check your prepared list under **Loadout** first.
 
 ### Class features
@@ -26,6 +30,8 @@ For **Lay On Hands**, enter the number of healing points to use. Check the recip
 - **Continue to final review** shows the exact prepared results for a consequential action. Cancel leaves resources and HP unchanged. Confirming uses the reviewed results.
 - **Use action** commits a fully resolved action in one step. A ruling or required choice still opens review. Some actions on another player’s character need the GM’s confirmation.
 - A simple roll that changes no game state posts directly. Check roll visibility before using it.
+
+To reverse the last eligible change, choose **Undo** in the confirmation or **Undo last D&D rules change** in the side rail. On a phone, open **Tools** to find it. Later changes to the affected characters, items or combat can prevent an undo.
 
 ## Read checks and saves
 

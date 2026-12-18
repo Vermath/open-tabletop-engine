@@ -45,4 +45,4 @@ To drop a spell voluntarily, use **End…** beside its concentration badge in th
 
 Choose **Edit damage** to change the draft. To commit, check the acknowledgment and choose **Apply typed damage**. The table applies the group together. If a character, item or relevant combat changed after review, review the current state again.
 
-Choose **Undo** in the confirmation message or **Undo last D&D rules change** in the side rail to restore the whole group. Undo checks revisions so it cannot overwrite later edits.
+Choose **Undo** in the confirmation message or **Undo last D&D rules change** in the side rail to restore the whole group. On a phone, open **Tools** to find it. Undo checks revisions so it cannot overwrite later edits.
