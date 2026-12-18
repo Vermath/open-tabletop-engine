@@ -81,16 +81,10 @@ interface StoredEngineRecordRow {
   data: string;
 }
 
-interface DesiredEngineRecord {
-  key: string;
-  collection: StateCollection;
-  id: string;
-  campaignId: string | null;
-  createdAt: string | null;
-  updatedAt: string | null;
-  data: string;
-  source: IdentifiedRecord;
-  dirty: boolean;
+interface PendingEngineRecords {
+  records: Map<string, PersistedEngineRecord>;
+  writes: { record: PersistedEngineRecord; insert: boolean }[];
+  deleted: PersistedEngineRecord[];
 }
 
 interface PersistedEngineRecord {
@@ -417,40 +411,9 @@ export class SqliteStateStore implements StateStore {
   }
 
   private flushNow(): void {
-    let desiredRecords: DesiredEngineRecord[];
+    let pending: PendingEngineRecords;
     try {
-      desiredRecords = this.recordsForState();
-    } catch (error) {
-      if (error instanceof DeclarativeSystemStateError) this.restoreDurableState();
-      throw error;
-    }
-    const desiredByKey = new Map<string, DesiredEngineRecord>();
-    const declarativeChanges: DeclarativeStateRecordChange[] = [];
-    for (const record of desiredRecords) {
-      const key = record.key;
-      if (desiredByKey.has(key)) {
-        throw new Error(
-          `Duplicate engine record key: ${record.collection}/${record.id}`,
-        );
-      }
-      desiredByKey.set(key, record);
-      const existing = this.persistedRecords.get(key);
-      if (isDeclarativeStateCollection(record.collection) && (existing?.data !== record.data || record.dirty)) {
-        declarativeChanges.push({ collection: record.collection, id: record.id, ...(existing ? { beforeJson: existing.data } : {}), afterJson: record.data });
-      }
-    }
-    const deletedRecords: PersistedEngineRecord[] = [];
-    for (const [key, record] of this.persistedRecords) {
-      // A newer engine may have written an unfamiliar collection. Its absence
-      // from the in-memory schema does not represent a user deletion.
-      if (desiredByKey.has(key) || !isStateCollection(record.collection)) continue;
-      deletedRecords.push(record);
-      if (isDeclarativeStateCollection(record.collection)) declarativeChanges.push({ collection: record.collection, id: record.id, beforeJson: record.data });
-    }
-    try {
-      // Existing persistence bytes identify changes. Validation detaches only
-      // selected rows, retaining raw fields that JSON serialization could omit.
-      assertDeclarativeSystemStateCommit(this.state, declarativeChanges);
+      pending = this.pendingRecords();
     } catch (error) {
       if (error instanceof DeclarativeSystemStateError) this.restoreDurableState();
       throw error;
@@ -471,11 +434,11 @@ export class SqliteStateStore implements StateStore {
         where collection = ? and id = ?
       `);
 
-      for (const record of deletedRecords) deleteRecord.run(record.collection, record.id);
+      for (const record of pending.deleted) deleteRecord.run(record.collection, record.id);
 
-      for (const record of desiredRecords) {
-        const existing = this.persistedRecords.get(record.key);
-        if (!existing) {
+      for (const write of pending.writes) {
+        const { record } = write;
+        if (write.insert) {
           insert.run(
             record.collection,
             record.id,
@@ -484,15 +447,7 @@ export class SqliteStateStore implements StateStore {
             record.updatedAt,
             record.data,
           );
-          continue;
-        }
-
-        if (
-          existing.campaignId !== record.campaignId ||
-          existing.createdAt !== record.createdAt ||
-          existing.updatedAt !== record.updatedAt ||
-          existing.data !== record.data
-        ) {
+        } else {
           update.run(
             record.campaignId,
             record.createdAt,
@@ -505,25 +460,12 @@ export class SqliteStateStore implements StateStore {
       }
 
       this.db.exec("COMMIT");
-      this.persistedRecords = new Map(
-        desiredRecords.map((record) => [
-          record.key,
-          {
-            collection: record.collection,
-            id: record.id,
-            campaignId: record.campaignId,
-            createdAt: record.createdAt,
-            updatedAt: record.updatedAt,
-            data: record.data,
-            source: record.source,
-          },
-        ]),
-      );
-      this.changes.committed();
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
     }
+    this.persistedRecords = pending.records;
+    this.changes.committed();
   }
 
   replace(state: EngineState, options: { flush?: boolean } = {}): void {
@@ -1107,58 +1049,79 @@ export class SqliteStateStore implements StateStore {
     return normalizedState;
   }
 
-  private campaignIdForRecord(
-    collection: StateCollection,
-    record: IdentifiedRecord,
-  ): string | null {
-    if (record.campaignId) return record.campaignId;
-    if (collection === "tokens" && record.sceneId) {
-      return (
-        this.state.scenes.find((scene) => scene.id === record.sceneId)
-          ?.campaignId ?? null
-      );
+  private pendingRecords(): PendingEngineRecords {
+    const records = new Map<string, PersistedEngineRecord>();
+    const writes: PendingEngineRecords["writes"] = [];
+    const deleted: PersistedEngineRecord[] = [];
+    const declarativeChanges: DeclarativeStateRecordChange[] = [];
+    // Recompute inherited campaign IDs even for clean children. Moving or
+    // deleting a parent can change their SQL index without changing their JSON.
+    const sceneCampaigns = new Map<string, string>();
+    const threadCampaigns = new Map<string, string>();
+    for (const scene of this.state.scenes) {
+      if (scene) sceneCampaigns.set(scene.id, scene.campaignId);
     }
-    if (collection === "aiToolCalls" && record.threadId) {
-      const thread = this.state.aiThreads.find(
-        (item) => item.id === record.threadId,
-      );
-      return thread?.campaignId ?? null;
+    for (const thread of this.state.aiThreads) {
+      if (thread) threadCampaigns.set(thread.id, thread.campaignId);
     }
-    return null;
-  }
 
-  private recordsForState(): DesiredEngineRecord[] {
-    const records: DesiredEngineRecord[] = [];
     for (const collection of stateCollections) {
-      for (const record of this.state[collection] as IdentifiedRecord[]) {
-        if (!record || typeof record !== "object") {
+      for (const source of this.state[collection] as IdentifiedRecord[]) {
+        if (!source || typeof source !== "object") {
           throw new Error(`State record is not an object: ${collection}`);
         }
-        const id = stateRecordId(collection, record);
+        const id = stateRecordId(collection, source);
         const key = engineRecordKey(collection, id);
-        const persisted = this.persistedRecords.get(key);
-        const dirty = this.changes.changed(record) || persisted?.source !== record;
-        let data: string;
-        try {
-          data = !persisted || dirty ? JSON.stringify(record) : persisted.data;
-        } catch (error) {
-          if (isDeclarativeStateCollection(collection)) throw new DeclarativeSystemStateError([{ collection, recordId: id, path: [], code: "record_json", message: "Candidate record must contain serializable JSON values." }]);
-          throw error;
+        if (records.has(key)) throw new Error(`Duplicate engine record key: ${collection}/${id}`);
+
+        const previous = this.persistedRecords.get(key);
+        const dirty = this.changes.changed(source) || previous?.source !== source;
+        const data = !previous || dirty ? recordJson(collection, id, source) : previous.data;
+        if (dirty && isDeclarativeStateCollection(collection)) {
+          declarativeChanges.push({
+            collection,
+            id,
+            ...(previous ? { beforeJson: previous.data } : {}),
+            afterJson: data,
+          });
         }
-        records.push({
-          key,
-          collection,
-          id,
-          campaignId: this.campaignIdForRecord(collection, record),
-          createdAt: record.createdAt ?? null,
-          updatedAt: record.updatedAt ?? null,
-          data,
-          source: record,
-          dirty,
-        });
+
+        let campaignId = source.campaignId || null;
+        if (!campaignId && collection === "tokens" && source.sceneId) {
+          campaignId = sceneCampaigns.get(source.sceneId) ?? null;
+        } else if (!campaignId && collection === "aiToolCalls" && source.threadId) {
+          campaignId = threadCampaigns.get(source.threadId) ?? null;
+        }
+        const createdAt = source.createdAt ?? null;
+        const updatedAt = source.updatedAt ?? null;
+        const unchanged = previous &&
+          previous.data === data &&
+          previous.campaignId === campaignId &&
+          previous.createdAt === createdAt &&
+          previous.updatedAt === updatedAt;
+        // A byte-identical replacement still becomes the tracked object for
+        // the next flush. Only a database change belongs in the write list.
+        if (unchanged && previous.source === source) {
+          records.set(key, previous);
+          continue;
+        }
+        const record = { collection, id, campaignId, createdAt, updatedAt, data, source };
+        records.set(key, record);
+        if (!unchanged) writes.push({ record, insert: !previous });
       }
     }
-    return records;
+    for (const [key, record] of this.persistedRecords) {
+      // A newer engine may have written an unfamiliar collection. Its absence
+      // from the in-memory schema does not represent a user deletion.
+      if (records.has(key) || !isStateCollection(record.collection)) continue;
+      deleted.push(record);
+      if (isDeclarativeStateCollection(record.collection)) {
+        declarativeChanges.push({ collection: record.collection, id: record.id, beforeJson: record.data });
+      }
+    }
+    // Keep raw fields that JSON may omit available for validation.
+    assertDeclarativeSystemStateCommit(this.state, declarativeChanges);
+    return { records, writes, deleted };
   }
 
   private initializeRecordTracking(state: EngineState): void {
@@ -2332,6 +2295,18 @@ function uniqueStrings(values: string[]): string[] {
 
 function engineRecordKey(collection: string, id: string): string {
   return JSON.stringify([collection, id]);
+}
+
+function recordJson(collection: StateCollection, id: string, record: IdentifiedRecord): string {
+  try {
+    return JSON.stringify(record);
+  } catch (error) {
+    if (!isDeclarativeStateCollection(collection)) throw error;
+    throw new DeclarativeSystemStateError([{
+      collection, recordId: id, path: [], code: "record_json",
+      message: "Candidate record must contain serializable JSON values.",
+    }]);
+  }
 }
 
 function stateRecordId(

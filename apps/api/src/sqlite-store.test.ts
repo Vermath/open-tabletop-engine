@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   emptyState,
+  seedState,
   type Campaign,
   type EngineState,
   type MapAsset,
@@ -392,6 +393,81 @@ describe("SqliteStateStore", () => {
     expect(
       engineRecords(store).find((record) => record.id === "camp_alpha")?.data,
     ).toContain('"name":"Alpha Retried"');
+  });
+
+  it("refreshes a clean token's campaign index when its scene changes or is removed", () => {
+    const { scenes, tokens } = seedState();
+    const scene = { ...scenes[0]!, campaignId: alphaCampaign.id };
+    const token = { ...tokens[0]!, sceneId: scene.id };
+    store.state.scenes.push(scene);
+    store.state.tokens.push(token);
+    store.save();
+    store.flush();
+    const lookup = store.db.prepare("select campaign_id, data from engine_records where collection = 'tokens' and id = ?");
+    const data = JSON.stringify(token);
+    expect(lookup.get(token.id)).toEqual({ campaign_id: alphaCampaign.id, data });
+    store.db.exec(`
+      delete from write_audit;
+      create trigger reject_reindex before update on engine_records
+        when new.collection = 'tokens'
+        begin select raise(abort, 'reindex aborted'); end;
+    `);
+
+    const stringify = vi.spyOn(JSON, "stringify");
+    try {
+      scene.campaignId = betaCampaign.id;
+      store.save();
+      expect(() => store.flush()).toThrow(/reindex aborted/);
+      expect(writeAudit(store)).toEqual([]);
+      expect(lookup.get(token.id)).toEqual({ campaign_id: alphaCampaign.id, data });
+
+      store.db.exec("drop trigger reject_reindex");
+      store.flush();
+      expect(lookup.get(token.id)).toEqual({ campaign_id: betaCampaign.id, data });
+      store.state.scenes = [];
+      store.save();
+      store.flush();
+      expect(lookup.get(token.id)).toEqual({ campaign_id: null, data });
+      expect(stringify.mock.calls.some(([value]) => value === token)).toBe(false);
+    } finally {
+      stringify.mockRestore();
+    }
+  });
+
+  it("accepts a byte-identical replacement as the new source without updating SQL", () => {
+    const replacement = { ...alphaCampaign };
+    store.state.campaigns[0] = replacement;
+    store.save();
+    store.flush();
+    const stringify = vi.spyOn(JSON, "stringify");
+    try {
+      alphaCampaign.name = "Detached";
+      store.save();
+      store.flush();
+      expect(stringify.mock.calls.some(([value]) => value === replacement)).toBe(false);
+    } finally {
+      stringify.mockRestore();
+    }
+    expect(writeAudit(store)).toEqual([]);
+    replacement.name = "Current";
+    store.save();
+    store.flush();
+    expect(writeAudit(store)).toMatchObject([{ event: "update", id: replacement.id }]);
+    store.restoreDurableState();
+    expect(store.state.campaigns[0]?.name).toBe("Current");
+  });
+
+  it("rejects duplicate record IDs before writing and retries the outstanding edits", () => {
+    store.state.campaigns[0]!.name = "Pending";
+    store.state.campaigns.push({ ...alphaCampaign, name: "Duplicate" });
+    store.save();
+    expect(() => store.flush()).toThrow("Duplicate engine record key: campaigns/camp_alpha");
+    expect(writeAudit(store)).toEqual([]);
+    store.state.campaigns.pop();
+    store.flush();
+    expect(writeAudit(store)).toMatchObject([{ event: "update", id: alphaCampaign.id }]);
+    store.restoreDurableState();
+    expect(store.state.campaigns[0]?.name).toBe("Pending");
   });
 
   it("deletes removed engine records without rewriting survivors", () => {
