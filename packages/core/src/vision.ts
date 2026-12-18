@@ -1,5 +1,10 @@
 import type { FogRegion, LightSource, Scene, SceneForegroundTile, Token, TokenSense, TokenVisionCone, VisionPoint, VisionPolygon, Wall } from "./types.js";
 
+export {
+  distanceToSegment, isPointInsideVisionPolygon, isPointInsideVisionPolygons, isPointVisibleInSceneVision,
+  visionSenseBypassesAmbientDarkness, visionSensesBypassDarkness,
+} from "./vision-sampling.js";
+
 const FULL_CIRCLE = Math.PI * 2;
 const ANGLE_EPSILON = 0.0002;
 const GEOMETRY_EPSILON = 0.000001;
@@ -281,57 +286,6 @@ export function computeVisibilityPolygon(scene: Pick<Scene, "width" | "height" |
     clampPoint(castRay(origin, radius, angle, bins?.[directionBin(angle)] ?? lines), scene.width, scene.height)));
   for (const normal of boundaries) points = clipHalfPlane(points, origin, normal);
   return points;
-}
-
-export function isPointInsideVisionPolygon(point: VisionPoint, polygon: VisionPolygon | VisionPoint[]): boolean {
-  const points = Array.isArray(polygon) ? polygon : polygon.points;
-  if (points.length < 3) return false;
-  let inside = false;
-  for (let index = 0; index < points.length; index += 1) {
-    const a = points[index]!;
-    const b = points[(index + 1) % points.length]!;
-    // Only nearby edges can be within the half-pixel tolerance. Check
-    // those and count horizontal ray crossings in the same pass.
-    if (point.y < Math.min(a.y, b.y) - 1 || point.y > Math.max(a.y, b.y) + 1) continue;
-    if (point.x >= Math.min(a.x, b.x) - 1 && point.x <= Math.max(a.x, b.x) + 1 &&
-        distanceToSegment(point, a, b) <= 0.5) return true;
-    const crosses = b.y > point.y !== a.y > point.y && point.x < ((a.x - b.x) * (point.y - b.y)) / (a.y - b.y) + b.x;
-    if (crosses) inside = !inside;
-  }
-  return inside;
-}
-
-export function isPointInsideVisionPolygons(point: VisionPoint, polygons: VisionPolygon[]): boolean {
-  return polygons.some((polygon) => isPointInsideVisionPolygon(point, polygon));
-}
-
-/** Applies the same visibility rules to server disclosure and player map sampling. */
-export function isPointVisibleInSceneVision(point: VisionPoint, options: {
-  visibilityMode?: Scene["visibilityMode"];
-  fogActive: boolean;
-  polygons: readonly VisionPolygon[];
-}): boolean {
-  const containing = options.polygons.filter((polygon) => isPointInsideVisionPolygon(point, polygon));
-  if (containing.some((polygon) => polygon.source === "fog" && polygon.mode === "hide")) return false;
-  const ownedVision = containing.filter((polygon) => polygon.source === "token");
-  const darkness = containing.filter((polygon) => polygon.lightingEffect === "darkness");
-  if (!visionSensesBypassDarkness(ownedVision, darkness)) return false;
-  if (options.visibilityMode === "dynamic") {
-    if (ownedVision.length === 0) return false;
-    return ownedVision.some((polygon) => visionSenseBypassesAmbientDarkness(polygon.senseType)) ||
-      containing.some((polygon) => polygon.source === "light" && polygon.lightingEffect !== "darkness");
-  }
-  return !options.fogActive || containing.some((polygon) => polygon.source !== "light" && polygon.mode !== "hide");
-}
-
-export function visionSenseBypassesAmbientDarkness(senseType: VisionPolygon["senseType"]): boolean {
-  return senseType === "darkvision" || senseType === "blindsight" || senseType === "tremorsense" || senseType === "truesight";
-}
-
-export function visionSensesBypassDarkness(visionPolygons: ReadonlyArray<Pick<VisionPolygon, "senseType">>, darknessPolygons: ReadonlyArray<Pick<VisionPolygon, "magical">>): boolean {
-  if (darknessPolygons.length === 0) return true;
-  const bypassesMagical = visionPolygons.some((polygon) => polygon.senseType === "blindsight" || polygon.senseType === "tremorsense" || polygon.senseType === "truesight");
-  return bypassesMagical || (!darknessPolygons.some((polygon) => polygon.magical) && visionPolygons.some((polygon) => polygon.senseType === "darkvision"));
 }
 
 export function buildSmoothFogBrushPolygon(scene: Pick<Scene, "width" | "height">, rawPoints: VisionPoint[], options: SmoothFogBrushOptions = {}): { points: VisionPoint[]; radius: number } | undefined {
@@ -649,11 +603,4 @@ function roundPoint(point: VisionPoint): VisionPoint {
     x: Math.round(point.x * 1000) / 1000,
     y: Math.round(point.y * 1000) / 1000
   };
-}
-
-export function distanceToSegment(point: VisionPoint, a: VisionPoint, b: VisionPoint): number {
-  const lengthSquared = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
-  if (lengthSquared === 0) return Math.hypot(point.x - a.x, point.y - a.y);
-  const t = Math.max(0, Math.min(1, ((point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)) / lengthSquared));
-  return Math.hypot(point.x - (a.x + (b.x - a.x) * t), point.y - (a.y + (b.y - a.y) * t));
 }
