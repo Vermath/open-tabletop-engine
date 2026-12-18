@@ -110,18 +110,23 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
   async function createWorld() {
     const name = creating.fields.name.trim();
     if (!props.canCreate || !name || busy) return;
+    const attempt = creating.creation.begin(props.campaignUpdatedAt);
+    if (!attempt) return;
     setBusy(true);
     try {
-      const world = await createWorldAtlasWorld(props.campaignId, {
+      const world = await attempt.send((expectedUpdatedAt) => createWorldAtlasWorld(props.campaignId, {
         name,
         description: creating.fields.description.trim(),
-        expectedUpdatedAt: props.campaignUpdatedAt
-      });
+        expectedUpdatedAt,
+      }));
       if (!current() || !latest.current.canCreate || world.campaignId !== props.campaignId) return;
-      creating.reset();
-      replaceWorld(world, true);
-      props.onSelectWorld(world.id);
-      props.onStatus(`${world.name} added to the atlas`);
+      attempt.confirm();
+      if (attempt.retry) props.onStatus("World save confirmed. Check the current atlas.");
+      else {
+        replaceWorld(world, true);
+        props.onSelectWorld(world.id);
+        props.onStatus(`${world.name} added to the atlas`);
+      }
       void refreshAfterSave("World created. Refresh to update the atlas.");
     } catch (error) {
       await handleMutationError("World creation failed", error);
@@ -272,14 +277,16 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
             {creating.notice}
             <label>
               <span>Name</span>
-              <input aria-label="New world name" value={creating.fields.name} maxLength={160} disabled={busy} required placeholder="The Ashen Coast" onChange={(event) => creating.update({ name: event.target.value })} />
+              <input aria-label="New world name" value={creating.fields.name} maxLength={160} disabled={busy || creating.creation.pending} required placeholder="The Ashen Coast" onChange={(event) => creating.update({ name: event.target.value })} />
             </label>
             <label>
               <span>Description</span>
-              <textarea aria-label="New world description" value={creating.fields.description} maxLength={20000} disabled={busy} rows={3} placeholder="A short atlas note" onChange={(event) => creating.update({ description: event.target.value })} />
+              <textarea aria-label="New world description" value={creating.fields.description} maxLength={20000} disabled={busy || creating.creation.pending} rows={3} placeholder="A short atlas note" onChange={(event) => creating.update({ description: event.target.value })} />
             </label>
             <p className="account-summary">Everyone with atlas access will see this world.</p>
-            <button className="primary-button" type="submit" disabled={busy || !creating.fields.name.trim()}><Plus size={14} /> Create world</button>
+            <button className="primary-button" type="submit" disabled={busy || !creating.fields.name.trim()}>
+              <Plus size={14} /> {creating.creation.pending ? "Retry world save" : "Create world"}
+            </button>
             {creating.discard}
           </form>
         </details>

@@ -5,6 +5,7 @@ import { DraftPersistenceNotice } from "./draft-persistence-notice.js";
 import { inspectLocalDraft, removeLocalDraft } from "./local-draft-storage.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
 import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { loreCreateAttempt, validCreateRevision, type RecoverableCreate } from "./lore-create-attempt.js";
 
 type LoreSubject = "Journal" | "Journal edit" | "Handout";
 interface Audience {
@@ -47,13 +48,15 @@ export function useLoreDraft<T extends Audience>(options: LoreOptions<T>) {
   const kind = subject === "Journal" ? "journal-create" : subject === "Journal edit" ? "journal-edit" : "handout";
   const canReadPrivate = member?.permissions.includes(subject === "Handout" ? "handout.readSecret" : "journal.readSecret");
   const key = localDraftKeyForSeat(kind, canReadPrivate ? member : undefined, ...(recordId ? [recordId] : []));
-  const [local, setLocal, device] = useDeviceDraft<T | undefined>(key, undefined, (value): value is T => !!read(value));
+  const [local, setLocal, device] = useDeviceDraft<RecoverableCreate<T> | undefined>(
+    key, undefined, (value): value is RecoverableCreate<T> => !!read(value) && validCreateRevision(value));
+  const creation = loreCreateAttempt<T>(local, initial, setLocal, subject === "Handout" && recordId === "new", busy);
   const [dismissed, setDismissed] = useState("");
   const prior = key && !local && device.status === "idle" && dismissed !== key ? legacyDraft(options) : undefined;
   function recover() {
     if (!prior || !key || busy || legacyDraft(options)?.identity !== prior.identity) return;
     const migrated = options.migrate?.(prior.draft) ?? prior.draft;
-    const copy = { ...migrated, visibility: "gm_only" as const, visibleToUserIds: [], visibleToActorIds: [] };
+    const copy = { ...migrated, visibility: "gm_only" as const, visibleToUserIds: [], visibleToActorIds: [], pendingCampaignRevision: undefined };
     setLocal(copy);
     const saved = inspectLocalDraft<T>(key);
     if (saved.status === "ready" && JSON.stringify(saved.value) === JSON.stringify(copy)
@@ -74,9 +77,10 @@ export function useLoreDraft<T extends Audience>(options: LoreOptions<T>) {
     draft: local ?? initial,
     touched: !!local,
     showEditor: !!prior || !!local,
-    notice,
+    creation,
+    notice: <>{notice}{creation.notice}</>,
     update(edit: (current: T) => T) {
-      if (busy) return;
+      if (busy || creation.pending) return;
       setLocal((current) => {
         const before = current ?? initial;
         const next = edit(before);

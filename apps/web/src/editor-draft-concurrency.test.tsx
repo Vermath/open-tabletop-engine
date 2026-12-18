@@ -7,6 +7,7 @@ const hooks = vi.hoisted(() => ({
   cursor: 0,
   changed: false,
   effects: [] as (() => void)[],
+  apiPost: vi.fn(),
   apiPatch: vi.fn(),
   apiGet: vi.fn()
 }));
@@ -48,6 +49,7 @@ vi.mock("react", async () => {
 
 vi.mock("./api.js", async () => ({
   ...await vi.importActual<typeof import("./api.js")>("./api.js"),
+  apiPost: hooks.apiPost,
   apiPatch: hooks.apiPatch,
   apiGet: hooks.apiGet
 }));
@@ -55,7 +57,9 @@ vi.mock("./api.js", async () => ({
 import { ApiError, type CampaignMemberInfo, type CampaignSessionInfo } from "./api.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
 import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
-import { HandoutEditor, type HandoutDraft, type HandoutLibraryItem } from "./handout-library-panel.js";
+import { createDeviceDraft } from "./use-device-draft.js";
+import { loreCreateAttempt, validCreateRevision, type RecoverableCreate } from "./lore-create-attempt.js";
+import { HandoutEditor, HandoutLibraryPanel, type HandoutDraft, type HandoutLibraryItem } from "./handout-library-panel.js";
 import { JournalEntryEditor, type JournalDraft } from "./journal-panel.js";
 import { localDraftKey, readLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import { SessionDeskPanel, SessionEditor, sessionDraftFromSession } from "./session-desk-panel.js";
@@ -188,6 +192,7 @@ beforeEach(() => {
   hooks.values = [];
   hooks.cursor = 0;
   hooks.effects = [];
+  hooks.apiPost.mockReset();
   hooks.apiPatch.mockReset();
   hooks.apiGet.mockReset();
   const storage = new Map<string, string>();
@@ -199,6 +204,64 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("retains an uncertain receipt after a replay conflict and never clears a later edit in either tab", async () => {
+  type Draft = RecoverableCreate<{ title: string }>;
+  const key = localDraftKeyForSeat("handout", member, "new")!;
+  const editor = createDeviceDraft<Draft | undefined>(key, undefined,
+    (value): value is Draft => validCreateRevision(value) && typeof (value as Draft).title === "string");
+  const prepare = (enabled = true) => loreCreateAttempt(editor.snapshot().value, { title: "Map" }, editor.setValue, enabled, false);
+  const stale = new ApiError("Stale", 409, { code: "stale_write" }, "");
+  await expect(prepare().begin(oldRevision)!.send(async () => { throw stale; })).rejects.toBe(stale);
+  expect(prepare().pending).toBe(false);
+  await expect(prepare().begin(oldRevision)!.send(async () => { throw new TypeError("Offline"); })).rejects.toThrow("Offline");
+  expect(prepare().pending).toBe(true);
+  expect(prepare(false).begin(newRevision)).toBeUndefined();
+  const retry = prepare().begin(newRevision)!;
+  await expect(retry.send(async () => { throw stale; })).rejects.toBe(stale);
+  expect(prepare().pending).toBe(true);
+  editor.setValue({ title: "Newer in this tab" });
+  retry.confirm();
+  expect(editor.snapshot().value?.title).toBe("Newer in this tab");
+  const latest = prepare().begin(newRevision)!;
+  writeLocalDraft(key, { title: "Other tab" });
+  latest.confirm();
+  expect(readLocalDraft(key)).toEqual({ title: "Other tab" });
+  expect(editor.snapshot().status).toBe("conflict");
+  expect(validCreateRevision({ pendingCampaignRevision: "not a timestamp" })).toBe(false);
+});
+
+it("recovers the exact handout create after a lost response without inserting an obsolete receipt", async () => {
+  const props: ComponentProps<typeof HandoutLibraryPanel> = {
+    campaignId: member.campaignId, campaignUpdatedAt: oldRevision, currentUserId: member.userId, members: [member],
+    actors: [], worlds: [], assets: [], handouts: [], canCreate: true, canUpdate: true, canDelete: true,
+    onHandoutsChange: vi.fn(), onRefreshSharedState: vi.fn(asyncNoop), onStatus: vi.fn(),
+  };
+  const open = () => call(field(render(() => HandoutLibraryPanel(props)), "Create handout"), "onClick");
+  const editor = () => render(() => HandoutEditor(find(HandoutLibraryPanel(props),
+    (node) => node.type === HandoutEditor).props as ComponentProps<typeof HandoutEditor>));
+  open();
+  change(editor(), "Handout title", "A lost letter");
+  change(editor(), "Handout visibility", "gm_only");
+  hooks.apiPost.mockRejectedValueOnce(new TypeError("Connection lost")).mockResolvedValueOnce(handout());
+  submit(editor());
+  await vi.waitFor(() => expect(props.onStatus).toHaveBeenCalledOnce());
+  const key = localDraftKeyForSeat("handout", member, "new")!;
+  expect(readLocalDraft(key)).toMatchObject({ title: "A lost letter", visibility: "gm_only", pendingCampaignRevision: oldRevision });
+  hooks.values = [];
+  props.campaignUpdatedAt = newRevision;
+  open();
+  expect(field(editor(), "Handout title").props.disabled).toBe(true);
+  expect(button(editor(), "Retry handout save").props.disabled).toBe(false);
+  expect(hooks.apiPost).toHaveBeenCalledOnce();
+  submit(editor());
+  await vi.waitFor(() => expect(readLocalDraft(key)).toBeUndefined());
+  expect(hooks.apiPost.mock.calls[0]).toEqual(hooks.apiPost.mock.calls[1]);
+  expect(hooks.apiPost.mock.calls[1]?.[1]).toMatchObject({ expectedUpdatedAt: oldRevision, title: "A lost letter" });
+  expect(hooks.apiPost.mock.calls[1]?.[1]).not.toHaveProperty("pendingCampaignRevision");
+  expect(props.onHandoutsChange).not.toHaveBeenCalled();
+  expect(props.onRefreshSharedState).toHaveBeenCalledOnce();
+});
 
 describe("session editor revision and activation safety", () => {
   it("restores only the current plan and carries its retry key across reloads until explicit save", async () => {
@@ -455,6 +518,34 @@ describe("handout editor revision safety", () => {
 describe("world editor revision safety", () => {
   const seat: CampaignMemberInfo = { ...member, permissions: ["campaign.read", "world.read", "world.create", "world.update"] };
 
+  it("requires a fresh decision to abandon an unconfirmed save and use the newer campaign revision", async () => {
+    const props = worldProps();
+    props.seat = seat;
+    props.onStatus = vi.fn();
+    const atlas = () => render(() => WorldAtlasPanel(props));
+    const create = () => call(find(atlas(), (node) => node.type === "form" && !node.props["aria-label"]), "onSubmit", { preventDefault: noop });
+    change(atlas(), "New world name", "Lakeshore");
+    hooks.apiPost.mockRejectedValueOnce(new TypeError("Connection lost")).mockResolvedValueOnce(world());
+    create();
+    await vi.waitFor(() => expect(props.onStatus).toHaveBeenCalledOnce());
+    hooks.values = [];
+    props.campaignUpdatedAt = newRevision;
+    expect(field(atlas(), "New world name").props.disabled).toBe(true);
+    expect(button(atlas(), "Retry world save").props.disabled).toBe(false);
+    props.seat = { ...seat, id: "replacement" };
+    expect(field(atlas(), "New world name").props.value).toBe("");
+    props.seat = seat;
+    call(button(atlas(), "Edit as new"), "onClick");
+    expect(field(atlas(), "New world name").props.value).toBe("Lakeshore");
+    expect(hooks.apiPost).toHaveBeenCalledOnce();
+    change(atlas(), "New world name", "A different lake");
+    create();
+    await vi.waitFor(() => expect(props.onWorldsChange).toHaveBeenCalledOnce());
+    expect(hooks.apiPost.mock.calls[0]?.[1]).toMatchObject({ expectedUpdatedAt: oldRevision, name: "Lakeshore" });
+    expect(hooks.apiPost.mock.calls[1]?.[1]).toMatchObject({ expectedUpdatedAt: newRevision, name: "A different lake" });
+    expect(hooks.apiPost.mock.calls[0]?.[2]).not.toEqual(hooks.apiPost.mock.calls[1]?.[2]);
+  });
+
   it("keeps edits and new worlds distinct, including after reload, concurrent changes or seat replacement", () => {
     const props = worldProps();
     props.seat = seat;
@@ -527,6 +618,38 @@ describe("world graph drafts and revision safety", () => {
   const openTie = (view: ReactNode) => call(find(view, (row) => row.type === "button" && text(row as ReactNode).includes("Spies on")), "onClick");
   const inputs = (view: ReactNode, form: string, component: unknown) =>
     find(field(view, form) as ReactNode, (node) => node.type === component);
+
+  it.each(["record", "relation"] as const)("retries a new world %s with the original body, revision and key", async (kind) => {
+    const props = graphProps();
+    props.onStatus = vi.fn();
+    props.onRefreshSharedState = vi.fn(asyncNoop);
+    const graph = () => render(() => WorldGraphPanel(props));
+    const form = "New world " + kind;
+    const record = kind === "record";
+    const control = () => inputs(graph(), form, record ? RecordInputs : RelationInputs);
+    const create = () => call(field(graph(), form), "onSubmit", { preventDefault: noop });
+    call(control(), "update", record ? { name: "Blackbird" } : { notes: "A sealed path" });
+    hooks.apiPost.mockRejectedValueOnce(new Error("Lost response")).mockResolvedValueOnce(record ? npc : tie);
+    create();
+    await vi.waitFor(() => expect(props.onStatus).toHaveBeenCalledOnce());
+    hooks.values = [];
+    props.campaignUpdatedAt = newRevision;
+    expect(control().props.disabled).toBe(true);
+    expect(text(graph())).toContain("Save unconfirmed");
+    props.canUpdate = props.canCreate = false;
+    expect(text(graph())).not.toContain("Save unconfirmed");
+    props.canUpdate = props.canCreate = true;
+    expect(control().props.disabled).toBe(true);
+    expect(hooks.apiPost).toHaveBeenCalledOnce();
+    create();
+    await vi.waitFor(() => expect(props.onRefreshSharedState).toHaveBeenCalledOnce());
+    expect(hooks.apiPost.mock.calls[0]).toEqual(hooks.apiPost.mock.calls[1]);
+    expect(hooks.apiPost.mock.calls[1]?.[1]).toMatchObject({ expectedCampaignUpdatedAt: oldRevision });
+    expect(hooks.apiPost.mock.calls[1]?.[1]).not.toHaveProperty("pendingCampaignRevision");
+    expect(props.onRecordsChange).not.toHaveBeenCalled();
+    expect(props.onRelationsChange).not.toHaveBeenCalled();
+    expect(text(graph())).not.toContain("Save unconfirmed");
+  });
 
   it("keeps old record drafts tied to the version they started on and hides their contents on loss of access", () => {
     const props = graphProps();

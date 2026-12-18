@@ -60,6 +60,12 @@ The server receives a record when you submit the form. If the saved version has 
 
 **Selected players** follows the chosen accounts. **Character owners** follows the current owners of the chosen characters. Switching to **GM only** removes the previous audience. To share again, select the recipients again. Former readers get a refresh without the private text or record ID. A read receipt checks the current audience on every attempt. Revoking access cannot erase files, notes or screenshots that people already saved.
 
+### When a save goes unconfirmed
+
+If the connection drops while creating a handout, world, record or connection, the table may already have accepted the save. Reopen the same editor on this device. **Retry** sends the original request and checks the current library or atlas. You can safely retry even if the campaign changed while you were away. A previous receipt cannot restore deleted content.
+
+If the host can no longer confirm the request, check the library or atlas first. Choose **Discard draft** if the entry is already there. Otherwise choose **Edit as new** to unlock the fields and review the audience before submitting again. The pending revision lives with the draft. Clearing device drafts removes it. When device storage is blocked, keep the tab open until the save is confirmed.
+
 ## Handouts and reading progress
 
 The chain icon on a saved handout copies a link. Anyone following it signs in with their own seat. The link opens only if their current campaign snapshot includes that handout. Neither a link nor a browser bookmark grants access.

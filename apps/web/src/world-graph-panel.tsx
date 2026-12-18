@@ -173,14 +173,19 @@ export function WorldGraphPanel(props: WorldWorkspace & {
   function createRecord() {
     if (!props.canCreate || !newRecord.fields.name.trim()) return;
     return mutate("World record creation failed", async () => {
-      const record = await createWorldRecord(props.campaignId, {
-        ...recordPayload(newRecord.fields), worldId, lifecycle: "draft", metadata: {}, expectedCampaignUpdatedAt: props.campaignUpdatedAt,
-      });
+      const attempt = newRecord.creation.begin(props.campaignUpdatedAt);
+      if (!attempt) return;
+      const record = await attempt.send((expectedCampaignUpdatedAt) => createWorldRecord(props.campaignId, {
+        ...recordPayload(newRecord.fields), worldId, lifecycle: "draft", metadata: {}, expectedCampaignUpdatedAt,
+      }));
       if (!current() || !latest.current.canCreate || record.campaignId !== props.campaignId) return;
-      newRecord.reset();
-      props.onRecordsChange(upsertNewestPrependedRealtimeRecord(latest.current.records, record));
-      if (latest.current.selectedWorldId === props.selectedWorldId) setSelectedRecordId(record.id);
-      props.onStatus(record.name + " added to the world graph");
+      attempt.confirm();
+      if (attempt.retry) props.onStatus("Record save confirmed. Check the current atlas.");
+      else {
+        props.onRecordsChange(upsertNewestPrependedRealtimeRecord(latest.current.records, record));
+        if (latest.current.selectedWorldId === props.selectedWorldId) setSelectedRecordId(record.id);
+        props.onStatus(record.name + " added to the world graph");
+      }
       void refreshAfterSave("Record saved. Refresh to update the atlas.");
     });
   }
@@ -224,15 +229,20 @@ export function WorldGraphPanel(props: WorldWorkspace & {
   function createRelation() {
     if (!props.canUpdate || !endpoints.available) return;
     return mutate("World relation creation failed", async () => {
-      const relation = await createWorldRelation(props.campaignId, {
+      const attempt = newRelation.creation.begin(props.campaignUpdatedAt);
+      if (!attempt) return;
+      const relation = await attempt.send((expectedCampaignUpdatedAt) => createWorldRelation(props.campaignId, {
         ...relationPayload(newRelation.fields), worldId, sourceRecordId: newRelation.fields.sourceId,
-        targetRecordId: newRelation.fields.targetId, expectedCampaignUpdatedAt: props.campaignUpdatedAt,
-      });
+        targetRecordId: newRelation.fields.targetId, expectedCampaignUpdatedAt,
+      }));
       if (!current() || !latest.current.canUpdate || relation.campaignId !== props.campaignId) return;
-      newRelation.reset();
-      props.onRelationsChange(upsertNewestPrependedRealtimeRecord(latest.current.relations, relation));
-      if (latest.current.selectedWorldId === props.selectedWorldId) setSelectedRelationId(relation.id);
-      props.onStatus("Connected " + recordName(relation.sourceRecordId) + " and " + recordName(relation.targetRecordId));
+      attempt.confirm();
+      if (attempt.retry) props.onStatus("Connection save confirmed. Check the current atlas.");
+      else {
+        props.onRelationsChange(upsertNewestPrependedRealtimeRecord(latest.current.relations, relation));
+        if (latest.current.selectedWorldId === props.selectedWorldId) setSelectedRelationId(relation.id);
+        props.onStatus("Connected " + recordName(relation.sourceRecordId) + " and " + recordName(relation.targetRecordId));
+      }
       void refreshAfterSave("Connection saved. Refresh to update the atlas.");
     });
   }
@@ -317,8 +327,10 @@ export function WorldGraphPanel(props: WorldWorkspace & {
           <summary><Plus size={14} aria-hidden="true" /> Add graph record</summary>
           <form aria-label="New world record" onSubmit={(event) => { event.preventDefault(); void createRecord(); }}>
             {newRecord.notice}
-            <RecordInputs {...newRecord} disabled={busy} />
-            <button className="primary-button" type="submit" disabled={busy || !newRecord.fields.name.trim()}><Plus size={14} /> Create record</button>
+            <RecordInputs {...newRecord} disabled={busy || newRecord.creation.pending} />
+            <button className="primary-button" type="submit" disabled={busy || !newRecord.fields.name.trim()}>
+              <Plus size={14} /> {newRecord.creation.pending ? "Retry record save" : "Create record"}
+            </button>
             {newRecord.discard}
           </form>
         </details>
@@ -368,8 +380,10 @@ export function WorldGraphPanel(props: WorldWorkspace & {
           <summary><Link2 size={14} aria-hidden="true" /> Connect records</summary>
           <form aria-label="New world relation" onSubmit={(event) => { event.preventDefault(); void createRelation(); }}>
             {newRelation.notice}
-            <RelationInputs {...newRelation} disabled={busy} records={graph.records} creating />
-            <button className="primary-button" type="submit" disabled={busy || !endpoints.available}><Link2 size={14} /> Create relation</button>
+            <RelationInputs {...newRelation} disabled={busy || newRelation.creation.pending} records={graph.records} creating />
+            <button className="primary-button" type="submit" disabled={busy || !endpoints.available}>
+              <Link2 size={14} /> {newRelation.creation.pending ? "Retry connection save" : "Create relation"}
+            </button>
             {newRelation.discard}
           </form>
         </details>
