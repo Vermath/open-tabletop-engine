@@ -589,6 +589,12 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
     }
   }
   if (collection === "scenes") {
+    if (Array.isArray(record.sceneEditHistory) && record.sceneEditHistory.some((edit) =>
+      isRecord(edit) && edit.fogAfterHash !== undefined && (
+        typeof edit.fogAfterHash !== "string" || !/^[0-9a-f]{64}$/.test(edit.fogAfterHash) ||
+        (edit.kind !== "scene.update" && edit.kind !== "scene.fogPreset.apply") ||
+        !isRecord(edit.state) || !Array.isArray(edit.state.fog) || !edit.state.fog.every(isRecord)
+      ))) return "fogAfterHash must identify a fog edit with a SHA-256 digest and a prior layout";
     if (record.occupiedLevel !== undefined || (record.levels !== undefined && !validArchivedLevels(record.levels, record.width, record.height))) {
       return "levels must contain valid, distinct passages inside the map and no private undo record";
     }

@@ -535,6 +535,8 @@ export interface SceneEditSnapshot {
   at: string;
   byUserId?: ID;
   kind: string;
+  /** SHA-256 of the resulting fog layout when this edit changed it. */
+  fogAfterHash?: string;
   state: SceneEditableState;
 }
 

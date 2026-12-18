@@ -12,7 +12,9 @@ Open **Advanced tools → Fog presets**. Name the current layout and choose **Sa
 
 Choose a saved layout by name and review the diagram on the destination map. **Append** keeps existing regions. **Replace all fog** removes every existing region before applying the copy. The tool keeps pixel coordinates unchanged. Check the preview when the maps use different grid scales. A layout with control points outside the board cannot be applied.
 
-**Undo scene edit** restores the entire previous layout immediately after an application. **Undo fog** rolls back one region at a time. Deleting a preset leaves every applied map unchanged.
+**Undo scene edit** reverses the last scene edit. Undoing a light or wall keeps the fog you painted. Undoing a preset restores the entire previous layout. If you painted more fog after applying the preset, choose **Undo fog** for those strokes first. It rolls back one region at a time. Deleting a preset leaves every applied map unchanged.
+
+Older saves lack a record of the layout each scene edit applied. Undoing those edits keeps the current fog. Use **Undo fog** or apply a saved preset to change it.
 
 ## On this device
 

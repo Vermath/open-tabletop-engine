@@ -135,6 +135,7 @@ import { validSoundZones } from "@open-tabletop/core";
 import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
 import { stringArrayValue, isStringRecord, clampNumber, numberFromRecord, booleanFromRecord, stringFromRecord, isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
 import { cloneJsonValue, cloneRecord, stableJson, hashStableJson } from "./stable-json.js";
+import { changedFogHash, reviewFogUndo } from "./scene-fog-undo.js";
 import { idempotencyContextSymbol, matchesStoredBody, requestBodyHash, type IdempotencyContext } from "./request-body-identity.js";
 import { replayCachedTablePost } from "./table-post.js";
 import { supportsCreationCheck } from "./creation-identity.js";
@@ -4165,7 +4166,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (requestedBackgroundAssetId && !canSetSceneBackground(store, userId!, campaignId, requestedBackgroundAssetId)) {
       return badRequest(reply, "Scene backgroundAssetId must reference an available image or uploaded video in the same campaign");
     }
-    if (SCENE_EDITABLE_PATCH_FIELDS.some((field) => field in body)) captureSceneEditSnapshot(scene, userId, "scene.update");
+    if (SCENE_EDITABLE_PATCH_FIELDS.some((field) => field in body)) captureSceneEditSnapshot(scene, userId, "scene.update", body.fog);
     const { worldId: _worldId, backgroundAssetId: _backgroundAssetId, folder: _folder, expectedUpdatedAt: _expectedUpdatedAt, ...sceneFields } = body;
     const patch: Partial<Scene> = { ...sceneFields };
     if (body.soundZones?.length === 0) patch.soundZones = undefined;
@@ -4216,28 +4217,31 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
     const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
     if (allowed !== true) return allowed;
-    const undoState = scene.sceneEditHistory?.at(-1)?.state;
-    if (undoState && !canCampaign(store, userId, campaignId, "token.reveal")) {
-      if (JSON.stringify(scene.fog) !== JSON.stringify(undoState.fog)) return forbidden(reply, "Undoing fog changes requires token.reveal permission");
+    const edit = scene.sceneEditHistory?.at(-1);
+    if (!edit) return badRequest(reply, "No scene edits available to undo");
+    const undoState = edit.state;
+    if (!canCampaign(store, userId, campaignId, "token.reveal")) {
+      if (edit.fogAfterHash) return forbidden(reply, "Undoing fog changes requires token.reveal permission");
       const previous = undoState.annotations;
       const privateState = (annotations: SceneAnnotation[]) => annotations.filter((annotation) => !sceneAnnotationIsPublic(annotation));
       if (JSON.stringify(privateState(scene.annotations)) !== JSON.stringify(privateState(previous))) return forbidden(reply, "Undoing GM annotation changes requires token.reveal permission");
     }
-    if (undoState && undoState.daylight !== scene.daylight && !canManageSceneSecrets(store, userId, campaignId)) return forbidden(reply, "Only a GM can restore daylight.");
-    if (undoState && JSON.stringify(undoState.sceneMix ?? []) !== JSON.stringify(scene.sceneMix ?? [])) {
+    if (undoState.daylight !== scene.daylight && !canManageSceneSecrets(store, userId, campaignId)) return forbidden(reply, "Only a GM can restore daylight.");
+    if (JSON.stringify(undoState.sceneMix ?? []) !== JSON.stringify(scene.sceneMix ?? [])) {
       if (!canManageSceneMix(store, userId, campaignId)) return forbidden(reply, "Only a GM can restore a scene mix.");
       if (undoState.sceneMix && !sceneMixAvailable(store, campaignId, undoState.sceneMix)) return conflict(reply, mixSourceError);
     }
-    if (undoState && !canManageSceneSecrets(store, userId, campaignId) &&
+    if (!canManageSceneSecrets(store, userId, campaignId) &&
         JSON.stringify(undoState.soundZones ?? []) !== JSON.stringify(scene.soundZones ?? [])) return forbidden(reply, "Only a GM can restore map sounds.");
-    if (undoState && !doorManager(store, userId, campaignId) && (hasDoorAccess(scene) || hasDoorAccess(undoState)) &&
+    if (!doorManager(store, userId, campaignId) && (hasDoorAccess(scene) || hasDoorAccess(undoState)) &&
         JSON.stringify(undoState.walls) !== JSON.stringify(scene.walls)) return forbidden(reply, "Only a GM can restore player door settings.");
-    if (undoState && scene.levels?.links.some((link) => !fitsLevelArea(link, undoState.width, undoState.height))) return conflict(reply, "Move the landings inside the previous map bounds before undoing this edit");
-    if (undoState && !canManageForeground(store, userId, campaignId) && JSON.stringify(scene.foregroundTiles ?? []) !== JSON.stringify(undoState.foregroundTiles ?? [])) return forbidden(reply, "Undoing foreground edits requires campaign.update and token.reveal");
-    const undone = undoSceneEdit(scene, store.state.tokens);
-    if (!undone) return badRequest(reply, "No scene edits available to undo");
+    if (scene.levels?.links.some((link) => !fitsLevelArea(link, undoState.width, undoState.height))) return conflict(reply, "Move the landings inside the previous map bounds before undoing this edit");
+    if (!canManageForeground(store, userId, campaignId) && JSON.stringify(scene.foregroundTiles ?? []) !== JSON.stringify(undoState.foregroundTiles ?? [])) return forbidden(reply, "Undoing foreground edits requires campaign.update and token.reveal");
+    const fogUndo = reviewFogUndo(scene, edit);
+    if ("error" in fogUndo) return conflict(reply, fogUndo.error);
+    undoSceneEdit(scene, edit, store.state.tokens, fogUndo.restore);
     resetChangedSurface(store.state, scene);
-    appendServerAuditLog(store, userId, { campaignId, action: "scene.edit.undo", targetType: "scene", targetId: scene.id, before: { snapshotId: undone.id, kind: undone.kind, at: undone.at } });
+    appendServerAuditLog(store, userId, { campaignId, action: "scene.edit.undo", targetType: "scene", targetId: scene.id, before: { snapshotId: edit.id, kind: edit.kind, at: edit.at } });
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
     return scene;
@@ -4513,7 +4517,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (body.mode !== undefined && body.mode !== "replace" && body.mode !== "append") return badRequest(reply, "Choose append or replace");
     const mode = body.mode ?? "append";
     if (mode === "append" && scene.fog.length + preset.regions.length > MAX_SCENE_FOG_REGIONS) return badRequest(reply, "Appending this preset would exceed the map's fog limit");
-    captureSceneEditSnapshot(scene, userId, "scene.fogPreset.apply");
+    captureSceneEditSnapshot(scene, userId, "scene.fogPreset.apply", mode === "replace" ? preset.regions : [...scene.fog, ...preset.regions]);
     const removedRegions = mode === "replace" ? scene.fog.map(cloneFogRegion) : [];
     if (mode === "replace") {
       for (const region of removedRegions) {
@@ -19768,17 +19772,16 @@ function cloneSceneEditableState(scene: Scene): SceneEditableState {
 }
 
 /** Snapshots the scene's editable state before a mutation so a GM can undo the last N scene edits. */
-function captureSceneEditSnapshot(scene: Scene, userId: string | undefined, kind: string): void {
+function captureSceneEditSnapshot(scene: Scene, userId: string | undefined, kind: string, nextFog?: FogPresetRegion[]): void {
   const snapshot: SceneEditSnapshot = { id: createId("sedit"), at: nowIso(), kind, state: cloneSceneEditableState(scene), ...(userId ? { byUserId: userId } : {}) };
+  const hash = changedFogHash(scene.fog, nextFog);
+  if (hash) snapshot.fogAfterHash = hash;
   scene.sceneEditHistory = [...(scene.sceneEditHistory ?? []), snapshot].slice(-SCENE_EDIT_HISTORY_LIMIT);
 }
 
-function undoSceneEdit(scene: Scene, tokens: Token[]): SceneEditSnapshot | undefined {
-  const history = scene.sceneEditHistory ?? [];
-  const last = history[history.length - 1];
-  if (!last) return undefined;
+function undoSceneEdit(scene: Scene, last: SceneEditSnapshot, tokens: Token[], restoreFog: boolean): void {
   if (exceedsSceneVisionBudget(last.state.walls, last.state.lights, tokens, scene.id)) throw new SceneVisionBudgetError();
-  scene.sceneEditHistory = history.slice(0, -1);
+  scene.sceneEditHistory = scene.sceneEditHistory?.slice(0, -1);
   const restored = structuredClone(last.state);
   scene.worldId = restored.worldId;
   scene.name = restored.name;
@@ -19794,7 +19797,7 @@ function undoSceneEdit(scene: Scene, tokens: Token[]): SceneEditSnapshot | undef
   scene.soundZones = restored.soundZones;
   scene.sceneMix = restored.sceneMix;
   scene.folder = restored.folder;
-  scene.fog = restored.fog;
+  if (restoreFog) scene.fog = restored.fog;
   scene.walls = restored.walls;
   scene.lights = restored.lights;
   // An older snapshot can predate a crossing, deletion or token replacement.
@@ -19806,7 +19809,6 @@ function undoSceneEdit(scene: Scene, tokens: Token[]): SceneEditSnapshot | undef
   scene.coverOverrides = (restored.coverOverrides ?? []).filter((cover) => present.has(cover.sourceTokenId) && present.has(cover.targetTokenId));
   scene.metadata = restored.metadata;
   scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
-  return last;
 }
 
 function publicSceneEditHistory(scene: Scene): Array<Pick<SceneEditSnapshot, "id" | "at" | "byUserId" | "kind">> {
