@@ -1,3 +1,6 @@
+import { distributionForTerms, effectiveKeptCount, type DiceDistribution } from "./probability.js";
+export { diceChance, type DiceChance, type DiceComparison, type DiceDistribution } from "./probability.js";
+
 export interface ParsedDie {
   type: "die";
   count: number;
@@ -162,6 +165,11 @@ export function formatRoll(result: RollResult): string {
   return `${result.formula} = ${result.total}`;
 }
 
+/** Exact odds conditional on a completed roll. Unsupported or excessive work throws before the UI can stall. */
+export function probabilityDistribution(formula: string): DiceDistribution {
+  return distributionForTerms(parseFormula(formula));
+}
+
 export function probabilityRange(formula: string): { min: number; max: number } {
   const terms = parseFormula(formula);
   return terms.reduce(
@@ -283,11 +291,6 @@ function keepResults(results: number[], term: ParsedDie): number[] {
   if (!term.keep || term.keepCount === undefined) return results;
   const sorted = [...results].sort((a, b) => (term.keep === "highest" ? b - a : a - b));
   return sorted.slice(0, term.keepCount);
-}
-
-function effectiveKeptCount(term: ParsedDie): number {
-  if (term.dropCount !== undefined) return Math.max(0, term.count - term.dropCount);
-  return Math.min(term.count, term.keepCount ?? term.count);
 }
 
 function compactParsedDie(term: ParsedDie): ParsedDie {
