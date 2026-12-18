@@ -157,6 +157,7 @@ import {
   computeTokenVisionPolygons,
   createEvent,
   createId,
+  campaignSurpriseEnabled,
   createTimestamped,
   emptyState,
   hasPermission,
@@ -6053,7 +6054,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
 
     const manualTurnOrder = body.manualTurnOrder === true;
-    const surpriseInitiativeEnabled = campaignSurpriseInitiativeEnabled(campaign);
+    const surpriseInitiativeEnabled = campaignSurpriseEnabled(campaign);
     const seenTokenIds = new Set<string>();
     const combatants: Combat["combatants"] = [];
     const rolls: DiceRoll[] = [];
@@ -6520,7 +6521,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     const campaign = store.state.campaigns.find((candidate) => candidate.id === combat.campaignId)!;
-    const surpriseInitiativeEnabled = campaignSurpriseInitiativeEnabled(campaign);
+    const surpriseInitiativeEnabled = campaignSurpriseEnabled(campaign);
     const before = combatAuditSummary(combat);
     const rolls: DiceRoll[] = [];
     const chatMessages: ChatMessage[] = [];
@@ -22657,15 +22658,11 @@ interface DndCombatTurnProgression {
   results: Dnd5eSrdCombatRulesProgressionResult[];
 }
 
-function campaignSurpriseInitiativeEnabled(campaign: Pick<Campaign, "rulesProfile">): boolean {
-  return campaign.rulesProfile?.toggles["initiative.surprise"] !== false;
-}
-
 function validateCombatantSurpriseInputs(campaign: Pick<Campaign, "rulesProfile">, combatants: readonly unknown[]): string | undefined {
   for (const rawCombatant of combatants) {
     if (!isRecord(rawCombatant)) return "Each combatant must be an object";
     if (rawCombatant.surprised !== undefined && typeof rawCombatant.surprised !== "boolean") return "combatant surprised must be a boolean";
-    if (rawCombatant.surprised === true && !campaignSurpriseInitiativeEnabled(campaign)) {
+    if (rawCombatant.surprised === true && !campaignSurpriseEnabled(campaign)) {
       return "Surprise initiative is disabled by this campaign's rules profile";
     }
   }

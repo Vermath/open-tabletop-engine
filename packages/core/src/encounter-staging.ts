@@ -1,8 +1,13 @@
 import { movementHitsWall } from "./movement-geometry.js";
-import type { Actor, Encounter, Scene, Token } from "./types.js";
+import type { Actor, Campaign, Encounter, Scene, Token } from "./types.js";
 import { tokenCenter } from "./vision.js";
 
 export const encounterPlacementLimit = 100;
+
+/** Older and custom profiles may omit this rule. Only an explicit opt-out disables it. */
+export function campaignSurpriseEnabled(campaign: Pick<Campaign, "rulesProfile">): boolean {
+  return campaign.rulesProfile?.toggles["initiative.surprise"] !== false;
+}
 
 export function encounterThreatId(actor?: Actor): string | undefined {
   if (actor?.type !== "monster") return undefined;
