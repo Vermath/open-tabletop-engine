@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Toolbar } from "./scene-canvas.js";
+import { BoardActions } from "./board-actions.js";
 import { workspaceInspectorTabs } from "./workspace-ui-constants.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -600,11 +601,7 @@ describe("desktop layout regressions", () => {
   });
   it("keeps the advanced table menu focused on actions that are not already in the primary toolbar", () => {
     expect(appSource).toContain("<Toolbar key={`${workspaceMode}-${tab}`}");
-    expect(toolbarSource).toContain("const [advancedOpen, setAdvancedOpen] = useState(false);");
     expect(toolbarSource).toContain("void Promise.resolve(action()).catch(props.onActionError);");
-    expect(toolbarSource).toContain('document.addEventListener("mousedown", closeOnPointerDown);');
-    expect(toolbarSource).toContain('document.addEventListener("keydown", closeOnEscape);');
-    expect(toolbarSource).toContain('open={advancedOpen} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}');
     expect(countOccurrences(toolbarSource, "runToolAction(")).toBeGreaterThan(8);
     expect(countOccurrences(toolbarSource, "<button className=\"tool\" title=\"Reveal fog\"")).toBe(1);
     expect(toolbarSource).not.toContain("<Eye size={15} /> Reveal fog");
@@ -614,6 +611,17 @@ describe("desktop layout regressions", () => {
     expect(toolbarSource).toContain("<Triangle size={15} /> Measure cone");
     expect(toolbarSource).not.toContain("<Circle size={15} /> Template");
     expect(toolbarSource).not.toContain("<X size={15} /> Delete mark");
+  });
+
+  it("folds a crowded board row without duplicating or unmounting its tools", () => {
+    const render = (crowded: boolean) => renderToStaticMarkup(createElement(BoardActions, {
+      crowded, children: createElement("button", { className: "ghost-button" }, "Find token"),
+    }));
+    expect(render(false)).not.toContain('aria-label="Board actions"');
+    const crowded = render(true);
+    expect(crowded).toContain('aria-label="Board actions"');
+    expect(crowded).toContain('aria-expanded="false"');
+    expect(countOccurrences(crowded, "Find token")).toBe(1);
   });
 
   it("shows an actionable offline startup state instead of a stale loading headline", () => {

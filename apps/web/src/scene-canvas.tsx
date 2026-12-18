@@ -43,6 +43,7 @@ import { TokenContextMenu, tokenContextMenuActions } from "./token-context-menu.
 import { DeferredPanel, LazyMovementPlanner } from "./deferred-panels.js";
 import { planningSeat } from "./movement-controls.js";
 import { finderZoom, TokenFinder } from "./token-finder.js";
+import { BoardActions, useBoardDisclosure } from "./board-actions.js";
 import { Footprints } from "lucide-react";
 import { useInterfacePresence } from "./interface-presence.js";
 import { preferredMapRenderer, useBoardCanvasLayers } from "./board-canvas-layers.js";
@@ -777,6 +778,10 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const selectedMover = planningEnabled && props.selectedTokenIds.length === 1 && planningSeat(props, selectedViewportToken) ? selectedViewportToken : undefined;
   const plannerRole = planningEnabled && planningSeat(props, plannerToken);
   const canFind = planningEnabled && !props.visionPreviewLabel && orderedActiveLayerTokens.length > 0;
+
+  const actionCount = [memory.button, selectedMover, canFind, props.onSavePin, props.onSaveForeground,
+    props.onLevelCommand && props.levelScenes].filter(Boolean).length;
+  const hasBoardPrompt = doors.button || (props.onLevelCommand && vision?.levelOffers?.length);
 
   function findToken(token: Token, plan: boolean) {
     const viewport = viewportRef.current;
@@ -1717,7 +1722,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         smallCells={props.scene.gridType === "gridless" || props.scene.gridSize / drawingPixel < 32}
         arrowDelta={boardArrowDelta} onPersist={props.onTokenMovePersist} onClose={closePlanner} />
     </DeferredPanel>}
-    {!props.readOnly && (doors.button || memory.button || selectedMover || canFind || props.onSavePin || props.onSaveForeground || (props.onLevelCommand && (props.levelScenes || Boolean(vision?.levelOffers?.length)))) && <div className="scene-canvas-tools">
+    {!props.readOnly && Boolean(actionCount || hasBoardPrompt) && <BoardActions key={menuScope} crowded={actionCount > 2}>
       {doors.button}
       {props.onSavePin && <button className="ghost-button scene-pin-tools" type="button" aria-label="Place map pin" title="Place map pin" onClick={() => selectPin({ kind: "add" })}>
         <MapPin size={16} aria-hidden="true" /><span>Place map pin</span>
@@ -1731,7 +1736,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         selectedId={props.selectedTokenId} pixel={drawingPixel} onChoose={findToken} />}
       {selectedMover && <button className="ghost-button movement-launch" type="button" aria-label="Plan move" title={"Plan move for " + selectedMover.name}
         onClick={() => planFor(selectedMover.id)}><Footprints size={16} aria-hidden="true" /><span>Plan move</span></button>}
-    </div>}
+    </BoardActions>}
     <ForegroundMessages key={props.scene.id + props.boardCurrentUserId} entries={vision?.foreground?.entries} readOnly={Boolean(props.readOnly)} />
   </>);
 }
@@ -1772,31 +1777,11 @@ export function MapSelectionStatus(props: { selectedCount: number; onClear(): vo
 
 
 export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAction; onStartCombat: ToolAction; onRevealFog: ToolAction; onHideFog: ToolAction; onRevealFogPolygon: ToolAction; onToggleFogBrush(mode: FogMode): void; onToggleAnnotationTool(kind: ActiveAnnotationTool): void; onDeleteLatestAnnotation: ToolAction; onUndoScene: ToolAction; onUndoFog: ToolAction; onShowFogHistory: ToolAction; onMapMemory?: ToolAction; onSampleVisionPoint: ToolAction; onSaveFogPreset: ToolAction; onApplyFogPreset: ToolAction; onDeleteFogPreset: ToolAction; onCyclePlayerVisionPreview: ToolAction; onEditGeometry?: ToolAction; onActionError(error: unknown): void; canCreateToken: boolean; canManageCombat: boolean; canRevealFog: boolean; canPreviewPlayerVision: boolean; playerVisionPreviewLabel?: string; activeFogBrushMode: FogMode | null; activeAnnotationTool: AnnotationTool; hasFogPresets: boolean; canUpdateScene: boolean; canAnnotate: boolean; canSketch?: boolean }) {
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const advancedToolsRef = useRef<HTMLDetailsElement>(null);
-  const closeAdvancedTools = () => setAdvancedOpen(false);
+  const { open: advancedOpen, setOpen: setAdvancedOpen, ref: advancedToolsRef, close: closeAdvancedTools } = useBoardDisclosure<HTMLDetailsElement>();
   const runToolAction = (action: ToolAction, options: { closeAdvanced?: boolean } = {}) => {
     if (options.closeAdvanced) closeAdvancedTools();
     void Promise.resolve(action()).catch(props.onActionError);
   };
-
-  useEffect(() => {
-    if (!advancedOpen) return;
-    const closeOnPointerDown = (event: MouseEvent | TouchEvent) => {
-      if (!advancedToolsRef.current?.contains(event.target as Node)) closeAdvancedTools();
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeAdvancedTools();
-    };
-    document.addEventListener("mousedown", closeOnPointerDown);
-    document.addEventListener("touchstart", closeOnPointerDown);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("mousedown", closeOnPointerDown);
-      document.removeEventListener("touchstart", closeOnPointerDown);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [advancedOpen]);
 
   return (
     <div className="toolbar" role="group" aria-label="Map tools">
