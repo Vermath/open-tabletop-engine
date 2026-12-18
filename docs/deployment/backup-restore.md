@@ -50,6 +50,8 @@ Online and maintenance backups use SQLite's `VACUUM INTO` to capture a standalon
 
 The online API copies every recoverable local or S3/MinIO object into the SQLite backup volume, verifies its size and SHA-256, and binds that managed snapshot to the database sidecar. The request does not accept an arbitrary provider-native snapshot as a restorable managed identity. Create an additional provider-native or host-volume snapshot separately for loss of the entire backup volume.
 
+Paired backups also retain the original file bytes needed to undo a campaign import. These private recovery objects count toward the backup inventory and remain outside the campaign asset library and portable `.ottx` exports. Once an imported file has been rolled back, new backups omit its recovery copy.
+
 ```bash
 IDEMPOTENCY_KEY="$(uuidgen)"
 curl -X POST -H "Authorization: Bearer $OTTE_SESSION_TOKEN" -H "Idempotency-Key: $IDEMPOTENCY_KEY" -H "content-type: application/json" \

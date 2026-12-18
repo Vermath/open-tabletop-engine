@@ -1507,11 +1507,25 @@ function assertAssetSnapshotOptions(options: SqliteBackupOptions): void {
   }
 }
 
+/** Include private object versions that unfinished import rollbacks still need.
+ * These storage references stay out of the campaign asset library and exports. */
+export function recoveryAssets(
+  state: Pick<EngineState, "assets" | "campaignArchiveImportOperations">,
+): MapAsset[] {
+  const assets = [...state.assets];
+  for (const operation of state.campaignArchiveImportOperations) {
+    for (const step of operation.assetSteps) {
+      if (!step.rolledBackAt && step.inverseAsset) assets.push(step.inverseAsset);
+    }
+  }
+  return assets;
+}
+
 export function assetMetadataInventory(
   state: EngineState,
   provider: SqliteAssetMetadataInventory["provider"],
 ): SqliteAssetMetadataInventory {
-  return assetMetadataInventoryForAssets(state.assets, provider);
+  return assetMetadataInventoryForAssets(recoveryAssets(state), provider);
 }
 
 export function assetMetadataInventoryForAssets(

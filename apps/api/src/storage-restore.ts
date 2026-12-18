@@ -8,7 +8,7 @@ import {
   type ManagedAssetSnapshotVerification
 } from "./paired-storage-backup.js";
 import { errorMessage } from "./route-errors.js";
-import type { SqliteRestoreBackupResult } from "./sqlite-store.js";
+import { recoveryAssets, type SqliteRestoreBackupResult } from "./sqlite-store.js";
 import type { RecoveryStore } from "./storage-backup.js";
 
 interface RestoreRequest {
@@ -59,7 +59,7 @@ async function captureRollbackPoint(
 export async function restorePairedBackup(store: RecoveryStore, storage: AssetStorage, request: RestoreRequest) {
   const { backupFileName, expectedStateRevision, adminUserId, target, uploadDir, reason } = request;
   const directory = store.backupArtifactDirectory();
-  const liveAssets = structuredClone(store.state.assets);
+  const liveAssets = structuredClone(recoveryAssets(store.state));
   let rollback: Awaited<ReturnType<typeof captureRollbackPoint>>;
   let restored: SqliteRestoreBackupResult;
   try {
@@ -79,9 +79,9 @@ export async function restorePairedBackup(store: RecoveryStore, storage: AssetSt
 
   let replacedAssets: MapAsset[] = [];
   try {
-    replacedAssets = structuredClone(store.state.assets);
+    replacedAssets = structuredClone(recoveryAssets(store.state));
     const { identity, assetCount, objectCount, storedObjectCount, sizeBytes } = await restoreManagedAssetSnapshot(
-      directory, target.identity, store.state.assets, storage, { uploadDir, removeAssets: liveAssets }
+      directory, target.identity, replacedAssets, storage, { uploadDir, removeAssets: liveAssets }
     );
     return {
       ...restored, status: "passed" as const, paired: true,
@@ -102,7 +102,7 @@ export async function restorePairedBackup(store: RecoveryStore, storage: AssetSt
       errors.push(`SQLite rollback failed: ${errorMessage(rollbackError)}`);
     }
     try {
-      await restoreManagedAssetSnapshot(directory, rollback.identity, store.state.assets, storage, {
+      await restoreManagedAssetSnapshot(directory, rollback.identity, recoveryAssets(store.state), storage, {
         uploadDir, removeAssets: replacedAssets
       });
     } catch (rollbackError) {
