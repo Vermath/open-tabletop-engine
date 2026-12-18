@@ -21,6 +21,7 @@ function fixture(local = true) {
       async runWorkspaceBoundAction<T>(task: (value: WorkspaceBoundRequest) => Promise<T>,
         accept: (result: T, value: WorkspaceBoundRequest) => void | Promise<void>) {
         await accept(await task(request), request);
+        return undefined;
       }
     },
     currentSceneForMutation: (value: Scene) => value, activeSceneId: () => scene.id,
