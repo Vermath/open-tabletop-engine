@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import { test } from "./active-scene-fixture.js";
 import { button, gm, openBoard, palette } from "./map-drawing.js";
-import { expectEmberTable, tableApi } from "./table-seats.js";
+import { expectEmberTable, openGmDeviceStorage, tableApi } from "./table-seats.js";
 
 test("the device keeps map instruments across reload without retaining text, targets, erasing or applying anything", async ({ page, request, activeTestScene: scene }) => {
   test.setTimeout(105_000);
@@ -77,9 +77,7 @@ test("the device keeps map instruments across reload without retaining text, tar
   await expect(editor.getByLabel("Join corners")).not.toBeChecked();
   await expect(editor.getByLabel("Show light")).not.toBeChecked();
   await button(editor, "Close walls and lights").click();
-  await button(page, "Account").click();
-  const device = page.locator("#device-storage");
-  await device.locator("summary").click();
+  const device = await openGmDeviceStorage(page);
   await button(device, "Clear View and play settings").click();
   await button(device, "Clear from device").click();
   await expect(device.getByRole("status")).toContainText("View and play settings cleared");
