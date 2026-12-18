@@ -52,6 +52,7 @@ async function gmApi<T>(page: Page, method: "GET" | "POST" | "PATCH", path: stri
 }
 
 async function sceneSwitchFixture(page: Page) {
+  test.slow(); // Includes a login, scene creation, reload and a held snapshot.
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expectEmberTable(page);
@@ -84,9 +85,14 @@ test("scene switching retries when a realtime token edit supersedes the pending 
     await page.getByRole("button", { name: "Prep", exact: true }).click();
     const piece = page.locator('[data-token-id="tok_valen"]');
     await expect(piece).toBeVisible();
+    const calibrate = page.getByRole("button", { name: "Calibrate grid", exact: true });
+    await expect(calibrate).toBeVisible();
     const priorPosition = await piece.evaluate((element) => (element as HTMLElement).style.left);
     await target.click();
     await started;
+    // Keep scene tabs available but prevent actions on the outgoing map.
+    await expect(page.locator(".prep-primary-actions")).toHaveAttribute("inert", "");
+    await expect(calibrate).toHaveCount(0);
     const tokens = await gmApi<Array<{ id: string; x: number; updatedAt: string }>>(page, "GET", "/api/v1/scenes/scn_vault_entry/tokens");
     const token = tokens.find(({ id }) => id === "tok_valen");
     if (!token) throw new Error("The vault is missing Valen's seeded token");
@@ -95,6 +101,8 @@ test("scene switching retries when a realtime token edit supersedes the pending 
     release();
     await expect(page.getByRole("group", { name: scene.name + " interactive battle map" })).toBeVisible();
     expect(requests()).toBeGreaterThanOrEqual(2);
+    await calibrate.click();
+    await expect(page.locator(".grid-calibration-panel")).toBeVisible();
   } finally {
     release();
   }

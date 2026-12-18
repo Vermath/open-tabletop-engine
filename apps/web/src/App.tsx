@@ -3681,7 +3681,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             onToggleInspector={toggleInspector}
           />}
           <div className="workspace-scene-tools" hidden={!showScenePrepControls}>
-            <div className="button-row prep-primary-actions" aria-label="Primary preparation actions">
+            <div className="button-row prep-primary-actions" aria-label="Primary preparation actions" inert={Boolean(sceneSwitchTarget)}>
               {!blankCanvasDemoOpen && hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty} onClick={() => setUniversalVttImportOpen(true)}><Upload size={14} aria-hidden="true" /> Import map</button>}
               {!blankCanvasDemoOpen && !playerPreview.open && selectedCampaign && hasPermission("scene.create") &&
                 <PhotoMapLauncher key={`${campaignId}:${currentUserId}:${getSessionTransportEpoch()}`} disabled={sceneEditDirty} campaignId={campaignId}

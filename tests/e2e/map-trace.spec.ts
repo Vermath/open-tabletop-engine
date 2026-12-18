@@ -29,6 +29,7 @@ async function prep(page: Page, request: APIRequestContext, scene: Scene, path: 
   await page.locator(".scene-tab").filter({ hasText: scene.name }).click();
   const show = page.getByRole("button", { name: "Show scene", exact: true });
   if (await show.isVisible()) await show.click();
+  await expect(page.getByRole("group", { name: scene.name + " interactive battle map", exact: true })).toBeVisible();
   const launch = page.getByRole("button", { name: "Trace map", exact: true });
   const dialog = page.getByRole("dialog", { name: "Trace map", exact: true });
   const open = async () => {
