@@ -94,6 +94,7 @@ import { roomKeyPermissions } from "@open-tabletop/core";
 import { useDungeonBuilder } from "./dungeon/control.js";
 import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { ProfilePreferences } from "./profile-preferences.js";
+import { TextSizePreference } from "./text-size.js";
 import { saveScenePin } from "./scene-pin-client.js";
 import type { ActionMapPick } from "./action-map-target.js";
 import { useMedia } from "./use-media.js";
@@ -3500,6 +3501,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             ))}
           </nav>
           <div className="manage-category-content">
+            {profileUser && <TextSizePreference key={profileUser.id} user={profileUser} localDemo={blankCanvasDemoOpen} visible={accountOpen} />}
             {activeManageCategory === "account" && (
               <div className="manage-card-grid">
                 {accountOpen && demoSessionPicker}

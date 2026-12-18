@@ -273,7 +273,9 @@ export function WorkspaceInspectorTabs({ inspectorTabs, tab, chatUnreadCount, on
     };
     const observer = new ResizeObserver(measure);
     observer.observe(row.current);
-    observer.observe(measurement.current);
+    // The measuring strip is capped to the panel width. Its labels can still
+    // grow or shrink when the user changes text size or a font finishes loading.
+    measurement.current.querySelectorAll("[data-measure]").forEach(label => observer.observe(label));
     measure();
     return () => observer.disconnect();
   }, [choicesKey, chatUnreadCount]);

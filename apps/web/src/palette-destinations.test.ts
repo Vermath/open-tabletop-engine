@@ -50,6 +50,7 @@ describe("tool discovery", () => {
       ["my notes", "my-notes", { mode: "live", tab: "journal" }],
       ["save", "device-storage", { mode: "manage" }],
       ["storage", "device-storage", { mode: "manage" }],
+      ["font size", "text-size", { mode: "manage" }],
       ["Pact Magic", "sheet-actions", { mode: "live", tab: "actors" }],
       ["character export", "sheet-export", { mode: "live", tab: "actors" }],
       ["probability", "odds", { mode: "live", tab: "chat" }],

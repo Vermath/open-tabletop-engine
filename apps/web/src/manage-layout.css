@@ -81,6 +81,20 @@
   border-radius: 999px;
 }
 .manage-category-content { padding: 22px 26px 32px; }
+.account-box.text-size-preference {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  max-width: 858px;
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-1);
+}
+.text-size-preference > div { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.text-size-preference label { font-size: var(--type-title); font-weight: 600; }
+.text-size-preference .account-summary { margin: var(--space-1) 0 0; font-size: var(--type-body); }
+.text-size-preference select { flex: 1 1 13rem; min-width: 0; max-width: 16rem; min-height: 44px; }
 @media (max-width: 1040px) {
   .rail-manage > :not(.rail-admin) { display: none; }
   .manage-drawer-heading { padding: 10px 14px; }

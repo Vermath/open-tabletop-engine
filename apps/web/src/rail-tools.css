@@ -62,6 +62,12 @@
     min-width: 0;
   }
   .rail-play > .workspace-mode-switcher .ghost-button { flex: 1 1 0; }
+  /* At larger sizes let Account or Manage borrow room from shorter labels. */
+  :root:is([data-text-size="larger"], [data-text-size="largest"]) .rail-play > .workspace-mode-switcher .ghost-button {
+    flex-basis: max-content;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .rail-play > .workspace-mode-switcher .ghost-button,
   .rail-play > .rail-utility,
   .rail-play .rail-tools-toggle {

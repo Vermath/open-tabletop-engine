@@ -50,6 +50,7 @@ export function paletteDestinations(input: Discovery): PaletteCommand[] {
   }
 
   add("device-storage", "On this device", "Account", "save local storage drafts autosave recovery offline browser data preferences");
+  add("text-size", "Text size", "Account", "font size bigger larger largest compact readability accessibility");
   if (can("campaign.read") && can("journal.read")) {
     add("my-notes", "My notes", "Journal", "private notes notebook personal notes player notes tasks clues remember download save notes");
   }
