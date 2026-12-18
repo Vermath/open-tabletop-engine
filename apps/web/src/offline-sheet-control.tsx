@@ -8,6 +8,7 @@ export function OfflineSheetControl(source: SheetSource) {
   const ready = useOfflineShell();
   const [stored, setStored] = useState(readOfflineSheet);
   const saved = stored?.userId === source.userId ? stored : undefined;
+  const sameCharacter = saved?.actorId === source.actor.id && saved.campaignId === source.actor.campaignId;
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const saveButton = useRef<HTMLButtonElement>(null);
   const feedback = useRef<HTMLSpanElement>(null);
@@ -39,11 +40,11 @@ export function OfflineSheetControl(source: SheetSource) {
   return (
     <details className="actor-offline-sheet">
       <summary><CloudDownload size={15} aria-hidden="true" /> Offline sheet</summary>
-      <p>Keep one sheet on this device. Anyone using this browser profile can read your saved stats and dice formulas until you remove the sheet or sign out. Save again after changes.</p>
+      <p>Keep one sheet on this device. Saving remembers your campaign seat for queued actions. Anyone using this browser profile can read your stats and dice formulas until you remove the sheet or sign out. Save again after changes.</p>
       {saved && <p>Saved {saved.name} · {new Date(saved.savedAt).toLocaleString()}</p>}
       <div>
         <button className="ghost-button small" type="button" ref={saveButton} onClick={save}>
-          {saved ? saved.actorId === source.actor.id ? "Update offline sheet" : "Replace offline sheet" : "Save sheet offline"}
+          {saved ? sameCharacter ? "Update offline sheet" : "Replace offline sheet" : "Save sheet offline"}
         </button>
         {saved && <button className="ghost-button small" type="button" onClick={remove}>Remove copy</button>}
       </div>

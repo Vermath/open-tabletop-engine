@@ -1,5 +1,7 @@
 import type { Actor } from "@open-tabletop/core";
 import type { ActorCoreStatistics } from "./actor-sheet-data.js";
+import type { CampaignMemberInfo } from "./api.js";
+import { outboxSeatKey, validOutboxSeatKey } from "./table-outbox-store.js";
 import { tableStorageKey } from "./table-path.js";
 
 const key = tableStorageKey("otte:offline-sheet:1");
@@ -8,6 +10,7 @@ export interface OfflineSheet {
   actorId: string;
   campaignId: string;
   userId: string;
+  outboxSeat?: string;
   name: string;
   savedAt: number;
   vitals: Array<{ label: string; value: string }>;
@@ -18,6 +21,7 @@ export interface OfflineSheet {
 export interface SheetSource {
   actor: Pick<Actor, "id" | "name" | "type" | "campaignId" | "ownerUserId">;
   userId: string;
+  seat?: CampaignMemberInfo;
   hp?: { current?: number; max?: number };
   armor?: number;
   resources: string[];
@@ -26,8 +30,10 @@ export interface SheetSource {
 }
 
 /** Build a personal reference card. Never copy raw actors, rules metadata, assets or the campaign. */
-export function personalSheet({ actor, userId, hp, armor, stats, resources, conditions }: SheetSource): OfflineSheet | undefined {
+export function personalSheet({ actor, userId, seat, hp, armor, stats, resources, conditions }: SheetSource): OfflineSheet | undefined {
   if (!userId || actor.ownerUserId !== userId || actor.type !== "character") return undefined;
+  const outboxSeat = outboxSeatKey(seat);
+  if (seat && !validOutboxSeatKey(outboxSeat, actor.campaignId, userId)) return undefined;
   const vitals: OfflineSheet["vitals"] = [];
   const rolls: OfflineSheet["rolls"] = [];
   const roll = (label: string, formula?: string) => {
@@ -45,7 +51,7 @@ export function personalSheet({ actor, userId, hp, armor, stats, resources, cond
   }
   for (const skill of stats.skills) roll(skill.label, skill.formula);
   return {
-    actorId: actor.id, campaignId: actor.campaignId, userId,
+    actorId: actor.id, campaignId: actor.campaignId, userId, ...(outboxSeat ? { outboxSeat } : {}),
     name: actor.name, savedAt: Date.now(), vitals, tags: [...resources, ...conditions], rolls
   };
 }
@@ -54,6 +60,7 @@ function validSheet(value: unknown): value is OfflineSheet {
   if (!value || typeof value !== "object") return false;
   const card = value as OfflineSheet;
   return [card.actorId, card.campaignId, card.userId, card.name].every(text => typeof text === "string" && text.length > 0)
+    && (card.outboxSeat === undefined || validOutboxSeatKey(card.outboxSeat, card.campaignId, card.userId))
     && Number.isFinite(card.savedAt)
     && Array.isArray(card.vitals) && card.vitals.every(row => typeof row?.label === "string" && typeof row.value === "string")
     && Array.isArray(card.tags) && card.tags.every(tag => typeof tag === "string")

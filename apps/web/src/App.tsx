@@ -1467,7 +1467,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const { updateItemData, changeActorAttunement, assignItemToActor } = inventory;
   const refreshTable = (syncStatus = false) => refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus });
   const outbox = useTableOutbox({
-    campaignId, userId: currentUserId, epoch: sessionTransportEpoch, setStatus,
+    campaignId, seat: deviceSeat, userId: currentUserId, epoch: sessionTransportEpoch, setStatus,
     ready: snapshotReady && !blankCanvasDemoOpen && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId,
     connected: realtimeUiState === "connected",
     isCurrent: () => workspaceRequestIsCurrent(campaignId, currentUserId),

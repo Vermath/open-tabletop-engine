@@ -25,6 +25,7 @@ test("the installed shell serves a personal offline sheet and sends queued actio
     await page.reload();
     await expect(page.getByRole("heading", { name: "Valen Ash" })).toBeVisible();
     await expect(page.getByRole("status")).toHaveText("Offline");
+    await expect(page.getByText(/with the same seat to send them/)).toBeVisible();
     await expect(page.locator("dl")).toContainText("Armor class");
     await page.getByLabel("Message to everyone").fill("Here from the road");
     await page.getByRole("button", { name: "Queue", exact: true }).click();
@@ -108,21 +109,42 @@ test("manual sheet changes protect a newer copy and report a blocked offline rem
     await page.reload();
     const title = page.getByRole("heading", { name: "Valen · revised" });
     await expect(title).toBeVisible();
+    const message = page.getByLabel("Message to everyone");
+    const queue = page.getByRole("button", { name: "Queue", exact: true });
+    const check = page.getByRole("button", { name: /Queue Strength check/ });
+    await check.click();
+    await expect(page.getByRole("heading", { name: "Outbox · 1 queued" })).toBeVisible();
+    // As with restoring a cached page after the live table sent its last action.
+    const sent = await page.evaluate(() => {
+      const key = Object.keys(sessionStorage).find(key => key.startsWith("otte:outbox:1:"))!;
+      sessionStorage.removeItem(key);
+      return key;
+    });
+    expect(sent).toBeTruthy();
+    await message.fill("Ask before sending again");
+    await queue.click();
+    await expect(page.getByRole("alert")).toContainText("saved outbox changed");
+    await expect(message).toHaveValue("Ask before sending again");
+    expect(await page.evaluate(key => sessionStorage.getItem(key), sent)).toBeNull();
+    await page.reload();
+    await expect(title).toBeVisible();
     const latest = await page.evaluate((key) => {
-      const raw = JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), tags: ["Concentrating"] });
+      const older = { ...JSON.parse(localStorage.getItem(key)!), tags: ["Concentrating"] };
+      delete older.outboxSeat;
+      const raw = JSON.stringify(older);
       localStorage.setItem(key, raw);
       return raw;
     }, key);
-    const message = page.getByLabel("Message to everyone");
     await message.fill("Keep me in this field");
-    await page.getByRole("button", { name: "Queue", exact: true }).click();
+    await queue.click();
     await expect(page.getByRole("alert")).toContainText("saved sheet changed");
     await expect(message).toHaveValue("Keep me in this field");
-    await page.getByRole("button", { name: /Queue Strength check/ }).click();
+    await check.click();
     await expect(page.getByRole("heading", { name: "Outbox · 0 queued" })).toBeVisible();
     await page.reload();
     await expect(title).toBeVisible();
     await expect(page.getByText("Concentrating", { exact: true })).toBeVisible();
+    await expect(page.getByText(/review queued actions in Chat → Outbox/)).toBeVisible();
     await page.evaluate((key) => {
       const original = Storage.prototype.removeItem;
       Storage.prototype.removeItem = function (name: string) {

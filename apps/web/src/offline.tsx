@@ -8,7 +8,7 @@ import { NotebookEditor } from "./personal-notebook-editor.js";
 import { forgetOfflineNotebook, readOfflineNotebook } from "./offline-notebook.js";
 import { clearOfflineSheet, isCurrentOfflineSheet, readOfflineSheet, type OfflineSheet } from "./offline-sheet.js";
 import { useFocusAfterRender } from "./use-focus-after-render.js";
-import { loadOutbox, outboxLimit, storeOutbox, type OutboundAction, type PendingPost } from "./table-outbox-store.js";
+import { openOutbox, outboxLimit, type OutboundAction, type PendingPost } from "./table-outbox-store.js";
 
 function OfflineApp() {
   const [card, setCard] = useState(readOfflineSheet);
@@ -54,7 +54,7 @@ function OfflineApp() {
       </section>}
       {error && <p role="alert">{error}</p>}
       {card ? <>
-        <Character key={JSON.stringify([card.userId, card.campaignId, card.actorId, card.savedAt])} card={card} onCount={setQueued} />
+        <Character key={JSON.stringify([card.userId, card.campaignId, card.outboxSeat, card.actorId, card.savedAt])} card={card} onCount={setQueued} />
         <footer>
           <span>Copy unfinished text first. Removing the sheet leaves queued actions in this tab.</span>
           <button type="button" onClick={() => {
@@ -77,8 +77,11 @@ function OfflineApp() {
 }
 
 function Character({ card, onCount }: { card: OfflineSheet; onCount(n: number): void }) {
-  const { userId, campaignId } = card;
-  const [items, setItems] = useState(() => loadOutbox(campaignId, userId));
+  const { userId, campaignId, outboxSeat } = card;
+  // A page restored with Back may still show actions already sent by the
+  // live table. Compare against the queue we displayed, even after restore.
+  const [outbox] = useState(() => openOutbox(campaignId, userId, outboxSeat));
+  const [items, setItems] = useState(outbox.initial);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
   const [filter, setFilter] = useState("");
@@ -92,8 +95,8 @@ function Character({ card, onCount }: { card: OfflineSheet; onCount(n: number): 
       setError("Outbox full. Remove a queued action or reconnect before sending.");
       return false;
     }
-    if (!storeOutbox(campaignId, userId, posts)) {
-      setError("This browser cannot save your action. Check storage or reconnect to the table.");
+    if (!outbox.write(posts)) {
+      setError("The saved outbox changed or storage is blocked. Copy unfinished text before reopening the sheet.");
       return false;
     }
     setItems(posts);
@@ -116,7 +119,9 @@ function Character({ card, onCount }: { card: OfflineSheet; onCount(n: number): 
       </section>
       <section aria-labelledby="pending">
         <h2 id="pending">Outbox · {items.length} queued</h2>
-        <p>New actions are public. Keep this tab open and return to this campaign to send them. The server rolls your saved formulas then. No character resources are spent.</p>
+        <p>New actions are public. Keep this tab open. {outboxSeat
+          ? "Return to this campaign with the same seat to send them."
+          : "This older sheet has no saved seat. On return, review queued actions in Chat → Outbox before sending."} The server rolls your saved formulas then. No character resources are spent.</p>
         {error && <p role="alert">{error}</p>}
         <ol>{items.map((item, i) => <li key={item.idempotencyKey}>
           <span>{item.data.visibility === "public" ? "" : "Private · "}

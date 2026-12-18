@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { offlineFiles, staticImports } from "../web-bundle.js";
 import { clearOfflineSheet, isCurrentOfflineSheet, personalSheet, readOfflineSheet, reconcileOfflineSheet, saveOfflineSheet, type SheetSource } from "./offline-sheet.js";
-import { clearSession, storeSession, type SessionLoginInfo } from "./api.js";
+import { clearSession, storeSession, type CampaignMemberInfo, type SessionLoginInfo } from "./api.js";
 import type { Actor } from "@open-tabletop/core";
 
 const userId = "player";
@@ -66,6 +66,28 @@ describe("offline sheet lifecycle", () => {
     expect(clearOfflineSheet(replacement)).toBe(true);
     expect(saveOfflineSheet(first, replacement)).toBe(false);
     expect(readOfflineSheet()).toBeUndefined();
+  });
+
+  it("binds new sheets to the active owner's seat and keeps unbound older copies readable", () => {
+    const seat: CampaignMemberInfo = {
+      id: "seat", active: true, userId, role: "player", campaignId: "table", permissions: ["campaign.read", "actor.read"],
+      user: { id: userId, displayName: "Private alias", email: "owner@example.test" },
+      createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z",
+    };
+    const legacy = personalSheet(source)!;
+    expect(saveOfflineSheet(legacy)).toBe(true);
+    expect(readOfflineSheet()?.outboxSeat).toBeUndefined();
+    const bound = personalSheet({ ...source, seat })!;
+    expect(bound.outboxSeat).toBeTruthy();
+    expect(JSON.stringify(bound)).not.toMatch(/Private alias|owner@example|campaign\.read/);
+    expect(saveOfflineSheet(bound, legacy)).toBe(true);
+    expect(readOfflineSheet()).toEqual(bound);
+    expect(personalSheet({ ...source, seat: { ...seat, active: false } })).toBeUndefined();
+    expect(personalSheet({ ...source, seat: { ...seat, campaignId: "other" } })).toBeUndefined();
+    expect(personalSheet({ ...source, seat: { ...seat, userId: "other", user: { ...seat.user, id: "other" } } })).toBeUndefined();
+    expect(saveOfflineSheet({ ...bound, outboxSeat: "" }, bound)).toBe(false);
+    expect(saveOfflineSheet({ ...bound, campaignId: "other" }, bound)).toBe(false);
+    expect(readOfflineSheet()).toEqual(bound);
   });
 
   it("verifies writes and removals even when the browser silently ignores them", () => {

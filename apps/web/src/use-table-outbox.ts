@@ -1,12 +1,14 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
-import { ApiError, apiPost, getSessionTransportEpoch, getSessionUserId } from "./api.js";
+import { ApiError, apiPost, getSessionTransportEpoch, getSessionUserId, type CampaignMemberInfo } from "./api.js";
 import { createTableOutbox } from "./table-outbox.js";
+import { outboxSeatKey } from "./table-outbox-store.js";
 
 interface Options {
   campaignId: string;
   userId: string;
   epoch: number;
+  seat?: CampaignMemberInfo;
   ready: boolean;
   connected: boolean;
   isCurrent(): boolean;
@@ -16,11 +18,21 @@ interface Options {
 
 export function useTableOutbox(options: Options) {
   const { campaignId, userId, epoch, ready, connected } = options;
+  const seatKey = ready ? outboxSeatKey(options.seat) : undefined;
   const callbacks = useRef(options);
   useLayoutEffect(() => { callbacks.current = options; });
-  const outbox = useMemo(() => createTableOutbox(campaignId, userId, {
-    current: () => ready && callbacks.current.isCurrent() && getSessionUserId() === userId && getSessionTransportEpoch() === epoch,
+  const outbox = useMemo(() => createTableOutbox(campaignId, userId, seatKey, {
+    current: () => callbacks.current.ready && outboxSeatKey(callbacks.current.seat) === seatKey &&
+      callbacks.current.isCurrent() && getSessionUserId() === userId && getSessionTransportEpoch() === epoch,
     online: () => navigator.onLine,
+    allowed(item) {
+      const permissions = callbacks.current.seat?.permissions;
+      if (!permissions) return false;
+      if (item.kind === "roll") return permissions.includes("dice.roll") &&
+        (!item.data.macro?.inviteMessageId || permissions.includes("chat.read"));
+      return permissions.includes("chat.read") && permissions.includes("chat.write") &&
+        (!item.data.inlineRoll || permissions.includes("dice.roll"));
+    },
     // Keep explicit server rejections visible. Retry only loss of connectivity
     // and transient gateway failures, always using the originally stored key.
     retryable: (error) => error instanceof ApiError ? [502, 503, 504].includes(error.status)
@@ -36,7 +48,7 @@ export function useTableOutbox(options: Options) {
         if (callback.isCurrent() && getSessionTransportEpoch() === epoch) callback.setStatus("Delivered. Waiting to refresh the table.");
       });
     },
-  }), [campaignId, userId, epoch, ready]);
+  }), [campaignId, userId, epoch, seatKey]);
 
   useLayoutEffect(() => {
     if (!ready) return;

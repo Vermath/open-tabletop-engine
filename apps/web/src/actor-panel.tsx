@@ -213,9 +213,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
   const props = inputProps.token && inputProps.token.actorId !== inputProps.actor?.id
     ? { ...inputProps, actor: undefined }
     : inputProps;
-  const canManageActorRules = props.canManageActorRules ?? Boolean(
-    props.members.find((member) => member.userId === props.currentUserId)?.permissions.includes("actor.update")
-  );
+  const viewer = props.members.find((member) => member.userId === props.currentUserId);
+  const canManageActorRules = props.canManageActorRules ?? Boolean(viewer?.permissions.includes("actor.update"));
   const tokenAction = useRetryableAction(`${props.campaignId}:${props.actor?.id ?? "none"}:${props.token?.id ?? "none"}`);
   const [sheetView, setSheetView] = useState<(typeof sheetViews)[number]>("stats");
   const sheetPanelId = useId();
@@ -609,7 +608,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
             <TokenFaces key={"faces:" + props.token.id} campaignId={props.campaignId} token={props.token} assets={props.assets}
               sets={props.tokenFaceSets} change={props.onFaceChange} />}
           <TokenSightEditor key={props.token.id + ":" + props.currentUserId} scene={props.scene} token={props.token} actor={props.actor}
-            tokens={sceneTargetTokens} assets={props.assets} viewer={props.members.find((member) => member.userId === props.currentUserId)}
+            tokens={sceneTargetTokens} assets={props.assets} viewer={viewer}
             canEdit={props.canUpdateToken} save={props.updateTokenVision} />
           <div className="metric-row">
             <span>Token State</span>
@@ -1267,8 +1266,9 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
               />
             )}
             {!demoActor && !adversary && <CharacterExportControl key={`export:${actorSheetScope}`} actor={props.actor} userId={props.currentUserId} members={props.members} />}
-            {!demoActor && !adversary && coreStatistics?.actorId === props.actor.id && props.actor.ownerUserId === props.currentUserId && (
-              <OfflineSheetControl key={actorSheetScope} actor={props.actor} userId={props.currentUserId} stats={coreStatistics.stats}
+            {!demoActor && !adversary && coreStatistics?.actorId === props.actor.id && props.actor.ownerUserId === props.currentUserId
+              && viewer?.active && viewer.campaignId === props.campaignId && (
+              <OfflineSheetControl key={actorSheetScope} actor={props.actor} userId={props.currentUserId} seat={viewer} stats={coreStatistics.stats}
                 hp={hp} armor={armorClass?.value} resources={resources} conditions={conditions} />
             )}
             {props.actor.systemId === "dnd-5e-srd" && (
