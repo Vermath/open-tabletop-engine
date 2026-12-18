@@ -133,6 +133,15 @@ describe("card art, seats and editor", () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it("reserves space for every unfinished card before enabling another design", () => {
+    const cards: CustomCard[] = Array.from({ length: 200 }, (_, i) => ({ name: "Card " + i, symbol: "eye", copies: i === 199 ? 0 : 1 }));
+    const source: CardDeck = { ...deck, drawCount: 200, size: 200, contents: { kind: "custom", cards } };
+    const editor = renderToStaticMarkup(<CardDeckEditor source={source} latest={source} busy={false} submit={vi.fn()} cancel={vi.fn()} />);
+    expect(editor).toContain("200 / 200 cards");
+    expect(editor).toMatch(/<button class="ghost-button" type="button" disabled[^>]*><svg[^>]*lucide-plus/);
+    expect(validDeckDraft(initialDeck(source))).toBe(true);
+  });
+
   it("keeps an unfinished private edit readable but blocks save and deletion after a public revision", () => {
     const live: CardDeck = { ...deck, contents: { kind: "standard", jokers: false }, kind: "standard", updatedAt: "2026-12-05T12:00:00Z" };
     const input = { ...initialDeck(live), name: "GM notes", visibility: "gm_only",

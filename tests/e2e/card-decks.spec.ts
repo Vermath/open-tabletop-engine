@@ -309,6 +309,16 @@ test("a GM resumes deck edits on reload and clears only confirmed saves or delet
       key.includes("otte:draft:deck:") && key.endsWith(":edit:" + encodeURIComponent(deckId)));
     return entry ? JSON.parse(entry[1]).value : null;
   }, id);
+  const blockNextClear = () => page.evaluate((deckId) => {
+    const remove = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (key) {
+      if (this === localStorage && key.includes("otte:draft:deck:") && key.endsWith(":edit:" + encodeURIComponent(deckId))) {
+        Storage.prototype.removeItem = remove;
+        throw new DOMException("Removal blocked", "SecurityError");
+      }
+      remove.call(this, key);
+    };
+  }, id);
   const title = gm.dialog.getByLabel("Deck name", { exact: true });
   const text = gm.dialog.getByRole("textbox", { name: "Card text", exact: true });
   async function edit() {
@@ -344,6 +354,38 @@ test("a GM resumes deck edits on reload and clears only confirmed saves or delet
     await expect(gm.dialog.getByText("Deck saved", { exact: true })).toBeVisible();
     expect(await live()).toMatchObject(input);
     await expect.poll(stored).toBeNull();
+
+    await gm.button("Edit deck").click();
+    await gm.dialog.getByRole("spinbutton", { name: "Copies" }).fill("");
+    await gm.dialog.getByText("Import cards or paste a list", { exact: true }).click();
+    await gm.dialog.getByRole("textbox", { name: "Card list" }).fill(Array.from({ length: 200 }, (_, i) => "Card " + i).join("\n"));
+    await expect(gm.button("Add to draft")).toBeDisabled();
+    await expect(gm.button("Replace draft cards")).toBeEnabled();
+    await blockNextClear();
+    await gm.button("Discard draft").click();
+    await expect(gm.dialog.getByRole("alert")).toContainText("Could not update the draft on this device");
+    await expect(gm.dialog.getByRole("spinbutton", { name: "Copies" })).toHaveValue("");
+    expect(await stored()).toMatchObject({ input: { contents: { cards: [{ ...card, text: newText, copies: 0 }] } } });
+    await gm.button("Discard draft").click();
+    await expect(gm.button("Edit deck")).toBeVisible();
+    expect(await stored()).toBeNull();
+
+    // A host success and a device failure have different recovery actions.
+    const finalName = name + " final";
+    await gm.button("Edit deck").click();
+    await title.fill(finalName);
+    await blockNextClear();
+    await gm.button("Save deck").click();
+    await expect(gm.dialog.getByRole("alert")).toContainText("Deck saved on the host. Could not clear the local draft.");
+    expect(await stored()).toMatchObject({ input: { name: finalName } });
+    const saved = await live();
+    expect(saved.name).toBe(finalName);
+    await gm.button("Edit deck").click();
+    await expect(gm.button("Save deck")).toBeDisabled();
+    await gm.button("Discard draft").click();
+    await expect(gm.button("Edit deck")).toBeVisible();
+    expect(await stored()).toBeNull();
+    expect((await live()).updatedAt).toEqual(saved.updatedAt);
 
     await gm.button("Edit deck").click();
     await title.fill(name + " unsaved");

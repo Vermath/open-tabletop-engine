@@ -109,7 +109,7 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
   draftKey?: string;
   busy: boolean;
   cancel(): void;
-  submit(mutation: CardDeckMutation): Promise<boolean>;
+  submit(mutation: CardDeckMutation, clearDraft: () => boolean): Promise<boolean>;
 }) {
   const device = useCollectionDraft(draftKey, () => initialDeck(source), validDeckDraft, source);
   const { draft, pending } = device;
@@ -131,7 +131,8 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
       contents: next === "custom" ? { kind: next, cards: alternate.current.cards } : { kind: next, jokers: alternate.current.jokers },
     });
   }
-  const total = kind === "custom" ? cards.reduce((sum, item) => sum + item.copies, 0) : jokers ? 54 : 52;
+  // Each retained design needs a slot in the recoverable draft, even with blank Copies.
+  const total = kind === "custom" ? cards.reduce((sum, item) => sum + Math.max(1, item.copies), 0) : jokers ? 54 : 52;
   const locked = source && (source.drawCount < source.size || !!source.scores?.length);
   const stale = !!source && (device.stale || !latest?.contents || source.id !== latest.id ||
     source.updatedAt !== latest.updatedAt || source.visibility !== latest.visibility);
@@ -140,7 +141,7 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
   const deleting = deleteRequested && !readOnly;
   const blocked = busy || stale || conflict || (!source && !draftKey);
   const invalid = !name.trim() || (kind === "custom" && (total > maxCards || !cards.every(validCard)));
-  async function commit(operation: "save" | "delete") {
+  function commit(operation: "save" | "delete") {
     if (blocked) return;
     if (operation === "delete" && (!source || !deleting)) return;
     if (operation === "save" && (deleting || invalid)) return;
@@ -148,13 +149,11 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
     if (source) {
       if (!device.prepareEdit()) return;
       const target = { deckId: source.id, expectedUpdatedAt: source.updatedAt };
-      const applied = await submit(operation === "delete" ? { kind: "delete", ...target }
-        : { kind: "action", ...target, action: { type: "edit", input } });
-      if (applied) device.discard();
-      return;
+      return submit(operation === "delete" ? { kind: "delete", ...target }
+        : { kind: "action", ...target, action: { type: "edit", input } }, device.discard);
     }
     const attempt = device.prepare();
-    if (attempt && await submit({ kind: "create", input, creation: attempt.creation })) attempt.confirm();
+    if (attempt) return submit({ kind: "create", input, creation: attempt.creation }, attempt.confirm);
   }
   return <form className="deck-editor" onSubmit={(event) => { event.preventDefault(); void commit("save"); }}>
     <div className="deck-editor-fields">
@@ -164,7 +163,7 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
           <DeviceDraftNotice status={device.status} />
           {source && (readOnly || device.status === "failed") && <button className="ghost-button" type="button"
             onClick={() => downloadBlob("card-deck-draft.json", new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" }))}>Download draft JSON</button>}
-          {!pending && !(source && conflict) && <button className="ghost-button" type="button" onClick={() => { device.discard(); cancel(); }}>Discard draft</button>}
+          {!pending && !conflict && <button className="ghost-button" type="button" onClick={() => { if (device.discard()) cancel(); }}>Discard draft</button>}
         </div>}
         <div>
           <div className="deck-label">Card back</div>

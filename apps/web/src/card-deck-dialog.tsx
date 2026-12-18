@@ -49,7 +49,7 @@ export default function CardDeckDialog({ decks, members, canManage, canPlay, mut
     setStatus("");
   }
 
-  async function submit(mutation: CardDeckMutation) {
+  async function submit(mutation: CardDeckMutation, clearDraft?: () => boolean) {
     if (pending.current) return false;
     let applied = false;
     pending.current = true;
@@ -65,6 +65,10 @@ export default function CardDeckDialog({ decks, members, canManage, canPlay, mut
         edit(undefined);
         setStatus(mutation.kind === "create" ? mutation.creation?.replayOnly ? "Deck save confirmed" : "Deck shuffled and ready"
           : mutation.kind === "delete" ? "Deck deleted" : messages[mutation.action.type]);
+        if (clearDraft && !clearDraft()) {
+          const confirmed = mutation.kind === "delete" ? "Deck deleted" : "Deck saved";
+          setError(confirmed + " on the host. Could not clear the local draft. Check Manage → Account → On this device.");
+        }
       });
     } catch (cause) { setError(errorMessage(cause)); }
     finally { pending.current = false; setBusy(false); }

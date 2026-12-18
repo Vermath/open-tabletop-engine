@@ -8,7 +8,9 @@ This seat remembers your deck choice on this device. An active blind round opens
 
 **New deck** and each **Edit deck** keep separate [device drafts](chat-replies.md#recover-a-draft) for this campaign and seat. Closing the editor, choosing **Cancel** or reloading keeps a saved draft. Reopen the same editor to resume. Drafts contain the current design, including imported cards once you apply them, and the original revision for edits. Switching to playing cards removes custom faces from the saved draft. Private hands, scores, trades and draw order stay out of drafts.
 
-**Create deck** and **Save deck** write to the campaign database. A confirmed save or deletion clears that draft. **Discard draft** drops your local changes without changing the campaign. If the browser cannot save a draft, keep the editor open until the campaign confirms your save.
+**Create deck** and **Save deck** write to the campaign database. A confirmed save or deletion clears the matching draft. **Discard draft** drops your local changes without changing the campaign. If the browser cannot save a draft, keep the editor open until the campaign confirms your save.
+
+If **Discard draft** fails, your work stays in the editor. Check browser storage access and try again. If the host confirms a save or deletion but the local copy remains, the campaign change is complete. Review any remaining work before clearing it. [Manage → Account → On this device](device-storage.md) can clear a whole category, including drafts for other decks.
 
 A play, deal or another GM’s edit changes the deck revision. You can still inspect your older draft, but saving or deleting from it is blocked. **Download draft JSON** keeps a reference copy, including unfinished cards. For reusable custom cards, export CSV or TSV. Choose **Discard draft** and reopen **Edit deck** to review the live design and visibility before reapplying changes. If another tab changed the device copy, download the work in this editor before closing and reopening to see that copy.
 
@@ -56,7 +58,7 @@ The Key,"Open a door, then name who waits beyond.",key,2
 Last Ember,Trade a possession for one more chance.,flame,1
 ```
 
-Available symbols are `star`, `moon`, `sun`, `leaf`, `flame`, `eye`, `key`, `crown`, `sword` and `gem`. Names allow 80 characters, text allows 240 and the deck holds up to 200 cards including copies. Review the count before adding or replacing draft cards. Save to apply the draft.
+Available symbols are `star`, `moon`, `sun`, `leaf`, `flame`, `eye`, `key`, `crown`, `sword` and `gem`. Names allow 80 characters, text allows 240 and the deck holds up to 200 cards including copies. Each existing design reserves at least one card, even if **Copies** is blank. Review the count before choosing **Add to draft** or **Replace draft cards**. Save to apply the draft.
 
 **Export CSV** and **Export TSV** download only the custom card designs and copy counts. The editor prefixes formula-like values with an apostrophe for spreadsheet use and reverses the escape on import. Campaign archives and duplicates also carry deck settings. Importing a deck starts a fresh shuffle with empty hands, table and discard pile. A normal reconnect or restart with persistent storage restores the live game. The hosting operator has access to saved server data.
 
