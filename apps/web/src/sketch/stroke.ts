@@ -81,13 +81,37 @@ export function drawingLabel(text?: string) {
   return text && text !== "Drawing" ? text : undefined;
 }
 
+/** Use the same placement for painting and hit testing near map edges. */
+export function labelPlacement(scene: Pick<Scene, "width" | "height">, anchor: VisionPoint, text: string, pixel: number) {
+  const estimated = Math.max(1, Array.from(text).length) * 8 * pixel;
+  const width = Math.min(scene.width * .9, estimated);
+  const x = Math.max(3 * pixel, Math.min(scene.width - width - 4 * pixel, anchor.x + 6 * pixel));
+  const y = Math.min(scene.height - 4 * pixel, anchor.y < 27 * pixel ? anchor.y + 21 * pixel : anchor.y - 9 * pixel);
+  return { x, y, width, textLength: estimated > width ? width : undefined };
+}
+
+/** A repeated endpoint closes a contour or traces an arrowhead. A single
+ * move handle avoids overlapping controls that tear apart the shared tip. */
+export function hasJoinedTip(points: VisionPoint[]) {
+  const end = points.at(-1);
+  return !!end && points.some((p, i) => i < points.length - 1 && p.x === end.x && p.y === end.y);
+}
+
 /** Erase one visible stroke, using a constant screen-space hit area at any
  * zoom. Templates and pings can never be erased by this brush. */
-export function drawingUnderPoint(annotations: SceneAnnotation[], target: VisionPoint, pixel: number) {
+export function drawingUnderPoint(scene: Pick<Scene, "width" | "height">, annotations: SceneAnnotation[], target: VisionPoint, pixel: number) {
   let chosen: SceneAnnotation | undefined;
   let closest = pixel * 10;
   for (const mark of annotations) {
-    if (mark.kind !== "drawing") continue;
+    if (mark.kind !== "drawing" || !mark.points[0]) continue;
+    const label = drawingLabel(mark.label);
+    if (label) {
+      const { x, y, width } = labelPlacement(scene, mark.points[0], label, pixel);
+      if (target.x >= x && target.x <= x + width && target.y >= y - 14 * pixel && target.y <= y + 3 * pixel) {
+        chosen = mark;
+        closest = 0;
+      }
+    }
     for (let i = 0; i < mark.points.length; i++) {
       const point = mark.points[i]!;
       const d = segmentDistance(target, mark.points[i - 1] ?? point, point);

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DrawingPalette } from "./palette.js";
 import { DrawingStroke } from "./marks.js";
-import { appendInk, drawingUnderPoint, sketchPath, type DrawingStyle } from "./stroke.js";
+import { appendInk, drawingUnderPoint, hasJoinedTip, labelPlacement, sketchPath, type DrawingStyle } from "./stroke.js";
 
 const map = { ...seedState().scenes[0]!, width: 805, height: 603, gridType: "square" as const, gridSize: 50, gridOrigin: { x: 13.5, y: 6.25 } };
 const brush: DrawingStyle = { shape: "ink", color: "#34d399", temporary: false, snap: false, label: "Cross here" };
@@ -54,10 +54,28 @@ describe("tactical drawing paths", () => {
   it("picks the closest visible stroke and breaks ties in paint order, never touching templates", () => {
     const p = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const marks: SceneAnnotation[] = [mark, { ...mark, id: "last" }, { ...mark, id: "template", kind: "template" }];
-    expect(drawingUnderPoint(marks, p, 1)?.id).toBe("last");
-    expect(drawingUnderPoint(marks, { x: p.x + 12, y: p.y }, 1)?.id).toBe("last");
-    expect(drawingUnderPoint(marks, { x: p.x + 12, y: p.y }, .25)).toBeUndefined();
-    expect(drawingUnderPoint(marks.slice(2), p, 1)).toBeUndefined();
+    expect(drawingUnderPoint(map, marks, p, 1)?.id).toBe("last");
+    expect(drawingUnderPoint(map, marks, { x: p.x + 12, y: p.y }, 1)?.id).toBe("last");
+    expect(drawingUnderPoint(map, marks, { x: p.x + 12, y: p.y }, .25)).toBeUndefined();
+    expect(drawingUnderPoint(map, marks.slice(2), p, 1)).toBeUndefined();
+  });
+
+  it("keeps labels near the edge tappable across zoom levels", () => {
+    const anchor = { x: map.width - 1, y: 0 }, label = "Hold the ledge";
+    const marks = [{ ...mark, label, points: [anchor, anchor] }];
+    for (const pixel of [.5, 1, 3, 8]) {
+      const box = labelPlacement(map, anchor, label, pixel);
+      expect(box.x).toBeGreaterThan(0);
+      expect(box.x + box.width).toBeLessThan(map.width);
+      expect(drawingUnderPoint(map, marks, { x: box.x + 15 * pixel, y: box.y - 7 * pixel }, pixel)).toBe(marks[0]);
+    }
+  });
+
+  it("avoids separating a shared endpoint or overlapping editing handles", () => {
+    for (const shape of ["label", "ring", "box", "arrow", "route"] as const) {
+      expect(hasJoinedTip(sketchPath(map, [a, b], { ...brush, shape }))).toBe(true);
+    }
+    expect(hasJoinedTip([a, b])).toBe(false);
   });
 
   it("uses a single anchor for labels, escapes text and suppresses the legacy generic label", () => {

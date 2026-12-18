@@ -5,7 +5,7 @@ import { assetBlobUrl } from "./api.js";
 import { isMapVideoMimeType, isSceneWeather } from "@open-tabletop/core";
 import { MapEffects } from "./map-effects.js";
 import { DrawingStroke, PartySketches } from "./sketch/marks.js";
-import { appendInk, drawingUnderPoint, sketchPath, type DrawingStyle } from "./sketch/stroke.js";
+import { appendInk, drawingUnderPoint, hasJoinedTip, sketchPath, type DrawingStyle } from "./sketch/stroke.js";
 import type { TableSignals } from "./table-signals.js";
 import { AnimatedMap } from "./animated-map.js";
 import { mapHasMotion, useBoardMotionPaused } from "./scene-motion.js";
@@ -1391,7 +1391,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     }
     if (style.shape === "eraser") {
       const cursor = draft.points.at(-1)!;
-      const target = drawingUnderPoint(renderedAnnotations, cursor, drawingPixel);
+      const target = drawingUnderPoint(props.scene, renderedAnnotations, cursor, drawingPixel);
       return <>
         {target && <DrawingStroke scene={props.scene} pixel={drawingPixel} points={target.points} label={target.label} color={target.color} erase />}
         <circle cx={cursor.x} cy={cursor.y} r={drawingPixel * 10} fill="none" stroke="var(--red)" strokeWidth={drawingPixel * 2} />
@@ -1404,7 +1404,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   function eraseDrawing(point: VisionPoint) {
     const erase = props.onEraseDrawing;
     if (!erase || !props.canUpdateAnnotations || props.drawing?.temporary) return;
-    const target = drawingUnderPoint(renderedAnnotations, point, drawingPixel);
+    const target = drawingUnderPoint(props.scene, renderedAnnotations, point, drawingPixel);
     if (!target) { setKeyboardStatus("No saved drawing here"); return; }
     void mutationAction.runAction("Erase drawing", () => erase(target));
   }
@@ -2325,6 +2325,10 @@ export function annotationHandlePoint(annotation: SceneAnnotation): VisionPoint 
   if (annotation.points.length === 0) return undefined;
   // Circle templates are grabbed where users expect: at the circle's center.
   if (isCircleTemplateAnnotation(annotation) && annotation.points[0]) return annotation.points[0];
+  if (annotation.kind === "drawing" && hasJoinedTip(annotation.points)) {
+    const xs = annotation.points.map((point) => point.x), ys = annotation.points.map((point) => point.y);
+    return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+  }
   const total = annotation.points.reduce(
     (sum, point) => ({ x: sum.x + point.x, y: sum.y + point.y }),
     { x: 0, y: 0 }
@@ -2347,7 +2351,7 @@ export function annotationEditHandles(annotation: SceneAnnotation): Array<{ id: 
     }
     handles.push({ id: "end", label: "Edit end", mode: "point", pointIndex: 1, point: annotation.points[1]! });
   }
-  if (annotation.kind === "drawing" && annotation.points.length >= 2) {
+  if (annotation.kind === "drawing" && annotation.points.length >= 2 && !hasJoinedTip(annotation.points)) {
     const endIndex = annotation.points.length - 1;
     const middleIndex = Math.floor(endIndex / 2);
     handles.push(

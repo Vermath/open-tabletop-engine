@@ -1,7 +1,7 @@
 import { castFitsScene, sketchDurationSeconds, type MapSketch, type Scene, type VisionPoint } from "@open-tabletop/core";
 import { useLayoutEffect, useState } from "react";
 import type { TableSignals } from "../table-signals.js";
-import { drawingLabel } from "./stroke.js";
+import { drawingLabel, labelPlacement } from "./stroke.js";
 import "./sketch.css";
 
 interface StrokeProps {
@@ -18,15 +18,13 @@ export function DrawingStroke({ scene, pixel, points, color, label, sender, eras
   const anchor = points[0];
   if (!anchor) return null;
   const text = sender ?? drawingLabel(label);
-  const width = Math.min(scene.width * .9, Math.max(1, Array.from(text ?? "").length) * 8 * pixel);
-  const x = Math.max(3 * pixel, Math.min(scene.width - width - 4 * pixel, anchor.x + 6 * pixel));
-  const y = Math.min(scene.height - 4 * pixel, anchor.y < 27 * pixel ? anchor.y + 21 * pixel : anchor.y - 9 * pixel);
+  const placement = text && labelPlacement(scene, anchor, text, pixel);
   const coords = points.map((point) => point.x + "," + point.y).join(" ");
   return <g className={"scene-annotation drawing" + (erase ? " erase" : "")} style={{ color: erase ? "var(--red)" : color }}>
     <polyline className="sketch-outline" points={coords} />
     <polyline points={coords} />
-    {text && <text x={x} y={y} style={{ fontSize: 13 * pixel, strokeWidth: 4 * pixel }}
-      lengthAdjust="spacingAndGlyphs" textLength={text.length * 8 * pixel > width ? width : undefined}>{text}</text>}
+    {placement && <text x={placement.x} y={placement.y} style={{ fontSize: 13 * pixel, strokeWidth: 4 * pixel }}
+      lengthAdjust="spacingAndGlyphs" textLength={placement.textLength}>{text}</text>}
   </g>;
 }
 
