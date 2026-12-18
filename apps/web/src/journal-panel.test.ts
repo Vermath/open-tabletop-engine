@@ -8,6 +8,7 @@ import { currentJournalBacklinks, clearJournalDraftAfterConfirmedSave, JournalEn
 import { removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
+import { journalWriterAccess } from "./journal-commands.js";
 
 const draftMember: CampaignMemberInfo = {
   id: "seat-a", campaignId: "campaign-a", userId: "user-a", role: "gm", active: true, user: { id: "user-a", displayName: "GM" },
@@ -16,6 +17,52 @@ const draftMember: CampaignMemberInfo = {
 };
 
 describe("journal visibility targeting", () => {
+  const writer: CampaignMemberInfo = {
+    ...draftMember, role: "player", permissions: ["campaign.read", "journal.read", "journal.create", "journal.update"],
+  };
+
+  it("keeps the GM audience by default and points a player to My notes before submitting", () => {
+    const render = (member: CampaignMemberInfo) => renderToStaticMarkup(createElement(JournalPanel, {
+      campaignId: member.campaignId, currentUserId: member.userId, members: [member],
+      notebook: { session: new Map(), scenes: [], openActor() {}, openScene() {} }, onOpenJournal() {},
+      journals: [], actors: [], linkTargets: [], canCreate: true, canUpdate: true, canDelete: false,
+      canReadHistory: member.permissions.includes("journal.readSecret"), canCanonReview: false,
+      onCreate: async () => undefined, onUpdate: async () => undefined, onDelete: async () => undefined,
+      onGenerateRecap: async () => undefined, onCanonReview: async () => undefined,
+    }));
+    const player = render(writer);
+    expect(player).toMatch(/<option value="gm_only" selected="">GM only/);
+    expect(player).toContain("This record goes to GMs.");
+    expect(player).toContain("For private writing, use <strong>My notes</strong>");
+    expect(render(draftMember)).not.toContain("This record goes to GMs.");
+  });
+
+  it("warns an editor before saving outside their audience and allows the choice", () => {
+    const render = (visibleToUserIds: string[]) => renderToStaticMarkup(createElement(JournalEntryEditor, {
+      campaignId: writer.campaignId, currentUserId: writer.userId, members: [writer],
+      journal: {
+        id: "message", campaignId: writer.campaignId, title: "Clue", body: "", visibility: "specific_players",
+        visibleToUserIds, visibleToActorIds: [], tags: [], createdAt: writer.createdAt, updatedAt: writer.updatedAt,
+        createdBy: writer.userId, updatedBy: writer.userId,
+      },
+      folders: [], actors: [], linkTargets: [], busy: false, onSave: async () => true, onSaved() {}, onCancel() {},
+    }));
+    const hidden = render(["friend"]);
+    expect(hidden).toContain("You won’t see it in your journal after saving.");
+    expect(hidden).toMatch(/<button class="primary-button" type="submit">/);
+    expect(render([writer.userId])).not.toContain("after saving.");
+  });
+
+  it("requires journal read, looks only at the active audience and matches owners in this campaign", () => {
+    const hero = { id: "hero", campaignId: writer.campaignId, ownerUserId: writer.userId };
+    const audience = { visibility: "specific_characters" as const, visibleToUserIds: [writer.userId], visibleToActorIds: [hero.id] };
+    expect(journalWriterAccess(audience, writer, [hero])).toBe("readable");
+    expect(journalWriterAccess(audience, writer, [{ ...hero, campaignId: "elsewhere" }])).toBe("specific_characters");
+    expect(journalWriterAccess(audience, draftMember, [])).toBe("readable");
+    expect(journalWriterAccess({ ...audience, visibility: "public" }, writer, [])).toBe("readable");
+    expect(journalWriterAccess(audience, { ...writer, permissions: ["journal.readSecret"] }, [hero])).toBe("unavailable");
+  });
+
   it("requires a matching target for scoped visibility", () => {
     expect(journalVisibilityHasTargets("public", [], [])).toBe(true);
     expect(journalVisibilityHasTargets("gm_only", [], [])).toBe(true);

@@ -1,5 +1,5 @@
-import type { JournalEntityLink, JournalEntityType, JournalEntry, Visibility } from "@open-tabletop/core";
-import { apiDelete, apiPatch } from "./api.js";
+import type { Actor, JournalEntityLink, JournalEntityType, JournalEntry, Visibility } from "@open-tabletop/core";
+import { apiDelete, apiPatch, type CampaignMemberInfo } from "./api.js";
 import { opaqueMutationKey } from "./shared-mutation.js";
 
 export interface JournalLinkTargetOption {
@@ -22,6 +22,21 @@ export interface JournalDraft {
 }
 
 export type JournalCreateOptions = Omit<JournalDraft, "expectedUpdatedAt"> & { idempotencyKey: string };
+
+/** Writing a shared record grants no extra reading rights. Character access
+ * follows the current owner, even if the writer used to own the character. */
+export function journalWriterAccess(
+  entry: Pick<JournalDraft, "visibility" | "visibleToUserIds" | "visibleToActorIds">,
+  seat: CampaignMemberInfo | undefined,
+  actors: readonly Pick<Actor, "id" | "campaignId" | "ownerUserId">[],
+) {
+  if (!seat?.active || seat.userId !== seat.user.id || !seat.permissions.includes("journal.read")) return "unavailable";
+  if (seat.permissions.includes("journal.readSecret") || entry.visibility === "public") return "readable";
+  if (entry.visibility === "specific_players" && entry.visibleToUserIds.includes(seat.userId)) return "readable";
+  if (entry.visibility === "specific_characters" && actors.some((actor) => actor.campaignId === seat.campaignId &&
+    actor.ownerUserId === seat.userId && entry.visibleToActorIds.includes(actor.id))) return "readable";
+  return entry.visibility;
+}
 
 export function journalDraftPayload(input: JournalDraft) {
   return {
