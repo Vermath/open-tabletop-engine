@@ -48,6 +48,10 @@ for (const viewport of [
       const railControls = page.locator(".workspace-mode-switcher button:visible, .rail-tools-toggle, .rail > .rail-utility");
       await expect(railControls).toHaveCount(6);
       await expectUnclippedLabels(railControls);
+      await expect.poll(() => railControls.evaluateAll(controls => {
+        const tops = controls.map(button => button.getBoundingClientRect().top);
+        return Math.max(...tops) - Math.min(...tops);
+      })).toBeLessThan(1);
       const unreachable = await railControls.evaluateAll((controls) => controls.flatMap((control) => {
         const box = control.getBoundingClientRect();
         const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
