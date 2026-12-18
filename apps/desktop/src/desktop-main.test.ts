@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,7 +21,7 @@ const startup = vi.hoisted(() => ({
   closeWeb: vi.fn(),
   loadURL: vi.fn(),
   exit: vi.fn(),
-  onApp: vi.fn<(name: string, listener: () => void) => void>(),
+  onApp: vi.fn<(name: string, listener: (event?: { preventDefault(): void }) => void) => void>(),
   createWindow: vi.fn<(window: EventEmitter & { show(): void }) => void>(),
 }));
 
@@ -88,6 +88,37 @@ afterEach(() => {
 });
 
 describe("desktop runtime startup", () => {
+  it("starts a fresh local profile without starting Electron", async () => {
+    vi.stubEnv("OTTE_ASSET_URL_SIGNING_SECRET", "");
+    const { desktopDataPaths, shutdownDesktopResources } = await import("./desktop-runtime.js");
+    const { startLocalHost } = await import("./local-host.js");
+    const paths = desktopDataPaths(join(startup.profile, "local table"));
+    const root = join(startup.profile, "web");
+    const retry = vi.fn(async () => false);
+    const host = await startLocalHost(paths, root, retry);
+    try {
+      expect(host?.web.url).toBe(startup.webUrl);
+      expect(host?.api.url).toBe(startup.apiUrl);
+      expect(startup.events).toEqual(["web", "api"]);
+      expect(startup.onApp).not.toHaveBeenCalled();
+      expect(retry).not.toHaveBeenCalled();
+      expect(startup.webOptions).toMatchObject({ root, apiBaseUrl: startup.apiUrl, host: "127.0.0.1" });
+      expect(startup.startApi).toHaveBeenCalledWith(expect.objectContaining({
+        host: "127.0.0.1", port: 0, sqlitePath: paths.sqlitePath, uploadDir: paths.uploadDir, pluginRoot: paths.pluginDir,
+      }));
+      for (const dir of [paths.dataDir, paths.uploadDir, paths.pluginDir, paths.logsDir, paths.backupsDir]) {
+        expect(statSync(dir).isDirectory()).toBe(true);
+      }
+      const key = readFileSync(join(paths.dataDir, "asset-url-signing.key"), "utf8").trim();
+      expect(key).toMatch(/^[a-f0-9]{64}$/);
+      expect(startup.apiEnv?.OTTE_ASSET_URL_SIGNING_SECRET).toBe(key);
+    } finally {
+      if (host) await shutdownDesktopResources(host);
+    }
+    expect(startup.closeWeb).toHaveBeenCalledOnce();
+    expect(startup.closeApi).toHaveBeenCalledOnce();
+  });
+
   it.each(["", "https://public.example.test"])("binds and trusts the exact renderer origin before API startup, preserving configured origin %j", async (configuredOrigin) => {
     vi.stubEnv("OTTE_WEB_ORIGIN", configuredOrigin);
     vi.stubEnv("OTTE_PUBLIC_URL", configuredOrigin);
@@ -185,11 +216,26 @@ describe("desktop runtime startup", () => {
     expect(readFileSync(path, "utf8")).toBe(value);
   });
 
-  it("closes the bound web server when API startup fails before creating a window", async () => {
+  it("closes both runtimes if the desktop quits during API startup", async () => {
+    startup.startApi.mockImplementationOnce(async () => {
+      const beforeQuit = startup.onApp.mock.calls.find(([name]) => name === "before-quit")![1];
+      beforeQuit({ preventDefault: vi.fn() });
+      return { url: startup.apiUrl, close: startup.closeApi };
+    });
+
+    await import("./main.js");
+    await vi.waitFor(() => expect(startup.closeApi).toHaveBeenCalledOnce());
+    expect(startup.closeWeb).toHaveBeenCalledOnce();
+    expect(startup.createWindow).not.toHaveBeenCalled();
+    expect(startup.quit).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])("closes the bound web server when API startup fails (close failure %s)", async (closeFails) => {
     vi.stubEnv("OTTE_WEB_ORIGIN", "");
     vi.stubEnv("OTTE_CORS_ALLOWED_ORIGINS", "");
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     startup.startApi.mockRejectedValueOnce(new Error("API startup fixture failure"));
+    if (closeFails) startup.closeWeb.mockRejectedValueOnce(new Error("web close fixture failure"));
 
     await import("./main.js");
     await vi.waitFor(() => expect(startup.exit).toHaveBeenCalledWith(1));
@@ -198,6 +244,8 @@ describe("desktop runtime startup", () => {
     expect(startup.closeApi).not.toHaveBeenCalled();
     expect(startup.createWindow).not.toHaveBeenCalled();
     expect(startup.loadURL).not.toHaveBeenCalled();
-    expect(readFileSync(join(startup.profile, "logs", "startup-error.log"), "utf8")).toContain("API startup fixture failure");
+    const log = readFileSync(join(startup.profile, "logs", "startup-error.log"), "utf8");
+    expect(log).toContain("API startup fixture failure");
+    if (closeFails) expect(log).toContain("Shutdown failures:\n- web: web close fixture failure");
   });
 });
