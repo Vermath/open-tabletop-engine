@@ -7,6 +7,8 @@ const ChatLogDialog = lazy(() => import("./chat-log-dialog.js"));
 
 export interface ChatLogProps {
   campaignId: string;
+  currentUserId: string;
+  canModerate: boolean;
   messages: readonly ChatMessage[];
   memberNames: ReadonlyMap<string, string>;
   concealedRollIds: ReadonlySet<string>;

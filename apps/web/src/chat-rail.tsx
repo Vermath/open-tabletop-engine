@@ -251,7 +251,8 @@ function CampaignChatRail(props: ChatRailProps) {
           {macros && <button type="button" className="card-deck-launcher" aria-haspopup="dialog" onClick={macros.open}>
             <Dices size={15} aria-hidden="true" /> Macros
           </button>}
-          {props.onExportHistory && <ChatLogLauncher key={props.currentUserId} campaignId={props.campaignId}
+          {props.onExportHistory && <ChatLogLauncher key={props.tableControlsKey ?? props.currentUserId} campaignId={props.campaignId}
+            currentUserId={props.currentUserId} canModerate={props.canModerate}
             messages={props.messages} memberNames={memberNames} concealedRollIds={props.concealedRollIds} onExport={props.onExportHistory}
             onJump={(messageId) => {
               const id = campaignSearchAnchorId("chat", messageId);
@@ -361,7 +362,7 @@ function CampaignChatRail(props: ChatRailProps) {
         </button>
       )}
       <ChatComposer command={props.command} setCommand={props.setCommand} replyTarget={props.replyTarget && visibleMessage(props.replyTarget) ? props.replyTarget : undefined}
-        key={props.currentUserId} inputId={messageInputId} whisper={whisper}
+        key={props.tableControlsKey ?? props.currentUserId} inputId={messageInputId} whisper={whisper}
         speaker={props.speaker} speakerOptions={props.speakerOptions} onSpeakAs={props.canWrite ? props.onSpeakAs : undefined}
         pickingSpeaker={pickingSpeaker} pickSpeaker={(open) => setPickerUserId(open ? props.currentUserId : undefined)}
         chatDraftStatus={props.chatDraftStatus} commandAudience={props.commandAudience}

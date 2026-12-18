@@ -65,7 +65,7 @@ describe("Speak as", () => {
     expect(markup).toContain("turns the key.");
     expect(markup).toContain("Reply to message from Ari");
     expect(markup).not.toContain("Edit message");
-    const log = { messages: [message], campaignId: "vault", memberNames: names, concealedRollIds: new Set<string>() };
+    const log = { messages: [message], campaignId: "vault", memberNames: names, concealedRollIds: new Set<string>(), currentUserId: "a", canModerate: false };
     for (const query of ["ari", "juniper", "key"]) expect(chatLogMatches(log, { query, type: "", visibility: "" })).toEqual([message]);
     expect(chatLogMatches(log, { query: "juniper", type: "", visibility: "public" })).toEqual([]);
   });
