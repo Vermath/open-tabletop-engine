@@ -177,3 +177,93 @@ test("a private table draft stays with its original campaign", async ({ page, re
     expect(removed.ok(), await removed.text()).toBe(true);
   }
 });
+
+test("a weighted ticket stays in chat while its linked clue follows the journal audience and table revision", async ({ page, browser, baseURL }) => {
+  test.setTimeout(90_000);
+  const marker = randomUUID().slice(0, 8);
+  const name = "Night watch " + marker;
+  const title = "The missing captain " + marker;
+  const body = "Meet me beneath the clock. " + marker;
+  const panel = page.locator("details.rollable-tables");
+  const button = (name: string) => panel.getByRole("button", { name, exact: true });
+  const result = (seat: Page) => seat.locator(".rollable-chat-result").filter({ hasText: name });
+  const clue = (seat: Page) => result(seat).getByText("Journal · " + title, { exact: true });
+  const peer = await browser.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL! } });
+  const player = await peer.newPage();
+  const headers = () => ({ "idempotency-key": randomUUID() });
+  const campaign = api + "/campaigns/camp_demo";
+  let journal: { id: string; updatedAt: string } | undefined;
+  let tableId: string | undefined;
+  async function share(visibility: "gm_only" | "public") {
+    const changed = await page.request.patch(api + "/journal/" + journal!.id, {
+      headers: headers(), data: { visibility, expectedUpdatedAt: journal!.updatedAt },
+    });
+    expect(changed.ok(), await changed.text()).toBe(true);
+    journal = await changed.json();
+  }
+
+  try {
+    await signIn(page, "gm");
+    const created = await page.request.post(campaign + "/journal", { headers: headers(), data: { title, body, visibility: "gm_only" } });
+    expect(created.ok(), await created.text()).toBe(true);
+    journal = await created.json();
+    await signIn(player, "player");
+    await panel.locator("summary").first().click();
+    await button("New table").click();
+    await panel.getByLabel("Table name").fill(name);
+    await panel.getByLabel("Table visibility").selectOption("public");
+    await panel.getByLabel("Category").selectOption("rumor");
+    await panel.getByLabel("Result 1", { exact: true }).fill("A sealed letter");
+    await panel.getByLabel("Weight 1").fill("20");
+    await button("Link result 1").click();
+    await panel.getByRole("searchbox", { name: "Find a record for result 1" }).fill(title);
+    await panel.getByRole("combobox", { name: "Record for result 1" }).selectOption({ label: "Journal · " + title });
+    await expect(button("Change link for result 1")).toBeVisible();
+    await button("Save table").click();
+    const select = panel.getByRole("combobox", { name: "Campaign table" });
+    await select.selectOption({ label: name + " · rumor" });
+    tableId = await select.inputValue();
+    await button("Draw to chat").click();
+    for (const seat of [page, player]) {
+      await result(seat).getByText("Draw details", { exact: true }).click();
+      await expect(result(seat).locator("strong")).toHaveText(/^d20 → ([1-9]|1[0-9]|20)$/);
+    }
+    const ticket = await result(page).locator("strong").innerText();
+    await expect(result(player).locator("strong")).toHaveText(ticket);
+    await expect(result(player).locator(".table-draw-record")).toHaveCount(0);
+    await clue(page).click();
+    await expect(result(page)).toContainText(body);
+
+    await share("public");
+    await clue(player).click();
+    await expect(result(player)).toContainText(body);
+    await share("gm_only");
+    await expect(clue(player)).toHaveCount(0);
+    await expect(result(player)).not.toContainText(body);
+    await expect(result(page)).toContainText(body);
+
+    // An older ticket can't follow the same row into a newer table.
+    await button("Edit table").click();
+    await panel.getByLabel("Result 1", { exact: true }).fill("A second letter");
+    await button("Save table").click();
+    await expect(clue(page)).toHaveCount(0);
+    for (const seat of [page, player]) {
+      await expect(result(seat)).toContainText("A sealed letter");
+      await expect(result(seat).locator("strong")).toHaveText(ticket);
+    }
+  } finally {
+    await peer.close();
+    if (tableId) {
+      const collection = campaign + "/rollable-tables";
+      const current = (await (await page.request.get(collection)).json()).find((table: { id: string }) => table.id === tableId);
+      if (current) {
+        const deleted = await page.request.delete(collection + "/" + tableId, { headers: headers(), params: { expectedUpdatedAt: current.updatedAt } });
+        expect(deleted.ok(), await deleted.text()).toBe(true);
+      }
+    }
+    if (journal) {
+      const deleted = await page.request.delete(api + "/journal/" + journal.id, { headers: headers(), params: { expectedUpdatedAt: journal.updatedAt } });
+      expect(deleted.ok(), await deleted.text()).toBe(true);
+    }
+  }
+});
