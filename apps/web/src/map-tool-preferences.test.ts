@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { validGeometryTools } from "./map-geometry/dialog.js";
-import { mapPreferenceKey, reusableInk, validLayerVisibility, validMapTools } from "./map-tool-preferences.js";
+import { reusableInk, validLayerVisibility, validMapTools } from "./map-tool-preferences.js";
+import { devicePreferenceKeyForSeat } from "./table-seat.js";
 import { terrainPreferences, validTerrainPreferences } from "./terrain/brush.js";
 
 const ink = { color: "#cc3300", shape: "ring", snap: false } as const;
@@ -10,13 +11,13 @@ const settings = { ink, area: { color: "#22448A", shape: "line", snap: true }, l
 describe("personal map tool preferences", () => {
   it("scopes preferences to verified seats and splits hidden annotation layers per map", () => {
     const member = { ...createBlankCanvasDemoSnapshot().members[0]!, active: true };
-    const key = mapPreferenceKey("annotation-layers", member, "one");
+    const key = devicePreferenceKeyForSeat("annotation-layers", member, "one");
     expect(key).toContain("otte:preference:annotation-layers:v1:");
-    expect(mapPreferenceKey("annotation-layers", member, "two")).not.toBe(key);
-    expect(mapPreferenceKey("annotation-layers", { ...member, role: "player" }, "one")).not.toBe(key);
-    expect(mapPreferenceKey("map-tools", { ...member, active: false })).toBeUndefined();
-    expect(mapPreferenceKey("map-tools", { ...member, userId: "other" })).toBeUndefined();
-    expect(mapPreferenceKey("map-tools")).toBeUndefined();
+    expect(devicePreferenceKeyForSeat("annotation-layers", member, "two")).not.toBe(key);
+    expect(devicePreferenceKeyForSeat("annotation-layers", { ...member, role: "player" }, "one")).not.toBe(key);
+    expect(devicePreferenceKeyForSeat("map-tools", { ...member, active: false })).toBeUndefined();
+    expect(devicePreferenceKeyForSeat("map-tools", { ...member, userId: "other" })).toBeUndefined();
+    expect(devicePreferenceKeyForSeat("map-tools")).toBeUndefined();
     expect(validLayerVisibility({ effects: false, drawings: true, notes: true, measurement: true })).toBe(true);
     expect(validLayerVisibility({ effects: "false", drawings: true, notes: true, measurement: true })).toBe(false);
   });

@@ -6497,10 +6497,11 @@ const componentSchemas = {
   FogPresetApplyRequest: {
     type: "object",
     additionalProperties: false,
-    required: ["expectedUpdatedAt"],
+    required: ["presetId", "expectedUpdatedAt"],
     properties: {
       presetId: idSchema,
       mode: { type: "string", enum: ["append", "replace"] },
+      expectedPresetUpdatedAt: dateTimeSchema,
       expectedUpdatedAt: dateTimeSchema,
     },
   },

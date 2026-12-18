@@ -6,7 +6,19 @@ The server saves scene dimensions, grid and background, weather, doors and walls
 
 Use **Save to map** in the drawing palette for marks that should survive a reload. Choose **GM only** before placing private notes. An existing drawing keeps the audience and style it had when saved. Changing the next brush does not edit earlier work.
 
+## Reuse a fog layout
+
+Open **Advanced tools → Fog presets**. Name the current layout and choose **Save preset**. Each copy belongs to the campaign and survives deletion of its original scene. Other GMs with fog access can use it immediately.
+
+Choose a saved layout by name and review the diagram on the destination map. **Append** keeps existing regions. **Replace all fog** removes every existing region before applying the copy. The tool keeps pixel coordinates unchanged. Check the preview when the maps use different grid scales. A layout with control points outside the board cannot be applied.
+
+**Undo scene edit** restores the entire previous layout immediately after an application. **Undo fog** rolls back one region at a time. Deleting a preset leaves every applied map unchanged.
+
 ## On this device
+
+The **New scene** form keeps its unfinished name, folder, size, grid, player visibility and background choice on this device. Return to **Manage → Scenes** to resume it. Activation always starts unchecked when you return. **Add Scene** publishes the form, while **Discard new scene draft** clears it. A campaign’s first map becomes active automatically.
+
+The **Prep** shortcut can create a draft from settings you entered in this tab. After a reload it uses a blank map and leaves your saved form untouched until you edit it again.
 
 Scene Manager saves unfinished field changes under the current membership, campaign and scene. Closing a tab does not submit the form. Return to **Manage → Scenes** with that scene selected to continue. If the settings changed elsewhere, check your edits against the current fields. **Keep my edits on the latest scene** keeps only the fields you changed. Review the resulting form and choose **Save**. **Discard** removes the local changes.
 

@@ -6,7 +6,7 @@ const source = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n
 
 const assets = readFileSync(resolve(__dirname, "use-table-assets.ts"), "utf8");
 const soundboardSource = readFileSync(resolve(__dirname, "use-soundboard.ts"), "utf8");
-const sceneToolsSource = readFileSync(resolve(__dirname, "use-scene-tools.tsx"), "utf8");
+const fogPresets = readFileSync(resolve(__dirname, "fog-presets.tsx"), "utf8");
 const macroSource = readFileSync(resolve(__dirname, "use-dice-macros.tsx"), "utf8");
 const chatSource = readFileSync(resolve(__dirname, "use-table-chat.ts"), "utf8");
 
@@ -38,8 +38,9 @@ describe("guarded tabletop mutation callers", () => {
     for (const section of [
       body("async function updateAssetMetadata", "async function setSceneBackgroundFromAsset", assets),
       body("async function updateAssetLifecycle", "async function createAssetDeliveryUrl", assets),
-      body("async function saveFogPreset", "async function applyFogPreset", sceneToolsSource),
-      body("async function deleteFogPreset", "function renderFogPanel", sceneToolsSource),
+      body("async function saveFogPreset", "async function applyFogPreset", fogPresets),
+      body("async function applyFogPreset", "async function deleteFogPreset", fogPresets),
+      body("async function deleteFogPreset", "async function run(", fogPresets),
       body("async function createAudioTrack", "async function uploadAudioTrack", soundboardSource),
       body("async function toggleAudioTrack", "async function deleteAudioTrack", soundboardSource),
       body("async function deleteAudioTrack", "audioSoundboardOpen, setAudioSoundboardOpen", soundboardSource),
@@ -48,7 +49,9 @@ describe("guarded tabletop mutation callers", () => {
     ]) expect(section).toContain("idempotencyKey:");
     expect(body("async function updateAssetMetadata", "async function setSceneBackgroundFromAsset", assets)).toContain("expectedUpdatedAt: latest.updatedAt");
     expect(body("async function updateAssetLifecycle", "async function createAssetDeliveryUrl", assets)).toContain("expectedUpdatedAt: latest.updatedAt");
-    expect(body("async function deleteFogPreset", "function renderFogPanel", sceneToolsSource)).toContain("?expectedUpdatedAt=");
+    expect(body("async function saveFogPreset", "async function applyFogPreset", fogPresets)).toContain("expectedSceneUpdatedAt: reviewed");
+    expect(body("async function applyFogPreset", "async function deleteFogPreset", fogPresets)).toContain("expectedPresetUpdatedAt: preset.updatedAt, expectedUpdatedAt: reviewed");
+    expect(body("async function deleteFogPreset", "async function run(", fogPresets)).toContain("?expectedUpdatedAt=");
     expect(body("async function toggleAudioTrack", "async function deleteAudioTrack", soundboardSource)).toContain("expectedUpdatedAt: latest.updatedAt");
     expect(body("async function deleteAudioTrack", "audioSoundboardOpen, setAudioSoundboardOpen", soundboardSource)).toContain("?expectedUpdatedAt=");
     expect(body("async function saveCurrentDiceFormula", "async function sendRoll", macroSource)).toContain("expectedUpdatedAt: source.updatedAt");

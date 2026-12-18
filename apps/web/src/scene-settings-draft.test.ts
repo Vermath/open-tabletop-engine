@@ -1,12 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
-import { changedSceneSettings, editSettings, sceneSettings, settingsDraftKey, validSettingsDraft } from "./scene-settings-draft.js";
+import { changedSceneSettings, creationDraftKey, editSettings, newSceneDraft, sceneSettings, settingsDraftKey, validNewSceneDraft, validSettingsDraft } from "./scene-settings-draft.js";
 
 const snapshot = createBlankCanvasDemoSnapshot();
 const scene = snapshot.scenes[0]!;
 const member = { ...snapshot.members[0]!, active: true };
 
 describe("scene manager device draft", () => {
+  it("isolates new scenes and rejects activation and invalid map settings in restored forms", () => {
+    const draft = { ...newSceneDraft(), backgroundAssetId: "map", gridType: "hex-flat", width: 960, customSize: true };
+    expect(validNewSceneDraft(draft)).toBe(true);
+    expect(creationDraftKey(scene.campaignId, member)).toContain("otte:draft:scene-create:v1:");
+    expect(creationDraftKey(scene.campaignId, { ...member, permissions: ["scene.update"] })).toBeUndefined();
+    expect(creationDraftKey("elsewhere", member)).toBeUndefined();
+    expect(creationDraftKey(scene.campaignId, { ...member, userId: "elsewhere" })).toBeUndefined();
+    for (const patch of [{ active: true }, { extra: 2 }, { customSize: 1 }, { gridType: "bad" }, { width: Infinity }, { backgroundAssetId: [] }]) {
+      expect(validNewSceneDraft({ ...draft, ...patch })).toBe(false);
+    }
+  });
+
   it("isolates the current campaign, account, membership, role and creation times", () => {
     const key = settingsDraftKey(scene, member);
     expect(key).toContain("otte:draft:scene-settings:v1:");

@@ -145,6 +145,8 @@ import {
   approveProposal,
   buildSmoothFogBrushPolygon,
   computeFogRevealPolygon,
+  fogPresetFitsScene,
+  MAX_SCENE_FOG_REGIONS,
   computeSceneLightPolygons,
   computeTokenVisionPolygons,
   createEvent,
@@ -3367,12 +3369,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!sourceScene) return notFound(reply, "Source scene not found");
     const sourceRevision = requireExpectedRevision(reply, { resourceType: "scene", resourceId: sourceScene.id, currentUpdatedAt: sourceScene.updatedAt, expectedUpdatedAt: body.expectedSceneUpdatedAt, current: sourceScene, label: "Source scene" });
     if (sourceRevision !== true) return sourceRevision;
-    const regions = sourceScene.fog.filter((region) => !region.hidden).map(fogPresetRegionFromFog);
-    if (regions.length === 0) return badRequest(reply, "Cannot save an empty fog preset");
+    if ((body.name !== undefined && typeof body.name !== "string") || (body.description !== undefined && typeof body.description !== "string")) return badRequest(reply, "Fog preset details must be text");
+    const visible = sourceScene.fog.filter((region) => !region.hidden);
+    if (visible.length === 0) return badRequest(reply, "Cannot save an empty fog preset");
+    if (!fogPresetFitsScene(sourceScene, visible)) return badRequest(reply, "Check the source fog regions and map bounds before saving");
+    const regions = visible.map(fogPresetRegionFromFog);
     const preset = createTimestamped("fogp", { campaignId: request.params.campaignId, name: normalizeFogPresetName(body.name, sourceScene), description: body.description?.trim() || undefined, sourceSceneId: sourceScene.id, regions, metadata: { regionCount: regions.length } }) satisfies FogPreset;
     store.state.fogPresets.push(preset);
     appendServerAuditLog(store, userId, { campaignId: request.params.campaignId, action: "scene.fogPreset.create", targetType: "fogPreset", targetId: preset.id, after: { sourceSceneId: sourceScene.id, regionCount: regions.length } });
     store.save();
+    broadcast(createEvent({ campaignId: preset.campaignId, type: "fogPresets.updated", targetId: preset.campaignId, payload: { refreshRequired: true } }));
     return preset;
   });
 
@@ -3386,6 +3392,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const deleted = store.state.fogPresets.splice(index, 1)[0]!;
     appendServerAuditLog(store, userId, { campaignId: request.params.campaignId, action: "scene.fogPreset.delete", targetType: "fogPreset", targetId: deleted.id, before: { name: deleted.name, regionCount: deleted.regions.length } });
     store.save();
+    broadcast(createEvent({ campaignId: deleted.campaignId, type: "fogPresets.updated", targetId: deleted.campaignId, payload: { refreshRequired: true } }));
     return deleted;
   });
 
@@ -4087,6 +4094,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if ((body.width || body.height) && scene.foregroundTiles?.some((tile) => !foregroundFitsScene(tile, body.width ?? scene.width, body.height ?? scene.height))) return badRequest(reply, "Move foreground areas inside the new map bounds before resizing");
     if ((body.width || body.height) && scene.levels?.links.some((link) => !fitsLevelArea(link, body.width ?? scene.width, body.height ?? scene.height))) return badRequest(reply, "Move the landings inside the new map bounds first");
     if ((body.walls || body.lights) && exceedsSceneVisionBudget(body.walls ?? scene.walls, body.lights ?? scene.lights, store.state.tokens, scene.id)) throw new SceneVisionBudgetError();
+    if (body.fog !== undefined && !canCampaign(store, userId!, campaignId, "token.reveal") &&
+        JSON.stringify(body.fog) !== JSON.stringify(scene.fog)) return forbidden(reply, "Replacing fog requires token.reveal permission");
     if (body.annotations !== undefined && !canCampaign(store, userId!, campaignId, "token.reveal")) {
       if (body.annotations.some((annotation) => !sceneAnnotationIsPublic(annotation)) || scene.annotations.some((annotation) => !sceneAnnotationIsPublic(annotation))) return forbidden(reply, "Replacing GM annotations requires token.reveal permission");
     }
@@ -4155,12 +4164,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
     const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
     if (allowed !== true) return allowed;
-    if (!canCampaign(store, userId, campaignId, "token.reveal")) {
-      const previous = scene.sceneEditHistory?.at(-1)?.state.annotations ?? [];
+    const undoState = scene.sceneEditHistory?.at(-1)?.state;
+    if (undoState && !canCampaign(store, userId, campaignId, "token.reveal")) {
+      if (JSON.stringify(scene.fog) !== JSON.stringify(undoState.fog)) return forbidden(reply, "Undoing fog changes requires token.reveal permission");
+      const previous = undoState.annotations;
       const privateState = (annotations: SceneAnnotation[]) => annotations.filter((annotation) => !sceneAnnotationIsPublic(annotation));
       if (JSON.stringify(privateState(scene.annotations)) !== JSON.stringify(privateState(previous))) return forbidden(reply, "Undoing GM annotation changes requires token.reveal permission");
     }
-    const undoState = scene.sceneEditHistory?.at(-1)?.state;
     if (undoState && undoState.daylight !== scene.daylight && !canManageSceneSecrets(store, userId, campaignId)) return forbidden(reply, "Only a GM can restore daylight.");
     if (undoState && !canManageSceneSecrets(store, userId, campaignId) &&
         JSON.stringify(undoState.soundZones ?? []) !== JSON.stringify(scene.soundZones ?? [])) return forbidden(reply, "Only a GM can restore map sounds.");
@@ -4341,6 +4351,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, campaignId, "token.reveal");
     if (allowed !== true) return allowed;
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
+    if (scene.fog.length >= MAX_SCENE_FOG_REGIONS) return badRequest(reply, "Remove fog regions before drawing more");
     const fogRegion = normalizeFogRegion(body, scene);
     if (!fogRegion) {
       appendRenderingAuthoringFailureAudit(store, userId, { campaignId, sceneId: scene.id, attemptedAction: "scene.fog.create", targetType: "fog", reason: "invalid_fog_region", message: "Invalid fog region" });
@@ -4351,7 +4362,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     scene.fog.push(region);
     appendFogHistoryEntry(scene, { sceneId: scene.id, action: "create", fogId: region.id, actorUserId: userId, region });
     appendServerAuditLog(store, userId, { campaignId, action: "scene.fog.create", targetType: "fog", targetId: region.id, after: { sceneId: scene.id, region } });
-    scene.updatedAt = nowIso();
+    scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
     return scene;
@@ -4394,13 +4405,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
     const undoEntry = appendFogHistoryEntry(scene, { sceneId: scene.id, action: "undo", fogId: target.fogId, actorUserId: userId, region: before ?? after, targetHistoryId: target.id });
     appendServerAuditLog(store, userId, { campaignId, action: "scene.fog.undo", targetType: "fog", targetId: target.fogId, before, after: { sceneId: scene.id, restored: after, targetHistoryId: target.id, undoHistoryId: undoEntry.id } });
-    scene.updatedAt = nowIso();
+    scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
     return scene;
   });
 
-  app.post<{ Params: { sceneId: string }; Body: { presetId?: string; mode?: "append" | "replace" } }>("/api/v1/scenes/:sceneId/fog/apply-preset", async (request, reply) => {
+  app.post<{ Params: { sceneId: string }; Body: { presetId?: string; expectedPresetUpdatedAt?: string; mode?: "append" | "replace" } }>("/api/v1/scenes/:sceneId/fog/apply-preset", async (request, reply) => {
     const body = request.body ?? {};
     const campaignId = campaignIdForScene(store, request.params.sceneId);
     if (!campaignId) return notFound(reply, "Scene not found");
@@ -4410,8 +4421,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (allowed !== true) return allowed;
     const preset = store.state.fogPresets.find((item) => item.id === body.presetId && item.campaignId === campaignId);
     if (!preset) return notFound(reply, "Fog preset not found");
+    if (body.expectedPresetUpdatedAt !== undefined) {
+      const revision = requireExpectedRevision(reply, { resourceType: "fog_preset", resourceId: preset.id, currentUpdatedAt: preset.updatedAt,
+        expectedUpdatedAt: body.expectedPresetUpdatedAt, current: preset, label: "Fog preset" });
+      if (revision !== true) return revision;
+    }
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
-    const mode = body.mode === "replace" ? "replace" : "append";
+    if (!fogPresetFitsScene(scene, preset.regions)) return badRequest(reply, "The saved fog regions do not fit this map");
+    if (body.mode !== undefined && body.mode !== "replace" && body.mode !== "append") return badRequest(reply, "Choose append or replace");
+    const mode = body.mode ?? "append";
+    if (mode === "append" && scene.fog.length + preset.regions.length > MAX_SCENE_FOG_REGIONS) return badRequest(reply, "Appending this preset would exceed the map's fog limit");
+    captureSceneEditSnapshot(scene, userId, "scene.fogPreset.apply");
     const removedRegions = mode === "replace" ? scene.fog.map(cloneFogRegion) : [];
     if (mode === "replace") {
       for (const region of removedRegions) {
@@ -4419,13 +4439,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
       scene.fog = [];
     }
-    const appliedRegions = preset.regions.map((region) => ({ id: createId("fog"), ...cloneFogPresetRegion(region) }) satisfies FogRegion);
+    const appliedRegions = preset.regions.map((region) => ({ ...cloneFogPresetRegion(region), id: createId("fog") }) satisfies FogRegion);
     for (const region of appliedRegions) {
       scene.fog.push(region);
       appendFogHistoryEntry(scene, { sceneId: scene.id, action: "create", fogId: region.id, actorUserId: userId, region });
     }
     appendServerAuditLog(store, userId, { campaignId, action: "scene.fogPreset.apply", targetType: "fogPreset", targetId: preset.id, before: { sceneId: scene.id, removedRegionCount: removedRegions.length }, after: { sceneId: scene.id, mode, appliedRegionCount: appliedRegions.length, presetName: preset.name } });
-    scene.updatedAt = nowIso();
+    scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
     return scene;
@@ -4450,7 +4470,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const before = cloneFogRegion(fogRegion);
     Object.assign(fogRegion, normalized);
     appendServerAuditLog(store, userId, { campaignId, action: "scene.fog.update", targetType: "fog", targetId: fogRegion.id, before: { sceneId: scene.id, region: before }, after: { sceneId: scene.id, region: cloneFogRegion(fogRegion) } });
-    scene.updatedAt = nowIso();
+    scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
     return scene;
@@ -4469,7 +4489,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const deleted = scene.fog.splice(index, 1)[0]!;
     appendFogHistoryEntry(scene, { sceneId: scene.id, action: "delete", fogId: deleted.id, actorUserId: userId, region: deleted });
     appendServerAuditLog(store, userId, { campaignId, action: "scene.fog.delete", targetType: "fog", targetId: deleted.id, before: { sceneId: scene.id, region: deleted } });
-    scene.updatedAt = nowIso();
+    scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
     return scene;
@@ -15784,7 +15804,7 @@ function normalizeScenePatch(rawBody: unknown): { ok: true; value: ScenePatchBod
     patch.sortOrder = rawBody.sortOrder;
   }
   for (const [field, maximum] of [
-    ["fog", 5_000],
+    ["fog", MAX_SCENE_FOG_REGIONS],
     ["walls", MAX_SCENE_WALLS],
     ["lights", MAX_SCENE_LIGHTS],
     ["annotations", 10_000],
@@ -18468,6 +18488,8 @@ function levelRefreshEvent(event: EngineEvent): EngineEvent {
 function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: string | undefined, visibilityCache?: TokenVisibilityCache): EngineEvent | undefined {
   if (!userId || !canCampaign(store, userId, event.campaignId, "campaign.read")) return undefined;
   if (event.type === "scene.levels.changed") return canCampaign(store, userId, event.campaignId, "scene.read")
+    ? redactedRealtimeEvent(event, { refreshRequired: true }) : undefined;
+  if (event.type === "fogPresets.updated") return canCampaign(store, userId, event.campaignId, "token.reveal")
     ? redactedRealtimeEvent(event, { refreshRequired: true }) : undefined;
   if (event.type === "scene.doors.changed") {
     const pending = store.state.doorRequests.some((row) => row.campaignId === event.campaignId && row.userId === userId && Date.parse(row.expiresAt) > Date.now());
@@ -21166,7 +21188,12 @@ function removeSceneRecords(store: StateStore, sceneId: string): void {
   store.state.tokens = store.state.tokens.filter((item) => item.sceneId !== sceneId);
   store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => !tokenIds.has(set.tokenId));
   store.state.chat = store.state.chat.filter((item) => item.sceneId !== sceneId);
-  store.state.fogPresets = store.state.fogPresets.filter((item) => item.sourceSceneId !== sceneId);
+  // A named preset owns its regions even when its source is later removed.
+  for (const preset of store.state.fogPresets) {
+    if (preset.sourceSceneId !== sceneId) continue;
+    delete preset.sourceSceneId;
+    preset.updatedAt = nextRevisionTimestamp(preset.updatedAt);
+  }
   store.state.campaignSessions = store.state.campaignSessions.map((session) => (session.sceneIds.includes(sceneId) ? { ...session, sceneIds: session.sceneIds.filter((id) => id !== sceneId), updatedAt: removedAt } : session));
   store.state.encounters = store.state.encounters.map((encounter) => {
     const tokenIdsAfterDelete = encounter.tokenIds.filter((tokenId) => !tokenIds.has(tokenId));

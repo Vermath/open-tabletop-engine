@@ -211,7 +211,7 @@ describe("desktop layout regressions", () => {
     expect(navigationSource).toContain('className="icon-button scene-tab-add"');
     expect(navigationSource).toContain('aria-label="Add draft scene after newest scene"');
     expect(navigationSource).toContain('className="icon-button scene-tab-delete"');
-    expect(appSource).toContain("createScene({ insertBeforeScene: scene, active: false })");
+    expect(appSource).toContain('createScene({ insertBeforeScene: scene, active: false, source: "prep" })');
     expect(appSource).toContain('const canQuickCreateScene = workspaceMode === "prep" && hasPermission("scene.create");');
     expect(appSource).toContain('const canQuickDeleteScenes = workspaceMode === "prep" && sceneManagementOpen && hasPermission("scene.delete")');
     expect(appSource).toContain("function openSceneDeleteReview(targetScene: Scene)");
@@ -502,8 +502,9 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain('key={`journal:${campaignId}:${currentUserId}`}');
     expect(appSource).not.toContain("newJournalTitle");
     expect(appSource).not.toContain("newJournalBody");
-    expect(sceneCreationSource).toContain('setNewSceneName((current) => current === submittedName ? "" : current);');
-    expect(sceneToolsSource).toContain('setFogPresetName((current) => current === submittedName ? "" : current);');
+    expect(sceneCreationSource).toContain('device.reset({ ...input, name: "", backgroundAssetId: "" });');
+    expect(sceneCreationSource).toContain('options.source === "prep" && device.status !== "restored" && device.status !== "conflict"');
+    expect(readFileSync(resolve(__dirname, "fog-presets.tsx"), "utf8")).toContain('setFogPresetName((current) => current === submittedName ? "" : current);');
     const importBody = characterCreationSource.slice(characterCreationSource.indexOf("async function importSystemCharacter"), characterCreationSource.indexOf("async function createSystemMonster"));
     expect(importBody).toContain("const request = beginWorkspaceBoundRequest();");
     expect(importBody).toContain("if (!workspaceBoundRequestIsCurrent(request)) return outcome;");
@@ -578,11 +579,11 @@ describe("desktop layout regressions", () => {
       onRevealFog: noop, onHideFog: noop, onRevealFogPolygon: noop,
       onToggleFogBrush: noop, onToggleAnnotationTool: noop, onDeleteLatestAnnotation: noop,
       onUndoScene: noop, onUndoFog: noop, onShowFogHistory: noop, onSampleVisionPoint: noop,
-      onSaveFogPreset: noop, onApplyFogPreset: noop, onDeleteFogPreset: noop,
+      onFogPresets: noop,
       onCyclePlayerVisionPreview: noop, onEditGeometry: canManage ? noop : undefined,
       onActionError: noop, canCreateToken: canManage, canManageCombat: canManage,
       canRevealFog: canManage, canPreviewPlayerVision: canManage,
-      activeFogBrushMode: null, activeAnnotationTool: null, hasFogPresets: false,
+      activeFogBrushMode: null, activeAnnotationTool: null,
       canUpdateScene: canManage, canAnnotate: true
     }));
     const player = renderToolbar(false);

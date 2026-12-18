@@ -21,6 +21,7 @@ export type EngineEventType =
   | "scene.activated"
   | "scene.levels.changed"
   | "scene.doors.changed"
+  | "fogPresets.updated"
   | "token.created"
   | "token.updated"
   | "token.moved"

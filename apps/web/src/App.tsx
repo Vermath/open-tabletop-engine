@@ -9,7 +9,6 @@ import { useJournalActions } from "./use-journal-actions.js";
 import { useSoundboard } from "./use-soundboard.js";
 import { useTokenMutations } from "./use-token-mutations.js";
 import { useSceneTools } from "./use-scene-tools.js";
-import { mapPreferenceKey } from "./map-tool-preferences.js";
 import { useActorCompendium } from "./use-actor-compendium.js";
 import { supportsCharacterFiles } from "@open-tabletop/core";
 import { useCharacterCreation } from "./use-character-creation.js";
@@ -20,7 +19,7 @@ import { useActorSheet } from "./use-actor-sheet.js";
 import { useInventoryActions } from "./use-inventory-actions.js";
 import { useSceneLibrary } from "./use-scene-library.js";
 import { useSceneEditor } from "./use-scene-editor.js";
-import { activeTableSeat } from "./table-seat.js";
+import { activeTableSeat, devicePreferenceKeyForSeat } from "./table-seat.js";
 import { useSceneCreation, type DemoSceneInput } from "./use-scene-creation.js";
 import { SceneMapUpload } from "./scene-manager-fields.js";
 import { useCampaignSettings } from "./use-campaign-settings.js";
@@ -1369,7 +1368,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     disabled: playerPreview.open || blankCanvasDemoOpen,
   });
   const geometry = useSceneGeometry({
-    preferenceKey: mapPreferenceKey("geometry-tools", deviceSeat),
+    preferenceKey: devicePreferenceKeyForSeat("geometry-tools", deviceSeat),
     canManageDoors: hasPermission("token.reveal") && !blankCanvasDemoOpen,
     scene: selectedScene, asset: selectedMapAsset, tokens: snapshot.tokens, userId: currentUserId, live: workspaceMode === "live",
     canEdit: hasPermission("scene.update") && !playerPreview.open, disabled: sceneEditDirty, local: blankCanvasDemoOpen,
@@ -1380,7 +1379,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     visibleAnnotationLayers, templateShape, templateBrush, setAnnotationLayerVisible, toggleAnnotationTool, createSceneAnnotation,
     deleteLatestAnnotation, deleteSceneAnnotation, moveSceneAnnotation, toggleFogBrush, paintFogStroke,
     revealFog, hideFog, revealFogPolygon, undoFog, undoSceneEdit, showFogHistory, openMapMemory, sampleVisionPoint,
-    saveFogPreset, applyFogPreset, deleteFogPreset, renderFogPanel, renderAnnotationPanel
+    openFogPresets, renderFogPanel, renderAnnotationPanel
   } = useSceneTools({
     mapSeat: deviceSeat,
     selectedScene, selectedToken, selectedCurrentAnnotations, campaignId, sceneId, currentUserId,
@@ -1589,7 +1588,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }
 
   const { createScene, renderSceneCreation } = useSceneCreation({
-    selectedCampaignId: selectedCampaign?.id, sceneId, orderedScenes, snapshotRef, sceneEditDirty,
+    selectedCampaignId: selectedCampaign?.id, seat: deviceSeat, sceneId, orderedScenes, snapshotRef, sceneEditDirty,
     requests, refresh, blankCanvasDemoOpen, createDemoScene, setStatus,
     onCreated(scene) {
       if (selectCreatedScene(scene) && (workspaceMode === "prep" || shortPhone)) showScene();
@@ -3280,7 +3279,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       focus: workspaceMode === "live" && selectedScene && window.matchMedia("(min-width: 1041px)").matches ? toggleTableFocusMode : undefined,
       shortcuts: () => setShortcutOverlayOpen(true), soundboard: () => setAudioSoundboardOpen(true),
       tableCall: !playerPreview.open && hasPermission("chat.read") && hasPermission("chat.write") && callLink.snapshot().available ? callLink.open : undefined,
-      dungeon: dungeon.open, geometry: openMapTool(geometry.open), mapMemory: openMapTool(openMapMemory),
+      dungeon: dungeon.open, geometry: openMapTool(geometry.open), mapMemory: openMapTool(openMapMemory), fogPresets: openMapTool(openFogPresets),
       createCharacter: () => void openCharacterCreator(),
       importCharacter: supportsCharacterFiles(activeSystemId) ? () => setCharacterImportOpen(true) : undefined,
       importMap: () => setUniversalVttImportOpen(true),
@@ -3800,7 +3799,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             onSelectScene={selectScene}
             onToggleSceneSelection={togglePrepSceneSelection}
             onDeleteScene={openSceneDeleteReview}
-            onCreateScene={(scene) => { void createScene({ insertBeforeScene: scene, active: false }).catch((error) => reportError(error)); }}
+            onCreateScene={(scene) => { void createScene({ insertBeforeScene: scene, active: false, source: "prep" }).catch((error) => reportError(error)); }}
           />}
           {showQuickCreate && !quickCreateOpen && (
             <button className="ghost-button quick-create-toggle" type="button" aria-expanded={false} onClick={toggleQuickCreate}>
@@ -3866,7 +3865,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             )}
             {sceneSwitchTarget && <progress aria-label="Loading selected scene" className="scene-switch-progress" />}
             {geometry.dialog}
-            <Toolbar key={`${workspaceMode}-${tab}`} onSelectTool={selectCanvasTool} onCreateToken={async () => { await createToken(); }} onStartCombat={openCombatSetup} onRevealFog={revealFog} onHideFog={hideFog} onRevealFogPolygon={revealFogPolygon} onToggleFogBrush={toggleFogBrush} onToggleAnnotationTool={toggleAnnotationTool} onDeleteLatestAnnotation={deleteLatestAnnotation} onUndoScene={undoSceneEdit} onUndoFog={undoFog} onShowFogHistory={showFogHistory} onMapMemory={openMapMemory} onSampleVisionPoint={sampleVisionPoint} onSaveFogPreset={saveFogPreset} onApplyFogPreset={applyFogPreset} onDeleteFogPreset={deleteFogPreset} onCyclePlayerVisionPreview={playerPreview.show} onEditGeometry={geometry.open} onActionError={(error) => reportError(error)} canCreateToken={hasPermission("token.create")} canManageCombat={hasPermission("combat.manage")} canRevealFog={hasPermission("token.reveal")} canPreviewPlayerVision={Boolean(selectedScene && canPreviewPlayer && playerPreview.players.length > 0)} playerVisionPreviewLabel={playerPreview.open ? playerPreview.playerName : undefined} activeFogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} activeAnnotationTool={annotationTool} hasFogPresets={snapshot.fogPresets.length > 0} canUpdateScene={hasPermission("scene.update")} canAnnotate={hasPermission("scene.read")} canSketch={canSketch} />
+            <Toolbar key={`${workspaceMode}-${tab}`} onSelectTool={selectCanvasTool} onCreateToken={async () => { await createToken(); }} onStartCombat={openCombatSetup} onRevealFog={revealFog} onHideFog={hideFog} onRevealFogPolygon={revealFogPolygon} onToggleFogBrush={toggleFogBrush} onToggleAnnotationTool={toggleAnnotationTool} onDeleteLatestAnnotation={deleteLatestAnnotation} onUndoScene={undoSceneEdit} onUndoFog={undoFog} onShowFogHistory={showFogHistory} onMapMemory={openMapMemory} onSampleVisionPoint={sampleVisionPoint} onFogPresets={openFogPresets} onCyclePlayerVisionPreview={playerPreview.show} onEditGeometry={geometry.open} onActionError={(error) => reportError(error)} canCreateToken={hasPermission("token.create")} canManageCombat={hasPermission("combat.manage")} canRevealFog={hasPermission("token.reveal")} canPreviewPlayerVision={Boolean(selectedScene && canPreviewPlayer && playerPreview.players.length > 0)} playerVisionPreviewLabel={playerPreview.open ? playerPreview.playerName : undefined} activeFogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} activeAnnotationTool={annotationTool} canUpdateScene={hasPermission("scene.update")} canAnnotate={hasPermission("scene.read")} canSketch={canSketch} />
             <div className="map-play-surface">
               {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
               {selectedScene ? <LiveSceneCanvas

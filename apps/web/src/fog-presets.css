@@ -1,0 +1,62 @@
+.fog-presets {
+  width: min(31rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  color: var(--paper);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-3);
+}
+.fog-presets::backdrop { background: color-mix(in srgb, var(--color-black) 60%, transparent); }
+.fog-presets header,
+.fog-presets form,
+.fog-presets figcaption,
+.fog-presets footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.fog-presets header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.fog-presets h2 { flex: 1; margin: 0; font-size: var(--type-title); }
+.fog-presets .fog-preset-body {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.fog-presets :is(button, select, input) { min-height: 40px; }
+.fog-presets form { flex-wrap: wrap; }
+.fog-presets input { min-width: 0; flex: 1 1 9rem; }
+.fog-presets select { width: 100%; min-width: 0; }
+.fog-presets label { display: grid; gap: var(--space-1); }
+.fog-presets :is(label, p, figcaption) { color: var(--muted); font-size: var(--type-body); line-height: 1.4; }
+.fog-presets p,
+.fog-presets figure { margin: 0; }
+.fog-presets figure svg {
+  display: block;
+  width: 100%;
+  height: clamp(96px, 23dvh, 192px);
+  background: var(--surface-2);
+  border-radius: var(--radius-m);
+}
+.fog-presets figcaption,
+.fog-presets footer { flex-wrap: wrap; justify-content: space-between; padding-top: var(--space-2); }
+.fog-presets figcaption span:first-child { color: var(--accent-strong); }
+.fog-presets figcaption span:nth-child(2),
+.fog-presets [role="alert"],
+.fog-presets [role="alert"] p,
+.fog-presets [role="note"] { color: var(--brass); }
+.fog-presets footer { border-top: 1px solid var(--line); }
+@media (pointer: coarse) {
+  .fog-presets :is(input, select, button) { min-height: 44px; }
+}

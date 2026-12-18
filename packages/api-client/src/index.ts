@@ -3598,6 +3598,7 @@ export class OpenTabletopClient {
     input: {
       presetId: string;
       mode?: "append" | "replace";
+      expectedPresetUpdatedAt?: string;
       expectedUpdatedAt: string;
     },
     idempotencyKey: string,

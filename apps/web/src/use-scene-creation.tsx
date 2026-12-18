@@ -1,7 +1,11 @@
-import type { GridType, MapAsset, Scene } from "@open-tabletop/core";
+import type { MapAsset, Scene } from "@open-tabletop/core";
 import { Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { apiPost } from "./api.js";
+import { apiPost, type CampaignMemberInfo } from "./api.js";
+import { isMapBackground } from "./map-media.js";
+import { creationDraftKey, newSceneDraft, validNewSceneDraft } from "./scene-settings-draft.js";
+import { activeTableSeat } from "./table-seat.js";
+import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { normalizeSceneSizeValue, normalizeSceneGridSize, sceneDimensionsFromCells, type SceneSizePreset } from "./scene-size.js";
 import { readSceneMapDimensions, sceneMapNativeDimensions } from "./scene-map-preparation.js";
@@ -12,6 +16,7 @@ import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests } from "./use
 export type DemoSceneInput = Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "active" | "metadata"> & Partial<Pick<Scene, "worldId" | "folder" | "backgroundAssetId" | "sortOrder" | "gridOrigin">>;
 
 interface SceneCreationOptions {
+  seat?: CampaignMemberInfo;
   selectedCampaignId?: string;
   sceneId: string;
   orderedScenes: Scene[];
@@ -25,50 +30,48 @@ interface SceneCreationOptions {
   setStatus(message: string): void;
 }
 
-/** Share the same draft and revision guards across the drawer, prep tabs and empty board. */
+/** Prep reuses settings edited in this tab. A recovered draft stays in the drawer until reviewed. */
 export function useSceneCreation(options: SceneCreationOptions) {
   const {
     selectedCampaignId, sceneId, orderedScenes, snapshotRef, sceneEditDirty, requests, refresh,
     blankCanvasDemoOpen, createDemoScene, onCreated, setStatus
   } = options;
   const { currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent, runSharedMutation } = requests;
-  const [newSceneName, setNewSceneName] = useState("");
-  const [newSceneFolder, setNewSceneFolder] = useState("prep");
-  const [newSceneWidth, setNewSceneWidth] = useState(1200);
-  const [newSceneHeight, setNewSceneHeight] = useState(800);
-  const [newSceneGridType, setNewSceneGridType] = useState<GridType>("square");
-  const [newSceneGridSize, setNewSceneGridSize] = useState(50);
-  const [newSceneVisibilityMode, setNewSceneVisibilityMode] = useState<NonNullable<Scene["visibilityMode"]>>("fog");
+  const draftKey = blankCanvasDemoOpen ? undefined : creationDraftKey(selectedCampaignId, options.seat);
+  const [draft, setDraft, device] = useDeviceDraft(draftKey, newSceneDraft, validNewSceneDraft);
   const [newSceneActive, setNewSceneActive] = useState(false);
-  const [newSceneBackgroundAssetId, setNewSceneBackgroundAssetId] = useState("");
-  const [newSceneSizeCustomized, setNewSceneSizeCustomized] = useState(false);
+  const [pending, setPending] = useState(false);
+  const { width: newSceneWidth, height: newSceneHeight, gridSize: newSceneGridSize,
+    gridType: newSceneGridType, backgroundAssetId: newSceneBackgroundAssetId } = draft;
+  const edit = (patch: Partial<typeof draft>) => setDraft((current) => ({ ...current, ...patch }));
 
   useEffect(() => {
     setNewSceneActive(false);
-    setNewSceneGridType("square");
-    setNewSceneVisibilityMode("fog");
-  }, [selectedCampaignId]);
+  }, [selectedCampaignId, draftKey]);
 
   function applyNewSceneSizePreset(preset: SceneSizePreset): void {
     const gridSize = normalizeSceneGridSize(newSceneGridSize, 50);
     const dimensions = sceneDimensionsFromCells(preset, gridSize);
-    setNewSceneWidth(dimensions.width);
-    setNewSceneHeight(dimensions.height);
-    setNewSceneSizeCustomized(true);
+    edit({ ...dimensions, customSize: true });
   }
 
-  async function createScene(options: { insertBeforeScene?: Scene; active?: boolean } = {}) {
+  async function createScene(options: { insertBeforeScene?: Scene; active?: boolean; source?: "form" | "prep" } = {}) {
     if (sceneEditDirty) {
       setStatus("Save or discard scene changes before creating another scene");
       return;
     }
     const request = currentWorkspaceRequestIdentity();
-    const submittedName = newSceneName;
-    const name = submittedName.trim();
-    const gridSize = normalizeSceneGridSize(newSceneGridSize, 50);
-    const backgroundAsset = snapshotRef.current.assets.find((asset) => asset.id === newSceneBackgroundAssetId);
-    const imageDimensions = backgroundAsset && !newSceneSizeCustomized ? await readSceneMapDimensions(backgroundAsset) : undefined;
-    if (!workspaceIdentityIsCurrent(request)) return;
+    const current = () => workspaceIdentityIsCurrent(request) && (blankCanvasDemoOpen ||
+      (!!draftKey && draftKey === creationDraftKey(request.campaignId, activeTableSeat(snapshotRef.current, request.campaignId, request.userId))));
+    if (!current()) return;
+    const useDraft = options.source === "form" || (options.source === "prep" && device.status !== "restored" && device.status !== "conflict");
+    const input = useDraft ? draft : newSceneDraft();
+    const gridSize = normalizeSceneGridSize(input.gridSize, 50);
+    const backgroundAsset = snapshotRef.current.assets.find((asset) => asset.id === input.backgroundAssetId &&
+      asset.campaignId === request.campaignId && isMapBackground(asset));
+    if (input.backgroundAssetId && !backgroundAsset) throw new Error("Choose another background or select No background.");
+    const imageDimensions = backgroundAsset && !input.customSize ? await readSceneMapDimensions(backgroundAsset) : undefined;
+    if (!current()) return;
     const insertBeforeScene = options.insertBeforeScene;
     const insertBeforeIndex = insertBeforeScene ? orderedScenes.findIndex((scene) => scene.id === insertBeforeScene.id) : -1;
     const previousScene = insertBeforeIndex > 0 ? orderedScenes[insertBeforeIndex - 1] : undefined;
@@ -80,30 +83,33 @@ export function useSceneCreation(options: SceneCreationOptions) {
     const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === request.campaignId);
     if (!targetCampaign) throw new Error("Campaign is unavailable. Refresh and try again.");
     const payload = {
-      name: name || `Scene ${orderedScenes.length + 1}`,
-      folder: newSceneFolder.trim() || undefined,
-      width: imageDimensions?.width ?? Math.max(newSceneBackgroundAssetId ? 1 : 200, normalizeSceneSizeValue(newSceneWidth, 1200)),
-      height: imageDimensions?.height ?? Math.max(newSceneBackgroundAssetId ? 1 : 200, normalizeSceneSizeValue(newSceneHeight, 800)),
-      gridType: newSceneGridType,
-      visibilityMode: newSceneVisibilityMode,
-      ...(newSceneGridType !== "gridless" ? { gridSize } : {}),
-      backgroundAssetId: newSceneBackgroundAssetId || undefined,
-      active: (options.active ?? newSceneActive) || orderedScenes.length === 0,
+      name: input.name.trim() || `Scene ${orderedScenes.length + 1}`,
+      folder: input.folder.trim() || undefined,
+      width: imageDimensions?.width ?? Math.max(backgroundAsset ? 1 : 200, normalizeSceneSizeValue(input.width, 1200)),
+      height: imageDimensions?.height ?? Math.max(backgroundAsset ? 1 : 200, normalizeSceneSizeValue(input.height, 800)),
+      gridType: input.gridType,
+      visibilityMode: input.visibilityMode,
+      ...(input.gridType !== "gridless" ? { gridSize } : {}),
+      backgroundAssetId: backgroundAsset?.id,
+      active: (options.source === "form" ? newSceneActive : options.active === true) || orderedScenes.length === 0,
       sortOrder,
       expectedUpdatedAt: targetCampaign.updatedAt
     };
     const scene = blankCanvasDemoOpen
-      ? createDemoScene({ ...payload, gridSize, metadata: { gridOverlayVisible: true, mapCalibrationComplete: newSceneGridType === "gridless" && Boolean(newSceneBackgroundAssetId), mapCalibrationCompletedAt: null } })
+      ? createDemoScene({ ...payload, gridSize, metadata: { gridOverlayVisible: true, mapCalibrationComplete: input.gridType === "gridless" && Boolean(backgroundAsset), mapCalibrationCompletedAt: null } })
       : await runSharedMutation(() => apiPost<Scene>(`/api/v1/campaigns/${request.campaignId}/scenes`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:create:${request.campaignId}`, targetCampaign.updatedAt, payload) }), request.campaignId, sceneId);
-    if (!workspaceIdentityIsCurrent(request)) return;
+    if (!current()) return;
     onCreated(scene);
-    setNewSceneName((current) => current === submittedName ? "" : current);
-    setNewSceneActive(false);
+    if (useDraft) {
+      device.reset({ ...input, name: "", backgroundAssetId: "" });
+      setNewSceneActive(false);
+    }
     setStatus(`${scene.name} created`);
     await refresh(request.campaignId, scene.id);
   }
 
   function renderSceneCreation(campaignMapAssets: MapAsset[], reportError: (error: unknown) => void, builder?: ReactNode) {
+    const missing = Boolean(newSceneBackgroundAssetId && !campaignMapAssets.some(({ id }) => id === newSceneBackgroundAssetId));
     return (
       <details className="account-box create-drawer">
         <summary><Plus size={15} /> New scene</summary>
@@ -112,40 +118,44 @@ export function useSceneCreation(options: SceneCreationOptions) {
           className="create-drawer-form"
           onSubmit={(event) => {
             event.preventDefault();
-            createScene().catch((error) => reportError(error));
+            if (pending || missing) return;
+            setPending(true);
+            createScene({ source: "form" }).catch(reportError).finally(() => setPending(false));
           }}
         >
           <div className="section-title">Scene Setup</div>
+          <DeviceDraftNotice status={device.status} />
           <div className="admin-form-grid scene-field-grid">
             <label className="span-full">
               <span>Name</span>
-              <input aria-label="Scene name" value={newSceneName} placeholder="Scene name" onChange={(event) => setNewSceneName(event.target.value)} />
+              <input aria-label="Scene name" value={draft.name} placeholder="Scene name" onChange={(event) => edit({ name: event.target.value })} />
             </label>
             <label>
               <span>Folder</span>
-              <input aria-label="Scene folder" value={newSceneFolder} placeholder="prep" onChange={(event) => setNewSceneFolder(event.target.value)} />
+              <input aria-label="Scene folder" value={draft.folder} placeholder="prep" onChange={(event) => edit({ folder: event.target.value })} />
             </label>
             <label>
               <span>Width</span>
-              <input aria-label="Scene width" type="number" min={newSceneBackgroundAssetId ? 1 : 200} value={newSceneWidth} onChange={(event) => { setNewSceneSizeCustomized(true); setNewSceneWidth(Number(event.target.value)); }} />
+              <input aria-label="Scene width" type="number" min={newSceneBackgroundAssetId ? 1 : 200} value={newSceneWidth} onChange={(event) => edit({ width: Number(event.target.value), customSize: true })} />
             </label>
             <label>
               <span>Height</span>
-              <input aria-label="Scene height" type="number" min={newSceneBackgroundAssetId ? 1 : 200} value={newSceneHeight} onChange={(event) => { setNewSceneSizeCustomized(true); setNewSceneHeight(Number(event.target.value)); }} />
+              <input aria-label="Scene height" type="number" min={newSceneBackgroundAssetId ? 1 : 200} value={newSceneHeight} onChange={(event) => edit({ height: Number(event.target.value), customSize: true })} />
             </label>
-            <SceneGridFields mode="create" gridType={newSceneGridType} gridSize={newSceneGridSize} onGridTypeChange={setNewSceneGridType} onGridSizeChange={setNewSceneGridSize} />
-            <SceneVisibilityField mode="create" value={newSceneVisibilityMode} onChange={setNewSceneVisibilityMode} />
+            <SceneGridFields mode="create" gridType={newSceneGridType} gridSize={newSceneGridSize}
+              onGridTypeChange={(gridType) => edit({ gridType })} onGridSizeChange={(gridSize) => edit({ gridSize })} />
+            <SceneVisibilityField mode="create" value={draft.visibilityMode} onChange={(visibilityMode) => edit({ visibilityMode })} />
             <label className="span-full">
               <span>Background</span>
               <select aria-label="Scene background asset" value={newSceneBackgroundAssetId} onChange={(event) => {
-                setNewSceneBackgroundAssetId(event.target.value);
-                setNewSceneSizeCustomized(false);
                 const asset = campaignMapAssets.find((candidate) => candidate.id === event.target.value);
                 const dimensions = asset ? sceneMapNativeDimensions(asset) : undefined;
-                if (dimensions) { setNewSceneWidth(dimensions.width); setNewSceneHeight(dimensions.height); }
+                edit({ ...dimensions, backgroundAssetId: event.target.value, customSize: false });
               }}>
+                {missing && <option disabled value={newSceneBackgroundAssetId}>Unavailable background</option>}
                 <SceneBackgroundOptions campaignMapAssets={campaignMapAssets} />
               </select>
+              {missing && <small role="alert">Choose another background or select No background.</small>}
             </label>
           </div>
           <SceneSizePresets
@@ -157,12 +167,14 @@ export function useSceneCreation(options: SceneCreationOptions) {
             onSelect={applyNewSceneSizePreset}
           />
           <label className="inline-check">
-            <input type="checkbox" checked={newSceneActive} onChange={(event) => setNewSceneActive(event.target.checked)} />
+            <input type="checkbox" checked={newSceneActive} disabled={pending} onChange={(event) => setNewSceneActive(event.target.checked)} />
             <span>Activate for players</span>
           </label>
-          <button className="ghost-button wide" type="submit">
+          <button className="ghost-button wide" type="submit" disabled={pending || missing}>
             <Plus size={16} /> Add Scene
           </button>
+          {device.status !== "idle" && <button className="ghost-button" type="button" disabled={pending}
+            onClick={() => { device.reset(newSceneDraft()); setNewSceneActive(false); }}>Discard new scene draft</button>}
         </form>
       </details>
     );

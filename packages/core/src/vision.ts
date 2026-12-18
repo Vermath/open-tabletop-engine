@@ -13,6 +13,7 @@ const DEFAULT_CIRCLE_POINTS = 72;
 const DEFAULT_BRUSH_RADIUS = 70;
 const DEFAULT_BRUSH_MAX_POINTS = 64;
 const DEFAULT_BRUSH_MAX_RAW_POINTS = 512;
+export const MAX_SCENE_FOG_REGIONS = 5_000;
 
 interface Segment {
   a: VisionPoint;
@@ -250,6 +251,19 @@ export function computeSceneLightPolygons(scene: Pick<Scene, "id" | "width" | "h
     });
   }
   return polygons;
+}
+
+/** A preset preserves authored coordinates. Like the brush, an edge circle can extend past
+ * the border, but every control point must fit the destination without clamping. */
+export function fogPresetFitsScene(scene: Pick<Scene, "width" | "height">, regions: readonly Omit<FogRegion, "id">[]): boolean {
+  const inside = (point: VisionPoint) => isFinitePoint(point) && point.x >= 0 && point.x <= scene.width && point.y >= 0 && point.y <= scene.height;
+  return Array.isArray(regions) && regions.length > 0 && regions.length <= MAX_SCENE_FOG_REGIONS && regions.every((region) => {
+    if (!inside(region) || !Number.isFinite(region.radius) || region.radius > Math.max(scene.width, scene.height) ||
+        typeof region.hidden !== "boolean" || (region.mode !== undefined && region.mode !== "hide" && region.mode !== "reveal")) return false;
+    if (region.shape === "polygon") return region.radius >= 0 && Array.isArray(region.points) && region.points.length >= 3 &&
+      region.points.length <= DEFAULT_BRUSH_MAX_POINTS && region.points.every(inside);
+    return (region.shape === undefined || region.shape === "circle") && region.radius > 0 && region.points === undefined;
+  });
 }
 
 export function computeFogRevealPolygon(scene: Pick<Scene, "width" | "height">, fog: FogRegion): VisionPolygon | undefined {

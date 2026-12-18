@@ -31,6 +31,22 @@ export function settingsDraftKey(scene?: Scene, seat?: CampaignMemberInfo) {
   return localDraftKeyForSeat("scene-settings", seat, scene.id, scene.createdAt);
 }
 
+export function creationDraftKey(campaignId?: string, seat?: CampaignMemberInfo) {
+  if (!seat || !campaignId || campaignId !== seat.campaignId || !seat.permissions.includes("scene.create")) return;
+  return localDraftKeyForSeat("scene-create", seat);
+}
+
+export function newSceneDraft() {
+  const { active: _active, gridOverlayVisible: _overlay, ...settings } = sceneSettings();
+  return { ...settings, folder: "prep", customSize: false };
+}
+
+export function validNewSceneDraft(value: unknown): value is ReturnType<typeof newSceneDraft> {
+  if (!value || typeof value !== "object" || !("customSize" in value) || "active" in value || "gridOverlayVisible" in value) return false;
+  const { customSize, ...settings } = value;
+  return typeof customSize === "boolean" && validFields({ ...settings, active: false, gridOverlayVisible: true }, false);
+}
+
 const titles = {
   name: "name", folder: "folder", width: "width", height: "height", gridType: "grid type", gridSize: "grid size",
   visibilityMode: "player visibility", active: "active scene", backgroundAssetId: "background", gridOverlayVisible: "grid overlay"

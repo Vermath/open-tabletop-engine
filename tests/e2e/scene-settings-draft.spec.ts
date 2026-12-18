@@ -58,3 +58,68 @@ test("unsent scene changes survive closing the tab, require review over newer se
     expect((await read()).name).toBe(nextName);
   } finally { await reopen.close(); }
 });
+
+test("restored scene setup stays private until submitted and never restores activation", async ({ page, request, activeTestScene: scene }) => {
+  test.setTimeout(105_000);
+  await page.setViewportSize({ width: 1500, height: 940 });
+  await tableSeat(page, "gm");
+  const title = scene.name + " cellar";
+  const campaign = tableApi + "/campaigns/camp_demo";
+  const created: Scene[] = [];
+  const draft = () => page.evaluate(() => Object.entries(localStorage).find(([key]) => key.includes("otte:draft:scene-create:v1:"))?.[1]);
+  async function form() {
+    const manager = await edit(page);
+    const drawer = manager.locator("details.create-drawer", { hasText: "New scene" });
+    if (!await drawer.evaluate((el) => (el as HTMLDetailsElement).open)) await drawer.locator(":scope > summary").click();
+    return { manager, setup: drawer.locator("form.create-drawer-form") };
+  }
+  async function submit(name: string) {
+    const response = page.waitForResponse((reply) => reply.request().method() === "POST" && reply.url().endsWith("/campaigns/camp_demo/scenes"));
+    await button(page, name).click();
+    const result = await response;
+    expect(result.ok(), await result.text()).toBe(true);
+    const added = await result.json() as Scene;
+    created.push(added);
+    return added;
+  }
+  try {
+    const { setup } = await form();
+    await setup.getByLabel("Scene name").fill(title);
+    await setup.getByLabel("Scene folder").fill("Secret floor");
+    await setup.getByLabel("Scene width").fill("1750");
+    await setup.getByLabel("Scene grid type").selectOption("hex-pointy");
+    await setup.getByLabel("Scene player visibility").selectOption("dynamic");
+    await setup.getByLabel("Activate for players").check();
+    expect(await draft()).toContain(title);
+    expect(await draft()).not.toContain('"active"');
+    expect(await (await request.get(campaign + "/scenes", { headers: gm })).text()).not.toContain(title);
+    await page.reload();
+    await expectEmberTable(page);
+    const restored = await form();
+    await expect(restored.setup.getByText("Draft restored from this device.")).toBeVisible();
+    await expect(restored.setup.getByLabel("Scene name")).toHaveValue(title);
+    await expect(restored.setup.getByLabel("Activate for players")).not.toBeChecked();
+    await button(restored.manager, "Close").click();
+    await button(page, "Prep").click();
+    const quick = await submit("Add draft scene after newest scene");
+    expect(quick).toMatchObject({ active: false, gridType: "square", width: 1200, folder: "prep" });
+    expect(quick.name).not.toBe(title);
+    expect(await draft()).toContain(title);
+    await expect(page.locator(".scene-tab.active")).toContainText(quick.name);
+    await form();
+    const shared = await submit("Add Scene");
+    expect(shared).toMatchObject({ name: title, folder: "Secret floor", active: false, gridType: "hex-pointy", width: 1750, visibilityMode: "dynamic" });
+    await expect.poll(draft).toBeUndefined();
+    await setup.getByLabel("Scene name").fill("Another floor");
+    await button(setup, "Discard new scene draft").click();
+    await expect(setup.getByLabel("Scene name")).toHaveValue("");
+    expect(await draft()).toBeUndefined();
+  } finally {
+    for (const added of created.reverse()) {
+      const url = tableApi + "/scenes/" + added.id;
+      const current = await request.get(url, { headers: gm });
+      if (current.ok()) await request.delete(url, { headers: { ...gm, "idempotency-key": randomUUID() },
+        params: { expectedUpdatedAt: (await current.json()).updatedAt } });
+    }
+  }
+});

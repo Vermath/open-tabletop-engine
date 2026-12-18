@@ -1,9 +1,9 @@
 import type { Scene, SceneAnnotationKind, SceneAnnotationLayer } from "@open-tabletop/core";
 import { useLayoutEffect, useState } from "react";
 import type { CampaignMemberInfo } from "./api.js";
-import { devicePreferenceKey, useDevicePreference } from "./device-preference.js";
+import { useDevicePreference } from "./device-preference.js";
 import type { DrawingStyle } from "./sketch/stroke.js";
-import { seatStorageScope } from "./table-seat.js";
+import { devicePreferenceKeyForSeat } from "./table-seat.js";
 import { blankTemplate, type TemplateBrush } from "./templates/aim.js";
 
 export const annotationLayers: SceneAnnotationLayer[] = ["measurement", "effects", "drawings", "notes"];
@@ -16,12 +16,6 @@ type Preferences = {
   visibility: "gm" | "public";
   layers: Layers;
 };
-
-export function mapPreferenceKey(kind: string, seat?: CampaignMemberInfo, ...scope: string[]) {
-  if (seat?.active && seat.userId === seat.user.id && seatStorageScope(seat).every(Boolean)) {
-    return devicePreferenceKey(kind, ...seatStorageScope(seat), ...scope);
-  }
-}
 
 export function validLayerVisibility(value: unknown): value is LayerVisibility {
   const data = value as LayerVisibility;
@@ -58,13 +52,13 @@ const unchanged = (a: Style | Preferences["area"], b: Style | Preferences["area"
 /** Persist only the drawing instruments. Pending text, rolls, party sends,
  * erase gestures and template targets end with their editing session. */
 export function useMapToolPreferences(seat: CampaignMemberInfo | undefined, scene: Scene | undefined, canSave: boolean, canSketch: boolean) {
-  const key = mapPreferenceKey("map-tools", seat, canSave ? "edit" : "play");
+  const key = devicePreferenceKeyForSeat("map-tools", seat, canSave ? "edit" : "play");
   const [settings, set] = useDevicePreference<Preferences>(key, {
     ink: { shape: canSave ? "ink" : "arrow", color: blankTemplate.color, snap: false },
     area: areaStyle(blankTemplate), visibility: "public", layers: {}
   }, validMapTools);
   const [visibleAnnotationLayers, setVisibleAnnotationLayers] = useDevicePreference<LayerVisibility>(
-    scene && mapPreferenceKey("annotation-layers", seat, scene.id, scene.createdAt),
+    scene && devicePreferenceKeyForSeat("annotation-layers", seat, scene.id, scene.createdAt),
     { measurement: true, effects: true, drawings: true, notes: true }, validLayerVisibility);
   const [drawingStyle, changeInk] = useState<DrawingStyle>(() => ({ ...settings.ink, temporary: false, label: "" }));
   const [templateBrush, changeTemplate] = useState<TemplateBrush>(() => ({ ...blankTemplate, ...settings.area }));

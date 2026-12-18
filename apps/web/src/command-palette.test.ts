@@ -108,6 +108,17 @@ describe("quick access and privacy", () => {
   } as const;
   const tools = toolCommands(context);
 
+  it("opens the named fog library only from a connected seat with reveal permission", () => {
+    const fogPresets = vi.fn();
+    const commands = (local: boolean, canReveal: boolean) => toolCommands({
+      ...context, local, fogPresets, hasPermission: (name) => name !== "token.reveal" || canReveal
+    }).find(({ id }) => id === "tool:fog-presets");
+    expect(commands(true, true)).toBeUndefined();
+    expect(commands(false, false)).toBeUndefined();
+    commands(false, true)?.open?.();
+    expect(fogPresets).toHaveBeenCalledOnce();
+  });
+
   it.each(["adv+5", "dis", "4d6kh3", "3d8dl", "1d%", "1d20r1!", "2d6+1d4-4"])("shares dice grammar for %s and shows the audience", (formula) => {
     expect(paletteResults(tools, formula, "", [], "GM only")[0]).toMatchObject({ id: "roll:" + formula, hint: "GM only" });
     expect(paletteResults(tools, formula, "", []).some((entry) => entry.id.startsWith("roll:"))).toBe(false);

@@ -25,7 +25,7 @@ import { AnimatedMap } from "./animated-map.js";
 import { hasLampMotion, mapHasMotion, useBoardMotionPaused } from "./scene-motion.js";
 import { SceneWeatherLayer } from "./scene-weather.js";
 import { DaylightTint } from "./scene-daylight.js";
-import { BrickWall, ChevronLeft, ChevronRight, Circle, Crosshair, Eraser, Eye, Grip, Image as ImageIcon, Layers, Map as MapIcon, MapPin, Paintbrush, PencilLine, Pentagon, Plus, Ruler, Swords, Trash2, Triangle, X, ZoomIn, ZoomOut, RefreshCw, Hand, RotateCcw, Boxes, ScrollText, Download, Upload, UserX } from "lucide-react";
+import { BrickWall, ChevronLeft, ChevronRight, Circle, Crosshair, Eraser, Eye, Grip, Image as ImageIcon, Layers, Map as MapIcon, MapPin, Paintbrush, PencilLine, Pentagon, Plus, Ruler, Swords, Trash2, Triangle, X, ZoomIn, ZoomOut, RefreshCw, Hand, RotateCcw, Boxes, ScrollText } from "lucide-react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -1787,7 +1787,7 @@ export function MapSelectionStatus(props: { selectedCount: number; onClear(): vo
 }
 
 
-export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAction; onStartCombat: ToolAction; onRevealFog: ToolAction; onHideFog: ToolAction; onRevealFogPolygon: ToolAction; onToggleFogBrush(mode: FogMode): void; onToggleAnnotationTool(kind: ActiveAnnotationTool): void; onDeleteLatestAnnotation: ToolAction; onUndoScene: ToolAction; onUndoFog: ToolAction; onShowFogHistory: ToolAction; onMapMemory?: ToolAction; onSampleVisionPoint: ToolAction; onSaveFogPreset: ToolAction; onApplyFogPreset: ToolAction; onDeleteFogPreset: ToolAction; onCyclePlayerVisionPreview: ToolAction; onEditGeometry?: ToolAction; onActionError(error: unknown): void; canCreateToken: boolean; canManageCombat: boolean; canRevealFog: boolean; canPreviewPlayerVision: boolean; playerVisionPreviewLabel?: string; activeFogBrushMode: FogMode | null; activeAnnotationTool: AnnotationTool; hasFogPresets: boolean; canUpdateScene: boolean; canAnnotate: boolean; canSketch?: boolean }) {
+export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAction; onStartCombat: ToolAction; onRevealFog: ToolAction; onHideFog: ToolAction; onRevealFogPolygon: ToolAction; onToggleFogBrush(mode: FogMode): void; onToggleAnnotationTool(kind: ActiveAnnotationTool): void; onDeleteLatestAnnotation: ToolAction; onUndoScene: ToolAction; onUndoFog: ToolAction; onShowFogHistory: ToolAction; onMapMemory?: ToolAction; onSampleVisionPoint: ToolAction; onFogPresets?: ToolAction; onCyclePlayerVisionPreview: ToolAction; onEditGeometry?: ToolAction; onActionError(error: unknown): void; canCreateToken: boolean; canManageCombat: boolean; canRevealFog: boolean; canPreviewPlayerVision: boolean; playerVisionPreviewLabel?: string; activeFogBrushMode: FogMode | null; activeAnnotationTool: AnnotationTool; canUpdateScene: boolean; canAnnotate: boolean; canSketch?: boolean }) {
   const { open: advancedOpen, setOpen: setAdvancedOpen, ref: advancedToolsRef, close: closeAdvancedTools } = useBoardDisclosure<HTMLDetailsElement>();
   const runToolAction = (action: ToolAction, options: { closeAdvanced?: boolean } = {}) => {
     if (options.closeAdvanced) closeAdvancedTools();
@@ -1928,15 +1928,10 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
                 <button className="ghost-button" type="button" onClick={() => runToolAction(props.onSampleVisionPoint, { closeAdvanced: true })}>
                   <Crosshair size={15} /> Sample vision
                 </button>
-                <button className="ghost-button" type="button" onClick={() => runToolAction(props.onSaveFogPreset, { closeAdvanced: true })}>
-                  <Download size={15} /> Save preset
-                </button>
-                <button className="ghost-button" type="button" onClick={() => runToolAction(props.onApplyFogPreset, { closeAdvanced: true })} disabled={!props.hasFogPresets}>
-                  <Upload size={15} /> Apply preset
-                </button>
-                <button className="ghost-button" type="button" onClick={() => runToolAction(props.onDeleteFogPreset, { closeAdvanced: true })} disabled={!props.hasFogPresets}>
-                  <UserX size={15} /> Delete preset
-                </button>
+                {props.onFogPresets && <button className="ghost-button" type="button" aria-haspopup="dialog"
+                  onClick={() => runToolAction(props.onFogPresets!, { closeAdvanced: true })}>
+                  <Layers size={15} /> Fog presets
+                </button>}
               </>
             )}
             {props.canPreviewPlayerVision && (

@@ -20,6 +20,7 @@ export const deferredPanelImporters = {
   tableTools: () => import("./table-tools-panel.js"),
   levels: () => import("./scene-level-editor.js"),
   mapMemory: () => import("./scene-memory-dialog.js"),
+  fogPresets: () => import("./fog-presets.js"),
   lamp: () => import("./token-lamp-dialog.js"),
   movement: () => import("./movement-planner.js"),
   tableSchedule: () => import("./table-schedule-planner.js"),

@@ -7,7 +7,7 @@ import type { StateStore } from "./store.js";
 
 type RevisionResourceType =
   | "actor" | "calculation_override" | "campaign" | "campaign_invite" | "campaign_member" | "campaign_session"
-  | "card_deck" | "character_transfer" | "combat" | "content_import" | "encounter" | "item" | "journal" | "organization"
+  | "card_deck" | "character_transfer" | "combat" | "content_import" | "encounter" | "fog_preset" | "item" | "journal" | "organization"
   | "organization_member" | "plugin_storage" | "rollable_table" | "scene" | "token" | "user" | "world_record" | "world_relation";
 
 interface CurrentRevision {

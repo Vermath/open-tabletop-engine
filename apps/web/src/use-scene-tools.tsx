@@ -1,11 +1,12 @@
 import { annotationTranslationDelta, createTimestamped, normalizeAnnotationRadius, templateTargets, tokenCenter, translatedAnnotationPoints, type FogHistoryEntry, type FogMode, type Scene, type SceneAnnotation, type SceneAnnotationKind, type SceneAnnotationLayer, type VisionPoint, type VisionPointSample } from "@open-tabletop/core";
 import { Grip, Hand, X } from "lucide-react";
-import { useEffect, useState, type RefObject } from "react";
-import { apiDelete, apiGet, apiPost, type CampaignMemberInfo, type Snapshot } from "./api.js";
-import { annotationLayers, mapPreferenceKey, useMapToolPreferences } from "./map-tool-preferences.js";
+import { lazy, useEffect, useState, type RefObject } from "react";
+import { apiGet, type CampaignMemberInfo, type Snapshot } from "./api.js";
+import { DeferredPanel, deferredPanelImporters } from "./deferred-panels.js";
+import { annotationLayers, useMapToolPreferences } from "./map-tool-preferences.js";
+import { devicePreferenceKeyForSeat } from "./table-seat.js";
 import { annotationColor, annotationGroupKey, annotationToolLabel, annotationToolShowsSettings, defaultAnnotationLayer } from "./board-drawing.js";
 import { formatFogHistoryEntry, formatNumber, formatVisionPointSample, titleCaseLabel } from "./sheet-format.js";
-import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { useSceneMemory } from "./use-scene-memory.js";
 import { InterfaceSurface } from "./interface-surfaces.js";
 import { useMovablePanel } from "./movable-panel.js";
@@ -22,6 +23,7 @@ import type { TableSignals } from "./table-signals.js";
 import type { WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
 const pingAnnotationTtlSeconds = 5;
+const FogPresets = lazy(deferredPanelImporters.fogPresets);
 
 export { hasUnmodeledMixedDamageType } from "./templates/aim.js";
 
@@ -51,7 +53,7 @@ export function useSceneTools(options: SceneToolOptions) {
     snapshotRef, snapshot, realtimeSelectionRef, requests, refresh, hasPermission, applySceneToSnapshot,
     setQuietStatus, setStatus, reportError, closeCalibration
   } = options;
-  const { runSharedMutation, currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent, beginAppendMutation, completeAppendMutation } = requests;
+  const { runSharedMutation } = requests;
   const objects = sceneEditCommands({
     selectedScene, selectedToken, campaignId, snapshotRef, runSharedMutation, refresh, hasPermission,
     localGeometry: options.localGeometry,
@@ -71,7 +73,7 @@ export function useSceneTools(options: SceneToolOptions) {
   const annotationLayer = layers[layerKind] ?? defaultAnnotationLayer(layerKind);
   const [annotationGroupLabel, setAnnotationGroupLabel] = useState("Session prep");
   const terrain = useTerrainBrush({
-    preferenceKey: mapPreferenceKey("terrain-brush", options.mapSeat),
+    preferenceKey: devicePreferenceKeyForSeat("terrain-brush", options.mapSeat),
     scene: selectedScene, local: options.localGeometry, userId: currentUserId, canSave, objects,
     apply: applySceneToSnapshot, status: setStatus, report: reportError, showSettings: () => setAnnotationPanelOpen(true),
   });
@@ -86,8 +88,12 @@ export function useSceneTools(options: SceneToolOptions) {
     setAnnotationTool(null);
     setAnnotationPanelOpen(false);
   }, [campaignId, currentUserId, sceneId, canSave, canSketch]);
-  const [fogPresetName, setFogPresetName] = useState("");
-  const [fogPresetMode, setFogPresetMode] = useState<"replace" | "append">("replace");
+  const [presetDialog, setPresetDialog] = useState<string>();
+  const presetScope = options.mapSeat && selectedScene && !options.localGeometry && !options.disableMapMemory && hasPermission("token.reveal")
+    ? JSON.stringify([campaignId, currentUserId, options.mapSeat.id, options.mapSeat.role, options.mapSeat.createdAt, selectedScene.id])
+    : undefined;
+  useEffect(() => { setPresetDialog(undefined); }, [presetScope]);
+  const openFogPresets = presetScope ? () => setPresetDialog(presetScope) : undefined;
   const [visionSampleX, setVisionSampleX] = useState("");
   const [visionSampleY, setVisionSampleY] = useState("");
   const [toolReport, setToolReport] = useState("");
@@ -386,53 +392,14 @@ export function useSceneTools(options: SceneToolOptions) {
     setStatus("Vision sample loaded");
   }
 
-  async function saveFogPreset() {
-    if (!selectedScene) return;
-    const request = currentWorkspaceRequestIdentity();
-    const submittedName = fogPresetName;
-    const name = submittedName.trim() || `${selectedScene.name} fog preset`;
-    const payload = {
-      name,
-      sceneId: selectedScene.id,
-      expectedSceneUpdatedAt: (snapshotRef.current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene).updatedAt
-    };
-    const attemptScope = `fog-preset:${selectedScene.id}`;
-    const attempt = beginAppendMutation(attemptScope, payload);
-    await apiPost(`/api/v1/campaigns/${request.campaignId}/fog-presets`, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(attemptScope, attempt);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setFogPresetName((current) => current === submittedName ? "" : current);
-    setStatus("Fog preset saved");
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-  }
-
-  async function applyFogPreset() {
-    if (!selectedScene) return;
-    const preset = snapshot.fogPresets[0];
-    if (!preset) return;
-    const scene = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog/apply-preset`, {
-      presetId: preset.id,
-      mode: fogPresetMode
-    }, `scene:fog:preset:${preset.id}`);
-    applySceneToSnapshot(scene);
-    setStatus(`${fogPresetMode === "append" ? "Appended" : "Applied"} ${preset.name}`);
-    await refresh();
-  }
-
-  async function deleteFogPreset() {
-    const preset = snapshot.fogPresets[0];
-    if (!preset) return;
-    const latest = snapshotRef.current.fogPresets.find((candidate) => candidate.id === preset.id) ?? preset;
-    await runSharedMutation(() => apiDelete(`/api/v1/campaigns/${campaignId}/fog-presets/${preset.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, {
-      idempotencyKey: sharedMutationIdempotencyKey(`fog-preset:delete:${preset.id}`, latest.updatedAt, {})
-    }));
-    setStatus(`Deleted ${preset.name}`);
-    await refresh();
-  }
-
   function renderFogPanel() {
     return <>
       {mapMemory.dialog}
+      {presetScope && presetScope === presetDialog && selectedScene && <DeferredPanel label="fog presets">
+        <FogPresets key={presetScope} scene={selectedScene} presets={snapshot.fogPresets} requests={requests} refresh={refresh}
+          realtimeSelectionRef={realtimeSelectionRef} applySceneToSnapshot={applySceneToSnapshot} setStatus={setStatus}
+          close={() => setPresetDialog(undefined)} />
+      </DeferredPanel>}
       <InterfaceSurface key={`fog:${campaignId}:${currentUserId}:${sceneId}`} open={Boolean(fogBrushMode || toolReport)} render={(closing) => (
         <section className="table-tool-panel movable-panel" data-interface-exit={closing || undefined} inert={closing} aria-label="Fog and vision tools" style={fogToolPanel.style} {...fogToolPanel.panelProps}>
           <header className="floating-panel-header table-tool-panel-header" title="Drag panel" {...fogToolPanel.dragHandleProps}>
@@ -446,11 +413,7 @@ export function useSceneTools(options: SceneToolOptions) {
             </button>
           </header>
           {mapMemory.open && <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={mapMemory.open}>Map memory</button>}
-          <input aria-label="Fog preset name" value={fogPresetName} placeholder="Preset name" onChange={(event) => setFogPresetName(event.target.value)} />
-          <select aria-label="Fog preset mode" value={fogPresetMode} onChange={(event) => setFogPresetMode(event.target.value as "replace" | "append")}>
-            <option value="replace">Replace</option>
-            <option value="append">Append</option>
-          </select>
+          {openFogPresets && <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={openFogPresets}>Fog presets</button>}
           <input aria-label="Vision sample x" value={visionSampleX} placeholder="X" onChange={(event) => setVisionSampleX(event.target.value)} />
           <input aria-label="Vision sample y" value={visionSampleY} placeholder="Y" onChange={(event) => setVisionSampleY(event.target.value)} />
           {toolReport && <pre>{toolReport}</pre>}
@@ -604,7 +567,7 @@ export function useSceneTools(options: SceneToolOptions) {
     visibleAnnotationLayers, templateBrush, templateShape: templateBrush.shape, setAnnotationLayerVisible, toggleAnnotationTool, createSceneAnnotation,
     deleteLatestAnnotation, deleteSceneAnnotation, moveSceneAnnotation, toggleFogBrush, paintFogStroke,
     revealFog: () => setFogAtSelection("reveal"), hideFog: () => setFogAtSelection("hide"), revealFogPolygon,
-    undoFog, undoSceneEdit, showFogHistory, sampleVisionPoint, saveFogPreset, applyFogPreset, deleteFogPreset,
+    undoFog, undoSceneEdit, showFogHistory, sampleVisionPoint, openFogPresets,
     renderFogPanel, renderAnnotationPanel, openMapMemory: mapMemory.open
   };
 }

@@ -19,6 +19,7 @@ interface ToolContext {
   dungeon?: () => void;
   geometry?: () => void;
   mapMemory?: () => void;
+  fogPresets?: () => void;
   focus?: () => void;
   focused: boolean;
 }
@@ -47,6 +48,7 @@ export function toolCommands(context: ToolContext): PaletteCommand[] {
   add("dungeon", "Build dungeon", "generate map connected rooms seed private key", context.dungeon);
   add("geometry", "Walls and lights", "dynamic lighting darkness doors windows line of sight draw edit", context.geometry);
   add("map-memory", "Map memory", "fog vision exploration explored party paths", context.mapMemory);
+  if (!local && can("token.reveal")) add("fog-presets", "Fog presets", "save apply replace hide reveal vision layout", context.fogPresets);
   for (const [tab, label, keywords] of panels) {
     const workspace = context.mode === "prep" && context.prep && isInspectorTabAllowed("prep", tab) ? "prep"
       : isInspectorTabAllowed("live", tab) ? "live" : "prep";
