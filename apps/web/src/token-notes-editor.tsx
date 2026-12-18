@@ -69,18 +69,14 @@ export function TokenNotesEditor({ token, canEdit, seat, demo, update }: Props) 
     if (busy || !canEdit || !draft || matches || stale || over > 0) return;
     setBusy(true);
     setError("");
-    try {
-      if (!await update({ notes: text.trim() })) {
-        setError("Token notes were not saved. Check the table and try again.");
-        return;
-      }
-      device.reset(undefined);
-      input.current?.focus();
-    } catch {
-      setError("Token notes were not saved. Check the table and try again.");
-    } finally {
-      setBusy(false);
+    const confirmed = await update({ notes: text.trim() }).catch(() => false);
+    setBusy(false);
+    if (!confirmed) {
+      setError("Couldn’t confirm the save. Review the latest token notes before retrying.");
+      return;
     }
+    device.reset(undefined);
+    input.current?.focus();
   }
 
   return <section className="sheet-row token-notes" aria-label="Notes on this token">
@@ -90,7 +86,7 @@ export function TokenNotesEditor({ token, canEdit, seat, demo, update }: Props) 
     <small id={hint}>{demo ? "Only in this demo tab." : "Anyone who can see the token can read its saved notes. For private writing, use Journal → My notes."}</small>
     {canEdit && <>
       <DeviceDraftNotice status={device.status} />
-      {over > 0 && <small role="alert" className="creator-error">Shorten by {over.toLocaleString()} to save on the token. The limit is 2,000 characters.</small>}
+      {over > 0 && <small role="alert" className="creator-error">Remove {over.toLocaleString()} {over === 1 ? "character" : "characters"} to save on the token. The limit is 2,000 characters.</small>}
       {error && <small role="alert" className="creator-error">{error}</small>}
       {draft && stale && <div className="token-note-review">
         <strong role="alert">The token changed. Review its current notes.</strong>

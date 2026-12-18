@@ -130,7 +130,14 @@ export function useTokenMutations(options: TokenMutationOptions) {
           return apiPatch<Token>(`/api/v1/tokens/${targetToken.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:update:${targetToken.id}`, latest.updatedAt, payload) });
         },
         (updated) => {
+          if (updated.id !== targetToken.id || updated.sceneId !== targetToken.sceneId || updated.createdAt !== targetToken.createdAt) return;
           applyTokensToSnapshot([updated]);
+          // Preserve the local draft if the reply is incomplete or a newer
+          // note reached this tab before the HTTP acknowledgement.
+          if (patch.notes !== undefined &&
+              (updated.notes !== patch.notes || latestAuthoritativeToken(targetToken.id)?.notes !== patch.notes)) {
+            throw new Error("Could not confirm the token notes. Review the latest version.");
+          }
           setQuietStatus(statusLabel);
           applied = true;
         }

@@ -104,6 +104,22 @@ describe("token mutations", () => {
     expect(patch).toHaveBeenCalledOnce();
   });
 
+  it("does not retire note drafts on a mismatched reply or a newer write arriving before the acknowledgement", async () => {
+    const { mutations, token, snapshot, snapshotRef } = tokenFixture();
+    const written = { ...token, updatedAt: later, notes: "Sent" };
+    const replacement = { ...written, updatedAt: "2026-07-17T12:00:02.000Z", notes: "Updated again" };
+    vi.spyOn(api, "apiPatch")
+      .mockResolvedValueOnce({ ...written, id: "two" })
+      .mockImplementationOnce(async () => {
+        snapshotRef.current = { ...snapshot, tokens: [replacement] };
+        return written;
+      });
+    await expect(mutations.updateSelectedToken({ notes: "Sent" })).resolves.toBe(false);
+    expect(snapshotRef.current.tokens).toEqual(snapshot.tokens);
+    await expect(mutations.updateSelectedToken({ notes: "Sent" })).resolves.toBe(false);
+    expect(snapshotRef.current.tokens).toEqual([replacement]);
+  });
+
   it("clears actor and image only for explicit nulls, both live and in the local demo", async () => {
     const { mutations, token } = tokenFixture();
     const patch = vi.spyOn(api, "apiPatch").mockResolvedValue({ ...token, updatedAt: later });
