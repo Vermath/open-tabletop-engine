@@ -194,7 +194,6 @@ function enforceEntryChunkBudget(): Plugin {
 export function webManualChunk(id: string): string | undefined {
   const normalized = id.replaceAll("\\", "/");
   if (normalized.includes("/node_modules/react/") || normalized.includes("/node_modules/react-dom/")) return "react-vendor";
-  if (normalized.includes("/node_modules/lucide-react/")) return "icon-vendor";
   if (normalized.includes("/node_modules/@3d-dice/")) return "dice-runtime";
   if (normalized.includes("/node_modules/html-to-image/")) return "image-export";
   return undefined;
