@@ -33,7 +33,7 @@ function ResultRows({ entries, update }: { entries: RollableTableEntry[]; update
   return <div className="rollable-entries" ref={ref}>
     <div className="rollable-hint"><span>Higher weights come up more often.</span><strong>{entries.length} / {limits.rows}</strong></div>
     {entries.map((entry, i) => <div key={i} className="rollable-entry">
-      <label>Result {i + 1}<textarea required rows={entry.text.length > 100 ? 3 : 2} maxLength={limits.text} value={entry.text}
+      <label>Result {i + 1}<textarea aria-label={`Result ${i + 1}`} required rows={entry.text.length > 100 ? 3 : 2} maxLength={limits.text} value={entry.text}
         placeholder="Describe the outcome…" onChange={(event) => change(i, { text: event.target.value })} /></label>
       <label>Weight {i + 1}<input type="number" min={1} max={limits.weight} step={1} required value={entry.weight || ""}
         onChange={(event) => change(i, { weight: Number(event.target.value) })} /></label>
@@ -201,7 +201,9 @@ export default function TableEditor({ active, readOnly, source, busy, error, cha
         <button type="button" className="ghost-button" disabled={busy} onClick={loadLatest}>Load latest table</button>
       </> : "This table was removed. You can still export the draft."}</div>}
       {error && <p role="alert">{error}</p>}
-      <footer>
+      {/* Keep draft actions separate from Save. Reusing a clicked import button
+          as a submit button could let its native click submit the new draft. */}
+      <footer key={tab}>
         <p role="status">{results ? draft.visibility === "public" ? "Players can see every result." : "Only campaign managers can see this table."
           : !incoming.length ? "Preview a list before adding it." : tooMany ? "Replace results to stay within 100 rows." :
           `${incoming.length} incoming · ${retained.length} in draft`}</p>
