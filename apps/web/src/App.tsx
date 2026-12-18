@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import { useProfilePreferences } from "./use-profile-preferences.js";
 import { useBoardSelection } from "./use-board-selection.js";
 import { campaignPluginActions } from "./campaign-plugin-actions.js";
@@ -2080,7 +2081,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       sceneWidth: scene?.width,
       sceneHeight: scene?.height,
       gridSize: scene?.gridSize
-    }, { signal: request.controller.signal, idempotencyKey: `ai-encounter-design:${globalThis.crypto.randomUUID()}` }), () => "Encounter and scene proposal drafted");
+    }, { signal: request.controller.signal, idempotencyKey: `ai-encounter-design:${browserUuid()}` }), () => "Encounter and scene proposal drafted");
   }
 
   function clearAiAgentAuthRetry() {
@@ -2285,7 +2286,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         selectedAssetId: requestSelectedAssetId,
         selectedTokenIds,
         messages: aiAgentProviderMessages(requestMessages)
-      }, { signal: abortController.signal, idempotencyKey: `ai-thread:${globalThis.crypto.randomUUID()}` });
+      }, { signal: abortController.signal, idempotencyKey: `ai-thread:${browserUuid()}` });
       if (!workspaceRequestIsCurrent(requestCampaignId, requestUserId)) return;
       const proposalIds = result.events.filter((event) => event.type === "proposal.created").map((event) => event.proposalId).filter((proposalId): proposalId is string => Boolean(proposalId));
       const appliedProposalIds = result.events.filter((event) => event.type === "proposal.applied").map((event) => event.proposalId).filter((proposalId): proposalId is string => Boolean(proposalId));
@@ -2427,7 +2428,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         size: "1536x1024",
         quality: "low",
         outputFormat: "png"
-      }, { signal: request.controller.signal, idempotencyKey: `ai-map-asset:${globalThis.crypto.randomUUID()}` });
+      }, { signal: request.controller.signal, idempotencyKey: `ai-map-asset:${browserUuid()}` });
       if (!workspaceBoundRequestIsCurrent(request)) return;
       setStatus("Map image proposal drafted");
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
@@ -2449,7 +2450,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         size: "1024x1024",
         quality: "low",
         outputFormat: "png"
-      }, { signal: request.controller.signal, idempotencyKey: `ai-token-asset:${globalThis.crypto.randomUUID()}` });
+      }, { signal: request.controller.signal, idempotencyKey: `ai-token-asset:${browserUuid()}` });
       if (!workspaceBoundRequestIsCurrent(request)) return;
       setStatus("Token art proposal drafted");
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
@@ -2485,7 +2486,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           size: "1024x1024",
           quality: "low",
           outputFormat: "png"
-        }, { signal: request.controller.signal, idempotencyKey: `ai-token-asset:${token.id}:${globalThis.crypto.randomUUID()}` });
+        }, { signal: request.controller.signal, idempotencyKey: `ai-token-asset:${token.id}:${browserUuid()}` });
       }));
       if (!workspaceBoundRequestIsCurrent(request)) return;
       setStatus(`Token art proposals drafted for ${tokens.length} ${tokens.length === 1 ? "token" : "tokens"}`);
@@ -2497,7 +2498,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const prompt = (thread.prompt ?? thread.title).trim();
     if (!prompt) return;
     setAiPrompt(prompt);
-    await runWorkspaceBoundAiRequest("AI thread replay", (request) => apiPost(`/api/v1/campaigns/${request.campaignId}/ai/threads`, { prompt, expectedUpdatedAt: request.campaignUpdatedAt }, { signal: request.controller.signal, idempotencyKey: `ai-thread-replay:${globalThis.crypto.randomUUID()}` }), () => "AI thread replayed");
+    await runWorkspaceBoundAiRequest("AI thread replay", (request) => apiPost(`/api/v1/campaigns/${request.campaignId}/ai/threads`, { prompt, expectedUpdatedAt: request.campaignUpdatedAt }, { signal: request.controller.signal, idempotencyKey: `ai-thread-replay:${browserUuid()}` }), () => "AI thread replayed");
   }
 
   async function retryAiToolCall(toolCall: AiToolCall) {
@@ -2506,7 +2507,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }
 
   async function recapSession() {
-    await runWorkspaceBoundAiRequest("Session recap", (request) => apiPost(`/api/v1/campaigns/${request.campaignId}/ai/session-recap`, { expectedUpdatedAt: request.campaignUpdatedAt }, { signal: request.controller.signal, idempotencyKey: `ai-session-recap:${globalThis.crypto.randomUUID()}` }), () => "Session recap queued for approval");
+    await runWorkspaceBoundAiRequest("Session recap", (request) => apiPost(`/api/v1/campaigns/${request.campaignId}/ai/session-recap`, { expectedUpdatedAt: request.campaignUpdatedAt }, { signal: request.controller.signal, idempotencyKey: `ai-session-recap:${browserUuid()}` }), () => "Session recap queued for approval");
   }
 
   async function extractMemory() {
@@ -2514,7 +2515,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     await runWorkspaceBoundAiRequest("Memory extraction", (request) => apiPost(`/api/v1/campaigns/${request.campaignId}/ai/memory/extract`, {
       sourceText,
       expectedUpdatedAt: request.campaignUpdatedAt
-    }, { signal: request.controller.signal, idempotencyKey: `ai-memory-extract:${globalThis.crypto.randomUUID()}` }), () => "Memory extraction queued");
+    }, { signal: request.controller.signal, idempotencyKey: `ai-memory-extract:${browserUuid()}` }), () => "Memory extraction queued");
   }
 
   async function approveAndApply(proposal: Proposal) {
@@ -3756,7 +3757,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                   macroTools={macroDesk.controls} onOpenActor={selectActor} onSelectToken={selectSingleToken}
                   onDraftChat={(mode) => { if (!chatPanelVisible) selectInspectorTab("chat"); beginChatDraft(mode); }}
                   onDiceRoll={rollDice} onActorRoll={commitActorAction} onError={reportError} onDeclarativeRoll={(sheet, rollId) => runWorkspaceBoundAction(
-                    (request) => rollDeclarativeActor(prepareDeclarativeRoll(request.campaignId, sheet, rollId, crypto.randomUUID()), request.controller.signal),
+                    (request) => rollDeclarativeActor(prepareDeclarativeRoll(request.campaignId, sheet, rollId, browserUuid()), request.controller.signal),
                     (result) => { applyActorToSnapshot(result.actor); setStatus(`${result.quickRoll.label}: ${result.roll.total}`); })} />}
             </div>
             {gridAlignment && selectedScene && (
@@ -4054,7 +4055,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             onEncounterDeleted={removeEncounterFromSnapshot}
             onRefreshSharedState={async () => { await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
             onSpawnThreats={spawnEncounterThreatTokens}
-            onPlacePartyActor={(actor) => placeActorOnSelectedScene(actor, globalThis.crypto.randomUUID())}
+            onPlacePartyActor={(actor) => placeActorOnSelectedScene(actor, browserUuid())}
             onLaunchThreats={launchEncounterThreatTokens}
             onStatus={(message) => {
               if (realtimeSelectionRef.current.campaignId === selectedCampaign.id) setStatus(message);

@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, DiceRoll } from "@open-tabletop/core";
 import { selectableD20Faces as heroicInspirationDieChoicesForRoll, type D20Choice as HeroicInspirationDieChoice } from "@open-tabletop/dice-engine";
 import { Dices, Sparkles } from "lucide-react";
@@ -56,7 +57,7 @@ export function HeroicInspirationCard(props: { campaignId: string; actor: Actor;
       const result = await apiPost<GrantResult>(`/api/v1/campaigns/${props.campaignId}/systems/dnd-5e-srd/actors/${currentActor.id}/heroic-inspiration/grant`, {
         expectedActorUpdatedAt: currentActor.updatedAt,
         ...(recipient ? { recipientActorId: recipient.id, expectedRecipientUpdatedAt: recipient.updatedAt } : {}),
-      }, { idempotencyKey: `heroic-inspiration-grant:${window.crypto.randomUUID()}` });
+      }, { idempotencyKey: `heroic-inspiration-grant:${browserUuid()}` });
       setCurrentActor(result.actor);
       setRecipientActorId("");
       setStatus(result.awardedTo === "recipient" ? `Overflow Heroic Inspiration granted to ${result.recipient?.name ?? "recipient"}.` : `${result.actor.name} has Heroic Inspiration.`);
@@ -79,7 +80,7 @@ export function HeroicInspirationCard(props: { campaignId: string; actor: Actor;
         selectedTermIndex: choice.termIndex,
         selectedResultIndex: choice.resultIndex,
         expectedActorUpdatedAt: currentActor.updatedAt,
-      }, { idempotencyKey: `heroic-inspiration-reroll:${window.crypto.randomUUID()}` });
+      }, { idempotencyKey: `heroic-inspiration-reroll:${browserUuid()}` });
       setCurrentActor(result.actor);
       setRolls((current) => [...current.filter((roll) => roll.id !== result.originalRoll.id), result.originalRoll, result.reroll]);
       setStatus(`New required result: ${result.reroll.total}. Heroic Inspiration spent.`);

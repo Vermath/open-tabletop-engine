@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import { tableSoundFromUrl, tableSounds, tableSoundUrl, type AudioCueCommand, type AudioCueLayer } from "@open-tabletop/api-contracts/audio-cue";
 import { sceneWeatherKinds, type AudioTrack, type Scene, type SceneWeather } from "@open-tabletop/core";
 import { MapSoundEditor, type SoundEditor } from "./map-sound-editor.js";
@@ -206,7 +207,7 @@ function PlaylistEditor({ editor, list, tracks, save, remove }: {
 }
 
 function storeRecord<T extends { id: string }>(records: T[], entry: T): T[] {
-  return entry.id === "draft" ? [{ ...entry, id: crypto.randomUUID() }, ...records]
+  return entry.id === "draft" ? [{ ...entry, id: browserUuid() }, ...records]
     : records.map((value) => value.id === entry.id ? entry : value);
 }
 

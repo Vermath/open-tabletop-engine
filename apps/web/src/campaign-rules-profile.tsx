@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Campaign, CampaignRulesProfile } from "@open-tabletop/core";
 import { Check, Plus, RefreshCw, Settings2, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -91,7 +92,7 @@ export function CampaignRulesProfilePanel(props: { campaign: Campaign; onSaved(c
   async function save() {
     const fingerprint = JSON.stringify({ campaignUpdatedAt: props.campaign.updatedAt, draft });
     if (attemptRef.current?.fingerprint !== fingerprint) {
-      attemptRef.current = { fingerprint, idempotencyKey: `campaign-rules:${props.campaign.id}:${globalThis.crypto.randomUUID()}` };
+      attemptRef.current = { fingerprint, idempotencyKey: `campaign-rules:${props.campaign.id}:${browserUuid()}` };
     }
     setBusy(true);
     setFailure("");

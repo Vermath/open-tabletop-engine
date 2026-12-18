@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Campaign } from "@open-tabletop/core";
 import { ShieldAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -69,7 +70,7 @@ export function CampaignOwnershipTransfer(props: {
     if (attemptRef.current?.fingerprint !== fingerprint) {
       attemptRef.current = {
         fingerprint,
-        idempotencyKey: `campaign-owner-transfer:${window.crypto.randomUUID()}`
+        idempotencyKey: `campaign-owner-transfer:${browserUuid()}`
       };
     }
     setBusy(true);

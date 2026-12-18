@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, Campaign, SystemManifestIdentity } from "@open-tabletop/core";
 import { Upload, UserPlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -92,13 +93,13 @@ export function DeclarativeSystemControls(props: DeclarativeControlsProps) {
     <RetryableActionNotice operation={action.operation} onRetry={action.retryAction ? () => void action.retryAction?.() : undefined} onDismiss={action.clearAction} />
     {!system ? context.canRegisterSystem && (props.reviewed ? <button type="button" className="primary-button wide" disabled={busy}
       onClick={() => {
-        const attemptId = globalThis.crypto.randomUUID();
+        const attemptId = browserUuid();
         const json = props.reviewed!.json;
         run("Register version", () => prepareSystemManifestInstall(context.campaign.id, json, attemptId));
       }}>Register version</button> : <details className="create-drawer">
       <summary><Upload size={15} /> Install rules manifest</summary>
       <p>Paste a JSON rules definition with character fields, defaults, and quick rolls. The server checks the supported limits and validates it before installation.</p>
-      <form onSubmit={(event) => { event.preventDefault(); const attemptId = globalThis.crypto.randomUUID(); run("Install rules manifest", () => prepareSystemManifestInstall(context.campaign.id, manifestJson, attemptId)); }}>
+      <form onSubmit={(event) => { event.preventDefault(); const attemptId = browserUuid(); run("Install rules manifest", () => prepareSystemManifestInstall(context.campaign.id, manifestJson, attemptId)); }}>
         <label><span>Rules manifest JSON</span><textarea aria-label="Rules manifest JSON" rows={10} value={manifestJson} disabled={busy} onChange={(event) => setManifestJson(event.currentTarget.value)} /></label>
         <button className="ghost-button" type="submit" disabled={busy || !manifestJson.trim()}>Install manifest</button>
       </form>
@@ -119,7 +120,7 @@ export function DeclarativeSystemControls(props: DeclarativeControlsProps) {
       {props.canCreate && <form onSubmit={(event) => {
         event.preventDefault();
         if (!alreadyBound || !ownerAvailable || !name.trim() || busy) return;
-        const attemptId = globalThis.crypto.randomUUID();
+        const attemptId = browserUuid();
         run("Create character", () => prepareDeclarativeCharacter(context.campaign, system, name, assigned || context.currentUserId, attemptId), true);
       }}>
         <label className="sheet-row"><span>Character name</span><input aria-label={`${system.name} character name`} value={name} disabled={busy || !alreadyBound} onChange={(event) => setName(event.currentTarget.value)} /></label>

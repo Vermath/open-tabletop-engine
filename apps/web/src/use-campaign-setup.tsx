@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Campaign, JournalEntry, Scene } from "@open-tabletop/core";
 import { Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -253,10 +254,10 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
     const existingIdempotencyKeys = campaignSetupIdempotencyRef.current;
     const setupIdempotencyKeys = existingIdempotencyKeys?.draftKey === progressKey ? existingIdempotencyKeys : {
       draftKey: progressKey,
-      campaign: `campaign-setup:${window.crypto.randomUUID()}:campaign`,
-      scene: `campaign-setup:${window.crypto.randomUUID()}:scene`,
-      journal: `campaign-setup:${window.crypto.randomUUID()}:journal`,
-      invite: `campaign-setup:${window.crypto.randomUUID()}:invite`
+      campaign: `campaign-setup:${browserUuid()}:campaign`,
+      scene: `campaign-setup:${browserUuid()}:scene`,
+      journal: `campaign-setup:${browserUuid()}:journal`,
+      invite: `campaign-setup:${browserUuid()}:invite`
     };
     campaignSetupIdempotencyRef.current = setupIdempotencyKeys;
     persistCampaignSetupDraft();

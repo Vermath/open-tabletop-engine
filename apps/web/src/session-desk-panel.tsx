@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Encounter, JournalEntry, Scene } from "@open-tabletop/core";
 import { CalendarDays, CheckCircle2, ClipboardCheck, ClipboardList, Clock3, Film, Play, Plus, Save, X } from "lucide-react";
 import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
@@ -117,7 +118,7 @@ export function sessionDraftPayload(input: SessionDraft) {
 }
 
 export function campaignSessionMutationKey(operation: string, sessionId = "new"): string {
-  return `campaign-session:${operation}:${sessionId}:${globalThis.crypto.randomUUID()}`;
+  return `campaign-session:${operation}:${sessionId}:${browserUuid()}`;
 }
 
 export function persistCampaignSession(campaignId: string, input: SessionDraft, expectedUpdatedAt = input.expectedUpdatedAt, idempotencyKey = campaignSessionMutationKey(input.id ? "update" : "create", input.id), onReplay?: () => void): Promise<CampaignSessionInfo> {
@@ -500,7 +501,7 @@ export function SessionEditor(props: {
     props.onDraftChange?.();
     const next = change(draft);
     if (JSON.stringify(next) === JSON.stringify(baseline)) device.reset(undefined);
-    else setLocal({ draft: next, requestKey: crypto.randomUUID(), timeZone: zoneChanged && !confirmZone ? local.timeZone : timeZone });
+    else setLocal({ draft: next, requestKey: browserUuid(), timeZone: zoneChanged && !confirmZone ? local.timeZone : timeZone });
   }
   const [activateSceneId, setActivateSceneId] = useState(props.session?.sceneIds[0] ?? "");
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);

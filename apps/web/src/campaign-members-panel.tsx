@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { UserRole } from "@open-tabletop/core";
 import { useRef, useState } from "react";
 import { removeCampaignMember, updateCampaignMember, type CampaignMemberInfo } from "./api.js";
@@ -68,7 +69,7 @@ export function CampaignMembersPanel(props: {
     setBusyMemberId(member.id);
     setFailure("");
     try {
-      const updated = await updateCampaignMember(props.campaignId, member, role, { idempotencyKey: `campaign-member-role:${window.crypto.randomUUID()}` });
+      const updated = await updateCampaignMember(props.campaignId, member, role, { idempotencyKey: `campaign-member-role:${browserUuid()}` });
       props.onMemberUpdated(updated);
       props.onStatus(`${updated.user.displayName} is now ${titleCaseLabel(updated.role)}`);
     } catch (error) {
@@ -82,7 +83,7 @@ export function CampaignMembersPanel(props: {
     setBusyMemberId(member.id);
     setFailure("");
     try {
-      await removeCampaignMember(props.campaignId, member, { idempotencyKey: `campaign-member-remove:${window.crypto.randomUUID()}` });
+      await removeCampaignMember(props.campaignId, member, { idempotencyKey: `campaign-member-remove:${browserUuid()}` });
       props.onMemberRemoved(member.id);
       setPendingRemovalId("");
       props.onStatus(`${member.user.displayName} was removed from the campaign`);

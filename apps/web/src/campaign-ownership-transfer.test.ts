@@ -49,7 +49,7 @@ describe("campaign ownership transfer surface", () => {
   it("keeps one idempotency key per reviewed intent and refreshes account and campaign state", () => {
     expect(componentSource).toContain("props.campaign.ownerUserId !== props.currentUserId");
     expect(componentSource).toContain("attemptRef.current?.fingerprint !== fingerprint");
-    expect(componentSource).toContain("campaign-owner-transfer:${window.crypto.randomUUID()}");
+    expect(componentSource).toContain("campaign-owner-transfer:${browserUuid()}");
     expect(componentSource).toContain("expectedUpdatedAt: props.campaign.updatedAt");
     expect(componentSource).toContain("[props.campaign.id, props.campaign.updatedAt]");
     expect(componentSource).toContain('aria-label="Confirm campaign ownership transfer"');

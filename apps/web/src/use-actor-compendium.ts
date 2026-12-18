@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, Item } from "@open-tabletop/core";
 import { useEffect, useState, type RefObject } from "react";
 import { apiGet, apiPost } from "./api.js";
@@ -53,7 +54,7 @@ export function useActorCompendium(options: ActorCompendiumOptions) {
         (request) => apiPost<{ entry: RulesCompendiumEntry; item?: Item; actor: Actor; resolution: string }>(`/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/compendium`, {
           entryId: entry.id,
           expectedUpdatedAt: actor.updatedAt
-        }, { signal: request.controller.signal, idempotencyKey: `compendium-import:${window.crypto.randomUUID()}` }),
+        }, { signal: request.controller.signal, idempotencyKey: `compendium-import:${browserUuid()}` }),
         async (imported, request) => {
           setCompendiumStatus(`${imported.entry.name} ${imported.item ? "added to sheet" : "applied to actor"}`);
           setStatus(`${imported.entry.name} imported`);
@@ -74,7 +75,7 @@ export function useActorCompendium(options: ActorCompendiumOptions) {
           entryId: entry.id,
           quantity,
           expectedUpdatedAt: actor.updatedAt
-        }, { signal: request.controller.signal, idempotencyKey: `compendium-purchase:${window.crypto.randomUUID()}` }),
+        }, { signal: request.controller.signal, idempotencyKey: `compendium-purchase:${browserUuid()}` }),
         async (purchased, request) => {
           setCompendiumStatus(`${purchased.entry.name} purchased for ${formatGp(purchased.purchase.totalCostGp)}; ${formatCurrency(purchased.purchase.currency)} remaining`);
           setStatus(`${purchased.entry.name} purchased`);

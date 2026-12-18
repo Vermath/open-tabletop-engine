@@ -1,3 +1,4 @@
+import { browserUuid } from "../browser-uuid.js";
 import type { MapAsset, Scene, VisionPoint } from "@open-tabletop/core";
 import { ScanLine, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -67,7 +68,7 @@ function Review({ scene, initial, prepared, source, onSave, onClose, draftKey, o
   }
 
   function split(item: ProposedLine) {
-    const parts = splitForDoor(item, draft.cell, crypto.randomUUID());
+    const parts = splitForDoor(item, draft.cell, browserUuid());
     change({ ...draft, items: draft.items.flatMap((old) => old.id === item.id ? parts : [old]) }, parts[1]?.id);
   }
 
@@ -75,8 +76,8 @@ function Review({ scene, initial, prepared, source, onSave, onClose, draftKey, o
     if (tool === "select") return;
     const props = { score: 1, include: true };
     const item: ProposalItem = tool === "light"
-      ? { ...props, kind: tool, id: "light_" + crypto.randomUUID(), ...point, color: "#ffb55b", radius: defaultRadius(draft.cell) }
-      : { ...props, kind: tool, id: "wall_" + crypto.randomUUID(), open: tool === "door", x1: point.x, y1: point.y, x2: end!.x, y2: end!.y };
+      ? { ...props, kind: tool, id: "light_" + browserUuid(), ...point, color: "#ffb55b", radius: defaultRadius(draft.cell) }
+      : { ...props, kind: tool, id: "wall_" + browserUuid(), open: tool === "door", x1: point.x, y1: point.y, x2: end!.x, y2: end!.y };
     change({ ...draft, items: [...draft.items, item] }, item.id);
   }
 
@@ -161,7 +162,7 @@ export default function TraceDialog({ scene, asset, onSave, launcher, onClose, d
     setError("");
     void loadTrace(source.scene, source.asset, controller.signal).then((prepared) => {
       if (controller.signal.aborted) return;
-      const initial = buildTraceDraft(source.scene, prepared.frame, prepared.result, crypto.randomUUID());
+      const initial = buildTraceDraft(source.scene, prepared.frame, prepared.result, browserUuid());
       setLoaded({ prepared, initial });
     }).catch((cause: unknown) => { if (!controller.signal.aborted) setError(errorMessage(cause)); });
     return () => controller.abort();

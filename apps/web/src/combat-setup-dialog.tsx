@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, Token } from "@open-tabletop/core";
 import { ChevronDown, ChevronUp, Dices, Swords, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -18,7 +19,7 @@ export function CombatSetupDialog(props: {
   const [surprisedTokenIds, setSurprisedTokenIds] = useState<Set<string>>(() => new Set());
   const [rollNpcInitiative, setRollNpcInitiative] = useState(true);
   const [manualTurnOrder, setManualTurnOrder] = useState(false);
-  const [idempotencyKey] = useState(() => `combat-start:${globalThis.crypto.randomUUID()}`);
+  const [idempotencyKey] = useState(() => `combat-start:${browserUuid()}`);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const dialogRef = useModalAccessibility<HTMLDivElement>(() => {

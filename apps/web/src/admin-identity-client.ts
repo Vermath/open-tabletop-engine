@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { EmailOutboxMessage } from "@open-tabletop/core";
 import {
   apiDelete,
@@ -80,7 +81,7 @@ export async function retryAllAdminEmails(signal?: AbortSignal): Promise<AdminEm
 }
 
 export function operatorMutationKey(operation: string, target: string): string {
-  const random = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const random = browserUuid();
   return `${operation}:${target}:${random}`.slice(0, 160);
 }
 

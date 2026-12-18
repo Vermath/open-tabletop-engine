@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { JournalEntry, MapAsset, Scene, SceneMapPin, VisionPoint } from "@open-tabletop/core";
 import { MapPin } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -80,7 +81,7 @@ function PinForm({ scene, entries, pin, target, point, onSave, onClose }: {
   onSave: NonNullable<ScenePinProps["onSavePin"]>; onClose(): void;
 }) {
   const [baseScene] = useState(scene);
-  const [id] = useState(() => pin?.id ?? crypto.randomUUID());
+  const [id] = useState(() => pin?.id ?? browserUuid());
   const targetKey = (item: PinTarget) => JSON.stringify([item.targetType, item.targetId]);
   const [selected, setSelected] = useState(target ? targetKey(target) : "");
   const [label, setLabel] = useState(pin?.label ?? "");

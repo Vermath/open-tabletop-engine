@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, Combat, DeclarativeActorSheet as DeclarativeSheet, Item, MapAsset, Scene, Token, TokenLayer } from "@open-tabletop/core";
 import type { Dnd5eSrdSpellPreparationMutationResult } from "@open-tabletop/core";
 import { Boxes, Check, ChevronRight, ChevronUp, Crosshair, Dices, Eraser, Eye, FileText, Grip, Hand, LockKeyhole, MapPin, PencilLine, Pentagon, Plus, Shield, Swords, Timer, Upload, Users, WandSparkles, X, Zap } from "lucide-react";
@@ -1191,7 +1192,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { toke
         canCreateToken={props.canCreateToken}
         onSearchChange={setPlacementSearch}
         onPlaceActor={(actor) => {
-          const placementAttemptId = globalThis.crypto.randomUUID();
+          const placementAttemptId = browserUuid();
           void tokenAction.runAction(`Place ${actor.name} on scene`, () => props.onPlaceActor(actor, placementAttemptId));
         }}
       />

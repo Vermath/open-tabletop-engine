@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import {
   levelPartyMember, linkedFloors, pairedLink, type Scene, type SceneLevelCommand, type SceneLevelLink, type Token,
 } from "@open-tabletop/core";
@@ -157,7 +158,7 @@ function PassageForm({ scene, destinations, link, selectedToken, assets, tokens,
     const kind = link?.kind ?? "stairs";
     const reverse = link && pairedLink(source, link, destination);
     return {
-      id: link?.id ?? crypto.randomUUID(), existing: !!link, revision: source.updatedAt, kind, publicLink: link?.audience === "players",
+      id: link?.id ?? browserUuid(), existing: !!link, revision: source.updatedAt, kind, publicLink: link?.audience === "players",
       destinationId: destination.id, destinationCreatedAt: destination.createdAt, destinationRevision: destination.updatedAt,
       entry: link ? levelArea(link) : initialLevelArea(scene, defaultLabels[kind][0], selectedToken),
       exit: reverse ? levelArea(reverse) : initialLevelArea(destination, defaultLabels[kind][1]),

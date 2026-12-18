@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import { ApiError } from "./api.js";
 
 /** A host replay confirms a previous write. Its result can predate a later
@@ -24,7 +25,7 @@ export function opaqueMutationKey(command: string, intent: readonly unknown[]): 
 
 /** Only for fresh attempts. Retain the returned key for retries. */
 export function newMutationAttemptKey(command: string): string {
-  const nonce = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const nonce = browserUuid();
   return `${command}:${nonce}`;
 }
 

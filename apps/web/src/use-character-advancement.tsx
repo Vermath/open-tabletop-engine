@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, Dnd5eSrdPendingAdvancement } from "@open-tabletop/core";
 import { X } from "lucide-react";
 import { useState, type RefObject } from "react";
@@ -132,7 +133,7 @@ export function useCharacterAdvancement(options: AdvancementOptions) {
       `/api/v1/campaigns/${campaignId}/systems/${actor.systemId}/actors/${actor.id}/advancement/pending`,
       {
         body: { pendingAdvancementId: pending.id, expectedUpdatedAt: actor.updatedAt },
-        idempotencyKey: `advancement-cancel:${window.crypto.randomUUID()}`
+        idempotencyKey: `advancement-cancel:${browserUuid()}`
       }
     );
     if (cancelled.pendingAdvancementId === pending.id) setPendingAdvancement(undefined);

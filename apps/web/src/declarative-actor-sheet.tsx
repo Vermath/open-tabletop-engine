@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, DeclarativeActorSheet as Sheet } from "@open-tabletop/core";
 import { Dices } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -85,7 +86,7 @@ export function DeclarativeActorSheet(props: {
 
   function roll(rollId: string) {
     if (!props.canRoll || !fresh || pending || draft) return;
-    const request = prepareDeclarativeRoll(props.campaignId, props.sheet, rollId, globalThis.crypto.randomUUID());
+    const request = prepareDeclarativeRoll(props.campaignId, props.sheet, rollId, browserUuid());
     void action.runAction("Roll character action", () => runScoped((signal) => rollDeclarativeActor(request, signal), (result) => {
       const cost = result.cost;
       const spent = cost ? ` · ${resourceLabel(result.sheet, cost.path)} ${cost.before} → ${cost.after}` : "";

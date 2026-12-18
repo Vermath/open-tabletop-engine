@@ -160,8 +160,8 @@ describe("player recovery and chat completion", () => {
     expect(advancementHookSource).toContain("prepare: true");
     expect(advancementHookSource).toContain("preparedPreviewKey");
     expect(appSource).toContain("onPreviewActor={previewSelectedActorAdvancement}");
-    expect(advancementSource).toContain("advancement-preview:${window.crypto.randomUUID()}");
-    expect(advancementSource).toContain("advancement-commit:${window.crypto.randomUUID()}");
+    expect(advancementSource).toContain("advancement-preview:${browserUuid()}");
+    expect(advancementSource).toContain("advancement-commit:${browserUuid()}");
     expect(advancementSource).toContain("Reviewed the exact proposed changes");
     expect(advancementSource).toContain("change.source.rulesVersion");
   });
@@ -170,7 +170,7 @@ describe("player recovery and chat completion", () => {
     expect(appSource).toContain("onPreviewRestActor={previewSelectedActorRest}");
     expect(advancementHookSource).toContain('operation: "rest"');
     expect(advancementHookSource).toContain("...(preparedPreviewKey ? { preparedPreviewKey }");
-    expect(restSource).toContain("-rest-preview:${globalThis.crypto.randomUUID()}");
+    expect(restSource).toContain("-rest-preview:${browserUuid()}");
     expect(restSource).toContain("const preparedPreviewKey = restReview.preview.preparation.preparedPreviewKey ?? restReview.preview.preparation.idempotencyKey");
     expect(restSource).toContain("preparedPreviewKey,");
     expect(restSource).toContain("Reviewed the exact proposed rest changes");

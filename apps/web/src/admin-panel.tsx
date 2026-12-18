@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Campaign, EmailOutboxMessage, OrganizationMemberRole, OrganizationWorkspace, ScimAssignableRole, UserRole } from "@open-tabletop/core";
 import { Activity, Check, Download, KeyRound, Mail, RefreshCw, RotateCcw, Send, Shield, Timer, Trash2, Upload, UserCog, UserPlus, UserX, X } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
@@ -349,7 +350,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
         (request) => apiPost<AdminStorageBackupResult>("/api/v1/admin/storage/backup", {
           reason: "admin_ui_manual_backup",
           requireAssetSnapshot: true
-        }, { signal: request.controller.signal, idempotencyKey: crypto.randomUUID() }),
+        }, { signal: request.controller.signal, idempotencyKey: browserUuid() }),
         async (result) => {
           // Bind the next drill to the response that was actually created. The
           // parent refresh is asynchronous, so props may still name an older
@@ -385,7 +386,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
     setRetentionStatus("Previewing exact operational retention targets");
     try {
       await runAdminWorkspaceRequest(
-        (request) => apiPost<AdminOperationalRetentionPlan>("/api/v1/admin/retention/prune", { dryRun: true, olderThanDays, recordClasses: retentionClasses, batchSize: 100 }, { signal: request.controller.signal, idempotencyKey: crypto.randomUUID() }),
+        (request) => apiPost<AdminOperationalRetentionPlan>("/api/v1/admin/retention/prune", { dryRun: true, olderThanDays, recordClasses: retentionClasses, batchSize: 100 }, { signal: request.controller.signal, idempotencyKey: browserUuid() }),
         (result) => {
           setRetentionPlan(result);
           setRetentionStatus(`Preview ready: ${formatNumber(result.selectedCount)} selected, ${formatNumber(result.remainingCount)} remain after this batch`);
@@ -407,7 +408,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
     setRetentionStatus("Deleting the exact reviewed operational records");
     try {
       await runAdminWorkspaceRequest(
-        (request) => apiPost<AdminOperationalRetentionPlan>("/api/v1/admin/retention/prune", { dryRun: false, olderThanDays: plan.olderThanDays, recordClasses: plan.recordClasses, batchSize: plan.batchSize, targetSetHash: plan.targetSetHash, reason }, { signal: request.controller.signal, idempotencyKey: crypto.randomUUID() }),
+        (request) => apiPost<AdminOperationalRetentionPlan>("/api/v1/admin/retention/prune", { dryRun: false, olderThanDays: plan.olderThanDays, recordClasses: plan.recordClasses, batchSize: plan.batchSize, targetSetHash: plan.targetSetHash, reason }, { signal: request.controller.signal, idempotencyKey: browserUuid() }),
         async (result) => {
           setRetentionPlan(undefined);
           setRetentionReason("");
@@ -471,7 +472,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
         : { type, payload: { reason: `admin_ui_${type.replace(".", "_")}` }, maxAttempts: 3 };
       await runAdminWorkspaceRequest(
         (request) => apiPost<AdminJob>(url, body, {
-          signal: request.controller.signal, idempotencyKey: crypto.randomUUID(), onReplay: () => { replayed = true; }
+          signal: request.controller.signal, idempotencyKey: browserUuid(), onReplay: () => { replayed = true; }
         }),
         async (job) => {
           const message = replayed ? "Request already handled. Checking the current job."
@@ -510,7 +511,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
           reason: "admin_ui_destructive_restore",
           requireAssetSnapshot: true,
           expectedAssetSnapshot
-        }, { signal: request.controller.signal, idempotencyKey: crypto.randomUUID() }),
+        }, { signal: request.controller.signal, idempotencyKey: browserUuid() }),
         async (result) => {
           setStorageRestoreDrill(result);
           setStorageRestoreConfirm((current) => current === confirmFileName ? "" : current);
@@ -525,7 +526,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
 
   async function deliverJobAlert(dryRun: boolean) {
     setJobLedgerStatus(dryRun ? "Dry-running job alert" : "Delivering job alert");
-    const deliveryId = crypto.randomUUID();
+    const deliveryId = browserUuid();
     try {
       await runAdminWorkspaceRequest(
         (request) => apiPost<AdminJobAlertResult>("/api/v1/admin/jobs/alerts", { deliveryId, dryRun, force: dryRun, reason: dryRun ? "admin_ui_dry_run" : "admin_ui_delivery" }, { signal: request.controller.signal, idempotencyKey: deliveryId }),

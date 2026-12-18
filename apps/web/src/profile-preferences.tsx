@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { User, UserPreferences } from "@open-tabletop/core";
 import { Check, RefreshCw, UserCog } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -80,7 +81,7 @@ export function ProfilePreferences(props: { user: User; localDemo?: boolean; syn
   async function save() {
     const fingerprint = JSON.stringify({ userUpdatedAt: props.user.updatedAt, displayName: displayName.trim(), preferences, sync });
     if (attemptRef.current?.fingerprint !== fingerprint) {
-      attemptRef.current = { fingerprint, idempotencyKey: `profile-preferences:${props.user.id}:${globalThis.crypto.randomUUID()}` };
+      attemptRef.current = { fingerprint, idempotencyKey: `profile-preferences:${props.user.id}:${browserUuid()}` };
     }
     setBusy(true);
     setError("");

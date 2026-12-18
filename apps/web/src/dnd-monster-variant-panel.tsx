@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { CompendiumCatalogEntry, CompendiumProvenance, ContentImportLicense, Item } from "@open-tabletop/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -641,7 +642,7 @@ function monsterBaseKey(base: Pick<DndMonsterBase, "kind" | "id"> | undefined): 
 }
 
 function monsterIdempotencyKey(operation: string): string {
-  const nonce = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const nonce = browserUuid();
   return `dnd-monster-${operation}-${nonce}`;
 }
 

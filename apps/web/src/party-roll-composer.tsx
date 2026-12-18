@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { PartyRollChallenge, PartyRollChoice, PartyRollCreate } from "@open-tabletop/api-contracts";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -30,7 +31,7 @@ export function PartyRollComposer({ draftKey, path, busy, onSend }: Props) {
 
   const { rollId, checks, eligible, selected, stale, difficultyValid, command } = reviewPartyRoll(draft, choices);
   const all = !stale && selected.length === eligible.length;
-  const update = (patch: Partial<PartyRollDraft>) => setDraft({ ...draft, rollId, ...patch, key: crypto.randomUUID() });
+  const update = (patch: Partial<PartyRollDraft>) => setDraft({ ...draft, rollId, ...patch, key: browserUuid() });
 
   return <form onSubmit={async (event) => {
     event.preventDefault();

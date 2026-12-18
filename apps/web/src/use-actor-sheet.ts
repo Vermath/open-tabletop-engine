@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, Combat, Dnd5eSrdCombatVitalsKind, Dnd5eSrdCombatVitalsMutationResult, DndRulesMutationUndoDescriptor } from "@open-tabletop/core";
 import { useRef, type RefObject } from "react";
 import { apiDelete, apiPatch, apiPost } from "./api.js";
@@ -70,7 +71,7 @@ export function useActorSheet(options: ActorSheetOptions) {
     const latestActor = snapshotRef.current.actors.find((candidate) => candidate.id === actor.id) ?? actor;
     const latestCombat = snapshotRef.current.combats.find((candidate) => candidate.active && candidate.combatants.some((entry) => entry.actorId === actor.id)) ?? combat;
     const payload = { kind, amount, expectedActorUpdatedAt: latestActor.updatedAt, ...(latestCombat ? { expectedCombatUpdatedAt: latestCombat.updatedAt } : {}) };
-    const result = await apiPost<Dnd5eSrdCombatVitalsMutationResult>(`/api/v1/campaigns/${latestActor.campaignId}/systems/${latestActor.systemId}/actors/${latestActor.id}/combat-vitals`, payload, { idempotencyKey: `combat-vitals:${window.crypto.randomUUID()}`, signal });
+    const result = await apiPost<Dnd5eSrdCombatVitalsMutationResult>(`/api/v1/campaigns/${latestActor.campaignId}/systems/${latestActor.systemId}/actors/${latestActor.id}/combat-vitals`, payload, { idempotencyKey: `combat-vitals:${browserUuid()}`, signal });
     applyActorToSnapshot(result.actor);
     if (result.combat) applyCombatToSnapshot(result.combat);
     setLastDndRulesUndo(result.undo);

@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor } from "@open-tabletop/core";
 import { HeartPulse, Moon, Sunrise } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -142,7 +143,7 @@ export function HitDiceRestCard(props: {
     setRestError("");
     setRestConfirmed(false);
     const previewKeyRef = restType === "short" ? shortRestPreviewKeyRef : longRestPreviewKeyRef;
-    const idempotencyKey = previewKeyRef.current ?? `${restType}-rest-preview:${globalThis.crypto.randomUUID()}`;
+    const idempotencyKey = previewKeyRef.current ?? `${restType}-rest-preview:${browserUuid()}`;
     previewKeyRef.current = idempotencyKey;
     const generation = requestGenerationRef.current;
     try {
@@ -162,7 +163,7 @@ export function HitDiceRestCard(props: {
     if (resting) return;
     setResting("short");
     setRestError("");
-    const idempotencyKey = shortRestRetryKeyRef.current ?? `short-rest:${globalThis.crypto.randomUUID()}`;
+    const idempotencyKey = shortRestRetryKeyRef.current ?? `short-rest:${browserUuid()}`;
     shortRestRetryKeyRef.current = idempotencyKey;
     const generation = requestGenerationRef.current;
     try {
@@ -183,7 +184,7 @@ export function HitDiceRestCard(props: {
     if (resting) return;
     setResting("long");
     setRestError("");
-    const idempotencyKey = longRestRetryKeyRef.current ?? `long-rest:${globalThis.crypto.randomUUID()}`;
+    const idempotencyKey = longRestRetryKeyRef.current ?? `long-rest:${browserUuid()}`;
     longRestRetryKeyRef.current = idempotencyKey;
     const generation = requestGenerationRef.current;
     try {
@@ -216,7 +217,7 @@ export function HitDiceRestCard(props: {
     }
     const restType = restReview.restType;
     const retryKeyRef = restType === "short" ? shortRestRetryKeyRef : longRestRetryKeyRef;
-    const idempotencyKey = retryKeyRef.current ?? `${restType}-rest:${globalThis.crypto.randomUUID()}`;
+    const idempotencyKey = retryKeyRef.current ?? `${restType}-rest:${browserUuid()}`;
     retryKeyRef.current = idempotencyKey;
     setResting(restType);
     setRestError("");

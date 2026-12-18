@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import { usePaletteTarget } from "./palette-launch.js";
 import { journalWriterAccess } from "./journal-commands.js";
 import type { JournalLinkTargetOption, JournalDraft, JournalCreateOptions } from "./journal-commands.js";
@@ -102,7 +103,7 @@ export function journalHierarchyRows(journals: readonly JournalEntry[]): Array<{
 }
 
 function requestKey(prefix: string): string {
-  const randomId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const randomId = browserUuid();
   return `${prefix}:${randomId}`;
 }
 

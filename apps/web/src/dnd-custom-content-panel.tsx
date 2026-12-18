@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { CompendiumCatalogEntry, ContentImportLicense, Item } from "@open-tabletop/core";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -463,7 +464,7 @@ export function customContentPath(campaignId: string): string {
 }
 
 function customContentIdempotencyKey(operation: string): string {
-  const nonce = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const nonce = browserUuid();
   return `dnd-custom-${operation}-${nonce}`;
 }
 

@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, JournalEntry, Scene } from "@open-tabletop/core";
 import type { CampaignMemberInfo } from "./api.js";
 import { canUseNotebook } from "./offline-notebook.js";
@@ -69,7 +70,7 @@ export function matchingNotes(notes: PersonalNote[], filter: NoteFilter, search:
 }
 
 export function noteId() {
-  return globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+  return browserUuid();
 }
 
 function record(value: unknown): value is Record<string, unknown> {

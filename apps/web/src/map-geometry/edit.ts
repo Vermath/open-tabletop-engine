@@ -1,3 +1,4 @@
+import { browserUuid } from "../browser-uuid.js";
 import {
   MAX_SCENE_LIGHTS, MAX_SCENE_WALLS, lightZonesOrdered, sceneGridSize, validDoorConcealment, validWallSight, type LightSource, type Scene, type Wall, type WallKind,
 } from "@open-tabletop/core";
@@ -29,12 +30,12 @@ export function setBarrierKind(wall: Wall, kind: WallKind): Wall {
 }
 
 function barrier(kind: WallKind, a: Point, b: Point) {
-  return setBarrierKind({ id: "wall_" + crypto.randomUUID(), x1: a.x, y1: a.y, x2: b.x, y2: b.y, blocksVision: true }, kind);
+  return setBarrierKind({ id: "wall_" + browserUuid(), x1: a.x, y1: a.y, x2: b.x, y2: b.y, blocksVision: true }, kind);
 }
 
 export function lamp(scene: Grid, point: Point, kind: "light" | "darkness"): LightSource {
   const cell = sceneGridSize(scene);
-  const base = { id: "light_" + crypto.randomUUID(), ...point, kind };
+  const base = { id: "light_" + browserUuid(), ...point, kind };
   if (kind === "darkness") return { ...base, radius: Math.min(cell * 3, 10000), color: "#111827", intensity: .86, magical: true };
   const radius = Math.min(cell * 5, 10000);
   return { ...base, radius, dimRadius: radius, brightRadius: radius * .4, color: "#ffb55b", intensity: .44 };
@@ -76,7 +77,7 @@ export function remove(geometry: Geometry, feature: Feature): Change {
 export function splitBarrier(geometry: Geometry, wall: Wall, at: Point): Change {
   const cut = projectOnWall(wall, at);
   const left = { ...wall, x2: cut.x, y2: cut.y };
-  const right = { ...wall, id: "wall_" + crypto.randomUUID(), x1: cut.x, y1: cut.y };
+  const right = { ...wall, id: "wall_" + browserUuid(), x1: cut.x, y1: cut.y };
   const walls = geometry.walls.flatMap((old) => old.id === wall.id ? [left, right] : [old]);
   return { geometry: { ...geometry, walls }, selection: identify(right) };
 }
@@ -98,7 +99,7 @@ export function fitPortal(geometry: Geometry, wall: Wall, at: Point, kind: "door
   const parts: Wall[] = [];
   if (left !== start) parts.push({ ...wall, x2: left.x, y2: left.y });
   parts.push(portal);
-  if (right !== end) parts.push({ ...wall, id: left === start ? wall.id : "wall_" + crypto.randomUUID(), x1: right.x, y1: right.y });
+  if (right !== end) parts.push({ ...wall, id: left === start ? wall.id : "wall_" + browserUuid(), x1: right.x, y1: right.y });
   const walls = geometry.walls.flatMap((old) => old.id === wall.id ? parts : [old]);
   return { geometry: { ...geometry, walls }, selection: identify(portal) };
 }

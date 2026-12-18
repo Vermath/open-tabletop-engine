@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { User } from "@open-tabletop/core";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { dice3dStorageKey, initialDice3dEnabled } from "./dice-3d.js";
@@ -106,7 +107,7 @@ export function useProfilePreferences({
     const signedIn = snapshotRef.current.session?.user;
     if (!signedIn) return;
     const { id } = signedIn;
-    const attemptKey = `profile-quick-preference:${id}:${globalThis.crypto.randomUUID()}`;
+    const attemptKey = `profile-quick-preference:${id}:${browserUuid()}`;
     if (!save) applyPreferenceRuntime({ ...signedIn, preferences: { ...playPreferences, ...patch } });
     void runAction(label, () => profilePreferenceQueueRef.current.enqueue(id, async () => {
       const active = snapshotRef.current.session?.user;

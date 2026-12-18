@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { AiCampaignPolicy, AiContextScope, AiMemoryFact, AiThread, AiToolCall, MapAsset, Proposal, Token } from "@open-tabletop/core";
 import { Activity, Bot, Boxes, Check, Crosshair, FileText, Image as ImageIcon, Map as MapIcon, RefreshCw, RotateCcw, ScrollText, Shield, Swords, Timer, X } from "lucide-react";
 import type React from "react";
@@ -887,7 +888,7 @@ function AiPolicyPanel(props: { campaignId: string; canManage: boolean }) {
           providerTransmissionDisclosure: draft.providerTransmissionDisclosure,
           retentionDays: draft.retentionDays
         },
-        { idempotencyKey: crypto.randomUUID() }
+        { idempotencyKey: browserUuid() }
       );
       setPolicy(next);
       setDraft(next.campaign);
@@ -918,7 +919,7 @@ function AiPolicyPanel(props: { campaignId: string; canManage: boolean }) {
       setPrivacy(await apiPost<AiPrivacyView>(
         `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/ai/privacy/prune`,
         { mode: "all", limit: 1000, dryRun: false, confirmation: "CLEAR_AI_OPERATIONAL_HISTORY" },
-        { idempotencyKey: crypto.randomUUID() }
+        { idempotencyKey: browserUuid() }
       ));
       setClearArmed(false);
     } catch (clearError) {

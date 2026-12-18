@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import { SceneSettingsForm } from "./scene-settings-form.js";
 import type { MapAsset, PermissionName, Scene, SceneDuplicationRequest, SceneDuplicationResult } from "@open-tabletop/core";
 import { Check, ChevronLeft, ChevronRight, Eye, FileText, Plus, RotateCcw, UserX } from "lucide-react";
@@ -217,7 +218,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
     const targetCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedScene.campaignId);
     if (!targetCampaign) throw new Error("Campaign is unavailable. Refresh and try again.");
     const sourceScene = snapshotRef.current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene;
-    const operationId = `scene-duplication:${window.crypto.randomUUID()}`;
+    const operationId = `scene-duplication:${browserUuid()}`;
     const request: SceneDuplicationRequest = {
       operationId,
       expectedUpdatedAt: targetCampaign.updatedAt,

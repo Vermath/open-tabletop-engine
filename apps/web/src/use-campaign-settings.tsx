@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Campaign, PermissionName } from "@open-tabletop/core";
 import { Boxes, Check, Copy, RefreshCw, UserX } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -283,7 +284,7 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
           <summary><Copy size={15} /> Duplicate campaign</summary>
           <form className="content-import-form" onSubmit={(event) => {
             event.preventDefault();
-            const idempotencyKey = `campaign-duplicate:${selectedCampaign.id}:${globalThis.crypto.randomUUID()}`;
+            const idempotencyKey = `campaign-duplicate:${selectedCampaign.id}:${browserUuid()}`;
             void campaignAction.runAction(`Duplicate ${selectedCampaign.name}`, () => duplicateSelectedCampaign(idempotencyKey));
           }}>
             <p className="account-summary">Copies playable content and settings into Prep with you as owner. You need access to all included records. Table rules travel as disabled drafts. Invitations and individual grants reset. D&D undo history, pending level-ups and character reviews stay with the source.</p>

@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/alegreya/wght.css";
@@ -111,7 +112,7 @@ function Character({ card, onCount }: { card: OfflineSheet; onCount(n: number): 
   }
   function queue(action: OutboundAction) {
     return save([...items, {
-      ...action, userId, queuedAt: Date.now(), idempotencyKey: "append:" + action.kind + ":" + crypto.randomUUID()
+      ...action, userId, queuedAt: Date.now(), idempotencyKey: "append:" + action.kind + ":" + browserUuid()
     }]);
   }
   const filtered = card.rolls.filter(roll => roll.label.toLowerCase().includes(filter.trim().toLowerCase()));

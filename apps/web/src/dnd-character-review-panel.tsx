@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type {
   Actor,
   DndCharacterReviewDecisionRequest,
@@ -236,7 +237,7 @@ export function DndCharacterReviewPanel({ campaignId, currentUserId, canManage, 
 }
 
 function characterReviewIdempotencyKey(action: string): string {
-  const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const id = browserUuid();
   return `character-review-${action}-${id}`;
 }
 

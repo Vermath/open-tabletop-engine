@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { MapAsset, Scene, SceneForegroundCommand, SceneForegroundTile } from "@open-tabletop/core";
 import { BringToFront, Check, House, Image, MessageSquareText, Move, PencilRuler, Trash2, Trees, X } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
@@ -37,7 +38,7 @@ const kinds = [
 
 function newTile(scene: Scene): SceneForegroundTile {
   return {
-    ...initialForegroundFrame(scene), id: crypto.randomUUID(), kind: "roof", audience: "players", label: "Roof",
+    ...initialForegroundFrame(scene), id: browserUuid(), kind: "roof", audience: "players", label: "Roof",
   };
 }
 

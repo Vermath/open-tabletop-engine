@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { CharacterClaimOption, CharacterClaimResult } from "@open-tabletop/api-contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiPost, type Snapshot } from "./api.js";
@@ -40,7 +41,7 @@ export function CharacterClaimPanel(props: {
 
   async function choose(option: CharacterClaimOption) {
     const fingerprint = JSON.stringify([option.actorId, option.updatedAt, option.offered]);
-    if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, key: crypto.randomUUID() };
+    if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, key: browserUuid() };
     setBusy(true);
     setError("");
     try {

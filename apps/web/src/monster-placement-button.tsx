@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { CompendiumCatalogEntry } from "@open-tabletop/core";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { setTokenDropPreview, writeTokenDropData } from "./token-drag.js";
@@ -18,12 +19,12 @@ export function MonsterPlacementButton({ entry, sceneId, onPlace }: {
       title={enabled ? "Place at the center of the map, or drag to a map position" : "Select a scene with actor and token creation permission"}
       onClick={() => {
         if (!enabled) return;
-        const attemptId = crypto.randomUUID();
+        const attemptId = browserUuid();
         void action.runAction("Place " + entry.name, () => onPlace!(entry.id, attemptId));
       }}
       onDragStart={(event) => {
         if (!enabled) return;
-        writeTokenDropData(event.dataTransfer, { type: "monster", id: entry.id, name: entry.name, attemptId: crypto.randomUUID() });
+        writeTokenDropData(event.dataTransfer, { type: "monster", id: entry.id, name: entry.name, attemptId: browserUuid() });
         setTokenDropPreview(event.dataTransfer, entry.name);
       }}>Place on map</button>
     <RetryableActionNotice operation={action.operation} onRetry={action.retryAction} onDismiss={action.clearAction} />

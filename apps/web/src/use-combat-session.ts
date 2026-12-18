@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { Actor, Campaign, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, DiceRoll, PermissionName, Scene, Token, Dnd5eSrdCombatantSyncMutationResult, DndRulesMutationUndoDescriptor } from "@open-tabletop/core";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
@@ -205,7 +206,7 @@ export function useCombatSession(options: CombatSessionOptions) {
     const latest = snapshotCombat(combat);
     if (latest.combatants.some((combatant) => combatant.tokenId === token.id)) return;
     const actor = token.actorId ? snapshotRef.current.actors.find((candidate) => candidate.id === token.actorId) : undefined;
-    const combatant: Combat["combatants"][number] = { id: `cmbt_${window.crypto.randomUUID()}`, tokenId: token.id, ...(actor ? { actorId: actor.id } : {}), name: token.name, initiative, defeated: false, readiness: "normal", conditions: [] };
+    const combatant: Combat["combatants"][number] = { id: `cmbt_${browserUuid()}`, tokenId: token.id, ...(actor ? { actorId: actor.id } : {}), name: token.name, initiative, defeated: false, readiness: "normal", conditions: [] };
     await updateCombat(latest, combatRosterPatch(latest, [...latest.combatants, combatant]));
   }
 
@@ -285,7 +286,7 @@ export function useCombatSession(options: CombatSessionOptions) {
       recipientActorIds: party.map((actor) => actor.id),
       ...input
     });
-    const attempt = combatRewardAttemptForIntent(combatRewardAttemptRef.current, fingerprint, () => window.crypto.randomUUID(), () => ({
+    const attempt = combatRewardAttemptForIntent(combatRewardAttemptRef.current, fingerprint, browserUuid, () => ({
       recipientActorIds: party.map((actor) => actor.id),
       totalXp: input.totalXp,
       totalGp: input.totalGp,

@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { TableRuleAction, TableRuleCommand, TableRules } from "@open-tabletop/api-contracts";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, apiGet, apiPost, getSessionTransportEpoch } from "./api.js";
@@ -126,7 +127,7 @@ export function useTableRules(
       if (uncertain) return;
       void submit({
         command: { ...action, expectedUserId: userId, expectedUpdatedAt: board.updatedAt },
-        key: crypto.randomUUID(),
+        key: browserUuid(),
         onConfirmed,
       });
     },

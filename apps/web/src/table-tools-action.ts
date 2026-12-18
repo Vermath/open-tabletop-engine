@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { TableTools, TableToolsCommand, TableToolsUpdate } from "@open-tabletop/api-contracts";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, apiGet, apiPost } from "./api.js";
@@ -20,7 +21,7 @@ export function useTableAction(campaignId: string, onUpdate: (update: TableTools
     setError("");
     try {
       const fingerprint = JSON.stringify(command);
-      if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, key: crypto.randomUUID() };
+      if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, key: browserUuid() };
       const result = await apiPost<TableTools>(path, command, { idempotencyKey: attempt.current.key, signal });
       if (signal.aborted) return false;
       attempt.current = null;

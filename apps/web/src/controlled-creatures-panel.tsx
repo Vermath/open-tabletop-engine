@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type {
   Actor,
   Combat,
@@ -585,7 +586,7 @@ function textValue(value: unknown): string {
 }
 
 function lifecycleIdempotencyKey(action: string): string {
-  const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const id = browserUuid();
   return `controlled-creature-${action}-${id}`;
 }
 

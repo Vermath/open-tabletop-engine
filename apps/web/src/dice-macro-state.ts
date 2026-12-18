@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import { validMacroInvitation, type Actor, type ChatMessage, type DiceMacro, type DiceMacroReview, type DiceRoll } from "@open-tabletop/core";
 import { macroLimits, parseDiceMacro, resolveDiceMacro, type MacroD20, type MacroInput } from "@open-tabletop/dice-engine";
 import type { Snapshot } from "./api.js";
@@ -232,7 +233,7 @@ export function addPersonalMacros(key: string, reviewed: MacroEntry[], additions
   }
   const updatedAt = new Date().toISOString();
   const next = additions.map((fields): MacroEntry => ({
-    ...normalizeMacro(fields), id: crypto.randomUUID(), scope: "device", updatedAt,
+    ...normalizeMacro(fields), id: browserUuid(), scope: "device", updatedAt,
   }));
   save([...next, ...current]);
 }
@@ -255,7 +256,7 @@ export function updatePersonalMacros(key: string, source?: MacroReference, field
   if (fields) {
     if (others.length >= personalLimit) throw new Error("Remove an unused personal macro before adding another.");
     const updatedAt = new Date(Math.max(Date.now(), current ? Date.parse(current.updatedAt) + 1 : 0)).toISOString();
-    others.unshift({ scope: "device", id: current?.id ?? crypto.randomUUID(), ...normalizeMacro(fields), updatedAt });
+    others.unshift({ scope: "device", id: current?.id ?? browserUuid(), ...normalizeMacro(fields), updatedAt });
   }
   save(others);
   return others;

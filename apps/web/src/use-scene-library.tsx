@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { MapAsset, PermissionName, Scene, SceneDuplicationPlan, SceneDuplicationRequest, SceneDuplicationResult } from "@open-tabletop/core";
 import { Upload } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -157,7 +158,7 @@ export function useSceneLibrary(options: SceneLibraryOptions) {
     if (!targetCampaign) throw new Error("Campaign is unavailable. Refresh and try again.");
     const currentSources = selectedPrepScenes.map((scene) => snapshotRef.current.scenes.find((candidate) => candidate.id === scene.id && candidate.campaignId === campaignId));
     if (currentSources.some((scene) => !scene)) throw new Error("A selected scene is unavailable. Refresh and try again.");
-    const operationId = `scene-duplication:${window.crypto.randomUUID()}`;
+    const operationId = `scene-duplication:${browserUuid()}`;
     const request: SceneDuplicationRequest = {
       operationId,
       expectedUpdatedAt: targetCampaign.updatedAt,

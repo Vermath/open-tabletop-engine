@@ -1,3 +1,4 @@
+import { browserUuid } from "./browser-uuid.js";
 import type { JournalEntry } from "@open-tabletop/core";
 import { BookOpen, Download, Eye, Film, Lock, PenLine, Plus, Sparkles, Undo2, Users, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -91,7 +92,7 @@ export function SessionReplayViewer({ journal, onClose }: { journal: JournalEntr
 }
 
 function replayKey() {
-  return "highlights:" + (globalThis.crypto?.randomUUID?.() ?? Date.now() + "-" + Math.random().toString(36).slice(2));
+  return "highlights:" + browserUuid();
 }
 
 export function SessionReplayEditor({ source, campaignId, sessionId, seat, canReadPrivate, onClose, onCreate }: EditorProps) {
