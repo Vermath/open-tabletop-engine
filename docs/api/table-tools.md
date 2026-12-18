@@ -14,6 +14,8 @@ Use [**Party rolls**](./party-rolls.md) alongside Table tools for private group 
 - **Rules** lets authorized GMs [link triggers to reminders, narration, sounds and progress clocks](./table-rules.md). The GM can review each decision, allow a previewed rule to run automatically or pause all rules.
 - **Request pause** is available on every tab, including for observers. The signal shows no name and freezes a running countdown. Check in with the group before using **End pause**. The GM can resume the timer separately. The signal leaves the map, chat and other controls available.
 
+While you prepare a poll, countdown or progress clock, the editor saves your unfinished fields on this device for your current seat. Reopen the same editor to continue. **Discard draft** clears that copy. Only the explicit start, add or save action updates the table. If a clock has changed, review its latest progress before editing again. Ballots, ready answers, pause signals and delete confirmations stay out of device drafts.
+
 ## Returning after a break
 
 Open **Table tools → Catch up** to see the current scene and turn, outstanding questions, party checks and the five most recent public updates. Choose a row to jump to its source. Opening a request leaves the decision to you.

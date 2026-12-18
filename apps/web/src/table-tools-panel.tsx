@@ -159,7 +159,7 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
     clocks: <TableClocksPanel {...controls} />,
     dates: <TableDatesPanel {...controls} now={now} selection={dateSelection} />,
     rules: rules && <Suspense fallback={<p role="status">Loading rules…</p>}>
-      <LazyTableRulesPanel {...rules} userId={currentUserId} active={tab === "rules"} safetyPause={!!paused}
+      <LazyTableRulesPanel {...rules} userId={currentUserId} seat={seat} active={tab === "rules"} safetyPause={!!paused}
         clocks={tools.clocks} reviewRequest={reviewRequest} />
     </Suspense>,
   };

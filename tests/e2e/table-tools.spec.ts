@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
 
 function table(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Table tools", exact: true });
@@ -54,11 +54,23 @@ test("two seats coordinate a ready check, private vote, safety pause and shared 
     await gm.button("Add option").click();
     await gm.dialog.getByLabel("Option 3", { exact: true }).fill("Smugglers’ tunnel");
     await gm.dialog.getByRole("checkbox", { name: "Conceal votes" }).check();
+    await expect(gm.tabPanel).toContainText("Draft saved on this device");
+    await page.reload();
+    await expectEmberTable(page);
+    await gm.launcher.click();
+    await gm.tab("Polls").click();
+    await expect(gm.tabPanel).toContainText("Draft restored from this device");
+    await expect(gm.dialog.getByLabel("Option 3", { exact: true })).toHaveValue("Smugglers’ tunnel");
+    await expect(gm.dialog.getByRole("checkbox", { name: "Conceal votes" })).toBeChecked();
+    await expect(player.launcher).not.toHaveText("Vote");
     await gm.button("Start poll").click();
     await expect(player.launcher).toHaveText("Vote");
     await player.launcher.click();
     await player.button("Vote for Windward trail").click();
     await expect(gm.tabPanel.getByText("1 vote", { exact: true })).toBeVisible();
+    for (const seat of [page, peer]) {
+      expect(await seat.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("otte:draft:table-poll:")))).toEqual([]);
+    }
     const hostView = await page.request.get(tableApi + "/campaigns/camp_demo/table-tools");
     expect(hostView.ok()).toBe(true);
     const poll = (await hostView.json()).poll;
@@ -83,6 +95,10 @@ test("two seats coordinate a ready check, private vote, safety pause and shared 
 
     await gm.tab("Timer").click();
     await gm.dialog.getByLabel("Timer name").fill("Scouting break");
+    await gm.button("Close table tools").click();
+    await gm.launcher.click();
+    await gm.tab("Timer").click();
+    await expect(gm.dialog.getByLabel("Timer name")).toHaveValue("Scouting break");
     await gm.button("Start timer").click();
     await player.tab("Timer").click();
     const countdown = player.dialog.getByRole("timer", { name: "Scouting break" });
@@ -126,6 +142,16 @@ test("two seats coordinate a ready check, private vote, safety pause and shared 
       const duration = await target.evaluate((el) => Number.parseFloat(getComputedStyle(el).transitionDuration));
       expect(duration).toBeLessThanOrEqual(0.000001);
     }
+    await gm.button("Edit Vault alarm").click();
+    await gm.dialog.getByLabel("Clock name").fill("Unsent alarm name");
+    await gm.button("Back").click();
+    await gm.button("Advance Vault alarm").click();
+    await expect(gm.dialog.getByRole("meter", { name: "Vault alarm" })).toHaveAttribute("aria-valuenow", "3");
+    await gm.button("Edit Vault alarm").click();
+    await expect(gm.dialog.getByLabel("Clock name")).toHaveValue("Unsent alarm name");
+    await expect(gm.button("Save clock")).toBeDisabled();
+    await gm.button("Discard draft").click();
+    await expect(gm.dialog.getByRole("meter", { name: "Vault alarm" })).toHaveAttribute("aria-valuenow", "3");
     for (const name of ["Sentries return", "Vault alarm"]) {
       await gm.button("Edit " + name).click();
       await gm.button("Delete").click();

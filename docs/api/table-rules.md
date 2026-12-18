@@ -12,6 +12,12 @@ A GM can connect a moment in play to a private reminder, public narration, a pro
 
 A new rule is off until armed. By default it disarms after one successful run. **Keep armed after use** allows another trigger. A repeating clock rule needs the clock to leave full and fill again. Editing an armed rule disables it and clears its pending decision. Deleting a rule retains its recent history.
 
+## Unfinished rules
+
+Your edits save automatically on this device for your current GM seat. Return to **New rule**, the same example, or **Edit** on an existing rule to continue. The browser copy can include private reminders. Anyone with access to the browser profile can read its unencrypted storage.
+
+**Save draft** sends a disabled rule to the campaign for the GMs to preview. You must still review that preview and explicitly arm the rule. Device recovery never sends an approval or runs an effect. Changes to the rule, its linked definitions or its pending decision block an older edit. Review the latest version and copy anything you need before choosing **Discard draft**.
+
 ## Triggers
 
 | When | What counts |

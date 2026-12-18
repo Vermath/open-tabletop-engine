@@ -1,6 +1,7 @@
 import type { TablePoll, TablePollResult } from "@open-tabletop/api-contracts";
 import { Check, CircleCheck, Hourglass, LockKeyhole, Plus, UsersRound, Vote, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { activityKey, useTableDraft, validPollDraft } from "./table-tool-drafts.js";
 import { ToolRing, type TableQuestionControls } from "./table-tools-common.js";
 import { tableTarget } from "./table-tools-state.js";
 
@@ -63,45 +64,47 @@ export function ReadyCheckPanel({ tools, players, playerId, canManage, busy, sen
   </div>;
 }
 
-function NewPoll({ tools, busy, send }: TableQuestionControls) {
-  const [question, setQuestion] = useState("");
-  const [choices, setChoices] = useState(["", ""]);
-  const [concealed, setConcealed] = useState(false);
+function NewPoll(controls: TableQuestionControls) {
+  const { tools, busy, send } = controls;
+  const { draft, update, reset, notice } = useTableDraft(activityKey(controls, "table-poll"),
+    { question: "", choices: ["", ""], concealed: false }, validPollDraft, busy);
+  const { question, choices, concealed } = draft;
   const options = useRef<(HTMLInputElement | null)[]>([]);
   const answers = choices.map((item) => item.trim().toLowerCase());
   const duplicate = answers.some((answer, index) => answer && answers.indexOf(answer) !== index);
   const complete = !!question.trim() && answers.every(Boolean) && !duplicate;
-  return <form className="table-tools-stack" onSubmit={(event) => {
+  return <form className="table-tools-stack" onSubmit={async (event) => {
     event.preventDefault();
-    if (complete) void send({ action: "poll.start", question, choices, concealed, expectedUpdatedAt: tools.updatedAt });
+    if (!busy && complete && await send({ action: "poll.start", question, choices, concealed, expectedUpdatedAt: tools.updatedAt })) reset();
   }}>
-    <label>Question<input value={question} maxLength={160} placeholder="Which route should we take?" required
-      onChange={(event) => setQuestion(event.target.value)} /></label>
+    <label>Question<input value={question} maxLength={160} placeholder="Which route should we take?" required disabled={busy}
+      onChange={(event) => update({ question: event.target.value })} /></label>
     <div className="table-poll-options">
       {choices.map((choice, index) => <div className="table-option-field" key={index}>
         <span aria-hidden="true">{String.fromCharCode(65 + index)}</span>
-        <input aria-label={"Option " + (index + 1)} value={choice} required maxLength={80} ref={(el) => { options.current[index] = el; }}
+        <input aria-label={"Option " + (index + 1)} value={choice} required maxLength={80} disabled={busy} ref={(el) => { options.current[index] = el; }}
           placeholder={index === 0 ? "Across the moor" : index === 1 ? "Through the pass" : "Another option"}
-          onChange={(event) => setChoices(choices.map((item, i) => i === index ? event.target.value : item))} />
-        {choices.length > 2 && <button type="button" className="icon-button" aria-label={"Remove option " + (index + 1)}
+          onChange={(event) => update({ choices: choices.map((item, i) => i === index ? event.target.value : item) })} />
+        {choices.length > 2 && <button type="button" className="icon-button" disabled={busy} aria-label={"Remove option " + (index + 1)}
           onClick={() => {
             const next = choices.filter((_, i) => index !== i);
-            setChoices(next);
+            update({ choices: next });
             options.current[Math.min(index, next.length - 1)]?.focus();
           }}><X size={16} aria-hidden="true" /></button>}
       </div>)}
       {duplicate && <p role="alert">Each option needs different text.</p>}
-      {choices.length < 6 && <button type="button" className="ghost-button table-add-option"
+      {choices.length < 6 && <button type="button" className="ghost-button table-add-option" disabled={busy}
         onClick={() => {
-          setChoices([...choices, ""]);
+          update({ choices: [...choices, ""] });
           requestAnimationFrame(() => options.current[choices.length]?.focus());
         }}><Plus size={15} aria-hidden="true" /> Add option</button>}
     </div>
     <div className="table-vote-visibility">
-      <label><input type="checkbox" checked={concealed} onChange={(event) => setConcealed(event.target.checked)} /> Conceal votes</label>
+      <label><input type="checkbox" disabled={busy} checked={concealed} onChange={(event) => update({ concealed: event.target.checked })} /> Conceal votes</label>
       <p>{concealed ? "Closing the poll reveals totals without names. Small groups may still be able to infer choices." : "Everyone at the table can see each player’s choice."}</p>
     </div>
     <button type="submit" className="primary-button" disabled={busy || !complete}><Vote size={16} aria-hidden="true" /> Start poll</button>
+    {notice}
   </form>;
 }
 

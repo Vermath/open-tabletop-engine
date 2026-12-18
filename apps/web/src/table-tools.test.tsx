@@ -1,7 +1,9 @@
 import type { TablePoll, TableTimer, TableToolsUpdate } from "@open-tabletop/api-contracts";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import type { Snapshot } from "./api.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CampaignMemberInfo, Snapshot } from "./api.js";
+import { writeLocalDraft } from "./local-draft-storage.js";
+import { activityKey, timerDuration, validClockDraft, validPollDraft, validTimerDraft } from "./table-tool-drafts.js";
 import { TableToolsPanel } from "./table-tools-panel.js";
 import { PollPanel, ReadyCheckPanel } from "./table-tools-questions.js";
 import { TableClocksPanel, TableTimerPanel } from "./table-tools-time.js";
@@ -75,6 +77,56 @@ describe("table tools state", () => {
 });
 
 describe("table activity controls", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("restores unfinished activities for the exact GM seat without posting, voting or starting a timer", () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal("window", { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    } });
+    const seat: CampaignMemberInfo = {
+      ...activity, campaignId, active: true, role: "gm", userId: "gm", user: { id: "gm", displayName: "Game master" },
+      permissions: ["campaign.read", "combat.manage"],
+    };
+    const gm = { ...controls, seat, canManage: true, send: vi.fn(async () => true) };
+    writeLocalDraft(activityKey(gm, "table-poll")!, { question: "North or south?", choices: ["North", ""], concealed: true });
+    writeLocalDraft(activityKey(gm, "table-timer")!, { label: "Sunset", minutes: "3", seconds: "45" });
+    writeLocalDraft(activityKey(gm, "table-clock", "new")!, { label: "Pursuit", color: "sky", segments: 8, revision: null });
+    expect(renderToStaticMarkup(<PollPanel {...gm} />)).toContain("North or south?");
+    expect(renderToStaticMarkup(<TableTimerPanel {...gm} seconds={0} />)).toContain("Sunset");
+    expect(renderToStaticMarkup(<TableClocksPanel {...gm} />)).toContain("Pursuit");
+    expect(renderToStaticMarkup(<TableClocksPanel {...gm} />)).toContain("Draft restored from this device");
+    for (const other of [{ ...seat, id: "new" }, { ...seat, active: false }, { ...seat, permissions: [] }, { ...seat, campaignId: "elsewhere" }]) {
+      expect(renderToStaticMarkup(<PollPanel {...gm} seat={other} />)).not.toContain("North or south?");
+    }
+    expect(renderToStaticMarkup(<TableTimerPanel {...gm} canManage={false} seconds={0} />)).not.toContain("Sunset");
+    expect(gm.send).not.toHaveBeenCalled();
+    expect(values.size).toBe(3);
+  });
+
+  it("accepts incomplete fields and rejects malformed clocks, out-of-range timers and ballot data", () => {
+    const draft = { choices: ["", ""], question: "", concealed: false };
+    expect(validPollDraft(draft)).toBe(true);
+    expect(validPollDraft({ ...draft, myVote: { choice: 1 } })).toBe(false);
+    expect(validPollDraft({ ...draft, choices: ["", null] })).toBe(false);
+    expect(validPollDraft({ ...draft, choices: Array(7).fill("a") })).toBe(false);
+    const clock = { label: "Sunrise", segments: 6, color: "ember" as const, revision: null };
+    expect(validClockDraft(clock)).toBe(true);
+    expect(validClockDraft({ ...clock, segments: 90000 })).toBe(false);
+    expect(validClockDraft({ ...clock, revision: now })).toBe(false);
+    const existing = { ...activity, campaignId, label: clock.label, color: clock.color, segments: 6, filled: 4 };
+    expect(validClockDraft(clock, existing)).toBe(false);
+    expect(validClockDraft({ ...clock, revision: now }, existing)).toBe(true);
+    const duration = (minutes: string, seconds: string) => timerDuration({ minutes, seconds, label: "" });
+    expect(validTimerDraft({ minutes: 1, seconds: "0", label: "" })).toBe(false);
+    expect(duration("", "1")).toBe(1);
+    expect(duration("1440", "0")).toBe(86400);
+    for (const [minutes, seconds] of [["", ""], ["1", "-1"], ["0.5", "30"], ["0", "60"], ["1440", "1"]] as const) {
+      expect(duration(minutes, seconds)).toBeUndefined();
+    }
+  });
+
   it("keeps observers read-only and supplies named replies and a changeable answer for players", () => {
     const tools = { ...initial, readyCheck };
     const viewer = renderToStaticMarkup(<ReadyCheckPanel {...controls} tools={tools} playerId={undefined} />);
