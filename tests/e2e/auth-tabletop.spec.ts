@@ -4460,10 +4460,11 @@ test("quick scene creation stays draft and dirty scene edits block navigation", 
   await expect(folderFilter).toHaveValue("all");
   await expect(editName).toHaveValue("Vault Entry unsaved");
   await page.getByRole("button", { name: "Select visible scenes" }).click();
-  const duplicateSelectedButtons = page.locator("button", { hasText: "Duplicate selected scenes" });
-  await expect(duplicateSelectedButtons).toHaveCount(2);
-  await expect(duplicateSelectedButtons.nth(0)).toBeDisabled();
-  await expect(duplicateSelectedButtons.nth(1)).toBeDisabled();
+  // Prep controls unmount in Manage. Check each actual command in the active workspace.
+  for (const label of ["Move selected scenes", "Move visible scenes", "Duplicate selected scenes"]) {
+    await expect(managePanel.locator("button", { hasText: label })).toBeDisabled();
+  }
+  await expect(managePanel.getByRole("button", { name: "Duplicate Scene", exact: true })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(managePanel).toBeVisible();
   await expect(editName).toHaveValue("Vault Entry unsaved");
