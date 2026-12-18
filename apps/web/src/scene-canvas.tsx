@@ -4,7 +4,8 @@ import type { GridAlignment } from "./grid-alignment.js";
 import { GridAlignmentSurface } from "./grid-alignment-surface.js";
 import { gridMetrics, gridPathLength, isHexGrid, isProjectedGrid, sceneGridOverlayVisible, annotationTranslationDelta, clampScenePoint, normalizeAnnotationRadius, sceneGridOrigin, sceneGridSize } from "@open-tabletop/core";
 import type { Actor, FogMode, MapAsset, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneTemplateShape, Token, TokenLayer, VisionPoint, VisionPolygon, VisionSnapshot } from "@open-tabletop/core";
-import { assetBlobUrl, getSessionTransportEpoch, type CampaignMemberInfo } from "./api.js";
+import { mapCrossOrigin } from "./board-map-image.js";
+import { assetBlobUrl, baseUrl, getSessionTransportEpoch, type CampaignMemberInfo } from "./api.js";
 import { seatStorageScope } from "./table-seat.js";
 import { isMapVideoMimeType, isSceneWeather, snapScenePointToGrid } from "@open-tabletop/core";
 import { MapEffects } from "./map-effects.js";
@@ -503,6 +504,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const motionPaused = useBoardMotionPaused(props.boardCurrentUserId, boardRef,
     lampMotion || Boolean(props.tableSignals) || mapHasMotion(props.scene, props.backgroundAsset));
   const mapImageRef = useRef<HTMLImageElement>(null);
+  const mapUrl = props.backgroundAsset && assetBlobUrl(props.backgroundAsset);
   const imageKey = props.backgroundAsset && sceneMapImageKey(props.backgroundAsset, props.scene, props.boardCurrentUserId, getSessionTransportEpoch(), props.deviceSeat);
   const canvasLayers = useBoardCanvasLayers({
     enabled: mapRenderer === "canvas",
@@ -1472,7 +1474,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       {props.visionPreviewLabel && <div className="player-vision-preview-badge" role="status">Player vision: {props.visionPreviewLabel}</div>}
       {props.backgroundAsset && (isMapVideoMimeType(props.backgroundAsset.mimeType)
         ? <span className="scene-map-media"><AnimatedMap key={props.backgroundAsset.id + (props.backgroundAsset.checksum ?? "")} asset={props.backgroundAsset} paused={motionPaused} /></span>
-        : <img ref={mapImageRef} className="scene-map" key={imageKey} src={assetBlobUrl(props.backgroundAsset)} alt="" draggable={false} />)}
+        : <img ref={mapImageRef} className="scene-map" key={imageKey} crossOrigin={mapCrossOrigin(mapUrl, baseUrl)} src={mapUrl} alt="" draggable={false} />)}
       {canvasLayers.mapCanvas}
       {props.scene.daylight && <DaylightTint daylight={props.scene.daylight} />}
       {isSceneWeather(props.scene.weather) && <SceneWeatherLayer {...props.scene.weather} width={props.scene.width} height={props.scene.height} paused={motionPaused} />}

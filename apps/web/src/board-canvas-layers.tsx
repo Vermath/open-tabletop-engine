@@ -2,7 +2,8 @@ import type { LightSource, Scene } from "@open-tabletop/core";
 import type { ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { hasAnimatedLights } from "./scene-motion.js";
-import { boardCanvasPinsImage, boardCanvasPixelRatio, boardPaddingBox, boardCanvasStretchRange, boardCanvasWindow, boardCanvasWindowCovers, containedImageRect, devicePixelSnapOffset, imageDrawRects, lightGlow, lightGlowIsDrawn, scaleBoardRect, visibleBoardRect, type BoardRect } from "./board-canvas-geometry.js";
+import { watchBoardImage, type BoardBitmap } from "./board-map-image.js";
+import { boardCanvasPixelRatio, boardPaddingBox, boardCanvasStretchRange, boardCanvasWindow, boardCanvasWindowCovers, containedImageRect, devicePixelSnapOffset, imageDrawRects, lightGlow, lightGlowIsDrawn, scaleBoardRect, visibleBoardRect, type BoardRect } from "./board-canvas-geometry.js";
 import "./board-canvas-layers.css";
 
 export type MapRenderer = "canvas" | "dom";
@@ -116,34 +117,6 @@ interface BoardCanvasLayerOptions {
   boardHeight: number;
 }
 
-/** One map revision in one seat. Load and decode can both signal readiness,
- * and a renewed delivery URL can load the same pixels again on this element. */
-export function watchBoardImage(image: HTMLImageElement, pinned: { current: ImageBitmap | null }, redraw: () => void) {
-  let current = true;
-  let source: string | undefined;
-  let requested = false;
-  const pin = () => {
-    if (!current || !image.complete || !image.naturalWidth || source === image.src) return;
-    source = image.src;
-    // A resize while the new URL was loading may have cleared the canvas.
-    redraw();
-    if (requested || !boardCanvasPinsImage(image.naturalWidth, image.naturalHeight) || typeof createImageBitmap !== "function") return;
-    requested = true;
-    createImageBitmap(image).then((bitmap) => {
-      if (current) pinned.current = bitmap;
-      else bitmap.close();
-    }, () => { requested = false; });
-  };
-  image.addEventListener("load", pin);
-  image.decode?.().then(pin, () => undefined);
-  return () => {
-    current = false;
-    image.removeEventListener("load", pin);
-    pinned.current?.close();
-    pinned.current = null;
-  };
-}
-
 /**
  * Draws the map image and, when it fills the board, the light glows on one canvas that covers the
  * visible part of the board plus a margin. Everything a user can interact
@@ -156,7 +129,7 @@ export function useBoardCanvasLayers(options: BoardCanvasLayerOptions): { mapCan
   const drawnRef = useRef<{ rect: BoardRect; boardWidth: number } | null>(null);
   const settleTimer = useRef<number | undefined>(undefined);
   /** The decoded map, kept so a draw never waits for the browser to decode the image again. */
-  const pinnedImage = useRef<ImageBitmap | null>(null);
+  const pinnedImage = useRef<BoardBitmap | null>(null);
   const latest = useRef(options);
   latest.current = options;
   // The scene object is replaced on every change (a token move included), so compare the lights by value.
@@ -184,6 +157,7 @@ export function useBoardCanvasLayers(options: BoardCanvasLayerOptions): { mapCan
 
     const image = imageRef.current;
     let drawsLights = false;
+    let prepared = false;
     if (image && image.complete && image.naturalWidth > 0) {
       const imageRect = containedImageRect(image.naturalWidth, image.naturalHeight, boardBounds.width, boardBounds.height);
       // Allow for layout rounding and the board border. When the board background is exposed,
@@ -199,14 +173,19 @@ export function useBoardCanvasLayers(options: BoardCanvasLayerOptions): { mapCan
         const style = window.getComputedStyle(image);
         const opacity = Number(style.opacity);
         context.globalAlpha = Number.isFinite(opacity) ? opacity : 1;
-        context.filter = style.filter && style.filter !== "none" ? style.filter : "none";
+        const filter = style.filter || "none";
+        const saved = pinnedImage.current;
+        prepared = saved?.filter === filter;
+        context.filter = prepared ? "none" : filter;
         context.imageSmoothingEnabled = true;
         context.imageSmoothingQuality = "high";
-        context.drawImage(pinnedImage.current ?? image, rects.source.left, rects.source.top, rects.source.width, rects.source.height, rects.destination.left, rects.destination.top, rects.destination.width, rects.destination.height);
+        const source = saved && (!saved.filter || prepared) ? saved.bitmap : image;
+        context.drawImage(source, rects.source.left, rects.source.top, rects.source.width, rects.source.height, rects.destination.left, rects.destination.top, rects.destination.width, rects.destination.height);
         context.filter = "none";
       }
     }
 
+    canvas.toggleAttribute("data-prepared-map", prepared);
     canvas.toggleAttribute("data-draws-lights", drawsLights);
     for (const light of drawsLights ? scene.lights : []) {
       const shape = lightGlow(light, scene, boardBounds.width, boardBounds.height, drawn);

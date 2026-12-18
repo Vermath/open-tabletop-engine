@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { animatedLightAmount, boardCaptureIncludes, canvasColorChannels, mapRendererStorageKey, preferredMapRenderer, watchBoardImage, withDomBoardForCapture } from "./board-canvas-layers.js";
+import { animatedLightAmount, boardCaptureIncludes, canvasColorChannels, mapRendererStorageKey, preferredMapRenderer, withDomBoardForCapture } from "./board-canvas-layers.js";
+import { watchBoardImage } from "./board-map-image.js";
 import { sceneMapImageKey } from "./scene-canvas.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -71,7 +72,7 @@ describe("map bitmap lifetime", () => {
     image.dispatchEvent(new Event("load"));
     await Promise.resolve();
     expect(redraw).toHaveBeenCalledTimes(1);
-    expect(pinned.current).toBe(bitmap);
+    expect(pinned.current).toEqual({ bitmap });
     image.src += "-renewed";
     image.dispatchEvent(new Event("load"));
     expect(redraw).toHaveBeenCalledTimes(2);
