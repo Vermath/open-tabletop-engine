@@ -96,9 +96,8 @@ test("main tabletop controls expose accessible names and keyboard reachability",
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   await page.getByRole("button", { name: "Explore demo" }).click();
 
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-
   await expectEmberTable(page);
+  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByRole("main", { name: "OpenTabletop workspace" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Campaigns" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Live Table", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -288,9 +287,8 @@ test("advanced panels expose labelled controls and keyboard focus states", async
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
 
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-
   await expectEmberTable(page);
+  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   await openInspectorPanel(page, "Chat");
   const chatCommandLine = page.getByRole("textbox", { name: "Chat message" });
@@ -350,9 +348,8 @@ test("multi-panel keyboard journey remains operable without pointer input", asyn
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
 
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-
   await expectEmberTable(page);
+  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   const nav = page.getByRole("tablist", { name: "Inspector panels" });
   let focusedTab = nav.getByRole("tab", { name: "Actors", exact: true });
@@ -398,8 +395,8 @@ test("multi-panel keyboard journey remains operable without pointer input", asyn
 test("desktop map focus mode moves and restores keyboard focus", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expectEmberTable(page);
+  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   const journalTab = await selectInspectorPanel(page, "Journal");
   await journalTab.focus();
@@ -418,9 +415,8 @@ test("actor sheet targeting controls expose screen-reader structure", async ({ p
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
 
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-
   await expectEmberTable(page);
+  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByRole("tablist", { name: "Actor sheet views" })).toBeVisible();
 
   await page.getByRole("button", { name: "Sheet" }).click();
@@ -459,9 +455,8 @@ test("destructive token dialog supports screen-reader and keyboard flow", async 
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
 
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-
   await expectEmberTable(page);
+  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   const token = await createSceneToken(page, { name: "E2E Delete Target", actorId: "act_valen", x: 420, y: 360, ownerUserIds: ["usr_demo_player"] });
   try {
     await page.reload();
