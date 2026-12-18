@@ -19,6 +19,7 @@ import { useActorSheet } from "./use-actor-sheet.js";
 import { useInventoryActions } from "./use-inventory-actions.js";
 import { useSceneLibrary } from "./use-scene-library.js";
 import { useSceneEditor } from "./use-scene-editor.js";
+import { activeTableSeat } from "./table-seat.js";
 import { useSceneCreation, type DemoSceneInput } from "./use-scene-creation.js";
 import { SceneMapUpload } from "./scene-manager-fields.js";
 import { useCampaignSettings } from "./use-campaign-settings.js";
@@ -466,6 +467,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     resetSceneFilters, renderSceneFilters
   } = sceneLibrary;
   const { sceneEditDirty, clearSceneDeleteConfirm, renderSceneEditor } = useSceneEditor({
+    editingSeat: workspaceMode === "manage" && manageCategory === "scenes" ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined,
     selectedScene, campaignId, sceneId, orderedScenes, accessibleScenes, snapshotRef, requests, refresh,
     library: sceneLibrary, blankCanvasDemoOpen, sceneMapPreparation, createDemoScene, hasPermission,
     applySceneToSnapshot, finishSceneBackgroundChange, setSceneId, setStatus,
