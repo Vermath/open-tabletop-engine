@@ -6,7 +6,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, type IpcMainInvo
 import type { ApiRuntime } from "@open-tabletop/api/runtime";
 import type { WebStaticRuntime } from "@open-tabletop/web/static-runtime";
 import { desktopDataPaths, desktopRendererUrlAllowed, shutdownDesktopResources, type DesktopDataPaths } from "./desktop-runtime.js";
-import { startLocalHost } from "./local-host.js";
+import { startDesktopHost } from "./local-host.js";
 import { RelayTunnelSession } from "./tunnel-client.js";
 import { restrictTableDisplayWindow, tableDisplayWindow } from "./table-display-window.js";
 import type { DesktopStatus, StartInternetShareInput } from "./desktop-api.js";
@@ -32,7 +32,7 @@ let shutdownStarted = false;
 async function main(): Promise<void> {
   await app.whenReady();
   paths = desktopDataPaths(app.getPath("userData"));
-  const host = await startLocalHost(paths, resolveWebRoot(), async (detail) => {
+  const host = await startDesktopHost(paths, resolveWebRoot(), async (detail) => {
     const { response } = await dialog.showMessageBox({
       type: "warning",
       title: "OpenTabletop",
@@ -206,5 +206,9 @@ main().catch(async (error) => {
   const shutdownDetails = shutdownFailures.length > 0 ? `\n\nShutdown failures:\n${shutdownFailures.map((failure) => `- ${failure.resource}: ${failure.message}`).join("\n")}` : "";
   await writeFile(crashPath, `${message}${shutdownDetails}`);
   console.error(message);
+  if (error instanceof Error && error.message.startsWith("Incomplete table folder.")) {
+    dialog.showErrorBox("OpenTabletop could not reopen this table",
+      `The database is missing or empty. Keep this profile intact and restore the complete table from a backup before reopening.\n\n${paths.sqlitePath}`);
+  }
   app.exit(1);
 });

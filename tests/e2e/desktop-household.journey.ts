@@ -64,7 +64,7 @@ test("five players on one relay address reload their private drafts and hear eac
       });
     }
     const leaks = players.map(page => watchForNote(page, marker));
-    const app = await launchDesktop(profile, origin);
+    const app = await launchDesktop(profile, { localRelay: origin });
     try {
       const host = await app.firstWindow();
       await createOwner(host, campaign, "winter-lead@example.test", randomUUID());

@@ -9,12 +9,18 @@ import { expectCurrentCampaign } from "./table-seats.js";
 const desktop = createRequire(new URL("../../apps/desktop/package.json", import.meta.url));
 const relay = createRequire(new URL("../../apps/relay/package.json", import.meta.url));
 
-export function launchDesktop(profile: string, localRelay?: string) {
+export function desktopTestEnv() {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
     if (value !== undefined && !name.startsWith("OTTE_") && name !== "ELECTRON_RUN_AS_NODE" && name !== "NODE_OPTIONS") env[name] = value;
   }
-  if (localRelay) env.OTTE_RELAY_URL = localRelay;
+  return env;
+}
+
+export function launchDesktop(profile: string, options: { localRelay?: string; backupRetention?: number } = {}) {
+  const env = desktopTestEnv();
+  if (options.localRelay) env.OTTE_RELAY_URL = options.localRelay;
+  if (options.backupRetention) env.OTTE_SQLITE_BACKUP_RETENTION_COUNT = String(options.backupRetention);
   return _electron.launch({
     executablePath: desktop("electron"),
     args: ["--user-data-dir=" + profile, resolve("apps/desktop/dist/main.js")],
