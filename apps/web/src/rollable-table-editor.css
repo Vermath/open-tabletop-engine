@@ -1,0 +1,230 @@
+.rollable-editor {
+  --pad: var(--space-4);
+  position: fixed;
+  inset: 0 var(--space-5) 0 auto;
+  width: min(888px, calc(100vw - 40px));
+  height: min(690px, calc(100dvh - 40px));
+  margin: auto 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface-1);
+  color: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-3);
+  font: var(--type-body)/1.4 var(--font-sans);
+}
+.rollable-editor:popover-open { display: flex; flex-direction: column; }
+.rollable-editor::backdrop {
+  pointer-events: none;
+  background: color-mix(in srgb, var(--color-black) 25%, transparent);
+}
+@supports not selector(:popover-open) {
+  .rollable-editor[data-active="true"] { display: flex; flex-direction: column; z-index: 20; opacity: 1; }
+}
+.rollable-editor:has(> .rollable-scroll) {
+  width: min(480px, calc(100vw - 40px));
+  height: auto;
+  max-height: min(680px, calc(100dvh - 40px));
+}
+.rollable-editor :is(h2, h3, strong, p, span, label, small) { margin: 0; overflow-wrap: anywhere; }
+.rollable-editor h2 { font: 700 var(--type-heading)/1.1 var(--font-display); outline: none; }
+.rollable-editor h3 { font: 700 var(--type-title)/1.2 var(--font-display); }
+.rollable-editor p, .rollable-editor small, .rollable-hint { color: var(--muted); }
+.rollable-editor small { font-size: var(--type-small); }
+.rollable-editor :is(input, textarea, select) { background-color: var(--surface-0); min-height: 36px; }
+.rollable-editor textarea { resize: vertical; min-height: 54px; }
+.rollable-editor :is(select, input) { height: 36px; }
+.rollable-editor label { font-weight: 600; }
+.rollable-editor button {
+  white-space: normal;
+  font-size: var(--type-body);
+  min-height: 36px;
+  line-height: 1.2;
+}
+.rollable-editor .icon-button { width: 36px; height: 36px; flex-shrink: 0; }
+.rollable-editor > header, .rollable-editor footer, .rollable-hint, .rollable-tabs,
+.rollable-starters h3, .rollable-starters button, .rollable-export, .rollable-preview header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.rollable-editor > header, .rollable-editor footer {
+  padding: var(--space-3) var(--pad);
+  background: var(--surface-2);
+  flex: none;
+}
+.rollable-editor > header { border-bottom: 1px solid var(--line); gap: var(--space-3); }
+.rollable-editor > header :is(svg, button), .rollable-starters svg { flex: none; color: var(--accent-strong); }
+.rollable-editor > header h2, .rollable-editor footer p { margin-right: auto; }
+.rollable-editor footer { border-top: 1px solid var(--line); }
+.rollable-editor footer p, .rollable-hint { font-size: var(--type-small); }
+.rollable-editor footer button, .rollable-hint > button { flex: none; }
+.rollable-editor form, .rollable-editor fieldset {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.rollable-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(125px, 1fr));
+  gap: var(--space-3);
+  padding: var(--pad);
+}
+.rollable-tabs {
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.rollable-tabs button {
+  padding: 0 var(--space-2);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  background: none;
+  font-weight: 650;
+}
+.rollable-tabs button:hover, .rollable-tabs [aria-pressed="true"] {
+  color: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+.rollable-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(310px, 1fr);
+  min-height: 0;
+  flex: 1;
+}
+.rollable-scroll {
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  padding: var(--pad);
+  scrollbar-width: thin;
+}
+.rollable-side {
+  background: linear-gradient(160deg, var(--arcane-soft), transparent 65%), var(--surface-0);
+  border-left: 1px solid var(--line);
+}
+.rollable-hint { justify-content: space-between; }
+.rollable-hint strong { flex: none; font-variant-numeric: tabular-nums; }
+.rollable-editor form > :is([role="alert"], .rollable-hint), .rollable-edit > .rollable-hint {
+  background: var(--accent-soft);
+  padding: var(--space-2) var(--pad);
+}
+.rollable-editor form > .rollable-hint { color: var(--accent-strong); }
+.rollable-edit > .rollable-hint { margin-bottom: var(--space-2); border-radius: var(--radius-s); }
+.rollable-entries, .rollable-starters, .rollable-import, .rollable-preview {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+}
+.rollable-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px 36px;
+  align-items: start;
+  gap: var(--space-2);
+}
+.rollable-entry .icon-button { margin-top: 22px; color: var(--muted); }
+.rollable-entry .icon-button:hover { color: var(--red); }
+.rollable-export {
+  padding-top: var(--space-3);
+  margin-top: var(--space-4);
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.rollable-import code { color: var(--accent-strong); }
+.rollable-starters h3 { margin-bottom: var(--space-1); }
+.rollable-starters button {
+  padding: 6px 10px;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--paper);
+  text-align: left;
+}
+.rollable-starters button strong { flex: 1; font-weight: 550; }
+.rollable-starters button small { text-transform: capitalize; }
+.rollable-starters button:hover { background: var(--surface-2); }
+.rollable-starters button[aria-pressed="true"] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.rollable-preview header { gap: var(--space-4); }
+.rollable-preview h3 { margin-block: 3px; font-size: var(--type-heading); }
+.rollable-kicker {
+  color: var(--accent-strong);
+  font-size: var(--type-label);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+.rollable-ring {
+  display: grid;
+  place-items: center;
+  width: 100px;
+  flex: none;
+}
+.rollable-ring > * { grid-area: 1 / 1; }
+.rollable-ring svg { width: 100%; }
+.rollable-ring circle { transition: stroke-width var(--motion-fast), opacity var(--motion-fast); }
+.rollable-ring strong { font-size: var(--type-body); font-variant-numeric: tabular-nums; }
+.rollable-preview ol { list-style: none; padding: 0; margin: 0; }
+.rollable-preview li button {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  gap: 3px var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  text-align: left;
+  color: var(--paper);
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom-color: var(--line);
+}
+.rollable-preview li button[aria-pressed="true"], .rollable-preview li button:hover {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  border-radius: var(--radius-s);
+}
+.rollable-preview li i { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; }
+.rollable-preview li span { line-height: 1.4; white-space: pre-wrap; }
+.rollable-preview li strong { color: var(--teal); font-variant-numeric: tabular-nums; }
+.rollable-preview li small { grid-column: 2 / -1; }
+@media (min-width: 1000px) {
+  .rollable-editor { max-width: calc(100vw - 312px); }
+}
+@media (max-width: 720px), (max-height: 520px) {
+  .rollable-editor, .rollable-editor:has(> .rollable-scroll) {
+    --pad: var(--space-3);
+    inset: 0 7px;
+    width: auto;
+    height: calc(100dvh - 14px);
+    max-height: none;
+    max-width: none;
+  }
+  .rollable-editor > header, .rollable-editor footer { padding-block: var(--space-2); }
+  .rollable-editor h2 { font-size: var(--type-title); }
+  .rollable-editor form { overflow: hidden; }
+  .rollable-editor fieldset { overflow-y: auto; overscroll-behavior: contain; }
+  .rollable-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .rollable-meta > :first-child { grid-column: 1 / -1; }
+  .rollable-tabs { gap: 0; position: sticky; top: 0; background: var(--surface-1); z-index: 1; }
+  .rollable-tabs button { flex: 1 1 auto; padding-inline: var(--space-1); }
+  .rollable-columns { display: flex; flex-direction: column; flex: none; }
+  .rollable-columns .rollable-scroll { overflow: visible; }
+  .rollable-side { border-left: 0; border-top: 1px solid var(--line); }
+  .rollable-editor footer { flex-wrap: wrap; justify-content: end; }
+  .rollable-editor footer p { flex-basis: 100%; }
+  .rollable-editor button, .rollable-editor :is(select, input) { min-height: 40px; }
+  .rollable-entry { grid-template-columns: minmax(0, 1fr) 76px 36px; gap: 6px; }
+  .rollable-editor form > .rollable-hint { flex-wrap: wrap; }
+  .rollable-editor form > :is([role="alert"], .rollable-hint) { max-height: 20dvh; overflow-y: auto; }
+}
+@media (max-height: 520px) {
+  .rollable-editor > header, .rollable-editor footer { padding-block: 3px; }
+  .rollable-editor footer p { flex: 1; }
+}

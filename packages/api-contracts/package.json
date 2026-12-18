@@ -12,6 +12,7 @@
     "./table-rules": { "types": "./dist/table-rules.d.ts", "default": "./dist/table-rules.js" },
     "./page-clip": { "types": "./dist/page-clip.d.ts", "default": "./dist/page-clip.js" },
     "./library-copy": { "types": "./dist/library-copy.d.ts", "default": "./dist/library-copy.js" },
+    "./rollable-table-draw": { "types": "./dist/rollable-table-draw.d.ts", "default": "./dist/rollable-table-draw.js" },
     "./*": "./*"
   },
   "scripts": {
@@ -34,6 +35,8 @@
     "dist/domain-types.d.ts",
     "dist/card-deck-schemas.js",
     "dist/card-deck-schemas.d.ts",
+    "dist/rollable-table-draw.js",
+    "dist/rollable-table-draw.d.ts",
     "dist/page-clip.js",
     "dist/page-clip.d.ts",
     "dist/library-copy.js",

@@ -101,6 +101,7 @@ import type {
   DiceMacroReview,
   RollableTable,
   RollableTableInput,
+  RollableTableDraw,
   CardDeck,
   CardDeckActionRequest,
   CardDeckInput,
@@ -4273,8 +4274,8 @@ export class OpenTabletopClient {
     return this.delete(`${routes.rollableTable(campaignId, tableId)}?${new URLSearchParams({ expectedUpdatedAt })}`, undefined, { "Idempotency-Key": idempotencyKey });
   }
 
-  async drawRollableTable(campaignId: string, tableId: string, visibility: RollableTable["visibility"], idempotencyKey: string): Promise<ChatMessage> {
-    return this.post(routes.drawRollableTable(campaignId, tableId), { visibility }, { "Idempotency-Key": idempotencyKey });
+  async drawRollableTable(campaignId: string, tableId: string, draw: RollableTable["visibility"] | RollableTableDraw, idempotencyKey: string): Promise<ChatMessage> {
+    return this.post(routes.drawRollableTable(campaignId, tableId), typeof draw === "string" ? { visibility: draw } : draw, { "Idempotency-Key": idempotencyKey });
   }
 
   async diceMacros(campaignId: string): Promise<DiceMacro[]> {

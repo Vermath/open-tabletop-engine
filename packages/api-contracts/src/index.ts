@@ -14,6 +14,8 @@ export { libraryCopyLimits, libraryCopyKinds } from "./library-copy.js";
 export type * from "./library-copy.js";
 
 import { cardDeckSchemas } from "./card-deck-schemas.js";
+import { rollableTableDrawSchema } from "./rollable-table-draw.js";
+export { rollableTableLimits, tableResultKey, type RollableTableDraw, type LinkedTable } from "./rollable-table-draw.js";
 export { cardBacks, cardSymbols, cardDeckLimits } from "./card-deck-schemas.js";
 
 export const apiVersion = "v1";
@@ -9100,6 +9102,7 @@ const componentSchemas = {
     },
   },
   ...cardDeckSchemas,
+  RollableTableDraw: rollableTableDrawSchema,
   RollableTableFields: {
     type: "object",
     properties: {
@@ -16114,8 +16117,14 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   },
   "POST /api/v1/campaigns/{campaignId}/rollable-tables/{tableId}/draw": {
     parameters: [{ ...idempotencyKeyParameter, required: true }],
-    requestBody: jsonRequestBody({ type: "object", required: ["visibility"], properties: { visibility: { type: "string", enum: ["public", "gm_only"] } } }),
-    responses: { "200": jsonResponse("Persisted chat result", schemaRef("ChatMessage")) },
+    requestBody: jsonRequestBody(schemaRef("RollableTableDraw")),
+    responses: {
+      "200": jsonResponse("One persisted chat result", schemaRef("ChatMessage")),
+      "400": errorResponse("Invalid count, linked tables or audience"),
+      "403": errorResponse("Seat cannot draw to this audience"),
+      "404": errorResponse("A requested table is unavailable"),
+      "409": errorResponse("A table revision or the request identity changed"),
+    },
   },
   "GET /api/v1/campaigns/{campaignId}/dice-macros": {
     responses: {

@@ -3,6 +3,7 @@ import { Download } from "lucide-react";
 import { useMemo, useState } from "react";
 import { downloadCardPreset, maxCards, maxPresetBytes, parseCardPreset } from "./card-deck-preset.js";
 import { errorMessage } from "./sheet-format.js";
+import { readPresetFile } from "./tabular-preset.js";
 
 export function CardPresetExport({ name, cards, disabled }: { name: string; cards: CustomCard[]; disabled: boolean }) {
   return <div className="deck-flow">
@@ -30,11 +31,9 @@ export function CardPresetImport({ retained, add }: { retained: number; add(card
     setReading(true);
     setError("");
     try {
-      if (file.size > maxPresetBytes) throw new Error("Choose a file up to 256 KiB.");
-      const text = await file.text();
-      if (!text.trim()) throw new Error("That file is empty.");
-      setFormat(/\.csv$/i.test(file.name) ? "csv" : /\.tsv$/i.test(file.name) ? "tsv" : undefined);
-      setSource(text);
+      const loaded = await readPresetFile(file);
+      setFormat(loaded.format);
+      setSource(loaded.source);
     } catch (cause) { setSource(""); setError(errorMessage(cause)); }
     finally { setReading(false); }
   }

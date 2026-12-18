@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { rollableTableLimits, tableResultKey } from "@open-tabletop/api-contracts";
 import { createEvent, type EngineEvent } from "@open-tabletop/core";
 import type { StateStore } from "./store.js";
 import type { RollableTable, RollableTableEntry, RollableTableInput } from "@open-tabletop/core";
@@ -8,9 +9,9 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function validTableEntries(entries: unknown): entries is RollableTableEntry[] {
-  return Array.isArray(entries) && entries.length >= 1 && entries.length <= 100 && entries.every((entry: unknown) =>
-    record(entry) && typeof entry.text === "string" && entry.text.trim().length > 0 && entry.text.length <= 500
-    && typeof entry.weight === "number" && Number.isInteger(entry.weight) && entry.weight >= 1 && entry.weight <= 10000);
+  return Array.isArray(entries) && entries.length >= 1 && entries.length <= rollableTableLimits.rows && entries.every((entry: unknown) =>
+    record(entry) && typeof entry.text === "string" && entry.text.trim().length > 0 && entry.text.length <= rollableTableLimits.text
+    && typeof entry.weight === "number" && Number.isInteger(entry.weight) && entry.weight >= 1 && entry.weight <= rollableTableLimits.weight);
 }
 
 export function validatedTable(input: unknown): RollableTableInput | undefined {
@@ -42,4 +43,21 @@ export function drawTableEntry(entries: RollableTableEntry[], randomBelow: (max:
     ticket -= entry.weight;
   }
   throw new RangeError("Weighted ticket outside table");
+}
+
+/** Equal text contributes every ticket to the first pick. After a hit, remove
+ * every matching ticket so no result can repeat within this draw. */
+export function drawDistinctResults(
+  entries: RollableTableEntry[], count: number, randomBelow: (max: number) => number = randomInt,
+): string[] | undefined {
+  if (!Number.isInteger(count) || count < 2 || count > rollableTableLimits.unique || count > new Set(entries.map(tableResultKey)).size) return;
+  let pool = entries;
+  const results = [];
+  for (let i = 0; i < count; i++) {
+    const hit = drawTableEntry(pool, randomBelow);
+    results.push(hit.text);
+    const key = tableResultKey(hit);
+    pool = pool.filter((entry) => tableResultKey(entry) !== key);
+  }
+  return results;
 }

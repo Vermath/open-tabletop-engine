@@ -346,6 +346,11 @@ export function ChatMessageItem(props: { campaignId: string; onRepeat?(): void; 
         </form>
       ) : props.roll ? (
         <RollMessageCard campaignId={props.campaignId} message={props.message} roll={props.roll} concealed={props.rollConcealed === true} onRepeat={props.onRepeat} />
+      ) : props.message.rollableTableId ? (
+        <div className="rollable-chat-result">
+          <small><Dices size={14} aria-hidden="true" /> Table draw</small>
+          <p className="chat-body">{props.message.body}</p>
+        </div>
       ) : messageKind === "emote" ? null : (
         <p className="chat-body">{props.message.body}</p>
       )}

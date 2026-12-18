@@ -1,10 +1,14 @@
+import { rollableTableLimits as limits, tableResultKey } from "@open-tabletop/api-contracts/rollable-table-draw";
 import type { RollableTable, RollableTableInput } from "@open-tabletop/core";
-import { useRef, useState } from "react";
+import { ChartPie, Dices, LockKeyhole, Plus } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { errorMessage } from "./sheet-format.js";
+import type { TableMutation } from "./rollable-table-actions.js";
 import "./rollable-tables.css";
 
-import type { TableMutation } from "./rollable-table-actions.js";
-
+const TableEditor = lazy(() => import("./rollable-table-editor.js"));
+type Drawer = { mode: "new" } | { mode: "edit" | "odds"; saved: RollableTable };
+type Mode = "One" | "Unique" | "Mix";
 export interface RollableTablesPanelProps {
   tables: RollableTable[];
   canManage: boolean;
@@ -12,26 +16,90 @@ export interface RollableTablesPanelProps {
   mutate(action: TableMutation): Promise<void>;
 }
 
-export function RollableTablesPanel({ tables, canManage, canDraw, mutate }: RollableTablesPanelProps) {
+function TableDrawBar({ table, tables, canManage, submit }: {
+  table: RollableTable; tables: RollableTable[]; canManage: boolean; submit(action: TableMutation): void;
+}) {
+  const [mode, setMode] = useState<Mode>("One");
+  const [count, setCount] = useState(3);
+  const [second, setSecond] = useState("");
+  const [third, setThird] = useState("");
+  const distinct = new Set(table.entries.map(tableResultKey)).size;
+  const maximum = Math.min(distinct, limits.unique);
+  const others = tables.filter((item) => item.id !== table.id);
+  const linked = mode === "Mix" ? [second, third].filter(Boolean).map((id) => others.find((row) => row.id === id)) : [];
+  const ready = mode === "Unique" ? maximum >= 2 : mode === "Mix" ? Boolean(second) && linked.every(Boolean) : true;
+  const privateOnly = table.visibility === "gm_only" || linked.some((row) => row?.visibility === "gm_only");
+  const modes = (["One", "Unique", "Mix"] as const).filter((name) => name === "One" || mode === name ||
+    (name === "Unique" ? maximum > 1 : others.length > 0));
+
+  function draw(visibility: RollableTable["visibility"]) {
+    if (!ready) return;
+    const base = { kind: "draw", visibility, tableId: table.id } as const;
+    const expectedUpdatedAt = table.updatedAt;
+    if (mode === "One") submit(base);
+    else if (mode === "Unique") submit({ ...base, expectedUpdatedAt, count: Math.min(count, maximum) });
+    else submit({ ...base, expectedUpdatedAt, linked: linked.map((row) => ({ tableId: row!.id, expectedUpdatedAt: row!.updatedAt })) });
+  }
+
+  function companion(id: string, label: string, choices: RollableTable[], update: (value: string) => void) {
+    return <label>{label}<select value={id} onChange={(event) => update(event.target.value)}>
+      <option value="">{label === "Second table" ? "Choose a table" : "None"}</option>
+      {id && !choices.some((item) => item.id === id) && <option value={id} disabled>Unavailable</option>}
+      {choices.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.category}{item.visibility === "gm_only" ? " · GM" : ""}</option>)}
+    </select></label>;
+  }
+
+  return <>
+    {modes.length > 1 && <div role="group" className="rollable-modes" aria-label="Draw mode">
+      {modes.map((name) => <button key={name} type="button" aria-pressed={mode === name} onClick={() => setMode(name)}>{name}</button>)}
+    </div>}
+    {mode === "Unique" && (ready ? <label className="rollable-count">Different results
+      <select value={Math.min(count, maximum)} onChange={(event) => setCount(Number(event.target.value))}>
+        {Array.from({ length: maximum - 1 }, (_, i) => <option key={i}>{i + 2}</option>)}
+      </select></label> : <p>Choose a table with at least two distinct results.</p>)}
+    {mode === "Mix" && <>
+      <p>One roll per table in a single chat message.</p>
+      {companion(second, "Second table", others, (id) => { setSecond(id); if (id === third || !id) setThird(""); })}
+      {second && (others.length > 1 || third) && companion(third, "Third table (optional)", others.filter((row) => row.id !== second), setThird)}
+    </>}
+    <div className="rollable-buttons">
+      {!privateOnly && <button type="button" className="primary-button" disabled={!ready} onClick={() => draw("public")}><Dices size={14} /> Draw to chat</button>}
+      {canManage && <button type="button" className={privateOnly ? "primary-button" : "ghost-button"} disabled={!ready} onClick={() => draw("gm_only")}>
+        <LockKeyhole size={13} /> Draw GM only
+      </button>}
+    </div>
+  </>;
+}
+
+export function RollableTablesPanel({ tables: all, canManage, canDraw, mutate }: RollableTablesPanelProps) {
+  const tables = canManage ? all : all.filter((item) => item.visibility === "public");
   const [selectedId, select] = useState("");
-  const [draft, setDraft] = useState<RollableTableInput>();
-  const [editing, setEditing] = useState<RollableTable>();
+  const [drawer, open] = useState<Drawer>();
+  const [expanded, setExpanded] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<RollableTable>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const table = tables.find((item) => item.id === selectedId) ?? tables[0];
-  const reviewed = draft ? editing : confirmDelete;
+  const created = useRef<{ input: RollableTableInput; previous: Set<string> } | undefined>(undefined);
+  const table = selectedId ? tables.find((item) => item.id === selectedId) : tables[0];
+  const reviewed = drawer && drawer.mode !== "new" ? drawer.saved : confirmDelete;
   const latest = reviewed && tables.find((item) => item.id === reviewed.id);
   const changed = Boolean(reviewed && latest?.updatedAt !== reviewed.updatedAt);
+
+  useEffect(() => {
+    const saved = created.current;
+    if (!saved || busy) return;
+    const matches = tables.filter((row) => !saved.previous.has(row.id) && row.name === saved.input.name.trim() &&
+      row.category === saved.input.category && row.visibility === saved.input.visibility);
+    if (matches.length === 1) select(matches[0]!.id);
+    created.current = undefined;
+  }, [tables, busy]);
   if (!canManage && (!canDraw || !tables.length)) return null;
 
-  function edit(existing?: RollableTable) {
-    setEditing(existing);
+  function show(next?: Drawer) {
+    open(next);
     setConfirmDelete(undefined);
     setError("");
-    setDraft(existing ? { name: existing.name, category: existing.category, visibility: existing.visibility, entries: existing.entries } :
-      { name: "", category: "loot", visibility: "gm_only", entries: [{ text: "", weight: 1 }] });
   }
 
   async function submit(action: TableMutation) {
@@ -41,57 +109,56 @@ export function RollableTablesPanel({ tables, canManage, canDraw, mutate }: Roll
     setError("");
     try {
       await mutate(action);
-      setDraft(undefined);
-      setConfirmDelete(undefined);
+      if (action.kind === "create") created.current = { input: action.input, previous: new Set(tables.map((item) => item.id)) };
+      if (action.kind === "delete") select("");
+      show();
     } catch (cause) { setError(errorMessage(cause)); }
     finally { pending.current = false; setBusy(false); }
   }
 
-  return <details className="rollable-tables"><summary>Rollable tables</summary>
+  return <details className="rollable-tables" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+    <summary>Rollable tables</summary>
     <div className="rollable-table-controls">
-      {table && <label>Campaign table<select value={table.id} disabled={busy || Boolean(draft)} onChange={(event) => { select(event.target.value); setConfirmDelete(undefined); setError(""); }}>
-        {tables.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.category}</option>)}
-      </select></label>}
-      {!draft && !confirmDelete && <div className="button-row">
-        {table && canDraw && table.visibility === "public" && <button type="button" className="ghost-button" disabled={busy} onClick={() => void submit({ kind: "draw", tableId: table.id, visibility: "public" })}>Draw to chat</button>}
-        {table && canDraw && canManage && <button type="button" className="ghost-button" disabled={busy} onClick={() => void submit({ kind: "draw", tableId: table.id, visibility: "gm_only" })}>Draw GM only</button>}
-        {canManage && <>
-          <button type="button" className="ghost-button" disabled={busy} onClick={() => edit()}>New table</button>
-          {table && <><button type="button" className="ghost-button" disabled={busy} onClick={() => edit(table)}>Edit table</button>
-            <button type="button" className="ghost-button" disabled={busy} onClick={() => setConfirmDelete(table)}>Delete table</button></>}
+      <fieldset disabled={busy || Boolean(drawer)}>
+        {Boolean(tables.length) && <div className="rollable-pick">
+          <label>Campaign table<select value={table?.id ?? ""} onChange={(event) => { select(event.target.value); show(); }}>
+            {!table && <option value="">Choose a table</option>}
+            {tables.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.category}</option>)}
+          </select></label>
+          {table && <button className="ghost-button" type="button" aria-haspopup="dialog" onClick={() => show({ mode: "odds", saved: table })}>
+            <ChartPie size={14} /> Odds
+          </button>}
+        </div>}
+        {!confirmDelete && <>
+          {table && canDraw && <TableDrawBar key={table.id} table={table} tables={tables} canManage={canManage} submit={submit} />}
+          {canManage && <div className="rollable-buttons rollable-management">
+            <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={() => show({ mode: "new" })}><Plus size={13} /> New table</button>
+            {table && <>
+              <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={() => show({ mode: "edit", saved: table })}>Edit table</button>
+              <button type="button" className="ghost-button" onClick={() => { setConfirmDelete(table); setError(""); }}>Delete table</button>
+            </>}
+          </div>}
         </>}
-      </div>}
-      {canManage && changed && <div role="status">
-        {latest ? <><p>{latest.name} changed while you were reviewing it.</p>
-          <button type="button" className="ghost-button" disabled={busy} onClick={() => {
-            if (draft) edit(latest);
-            else { setConfirmDelete(latest); setError(""); }
-          }}>{draft ? "Load latest table" : "Review latest deletion"}</button></> : <p>This table was removed.</p>}
-      </div>}
-      {canManage && confirmDelete && <div>
-        <p>Delete {confirmDelete.name}? Previous draws stay in chat.</p>
-        <button type="button" className="ghost-button" disabled={busy || changed} onClick={() => void submit({ kind: "delete", tableId: confirmDelete.id, expectedUpdatedAt: confirmDelete.updatedAt })}>Confirm delete</button>
-        <button type="button" className="ghost-button" disabled={busy} onClick={() => setConfirmDelete(undefined)}>Cancel</button>
-      </div>}
-      {canManage && draft && <form onSubmit={(event) => { event.preventDefault(); if (changed) return; void submit(editing ? { kind: "update", tableId: editing.id, expectedUpdatedAt: editing.updatedAt, input: draft } : { kind: "create", input: draft }); }}>
-        <fieldset disabled={busy}>
-          <label>Table name<input required maxLength={100} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
-          <label>Category<select value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value as RollableTable["category"] })}>
-            <option value="loot">Loot</option><option value="encounter">Encounters</option><option value="rumor">Rumors</option>
-          </select></label>
-          <label>Table visibility<select value={draft.visibility} onChange={(event) => setDraft({ ...draft, visibility: event.target.value as RollableTable["visibility"] })}>
-            <option value="gm_only">GM only</option><option value="public">Public</option>
-          </select></label>
-          {draft.entries.map((entry, index) => <div className="rollable-table-entry" key={index}>
-            <label>Result {index + 1}<input required maxLength={500} value={entry.text} onChange={(event) => setDraft({ ...draft, entries: draft.entries.map((item, i) => i === index ? { ...item, text: event.target.value } : item) })} /></label>
-            <label>Weight {index + 1}<input type="number" min={1} max={10000} step={1} required value={entry.weight || ""} onChange={(event) => setDraft({ ...draft, entries: draft.entries.map((item, i) => i === index ? { ...item, weight: Number(event.target.value) } : item) })} /></label>
-            <button type="button" className="ghost-button" aria-label={`Remove result ${index + 1}`} disabled={draft.entries.length === 1} onClick={() => setDraft({ ...draft, entries: draft.entries.filter((_, i) => i !== index) })}>×</button>
-          </div>)}
-          <div className="button-row"><button type="button" className="ghost-button" disabled={draft.entries.length >= 100} onClick={() => setDraft({ ...draft, entries: [...draft.entries, { text: "", weight: 1 }] })}>Add result</button>
-            <button type="submit" disabled={changed} className="primary-button">Save table</button><button type="button" className="ghost-button" onClick={() => setDraft(undefined)}>Cancel</button></div>
-        </fieldset>
-      </form>}
-      {error && <p role="alert">{error}</p>}
+        {canManage && confirmDelete && <>
+          {changed && <div role="status">{latest ? <><p>{latest.name} changed while you were reviewing it.</p>
+            <button type="button" className="ghost-button" onClick={() => { setConfirmDelete(latest); setError(""); }}>Review latest deletion</button>
+          </> : <p>This table was removed.</p>}</div>}
+          <p>Delete {confirmDelete.name}? Previous draws stay in chat.</p>
+          <div className="rollable-buttons">
+            <button type="button" className="ghost-button" disabled={changed} onClick={() => void submit({ kind: "delete", tableId: confirmDelete.id, expectedUpdatedAt: confirmDelete.updatedAt })}>Confirm delete</button>
+            <button type="button" className="ghost-button" onClick={() => show()}>Cancel</button>
+          </div>
+        </>}
+      </fieldset>
+      {!drawer && error && <p role="alert">{error}</p>}
+      {drawer && <Suspense fallback={<p role="status">Opening table…</p>}>
+        <TableEditor key={reviewed?.updatedAt ?? "new"} active={expanded} readOnly={drawer.mode === "odds"}
+          source={drawer.mode === "odds" ? latest : reviewed} busy={busy} error={error} changed={changed}
+          loadLatest={latest ? () => show({ mode: "edit", saved: latest }) : undefined}
+          close={() => show()} save={(input) => void submit(reviewed
+            ? { kind: "update", tableId: reviewed.id, expectedUpdatedAt: reviewed.updatedAt, input }
+            : { kind: "create", input })} />
+      </Suspense>}
     </div>
   </details>;
 }

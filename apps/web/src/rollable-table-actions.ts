@@ -1,3 +1,4 @@
+import type { RollableTableDraw } from "@open-tabletop/api-contracts/rollable-table-draw";
 import type { ChatMessage, RollableTable, RollableTableInput } from "@open-tabletop/core";
 import { apiDelete, apiPatch, apiPost, type Snapshot } from "./api.js";
 import type { AppendMutationAttempt } from "./append-mutation-idempotency.js";
@@ -8,7 +9,7 @@ export type TableMutation =
   | { kind: "create"; input: RollableTableInput }
   | { kind: "update"; tableId: string; expectedUpdatedAt: string; input: RollableTableInput }
   | { kind: "delete"; tableId: string; expectedUpdatedAt: string }
-  | { kind: "draw"; tableId: string; visibility: RollableTable["visibility"] };
+  | ({ kind: "draw"; tableId: string } & RollableTableDraw);
 
 export async function submitTableMutation(
   request: WorkspaceBoundRequest, mutation: TableMutation,
@@ -22,7 +23,8 @@ export async function submitTableMutation(
   const attempt = begin(scope, { userId: request.userId, mutation });
   const options = { idempotencyKey: attempt.idempotencyKey, signal: request.controller.signal };
   if (mutation.kind === "draw") {
-    const message = await apiPost<ChatMessage>(path, { visibility: mutation.visibility }, options);
+    const { kind: _kind, tableId: _tableId, ...draw } = mutation;
+    const message = await apiPost<ChatMessage>(path, draw, options);
     complete(scope, attempt);
     return (current) => ({ ...current, chat: upsertBoundedRealtimeRecord(current.chat, message) });
   }
