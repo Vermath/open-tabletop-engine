@@ -151,7 +151,8 @@ export function journalLinkTargetVisibleToUser(store: StateStore, userId: string
     return canCampaign(store, userId, campaignId, "actor.read") && store.state.actors.some((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
   }
   if (targetType === "scene") {
-    return canCampaign(store, userId, campaignId, "scene.read") && store.state.scenes.some((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
+    const scene = store.state.scenes.find((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
+    return Boolean(scene && canReadSceneRecord(store, userId, scene));
   }
   return canCampaign(store, userId, campaignId, "actor.read") && visibleItemsForUser(store, userId, campaignId).some((candidate) => candidate.id === targetId);
 }

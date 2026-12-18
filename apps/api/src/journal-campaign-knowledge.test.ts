@@ -23,6 +23,56 @@ async function createJournal(
 }
 
 describe("journal campaign knowledge", () => {
+  it("filters scene and saved highlight links using the reader's current access", async () => {
+    const store = new MemoryStateStore();
+    const active = store.state.scenes[0]!;
+    const prepared = { ...active, id: "scn_later", name: "Unrevealed tower", active: false };
+    store.state.scenes.push(prepared);
+    const app = await buildApp({ store });
+    try {
+      const highlights = {
+        kind: "entry", title: "Session 4 highlights", tags: ["recap", "session-highlights"],
+        visibleToUserIds: [], visibleToActorIds: [], links: []
+      };
+      const shared = await createJournal(app, {
+        ...highlights, visibility: "public", body: "## Highlights\n\n2026-09-01 13:00:00 UTC · Chat\nWe made it."
+      }, "highlights-public");
+      const restricted = await createJournal(app, {
+        ...highlights, visibility: "gm_only", title: "Secret session plan",
+        body: "## Highlights\n\n2026-09-01 13:00:00 UTC · Note\nThe dragon escaped."
+      }, "highlights-private");
+      const index = await createJournal(app, {
+        title: "Session index", body: "Last time", visibility: "public",
+        links: [
+          { targetType: "scene", targetId: active.id, label: active.name },
+          { targetType: "scene", targetId: prepared.id, label: prepared.name },
+          { targetType: "journal", targetId: shared.id, label: shared.title },
+          { targetType: "journal", targetId: restricted.id, label: restricted.title }
+        ]
+      }, "highlights-index");
+      expect(index.links).toHaveLength(4);
+
+      const read = (url: string) => app.inject({ method: "GET", url, headers: playerHeaders });
+      const direct = await read(`/api/v1/journal/${index.id}`);
+      expect(direct.statusCode).toBe(200);
+      expect(direct.json().links.map((link: { targetId: string }) => link.targetId)).toEqual([active.id, shared.id]);
+      expect((await read(`/api/v1/journal/${restricted.id}`)).statusCode).toBe(404);
+      for (const path of ["journal", "snapshot"]) {
+        const result = await read("/api/v1/campaigns/camp_demo/" + path);
+        expect(result.statusCode).toBe(200);
+        expect(result.body).toContain(shared.title);
+        for (const secret of [prepared.id, prepared.name, restricted.id, restricted.title, "The dragon escaped."]) {
+          expect(result.body).not.toContain(secret);
+        }
+      }
+      prepared.permissions = { usr_demo_player: ["scene.read"] };
+      const delegated = await read(`/api/v1/journal/${index.id}`);
+      expect(delegated.json().links.map((link: { targetId: string }) => link.targetId)).toEqual([active.id, prepared.id, shared.id]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("filters hidden parents, linked records, backlinks, history, and review metadata from players", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });
