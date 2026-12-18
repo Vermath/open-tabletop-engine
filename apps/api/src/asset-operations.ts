@@ -1,3 +1,4 @@
+import { countBy } from "./collection-counts.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { basename, extname } from "node:path";
@@ -3786,30 +3787,6 @@ export function assetCleanupSchedulerRiskConfig(
       ? "OTTE_ASSET_CLEANUP_INCLUDE_EXPIRED"
       : undefined,
   ].filter((name): name is string => Boolean(name));
-}
-
-export function countBy<T>(
-  items: T[],
-  keyForItem: (item: T) => string,
-): Record<string, number> {
-  const counts: Record<string, number> = {};
-  for (const item of items) {
-    const key = keyForItem(item);
-    counts[key] = (counts[key] ?? 0) + 1;
-  }
-  return counts;
-}
-
-export function topCountEntries(
-  counts: Record<string, number>,
-  limit: number,
-): Array<{ code: string; count: number }> {
-  return Object.entries(counts)
-    .sort(
-      (left, right) => right[1] - left[1] || left[0].localeCompare(right[0]),
-    )
-    .slice(0, limit)
-    .map(([code, count]) => ({ code, count }));
 }
 
 export function signedAssetDelivery(

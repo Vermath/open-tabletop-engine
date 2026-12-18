@@ -1,0 +1,273 @@
+import { campaignMemberUserIds, canCampaign, canReadChatMessage, canReadDiceRoll } from "./campaign-record-access.js";
+import { saveCampaignRecord } from "./campaign-record-write.js";
+import { isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
+import { badRequest, forbidden, notFound, conflict } from "./route-errors.js";
+import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
+import type { ServerAuditLogInput } from "./server-audit.js";
+import { nextRevisionTimestamp } from "./revision-timestamp.js";
+import { apiContractPolicy } from "@open-tabletop/api-contracts";
+import { createEvent, createTimestamped, nowIso, type ChatMessage, type MessageType } from "@open-tabletop/core";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { StateStore } from "./store.js";
+import { countBy } from "./collection-counts.js";
+import type { CampaignRouteDependencies, RequireUser } from "./campaign-route-types.js";
+
+interface ChatRoutes extends CampaignRouteDependencies {
+  requireUser: RequireUser;
+  appendSerializedReadAudit(actorUserId: string, input: ServerAuditLogInput): void;
+  workspaceIdForRequest(userId: string, headers: FastifyRequest["headers"]): string;
+}
+
+export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoutes) {
+  const { store, broadcast, requireCampaignPermission, requireUser, appendSerializedReadAudit, workspaceIdForRequest } = dependencies;
+  const messagesFor = (userId: string, campaignId: string) =>
+    store.state.chat.filter((message) => message.campaignId === campaignId && canReadChatMessage(store, userId, message));
+
+  app.get<{ Querystring: { campaignId?: string } & ListPaginationQuery }>("/api/v1/chat/messages", async (request, reply) => {
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    const pagination = normalizeListPagination(request.query);
+    if ("error" in pagination) return badRequest(reply, pagination.error);
+    if (!request.query.campaignId) {
+      const workspaceId = workspaceIdForRequest(userId, request.headers);
+      const activeCampaignIds = new Set(store.state.campaigns
+        .filter((campaign) => campaign.organizationId === workspaceId && canCampaign(store, userId, campaign.id, "chat.read"))
+        .map((campaign) => campaign.id));
+      const messages = store.state.chat.filter((item) => activeCampaignIds.has(item.campaignId) && canReadChatMessage(store, userId, item));
+      return pagination.requested ? paginateList(messages, pagination) : messages;
+    }
+    const allowed = requireCampaignPermission(store, reply, request.headers, request.query.campaignId, "chat.read");
+    if (allowed !== true) return allowed;
+    const messages = messagesFor(userId, request.query.campaignId);
+    return pagination.requested ? paginateList(messages, pagination) : messages;
+  });
+
+  app.get<{ Params: { campaignId: string }; Querystring: { format?: "json" | "ndjson" } }>("/api/v1/campaigns/:campaignId/chat/export", async (request, reply) => {
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "chat.read");
+    if (allowed !== true) return allowed;
+    const { campaignId } = request.params;
+    const messages = messagesFor(userId, campaignId);
+    const format = request.query.format === "ndjson" ? "ndjson" : "json";
+    const summary = {
+      count: messages.length,
+      visibilityCounts: countBy(messages, (message) => message.visibility),
+      typeCounts: countBy(messages, (message) => message.type)
+    };
+    appendSerializedReadAudit(userId, { campaignId, action: "chat.export", targetType: "chat", after: { format, ...summary } });
+    if (format === "ndjson") {
+      reply.header("content-type", "application/x-ndjson; charset=utf-8");
+      return messages.map((message) => JSON.stringify(message)).join("\n") + (messages.length > 0 ? "\n" : "");
+    }
+    return { campaignId, exportedAt: nowIso(), ...summary, messages };
+  });
+
+  app.post<{ Body: unknown }>("/api/v1/chat/messages", async (request, reply) => {
+    const parsedBody = parseChatMessageCreateBody(request.body, reply);
+    if (!parsedBody.ok) return parsedBody.reply;
+    const body = parsedBody.body;
+    const allowed = requireCampaignPermission(store, reply, request.headers, body.campaignId, "chat.write");
+    if (allowed !== true) return allowed;
+    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Chat message creation requires an Idempotency-Key header");
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    if (body.expectedUserId !== undefined && body.expectedUserId !== userId) return forbidden(reply, "The signed-in player changed. Reopen the table to send this message.");
+    const visibility = body.type === "whisper" ? "whisper" : (body.visibility ?? "public");
+    const recipientUserIds = normalizeChatRecipients(store, body.campaignId, userId, visibility, body.recipientUserIds, reply);
+    if (!Array.isArray(recipientUserIds)) return recipientUserIds;
+    const rollLink = normalizeChatRollLink(store, body.campaignId, userId, body.rollId, visibility, recipientUserIds, reply);
+    if (!rollLink.ok) return rollLink.reply;
+    const replyToMessageId = normalizeChatReplyToMessageId(store, body.campaignId, userId, body.replyToMessageId, reply);
+    if (replyToMessageId && typeof replyToMessageId !== "string") return replyToMessageId;
+    const message = createTimestamped("msg", { campaignId: body.campaignId, sceneId: body.sceneId, userId, type: body.type ?? (visibility === "whisper" ? "whisper" : "plain"), body: body.body, visibility, recipientUserIds, rollId: rollLink.rollId, replyToMessageId }) satisfies ChatMessage;
+    store.state.chat.push(message);
+    store.save();
+    broadcast(createEvent({ campaignId: message.campaignId, type: "chat.message.created", actorUserId: message.userId, targetId: message.id, payload: message }));
+    return message;
+  });
+
+  app.patch<{ Params: { messageId: string } }>("/api/v1/chat/messages/:messageId", async (request, reply) => {
+    const message = store.state.chat.find((item) => item.id === request.params.messageId);
+    if (!message) return notFound(reply, "Chat message not found");
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    const canModerate = canCampaign(store, userId, message.campaignId, "chat.moderate");
+    const canEditOwn = message.userId === userId && canCampaign(store, userId, message.campaignId, "chat.write");
+    if (!canModerate && !canEditOwn) return forbidden(reply, "Missing permission: chat.write or chat.moderate");
+    if (message.rollableTableId) return badRequest(reply, "Table draw results cannot be edited");
+    if (message.cardDeckId) return badRequest(reply, "Card plays cannot be edited");
+    if (!isRecord(request.body)) return badRequest(reply, "Chat message payload must be an object");
+    if (!isChatText(request.body.body)) return badRequest(reply, CHAT_MESSAGE_BODY_VALIDATION_MESSAGE);
+    const before = messageAuditSummary(message);
+    message.body = request.body.body;
+    message.editedByUserId = userId;
+    message.updatedAt = nextRevisionTimestamp(message.updatedAt);
+    message.editedAt = message.updatedAt;
+    saveCampaignRecord(dependencies, userId, message, {
+      action: "chat.message.edit", targetType: "chat", event: "chat.message.updated",
+      before, after: messageAuditSummary(message)
+    });
+    return message;
+  });
+
+  app.patch<{ Params: { messageId: string }; Body: { moderationStatus?: ChatMessage["moderationStatus"] } }>("/api/v1/chat/messages/:messageId/moderation", async (request, reply) => {
+    const message = store.state.chat.find((item) => item.id === request.params.messageId);
+    if (!message) return notFound(reply, "Chat message not found");
+    const allowed = requireCampaignPermission(store, reply, request.headers, message.campaignId, "chat.moderate");
+    if (allowed !== true) return allowed;
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    const moderationStatus = normalizeChatModerationStatus(request.body.moderationStatus);
+    if (!moderationStatus) return badRequest(reply, "moderationStatus must be open, follow_up, or reviewed");
+    message.moderationStatus = moderationStatus;
+    message.moderatedByUserId = userId;
+    message.updatedAt = nextRevisionTimestamp(message.updatedAt);
+    message.moderatedAt = message.updatedAt;
+    saveCampaignRecord(dependencies, userId, message, {
+      action: "chat.message.moderate", targetType: "chat", event: "chat.message.updated",
+      after: { moderationStatus, visibility: message.visibility, type: message.type }
+    });
+    return message;
+  });
+
+  app.delete<{ Params: { messageId: string } }>("/api/v1/chat/messages/:messageId", async (request, reply) => {
+    const message = store.state.chat.find((item) => item.id === request.params.messageId);
+    if (!message) return notFound(reply, "Chat message not found");
+    const allowed = requireCampaignPermission(store, reply, request.headers, message.campaignId, "chat.moderate");
+    if (allowed !== true) return allowed;
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    store.state.chat = store.state.chat.filter((item) => item.id !== message.id);
+    saveCampaignRecord(dependencies, userId, message, {
+      action: "chat.message.delete", targetType: "chat", event: "chat.message.deleted",
+      before: {
+        ...messageAuditSummary(message), userId: message.userId, sceneId: message.sceneId,
+        recipientCount: message.recipientUserIds.length, rollId: message.rollId
+      },
+      after: undefined
+    });
+    return message;
+  });
+}
+
+interface ChatMessageCreateBody {
+  campaignId: string;
+  expectedUserId?: string;
+  body: string;
+  sceneId?: string;
+  type?: MessageType;
+  visibility?: ChatMessage["visibility"];
+  recipientUserIds?: string[];
+  rollId?: string;
+  replyToMessageId?: unknown;
+}
+
+function messageAuditSummary({ body, visibility, type }: ChatMessage) {
+  return { bodyLength: body.length, visibility, type };
+}
+
+const CHAT_MESSAGE_BODY_MAX_LENGTH = apiContractPolicy.chat.messageBodyMaxLength;
+
+const CHAT_MESSAGE_BODY_VALIDATION_MESSAGE = `Chat message body must be a non-empty string up to ${CHAT_MESSAGE_BODY_MAX_LENGTH} characters`;
+
+const CHAT_MESSAGE_TYPES = ["plain", "emote", "whisper", "roll", "system", "gm", "ooc", "ai", "plugin"] as const satisfies readonly MessageType[];
+
+const CHAT_MESSAGE_VISIBILITIES = ["public", "gm_only", "whisper"] as const satisfies readonly ChatMessage["visibility"][];
+
+function parseChatMessageCreateBody(input: unknown, reply: FastifyReply): { ok: true; body: ChatMessageCreateBody } | { ok: false; reply: FastifyReply } {
+  if (!isRecord(input)) return { ok: false, reply: badRequest(reply, "Chat message payload must be an object") };
+  const campaignId = normalizeNonEmptyString(input.campaignId);
+  if (!campaignId) return { ok: false, reply: badRequest(reply, "Chat campaignId is required") };
+  if (!isChatText(input.body)) {
+    return { ok: false, reply: badRequest(reply, CHAT_MESSAGE_BODY_VALIDATION_MESSAGE) };
+  }
+
+  const body: ChatMessageCreateBody = { campaignId, body: input.body };
+  if (input.expectedUserId !== undefined) {
+    if (typeof input.expectedUserId !== "string" || !input.expectedUserId) return { ok: false, reply: badRequest(reply, "Expected user must be a player ID") };
+    body.expectedUserId = input.expectedUserId;
+  }
+  if (input.sceneId !== undefined) {
+    if (typeof input.sceneId !== "string") return { ok: false, reply: badRequest(reply, "Chat sceneId must be a string") };
+    const sceneId = input.sceneId.trim();
+    if (sceneId) body.sceneId = sceneId;
+  }
+  if (input.type !== undefined) {
+    if (!isChatMessageType(input.type)) return { ok: false, reply: badRequest(reply, "Chat message type is invalid") };
+    body.type = input.type;
+  }
+  if (input.visibility !== undefined) {
+    if (!isChatVisibility(input.visibility)) return { ok: false, reply: badRequest(reply, "Chat visibility must be public, gm_only, or whisper") };
+    body.visibility = input.visibility;
+  }
+  if (input.recipientUserIds !== undefined) {
+    if (!Array.isArray(input.recipientUserIds) || input.recipientUserIds.some((recipientId) => typeof recipientId !== "string")) {
+      return { ok: false, reply: badRequest(reply, "Whisper recipients must be an array of user ids") };
+    }
+    body.recipientUserIds = input.recipientUserIds;
+  }
+  if (input.rollId !== undefined) {
+    if (typeof input.rollId !== "string") return { ok: false, reply: badRequest(reply, "Chat rollId must be a string") };
+    const rollId = input.rollId.trim();
+    if (rollId) body.rollId = rollId;
+  }
+  body.replyToMessageId = input.replyToMessageId;
+  return { ok: true, body };
+}
+
+function isChatText(value: unknown): value is string {
+  return typeof value === "string" && value.length <= CHAT_MESSAGE_BODY_MAX_LENGTH && value.trim().length > 0;
+}
+
+function isChatMessageType(value: unknown): value is MessageType {
+  return typeof value === "string" && (CHAT_MESSAGE_TYPES as readonly string[]).includes(value);
+}
+
+function isChatVisibility(value: unknown): value is ChatMessage["visibility"] {
+  return typeof value === "string" && (CHAT_MESSAGE_VISIBILITIES as readonly string[]).includes(value);
+}
+
+function normalizeChatRecipients(store: StateStore, campaignId: string, userId: string, visibility: ChatMessage["visibility"], recipientUserIds: string[] | undefined, reply: FastifyReply): string[] | FastifyReply {
+  if (visibility !== "whisper") return [];
+  const recipients = (recipientUserIds ?? []).map((id) => id.trim()).filter((id) => id && id !== userId);
+  const uniqueRecipientIds = [...new Set(recipients)];
+  if (uniqueRecipientIds.length === 0) return badRequest(reply, "Whisper messages require at least one recipient");
+  const memberUserIds = campaignMemberUserIds(store, campaignId);
+  const invalidRecipient = uniqueRecipientIds.find((recipientId) => !memberUserIds.has(recipientId));
+  if (invalidRecipient) return badRequest(reply, "Whisper recipients must be campaign members");
+  return uniqueRecipientIds;
+}
+
+function normalizeChatRollLink(store: StateStore, campaignId: string, userId: string, rollId: string | undefined, visibility: ChatMessage["visibility"], recipientUserIds: string[], reply: FastifyReply): { ok: true; rollId?: string } | { ok: false; reply: FastifyReply } {
+  if (!rollId) return { ok: true };
+  const roll = store.state.rolls.find((item) => item.id === rollId && item.campaignId === campaignId);
+  if (!roll || !canReadDiceRoll(store, userId, roll)) {
+    return { ok: false, reply: notFound(reply, "Dice roll not found") };
+  }
+  if (store.state.chat.some((message) => message.campaignId === campaignId && message.rollId === roll.id)) {
+    return { ok: false, reply: conflict(reply, "Dice roll is already linked to a chat message") };
+  }
+  if (visibility !== roll.visibility) {
+    return { ok: false, reply: badRequest(reply, "Chat visibility must match the linked dice roll") };
+  }
+  if (roll.visibility === "whisper" && recipientUserIds.length === 0) {
+    return { ok: false, reply: badRequest(reply, "Whisper roll links require at least one recipient") };
+  }
+  return { ok: true, rollId: roll.id };
+}
+
+function normalizeChatReplyToMessageId(store: StateStore, campaignId: string, userId: string, value: unknown, reply: FastifyReply): string | undefined | FastifyReply {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string") return badRequest(reply, "Reply target must be a chat message id");
+  const messageId = value.trim();
+  if (!messageId) return undefined;
+  const parent = store.state.chat.find((message) => message.id === messageId && message.campaignId === campaignId);
+  if (!parent) return badRequest(reply, "Reply target message not found");
+  if (!canReadChatMessage(store, userId, parent)) return forbidden(reply, "Reply target message is not visible to this user");
+  return parent.id;
+}
+
+function normalizeChatModerationStatus(value: unknown): ChatMessage["moderationStatus"] | undefined {
+  return value === "open" || value === "follow_up" || value === "reviewed" ? value : undefined;
+}

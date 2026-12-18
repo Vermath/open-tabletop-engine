@@ -2,12 +2,21 @@ import { apiContractPolicy } from "@open-tabletop/api-contracts";
 import { emptyState } from "@open-tabletop/core";
 import Fastify from "fastify";
 import { describe, expect, it, vi } from "vitest";
+import { countBy, topCountEntries } from "./collection-counts.js";
 import { normalizeListPagination, paginateList } from "./list-pagination.js";
 import { requireExpectedRevision } from "./resource-revision.js";
 import { normalizeBoundedText, normalizedStringIds, opaqueHeaderText, optionalJsonObjectBody } from "./route-input.js";
 import { appendServerAuditLog } from "./server-audit.js";
 
 describe("shared API route helpers", () => {
+  it("counts arbitrary labels as own properties and sorts ties by label", () => {
+    const rows = ["foo", "toString", "__proto__", "foo", "constructor", "bar", "bar", "constructor"];
+    const counts = countBy(rows, (label) => label);
+    expect(counts).toStrictEqual({ foo: 2, toString: 1, ["__proto__"]: 1, constructor: 2, bar: 2 });
+    expect(topCountEntries(counts, 2)).toEqual([{ code: "bar", count: 2 }, { code: "constructor", count: 2 }]);
+    expect(countBy([], String)).toStrictEqual({});
+  });
+
   it("preserves opaque header values and validates lists before normalizing them", () => {
     expect(opaqueHeaderText(["a%20b", "second"])).toBe("a%20b");
     expect(opaqueHeaderText("")).toBeUndefined();

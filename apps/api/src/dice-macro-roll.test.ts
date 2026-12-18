@@ -26,6 +26,28 @@ async function harness() {
 }
 
 describe("reviewed table macro rolls", () => {
+  it("checks partial edits against the saved macro without publishing a private formula", async () => {
+    const { app, store, create } = await harness();
+    try {
+      const macro = await create(" Secret ", " /gmroll 1d20 ", "gm_only");
+      expect(macro).toMatchObject({ name: "Secret", formula: "/gmroll 1d20" });
+      const patch = (fields: Partial<DiceMacro>) => app.inject({
+        method: "PATCH", url: "/api/v1/dice-macros/" + macro.id, headers: headers(gm),
+        payload: { ...fields, expectedUpdatedAt: macro.updatedAt }
+      });
+      const invalid = await patch({ visibility: "public" });
+      expect(invalid.statusCode).toBe(400);
+      expect(store.state.diceMacros.find((row) => row.id === macro.id)).toEqual(macro);
+      const renamed = await patch({ name: "  Trap  " });
+      expect(renamed.statusCode, renamed.body).toBe(200);
+      expect(renamed.json()).toMatchObject({ name: "Trap", formula: "/gmroll 1d20", visibility: "gm_only" });
+      expect(store.state.auditLogs.filter((row) => row.targetId === macro.id).map((row) => row.action))
+        .toEqual(["diceMacro.create", "diceMacro.update"]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("recomputes owned fields, rolls once on retries and stores a verifiable number-only expression", async () => {
     const { app, actor, create, roll, store } = await harness();
     try {

@@ -1,3 +1,7 @@
+import { countBy, topCountEntries } from "./collection-counts.js";
+import { registerDiceRoutes, registerDiceMacroRoutes } from "./dice-routes.js";
+import { registerRollableTableRoutes } from "./rollable-table-routes.js";
+import { registerChatRoutes } from "./chat-routes.js";
 import { registerJournalRoutes } from "./journal-routes.js";
 import { registerHandoutRoutes } from "./handout-routes.js";
 import {
@@ -190,7 +194,6 @@ import {
 } from "@open-tabletop/core";
 import { comparePluginVersions, isPluginEventType, pluginCoreCompatibility, pluginEventPermission, type PluginEventEnvelope } from "@open-tabletop/plugin-sdk";
 import { rollFormula } from "@open-tabletop/dice-engine";
-import { prepareTableDiceRoll, validateMacroTemplate, type TableDiceRoll } from "./dice-macro-roll.js";
 import { revertProposal, wallBlocksVision } from "@open-tabletop/core";
 import { CURRENT_CAMPAIGN_ARCHIVE_VERSION, SUPPORTED_CAMPAIGN_ARCHIVE_VERSIONS, WEB_API_COMPATIBILITY_VERSION, orderCampaignCompatibilityIssues, summarizeCampaignCompatibility } from "@open-tabletop/core";
 import type { ActorCalculationExplanation, AiCampaignPolicy, AiCitation, AiContextScope, AiSourceReference, CampaignCompatibilityIssue, CampaignCompatibilityReport, CombatEnvironmentMechanic, CombatEnvironmentMechanicKind, CombatEnvironmentMechanicSchedule, CombatEnvironmentMechanicTiming, CompendiumCatalogEntry, CompendiumConflict, CompendiumConflictChoice, CompendiumProvenance, CompendiumProvenanceSummary, RulesEffectScheduleTiming } from "@open-tabletop/core";
@@ -380,7 +383,7 @@ import { campaignWebhookEnvelope, campaignWebhookEnvelopeFromDelivery, campaignW
 import { assertOidcEndpointUrl, oidcJsonRequest, type OidcHttpSecurityOptions } from "./oidc-http-security.js";
 import { applyCalculationOverrides, registerCalculationOverrideRoutes } from "./calculation-override-routes.js";
 import { applyDnd5eSrdCalculationOverridesToRolls, applyDnd5eSrdCalculationOverridesToSheet, buildDnd5eSrdCalculationOverrideContext, dnd5eSrdActionKind, dnd5eSrdFormulaOverride, dnd5eSrdSafeOverrideFormula, type Dnd5eSrdCalculationOverrideContext } from "@open-tabletop/system-sdk";
-import { assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo, campaignAssetStorageInfo, countBy, createAssetCleanupScheduler, createStorageBackupScheduler, defaultAssetLifecycle, deleteStoredAssetObjects, isAssetDeliverable, isLocalhostRuntimeUrl, isValidAssetSignature, normalizeAssetLifecycleStatus, normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDecodeURIComponent, safeDownloadFileName, scanUploadedAsset, severityRank, signedAssetCacheControl, signedAssetDelivery, sourceStorageForAsset, topCountEntries } from "./asset-operations.js";
+import { assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo, campaignAssetStorageInfo, createAssetCleanupScheduler, createStorageBackupScheduler, defaultAssetLifecycle, deleteStoredAssetObjects, isAssetDeliverable, isLocalhostRuntimeUrl, isValidAssetSignature, normalizeAssetLifecycleStatus, normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDecodeURIComponent, safeDownloadFileName, scanUploadedAsset, severityRank, signedAssetCacheControl, signedAssetDelivery, sourceStorageForAsset } from "./asset-operations.js";
 import type { StorageBackupSchedulerStatus } from "./asset-operations.js";
 import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
 import { CampaignArchiveExportSizeError, applyContentImportEntity, archiveForExportScope, archiveForImportScope, archiveImportDependencyWarnings, archiveReferenceProtection, archiveWithRegeneratedIds, archiveWithoutConflicts, campaignArchiveCompatibilityNotes, campaignIdsForArchiveConflicts, checksumForBuffer, countArchiveRecords, existingArchiveCampaignIds, findArchiveConflicts, isArchiveImportMode, isArchiveImportScope, isSupportedArchiveVersion, mergeArchive, normalizeArchiveForImport, normalizeArchiveImportCollections, normalizeArchiveImportError, normalizeCampaignArchiveExportOptions, normalizeContentImportEntity, normalizeContentImportSource, removeAppliedContentImportRecord, rollbackAppliedContentImportRecords, rollbackCampaignArchiveImport, secureArchiveIdentityForImport, stateForArchiveMerge, withArchivedAssetFiles } from "./archive-operations.js";
@@ -402,7 +405,7 @@ import { foundryPermissions, foundryRollbackPermissions, prepareFoundryWorld } f
 import { partyRollChangedEvent, partyRollForUser, registerPartyRollRoutes, replacePartyRollResult } from "./party-roll-routes.js";
 import { registerTableToolsRoutes } from "./table-tools-routes.js";
 import { tableToolsForEvent, tableToolsForUser } from "./table-tools.js";
-import { drawTableEntry, publishTableChange, validatedTable, visibleRollableTables } from "./rollable-tables.js";
+import { visibleRollableTables } from "./rollable-tables.js";
 import { broadcastCardDeckChanges, cardDeckEventForUser, cardDeckReplayAllowed, registerCardDeckRoutes } from "./card-deck-routes.js";
 import { visibleCardDecks } from "./card-deck.js";
 import { registerCampaignSessionRoutes } from "./campaign-session-routes.js";
@@ -552,22 +555,6 @@ interface AgentThreadBody {
   selectedAssetId?: string;
   selectedTokenIds?: string[];
   messages?: Array<{ role?: string; content?: string }>;
-}
-
-interface ChatMessageCreateBody {
-  campaignId: string;
-  expectedUserId?: string;
-  body: string;
-  sceneId?: string;
-  type?: MessageType;
-  visibility?: ChatMessage["visibility"];
-  recipientUserIds?: string[];
-  rollId?: string;
-  replyToMessageId?: unknown;
-}
-
-interface ChatMessageEditBody {
-  body?: unknown;
 }
 
 interface McpJsonRpcRequest {
@@ -907,10 +894,6 @@ const PLUGIN_EVENT_QUEUE_MAX_PENDING = 256;
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const DEFAULT_RATE_LIMIT_MAX_REQUESTS = 600;
 const AUTH_DUMMY_PASSWORD_HASH = "scrypt:open-tabletop-login-timing:QolQTrS3N3nn0ZKOxvK8ocMGR3Mv14FcDCIpIxcT0PU";
-const CHAT_MESSAGE_BODY_MAX_LENGTH = apiContractPolicy.chat.messageBodyMaxLength;
-const CHAT_MESSAGE_BODY_VALIDATION_MESSAGE = `Chat message body must be a non-empty string up to ${CHAT_MESSAGE_BODY_MAX_LENGTH} characters`;
-const CHAT_MESSAGE_TYPES = ["plain", "emote", "whisper", "roll", "system", "gm", "ooc", "ai", "plugin"] as const satisfies readonly MessageType[];
-const CHAT_MESSAGE_VISIBILITIES = ["public", "gm_only", "whisper"] as const satisfies readonly ChatMessage["visibility"][];
 const AI_MEMORY_TYPES = ["canon_fact", "rumor", "secret", "npc_profile", "location_profile", "faction_profile", "quest_hook", "unresolved_thread", "character_goal", "session_summary", "timeline_event", "retconned_fact", "ai_suggestion"] as const satisfies readonly AiMemoryFactType[];
 const AI_MEMORY_STATUSES = ["candidate", "approved", "rejected", "retconned"] as const satisfies readonly AiMemoryFactStatus[];
 const TRANSIENT_UNSEQUENCED_REALTIME_EVENTS = new Set<string>(apiContractPolicy.realtime.transientUnsequencedEventTypes);
@@ -6810,69 +6793,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     store, broadcast, requireCampaignPermission, currentUserId, requireUser, requireCampaignActiveOrganization
   });
 
-  app.post<{ Body: TableDiceRoll }>("/api/v1/dice/roll", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.body.campaignId, "dice.roll");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Dice rolls require an Idempotency-Key header");
-    const userId = currentUserId(store, request.headers)!;
-    if (request.body.expectedUserId !== undefined && request.body.expectedUserId !== userId) return forbidden(reply, "The signed-in player changed. Reopen the table to roll.");
-    const reviewed = prepareTableDiceRoll(store, reply, userId, request.body);
-    if (!reviewed.ok) return reviewed.reply;
-    let rolled: ReturnType<typeof rollFormula>;
-    let fairness: DiceRollFairness;
-    try {
-      const fairRoll = rollFormulaWithFairness(request.body.formula, { clientSeed: request.body.clientSeed });
-      rolled = fairRoll.rolled;
-      fairness = fairRoll.fairness;
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Invalid dice formula");
-    }
-    const roll = createTimestamped("roll", { campaignId: request.body.campaignId, userId, formula: request.body.formula, label: reviewed.label, visibility: reviewed.visibility, terms: rolled.terms, total: rolled.total, fairness });
-    store.state.rolls.push(roll);
-    const message = createTimestamped("msg", { campaignId: request.body.campaignId, userId, type: "roll" as const, body: `${roll.label ? `${roll.label}: ` : ""}${roll.formula} = ${roll.total}`, visibility: roll.visibility, recipientUserIds: [], rollId: roll.id });
-    store.state.chat.push(message);
-    store.save();
-    broadcast(createEvent({ campaignId: roll.campaignId, type: "dice.roll.created", actorUserId: userId, targetId: roll.id, payload: roll }));
-    broadcast(createEvent({ campaignId: roll.campaignId, type: "chat.message.created", actorUserId: userId, targetId: message.id, payload: message }));
-    return roll;
-  });
-
-  app.get<{ Params: { campaignId: string; rollId: string } }>("/api/v1/campaigns/:campaignId/rolls/:rollId/verify", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "chat.read");
-    if (allowed !== true) return allowed;
-    const roll = store.state.rolls.find((item) => item.id === request.params.rollId && item.campaignId === request.params.campaignId);
-    if (!roll) return notFound(reply, "Dice roll not found");
-    const linkedMessage = store.state.chat.find((message) => message.rollId === roll.id && message.campaignId === roll.campaignId);
-    if (!canReadDiceRoll(store, userId, roll, linkedMessage)) return notFound(reply, "Dice roll not found");
-    const sourceRollId = roll.heroicInspiration?.kind === "reroll" ? roll.heroicInspiration.originalRollId : undefined;
-    const sourceRoll = sourceRollId
-      ? store.state.rolls.find((candidate) => candidate.id === sourceRollId && candidate.campaignId === roll.campaignId)
-      : undefined;
-    const visibleSource = sourceRoll && canReadDiceRoll(store, userId, sourceRoll, store.state.chat.find((message) => message.rollId === sourceRoll.id && message.campaignId === sourceRoll.campaignId)) ? sourceRoll : undefined;
-    return verifyFairDiceRollRecord(roll, visibleSource);
-  });
-
-  app.get<{ Params: { campaignId: string }; Querystring: ListPaginationQuery }>("/api/v1/campaigns/:campaignId/rolls", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "chat.read");
-    if (allowed !== true) return allowed;
-    const pagination = normalizeListPagination(request.query);
-    if ("error" in pagination) return badRequest(reply, pagination.error);
-    const linkedMessagesByRollId = new Map<string, ChatMessage>();
-    for (const message of store.state.chat) {
-      if (message.campaignId !== request.params.campaignId || !message.rollId || linkedMessagesByRollId.has(message.rollId)) continue;
-      linkedMessagesByRollId.set(message.rollId, message);
-    }
-    const rolls = store.state.rolls.filter((roll) => {
-      if (roll.campaignId !== request.params.campaignId) return false;
-      const linkedMessage = linkedMessagesByRollId.get(roll.id);
-      return canReadDiceRoll(store, userId, roll, linkedMessage);
-    });
-    return pagination.requested ? paginateList(rolls, pagination) : rolls;
-  });
+  const diceRoutes = { store, broadcast, requireCampaignPermission, currentUserId, requireUser };
+  registerDiceRoutes(app, diceRoutes);
 
   registerCardDeckRoutes(app, {
     store, broadcast, requireExpectedRevision,
@@ -6881,271 +6803,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     appendAudit: (userId, input) => appendServerAuditLog(store, userId, input),
   });
 
-  type TableParams = { campaignId: string; tableId: string };
-  const getTable = ({ campaignId, tableId }: TableParams) => store.state.rollableTables.find((table) => table.id === tableId && table.campaignId === campaignId);
+  registerRollableTableRoutes(app, { store, broadcast, requireCampaignPermission, currentUserId });
 
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/rollable-tables", async (request, reply) => {
-    const { campaignId } = request.params;
-    const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "campaign.read");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    const canManage = canCampaign(store, userId, campaignId, "campaign.update");
-    if (!canManage && !canCampaign(store, userId, campaignId, "dice.roll")) return forbidden(reply, "Cannot read rollable tables");
-    return visibleRollableTables(store.state.rollableTables, campaignId, canManage);
-  });
-
-  app.post<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/rollable-tables", async (request, reply) => {
-    const { campaignId } = request.params;
-    const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Creating a rollable table requires an Idempotency-Key header");
-    const input = validatedTable(request.body);
-    if (!input) return badRequest(reply, "Provide a name, category, visibility and 1–100 text entries with integer weights from 1 to 10000");
-    const table = createTimestamped("tbl", { campaignId, ...input }) satisfies RollableTable;
-    store.state.rollableTables.push(table);
-    publishTableChange(store, campaignId, currentUserId(store, request.headers)!, broadcast);
-    return table;
-  });
-
-  app.patch<{ Params: TableParams; Body: Partial<RollableTable> & { expectedUpdatedAt?: unknown } }>("/api/v1/campaigns/:campaignId/rollable-tables/:tableId", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const table = getTable(request.params);
-    if (!table) return notFound(reply, "Rollable table not found");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Updating a rollable table requires an Idempotency-Key header");
-    const revision = requireExpectedRevision(reply, { resourceType: "rollable_table", resourceId: table.id, currentUpdatedAt: table.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: table, label: "Rollable table" });
-    if (revision !== true) return revision;
-    const input = validatedTable({ ...table, ...request.body });
-    if (!input) return badRequest(reply, "Invalid rollable table definition");
-    Object.assign(table, input, { updatedAt: nextRevisionTimestamp(table.updatedAt) });
-    publishTableChange(store, table.campaignId, currentUserId(store, request.headers)!, broadcast);
-    return table;
-  });
-
-  app.delete<{ Params: TableParams; Querystring: { expectedUpdatedAt?: string } }>("/api/v1/campaigns/:campaignId/rollable-tables/:tableId", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const table = getTable(request.params);
-    if (!table) return notFound(reply, "Rollable table not found");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Deleting a rollable table requires an Idempotency-Key header");
-    const revision = requireExpectedRevision(reply, { resourceType: "rollable_table", resourceId: table.id, currentUpdatedAt: table.updatedAt, expectedUpdatedAt: request.query.expectedUpdatedAt, current: table, label: "Rollable table" });
-    if (revision !== true) return revision;
-    store.state.rollableTables = store.state.rollableTables.filter((item) => item.id !== table.id);
-    publishTableChange(store, table.campaignId, currentUserId(store, request.headers)!, broadcast);
-    return table;
-  });
-
-  app.post<{ Params: TableParams; Body: { visibility?: unknown } }>("/api/v1/campaigns/:campaignId/rollable-tables/:tableId/draw", async (request, reply) => {
-    const { campaignId } = request.params;
-    for (const permission of ["dice.roll", "chat.write"] as const) {
-      const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, permission);
-      if (allowed !== true) return allowed;
-    }
-    const userId = currentUserId(store, request.headers)!;
-    const canManage = canCampaign(store, userId, campaignId, "campaign.update");
-    const table = getTable(request.params);
-    if (!table || (!canManage && table.visibility === "gm_only")) return notFound(reply, "Rollable table not found");
-    const key = opaqueHeaderText(request.headers["idempotency-key"]);
-    if (!key) return badRequest(reply, "Drawing from a table requires an Idempotency-Key header");
-    const visibility = request.body?.visibility;
-    if (visibility !== "gm_only" && visibility !== "public") return badRequest(reply, "Choose a draw audience");
-    if (visibility === "gm_only" && !canManage) return forbidden(reply, "Only campaign managers can draw privately");
-    if (visibility === "public" && table.visibility === "gm_only") return badRequest(reply, "This table only allows GM-private draws");
-    // Chat outlives the bounded replay ledger. Retrying the same draw can recover
-    // its result even after ledger rotation or a session change.
-    const messageId = `msg_table_${hashStableJson([userId, key])}`;
-    const previous = store.state.chat.find((item) => item.id === messageId);
-    if (previous) {
-      if (previous.rollableTableId !== table.id || previous.campaignId !== campaignId || previous.visibility !== visibility || previous.userId !== userId) return conflict(reply, "Idempotency-Key was already used for a different draw");
-      return reply.header("Idempotency-Replayed", "true").send(previous);
-    }
-    const entry = drawTableEntry(table.entries);
-    const message = createTimestamped("msg", { id: messageId, campaignId, userId, type: "system" as const, visibility, recipientUserIds: [], rollableTableId: table.id, body: `${table.name}: ${entry.text}` }) satisfies ChatMessage;
-    store.state.chat.push(message);
-    store.save();
-    broadcast(createEvent({ campaignId, type: "chat.message.created", actorUserId: userId, targetId: message.id, payload: message }));
-    return message;
-  });
-
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/dice-macros", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "dice.roll");
-    if (allowed !== true) return allowed;
-    const canManage = canCampaign(store, userId, request.params.campaignId, "campaign.update");
-    return store.state.diceMacros.filter((macro) => macro.campaignId === request.params.campaignId && (macro.visibility === "public" || canManage));
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: Partial<DiceMacro> }>("/api/v1/campaigns/:campaignId/dice-macros", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Dice macro creation requires an Idempotency-Key header");
-    const userId = currentUserId(store, request.headers)!;
-    const name = typeof request.body.name === "string" ? request.body.name.trim() : "";
-    const formula = typeof request.body.formula === "string" ? request.body.formula.trim() : "";
-    if (!name) return badRequest(reply, "Dice macro name is required");
-    if (!formula) return badRequest(reply, "Dice macro formula is required");
-    try {
-      validateMacroTemplate(formula, request.body.visibility ?? "public");
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Invalid dice macro formula");
-    }
-    const macro = createTimestamped("mac", { campaignId: request.params.campaignId, createdBy: userId, name, formula, visibility: request.body.visibility === "gm_only" ? ("gm_only" as const) : ("public" as const) }) satisfies DiceMacro;
-    store.state.diceMacros.push(macro);
-    appendServerAuditLog(store, userId, { campaignId: macro.campaignId, action: "diceMacro.create", targetType: "dice_macro", targetId: macro.id, after: diceMacroAuditSummary(macro) });
-    store.save();
-    broadcast(createEvent({ campaignId: macro.campaignId, type: "dice.macro.created", actorUserId: userId, targetId: macro.id, payload: macro }));
-    return macro;
-  });
-
-  app.patch<{ Params: { macroId: string }; Body: Partial<DiceMacro> }>("/api/v1/dice-macros/:macroId", async (request, reply) => {
-    const macro = store.state.diceMacros.find((item) => item.id === request.params.macroId);
-    if (!macro) return notFound(reply, "Dice macro not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, macro.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    const normalized = normalizeDiceMacroPatch(request.body, macro);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const before = diceMacroAuditSummary(macro);
-    const previousVisibility = macro.visibility;
-    Object.assign(macro, normalized.value);
-    macro.updatedAt = nextRevisionTimestamp(macro.updatedAt);
-    appendServerAuditLog(store, userId, { campaignId: macro.campaignId, action: "diceMacro.update", targetType: "dice_macro", targetId: macro.id, before, after: diceMacroAuditSummary(macro) });
-    store.save();
-    broadcast(createEvent({ campaignId: macro.campaignId, type: "dice.macro.updated", actorUserId: userId, targetId: macro.id, payload: { ...macro, previousVisibility } }));
-    return macro;
-  });
-
-  app.delete<{ Params: { macroId: string } }>("/api/v1/dice-macros/:macroId", async (request, reply) => {
-    const macro = store.state.diceMacros.find((item) => item.id === request.params.macroId);
-    if (!macro) return notFound(reply, "Dice macro not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, macro.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    store.state.diceMacros = store.state.diceMacros.filter((item) => item.id !== macro.id);
-    appendServerAuditLog(store, userId, { campaignId: macro.campaignId, action: "diceMacro.delete", targetType: "dice_macro", targetId: macro.id, before: diceMacroAuditSummary(macro), after: { deleted: true } });
-    store.save();
-    broadcast(createEvent({ campaignId: macro.campaignId, type: "dice.macro.deleted", actorUserId: userId, targetId: macro.id, payload: macro }));
-    return macro;
-  });
+  registerDiceMacroRoutes(app, diceRoutes);
 
   registerAudioRoutes(app, {
     store, broadcast, requireCampaignPermission, currentUserId, captureSceneEditSnapshot,
     activateScene: (scene, userId, at) => activateSceneForCampaignSession(store, scene, userId, at),
   });
 
-  app.get<{ Querystring: { campaignId?: string } & ListPaginationQuery }>("/api/v1/chat/messages", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const pagination = normalizeListPagination(request.query);
-    if ("error" in pagination) return badRequest(reply, pagination.error);
-    if (!request.query.campaignId) {
-      const workspace = organizationWorkspaceRecordForRequest(store, userId, request.headers);
-      const activeCampaignIds = new Set(store.state.campaigns.filter((campaign) => campaign.organizationId === workspace.id).map((campaign) => campaign.id));
-      const messages = store.state.chat.filter((item) => activeCampaignIds.has(item.campaignId) && canCampaign(store, userId, item.campaignId, "chat.read") && canReadChatMessage(store, userId, item));
-      return pagination.requested ? paginateList(messages, pagination) : messages;
-    }
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.query.campaignId, "chat.read");
-    if (allowed !== true) return allowed;
-    const messages = store.state.chat.filter((item) => item.campaignId === request.query.campaignId && canReadChatMessage(store, userId, item));
-    return pagination.requested ? paginateList(messages, pagination) : messages;
-  });
-
-  app.get<{ Params: { campaignId: string }; Querystring: { format?: "json" | "ndjson" } }>("/api/v1/campaigns/:campaignId/chat/export", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "chat.read");
-    if (allowed !== true) return allowed;
-    const messages = store.state.chat.filter((item) => item.campaignId === request.params.campaignId && canReadChatMessage(store, userId, item));
-    const format = request.query.format === "ndjson" ? "ndjson" : "json";
-    appendSerializedReadAudit(userId, { campaignId: request.params.campaignId, action: "chat.export", targetType: "chat", after: { format, count: messages.length, visibilityCounts: countBy(messages, (message) => message.visibility), typeCounts: countBy(messages, (message) => message.type) } });
-    if (format === "ndjson") {
-      reply.header("content-type", "application/x-ndjson; charset=utf-8");
-      return messages.map((message) => JSON.stringify(message)).join("\n") + (messages.length > 0 ? "\n" : "");
-    }
-    return { campaignId: request.params.campaignId, exportedAt: nowIso(), count: messages.length, visibilityCounts: countBy(messages, (message) => message.visibility), typeCounts: countBy(messages, (message) => message.type), messages };
-  });
-
-  app.post<{ Body: unknown }>("/api/v1/chat/messages", async (request, reply) => {
-    const parsedBody = parseChatMessageCreateBody(request.body, reply);
-    if (!parsedBody.ok) return parsedBody.reply;
-    const body = parsedBody.body;
-    const allowed = requireCampaignPermission(store, reply, request.headers, body.campaignId, "chat.write");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Chat message creation requires an Idempotency-Key header");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (body.expectedUserId !== undefined && body.expectedUserId !== userId) return forbidden(reply, "The signed-in player changed. Reopen the table to send this message.");
-    const visibility = body.type === "whisper" ? "whisper" : (body.visibility ?? "public");
-    const recipientUserIds = normalizeChatRecipients(store, body.campaignId, userId, visibility, body.recipientUserIds, reply);
-    if (!Array.isArray(recipientUserIds)) return recipientUserIds;
-    const rollLink = normalizeChatRollLink(store, body.campaignId, userId, body.rollId, visibility, recipientUserIds, reply);
-    if (!rollLink.ok) return rollLink.reply;
-    const replyToMessageId = normalizeChatReplyToMessageId(store, body.campaignId, userId, body.replyToMessageId, reply);
-    if (replyToMessageId && typeof replyToMessageId !== "string") return replyToMessageId;
-    const message = createTimestamped("msg", { campaignId: body.campaignId, sceneId: body.sceneId, userId, type: body.type ?? (visibility === "whisper" ? "whisper" : "plain"), body: body.body, visibility, recipientUserIds, rollId: rollLink.rollId, replyToMessageId }) satisfies ChatMessage;
-    store.state.chat.push(message);
-    store.save();
-    broadcast(createEvent({ campaignId: message.campaignId, type: "chat.message.created", actorUserId: message.userId, targetId: message.id, payload: message }));
-    return message;
-  });
-
-  app.patch<{ Params: { messageId: string }; Body: ChatMessageEditBody }>("/api/v1/chat/messages/:messageId", async (request, reply) => {
-    const message = store.state.chat.find((item) => item.id === request.params.messageId);
-    if (!message) return notFound(reply, "Chat message not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const canModerate = canCampaign(store, userId, message.campaignId, "chat.moderate");
-    const canEditOwn = message.userId === userId && canCampaign(store, userId, message.campaignId, "chat.write");
-    if (!canModerate && !canEditOwn) return forbidden(reply, "Missing permission: chat.write or chat.moderate");
-    if (message.rollableTableId) return badRequest(reply, "Table draw results cannot be edited");
-    if (message.cardDeckId) return badRequest(reply, "Card plays cannot be edited");
-    const parsedBody = parseChatMessageEditBody(request.body, reply);
-    if (!parsedBody.ok) return parsedBody.reply;
-    const previousBody = message.body;
-    message.body = parsedBody.body;
-    message.editedByUserId = userId;
-    message.editedAt = nowIso();
-    message.updatedAt = nextRevisionTimestamp(message.updatedAt);
-    message.editedAt = message.updatedAt;
-    appendServerAuditLog(store, userId, { campaignId: message.campaignId, action: "chat.message.edit", targetType: "chat", targetId: message.id, before: { bodyLength: previousBody.length, visibility: message.visibility, type: message.type }, after: { bodyLength: message.body.length, visibility: message.visibility, type: message.type } });
-    store.save();
-    broadcast(createEvent({ campaignId: message.campaignId, type: "chat.message.updated", actorUserId: userId, targetId: message.id, payload: message }));
-    return message;
-  });
-
-  app.patch<{ Params: { messageId: string }; Body: { moderationStatus?: ChatMessage["moderationStatus"] } }>("/api/v1/chat/messages/:messageId/moderation", async (request, reply) => {
-    const message = store.state.chat.find((item) => item.id === request.params.messageId);
-    if (!message) return notFound(reply, "Chat message not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, message.campaignId, "chat.moderate");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const moderationStatus = normalizeChatModerationStatus(request.body.moderationStatus);
-    if (!moderationStatus) return badRequest(reply, "moderationStatus must be open, follow_up, or reviewed");
-    message.moderationStatus = moderationStatus;
-    message.moderatedByUserId = userId;
-    message.moderatedAt = nowIso();
-    message.updatedAt = nextRevisionTimestamp(message.updatedAt);
-    message.moderatedAt = message.updatedAt;
-    appendServerAuditLog(store, userId, { campaignId: message.campaignId, action: "chat.message.moderate", targetType: "chat", targetId: message.id, after: { moderationStatus, visibility: message.visibility, type: message.type } });
-    store.save();
-    broadcast(createEvent({ campaignId: message.campaignId, type: "chat.message.updated", actorUserId: userId, targetId: message.id, payload: message }));
-    return message;
-  });
-
-  app.delete<{ Params: { messageId: string } }>("/api/v1/chat/messages/:messageId", async (request, reply) => {
-    const message = store.state.chat.find((item) => item.id === request.params.messageId);
-    if (!message) return notFound(reply, "Chat message not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, message.campaignId, "chat.moderate");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    store.state.chat = store.state.chat.filter((item) => item.id !== message.id);
-    appendServerAuditLog(store, userId, { campaignId: message.campaignId, action: "chat.message.delete", targetType: "chat", targetId: message.id, before: { userId: message.userId, sceneId: message.sceneId, type: message.type, visibility: message.visibility, recipientCount: message.recipientUserIds.length, rollId: message.rollId, bodyLength: message.body.length } });
-    store.save();
-    broadcast(createEvent({ campaignId: message.campaignId, type: "chat.message.deleted", actorUserId: userId, targetId: message.id, payload: message }));
-    return message;
+  registerChatRoutes(app, {
+    store, broadcast, requireCampaignPermission, requireUser, appendSerializedReadAudit,
+    workspaceIdForRequest: (userId, headers) => organizationWorkspaceRecordForRequest(store, userId, headers).id
   });
 
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/encounters", async (request, reply) => {
@@ -19203,36 +18872,6 @@ function normalizeUserProfilePatch(value: unknown, currentPreferences?: UserPref
   return { ok: true, value: patch };
 }
 
-function normalizeDiceMacroPatch(rawBody: unknown, macro: DiceMacro): { ok: true; value: Partial<Pick<DiceMacro, "name" | "formula" | "visibility">> } | { ok: false; error: string } {
-  if (!isRecord(rawBody)) return { ok: false, error: "Dice macro body must be a JSON object" };
-  const patch: Partial<Pick<DiceMacro, "name" | "formula" | "visibility">> = {};
-  if ("name" in rawBody) {
-    const name = typeof rawBody.name === "string" ? rawBody.name.trim() : "";
-    if (!name) return { ok: false, error: "Dice macro name is required" };
-    patch.name = name;
-  }
-  if ("formula" in rawBody) {
-    const formula = typeof rawBody.formula === "string" ? rawBody.formula.trim() : "";
-    if (!formula) return { ok: false, error: "Dice macro formula is required" };
-    patch.formula = formula;
-  }
-  if ("visibility" in rawBody) {
-    if (rawBody.visibility !== "public" && rawBody.visibility !== "gm_only") {
-      return { ok: false, error: "Dice macro visibility must be public or gm_only" };
-    }
-    patch.visibility = rawBody.visibility;
-  }
-  if (Object.keys(patch).length === 0) return { ok: false, error: "Dice macro update must include at least one field" };
-  if (patch.formula || patch.visibility) {
-    try {
-      validateMacroTemplate(patch.formula ?? macro.formula, patch.visibility ?? macro.visibility);
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : "Invalid dice macro formula" };
-    }
-  }
-  return { ok: true, value: patch };
-}
-
 const SCENE_PATCH_FIELDS = new Set<keyof ScenePatchBody>(["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "weather", "folder", "active", "sortOrder", "fog", "walls", "lights", "annotations", "metadata", "expectedUpdatedAt"]);
 
 type SceneGridFields = Partial<Pick<Scene, "width" | "height" | "gridSize" | "gridOrigin" | "gridType" | "visibilityMode">>;
@@ -23705,109 +23344,6 @@ function publicRegistrationEnabled(): boolean {
   return process.env.NODE_ENV !== "production";
 }
 
-function parseChatMessageCreateBody(value: unknown, reply: FastifyReply): { ok: true; body: ChatMessageCreateBody } | { ok: false; reply: FastifyReply } {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, reply: badRequest(reply, "Chat message payload must be an object") };
-  const input = value as Record<string, unknown>;
-  const campaignId = typeof input.campaignId === "string" ? input.campaignId.trim() : "";
-  if (!campaignId) return { ok: false, reply: badRequest(reply, "Chat campaignId is required") };
-  if (typeof input.body !== "string" || input.body.trim().length === 0 || input.body.length > CHAT_MESSAGE_BODY_MAX_LENGTH) {
-    return { ok: false, reply: badRequest(reply, CHAT_MESSAGE_BODY_VALIDATION_MESSAGE) };
-  }
-
-  const body: ChatMessageCreateBody = { campaignId, body: input.body };
-  if (input.expectedUserId !== undefined) {
-    if (typeof input.expectedUserId !== "string" || !input.expectedUserId) return { ok: false, reply: badRequest(reply, "Expected user must be a player ID") };
-    body.expectedUserId = input.expectedUserId;
-  }
-  if (input.sceneId !== undefined) {
-    if (typeof input.sceneId !== "string") return { ok: false, reply: badRequest(reply, "Chat sceneId must be a string") };
-    const sceneId = input.sceneId.trim();
-    if (sceneId) body.sceneId = sceneId;
-  }
-  if (input.type !== undefined) {
-    if (!isChatMessageType(input.type)) return { ok: false, reply: badRequest(reply, "Chat message type is invalid") };
-    body.type = input.type;
-  }
-  if (input.visibility !== undefined) {
-    if (!isChatVisibility(input.visibility)) return { ok: false, reply: badRequest(reply, "Chat visibility must be public, gm_only, or whisper") };
-    body.visibility = input.visibility;
-  }
-  if (input.recipientUserIds !== undefined) {
-    if (!Array.isArray(input.recipientUserIds) || input.recipientUserIds.some((recipientId) => typeof recipientId !== "string")) {
-      return { ok: false, reply: badRequest(reply, "Whisper recipients must be an array of user ids") };
-    }
-    body.recipientUserIds = input.recipientUserIds;
-  }
-  if (input.rollId !== undefined) {
-    if (typeof input.rollId !== "string") return { ok: false, reply: badRequest(reply, "Chat rollId must be a string") };
-    const rollId = input.rollId.trim();
-    if (rollId) body.rollId = rollId;
-  }
-  body.replyToMessageId = input.replyToMessageId;
-  return { ok: true, body };
-}
-
-function parseChatMessageEditBody(value: unknown, reply: FastifyReply): { ok: true; body: string } | { ok: false; reply: FastifyReply } {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, reply: badRequest(reply, "Chat message payload must be an object") };
-  const input = value as Record<string, unknown>;
-  if (typeof input.body !== "string" || input.body.trim().length === 0 || input.body.length > CHAT_MESSAGE_BODY_MAX_LENGTH) {
-    return { ok: false, reply: badRequest(reply, CHAT_MESSAGE_BODY_VALIDATION_MESSAGE) };
-  }
-  return { ok: true, body: input.body };
-}
-
-function isChatMessageType(value: unknown): value is MessageType {
-  return typeof value === "string" && (CHAT_MESSAGE_TYPES as readonly string[]).includes(value);
-}
-
-function isChatVisibility(value: unknown): value is ChatMessage["visibility"] {
-  return typeof value === "string" && (CHAT_MESSAGE_VISIBILITIES as readonly string[]).includes(value);
-}
-
-function normalizeChatRecipients(store: StateStore, campaignId: string, userId: string, visibility: ChatMessage["visibility"], recipientUserIds: string[] | undefined, reply: FastifyReply): string[] | FastifyReply {
-  if (visibility !== "whisper") return [];
-  if (recipientUserIds !== undefined && !Array.isArray(recipientUserIds)) return badRequest(reply, "Whisper recipients must be an array");
-  const uniqueRecipientIds = Array.from(new Set((recipientUserIds ?? []).map((recipientId) => (typeof recipientId === "string" ? recipientId.trim() : "")).filter(Boolean))).filter((recipientId) => recipientId !== userId);
-  if (uniqueRecipientIds.length === 0) return badRequest(reply, "Whisper messages require at least one recipient");
-  const memberUserIds = new Set(store.state.members.filter((member) => member.campaignId === campaignId).map((member) => member.userId));
-  const invalidRecipient = uniqueRecipientIds.find((recipientId) => !memberUserIds.has(recipientId));
-  if (invalidRecipient) return badRequest(reply, "Whisper recipients must be campaign members");
-  return uniqueRecipientIds;
-}
-
-function normalizeChatRollLink(store: StateStore, campaignId: string, userId: string, rollId: string | undefined, visibility: ChatMessage["visibility"], recipientUserIds: string[], reply: FastifyReply): { ok: true; rollId?: string } | { ok: false; reply: FastifyReply } {
-  if (!rollId) return { ok: true };
-  const roll = store.state.rolls.find((item) => item.id === rollId && item.campaignId === campaignId);
-  if (!roll || !canReadDiceRoll(store, userId, roll)) {
-    return { ok: false, reply: notFound(reply, "Dice roll not found") };
-  }
-  if (store.state.chat.some((message) => message.campaignId === campaignId && message.rollId === roll.id)) {
-    return { ok: false, reply: conflict(reply, "Dice roll is already linked to a chat message") };
-  }
-  if (visibility !== roll.visibility) {
-    return { ok: false, reply: badRequest(reply, "Chat visibility must match the linked dice roll") };
-  }
-  if (roll.visibility === "whisper" && recipientUserIds.length === 0) {
-    return { ok: false, reply: badRequest(reply, "Whisper roll links require at least one recipient") };
-  }
-  return { ok: true, rollId: roll.id };
-}
-
-function normalizeChatReplyToMessageId(store: StateStore, campaignId: string, userId: string, value: unknown, reply: FastifyReply): string | undefined | FastifyReply {
-  if (value === undefined || value === null || value === "") return undefined;
-  if (typeof value !== "string") return badRequest(reply, "Reply target must be a chat message id");
-  const messageId = value.trim();
-  if (!messageId) return undefined;
-  const parent = store.state.chat.find((message) => message.id === messageId && message.campaignId === campaignId);
-  if (!parent) return badRequest(reply, "Reply target message not found");
-  if (!canReadChatMessage(store, userId, parent)) return forbidden(reply, "Reply target message is not visible to this user");
-  return parent.id;
-}
-
-function normalizeChatModerationStatus(value: unknown): ChatMessage["moderationStatus"] | undefined {
-  return value === "open" || value === "follow_up" || value === "reviewed" ? value : undefined;
-}
-
 interface CampaignSnapshotResult {
   generatedAt: string;
   /** Cursor clients persist; any non-consecutive event requires a fresh snapshot. */
@@ -25053,10 +24589,6 @@ function campaignLifecycleAuditSummary(campaign: Campaign): Record<string, unkno
 
 function campaignUpdateAuditSummary(campaign: Campaign): Record<string, unknown> {
   return { id: campaign.id, name: campaign.name, descriptionLength: campaign.description.length, visibility: campaign.visibility, defaultSystemId: campaign.defaultSystemId };
-}
-
-function diceMacroAuditSummary(macro: DiceMacro): Record<string, unknown> {
-  return { id: macro.id, campaignId: macro.campaignId, createdBy: macro.createdBy, name: macro.name, formula: macro.formula, visibility: macro.visibility };
 }
 
 function campaignActorOwnerUserId(store: StateStore, campaignId: string, requestedOwnerUserId: unknown, fallbackOwnerUserId?: string): { ok: true; value: string | undefined } | { ok: false; error: string } {
