@@ -133,22 +133,26 @@ test("one HP click leads to a mixed hit on marked sheets, a readable review and 
   });
 });
 
+async function sustainDancingLights(request: APIRequestContext, wizard: Actor) {
+  const base = tableApi + "/campaigns/camp_demo/systems/dnd-5e-srd/actors/" + wizard.id;
+  const post = async (suffix: string, data: object) => {
+    const response = await request.post(base + suffix, { headers: auth(), data });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  };
+  const learned = await post("/compendium", { entryId: "dancing-lights", expectedUpdatedAt: wizard.updatedAt });
+  const cast = await post("/roll", {
+    rollId: "spell-" + learned.item.id + "-effect", expectedUpdatedAt: learned.actor.updatedAt,
+    consumeResources: true, prepare: true, commit: false
+  });
+  await post("/roll", { expectedUpdatedAt: learned.actor.updatedAt, preparedPreviewKey: cast.preparation.preparedPreviewKey });
+}
+
 test("a concentrating caster records a success, reviews a failure separately and keeps the original damage roll", async ({ page, request, activeTestScene }, info) => {
   test.setTimeout(120_000);
   await roster(request, activeTestScene.id, async ({ create, place, read }) => {
     const wizard = await create("Aria", gm, "wizard");
-    const base = tableApi + "/campaigns/camp_demo/systems/dnd-5e-srd/actors/" + wizard.id;
-    const post = async (suffix: string, data: object) => {
-      const response = await request.post(base + suffix, { headers: auth(), data });
-      expect(response.ok(), await response.text()).toBe(true);
-      return response.json();
-    };
-    const learned = await post("/compendium", { entryId: "dancing-lights", expectedUpdatedAt: wizard.updatedAt });
-    const cast = await post("/roll", {
-      rollId: "spell-" + learned.item.id + "-effect", expectedUpdatedAt: learned.actor.updatedAt,
-      consumeResources: true, prepare: true, commit: false
-    });
-    await post("/roll", { expectedUpdatedAt: learned.actor.updatedAt, preparedPreviewKey: cast.preparation.preparedPreviewKey });
+    await sustainDancingLights(request, wizard);
     const token = await place(250, wizard.name, wizard);
     const sheet = await openDamage(page, activeTestScene.name, token);
     const glance = inspector(page).getByRole("region", { name: "Actor at a glance" });
@@ -197,6 +201,74 @@ test("a concentrating caster records a success, reviews a failure separately and
     await sheet.getByLabel("Confirm exact typed damage review").check();
     await button(sheet, "Apply typed damage").click();
     await expect.poll(async () => hp(await read(wizard))).toBe(hp(wizard) - 2 - rolled);
+  });
+});
+
+test("a template keeps one save for a shared sheet, records concentration and cancels if a figure moves", async ({ page, request, activeTestScene }, info) => {
+  test.setTimeout(120_000);
+  await roster(request, activeTestScene.id, async ({ create, place, read }) => {
+    const wizard = await create("Luna", gm, "wizard");
+    await sustainDancingLights(request, wizard);
+    const token = await place(350, wizard.name, wizard);
+    await place(450, "Luna echo", wizard);
+    const map = await openTable(page, activeTestScene.name);
+    const tools = page.getByRole("region", { name: "Annotation layers and history" });
+    const areaTool = page.getByRole("button", { name: "Area template", exact: true });
+    await areaTool.click();
+    await button(tools, "Burst").click();
+    await tools.getByLabel("Template damage formula").fill("2");
+    await button(tools, "Close annotation settings").click();
+    await map.press("Enter");
+    await expect(map.locator(".keyboard-preview [data-template-token]")).toHaveCount(2);
+    await map.press("Enter");
+    await expect(map.locator(".annotation-layer:not(.draft) .scene-annotation.template")).toHaveCount(1);
+    await areaTool.click();
+    const review = tools.getByRole("region", { name: "Area template automation" });
+    await expect(review).toContainText("2 of 2 selected");
+    const rolls: Array<{ visibility: string; label: string }> = [];
+    const previews: Array<{ amount: number; targetDamages: Array<{ actorId: string; amount: number }> }> = [];
+    const commits: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() !== "POST") return;
+      if (r.url().endsWith("/dice/roll")) rolls.push(r.postDataJSON());
+      if (r.url().endsWith("/rules-preview")) previews.push(r.postDataJSON());
+      if (r.url().endsWith("/typed-damage/apply")) commits.push(r.url());
+    });
+    await button(review, "Resolve saves").click();
+    const check = page.getByRole("dialog", { name: "Concentration for Luna" });
+    await expect(check).toContainText("DC 10 Constitution save");
+    await expect(check).toContainText(/(Saved|Failed) Dexterity \d+ vs DC 14/);
+    expect(rolls).toHaveLength(2);
+    expect(rolls.filter((roll) => roll.label.endsWith(" save"))).toMatchObject([{ visibility: "gm_only" }]);
+    await capture(page, info, "template-concentration");
+    await button(check, "Record success").click();
+    const final = page.getByRole("dialog", { name: "Dexterity save damage" });
+    await expect(final).toContainText("Concentration kept");
+    await expect(final).toContainText(/(Saved|Failed) Dexterity \d+ vs DC 14/);
+    expect(previews).toHaveLength(2);
+    expect(previews[1]?.targetDamages).toEqual(previews[0]?.targetDamages);
+    expect(previews[1]?.targetDamages).toHaveLength(1);
+    const damage = previews[1]!.targetDamages[0]!.amount;
+    expect([1, 2]).toContain(damage);
+    expect(hp(await read(wizard))).toBe(hp(wizard));
+    await capture(page, info, "template-receipt");
+    await button(final, "Apply every target atomically").click();
+    await expect.poll(async () => hp(await read(wizard))).toBe(hp(wizard) - damage);
+    expect(rolls).toHaveLength(2);
+    expect(commits).toHaveLength(1);
+
+    await button(review, "Resolve saves").click();
+    await expect(check).toBeVisible();
+    const pieces = await request.get(tableApi + "/scenes/" + activeTestScene.id + "/tokens", { headers: auth() });
+    const latest = (await pieces.json() as Token[]).find((entry) => entry.id === token.id)!;
+    const moved = await request.patch(tableApi + "/tokens/" + token.id, {
+      headers: auth(), data: { x: 50, y: 50, expectedUpdatedAt: latest.updatedAt }
+    });
+    expect(moved.ok(), await moved.text()).toBe(true);
+    await expect(check).toBeHidden();
+    await expect(button(review, "Refresh targets")).toBeVisible();
+    expect(commits).toHaveLength(1);
+    expect(hp(await read(wizard))).toBe(hp(wizard) - damage);
   });
 });
 

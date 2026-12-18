@@ -2465,7 +2465,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           const actor = token.actorId ? snapshot.actors.find((candidate) => candidate.id === token.actorId) : undefined;
           return actor?.systemId === "dnd-5e-srd" && hasPermission("actor.update") ? [actor] : [];
         });
-        const dndResult = await prepareAndApplyDndTypedDamage(dndTargets, roll.total, annotation.templateDamageType, `${titleCaseLabel(annotation.templateShape ?? "circle")} template${saveLabel}`, request);
+        const dndResult = await prepareAndApplyDndTypedDamage({
+          annotation, tokens: affectedTokens, targets: dndTargets, roll, label: `${titleCaseLabel(annotation.templateShape ?? "circle")} template${saveLabel}`
+        }, request);
         const appliedDndActorIds = new Set(dndResult?.actors.map((actor) => actor.id) ?? []);
         for (const actor of dndResult?.actors ?? []) actorOverrides.set(actor.id, actor);
         for (const token of affectedTokens) {
@@ -2515,9 +2517,16 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           label: `${titleCaseLabel(annotation.templateShape ?? "circle")} template save damage`
         }, request.controller.signal);
         const resolvedTokens: Array<{ token: Token; actor?: Actor; damage: number; outcomeLabel: string }> = [];
+        const sharedSaves = new Map<string, { damage: number; outcomeLabel: string }>();
+        const dndTargets: Actor[] = [];
         for (const token of affectedTokens) {
           if (!workspaceBoundRequestIsCurrent(request)) break;
           const actor = token.actorId ? snapshot.actors.find((item) => item.id === token.actorId) : undefined;
+          const prior = actor && sharedSaves.get(actor.id);
+          if (prior) {
+            resolvedTokens.push({ token, actor, ...prior });
+            continue;
+          }
           const saveRoll = await postDiceRoll(`template-save:${annotation.id}:${token.id}`, {
             campaignId: request.campaignId,
             formula: actorSaveFormula(actor, saveAbility),
@@ -2528,21 +2537,18 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           const success = saveRoll.total >= saveDc;
           const damage = success ? Math.floor(damageRoll.total / 2) : damageRoll.total;
           const outcomeLabel = `${success ? "Saved" : "Failed"} ${titleCaseLabel(saveAbility)} ${saveRoll.total} vs DC ${saveDc}`;
-          resolvedTokens.push({ token, ...(actor ? { actor } : {}), damage, outcomeLabel });
-        }
-        const dndTargets: Actor[] = [];
-        const dndTargetAmounts = new Map<string, number>();
-        const groupedDndActorIds = new Set<string>();
-        for (const result of resolvedTokens) {
-          if (result.actor?.systemId !== "dnd-5e-srd" || !hasPermission("actor.update")) continue;
-          if (groupedDndActorIds.has(result.actor.id)) continue;
-          groupedDndActorIds.add(result.actor.id);
-          dndTargets.push(result.actor);
-          dndTargetAmounts.set(result.actor.id, result.damage);
+          resolvedTokens.push({ token, actor, damage, outcomeLabel });
+          if (actor?.systemId === "dnd-5e-srd" && hasPermission("actor.update")) {
+            sharedSaves.set(actor.id, { damage, outcomeLabel });
+            dndTargets.push(actor);
+          }
         }
         const actorOverrides = new Map<string, Actor>();
         const appliedDndActorIds = new Set<string>();
-        const appliedDnd = await prepareAndApplyDndTypedDamage(dndTargets, damageRoll.total, annotation.templateDamageType, `${titleCaseLabel(saveAbility)} save damage`, request, dndTargetAmounts);
+        const appliedDnd = await prepareAndApplyDndTypedDamage({
+          annotation, tokens: affectedTokens, targets: dndTargets, roll: damageRoll,
+          label: `${titleCaseLabel(saveAbility)} save damage`, saves: sharedSaves
+        }, request);
         for (const actor of appliedDnd?.actors ?? []) {
           actorOverrides.set(actor.id, actor);
           appliedDndActorIds.add(actor.id);

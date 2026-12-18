@@ -4,7 +4,7 @@ import { actorConcentrationLabel } from "./actor-sheet-data.js";
 import type { ConsequenceReviewRequest, ConsequenceReviewSection } from "./consequence-review.js";
 import { recordValue, stringValue, titleCaseLabel } from "./sheet-format.js";
 
-export type EndConcentration = (actor: Actor, reason?: string) => Promise<boolean>;
+export type EndConcentration = (actor: Actor, reason?: string, isCurrent?: () => boolean) => Promise<boolean>;
 
 /** Only show changes authorized by the server. Resolve labels from the current seat. */
 export function concentrationEndReview(
@@ -25,11 +25,12 @@ export function concentrationEndReview(
         return stringValue(effect?.label) ?? stringValue(effect?.name) ?? "Active effect";
       });
       const conditions = change.removedConditionIds.map(titleCaseLabel);
+      const extra = change.reason === "ended" ? removed.filter((name) => name !== label) : removed;
       return {
         label: change.actorId === actor.id ? actor.name : names.get(change.actorId) ?? "Linked character",
         value: change.reason === "ended" ? "End concentration on " + label : "Clear linked effects",
         detail: [
-          ...(removed.length ? ["Remove " + removed.join(", ")] : []),
+          ...(extra.length ? ["Remove " + extra.join(", ")] : []),
           ...(conditions.length ? ["Clear " + conditions.join(", ")] : []),
         ].join(" · "),
       };

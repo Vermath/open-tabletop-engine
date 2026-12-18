@@ -10,6 +10,8 @@ import { errorMessage, formatNumber } from "./sheet-format.js";
 import { actorActionConsequenceReview, actorActionRequest, committedActionStatus, preparedActionIsRoutine, typedDamageConsequenceReview, type CommittedActorActionResponse, type PreparedActorActionResponse, type PreparedTypedDamageResponse } from "./actor-action-review.js";
 import { useConsequenceReview } from "./consequence-review.js";
 import { concentrationEndReview, type EndConcentration } from "./concentration-review.js";
+import { assertTemplateCurrent, reviewTemplateConcentration, templateHitCurrent, type TemplateHit } from "./templates/damage.js";
+import type { DamagePlan } from "./typed-damage-plan.js";
 import type { useStatusToasts } from "./status-toasts.js";
 import type { ActorActionCommitOptions } from "./workspace-types.js";
 import type { ActorRecords } from "./use-actor-records.js";
@@ -43,7 +45,7 @@ export function useActorActions(options: ActorActionOptions) {
   } = requests;
   const { applyActorToSnapshot, applyCombatToSnapshot, reconcileStaleWriteConflict } = records;
   const { setQuietStatus, pushToast, dismissToastAction, reportError } = notifications;
-  const consequenceReview = useConsequenceReview(JSON.stringify([campaignId, currentUserId]));
+  const consequenceReview = useConsequenceReview(JSON.stringify([campaignId, currentUserId, realtimeSelectionRef.current.sceneId]));
   const endingConcentration = useRef(false);
   const [controlledCreatureHandoff, setControlledCreatureHandoff] = useState<DndControlledCreatureActionHandoff>();
   const [lastDndRulesUndo, setLastDndRulesUndo] = useState<DndRulesMutationUndoDescriptor>();
@@ -176,9 +178,9 @@ export function useActorActions(options: ActorActionOptions) {
     }
   }
 
-  const endConcentration: EndConcentration = async (actor, reason = "voluntary") => {
+  const endConcentration: EndConcentration = async (actor, reason = "voluntary", isCurrent = () => true) => {
     if (endingConcentration.current || actor.campaignId !== campaignId || actor.systemId !== "dnd-5e-srd" ||
-        !workspaceRequestIsCurrent(campaignId, currentUserId)) return false;
+        !workspaceRequestIsCurrent(campaignId, currentUserId) || !isCurrent()) return false;
     endingConcentration.current = true;
     let applied = false;
     try {
@@ -189,15 +191,15 @@ export function useActorActions(options: ActorActionOptions) {
           idempotencyKey: "concentration-end:" + globalThis.crypto.randomUUID()
         });
         const prepared = await post({ prepare: true, reason });
-        if (!workspaceBoundRequestIsCurrent(request)) return;
+        if (!workspaceBoundRequestIsCurrent(request) || !isCurrent()) return;
         const { preparation, review } = prepared;
         if (prepared.status !== "ready" || !preparation || !review || preparation.actorId !== actor.id ||
             prepared.actor.updatedAt !== actor.updatedAt || preparation.revisions.actorUpdatedAt[actor.id] !== actor.updatedAt ||
             preparation.request.reason !== reason || !review.changes.some((change) => change.actorId === actor.id && change.reason === "ended")) {
           throw new Error("Concentration changed. Check the character and review again.");
         }
-        const approved = await consequenceReview.review(concentrationEndReview(actor, review, snapshotRef.current.actors));
-        if (!approved || !workspaceBoundRequestIsCurrent(request)) return;
+        const approved = await consequenceReview.review({ ...concentrationEndReview(actor, review, snapshotRef.current.actors), isCurrent });
+        if (!approved || !workspaceBoundRequestIsCurrent(request) || !isCurrent()) return;
         return post({
           preparedPreviewKey: preparation.preparedPreviewKey, reason,
           expectedActorUpdatedAt: preparation.revisions.actorUpdatedAt,
@@ -236,31 +238,39 @@ export function useActorActions(options: ActorActionOptions) {
     }
   }
 
-  async function prepareAndApplyDndTypedDamage(targets: Actor[], amount: number, damageType: string | undefined, reviewLabel: string, request: WorkspaceBoundRequest, targetAmounts?: Map<string, number>): Promise<TypedDamageApplyResult | undefined> {
-    const uniqueTargets = [...new Map(targets.map((actor) => [actor.id, actor])).values()];
+  async function prepareAndApplyDndTypedDamage(hit: TemplateHit, request: WorkspaceBoundRequest): Promise<TypedDamageApplyResult | undefined> {
+    const uniqueTargets = [...new Map(hit.targets.map((actor) => [actor.id, actor])).values()];
     const primary = uniqueTargets[0];
     if (!primary) return undefined;
     const path = `/api/v1/campaigns/${request.campaignId}/systems/dnd-5e-srd/actors/${primary.id}`;
-    const prepared = await apiPost<PreparedTypedDamageResponse>(`${path}/rules-preview`, {
-      operation: "typed-damage",
-      prepare: true,
-      amount,
-      damageType: damageType?.trim() || "untyped",
-      targetActorIds: uniqueTargets.slice(1).map((actor) => actor.id),
-      ...(targetAmounts ? { targetDamages: uniqueTargets.map((actor) => ({ actorId: actor.id, amount: targetAmounts.get(actor.id) ?? amount })) } : {})
-    }, {
-      signal: request.controller.signal,
-      idempotencyKey: `template-damage-preview:${globalThis.crypto.randomUUID()}`
+    const amount = hit.roll.total;
+    const damageType = hit.annotation.templateDamageType?.trim() || "untyped";
+    const isCurrent = () => workspaceBoundRequestIsCurrent(request) &&
+      templateHitCurrent(hit, realtimeSelectionRef.current.sceneId, snapshotRef.current);
+    const targetDamages = hit.saves ? uniqueTargets.map(({ id }) => ({ actorId: id, amount: hit.saves?.get(id)?.damage ?? amount })) : undefined;
+    const initial: DamagePlan = {
+      actorId: primary.id, skipped: [],
+      request: { operation: "typed-damage", prepare: true, amount, damageType, targetDamages,
+        targetActorIds: uniqueTargets.slice(1).map((actor) => actor.id) }
+    };
+    const { prepared, preparation, plan } = await reviewTemplateConcentration(hit, initial, {
+      isCurrent, endConcentration, choose: consequenceReview.choose,
+      currentActor: (id) => snapshotRef.current.actors.find((actor) => actor.id === id),
+      prepare: (body) => apiPost<PreparedTypedDamageResponse>(path + "/rules-preview", body, {
+        signal: request.controller.signal, idempotencyKey: "template-damage-preview:" + globalThis.crypto.randomUUID()
+      })
     });
-    if (prepared.status !== "ready" || !prepared.preparation) throw new Error(prepared.blockers[0]?.message ?? "Template damage is not ready to apply.");
-    if (!await consequenceReview.review(typedDamageConsequenceReview({ label: reviewLabel, damageType: damageType?.trim() || "untyped", amount, prepared, ...(targetAmounts ? { targetAmounts } : {}) }))) {
-      throw new Error("Template damage cancelled after review.");
-    }
+    const review = typedDamageConsequenceReview({
+      label: hit.label, amount, damageType, prepared, roll: hit.roll, saves: hit.saves, ended: plan.ended
+    });
+    const approved = await consequenceReview.review({ ...review, isCurrent });
+    assertTemplateCurrent(isCurrent);
+    if (!approved) throw new Error("Template damage cancelled after review.");
     const applied = await apiPost<TypedDamageApplyResult>(`${path}/typed-damage/apply`, {
-      preparedPreviewKey: prepared.preparation.preparedPreviewKey,
-      expectedActorUpdatedAt: prepared.preparation.actorUpdatedAt,
-      expectedItemUpdatedAt: prepared.preparation.itemUpdatedAt,
-      ...(prepared.preparation.combatUpdatedAt ? { expectedCombatUpdatedAt: prepared.preparation.combatUpdatedAt } : {})
+      preparedPreviewKey: preparation.preparedPreviewKey,
+      expectedActorUpdatedAt: preparation.actorUpdatedAt,
+      expectedItemUpdatedAt: preparation.itemUpdatedAt,
+      ...(preparation.combatUpdatedAt ? { expectedCombatUpdatedAt: preparation.combatUpdatedAt } : {})
     }, {
       signal: request.controller.signal,
       idempotencyKey: `template-damage-commit:${globalThis.crypto.randomUUID()}`

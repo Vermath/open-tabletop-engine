@@ -1,0 +1,10 @@
+.consequence-review-dialog .consequence-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.consequence-review-dialog .consequence-choices button {
+  flex: 1 1 auto;
+  min-height: 44px;
+  white-space: normal;
+}

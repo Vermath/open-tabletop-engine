@@ -57,7 +57,8 @@ function actionFixture() {
   const realtimeSelectionRef = { current: { campaignId, sceneId, userId: "gm" } };
   const refresh = vi.fn(async () => snapshotRef.current);
   const review = vi.fn(async () => true);
-  vi.spyOn(reviews, "useConsequenceReview").mockReturnValue({ review, dialog: null });
+  const choose = vi.fn<ReturnType<typeof reviews.useConsequenceReview>["choose"]>();
+  vi.spyOn(reviews, "useConsequenceReview").mockReturnValue({ review, choose, dialog: null });
   const selectInspectorTab = vi.fn();
   const setStatus = vi.fn();
   const notifications = {
@@ -79,7 +80,7 @@ function actionFixture() {
     return null;
   }
   renderToStaticMarkup(<Probe />);
-  return { actions, actor, review, setStatus, notifications, selectInspectorTab, snapshotRef, realtimeSelectionRef, records };
+  return { actions, actor, review, choose, setStatus, notifications, selectInspectorTab, snapshotRef, realtimeSelectionRef, records };
 }
 
 afterEach(() => {
@@ -104,7 +105,7 @@ describe("actor decisions", () => {
       title: "End concentration for Ari?", summary: expect.stringContaining("separate review"),
       sections: [
         expect.objectContaining({ items: [
-          expect.objectContaining({ label: "Ari", value: "End concentration on Fear" }),
+          expect.objectContaining({ label: "Ari", value: "End concentration on Fear", detail: "Clear Concentration" }),
           expect.objectContaining({ label: "Pearl", detail: "Clear Frightened" }),
         ] }),
         expect.objectContaining({ items: [{ label: "Pearl", value: "Clear frightened:2" }] })

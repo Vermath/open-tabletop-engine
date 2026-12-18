@@ -85,7 +85,7 @@ function DamageResult({ target, label, half, onSave, canEnd }: { target: Target;
     {check?.passed ? <strong className="damage-source">Concentration kept · DC {check.dc} save recorded</strong>
       : check ? <div className="damage-save" role="group" aria-label={"Concentration for " + label}>
         <strong>DC {check.dc} Constitution save</strong>
-        <small>Roll at the table for {check.damage} damage. Record the result to continue.</small>
+        <small>This hit deals {check.damage} damage before temporary HP. Roll the save at the table.</small>
         {onSave && <div className="damage-submit">
           <button className="ghost-button" type="button" onClick={() => onSave(target, "pass")}>Record success</button>
           {canEnd && <button className="ghost-button" type="button" onClick={() => onSave(target, "fail")}>Review failed save</button>}

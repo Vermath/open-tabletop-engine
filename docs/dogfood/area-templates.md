@@ -18,7 +18,11 @@ Each seat receives only the target names and counts it is allowed to know. A GM�
 - **Target affected** marks the checked figures.
 - **Roll damage** rolls without changing hit points.
 - **Apply damage** makes its own damage roll for the checked figures.
-- **Resolve saves** rolls damage once, rolls a save per checked figure and halves damage on success. Named saves stay GM-only. Damage rolls for private templates also stay GM-only. Shared templates use the current dice audience for damage.
+- **Resolve saves** rolls damage once, rolls a save per checked figure and halves damage on success. Multiple figures linked to one D&D character share one save and one hit. Named saves stay GM-only. Damage rolls for private templates also stay GM-only. Shared templates use the current dice audience for damage.
+
+If a D&D character needs a [concentration check](review-damage.md#resolve-concentration), roll the displayed Constitution save at the table. Choose **Record success** or **Review failed save**. Both paths keep the original damage roll and template saves. Ending a spell applies immediately after its own confirmation. Check the receipts in the final damage review before applying the hit.
+
+If the template changes, a selected figure moves, or you switch scenes, the open review closes. Check the affected figures before trying again. Starting a new action rolls fresh dice.
 
 Use one damage type for automatic resolution. For mixed damage such as “fire / cold”, resolve the components separately. **Try Blank Canvas** lets you practise aiming and targeting locally. Applying damage requires a connected campaign and suitable permissions.
 
