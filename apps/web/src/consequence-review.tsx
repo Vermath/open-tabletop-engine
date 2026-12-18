@@ -43,7 +43,7 @@ export function ConsequenceReviewDialog(props: {
   const { boundary, source } = props.request;
   const sourceLine = <p className="account-summary"><strong>Rule source:</strong> {source}</p>;
   return (
-    <div className="modal-backdrop" role="presentation">
+    <div className="modal-backdrop consequence-review-backdrop" role="presentation">
       <div ref={dialogRef} className="modal-dialog consequence-review-dialog" role="dialog" aria-modal="true" aria-labelledby="consequence-review-title" aria-describedby="consequence-review-summary" tabIndex={-1}>
         <div className="consequence-review-content" tabIndex={-1}>
           <header className="operator-heading">

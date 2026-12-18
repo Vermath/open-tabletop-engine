@@ -44,7 +44,8 @@ describe("actor action preview wiring", () => {
     expect(actorPanelSource).toContain("props.useActorAction(previewAction.rollId, { ...previewActionCommitOptions, oneStep: true })");
     expect(actorActionsSource).toContain("committedWithoutReview = Boolean(options.oneStep) && preparedActionIsRoutine(prepared, review);");
     expect(actorActionsSource).toContain("if (!await consequenceReview.review(review)) return { cancelled: true };");
-    expect(actorActionsSource).toContain("final exact-action review open; nothing committed yet");
+    // The modal announces its uncommitted state. A separate toast can obscure both choices on a phone.
+    expect(actorActionsSource).not.toContain("final exact-action review open");
     expect(actorActionsSource).toContain("preparedPreviewKey: prepared.preparation.preparedPreviewKey");
     expect(actorActionsSource).toContain("action pending GM confirmation");
   });

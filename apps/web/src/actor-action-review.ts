@@ -1,7 +1,7 @@
 import type { Actor, CombatAction, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, RulesSupportBoundary } from "@open-tabletop/core";
 import type { ConsequenceReviewItem, ConsequenceReviewRequest, ConsequenceReviewSection } from "./consequence-review.js";
 import { actionRuleSource, rulesBoundaryFromAction } from "./rules-support-boundary.js";
-import { formatNumber } from "./sheet-format.js";
+import { formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { damageChangeValue, damageImpact } from "./typed-damage-receipt.js";
 import { concentrationCheck } from "./typed-damage-plan.js";
 import type { TemplateHit } from "./templates/damage.js";
@@ -173,23 +173,38 @@ export interface PreparedTypedDamageResponse {
   };
 }
 
+/** Some resolvers also copy their structured guidance into the warnings array.
+ * Keep that array intact for the commit policy, but only read each message once. */
+export function additionalActionWarnings(resolution: ActorActionResolutionPreview) {
+  const explained = new Set([
+    resolution.blocked?.reason,
+    resolution.manualResolutionRequired?.reason,
+    resolution.weaponMastery?.message,
+    resolution.pendingChoice?.reason
+  ]);
+  return unique(resolution.warnings ?? []).filter((warning) => !explained.has(warning));
+}
+
 export function actorActionConsequenceReview(
   actorName: string,
   prepared: Pick<PreparedActorActionResponse, "rolls" | "resolution">,
   options: { actorNames?: ReadonlyMap<string, string>; boundary?: RulesSupportBoundary; applyEffect?: boolean; supportsEffect?: boolean } = {}
 ): ConsequenceReviewRequest {
   const resolution = prepared.resolution;
+  const boundary = options.boundary ?? rulesBoundaryFromAction(resolution, options.supportsEffect ?? true, options.applyEffect ?? false);
   const actorNameFor = (actorId: string) => options.actorNames?.get(actorId) ?? resolution.effects?.find((effect) => effect.targetActorId === actorId)?.targetActorName ?? actorId;
   const actionItems: ConsequenceReviewItem[] = resolution.action ? [
     { label: "Action", value: resolution.action.label },
-    { label: "Economy", value: resolution.action.kind },
+    { label: "Economy", value: titleCaseLabel(resolution.action.kind) },
     ...(resolution.action.metadata?.ritualCast === true ? [{ label: "Ritual Adept", value: "Spellbook ritual · no slot" }] : []),
     ...(resolution.action.metadata?.usePactSlot === true ? [{ label: "Casting resource", value: "Pact Magic" }] : []),
     ...(resolution.action.ledger ? [{ label: "Turn ledger", value: `${resolution.action.ledger.actionsUsed} used; ${resolution.action.ledger.actionSurgeGrants} Action Surge grant${resolution.action.ledger.actionSurgeGrants === 1 ? "" : "s"}` }] : [])
   ] : [];
   const rollItems = (prepared.rolls ?? []).map((roll, index) => ({
     label: roll.label ?? resolution.rolls?.[index]?.label ?? `Roll ${index + 1}`,
-    value: `${roll.formula} = ${formatNumber(roll.total)}`,
+    value: roll.formula === String(roll.total)
+      ? roll.total === 0 ? "No dice required" : formatNumber(roll.total) + " (fixed)"
+      : `${roll.formula} = ${formatNumber(roll.total)}`,
     detail: roll.targetActorId ? `Target: ${actorNameFor(roll.targetActorId)}` : undefined
   }));
   const targetIds = unique([
@@ -227,9 +242,9 @@ export function actorActionConsequenceReview(
     detail: `${titleCase(resolution.weaponMastery.capability)} capability; ${resolution.weaponMastery.source}, page ${formatNumber(resolution.weaponMastery.sourcePage)}${resolution.weaponMastery.geometry ? `; geometry inferred: no; reviewed: ${resolution.weaponMastery.geometry.confirmedByUser ? "yes" : "no"}` : ""}`
   }] : [];
   const reviewItems: ConsequenceReviewItem[] = [
-    ...(resolution.blocked ? [{ label: "Blocked", value: resolution.blocked.reason }] : []),
-    ...(resolution.manualResolutionRequired ? [{ label: resolution.manualResolutionRequired.supportStatus === "unsupported" ? "Unsupported" : "DM decision", value: resolution.manualResolutionRequired.reason }] : []),
-    ...(resolution.warnings ?? []).map((warning) => ({ label: "Warning", value: warning })),
+    ...(resolution.manualResolutionRequired && !boundary.explanation.includes(resolution.manualResolutionRequired.reason)
+      ? [{ label: resolution.manualResolutionRequired.supportStatus === "unsupported" ? "Unsupported" : "DM decision", value: resolution.manualResolutionRequired.reason }] : []),
+    ...additionalActionWarnings(resolution).map((warning) => ({ label: "Warning", value: warning })),
     ...(resolution.attunement && resolution.attunement.overLimitBy > 0 ? [{ label: "Attunement", value: `${formatNumber(resolution.attunement.overLimitBy)} over the limit` }] : [])
   ];
   const stateItems: ConsequenceReviewItem[] = [
@@ -264,7 +279,7 @@ export function actorActionConsequenceReview(
     ].filter(Boolean).join(" · "),
     source: actionRuleSource,
     sections,
-    boundary: options.boundary ?? rulesBoundaryFromAction(resolution, options.supportsEffect ?? true, options.applyEffect ?? false),
+    boundary,
     ...(blockingIssues.length > 0 ? { blockingIssues } : {}),
     confirmLabel: "Commit exact action"
   };

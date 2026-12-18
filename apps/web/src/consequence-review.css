@@ -1,3 +1,6 @@
+/* Transient table notifications must never cover or intercept a decision. */
+.modal-backdrop.consequence-review-backdrop { z-index: 100; }
+
 /* The title gets initial focus inside the reading pane. Arrow and page keys
    scroll the receipt. Tab still leads directly to the review decisions. */
 .modal-dialog.consequence-review-dialog {
@@ -46,6 +49,7 @@
   text-wrap: pretty;
 }
 .consequence-review-content .account-summary {
+  display: block;
   margin: 0;
   font-size: var(--type-small);
   color: var(--muted);
@@ -103,7 +107,8 @@
   font-size: var(--type-title);
   line-height: 1.25;
 }
-.consequence-review-sections :is(details, [data-section="review"], [data-section="weapon-mastery"], .operator-section:last-child:nth-child(odd)) {
+.consequence-review-sections :is(details, [data-section="review"], [data-section="weapon-mastery"]),
+.consequence-review-sections .operator-section:nth-child(odd):is(:last-child, :has(+ [data-section="review"])) {
   grid-column: 1 / -1;
 }
 .consequence-review-sections details.operator-section { display: block; padding-block: 0; }

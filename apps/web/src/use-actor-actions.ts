@@ -108,7 +108,6 @@ export function useActorActions(options: ActorActionOptions) {
           });
           committedWithoutReview = Boolean(options.oneStep) && preparedActionIsRoutine(prepared, review);
           if (!committedWithoutReview) {
-            setStatus(`${actor.name}: final exact-action review open; nothing committed yet`);
             if (!await consequenceReview.review(review)) return { cancelled: true };
           }
           return apiPost<CommittedActorActionResponse>(path, {

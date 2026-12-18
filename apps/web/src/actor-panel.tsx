@@ -33,7 +33,7 @@ import { useModalAccessibility } from "./modal-accessibility.js";
 import { HeroicInspirationCard } from "./heroic-inspiration-card.js";
 import { RulesSupportBoundaryNotice, rulesBoundaryFromAction } from "./rules-support-boundary.js";
 import { WeaponMasteryControls, emptyWeaponMasteryDraft, weaponMasterySelectionForAction, weaponMasteryUseForSelection, type Dnd5eSrdWeaponMasteryUse } from "./weapon-mastery-controls.js";
-import { actorActionPreviewRequiresInput, type ActorActionResolutionPreview } from "./actor-action-review.js";
+import { actorActionPreviewRequiresInput, additionalActionWarnings, type ActorActionResolutionPreview } from "./actor-action-review.js";
 import { actorActionResourcePlan, type ActorResourceDraft } from "./actor-action-resources.js";
 import { ActorActionCost } from "./actor-action-cost.js";
 import { actionRollDisplay, sourcedD20Description, StatisticRollButton, StatisticRollReason } from "./actor-roll-mode.js";
@@ -1497,7 +1497,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
                       </select>
                     </div>
                   )}
-                  {actionPreview?.warnings?.map((warning) => <p className="admin-status" key={`action-preview-warning-${warning}`}>{warning}</p>)}
+                  {actionPreview && additionalActionWarnings(actionPreview).map((warning) => <p className="admin-status" key={`action-preview-warning-${warning}`}>{warning}</p>)}
                   <div className="operator-row actor-preview-status" role="status" aria-label="Action review progress"
                     data-ready={actionPreviewReady && canCommitPreview || undefined}>
                     <span>Resolver</span>

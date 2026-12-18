@@ -59,18 +59,17 @@ export function RulesSupportBoundaryNotice(props: { boundary: RulesSupportBounda
     <div className={`rules-support-boundary rules-support-${props.boundary.status}`} role="note" aria-label={`Rules support: ${props.boundary.label}`}>
       <div className="combatant-header">
         <strong>{props.boundary.label}</strong>
-        {props.boundary.label.toLowerCase() !== props.boundary.status && <span className="status-pill">{props.boundary.status}</span>}
       </div>
       <p>{props.boundary.explanation}</p>
       {props.boundary.sources.length > 0 && <small>Source{props.boundary.sources.length === 1 ? "" : "s"}: {props.boundary.sources.join(", ")}</small>}
-      {props.boundary.nextAction && <p><strong>Next:</strong> {props.boundary.nextAction}</p>}
+      {props.boundary.nextAction && <p>{props.boundary.nextAction}</p>}
       {props.children}
     </div>
   );
 }
 
 function boundary(status: RulesSupportBoundary["status"], explanation: string, sources: string[]): RulesSupportBoundary {
-  if (status === "manual") return { status, label: "DM decision", explanation, nextAction: "Review and record the DM ruling; any required choices remain blocked until supplied.", sources };
+  if (status === "manual") return { status, label: "DM decision", explanation, nextAction: "Record the DM’s ruling and complete any required choices.", sources };
   if (status === "unsupported") return { status, label: "Unsupported", explanation, nextAction: "No automatic mutation will be made. Resolve it with a documented manual ruling or supported homebrew override.", sources };
   return { status, label: "Automated", explanation, sources };
 }

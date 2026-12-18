@@ -95,25 +95,38 @@ describe("structured consequence review", () => {
     expect(html).toContain('aria-label="Consequence review decision"');
     expect(html).toContain("<span>Structured consequence review</span>");
     expect(html).toContain("Final confirmation - step 2 of 2");
-    expect(html).toContain("Nothing has been committed yet.");
+    expect(html).toContain('role="status"><strong>Nothing has been committed yet.');
     expect(html).not.toContain("onMouseDown");
   });
 
   it("keeps a disclosed manual follow-up reviewable without blocking exact prepared state", () => {
     const review = actorActionConsequenceReview("Ari", {
+      rolls: [{ label: "Lights", formula: "0", total: 0 }],
       resolution: {
         commitMode: "preview",
         actorUpdates: [{ actorId: "actor-ari", reason: "Start concentration" }],
         manualResolutionRequired: { reason: "Place and move the spell's lights at the table.", supportStatus: "manual" },
+        warnings: ["Place and move the spell's lights at the table.", "Mind the time limit.", "Mind the time limit."]
       },
     });
     const html = renderToStaticMarkup(<ConsequenceReviewDialog request={review} onConfirm={() => undefined} onCancel={() => undefined} />);
 
     expect(review.boundary?.status).toBe("manual");
     expect(review.blockingIssues).toBeUndefined();
-    expect(html).toContain("Place and move the spell&#x27;s lights at the table.");
+    expect(html.match(/Place and move the spell&#x27;s lights at the table\./g)).toHaveLength(1);
+    expect(html.match(/Mind the time limit\./g)).toHaveLength(1);
+    expect(html).toContain("No dice required");
     expect(html).not.toContain("Resolve before commit");
     expect(html).not.toContain("disabled");
+  });
+
+  it("distinguishes fixed quantities from computed zeroes", () => {
+    const review = actorActionConsequenceReview("Ari", {
+      rolls: [{ label: "Healing", formula: "3", total: 3 }, { label: "Damage", formula: "1d4-1", total: 0 }],
+      resolution: { commitMode: "preview", action: { label: "Wand", kind: "bonusAction" } }
+    });
+    expect(review.sections[0]?.items[1]?.value).toBe("Bonus Action");
+    expect(review.sections[1]?.items.map((item) => item.value)).toEqual(["3 (fixed)", "1d4-1 = 0"]);
   });
 
   it("distinguishes applied and manual Weapon Mastery outcomes without implying geometry", () => {

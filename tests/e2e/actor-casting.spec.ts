@@ -185,6 +185,8 @@ test("a wizard can review an unprepared spellbook ritual and distinguish it from
     await preview(page).getByRole("button", { name: "Use previewed action now" }).click();
     await expect(review(page)).toContainText("Ritual Adept");
     await expect(review(page)).toContainText("10 extra minutes");
+    await expect(review(page)).toContainText("No dice required");
+    await expect(review(page).getByText(/Alarm Effect has SRD metadata/)).toHaveCount(1);
     await photo(page, info, "spellbook-ritual");
     const committed = page.waitForResponse((response) => response.request().method() === "POST" &&
       response.url().endsWith(route.slice(tableApi.length) + "/roll") && Boolean(response.request().postDataJSON().preparedPreviewKey));
@@ -217,6 +219,8 @@ test("the phone sheet bounds Lay on Hands, spends the chosen amount and explains
     await photo(page, info, "healing-points-phone");
     await confirm(page).click();
     await expect(review(page)).toContainText("Spend 3");
+    await expect(review(page).getByRole("status")).toContainText("Nothing has been committed yet.");
+    await expect(page.locator(".toast").filter({ hasText: "final exact-action review" })).toHaveCount(0);
     await expect(review(page).getByRole("button", { name: "Commit exact action" })).toBeInViewport();
     expect(await review(page).locator(".consequence-review-content").evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     await photo(page, info, "healing-review-phone");
