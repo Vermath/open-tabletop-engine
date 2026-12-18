@@ -18,6 +18,24 @@ export function resolvedUserPreferences(user: Pick<User, "preferences">): UserPr
   return { ...defaultUserPreferences, ...user.preferences };
 }
 
+/** Only the fields actually edited in Account take precedence over newer
+ * shortcuts. The mute button and volume slider are independent choices. */
+export function mergePreferenceEdits(base: UserPreferences, edited: UserPreferences, current: UserPreferences): UserPreferences {
+  const before = base.interfaceSounds ?? defaultInterfaceSounds;
+  const after = edited.interfaceSounds ?? defaultInterfaceSounds;
+  const sounds = current.interfaceSounds ?? defaultInterfaceSounds;
+  return {
+    theme: edited.theme === base.theme ? current.theme : edited.theme,
+    dice3dEnabled: edited.dice3dEnabled === base.dice3dEnabled ? current.dice3dEnabled : edited.dice3dEnabled,
+    reducedMotion: edited.reducedMotion === base.reducedMotion ? current.reducedMotion : edited.reducedMotion,
+    chatNotifications: edited.chatNotifications === base.chatNotifications ? current.chatNotifications : edited.chatNotifications,
+    interfaceSounds: {
+      enabled: after.enabled === before.enabled ? sounds.enabled : after.enabled,
+      volume: after.volume === before.volume ? sounds.volume : after.volume
+    }
+  };
+}
+
 export type ProfileUpdateInput = {
   user: User;
   displayName: string;
@@ -60,23 +78,30 @@ export function updateUserProfile(input: ProfileUpdateInput): Promise<{ user: Us
 
 export function ProfilePreferences(props: { user: User; localDemo?: boolean; sync: boolean; onSave(input: ProfileUpdateInput): Promise<string> }) {
   const syncHint = useId();
-  const [sync, setSync] = useState(props.sync);
-  const [displayName, setDisplayName] = useState(props.user.displayName);
-  const [preferences, setPreferences] = useState<UserPreferences>(() => resolvedUserPreferences(props.user));
+  const [syncEdit, setSyncEdit] = useState<boolean>();
+  const [nameEdit, setDisplayName] = useState<string>();
+  const displayName = nameEdit ?? props.user.displayName;
+  const [draft, setDraft] = useState<{ base: UserPreferences; edited: UserPreferences; startedWithSync: boolean }>();
+  // Enabling sync elsewhere cannot volunteer unfinished local edits for upload.
+  const defaultSync = props.sync && (draft?.startedWithSync ?? true);
+  const sync = syncEdit ?? defaultSync;
+  const base = resolvedUserPreferences(props.user);
+  const preferences = draft ? mergePreferenceEdits(draft.base, draft.edited, base) : base;
+  function setPreferences(update: (current: UserPreferences) => UserPreferences) {
+    setDraft({ base, edited: update(preferences), startedWithSync: draft?.startedWithSync ?? props.sync });
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const attemptRef = useRef<{ fingerprint: string; idempotencyKey: string } | undefined>(undefined);
 
   useEffect(() => {
-    setSync(props.sync);
-    setDisplayName(props.user.displayName);
-    setPreferences(resolvedUserPreferences(props.user));
+    setSyncEdit(undefined);
     setError("");
     // The server revision can arrive after the save resolves. Keep its
     // confirmation until the next edit or the form changes accounts.
     attemptRef.current = undefined;
-  }, [props.user.id, props.user.updatedAt, props.sync]);
+  }, [props.user.id, props.sync]);
 
   async function save() {
     const fingerprint = JSON.stringify({ userUpdatedAt: props.user.updatedAt, displayName: displayName.trim(), preferences, sync });
@@ -89,6 +114,9 @@ export function ProfilePreferences(props: { user: User; localDemo?: boolean; syn
     try {
       const saved = await props.onSave({ user: props.user, displayName, preferences, sync, idempotencyKey: attemptRef.current.idempotencyKey });
       attemptRef.current = undefined;
+      setDraft(undefined);
+      setSyncEdit(undefined);
+      setDisplayName(undefined);
       setSuccess(saved);
     } catch (failure) {
       setError(errorMessage(failure));
@@ -110,7 +138,8 @@ export function ProfilePreferences(props: { user: User; localDemo?: boolean; syn
       <label><span>Display name</span><input aria-label="Profile display name" autoComplete="name" value={displayName} disabled={busy} onChange={(event) => setDisplayName(event.target.value)} /></label>
       {!props.localDemo && <>
         <label className="inline-check">
-          <input type="checkbox" aria-describedby={syncHint} checked={sync} disabled={busy} onChange={(event) => setSync(event.target.checked)} />
+          <input type="checkbox" aria-describedby={syncHint} checked={sync} disabled={busy}
+            onChange={(event) => setSyncEdit(event.target.checked === defaultSync ? undefined : event.target.checked)} />
           Sync play preferences across devices
         </label>
         <p id={syncHint} className="account-summary">Your display name is shared with the table. {sync

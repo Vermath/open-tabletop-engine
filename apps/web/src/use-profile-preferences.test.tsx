@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import * as profile from "./profile-preferences.js";
-import { playPreferencesKey, validDeviceProfile } from "./play-preferences.js";
+import { playPreferenceStore, playPreferencesKey, validDeviceProfile } from "./play-preferences.js";
 import { useProfilePreferences } from "./use-profile-preferences.js";
 
 function browser() {
@@ -125,6 +125,78 @@ describe("profile form and shortcuts", () => {
     await Promise.all(pending);
     expect(save).not.toHaveBeenCalled();
     expect(setStatus).toHaveBeenCalledWith(expect.stringContaining("storage is unavailable"));
+  });
+
+  it("uses the latest opt-out before its storage event and rejects a stale profile submission", async () => {
+    const { data, input, controls, pending, save } = fixture(true, false, true);
+    const key = playPreferencesKey(input.user);
+    const local = { ...input.preferences, chatNotifications: "none" };
+    data.set(key, JSON.stringify({ sync: false, preferences: local }));
+    controls.toggleDice3d();
+    await Promise.all(pending);
+    await expect(controls.saveProfilePreferences({ ...input, sync: true })).rejects.toThrow("another tab");
+    expect(save).not.toHaveBeenCalled();
+    expect(JSON.parse(data.get(key)!)).toEqual({ sync: false, preferences: { ...local, dice3dEnabled: false } });
+  });
+
+  it("keeps a newer local choice when a previously authorized PATCH completes after opt-out", async () => {
+    const { data, input, controls, pending, save, setStatus } = fixture(true, false, true);
+    const key = playPreferencesKey(input.user);
+    const local = JSON.stringify({ sync: false, preferences: { ...input.preferences, reducedMotion: true } });
+    save.mockImplementationOnce(async ({ user, preferences }) => {
+      data.set(key, local);
+      return { user: { ...user, preferences, updatedAt: "2026-07-17T12:00:05.000Z" } };
+    });
+    controls.toggleTheme();
+    await Promise.all(pending);
+    expect(data.get(key)).toBe(local);
+    expect(setStatus).toHaveBeenCalledWith(expect.stringContaining("another tab"));
+    controls.toggleDice3d();
+    await Promise.all(pending);
+    expect(save).toHaveBeenCalledOnce();
+    expect(JSON.parse(data.get(key)!)).toMatchObject({ sync: false, preferences: { reducedMotion: true, dice3dEnabled: false } });
+  });
+
+  it("follows valid changes and resets from another tab without echoing old events", () => {
+    const data = browser();
+    const events = new EventTarget();
+    vi.stubGlobal("window", events);
+    data.set("me", JSON.stringify({ sync: true }));
+    const store = playPreferenceStore("me");
+    const listener = vi.fn();
+    const stop = store.subscribe(listener);
+    const changed = (key: string | null) => events.dispatchEvent(Object.assign(new Event("storage"), { key, newValue: '{"sync":true}' }));
+    const local = { sync: false, preferences: profile.defaultUserPreferences };
+    data.set("me", JSON.stringify(local));
+    changed("someone-else");
+    expect(listener).not.toHaveBeenCalled();
+    changed("me");
+    changed("me");
+    expect(listener).toHaveBeenCalledOnce();
+    expect(store.get()).toEqual(local);
+    data.clear();
+    changed(null);
+    expect(store.get()).toBeUndefined();
+    expect(data.size).toBe(0);
+    stop();
+    data.set("me", JSON.stringify({ sync: true }));
+    changed("me");
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it("merges unfinished form edits with queued local shortcuts, including separate mute and volume controls", async () => {
+    const { data, controls, input, pending, save } = fixture();
+    controls.toggleTheme();
+    controls.toggleInterfaceSounds();
+    await controls.saveProfilePreferences({ ...input, displayName: input.user.displayName, sync: false,
+      preferences: { ...input.preferences, reducedMotion: true } });
+    await Promise.all(pending);
+    expect(save).not.toHaveBeenCalled();
+    expect(JSON.parse(data.get(playPreferencesKey(input.user))!)).toEqual({
+      sync: false, preferences: {
+        ...input.preferences, theme: "ember", reducedMotion: true, interfaceSounds: { enabled: false, volume: 0.84 }
+      }
+    });
   });
 
   it("merges queued shortcut changes into the latest profile revision and name", async () => {
