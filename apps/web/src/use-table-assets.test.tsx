@@ -117,6 +117,18 @@ describe("asset operations", () => {
     expect(state.setSceneId).not.toHaveBeenCalled();
   });
 
+  it("can immediately render uploaded art when token events supersede the library refresh", async () => {
+    const state = table(false);
+    const asset = { id: "new-art", name: image.name, mimeType: image.type } as MapAsset;
+    vi.mocked(apiUploadAsset).mockResolvedValue({ asset });
+    await state.assets.uploadAssetToLibrary(image, false);
+    expect(state.snapshotRef.current.assets).toEqual([asset]);
+    const loaded = { ...asset, deliveryUrl: "blob:signed" };
+    state.snapshotRef.current.assets = [loaded];
+    await state.assets.uploadAssetToLibrary(image, false);
+    expect(state.snapshotRef.current.assets).toEqual([loaded]);
+  });
+
   it("reports accepted bytes if the subsequent refresh fails", async () => {
     const state = table(false);
     vi.mocked(apiUploadAsset).mockResolvedValue({ asset: { id: "stored", name: image.name } as MapAsset });

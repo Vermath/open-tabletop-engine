@@ -973,6 +973,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
     if ((event.type === "token.created" || event.type === "token.updated" || event.type === "token.moved") && payload && payload.redacted !== true && typeof payload.id === "string" && typeof payload.sceneId === "string") {
       applyTokensToSnapshot([payload as unknown as Token]);
+      // Placing a piece can grant the player access to previously private art.
+      if (typeof payload.imageAssetId === "string" && !snapshotRef.current.assets.some((asset) => asset.id === payload.imageAssetId)) return "snapshot";
       return "vision";
     }
     if (event.type === "token.moved.batch") { const batch = recordValue(payload), tokenIds = new Set<string>(); if (batch.redacted === true || typeof batch.sceneId !== "string" || typeof batch.movedAt !== "string" || !Array.isArray(batch.tokens) || batch.tokens.length === 0 || !batch.tokens.every((candidate) => { const token = recordValue(candidate); if (typeof token.id !== "string" || token.sceneId !== batch.sceneId || tokenIds.has(token.id)) return false; tokenIds.add(token.id); return true; })) return "snapshot"; applyTokensToSnapshot(batch.tokens as unknown as Token[]); return "vision"; }

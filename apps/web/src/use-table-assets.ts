@@ -69,6 +69,13 @@ export function useTableAssets(options: TableAssetOptions) {
     setAssetLifecycleReason("Managed from asset library");
   }
 
+  // An immediate token mutation can supersede the library refresh. Capture the
+  // authorized upload response now, preserving any newer copy and delivery URL.
+  function rememberUpload(asset: MapAsset) {
+    setSnapshot((current) => current.assets.some((item) => item.id === asset.id)
+      ? current : { ...current, assets: [...current.assets, asset] });
+  }
+
   async function uploadMap(file: File) {
     if (!selectedScene) throw new Error("Select a scene before uploading a map.");
     setStatus(`Uploading ${file.name} to ${selectedScene.name}...`);
@@ -128,7 +135,7 @@ export function useTableAssets(options: TableAssetOptions) {
         },
         async ({ asset, token }, request) => {
           completeAppendMutation(uploadScope, uploadAttempt);
-          if (blankCanvasDemoOpen) setSnapshot((current) => ({ ...current, assets: [...current.assets, asset] }));
+          rememberUpload(asset);
           options.applyTokensToSnapshot([token]);
           setStatus(`${targetToken.name} image updated`);
           if (!blankCanvasDemoOpen) await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
@@ -168,8 +175,8 @@ export function useTableAssets(options: TableAssetOptions) {
           const { asset } = result;
           saved = asset;
           const selected = realtimeSelectionRef.current.sceneId === targetSceneId;
+          rememberUpload(asset);
           if (blankCanvasDemoOpen) {
-            setSnapshot((current) => ({ ...current, assets: [...current.assets, asset] }));
             setCanvasAssetId(asset.id);
             setAssetStatus(`${asset.name} added locally`);
             if (setAsBackground && selected) await setSceneBackgroundFromAsset(asset);
