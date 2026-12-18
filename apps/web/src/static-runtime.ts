@@ -180,7 +180,13 @@ export async function startWebStaticRuntime(
     }
     proxyApiUpgrade(options.apiBaseUrl, request, socket, head, sockets);
   });
-  await new Promise<void>((resolve) => server.listen(port, host, resolve));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
   const address = server.address();
   if (!address || typeof address === "string")
     throw new Error("Web runtime did not bind to a TCP port");
