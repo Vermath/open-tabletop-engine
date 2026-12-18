@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { makeArchive, type CampaignArchive } from "@open-tabletop/core";
+import { makeArchive, type CampaignArchive, type User } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
-import { campaignIdsForArchiveConflicts, findArchiveConflicts } from "./archive-operations.js";
+import { campaignIdsForArchiveConflicts, findArchiveConflicts, upsertRecords, upsertUsers } from "./archive-operations.js";
 import { CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE } from "./archive-stream.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -12,6 +12,56 @@ const player = "usr_demo_player";
 const headers = (userId = gm, key = randomUUID() as string) => ({ "x-user-id": userId, "idempotency-key": key });
 
 describe("reviewed campaign imports", () => {
+  it("replaces the first matching row in place and appends new IDs once, in archive order", () => {
+    const first = { id: "existing", value: 1 };
+    const duplicate = { id: "existing", value: 2 };
+    const unchanged = { id: "unchanged", value: 3 };
+    const target = [first, duplicate, unchanged];
+    const incoming = [
+      { id: "new", value: 4 }, { id: first.id, value: 5 }, { id: "another", value: 6 },
+      { id: "new", value: 7 }, { id: first.id, value: 8 },
+    ];
+    expect(upsertRecords(target, incoming)).toBe(incoming.length);
+    expect(target).toEqual([incoming[4], duplicate, unchanged, incoming[3], incoming[2]]);
+    expect(target[0]).toBe(incoming[4]);
+    expect(target[2]).toBe(unchanged);
+    expect(target[3]).toBe(incoming[3]);
+  });
+
+  it("scans the host collection once when merging a long session", () => {
+    let reads = 0;
+    const target = Array.from({ length: 600 }, (_, i) => ({ get id() { reads++; return String(i); } }));
+    const incoming = Array.from({ length: 600 }, (_, i) => ({ id: String(i + 300) }));
+    expect(upsertRecords(target, [])).toBe(0);
+    expect(reads).toBe(0);
+    expect(upsertRecords(target, incoming)).toBe(600);
+    expect(reads).toBeLessThanOrEqual(600);
+    expect(target).toHaveLength(900);
+  });
+
+  it("retains host account controls even when a user occurs several times in an archive", () => {
+    const at = "2026-05-21T10:00:00.000Z";
+    const existing: User = {
+      id: "known", createdAt: at, updatedAt: at, displayName: "Former name",
+      passwordHash: "host-hash", passwordUpdatedAt: at, passwordResetRequired: false, serverAdmin: false,
+      mfa: { totpEnabledAt: at }, scim: { externalId: "host" },
+      disabledAt: at, disabledByUserId: gm, disabledReason: "Paused",
+    };
+    const fresh: User = { id: "new", displayName: "New player", createdAt: at, updatedAt: at, serverAdmin: true };
+    const target = [existing];
+    expect(upsertUsers(target, [
+      fresh, { ...fresh, id: existing.id, passwordHash: "archive-hash" },
+      { ...fresh, passwordHash: "later-hash", displayName: "New player renamed" },
+      { ...fresh, id: existing.id, displayName: "Current name" },
+    ])).toBe(4);
+    expect(target).toHaveLength(2);
+    expect(target[0]).toStrictEqual({ ...existing, displayName: "Current name" });
+    expect(target[1]).toMatchObject({ displayName: "New player renamed", passwordResetRequired: true });
+    expect(target[1]?.serverAdmin).toBeUndefined();
+    expect(target[1]?.passwordHash).toBeUndefined();
+    expect(fresh.serverAdmin).toBe(true);
+  });
+
   it("lets the configured web app preflight streamed confirmation and authenticates the upload before parsing", async () => {
     const app = await buildApp({ store: new MemoryStateStore() });
     const origin = "http://127.0.0.1:5173";

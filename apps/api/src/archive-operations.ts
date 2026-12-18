@@ -2111,40 +2111,52 @@ export function archiveReferenceProtection(
 }
 
 export function upsertUsers(target: User[], incoming: User[]): number {
-  for (const record of incoming) {
-    const index = target.findIndex((item) => item.id === record.id);
-    if (index >= 0) {
-      const existing = target[index];
-      if (!existing) throw new Error(`Existing user index was not found for archive user ${record.id}`);
-      const merged: User = {
-        ...record,
-        passwordHash: existing.passwordHash,
-        serverAdmin: existing.serverAdmin,
-        mfa: existing.mfa,
-        scim: existing.scim,
-        disabledAt: existing.disabledAt,
-        disabledByUserId: existing.disabledByUserId,
-        disabledReason: existing.disabledReason,
-        passwordUpdatedAt: existing.passwordUpdatedAt,
-        passwordResetRequired: existing.passwordResetRequired
-      };
-      target[index] = merged;
-    } else {
+  return upsertRecords(target, incoming, (record, existing) => {
+    if (!existing) {
       const imported: User = { ...record, serverAdmin: undefined };
       if (!imported.passwordHash) imported.passwordResetRequired = true;
-      target.push(imported);
+      return imported;
     }
-  }
-  return incoming.length;
+    return {
+      ...record,
+      passwordHash: existing.passwordHash,
+      serverAdmin: existing.serverAdmin,
+      mfa: existing.mfa,
+      scim: existing.scim,
+      disabledAt: existing.disabledAt,
+      disabledByUserId: existing.disabledByUserId,
+      disabledReason: existing.disabledReason,
+      passwordUpdatedAt: existing.passwordUpdatedAt,
+      passwordResetRequired: existing.passwordResetRequired
+    };
+  });
 }
 
-export function upsertRecords<T extends { id: string }>(target: T[], incoming: T[]): number {
+export function upsertRecords<T extends { id: string }>(
+  target: T[],
+  incoming: T[],
+  merge?: (record: T, existing: T | undefined) => T,
+): number {
+  if (!incoming.length) return 0;
+  // Index only the requested IDs. Preserve the first matching slot even on
+  // older stores with duplicates, and append new rows in archive order.
+  const positions = new Map<string, number>();
+  for (const record of incoming) positions.set(record.id, -1);
+  let missing = positions.size;
+  for (let i = 0; missing > 0 && i < target.length; i++) {
+    const id = target[i]!.id;
+    if (positions.get(id) !== -1) continue;
+    positions.set(id, i);
+    missing--;
+  }
   for (const record of incoming) {
-    const index = target.findIndex((item) => item.id === record.id);
+    const index = positions.get(record.id)!;
+    const row = merge ? merge(record, index >= 0 ? target[index] : undefined) : record;
     if (index >= 0) {
-      target[index] = record;
+      target[index] = row;
     } else {
-      target.push(record);
+      positions.set(record.id, target.length);
+      target.push(row);
     }
   }
   return incoming.length;
