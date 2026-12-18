@@ -23,6 +23,22 @@ self.addEventListener("activate", event => {
   })());
 });
 
+// A gateway outage can return a real HTTP response even though the host is
+// down. Keep access denials and application errors visible to the browser.
+async function loadDocument(request) {
+  let response, failure;
+  try {
+    response = await fetch(request);
+    if (![502, 503, 504].includes(response.status)) return response;
+  } catch (error) {
+    failure = error;
+  }
+  const offline = await caches.match("/offline.html", { cacheName }).catch(() => undefined);
+  if (offline) return offline;
+  if (response) return response;
+  throw failure;
+}
+
 self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -30,11 +46,7 @@ self.addEventListener("fetch", event => {
   if (url.origin !== self.location.origin || url.search) return;
   const path = url.pathname;
   if (request.mode === "navigate" && (path === "/" || path === "/index.html" || path === "/offline.html")) {
-    event.respondWith(fetch(request).catch(async error => {
-      const sheet = await caches.match("/offline.html", { cacheName });
-      if (!sheet) throw error;
-      return sheet;
-    }));
+    event.respondWith(loadDocument(request));
   } else if (files.has(path) && path !== "/offline.html") {
     event.respondWith(caches.match(path, { cacheName }).then(hit => hit || fetch(request)));
   }
