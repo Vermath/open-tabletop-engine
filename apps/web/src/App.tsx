@@ -407,7 +407,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const snapshotRef = useRef(snapshot);
   useLayoutEffect(() => { snapshotRef.current = snapshot; }, [snapshot]);
   realtimeSelectionRef.current = { campaignId, sceneId, userId: currentUserId };
-  const realtimeConnectionKey = snapshotReady ? realtimeConnectionIdentity({ blankCanvasDemoOpen, campaignId, sessionToken, userId: currentUserId, sessionEpoch: sessionTransportEpoch }) : null;
+  const [openingScope, setOpeningScope] = useState<Snapshot["membershipScope"]>();
+  const restoring = launch.kind === "restore" && loadPhase === "opening";
+  const canSubscribe = snapshotReady || (restoring && openingScope?.campaignId === campaignId &&
+    openingScope.userId === currentUserId && openingScope.sessionEpoch === sessionTransportEpoch);
+  const realtimeConnectionKey = canSubscribe ? realtimeConnectionIdentity({ blankCanvasDemoOpen, campaignId, sessionToken, userId: currentUserId, sessionEpoch: sessionTransportEpoch }) : null;
 
   const selectedCampaign = snapshot.campaigns.find((campaign) => campaign.id === campaignId);
   const activeOrganizationId = snapshot.session?.organization?.id ?? snapshot.session?.session?.activeOrganizationId ?? snapshot.organizations[0]?.id ?? "";
@@ -742,11 +746,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     let next: Snapshot;
     for (;;) {
       try {
-        next = await loadSnapshot(nextCampaignId, nextSceneId);
+        next = await loadSnapshot(nextCampaignId, nextSceneId, restoring ? scope => {
+          if (read.current() && stillHere()) setOpeningScope(scope);
+        } : undefined);
         if (options.selectSceneOnLoad) await preloadWorkspaceScene(next, nextSceneId);
       } catch (error) {
         if (!stillHere()) return snapshotRef.current;
         if (read.current()) {
+          if (restoring) setOpeningScope(undefined);
           setLoadPhase(phase => phase === "switching" ? "retry" : phase);
           throw error;
         }
@@ -783,6 +790,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const ownedCharacter = playerEntering ? next.tokens.find((item) => item.sceneId === resolvedSceneId && !item.hidden && (item.layer ?? "player") === "player" && next.actors.some((actor) => actor.id === item.actorId && actor.type === "character" && actor.ownerUserId === requestUserId)) : undefined;
     const firstLoadToken = !snapshotReady && scene ? ownedCharacter ?? next.tokens.find((item) => item.sceneId === scene.id) : undefined;
     reconcileBoardSelection(next.tokens, ownedCharacter, firstLoadToken);
+    if (restoring) setOpeningScope(undefined);
     setLoadPhase("ready");
     if (options.syncStatus !== false) setStatus("Synced");
     return next;

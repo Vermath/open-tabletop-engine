@@ -1,9 +1,9 @@
-import { useEffect, useEffectEvent, useMemo, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { Snapshot } from "./api.js";
 import type { usePlayerPresentation } from "./presentation.js";
 import { realtimeReconnectDelayMs, startRealtimeConnection, type RealtimeUiState } from "./realtime-connection.js";
 import { createRealtimeHandlers, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
-import { parseRealtimePayload, realtimeSequenceDecision, updatePresenceRoster } from "./realtime-sequence.js";
+import { openingRealtime, parseRealtimePayload, realtimeSequenceDecision, updatePresenceRoster } from "./realtime-sequence.js";
 import { errorMessage, formatDuration } from "./sheet-format.js";
 import { tableCallLink } from "./table-call/link.js";
 import { createTableSignals } from "./table-signals.js";
@@ -42,6 +42,8 @@ export function useLiveConnection(options: LiveConnectionOptions) {
   const handleBoardCaptureEvent = useEffectEvent(options.handleBoardCaptureEvent);
   const applyRealtimeEvent = useEffectEvent(options.applyRealtimeEvent);
   const receivePresentation = useEffectEvent(presentation.receive);
+  const opening = useRef<{ receive(message: unknown): void; resume(): void }>(undefined);
+  const phase = useEffectEvent((key: string) => key !== options.connectionKey ? "stale" : options.snapshotReady ? "ready" : "opening");
   useEffect(() => {
     if (!connectionKey) {
       setRealtimeUiState("idle");
@@ -60,6 +62,7 @@ export function useLiveConnection(options: LiveConnectionOptions) {
     });
 
     function invalidateSync() {
+      opening.current = undefined;
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       retryTimer = undefined;
       generation += 1;
@@ -73,6 +76,16 @@ export function useLiveConnection(options: LiveConnectionOptions) {
       setRealtimeUiState("syncing");
       report(reason);
       void sync(generation, 0);
+    }
+
+    function finishOpen(reconnected: boolean, pending?: ReturnType<typeof openingRealtime>) {
+      if (reconnected) return beginSync("Realtime reconnected - refreshing shared table state");
+      const initial = pending?.afterSnapshot(sequence.current);
+      if (initial?.needsRefresh) return beginSync("Catching up on changes made while opening the table");
+      const presences = initial?.presences;
+      if (presences) setSnapshot(current => current.membershipScope?.campaignId === campaignId ? { ...current, presences } : current);
+      setRealtimeUiState("connected");
+      void realtimeHandlers.onOpen(false);
     }
 
     function dispatch(message: unknown, replaying = false) {
@@ -123,18 +136,20 @@ export function useLiveConnection(options: LiveConnectionOptions) {
       apiBase, origin: window.location.origin, campaignId, sessionToken,
       activeSceneId: () => selection.current.sceneId || undefined,
       onOpen: ({ reconnected, dismissPresentation, sendSignal, sendCall }) => {
-        if (cancelled) return;
+        if (cancelled || phase(connectionKey) === "stale") return;
         presentation.connect(dismissPresentation);
         tableSignals.connect(sendSignal);
         callLink.connect(sendCall);
-        if (reconnected) return beginSync("Realtime reconnected - refreshing shared table state");
-        setRealtimeUiState("connected");
-        void realtimeHandlers.onOpen(false);
+        if (phase(connectionKey) === "ready") return finishOpen(reconnected);
+        const pending = openingRealtime(campaignId);
+        opening.current = { receive: pending.receive, resume: () => finishOpen(reconnected, pending) };
+        setRealtimeUiState("syncing");
       },
       onMessage: (data) => {
-        if (cancelled) return;
+        if (cancelled || phase(connectionKey) === "stale") return;
         const message = parseRealtimePayload(data);
-        if (callLink.receive(message) || tableSignals.receive(message, resyncing) || receivePresentation(message)) return;
+        if (callLink.receive(message) || tableSignals.receive(message, resyncing || !!opening.current) || receivePresentation(message)) return;
+        if (opening.current) return opening.current.receive(message);
         dispatch(message);
       },
       onUnavailable: () => {
@@ -157,5 +172,11 @@ export function useLiveConnection(options: LiveConnectionOptions) {
       stop();
     };
   }, [connectionKey, tableSignals, callLink]);
+  useEffect(() => {
+    if (!options.snapshotReady || !opening.current) return;
+    const { resume } = opening.current;
+    opening.current = undefined;
+    resume();
+  }, [connectionKey, options.snapshotReady]);
   return { realtimeUiState, tableSignals, callLink };
 }

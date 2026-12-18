@@ -743,6 +743,8 @@ describe("loadSnapshot", () => {
   });
 
   it("opens a workspace and a campaign in two authenticated reads", async () => {
+    vi.resetModules();
+    const api = await import("./api.js");
     const organization = { id: "org_demo", name: "Active workspace" };
     const organizationMembers = [{ id: "member_1" }];
     const organizationInvites = [{ id: "inv_1", status: "pending" }];
@@ -752,13 +754,43 @@ describe("loadSnapshot", () => {
       bundled: bundledSnapshotResources()
     });
 
-    const snapshot = await loadSnapshot("camp_demo");
+    const selected = vi.fn((_scope: unknown) => {
+      expect(requests).toEqual(["/api/v1/auth/session?include=workspace"]);
+    });
+    const snapshot = await api.loadSnapshot("camp_demo", undefined, selected);
 
+    expect(selected).toHaveBeenCalledExactlyOnceWith(snapshot.membershipScope);
     expect(snapshot.session).toEqual(session);
     expect(snapshot.workspaceDefaults).toEqual(organization);
     expect(snapshot.organizationMembers).toEqual(organizationMembers);
     expect(snapshot.organizationInvites).toEqual(organizationInvites);
     expect(requests).toEqual(["/api/v1/auth/session?include=workspace", "/api/v1/campaigns/camp_demo/snapshot"]);
+  });
+
+  it("does not open an early subscription for a fallback destination or another account", async () => {
+    vi.resetModules();
+    const api = await import("./api.js");
+    const selected = vi.fn();
+    const bundled = bundledSnapshotResources();
+    mockLoadSnapshotFetch({ bundled });
+    await api.loadSnapshot("camp_missing", undefined, selected);
+    mockLoadSnapshotFetch({ session: { ...sessionFixture(), user: { id: "other" } }, bundled });
+    await api.loadSnapshot("camp_demo", undefined, selected);
+    expect(selected).not.toHaveBeenCalled();
+  });
+
+  it("ignores an early subscription callback after the same user signs in again", async () => {
+    vi.resetModules();
+    const api = await import("./api.js");
+    const selected = vi.fn();
+    mockLoadSnapshotFetch({ bundled: bundledSnapshotResources() });
+    const request = fetch;
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url).includes("/auth/session")) api.storeSession({ user: sessionFixture().user } as Parameters<typeof api.storeSession>[0]);
+      return request(url, init);
+    });
+    await api.loadSnapshot("camp_demo", undefined, selected);
+    expect(selected).not.toHaveBeenCalled();
   });
 
   it.each(["owner", "admin", "server admin", "member"])("limits legacy invitation reads to managers of the current workspace (%s)", async (role) => {

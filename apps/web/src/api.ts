@@ -3602,7 +3602,7 @@ export function createEmptySnapshot(): Snapshot {
   };
 }
 
-export async function loadSnapshot(campaignId?: string, sceneId?: string): Promise<Snapshot> {
+export async function loadSnapshot(campaignId?: string, sceneId?: string, onCampaignSelected?: (scope: NonNullable<Snapshot["membershipScope"]>) => void): Promise<Snapshot> {
   const snapshotHeaders = await sessionHeaders();
   const snapshotSessionEpoch = getSessionTransportEpoch();
   const snapshotGet = async <T,>(path: string): Promise<T> => {
@@ -3639,6 +3639,12 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
       campaigns,
       assetStorage: undefined
     };
+  }
+  const membershipScope = { campaignId: selectedCampaignId, userId: session.user.id, sessionEpoch: snapshotSessionEpoch };
+  // The authenticated campaign list can start a subscription. A fallback
+  // destination or a changed credential must wait for the complete snapshot.
+  if (onCampaignSelected && selectedCampaignId === campaignId && getSessionTransportEpoch() === snapshotSessionEpoch && getSessionUserId() === session.user.id) {
+    onCampaignSelected(membershipScope);
   }
   const snapshotQuery = new URLSearchParams();
   if (sceneId) snapshotQuery.set("sceneId", sceneId);
@@ -3697,7 +3703,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
     organizationInvites,
     campaigns,
     members,
-    membershipScope: { campaignId: selectedCampaignId, userId: session.user.id, sessionEpoch: snapshotSessionEpoch },
+    membershipScope,
     presences: campaignSnapshot.presences,
     eventSequence: campaignSnapshot.eventSequence ?? 0,
     realtimeRecovery: campaignSnapshot.realtimeRecovery ?? "refetch_snapshot_on_gap",

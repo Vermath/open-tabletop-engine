@@ -47,6 +47,29 @@ export function realtimeSequenceDecision(data: unknown, lastSequence: number): R
   return { kind: "gap", event, expectedSequence, sequence };
 }
 
+/** A slow first read must not retain table payloads or start competing reads.
+ * Keep only the live roster and the newest sequence the server has announced. */
+export function openingRealtime(campaignId: string) {
+  let latest = 0;
+  let presences: CampaignPresence[] | undefined;
+  return {
+    receive(message: unknown) {
+      const decision = realtimeSequenceDecision(message, latest);
+      if (decision.kind === "presence") {
+        const { envelope } = decision;
+        if (envelope.campaignId !== campaignId) return;
+        if (decision.needsRefresh) latest = envelope.eventSequence!;
+        if (presences || envelope.type === "presence.snapshot") presences = applyPresenceEnvelope(presences ?? [], envelope);
+      } else if (decision.kind === "contiguous" || decision.kind === "gap") {
+        latest = decision.sequence;
+      }
+    },
+    afterSnapshot(sequence: number) {
+      return { needsRefresh: latest > sequence, presences };
+    }
+  };
+}
+
 function presenceForEnvelope(envelope: RealtimePresenceEnvelope): CampaignPresence | undefined {
   return envelope.presence?.campaignId === envelope.campaignId ? envelope.presence : undefined;
 }
