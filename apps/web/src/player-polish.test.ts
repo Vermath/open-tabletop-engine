@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { workspaceInspectorTabs } from "./workspace-ui-constants.js";
+
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
 const advancementSource = readFileSync(resolve(__dirname, "use-character-advancement.tsx"), "utf8");
 const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
@@ -62,7 +64,7 @@ describe("player seat polish", () => {
     expect(appSource).toContain('if (canUseAiAgent) commands.push({ id: "action:ai-agent"');
     expect(appSource).toContain('{canUseAiAgent && (');
     expect(appSource).toContain('{canUseAiAgent && aiAgentOpen && (');
-    expect(appSource).toContain('? ["actors", "compendium", "handouts", "journal", "search", "chat", "combat"]');
+    expect(workspaceInspectorTabs.live).toEqual(["actors", "compendium", "handouts", "journal", "search", "chat", "combat"]);
   });
 
   it("marks the current and next token with shape-aware, non-color-only turn cues", () => {
