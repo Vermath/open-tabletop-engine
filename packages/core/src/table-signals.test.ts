@@ -6,6 +6,17 @@ import type { MapSketch } from "./table-signals.js";
 const cast = { kind: "effect", effect: "fire", sceneId: "scene", from: { x: 0, y: 25 }, to: { x: 10, y: 50 } } as const;
 const sketch: MapSketch = { kind: "sketch", sceneId: cast.sceneId, color: "#719abe", points: [cast.from, cast.to] };
 describe("table signal vocabulary", () => {
+  it("prompts a camera move using a point and zoom only", () => {
+    const spot = { kind: "spotlight", sceneId: "scene", at: cast.to, zoom: 2 } as const;
+    const scene = { id: "scene", width: 10, height: 50 };
+    expect(parseTableSignal({ ...spot, name: "Secret", at: { ...spot.at, token: "hidden" } })).toEqual(spot);
+    expect(castFitsScene(spot, scene)).toBe(true);
+    expect(castFitsScene(spot, { ...scene, id: "other" })).toBe(false);
+    expect(castFitsScene(spot, { ...scene, height: 49 })).toBe(false);
+    for (const zoom of [.49, 6.01, Infinity, NaN, "1", null]) expect(parseTableSignal({ ...spot, zoom })).toBeUndefined();
+    for (const at of [undefined, [], { x: 0, y: -1 }, { x: NaN, y: 1 }]) expect(parseTableSignal({ ...spot, at })).toBeUndefined();
+  });
+
   it("copies only bounded sketch coordinates and six-digit colors", () => {
     const parsed = parseTableSignal({ ...sketch, displayName: "no", label: "no", points: [{ ...cast.from, tokenId: "no" }, cast.to] });
     expect(parsed).toEqual(sketch);

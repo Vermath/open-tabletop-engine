@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties }
 import { createPortal } from "react-dom";
 import { Flame, Heart, Laugh, Leaf, Lightbulb, Orbit, PartyPopper, Skull, Snowflake, Sparkles, X, Zap, type LucideIcon } from "lucide-react";
 import { mapEffects, tableReactions, type LiveTableSignal, type MapEffect, type TableReaction } from "@open-tabletop/core";
+import { MapViews } from "./map-views.js";
 import type { TableSignals } from "./table-signals.js";
 import { castColors } from "./spell-painter.js";
 import "./table-effects.css";
@@ -59,11 +60,12 @@ function SignalToasts({ table, sceneId }: { table: TableSignals; sceneId?: strin
 interface Props {
   table: TableSignals;
   canSend: boolean;
+  canDirect?: boolean;
   sceneId?: string;
   showMap?: () => void;
 }
 
-export function TableEffects({ table, canSend, sceneId, showMap }: Props) {
+export function TableEffects({ table, canSend, canDirect, sceneId, showMap }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { muted, connected, aim } = useSyncExternalStore(table.observe, table.state, table.state);
   const disabled = muted || !connected || !canSend;
@@ -102,7 +104,9 @@ export function TableEffects({ table, canSend, sceneId, showMap }: Props) {
       </div>
       <p>{!connected ? "Reconnect to use reactions and effects." : !canSend ? "Your role can watch, but can't send reactions or effects."
         : !sceneId ? "Open a scene to cast an effect." : "Tap for a burst or drag to aim. Only people who can see both points see the cast. Effects never change the game."}</p>
-      <label><input type="checkbox" checked={muted} onChange={(event) => table.mute(event.target.checked)}/> Hide reactions, effects and sketches for me</label>
+      {sceneId && <MapViews table={table} sceneId={sceneId} canDirect={Boolean(canDirect && canSend)}
+        disabled={disabled} close={close} showMap={showMap}/>}
+      <label><input type="checkbox" checked={muted} onChange={(event) => table.mute(event.target.checked)}/> Hide reactions, effects, spotlights and sketches for me</label>
     </dialog>
     {typeof document !== "undefined" && <SignalToasts key={sceneId} table={table} sceneId={sceneId}/>}
   </>;

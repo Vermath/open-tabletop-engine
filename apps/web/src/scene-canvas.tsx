@@ -5,6 +5,7 @@ import type { Actor, FogMode, MapAsset, Scene, SceneAnnotation, SceneAnnotationK
 import { assetBlobUrl } from "./api.js";
 import { isMapVideoMimeType, isSceneWeather, snapScenePointToGrid } from "@open-tabletop/core";
 import { MapEffects } from "./map-effects.js";
+import { boardCamera } from "./map-camera.js";
 import { PartySketches } from "./sketch/marks.js";
 import { drawingUnderPoint, type DrawingStyle } from "./sketch/stroke.js";
 import { createPointerFrame } from "./board-pointer-frame.js";
@@ -822,6 +823,13 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     pointerSelectedTokenRef.current = null;
   }, [tokenPointer, menuScope, props.activeTokenLayer, props.readOnly, props.visionPreviewLabel, props.canMoveToken,
     props.canResizeToken, props.annotationTool, props.fogBrushMode, props.scene.width, props.scene.height, calibrationActive]);
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const board = boardRef.current;
+    if (!props.tableSignals || !viewport || !board || props.readOnly || props.visionPreviewLabel) return;
+    return props.tableSignals.camera.attach(boardCamera(props.scene, viewport, board, () => zoomRequestRef.current, requestZoom));
+  }, [props.tableSignals, props.scene.id, props.scene.width, props.scene.height, props.scene.backgroundAssetId, props.readOnly, props.visionPreviewLabel]);
 
   const frame = props.boardFrame;
   useLayoutEffect(() => {

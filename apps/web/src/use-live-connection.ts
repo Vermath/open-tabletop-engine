@@ -31,7 +31,7 @@ export function useLiveConnection(options: LiveConnectionOptions) {
   const { apiBase, campaignId, userId, sessionToken, connectionKey, selection, sequence, presentation, setSnapshot, setStatus } = options;
   const [realtimeUiState, setRealtimeUiState] = useState<RealtimeUiState>("idle");
   const callLink = useMemo(() => tableCallLink(campaignId), [connectionKey, campaignId, userId]);
-  const tableSignals = useMemo(() => createTableSignals(campaignId, userId, setStatus), [connectionKey, campaignId, userId, setStatus]);
+  const tableSignals = useMemo(() => createTableSignals(campaignId, userId, setStatus, apiBase), [connectionKey, campaignId, userId, setStatus, apiBase]);
   // Realtime can connect before the campaign loads, or keep retrying while
   // the host is down. Leave startup errors and offline recovery actions intact.
   const report = useEffectEvent((next: SetStateAction<string>) => {

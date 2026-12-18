@@ -28,7 +28,7 @@ export function LiveTableActions({ snapshot, member, canManage, canRoll, onRefre
   const reactions = member.permissions.includes("chat.read");
   if (!reactions && !canManage && !requests.length && tools?.campaignId !== campaignId) return null;
   return <div className="live-table-actions" role="group" aria-label="Live table actions">
-    {reactions && <TableEffects table={table} canSend={member.permissions.includes("chat.write")} sceneId={sceneId} showMap={showMap} />}
+    {reactions && <TableEffects table={table} canSend={member.permissions.includes("chat.write")} canDirect={member.permissions.includes("scene.update")} sceneId={sceneId} showMap={showMap} />}
     {(canManage || requests.length > 0) && <DeferredPanel label="party rolls">
       <LazyPartyRollPanel campaignId={campaignId} currentUserId={userId} canManage={canManage} requests={requests} onRefresh={onRefresh} />
     </DeferredPanel>}
