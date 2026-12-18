@@ -1,33 +1,41 @@
-import { hashStableJson } from "./stable-json.js";
+import { cloneRecord, hashStableJson } from "./stable-json.js";
 import type { CharacterExport, CharacterFile, CharacterImportDraft, CharacterImportPreview } from "@open-tabletop/api-contracts";
 import { createTimestamped, projectCharacterDraft, type Actor, type Item } from "@open-tabletop/core";
-import type { CharacterImportInput, CharacterImportResult } from "@open-tabletop/system-sdk";
+import type { CharacterImportInput, CharacterImportResult, CharacterTemplate } from "@open-tabletop/system-sdk";
+import { characterImportForSystem, compendiumEntryForSystem, systemSheet } from "./system-catalog.js";
 
-type Catalog = (systemId: string, entryId: string) => { type: string } | undefined;
-
-interface ImportRuntime {
-  characterImportForSystem(systemId: string, input: CharacterImportInput): CharacterImportResult;
-  createImportedItems(campaignId: string, actor: Actor, imported: CharacterImportResult): Item[];
-  systemSheet(actor: Actor, items: Item[]): { data: Record<string, unknown> };
-  compendiumEntryForSystem: Catalog;
+export function createTemplateItems(campaignId: string, actor: Actor, template: Pick<CharacterTemplate, "systemId" | "items">): Item[] {
+  return template.items.flatMap((templateItem) => {
+    const entry = compendiumEntryForSystem(template.systemId, templateItem.entryId);
+    if (!entry || entry.type === "condition") return [];
+    const data = {
+      ...cloneRecord(entry.data),
+      ...(templateItem.data ? cloneRecord(templateItem.data) : {}),
+      compendiumId: entry.id,
+      quantity: templateItem.quantity ?? 1,
+    };
+    return [createTimestamped("itm", {
+      campaignId, systemId: template.systemId, actorId: actor.id, type: entry.type, name: entry.name, data,
+    }) satisfies Item];
+  });
 }
 
 /** Only catalog identifiers leave the campaign, never custom descriptions, grants or asset URLs. */
 export function exportCharacter(
-  actor: Actor, items: Item[], sheetData: Record<string, unknown>, catalog: Catalog,
+  actor: Actor, items: Item[], sheetData: Record<string, unknown>,
 ): CharacterExport {
   const warnings: string[] = [];
   const systemId = actor.systemId;
   const entries = items.flatMap((item) => {
     const id = item.data.compendiumId;
     if (item.systemId !== systemId || item.actorId !== actor.id || item.campaignId !== actor.campaignId ||
-        typeof id !== "string" || catalog(systemId, id)?.type !== item.type) return [];
+        typeof id !== "string" || compendiumEntryForSystem(systemId, id)?.type !== item.type) return [];
     return [{ entryId: id, quantity: item.data.quantity ?? 1, equipped: item.data.equipped }];
   });
   const { draft, omitted } = projectCharacterDraft({
     name: actor.name, data: actor.data, items: entries, calculated: sheetData
   }, systemId);
-  draft.conditions = draft.conditions.filter((id) => catalog(systemId, id)?.type === "condition");
+  draft.conditions = draft.conditions.filter((id) => compendiumEntryForSystem(systemId, id)?.type === "condition");
   const skipped = items.length - draft.items.length;
   if (skipped) warnings.push(`${skipped} item${skipped === 1 ? "" : "s"} left out. Only supported catalog entries can move between games.`);
   if (Array.isArray(actor.data.conditions) && actor.data.conditions.length !== draft.conditions.length) {
@@ -77,7 +85,7 @@ function compareFields(source: CharacterImportDraft, result: CharacterFile): Cha
 
 /** Build the exact actor and inventory used by commit. A rehearsal touches no campaign records. */
 export function prepareCharacterImport(
-  runtime: ImportRuntime, campaignId: string, systemId: string, ownerUserId: string | undefined, input: CharacterImportInput, reviewed: boolean,
+  campaignId: string, systemId: string, ownerUserId: string | undefined, input: CharacterImportInput, reviewed: boolean,
 ): { error: string } | { actor: Actor; items: Item[]; imported: CharacterImportResult; preview?: CharacterImportPreview } {
   let source: CharacterImportDraft | undefined;
   let omitted: string[] = [];
@@ -90,14 +98,14 @@ export function prepareCharacterImport(
       return { error: error instanceof Error ? error.message : "Invalid character data." };
     }
   }
-  const imported = runtime.characterImportForSystem(systemId, source ?? input);
+  const imported = characterImportForSystem(systemId, source ?? input);
   if (source?.data.feats) imported.data.feats = source.data.feats;
   if (typeof source?.data.xp === "number") imported.data.xp = Math.max(0, Math.floor(source.data.xp));
   const actor = createTimestamped("act", {
     campaignId, systemId: imported.systemId, ownerUserId, type: imported.actorType,
     name: imported.name, data: structuredClone(imported.data), permissions: {}
   }) satisfies Actor;
-  const items = runtime.createImportedItems(campaignId, actor, imported);
+  const items = createTemplateItems(campaignId, actor, imported);
   if (!source) return { actor, items, imported };
 
   // Unsupported ids and condition references can disappear during normalization.
@@ -112,8 +120,8 @@ export function prepareCharacterImport(
 
   let file: CharacterFile;
   try {
-    const sheet = runtime.systemSheet(actor, items);
-    file = exportCharacter(actor, items, sheet.data, runtime.compendiumEntryForSystem).file;
+    const sheet = systemSheet(actor, items);
+    file = exportCharacter(actor, items, sheet.data).file;
   } catch {
     return { error: "The resulting character exceeds the portable format limits. Reduce the number of entries and review again." };
   }

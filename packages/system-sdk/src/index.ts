@@ -9316,31 +9316,36 @@ export function applyDnd5eSrdRest(actor: Actor, restType: SystemRestType, option
   };
 }
 
+function fantasySheet(actor: Actor, items: Item[], fields: Pick<GenericFantasySheet, "data" | "quickRolls" | "conditions">): GenericFantasySheet {
+  const inventory: Item[] = [];
+  const spells: Item[] = [];
+  for (const item of items) {
+    if (item.actorId !== actor.id) continue;
+    if (item.type === "spell") spells.push(item);
+    else inventory.push(item);
+  }
+  return { actorId: actor.id, summary: summarizeActor(actor), ...fields, inventory, spells };
+}
+
 export function genericFantasySheet(actor: Actor, items: Item[] = []): GenericFantasySheet {
-  return {
-    actorId: actor.id,
-    summary: summarizeActor(actor),
+  return fantasySheet(actor, items, {
     data: actor.data,
     quickRolls: genericFantasyQuickRolls(actor, items),
-    conditions: genericFantasyActorConditions(actor),
-    inventory: items.filter((item) => item.actorId === actor.id && item.type !== "spell"),
-    spells: items.filter((item) => item.actorId === actor.id && item.type === "spell")
-  };
+    conditions: genericFantasyActorConditions(actor)
+  });
 }
 
 export function dnd5eSrdSheet(actor: Actor, items: Item[] = []): GenericFantasySheet {
-  const sheet = genericFantasySheet(actor, items);
   const armorClassDetails = dnd5eSrdArmorClass(actor, items);
   const armorClassData = dnd5eSrdArmorClassSheetData(actor, armorClassDetails);
   const speedDetails = dnd5eSrdSpeed(actor, items);
   const hitDicePools = dnd5eSrdHitDicePools(actor);
   const hitDicePoolSummary = hitDicePools.length > 0 ? hitDicePools.map((pool) => `${pool.max}${pool.size}`).join(" + ") : undefined;
-  return {
-    ...sheet,
-    data: { ...sheet.data, ...armorClassData, effectiveSpeed: speedDetails.value, speedDetails, ...(hitDicePoolSummary ? { hitDicePoolSummary } : {}) },
+  return fantasySheet(actor, items, {
+    data: { ...actor.data, ...armorClassData, effectiveSpeed: speedDetails.value, speedDetails, ...(hitDicePoolSummary ? { hitDicePoolSummary } : {}) },
     quickRolls: dnd5eSrdQuickRolls(actor, items),
     conditions: dnd5eSrdActorConditions(actor)
-  };
+  });
 }
 
 export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = []): ActorCalculationExplanation {

@@ -1,3 +1,4 @@
+import { calculationOverrideContextForActor, systemSheetForStore, systemQuickRollsForStore, systemActionOptions } from "./actor-runtime.js";
 import { configuredBrowserOrigins, requestBrowserOrigins } from "./request-origin.js";
 import { type OidcProviderConfig, type OidcDiscoveryDocument, oidcProviderConfig, oidcHttpSecurityOptions, discoverOidc } from "./oidc-provider.js";
 import { serverAdminUserIds, serverAdminRuntimePosture, legacyUserHeaderEnabled, publicAuthRuntimeConfig } from "./auth-runtime-config.js";
@@ -40,13 +41,20 @@ import {
   DEFAULT_SYSTEM_ID,
   UnsupportedSystemCapabilityError,
   hasSystemRuntimeCapability,
-  assertSystemRuntimeCapability,
   characterTemplatesForSystem,
-  characterImportForSystem,
   compendiumEntriesForSystem,
   compendiumEntryForSystem,
   encounterThreatsForSystem,
-  encounterPlanForSystem
+  encounterPlanForSystem,
+  systemSheet,
+  systemQuickRolls,
+  systemActionFormula,
+  useSystemAction,
+  applySystemCondition,
+  removeSystemCondition,
+  advancementOptionsForActor,
+  applySystemAdvancement,
+  applySystemRest
 } from "./system-catalog.js";
 import { registerAdminAuditRoutes } from "./admin-audit-routes.js";
 import { registerAdminSystemRoutes } from "./admin-system-routes.js";
@@ -101,7 +109,7 @@ import { requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRe
 import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
 import { type ServerAuditLogInput, appendServerAuditLog } from "./server-audit.js";
 import { campaignCharacterClaimRoster, characterClaimOption } from "./character-claims.js";
-import { exportCharacter, prepareCharacterImport } from "./character-portability.js";
+import { createTemplateItems, exportCharacter, prepareCharacterImport } from "./character-portability.js";
 import { supportsCharacterFiles } from "@open-tabletop/core";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { dnd5eSrdMonsterCatalog } from "@open-tabletop/system-sdk";
@@ -279,7 +287,6 @@ import {
   DND_5E_SRD_SYSTEM_ID,
   applyDnd5eSrdAdvancement,
   applyDnd5eSrdCombatVitals,
-  applyDnd5eSrdCondition,
   applyDnd5eSrdFeat,
   applyDnd5eSrdMulticlassLevel,
   dnd5eSrdAdvancementClassName,
@@ -300,18 +307,6 @@ import {
   dnd5eSrdWeaponMasteryChoiceCount,
   dnd5eSrdWeaponMasteryEligibleWeaponIds,
   dnd5eSrdXpProgress,
-  applyDnd5eSrdRest,
-  applyGenericFantasyAdvancement,
-  applyGenericFantasyCondition,
-  applyGenericFantasyRest,
-  applyMysticNoirAdvancement,
-  applyMysticNoirCondition,
-  applyMysticNoirRest,
-  applyStellarFrontiersAdvancement,
-  applyStellarFrontiersCondition,
-  applyStellarFrontiersRest,
-  dnd5eSrdActionFormula,
-  dnd5eSrdAdvancementOptions,
   dnd5eSrdAdvancementSpells,
   dnd5eSrdApplyCharacterOrigins,
   dnd5eSrdDeathSaveChatSuffix,
@@ -325,32 +320,11 @@ import {
   dnd5eSrdEquipmentPurchase,
   dnd5eSrdInitiativeRoll,
   dnd5eSrdMonsterActorData,
-  dnd5eSrdQuickRolls,
-  dnd5eSrdSheet,
-  genericFantasyActionFormula,
-  genericFantasyAdvancementOptions,
-  genericFantasyQuickRolls,
-  genericFantasySheet,
-  mysticNoirAdvancementOptions,
-  mysticNoirQuickRolls,
-  mysticNoirSheet,
-  removeDnd5eSrdCondition,
-  removeGenericFantasyCondition,
-  removeMysticNoirCondition,
-  removeStellarFrontiersCondition,
   resolveDnd5eSrdAction,
   resolveDnd5eSrdConcentrationDamage,
-  stellarFrontiersAdvancementOptions,
-  stellarFrontiersQuickRolls,
-  stellarFrontiersSheet,
   spendDnd5eSrdHeroicInspiration,
   summarizeActor,
-  useDnd5eSrdAction,
-  useGenericFantasyAction,
-  useMysticNoirAction,
-  useStellarFrontiersAction,
   type CharacterImportInput,
-  type CharacterImportResult,
   type CharacterTemplate,
   type EncounterThreatSelection,
   type RulesActionResolutionResult,
@@ -358,7 +332,6 @@ import {
   type Dnd5eSrdWeaponMasteryUse,
   type Dnd5eSrdTacticalMindCheck,
   type SystemActionUseResult,
-  type SystemActionUseOptions,
   type SystemRestOptions,
   type SystemRestResult,
   type SystemRestType,
@@ -433,7 +406,7 @@ import { migrateDnd5eSrdStoredArmorClassIntent } from "./dnd-armor-class-intent.
 import { campaignWebhookEnvelope, campaignWebhookEnvelopeFromDelivery, campaignWebhookEventTypes, campaignWebhookSignedRequest, createCampaignWebhookTransport, isCampaignWebhookEventType, type CampaignWebhookTransport, type CampaignWebhookTransportResult } from "./campaign-webhooks.js";
 import { oidcJsonRequest } from "./oidc-http-security.js";
 import { applyCalculationOverrides, registerCalculationOverrideRoutes } from "./calculation-override-routes.js";
-import { applyDnd5eSrdCalculationOverridesToRolls, applyDnd5eSrdCalculationOverridesToSheet, buildDnd5eSrdCalculationOverrideContext, dnd5eSrdActionKind, dnd5eSrdFormulaOverride, dnd5eSrdSafeOverrideFormula, type Dnd5eSrdCalculationOverrideContext } from "@open-tabletop/system-sdk";
+import { applyDnd5eSrdCalculationOverridesToRolls, dnd5eSrdActionKind, type Dnd5eSrdCalculationOverrideContext } from "@open-tabletop/system-sdk";
 import { assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo, campaignAssetStorageInfo, createAssetCleanupScheduler, defaultAssetLifecycle, deleteStoredAssetObjects, isAssetDeliverable, isLocalhostRuntimeUrl, isValidAssetSignature, normalizeAssetLifecycleStatus, normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDecodeURIComponent, safeDownloadFileName, scanUploadedAsset, severityRank, signedAssetCacheControl, signedAssetDelivery, sourceStorageForAsset } from "./asset-operations.js";
 import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
 import { CampaignArchiveExportSizeError, applyContentImportEntity, archiveForExportScope, archiveForImportScope, archiveImportDependencyWarnings, archiveReferenceProtection, archiveWithRegeneratedIds, archiveWithoutConflicts, campaignArchiveCompatibilityNotes, campaignIdsForArchiveConflicts, checksumForBuffer, countArchiveRecords, existingArchiveCampaignIds, findArchiveConflicts, isArchiveImportMode, isArchiveImportScope, isSupportedArchiveVersion, mergeArchive, normalizeArchiveForImport, normalizeArchiveImportCollections, normalizeArchiveImportError, normalizeCampaignArchiveExportOptions, normalizeContentImportEntity, normalizeContentImportSource, removeAppliedContentImportRecord, rollbackAppliedContentImportRecords, rollbackCampaignArchiveImport, secureArchiveIdentityForImport, stateForArchiveMerge, withArchivedAssetFiles } from "./archive-operations.js";
@@ -9010,14 +8983,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { placements: prepared.map((placement) => placement.result), scene, encounter, ...(linkedSession ? { campaignSession: linkedSession } : {}) } satisfies EncounterMonsterPlacementBatchResult;
   });
 
-  const importRuntime = { characterImportForSystem, createImportedItems, systemSheet, compendiumEntryForSystem };
   app.post<{ Params: { campaignId: string; systemId: string }; Body: CharacterImportInput }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters/import/preview", async (request, reply) => {
     const { campaignId, systemId } = request.params;
     const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "actor.read");
     if (allowed !== true) return allowed;
     if (!findRegisteredSystem(store.state, systemId)) return notFound(reply, "System not found");
     if (!supportsCharacterFiles(systemId)) throw new UnsupportedSystemCapabilityError(systemId, "character-import");
-    const result = prepareCharacterImport(importRuntime, campaignId, systemId, "preview", request.body, true);
+    const result = prepareCharacterImport(campaignId, systemId, "preview", request.body, true);
     if ("error" in result) return badRequest(reply, result.error);
     reply.header("Cache-Control", "private, no-store");
     return result.preview;
@@ -9038,7 +9010,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const sheet = systemSheet(actor, items, calculationOverrideContextForActor(store, actor, items));
     reply.header("Cache-Control", "private, no-store");
     try {
-      return exportCharacter(actor, items, sheet.data, compendiumEntryForSystem);
+      return exportCharacter(actor, items, sheet.data);
     } catch (error) {
       return badRequest(reply, error instanceof Error ? error.message : "Unable to prepare the character file.");
     }
@@ -9055,7 +9027,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const ownerUserId = campaignActorOwnerUserId(store, request.params.campaignId, request.body?.ownerUserId, userId);
     if (!ownerUserId.ok) return badRequest(reply, ownerUserId.error);
     const reviewed = request.body?.reviewHash !== undefined;
-    const prepared = prepareCharacterImport(importRuntime, request.params.campaignId, system.id, ownerUserId.value, request.body ?? {}, reviewed);
+    const prepared = prepareCharacterImport(request.params.campaignId, system.id, ownerUserId.value, request.body ?? {}, reviewed);
     if ("error" in prepared) return badRequest(reply, prepared.error);
     if (reviewed && prepared.preview?.reviewHash !== request.body.reviewHash) return conflict(reply, "The character or rules changed. Review the import again.");
     const { actor, items, imported } = prepared;
@@ -23931,107 +23903,6 @@ function systemRequirementsForCampaign(store: StateStore, campaignId: string): C
   });
 }
 
-function createTemplateItems(campaignId: string, actor: Actor, template: CharacterTemplate): Item[] {
-  return template.items.flatMap((templateItem) => {
-    const entry = compendiumEntryForSystem(template.systemId, templateItem.entryId);
-    if (!entry || entry.type === "condition") return [];
-    return [createTimestamped("itm", { campaignId, systemId: template.systemId, actorId: actor.id, type: entry.type, name: entry.name, data: { ...cloneRecord(entry.data), ...(templateItem.data ? cloneRecord(templateItem.data) : {}), compendiumId: entry.id, quantity: templateItem.quantity ?? 1 } }) satisfies Item];
-  });
-}
-
-function createImportedItems(campaignId: string, actor: Actor, imported: CharacterImportResult): Item[] {
-  return imported.items.flatMap((importedItem) => {
-    const entry = compendiumEntryForSystem(imported.systemId, importedItem.entryId);
-    if (!entry || entry.type === "condition") return [];
-    return [createTimestamped("itm", { campaignId, systemId: imported.systemId, actorId: actor.id, type: entry.type, name: entry.name, data: { ...cloneRecord(entry.data), ...(importedItem.data ? cloneRecord(importedItem.data) : {}), compendiumId: entry.id, quantity: importedItem.quantity ?? 1 } }) satisfies Item];
-  });
-}
-
-function calculationOverrideContextForActor(store: StateStore, actor: Actor, items: Item[]): Dnd5eSrdCalculationOverrideContext | undefined {
-  if (actor.systemId !== DND_5E_SRD_SYSTEM_ID) return undefined;
-  const explanation = dnd5eSrdCalculationExplanation(actor, items);
-  return buildDnd5eSrdCalculationOverrideContext(explanation, store.state.calculationOverrides.filter((entry) => entry.actorId === actor.id && entry.campaignId === actor.campaignId));
-}
-
-function systemSheet(actor: Actor, items: Item[], calculationContext?: Dnd5eSrdCalculationOverrideContext) {
-  if (actor.systemId === DND_5E_SRD_SYSTEM_ID) {
-    const sheet = dnd5eSrdSheet(actor, items);
-    return calculationContext ? applyDnd5eSrdCalculationOverridesToSheet(sheet, calculationContext) : sheet;
-  }
-  if (actor.systemId === "generic-fantasy") return genericFantasySheet(actor, items);
-  if (actor.systemId === "stellar-frontiers") return stellarFrontiersSheet(actor, items);
-  if (actor.systemId === "mystic-noir") return mysticNoirSheet(actor, items);
-  throw new UnsupportedSystemCapabilityError(actor.systemId, "actor-sheet");
-}
-
-function systemSheetForStore(store: StateStore, actor: Actor, items: Item[]) {
-  if (isDeclarativeSystem(store.state, actor.systemId)) return declarativeRuntimeForActor(store.state, actor).sheet(structuredClone(actor));
-  return systemSheet(actor, items, calculationOverrideContextForActor(store, actor, items));
-}
-
-function systemQuickRolls(actor: Actor, items: Item[] = [], calculationContext?: Dnd5eSrdCalculationOverrideContext) {
-  if (actor.systemId === DND_5E_SRD_SYSTEM_ID) {
-    const rolls = dnd5eSrdQuickRolls(actor, items);
-    return calculationContext ? applyDnd5eSrdCalculationOverridesToRolls(rolls, calculationContext) : rolls;
-  }
-  if (actor.systemId === "generic-fantasy") return genericFantasyQuickRolls(actor, items);
-  if (actor.systemId === "stellar-frontiers") return stellarFrontiersQuickRolls(actor, items);
-  if (actor.systemId === "mystic-noir") return mysticNoirQuickRolls(actor, items);
-  throw new UnsupportedSystemCapabilityError(actor.systemId, "quick-rolls");
-}
-
-function systemQuickRollsForStore(store: StateStore, actor: Actor, items: Item[], calculationContext = calculationOverrideContextForActor(store, actor, items)): Array<{ id: string; label: string; formula: string }> {
-  if (isDeclarativeSystem(store.state, actor.systemId)) return declarativeRuntimeForActor(store.state, actor).quickRolls(structuredClone(actor)).flatMap((roll) => roll.available && roll.formula !== undefined ? [{ id: roll.id, label: roll.label, formula: roll.formula }] : []);
-  return systemQuickRolls(actor, items, calculationContext);
-}
-
-function systemActionOptions(spellSlotLevel: number | undefined, resourceAmount?: number, useFreeResource?: boolean): SystemActionUseOptions {
-  return { spellSlotLevel, resourceAmount, useFreeResource };
-}
-
-function systemActionFormula(actor: Actor, items: Item[], rollId: string, options: SystemActionUseOptions, calculationContext?: Dnd5eSrdCalculationOverrideContext): string | undefined {
-  if (actor.systemId === DND_5E_SRD_SYSTEM_ID) {
-    const override = dnd5eSrdFormulaOverride(calculationContext, rollId);
-    return override ? dnd5eSrdSafeOverrideFormula(override.effectiveValue) : dnd5eSrdActionFormula(actor, items, rollId, options);
-  }
-  if (actor.systemId === "generic-fantasy") return genericFantasyActionFormula(actor, items, rollId, options);
-  if (actor.systemId === "stellar-frontiers" || actor.systemId === "mystic-noir") return undefined;
-  assertSystemRuntimeCapability(actor.systemId, "actions");
-  return undefined;
-}
-
-function useSystemAction(actor: Actor, items: Item[], rollId: string, options: SystemActionUseOptions = {}): SystemActionUseResult {
-  if (actor.systemId === DND_5E_SRD_SYSTEM_ID) return useDnd5eSrdAction(actor, items, rollId, options);
-  if (actor.systemId === "generic-fantasy") return useGenericFantasyAction(actor, items, rollId, options);
-  if (actor.systemId === "stellar-frontiers") return useStellarFrontiersAction(actor, items, rollId);
-  if (actor.systemId === "mystic-noir") return useMysticNoirAction(actor, items, rollId);
-  throw new UnsupportedSystemCapabilityError(actor.systemId, "actions");
-}
-
-function applySystemCondition(actor: Actor, conditionId: string, appliedAt?: string, options: { level?: unknown; items?: Item[]; overrideReason?: string } = {}): Record<string, unknown> {
-  if (actor.systemId === DND_5E_SRD_SYSTEM_ID) return applyDnd5eSrdCondition(actor, conditionId, appliedAt, options);
-  if (actor.systemId === "generic-fantasy") return applyGenericFantasyCondition(actor, conditionId, appliedAt);
-  if (actor.systemId === "stellar-frontiers") return applyStellarFrontiersCondition(actor, conditionId, appliedAt);
-  if (actor.systemId === "mystic-noir") return applyMysticNoirCondition(actor, conditionId, appliedAt);
-  throw new UnsupportedSystemCapabilityError(actor.systemId, "conditions");
-}
-
-function removeSystemCondition(actor: Actor, conditionId: string): Record<string, unknown> {
-  if (actor.systemId === DND_5E_SRD_SYSTEM_ID) return removeDnd5eSrdCondition(actor, conditionId);
-  if (actor.systemId === "generic-fantasy") return removeGenericFantasyCondition(actor, conditionId);
-  if (actor.systemId === "stellar-frontiers") return removeStellarFrontiersCondition(actor, conditionId);
-  if (actor.systemId === "mystic-noir") return removeMysticNoirCondition(actor, conditionId);
-  throw new UnsupportedSystemCapabilityError(actor.systemId, "conditions");
-}
-
-function advancementOptionsForActor(actor: Actor) {
-  if (actor.systemId === DND_5E_SRD_SYSTEM_ID) return dnd5eSrdAdvancementOptions(actor);
-  if (actor.systemId === "generic-fantasy") return genericFantasyAdvancementOptions(actor);
-  if (actor.systemId === "stellar-frontiers") return stellarFrontiersAdvancementOptions(actor);
-  if (actor.systemId === "mystic-noir") return mysticNoirAdvancementOptions(actor);
-  throw new UnsupportedSystemCapabilityError(actor.systemId, "advancement");
-}
-
 function dnd5eSrdActorClassLevel(actor: Actor, className: string): number {
   if (Array.isArray(actor.data.classes)) {
     for (const value of actor.data.classes) {
@@ -24095,22 +23966,6 @@ function dnd5eSrdAdvancementFeatInfo(feat: ReturnType<typeof dnd5eSrdGeneralFeat
 
 function dnd5eSrdNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-function applySystemAdvancement(actor: Actor, optionId: string): Record<string, unknown> {
-  if (actor.systemId === DND_5E_SRD_SYSTEM_ID) return applyDnd5eSrdAdvancement(actor, optionId);
-  if (actor.systemId === "generic-fantasy") return applyGenericFantasyAdvancement(actor, optionId);
-  if (actor.systemId === "stellar-frontiers") return applyStellarFrontiersAdvancement(actor, optionId);
-  if (actor.systemId === "mystic-noir") return applyMysticNoirAdvancement(actor, optionId);
-  throw new UnsupportedSystemCapabilityError(actor.systemId, "advancement");
-}
-
-function applySystemRest(actor: Actor, restType: SystemRestType, options: SystemRestOptions = {}): SystemRestResult {
-  if (actor.systemId === DND_5E_SRD_SYSTEM_ID) return applyDnd5eSrdRest(actor, restType, options);
-  if (actor.systemId === "generic-fantasy") return applyGenericFantasyRest(actor, restType);
-  if (actor.systemId === "stellar-frontiers") return applyStellarFrontiersRest(actor, restType);
-  if (actor.systemId === "mystic-noir") return applyMysticNoirRest(actor, restType);
-  throw new UnsupportedSystemCapabilityError(actor.systemId, "rest");
 }
 
 function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ className?: string }>): NonNullable<SystemRestOptions["hitDice"]> {
