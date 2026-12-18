@@ -4,9 +4,10 @@ import { useEffect, useState, type RefObject } from "react";
 import { apiDelete, apiPatch, apiPost, type Snapshot } from "./api.js";
 import type { InspectorTab } from "./workspace-navigation.js";
 import { CampaignRulesProfilePanel } from "./campaign-rules-profile.js";
+import { DemoCopyCard } from "./demo-copy-card.js";
 import { LibraryCopyControl } from "./library-copy-control.js";
 import { DeferredPanel, LazyCampaignWebhooksPanel } from "./deferred-panels.js";
-import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
+import { errorMessage, formatDateTime, formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { WorkspaceMode } from "./workspace-types.js";
 import type { useRetryableAction } from "./retryable-action.js";
@@ -14,6 +15,7 @@ import type { RefreshWorkspace, SelectWorkspace, SnapshotUpdates, WorkspaceReque
 
 interface CampaignSettingsOptions extends SnapshotUpdates {
   selectedCampaign?: Campaign;
+  demoAssets?: ReadonlySet<string>;
   sceneId: string;
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   runSharedMutation: WorkspaceRequests["runSharedMutation"];
@@ -35,7 +37,7 @@ interface CampaignSettingsPanelData {
 
 export function useCampaignSettings(options: CampaignSettingsOptions) {
   const {
-    selectedCampaign, sceneId, snapshotRef, setSnapshot, realtimeSelectionRef, runSharedMutation,
+    selectedCampaign, demoAssets, sceneId, snapshotRef, setSnapshot, realtimeSelectionRef, runSharedMutation,
     refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus
   } = options;
   const [campaignEditName, setCampaignEditName] = useState("");
@@ -72,6 +74,14 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
       visibility: campaignEditVisibility,
       expectedUpdatedAt: targetCampaign.updatedAt
     };
+    if (demoAssets) {
+      const updated = { ...targetCampaign, name: payload.name, description: payload.description, updatedAt: new Date().toISOString() };
+      setSnapshot((current) => ({ ...current, campaigns: current.campaigns.map((row) => row.id === updated.id ? updated : row) }));
+      setCampaignEditName(updated.name);
+      setCampaignEditDescription(updated.description);
+      setStatus("Table updated in this tab");
+      return;
+    }
     const campaign = await runSharedMutation(() => apiPatch<Campaign>(`/api/v1/campaigns/${targetCampaign.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:update:${targetCampaign.id}`, targetCampaign.updatedAt, payload) }), targetCampaign.id, sceneId);
     setStatus(`${campaign.name} updated`);
     await refresh(campaign.id, sceneId);
@@ -140,6 +150,47 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
 
   function renderCampaignSettings({ currentUserId, snapshot, hasPermission, campaignAction, reportError }: CampaignSettingsPanelData) {
     if (!selectedCampaign || !hasPermission("campaign.update")) return null;
+    const dirty = campaignEditName !== selectedCampaign.name || campaignEditDescription !== selectedCampaign.description;
+    const editor = (
+      <>
+        <label><span>Campaign name</span>
+          <input aria-label="Edit campaign name" value={campaignEditName} onChange={(event) => setCampaignEditName(event.target.value)} />
+        </label>
+        <label><span>Description</span>
+          <textarea aria-label="Edit campaign description" value={campaignEditDescription} placeholder="Description" onChange={(event) => setCampaignEditDescription(event.target.value)} />
+        </label>
+        <label><span>Rules system</span>
+          <select aria-label="Edit campaign rules system" value={campaignEditSystemId} disabled={Boolean(demoAssets)} onChange={(event) => setCampaignEditSystemId(event.target.value)}>
+            {!snapshot.systems.some((system) => system.id === campaignEditSystemId) && (
+              <option value={campaignEditSystemId}>{campaignEditSystemId === "dnd-5e-srd" ? "D&D 5.5e SRD" : titleCaseLabel(campaignEditSystemId)}</option>
+            )}
+            {snapshot.systems.map((system) => <option key={system.id} value={system.id}>{system.name}</option>)}
+          </select>
+        </label>
+        {!demoAssets && <label><span>Visibility</span>
+          <select aria-label="Edit campaign visibility" value={campaignEditVisibility} onChange={(event) => setCampaignEditVisibility(event.target.value as Campaign["visibility"])}>
+            <option value="private">Private</option>
+            <option value="invite_only">Invite only</option>
+            <option value="public">Public</option>
+          </select>
+        </label>}
+        <button className="ghost-button wide" type="submit" disabled={!campaignEditName.trim() || Boolean(demoAssets && !dirty)}>
+          <Check size={16} /> {demoAssets ? "Save in this tab" : "Save Campaign"}
+        </button>
+      </>
+    );
+
+    if (demoAssets) return <>
+      <form className="account-box campaign-settings" onSubmit={(event) => {
+        event.preventDefault();
+        saveCampaignSettings().catch(reportError);
+      }}>
+        <div className="section-title">Local campaign</div>
+        {editor}
+      </form>
+      <DemoCopyCard snapshotRef={snapshotRef} blobs={demoAssets} dirty={dirty}/>
+    </>;
+
     const campaignDeleteImpact = {
       scenes: snapshot.scenes.length,
       assets: snapshot.assets.length,
@@ -160,27 +211,7 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
           }}
         >
           <div className="section-title">Campaign Settings</div>
-          <input aria-label="Edit campaign name" value={campaignEditName} onChange={(event) => setCampaignEditName(event.target.value)} />
-          <textarea aria-label="Edit campaign description" value={campaignEditDescription} placeholder="Description" onChange={(event) => setCampaignEditDescription(event.target.value)} />
-          <select aria-label="Edit campaign rules system" value={campaignEditSystemId} onChange={(event) => setCampaignEditSystemId(event.target.value)}>
-            {snapshot.systems.length === 0 ? (
-              <option value="dnd-5e-srd">D&D 5.5e SRD</option>
-            ) : (
-              snapshot.systems.map((system) => (
-                <option key={system.id} value={system.id}>
-                  {system.name}
-                </option>
-              ))
-            )}
-          </select>
-          <select aria-label="Edit campaign visibility" value={campaignEditVisibility} onChange={(event) => setCampaignEditVisibility(event.target.value as Campaign["visibility"])}>
-            <option value="private">Private</option>
-            <option value="invite_only">Invite only</option>
-            <option value="public">Public</option>
-          </select>
-          <button className="ghost-button wide" type="submit" disabled={!campaignEditName.trim()}>
-            <Check size={16} /> Save Campaign
-          </button>
+          {editor}
           {!selectedCampaign.archivedAt && snapshot.members.some((member) => member.userId === currentUserId &&
             member.campaignId === selectedCampaign.id && (member.role === "owner" || member.role === "gm")) &&
             <LibraryCopyControl key={selectedCampaign.id + ":" + currentUserId} campaignId={selectedCampaign.id} campaignName={selectedCampaign.name}

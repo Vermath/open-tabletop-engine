@@ -17,7 +17,7 @@ function browser() {
   return data;
 }
 
-function fixture(signedIn = true) {
+function fixture(signedIn = true, localDemo = false) {
   browser();
   const snapshot = createBlankCanvasDemoSnapshot("2026-07-17T12:00:00.000Z");
   const user = snapshot.session!.user;
@@ -37,7 +37,7 @@ function fixture(signedIn = true) {
   let controls!: ReturnType<typeof useProfilePreferences>;
   function Probe() {
     controls = useProfilePreferences({
-      signedInUser, realtimeSelectionRef, runAction, setStatus,
+      signedInUser, localDemo, realtimeSelectionRef, runAction, setStatus,
       // No intermediate renders. Queued requests must use each response's revision.
       snapshotRef: { current: snapshot },
       setSnapshot(change) { rendered = typeof change === "function" ? change(rendered) : change; },
@@ -60,6 +60,17 @@ function fixture(signedIn = true) {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.resetModules(); });
 
 describe("profile form and shortcuts", () => {
+  it("changes local preferences and display names without writing to the host account", async () => {
+    const { controls, input, pending, save, setStatus, rendered } = fixture(true, true);
+    await controls.saveProfilePreferences(input);
+    controls.toggleTheme();
+    controls.toggleInterfaceSounds();
+    await Promise.all(pending);
+    expect(save).not.toHaveBeenCalled();
+    expect(rendered().session?.user).toMatchObject({ displayName: input.displayName, preferences: { theme: "ember" } });
+    expect(setStatus).toHaveBeenCalledWith("Preferences updated in this tab");
+  });
+
   it("merges queued shortcut changes into the latest profile revision and name", async () => {
     const { controls, input, pending, save, rendered, runAction } = fixture();
     const form = controls.saveProfilePreferences(input);

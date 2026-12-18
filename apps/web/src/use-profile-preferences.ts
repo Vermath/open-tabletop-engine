@@ -10,6 +10,7 @@ import type { SnapshotUpdates, WorkspaceSelection } from "./use-workspace-reques
 
 interface ProfileOptions extends SnapshotUpdates {
   signedInUser?: User;
+  localDemo?: boolean;
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   sounds: Omit<Parameters<typeof useInterfaceSounds>[0], "preferences" | "onSettingsChange">;
   runAction(label: string, action: () => Promise<void>): Promise<void>;
@@ -26,7 +27,7 @@ function rememberPreference(key: string, value: string) {
 
 /** Menu shortcuts and the full profile form share the same per-account write queue and revision. */
 export function useProfilePreferences({
-  signedInUser, snapshotRef, setSnapshot, realtimeSelectionRef, runAction, setStatus, sounds
+  signedInUser, localDemo, snapshotRef, setSnapshot, realtimeSelectionRef, runAction, setStatus, sounds
 }: ProfileOptions) {
   const [uiTheme, setUiTheme] = useState<UiTheme>(() => initialUiTheme((key) => window.localStorage.getItem(key)));
   const [dice3dEnabled, setDice3dEnabled] = useState(() => initialDice3dEnabled((key) => window.localStorage.getItem(key), dice3dPreferenceEnvironment()));
@@ -43,12 +44,12 @@ export function useProfilePreferences({
 
   useEffect(() => {
     document.documentElement.dataset.theme = uiTheme;
-    rememberPreference(uiThemeStorageKey, uiTheme);
-  }, [uiTheme]);
+    if (!localDemo) rememberPreference(uiThemeStorageKey, uiTheme);
+  }, [uiTheme, localDemo]);
 
   useEffect(() => {
-    rememberPreference(dice3dStorageKey, dice3dEnabled ? "on" : "off");
-  }, [dice3dEnabled]);
+    if (!localDemo) rememberPreference(dice3dStorageKey, dice3dEnabled ? "on" : "off");
+  }, [dice3dEnabled, localDemo]);
 
   useEffect(() => {
     if (signedInUser) applyPreferenceRuntime(signedInUser);
@@ -65,7 +66,13 @@ export function useProfilePreferences({
     if (soundToggleVersion !== undefined) applySavedInterfaceSounds(user.id, user.preferences?.interfaceSounds, soundToggleVersion);
     applyPreferenceRuntime(user);
     setSnapshot((current) => applyProfileUserToSnapshot(current, user));
-    setStatus("Profile preferences synced");
+    setStatus(localDemo ? "Preferences updated in this tab" : "Profile preferences synced");
+  }
+
+  async function writePreferences(input: ProfileUpdateInput) {
+    if (!localDemo) return updateUserProfile(input);
+    const timestamp = Math.max(Date.now(), Date.parse(input.user.updatedAt) + 1);
+    return { user: { ...input.user, displayName: input.displayName.trim(), preferences: input.preferences, updatedAt: new Date(timestamp).toISOString() } };
   }
 
   function saveProfilePreferences(input: ProfileUpdateInput): Promise<void> {
@@ -73,7 +80,7 @@ export function useProfilePreferences({
     return profilePreferenceQueueRef.current.enqueue(input.user.id, async () => {
       if (input.user.id !== realtimeSelectionRef.current.userId) throw new Error("The signed-in account changed before the profile could be saved.");
       const user = mostRecentProfileUser(input.user, savedProfileRef.current);
-      const result = await updateUserProfile({ ...input, user, idempotencyKey: `${input.idempotencyKey}:${user.updatedAt}` });
+      const result = await writePreferences({ ...input, user, idempotencyKey: `${input.idempotencyKey}:${user.updatedAt}` });
       applyAuthenticatedUser(result.user, soundToggleVersion);
     });
   }
@@ -94,7 +101,7 @@ export function useProfilePreferences({
         preferences.interfaceSounds = { ...(previous.interfaceSounds ?? patch.interfaceSounds), enabled: patch.interfaceSounds.enabled };
       }
       try {
-        const result = await updateUserProfile({ user, displayName: user.displayName, preferences, idempotencyKey: `${attemptKey}:${user.updatedAt}` });
+        const result = await writePreferences({ user, displayName: user.displayName, preferences, idempotencyKey: `${attemptKey}:${user.updatedAt}` });
         applyAuthenticatedUser(result.user);
         save?.onSaved();
       } catch (failure) {

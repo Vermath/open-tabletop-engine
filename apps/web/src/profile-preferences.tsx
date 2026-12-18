@@ -56,7 +56,7 @@ export function updateUserProfile(input: ProfileUpdateInput): Promise<{ user: Us
   }, { idempotencyKey: input.idempotencyKey });
 }
 
-export function ProfilePreferences(props: { user: User; onSave(input: ProfileUpdateInput): Promise<void> }) {
+export function ProfilePreferences(props: { user: User; localDemo?: boolean; onSave(input: ProfileUpdateInput): Promise<void> }) {
   const [displayName, setDisplayName] = useState(props.user.displayName);
   const [preferences, setPreferences] = useState<UserPreferences>(() => resolvedUserPreferences(props.user));
   const [busy, setBusy] = useState(false);
@@ -83,7 +83,7 @@ export function ProfilePreferences(props: { user: User; onSave(input: ProfileUpd
     try {
       await props.onSave({ user: props.user, displayName, preferences, idempotencyKey: attemptRef.current.idempotencyKey });
       attemptRef.current = undefined;
-      setSuccess("Profile and play preferences saved across devices.");
+      setSuccess(props.localDemo ? "Preferences saved in this tab." : "Profile and play preferences saved across devices.");
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -97,6 +97,7 @@ export function ProfilePreferences(props: { user: User; onSave(input: ProfileUpd
         <div><div className="section-title">Profile &amp; preferences</div><h2>Personal play setup</h2></div>
         <UserCog size={17} aria-hidden="true" />
       </div>
+      {props.localDemo && <p className="account-summary">These settings last until you leave the demo or refresh this tab.</p>}
       <label><span>Display name</span><input aria-label="Profile display name" autoComplete="name" value={displayName} disabled={busy} onChange={(event) => { setDisplayName(event.target.value); setSuccess(""); }} /></label>
       <label><span>Theme</span><select aria-label="Persisted interface theme" value={preferences.theme} disabled={busy} onChange={(event) => setPreferences((current) => ({ ...current, theme: event.target.value as UserPreferences["theme"] }))}><option value="midnight">Midnight</option><option value="ember">Ember</option></select></label>
       <label className="inline-check"><input type="checkbox" checked={preferences.dice3dEnabled} disabled={busy} onChange={(event) => setPreferences((current) => ({ ...current, dice3dEnabled: event.target.checked }))} /><span>Show 3D dice</span></label>

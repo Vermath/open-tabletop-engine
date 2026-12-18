@@ -537,7 +537,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     uiTheme, themeTitle, themeActionLabel, toggleTheme, dice3dEnabled, dice3dActionLabel, toggleDice3d,
     interfaceSounds, toggleInterfaceSounds, playInterfaceCue, saveProfilePreferences
   } = useProfilePreferences({
-    signedInUser: snapshot.session?.user, snapshotRef, setSnapshot, realtimeSelectionRef, runAction: campaignAction.runAction, setStatus,
+    signedInUser: snapshot.session?.user, localDemo: blankCanvasDemoOpen,
+    snapshotRef, setSnapshot, realtimeSelectionRef, runAction: campaignAction.runAction, setStatus,
     sounds: {
       muted: playback.muted, masterVolume: playback.masterVolume, scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant,
       tokens: snapshot.tokens, actors: snapshot.actors
@@ -1564,7 +1565,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }, [canManageArchives, canManageCampaignSettings, canManagePeople, canManageScenes, manageCategory, snapshot.session?.serverAdmin, snapshot.session?.user.id]);
 
   const { renderCampaignSettings } = useCampaignSettings({
-    openEncounter: openSavedEncounter,
+    openEncounter: openSavedEncounter, demoAssets: blankCanvasDemoOpen ? blankCanvasAssetUrlsRef.current : undefined,
     selectedCampaign, sceneId, snapshotRef, setSnapshot, realtimeSelectionRef, runSharedMutation,
     refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus
   });
@@ -3378,11 +3379,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     </DeferredPanel>
   );
   const manageCategories = [
-    { id: "account", label: "Account", description: "Profile, preferences, security, and character transfers", icon: <UserCog size={16} />, badge: characterTransferPendingCount > 0 ? `${formatNumber(characterTransferPendingCount)} transfer` : snapshot.organizations.length > 0 ? formatNumber(snapshot.organizations.length) : undefined },
-    { id: "campaign", label: "Campaign", description: "Create, edit, archive, and permissions", icon: <Shield size={16} />, visible: canManageCampaignSettings, badge: selectedCampaign?.archivedAt ? "archived" : "active" },
-    { id: "people", label: "People", description: "Members, invites, and table joining", icon: <UserPlus size={16} />, visible: canManagePeople, badge: formatNumber(campaignPeopleCount(snapshot.members)) },
+    { id: "account", label: blankCanvasDemoOpen ? "Preferences" : "Account", description: blankCanvasDemoOpen ? "Name, theme, dice and sound in this tab" : "Profile, preferences, security, and character transfers", icon: <UserCog size={16} />, badge: characterTransferPendingCount > 0 ? `${formatNumber(characterTransferPendingCount)} transfer` : snapshot.organizations.length > 0 ? formatNumber(snapshot.organizations.length) : undefined },
+    { id: "campaign", label: "Campaign", description: blankCanvasDemoOpen ? "Edit and download your table" : "Create, edit, archive, and permissions", icon: <Shield size={16} />, visible: canManageCampaignSettings, badge: selectedCampaign?.archivedAt ? "archived" : "active" },
+    { id: "people", label: "People", description: "Members, invites, and table joining", icon: <UserPlus size={16} />, visible: canManagePeople && !blankCanvasDemoOpen, badge: formatNumber(campaignPeopleCount(snapshot.members)) },
     { id: "scenes", label: "Scenes", description: "Scene creation, ordering, maps, and activation", icon: <MapPin size={16} />, visible: canManageScenes, badge: formatNumber(accessibleScenes.length) },
-    { id: "archives", label: "Archives", description: "Portable exports, imports, and recovery", icon: <Download size={16} />, visible: canManageArchives, badge: archiveReportReady ? "ready" : undefined },
+    { id: "archives", label: "Archives", description: "Portable exports, imports, and recovery", icon: <Download size={16} />, visible: canManageArchives && !blankCanvasDemoOpen, badge: archiveReportReady ? "ready" : undefined },
     { id: "serverAdmin", label: "Server Admin", description: "Operational admin tools", icon: <UserCog size={16} />, visible: Boolean(snapshot.session?.serverAdmin), badge: adminSynced ? "synced" : undefined }
   ] satisfies Array<{ id: ManageCategoryId; label: string; description: string; icon: React.ReactNode; badge?: string; visible?: boolean }>;
   const visibleManageCategories = manageCategories.filter((category) => category.visible !== false);
@@ -3589,7 +3590,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       void rollDice(command.formula).catch(reportError);
     } else command.open?.();
   };
-  const campaignSystemName = snapshot.systems.find((system) => system.id === selectedCampaign?.defaultSystemId)?.name ?? selectedCampaign?.defaultSystemId ?? "No system";
+  const campaignSystemName = snapshot.systems.find((system) => system.id === selectedCampaign?.defaultSystemId)?.name ?? (selectedCampaign ? titleCaseLabel(selectedCampaign.defaultSystemId) : "No system");
   const showTableWorkspace = workspaceMode === "live" || workspaceMode === "prep";
   const contentWorkspace = workspaceMode === "prep" && ["sessions", "worlds", "handouts", "journal", "memory", "search", "compendium", "plugins"].includes(tab);
   const phonePanel = liveLayout.panelOnly && workspaceModeOptions.length === 2 && inspectorVisible;
@@ -3620,6 +3621,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const liveMember = !blankCanvasDemoOpen && !playerPreview.open && currentMember?.campaignId === campaignId &&
     snapshot.session?.user.id === currentUserId ? currentMember : undefined;
   const chatElement = <ChatRail {...chatActions}
+    localDemo={blankCanvasDemoOpen}
     outbox={liveMember ? outbox : undefined}
     onExportHistory={liveMember?.permissions.includes("chat.read") ? exportChatHistory : undefined}
     cardDecks={liveMember ? snapshot.cardDecks : undefined}
@@ -3895,21 +3897,21 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           <div className="manage-category-content">
             {activeManageCategory === "account" && (
               <div className="manage-card-grid">
-                {snapshot.session?.user && <ProfilePreferences user={snapshot.session.user} onSave={saveProfilePreferences} />}
-                {characterTransferPanel}
-                {ssoEnabled && (
+                {snapshot.session?.user && <ProfilePreferences user={snapshot.session.user} localDemo={blankCanvasDemoOpen} onSave={saveProfilePreferences} />}
+                {!blankCanvasDemoOpen && characterTransferPanel}
+                {!blankCanvasDemoOpen && ssoEnabled && (
                   <button className="ghost-button" onClick={() => startSso().catch((error) => reportError(error))}>
                     <Shield size={16} /> SSO
                   </button>
                 )}
-                {renderAccountSettings({ currentUserId, activeOrganizationId, activeOrganization, submitLogout })}
+                {!blankCanvasDemoOpen && renderAccountSettings({ currentUserId, activeOrganizationId, activeOrganization, submitLogout })}
                 {selectedCampaign && !canManageCampaignSettings && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage={false} canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={0} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
               </div>
             )}
             {activeManageCategory === "campaign" && (
               <div className="manage-card-grid manage-campaign-grid">
-                {renderCampaignSetup(selectedCampaign, reportError)}
-                {selectedCampaign && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={snapshot.organizationInvites.filter((invite) => invite.campaign.id === selectedCampaign.id && invite.status === "pending").length} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
+                {!blankCanvasDemoOpen && renderCampaignSetup(selectedCampaign, reportError)}
+                {selectedCampaign && !blankCanvasDemoOpen && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={snapshot.organizationInvites.filter((invite) => invite.campaign.id === selectedCampaign.id && invite.status === "pending").length} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
                 {renderCampaignSettings({ currentUserId, snapshot, hasPermission, campaignAction, reportError })}
               </div>
             )}
@@ -3929,7 +3931,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 })}
                 {hasPermission("scene.create") && renderSceneCreation(campaignMapAssets, reportError, dungeon.button)}
                 {renderSceneEditor({ snapshot, activeScene, selectedMapAsset, campaignMapAssets, annotationExpiryNow, reportError })}
-                {selectedScene && hasPermission("scene.update") && (
+                {!blankCanvasDemoOpen && selectedScene && hasPermission("scene.update") && (
                   <SceneDelegationPanel
                     key={`scene-delegation:${selectedScene.id}:${currentUserId}`}
                     scene={selectedScene}

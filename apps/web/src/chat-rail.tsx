@@ -22,6 +22,7 @@ import { CardDeckLauncher } from "./card-deck-launcher.js";
 import { macroKey, privateMacro, repeatableRoll, type MacroControls } from "./dice-macro-state.js";
 
 export type ChatRailProps = {
+  localDemo?: boolean;
   outbox?: TableOutbox;
   docked?: boolean;
   onPin?(): void;
@@ -153,21 +154,23 @@ function CampaignChatRail(props: ChatRailProps) {
   return (
     <section className="chat-rail" aria-label="Chat" data-compact={props.docked || trayHidden || undefined}>
       <div className="chat-presence-summary" aria-label="Campaign chat status">
-        <span><span className={`presence-dot presence-${props.connectionState}`} aria-hidden="true" /> {props.connectionState === "connected" ? "Table connected" : props.connectionState === "syncing" ? "Syncing table" : props.connectionState === "reconnecting" || props.connectionState === "connecting" ? "Reconnecting table" : "Table offline"}</span>
-        {props.outbox && <TableOutboxStatus outbox={props.outbox} />}
-        <details className="chat-presence-disclosure">
-          <summary>{formatNumber(props.presences.length)} online</summary>
-          {props.presences.length === 0 ? <span>No participants are connected.</span> : (
-            <ul className="chat-presence-list" aria-label="Online campaign participants">
-              {props.presences.map((presence) => (
-                <li key={presence.userId}>
-                  <strong>{presence.displayName}</strong>
-                  <span>{presence.activeSceneIds.map((id) => sceneNames.get(id) ?? "Visible scene").join(", ") || "Campaign lobby"}{presence.connectionCount > 1 ? ` · ${presence.connectionCount} connections` : ""}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </details>
+        {props.localDemo ? <span>Local demo</span> : <>
+          <span><span className={`presence-dot presence-${props.connectionState}`} aria-hidden="true" /> {props.connectionState === "connected" ? "Table connected" : props.connectionState === "syncing" ? "Syncing table" : props.connectionState === "reconnecting" || props.connectionState === "connecting" ? "Reconnecting table" : "Table offline"}</span>
+          {props.outbox && <TableOutboxStatus outbox={props.outbox} />}
+          <details className="chat-presence-disclosure">
+            <summary>{formatNumber(props.presences.length)} online</summary>
+            {props.presences.length === 0 ? <span>No participants are connected.</span> : (
+              <ul className="chat-presence-list" aria-label="Online campaign participants">
+                {props.presences.map((presence) => (
+                  <li key={presence.userId}>
+                    <strong>{presence.displayName}</strong>
+                    <span>{presence.activeSceneIds.map((id) => sceneNames.get(id) ?? "Visible scene").join(", ") || "Campaign lobby"}{presence.connectionCount > 1 ? ` · ${presence.connectionCount} connections` : ""}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </details>
+        </>}
         <div className="chat-layout-controls">
           {macros && props.docked && <button type="button" className="ghost-button small" aria-haspopup="dialog"
             onClick={macros.open}><Dices size={14} aria-hidden="true" /> Macros</button>}
