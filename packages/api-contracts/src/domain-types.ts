@@ -1192,6 +1192,50 @@ export interface Dnd5eSrdPreparedActionCommitRequest {
   expectedUpdatedAt: string;
 }
 
+export type Dnd5eSrdConcentrationEndInput =
+  | { prepare: true; reason?: string }
+  | {
+      preparedPreviewKey: string;
+      expectedActorUpdatedAt: Record<string, string>;
+      expectedCombatUpdatedAt: Record<string, string>;
+      reason?: string;
+    };
+
+export interface Dnd5eSrdConcentrationEndResult {
+  actor: Actor;
+  concentrationEnded: true;
+  status?: "ready";
+  review?: {
+    reason: string;
+    actorUpdates: Array<{ actorId: ID; before: Record<string, unknown>; after: Record<string, unknown> }>;
+    changes: Array<{ actorId: ID; reason: string; removedEffectIds: string[]; removedConditionIds: string[] }>;
+    combatUpdates: Array<{ combatId: ID; before: Combat; after: Combat }>;
+  };
+  preparation?: {
+    preparedPreviewKey: string;
+    actorId: string;
+    request: { reason: string };
+    revisions: {
+      actorUpdatedAt: Record<string, string>;
+      combatUpdatedAt: Record<string, string>;
+    };
+    resolutionHash: string;
+  };
+  updatedActors?: Actor[];
+  updatedCombats?: Combat[];
+  rulesMutationId?: string;
+  undo?: DndRulesMutationUndoDescriptor;
+}
+
+/** A table-reported save must match the actual pending check on the current sheet. */
+export interface Dnd5eSrdConcentrationCheck {
+  actorId: ID;
+  expectedActorUpdatedAt: string;
+  /** Total for this hit after defenses, before temporary HP. */
+  damage: number;
+  dc: number;
+}
+
 /** A single total (possibly rolled by the server), or independently defended components. */
 export type Dnd5eSrdTypedDamageInput = {
   operation: "typed-damage";
@@ -1199,6 +1243,8 @@ export type Dnd5eSrdTypedDamageInput = {
   criticalHit?: boolean;
   /** Additional recipients. The actor in the route is always included. */
   targetActorIds?: ID[];
+  /** Record a successful save only. Failed saves require separate, reviewed concentration cleanup. */
+  successfulConcentrationSaves?: Dnd5eSrdConcentrationCheck[];
 } & ({
   amount?: number;
   formula?: string;

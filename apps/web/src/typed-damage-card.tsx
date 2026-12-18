@@ -5,11 +5,12 @@ import { useEffect, useRef, useState } from "react";
 
 import { ApiError, apiPost } from "./api.js";
 import type { PreparedTypedDamageResponse } from "./actor-action-review.js";
+import type { EndConcentration } from "./concentration-review.js";
 import { errorMessage } from "./sheet-format.js";
 import { DamageInputs, DamageRecipients } from "./typed-damage-inputs.js";
 import {
-  damageCatalog, marksChanged, newDamageDraft, planDamage,
-  type DamageDraft, type DamagePlan, type DamageScope,
+  concentrationCheck, damageCatalog, freezeDamageRoll, marksChanged, newDamageDraft, planDamage, reviewConcentration,
+  type DamageDraft, type DamagePlan, type DamageSaveOutcome, type DamageScope,
 } from "./typed-damage-plan.js";
 import { DamageReview } from "./typed-damage-review.js";
 import "./typed-damage-card.css";
@@ -25,6 +26,7 @@ interface Props {
   scope?: DamageScope;
   canApply: boolean;
   onApplied(result: TypedDamageApplyResult): void;
+  onEndConcentration?: EndConcentration;
 }
 
 interface Review {
@@ -42,9 +44,10 @@ export function TypedDamageCard(props: Props) {
   return <DamageEditor key={key} {...props} />;
 }
 
-function DamageEditor({ actor, actors, campaignId, scope, onApplied }: Props) {
+function DamageEditor({ actor, actors, campaignId, scope, onApplied, onEndConcentration }: Props) {
   const [draft, setDraft] = useState<DamageDraft>(() => newDamageDraft(actor.id));
   const [review, setReview] = useState<Review>();
+  const [retryPlan, setRetryPlan] = useState<DamagePlan>();
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState<"preview" | "apply" | "">("");
   const [error, setError] = useState("");
@@ -58,9 +61,12 @@ function DamageEditor({ actor, actors, campaignId, scope, onApplied }: Props) {
   const nextPlan = planDamage(draft, catalog);
   const preview = review?.preview;
   const revisions = preview?.preparation?.actorUpdatedAt;
-  const fresh = !conflict && !marksChanged(draft, catalog) && draft.recipients.every((id) => {
+  const eligible = !marksChanged(draft, catalog) && draft.recipients.every((id) => catalog.entries.has(id));
+  const fresh = eligible && !conflict && preview?.batch.targets.every((target) => {
+    const id = target.actorId;
     const entry = catalog.entries.get(id);
-    return entry && (!revisions?.[id] || revisions[id] === entry.actor.updatedAt);
+    const revision = revisions?.[id] ?? concentrationCheck(target)?.expectedActorUpdatedAt;
+    return entry && (!revision || revision === entry.actor.updatedAt);
   });
   const ready = fresh && preview?.status === "ready" && preview.preparation !== undefined;
 
@@ -73,7 +79,10 @@ function DamageEditor({ actor, actors, campaignId, scope, onApplied }: Props) {
 
   function resetReview() {
     restoreFocus.current = true;
+    const total = review?.plan.rolled?.total;
+    if (total !== undefined) setDraft((current) => ({ ...current, mode: "amount", amount: String(total) }));
     setReview(undefined);
+    setRetryPlan(undefined);
     setConfirmed(false);
     setConflict(false);
     setError("");
@@ -112,18 +121,36 @@ function DamageEditor({ actor, actors, campaignId, scope, onApplied }: Props) {
     }
   }
 
+  async function previewDamage(plan: DamagePlan, signal: AbortSignal) {
+    const idempotencyKey = previewKey.current ||= "typed-damage-preview:" + globalThis.crypto.randomUUID();
+    const result = await apiPost<PreparedTypedDamageResponse>(apiRoute(plan.actorId) + "/rules-preview", plan.request, { signal, idempotencyKey });
+    if (signal.aborted) return;
+    const ids = [plan.actorId, ...(plan.request.targetActorIds ?? [])];
+    if (result.batch.targets.length !== ids.length || result.batch.targets.some((target, index) => target.actorId !== ids[index])) {
+      throw new Error("The server returned a different set of characters. Review the selection again.");
+    }
+    restoreFocus.current = true;
+    setConfirmed(false);
+    setReview({ preview: result, plan: freezeDamageRoll(plan, result) });
+    setRetryPlan(undefined);
+  }
+
   function prepare(plan: DamagePlan) {
+    void request("preview", (signal) => previewDamage(plan, signal));
+  }
+
+  function continueAfterSave(target: PreparedTypedDamageResponse["batch"]["targets"][number], outcome: DamageSaveOutcome) {
+    const recipient = catalog.entries.get(target.actorId);
+    if (!review || !recipient || !fresh || ready || !review.preview.batch.targets.includes(target)) return;
     void request("preview", async (signal) => {
-      const idempotencyKey = previewKey.current ||= "typed-damage-preview:" + globalThis.crypto.randomUUID();
-      const result = await apiPost<PreparedTypedDamageResponse>(apiRoute(plan.actorId) + "/rules-preview", plan.request, { signal, idempotencyKey });
-      if (signal.aborted) return;
-      const ids = [plan.actorId, ...(plan.request.targetActorIds ?? [])];
-      if (result.batch.targets.length !== ids.length || result.batch.targets.some((target, index) => target.actorId !== ids[index])) {
-        throw new Error("The server returned a different set of characters. Review the selection again.");
+      const { next, reason } = reviewConcentration(review.plan, target, outcome);
+      if (reason) {
+        if (!onEndConcentration || !await onEndConcentration(recipient.actor, reason) || signal.aborted) return;
+        setRetryPlan(next);
       }
-      restoreFocus.current = true;
-      setConfirmed(false);
-      setReview({ preview: result, plan });
+      previewKey.current = "";
+      commitKey.current = "";
+      await previewDamage(next, signal);
     });
   }
 
@@ -149,8 +176,13 @@ function DamageEditor({ actor, actors, campaignId, scope, onApplied }: Props) {
   return <div className="typed-damage" role="group" aria-label={review ? "Review damage" : "Typed damage"}
     ref={root} tabIndex={-1} aria-busy={Boolean(pending)}>
     {review ? <>
-      {pending === "apply" ? <p role="status">Applying the reviewed changes…</p> : fresh
-        ? <DamageReview preview={review.preview} plan={review.plan} catalog={catalog} />
+      {pending ? <span role="status">{pending === "apply" ? "Applying the reviewed changes…" : "Checking concentration and damage…"}</span>
+        : retryPlan && eligible ? <>
+          <small>Concentration ended. You can review the same damage again.</small>
+          <button type="button" className="ghost-button" onClick={() => prepare(retryPlan)}>Review same hit</button>
+        </> : fresh
+        ? <DamageReview preview={review.preview} plan={review.plan} catalog={catalog}
+          onSave={continueAfterSave} canEnd={Boolean(onEndConcentration)} />
         : <p role="alert">The review is out of date. Edit damage and check the recipients before trying again.</p>}
       {ready && <label className="damage-check">
         <input aria-label="Confirm exact typed damage review" type="checkbox" checked={confirmed} disabled={Boolean(pending)}

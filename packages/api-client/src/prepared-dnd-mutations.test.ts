@@ -37,6 +37,7 @@ describe("prepared D&D mutation client", () => {
     const input = {
       operation: "typed-damage" as const, prepare: true as const, targetActorIds: [targetActorId],
       components: [{ amount: 7, damageType: "slashing" }, { amount: 3, damageType: "fire" }],
+      successfulConcentrationSaves: [{ actorId: targetActorId, expectedActorUpdatedAt: revision, damage: 10, dc: 10 }],
     };
     expectTypeOf(input).toMatchTypeOf<Dnd5eSrdTypedDamageRulesPreviewInput>();
     expectTypeOf({ ...input, damageType: "force" }).not.toMatchTypeOf<Dnd5eSrdTypedDamageRulesPreviewInput>();

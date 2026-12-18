@@ -722,6 +722,11 @@ describe("api contracts", () => {
       properties: {
         criticalHit: { type: "boolean" },
         components: { minItems: 1, maxItems: 50, items: { properties: { amount: { type: "integer", minimum: 0 } } } },
+        successfulConcentrationSaves: { maxItems: 50, items: {
+          additionalProperties: false,
+          required: ["actorId", "expectedActorUpdatedAt", "damage", "dc"],
+          properties: { damage: { minimum: 1 }, dc: { minimum: 10, maximum: 30 } },
+        } },
       },
     });
     expect(openApiSpec.components.schemas.Dnd5eSrdRulesPreviewResponse.properties.preparation.properties).toMatchObject({

@@ -1,4 +1,4 @@
-import type { Actor, Item } from "@open-tabletop/api-contracts";
+import type { Actor, Dnd5eSrdConcentrationCheck, Item } from "@open-tabletop/api-contracts";
 import { dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, type Dnd5eSrdSpellAcquisitionMode, type Dnd5eSrdSpellcastingAbility, type Dnd5eSrdSpellcastingClassName } from "./dnd-spell-grants.js";
 import { dnd5eSrdSpellReplacementCount, dnd5eSrdSpellReplacementLimit } from "./dnd-spell-preparation.js";
 import {
@@ -23,6 +23,7 @@ import {
   dnd5eSrdResolveDamageComponents,
   resolveDnd5eSrdAction,
   resolveDnd5eSrdConcentrationDamage,
+  type RulesResolutionPendingSave,
   type SystemRestOptions,
   type SystemRestType
 } from "./index.js";
@@ -284,6 +285,8 @@ export interface Dnd5eSrdTypedDamagePreviewRequest {
   damageType?: string | string[];
   /** Typed components are resolved independently before their results are combined. */
   components?: Array<{ amount: number; damageType: string }>;
+  /** A recorded save can retain concentration, never silently end a linked effect. */
+  successfulConcentrationSave?: Dnd5eSrdConcentrationCheck;
 }
 
 export type Dnd5eSrdRulesPreviewRequest =
@@ -1271,6 +1274,28 @@ function previewRest(request: Dnd5eSrdRestPreviewRequest, envelope: Dnd5eSrdRule
   return finalize(envelope);
 }
 
+/** A successful concentration save leaves the pending proposal unchanged, including temporary HP. */
+function reviewDamageSaves(
+  request: Dnd5eSrdTypedDamagePreviewRequest,
+  envelope: Dnd5eSrdRulesPreviewEnvelope,
+  damage: number,
+  pending: RulesResolutionPendingSave[]
+) {
+  const { actor, successfulConcentrationSave: reported } = request;
+  const save = pending.length === 1 ? pending[0] : undefined;
+  const check = save?.actorId === actor.id && save.ability === "constitution" && typeof save.dc === "number" &&
+    isRecord(actor.data.rulesEngine) && isRecord(actor.data.rulesEngine.concentration) && damage > 0
+    ? { actorId: actor.id, expectedActorUpdatedAt: actor.updatedAt, damage, dc: save.dc }
+    : undefined;
+  const passed = Boolean(check && reported && reported.actorId === check.actorId &&
+    reported.expectedActorUpdatedAt === check.expectedActorUpdatedAt && reported.damage === check.damage && reported.dc === check.dc);
+  if (reported !== undefined && !passed) {
+    block(envelope, "/successfulConcentrationSaves", "rules.concentration_check_changed", "The recorded save no longer matches the character or hit. Review the damage again.");
+  }
+  if (!passed) for (const save of pending) block(envelope, "", "rules.save_required", save.reason);
+  return { pendingSaves: passed ? [] : cloneValue(pending), ...(check ? { concentrationCheck: { ...check, passed } } : {}) };
+}
+
 function previewTypedDamage(request: Dnd5eSrdTypedDamagePreviewRequest, envelope: Dnd5eSrdRulesPreviewEnvelope): Dnd5eSrdRulesPreviewEnvelope {
   if (envelope.blockers.length > 0) return finalize(envelope);
   const rawCriticalHit = (request as unknown as Record<string, unknown>).criticalHit;
@@ -1338,7 +1363,6 @@ function previewTypedDamage(request: Dnd5eSrdTypedDamagePreviewRequest, envelope
       const concentration = result.totalDamage > 0
         ? resolveDnd5eSrdConcentrationDamage({ ...actor, data: damaged }, result.totalDamage, undefined, "1970-01-01T00:00:00.000Z", "preview-typed-damage")
         : undefined;
-      if (concentration?.pendingSave) block(envelope, "", "rules.save_required", concentration.pendingSave.reason);
       const proposedData = concentration?.data ?? damaged;
       envelope.proposedData = cloneValue(proposedData);
       envelope.changes = diffData(request.actor.data, proposedData, "typed-damage");
@@ -1346,7 +1370,7 @@ function previewTypedDamage(request: Dnd5eSrdTypedDamagePreviewRequest, envelope
         components: cloneValue(result.components), totalDamage: result.totalDamage,
         absorbedByTemporaryHitPoints: result.absorbedByTemporaryHitPoints, criticalHit: request.criticalHit === true,
         ...(result.totalDamage > 0 ? { lifecycle: cloneValue(result.lifecycle) } : {}),
-        pendingSaves: concentration?.pendingSave ? [cloneValue(concentration.pendingSave)] : []
+        ...reviewDamageSaves(request, envelope, result.totalDamage, concentration?.pendingSave ? [concentration.pendingSave] : [])
       };
       return finalize(envelope);
     }
@@ -1361,12 +1385,15 @@ function previewTypedDamage(request: Dnd5eSrdTypedDamagePreviewRequest, envelope
     if (result.blocked) block(envelope, "", "rules.action_blocked", result.blocked.reason);
     if (result.pendingChoice) block(envelope, "/damageType", "rules.choice_required", result.pendingChoice.reason);
     if (result.manualResolutionRequired) block(envelope, "", "rules.manual_resolution_required", result.manualResolutionRequired.reason);
-    for (const pendingSave of result.pendingSaves) block(envelope, "", "rules.save_required", pendingSave.reason);
+    const damage = result.effects.find((entry) => entry.targetActorId === actor.id && entry.type === "damage")?.amount ?? 0;
     const update = result.actorUpdates.find((entry) => entry.actorId === actor.id);
     const proposedData = update?.after ?? actor.data;
     envelope.proposedData = cloneValue(proposedData);
     envelope.changes = diffData(request.actor.data, proposedData, "typed-damage");
-    envelope.details = { amount: request.amount!, damageType, criticalHit: request.criticalHit === true, effects: cloneValue(result.effects), pendingSaves: cloneValue(result.pendingSaves), warnings: cloneValue(result.warnings) };
+    envelope.details = {
+      amount: request.amount!, damageType, criticalHit: request.criticalHit === true, effects: cloneValue(result.effects),
+      ...reviewDamageSaves(request, envelope, damage, result.pendingSaves), warnings: cloneValue(result.warnings)
+    };
   } catch (error) {
     block(envelope, "", "rules.preview_rejected", error instanceof Error ? error.message : "Typed damage preview failed.");
   }

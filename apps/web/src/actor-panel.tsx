@@ -13,6 +13,7 @@ import { OfflineSheetControl } from "./offline-sheet-control.js";
 import { HpBar, resolveHitPointEdit } from "./hp-bar.js";
 import { HitDiceRestCard, type ActorRestOptions, type RestPreviewEnvelope } from "./hit-dice-rest-card.js";
 import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-card.js";
+import type { EndConcentration } from "./concentration-review.js";
 import { ActorLoadoutPanel, filterActorLoadoutItems, type ActorAttunementChangeOptions, type ActorLoadoutFilter } from "./actor-loadout-panel.js";
 import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween } from "./tactical-map-aids.js";
 import { CalculationExplanationPanel } from "./calculation-explanation-panel.js";
@@ -285,7 +286,7 @@ export function actorActionPreviewRevisions(
   };
 }
 
-export function ActorPanel(inputProps: TokenLampProps & { onDemoCheck?(formula: string, label: string): Promise<void>; campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken(patch: Partial<Token>): void; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
+export function ActorPanel(inputProps: TokenLampProps & { onDemoCheck?(formula: string, label: string): Promise<void>; campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken(patch: Partial<Token>): void; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
   const props = inputProps.token && inputProps.token.actorId !== inputProps.actor?.id
     ? { ...inputProps, actor: undefined }
     : inputProps;
@@ -1144,7 +1145,11 @@ export function ActorPanel(inputProps: TokenLampProps & { onDemoCheck?(formula: 
           {conditions.map((condition) => (
             <span className="actor-vital actor-vital-condition" key={condition}>{condition}</span>
           ))}
-          {concentration && <span className="actor-vital actor-vital-condition" aria-label="Active concentration">Concentrating: {concentration}</span>}
+          {concentration && <span className="actor-concentration">
+            <span className="actor-vital actor-vital-condition" aria-label="Active concentration">Concentrating: {concentration}</span>
+            {props.canUpdateActor && props.onEndConcentration && <button type="button" className="ghost-button"
+              aria-label="Review ending concentration" onClick={() => void props.onEndConcentration?.(sheetActor)}>End…</button>}
+          </span>}
           {rage && <span className="actor-vital actor-vital-condition" aria-label="Active Rage">{rage.label}</span>}
           {combatState.map((state) => (
             <span className="actor-vital actor-vital-muted" key={state}>{state}</span>
@@ -1337,7 +1342,7 @@ export function ActorPanel(inputProps: TokenLampProps & { onDemoCheck?(formula: 
               <section id={typedDamageSectionId} tabIndex={-1} aria-label="Reviewed typed damage">
                 <TypedDamageCard campaignId={props.campaignId} actor={props.actor} actors={props.actors}
                   scope={{ viewerId: props.currentUserId, sceneId: props.scene?.id, tokens: sceneTargetTokens, manageAll: canManageActorRules }}
-                  canApply={props.canUpdateActor} onApplied={props.onTypedDamageApplied} />
+                  canApply={props.canUpdateActor} onApplied={props.onTypedDamageApplied} onEndConcentration={props.onEndConcentration} />
               </section>
             </details>
           )}
@@ -1845,7 +1850,7 @@ export function ActorPanel(inputProps: TokenLampProps & { onDemoCheck?(formula: 
 
 const MemoizedActorPanel = memoWithEventProps(ActorPanel, [
   "setCompendiumSearch", "updateActorHp", "adjustActorHp", "awardActorXp", "onLevelUp",
-  "onPreviewRestActor", "onRestActor", "onTypedDamageApplied", "updateActorData", "onActorUpdated",
+  "onPreviewRestActor", "onRestActor", "onTypedDamageApplied", "onEndConcentration", "updateActorData", "onActorUpdated",
   "toggleActorCondition", "updateItemData", "changeActorAttunement", "assignItemToActor",
   "onSpellPreparationApplied", "updateToken", "onUploadTokenImage", "targetToken", "targetTokens",
   "deleteToken", "deleteActor", "updateTokenVision", "useActorAction", "onDemoCheck", "onImportCompendiumEntry",

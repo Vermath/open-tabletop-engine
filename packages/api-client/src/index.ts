@@ -6,6 +6,8 @@ import {
   routes,
 } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdRageActionKind } from "@open-tabletop/api-contracts";
+import type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
+export type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
 import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts";
 export type { AudioCueCommand, AudioCueResult, AudioCueScene, AudioCueLayer, TableSound } from "@open-tabletop/api-contracts";
 import type { CharacterImportDraft, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
@@ -2230,36 +2232,6 @@ export interface Dnd5eSrdAttunementResult {
   attunement?: Record<string, unknown>;
   prerequisite?: Record<string, unknown>;
   sheet?: Record<string, unknown>;
-}
-
-export type Dnd5eSrdConcentrationEndInput =
-  | { prepare: true; reason?: string }
-  | {
-      preparedPreviewKey: string;
-      expectedActorUpdatedAt: Record<string, string>;
-      expectedCombatUpdatedAt: Record<string, string>;
-      reason?: string;
-    };
-
-export interface Dnd5eSrdConcentrationEndResult {
-  actor: Actor;
-  concentrationEnded: true;
-  status?: "ready";
-  review?: Record<string, unknown>;
-  preparation?: {
-    preparedPreviewKey: string;
-    actorId: string;
-    request: { reason: string };
-    revisions: {
-      actorUpdatedAt: Record<string, string>;
-      combatUpdatedAt: Record<string, string>;
-    };
-    resolutionHash: string;
-  };
-  updatedActors?: Actor[];
-  updatedCombats?: Combat[];
-  rulesMutationId?: string;
-  undo?: DndRulesMutationUndoDescriptor;
 }
 
 type Dnd5eSrdAdvancementPreviewInput = {

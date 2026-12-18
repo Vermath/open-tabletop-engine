@@ -39,7 +39,8 @@ export function actorHitPoints(actor?: Actor): { current: number; max: number } 
 /** Display-only view of the authoritative concentration state persisted by the rules resolver. */
 export function actorConcentrationLabel(actor?: Actor): string | undefined {
   if (!actor || actor.systemId !== "dnd-5e-srd") return undefined;
-  return stringValue(recordValue(recordValue(actor.data.rulesEngine).concentration).label);
+  const concentration = recordValue(recordValue(actor.data.rulesEngine).concentration);
+  return stringValue(concentration.label) ?? (Object.keys(concentration).length ? "Ongoing spell" : undefined);
 }
 
 

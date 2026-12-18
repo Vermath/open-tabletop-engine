@@ -32,6 +32,54 @@ function applyRequest(primary: Actor, preview: {
 }
 
 describe("prepared mixed damage", () => {
+  it("reviews an active spell, then reapplies the original roll as a total after a separately confirmed failed save", async () => {
+    const app = await buildApp({ store: new MemoryStateStore() });
+    try {
+      const post = async (url: string, key: string, payload: object) => {
+        const result = await app.inject({ method: "POST", url, headers: headers(key), payload });
+        expect(result.statusCode, result.body).toBe(200);
+        return result.json();
+      };
+      const { actor } = await post(system + "/characters", "mage", { templateId: "wizard", name: "Aria", ownerUserId: "usr_demo_gm" });
+      const base = system + "/actors/" + actor.id;
+      const learned = await post(base + "/compendium", "spell", { entryId: "dancing-lights", expectedUpdatedAt: actor.updatedAt });
+      const cast = await post(base + "/roll", "cast", {
+        prepare: true, commit: false, consumeResources: true, rollId: "spell-" + learned.item.id + "-effect", expectedUpdatedAt: learned.actor.updatedAt,
+      });
+      const committed = await post(base + "/roll", "cast-commit", {
+        preparedPreviewKey: cast.preparation.preparedPreviewKey, expectedUpdatedAt: learned.actor.updatedAt,
+      });
+      expect(committed.actor.data.rulesEngine.concentration.label).toBe("Dancing Lights Effect");
+      const blocked = await post(base + "/rules-preview", "roll-damage", {
+        operation: "typed-damage", prepare: true, formula: "1d4", damageType: "cold"
+      });
+      expect(blocked.status).toBe("blocked");
+      const total = blocked.batch.targets[0].preview.details.amount;
+      expect(blocked.details.concentrationCheck).toMatchObject({ actorId: actor.id, damage: total, dc: 10, passed: false });
+      const path = "/api/v1/actors/" + actor.id + "/concentration/end";
+      const reason = "Failed DC 10 Constitution save after " + total + " damage";
+      const cleanup = await post(path, "cleanup", { prepare: true, reason });
+      expect(cleanup.review.changes).toContainEqual(expect.objectContaining({ actorId: actor.id, reason: "ended" }));
+      const ended = await post(path, "end", {
+        preparedPreviewKey: cleanup.preparation.preparedPreviewKey, reason,
+        expectedActorUpdatedAt: cleanup.preparation.revisions.actorUpdatedAt,
+        expectedCombatUpdatedAt: cleanup.preparation.revisions.combatUpdatedAt
+      });
+      expect(ended.actor.data.rulesEngine.concentration).toBeUndefined();
+      expect(ended.actor.data.hp).toEqual(actor.data.hp);
+      const hit = await post(base + "/rules-preview", "actual", {
+        operation: "typed-damage", prepare: true, amount: total, damageType: "cold"
+      });
+      expect(hit.status).toBe("ready");
+      expect(hit.preparation.damageRoll).toBeUndefined();
+      const applied = await app.inject(applyRequest(actor, hit, "damage"));
+      expect(applied.statusCode, applied.body).toBe(200);
+      expect(applied.json().actor.data.hp.current).toBe(actor.data.hp.current - total);
+    } finally {
+      await app.close();
+    }
+  }, 30_000);
+
   it("checks all recipients, previews each defense, applies once to unique actors and undoes the batch", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });
@@ -81,6 +129,102 @@ describe("prepared mixed damage", () => {
       });
       expect(restored.statusCode, restored.body).toBe(200);
       expect([a.data, b.data]).toEqual(before);
+    } finally {
+      await app.close();
+    }
+  }, 30_000);
+
+  it("checks the reported save against each recipient and recomputes the same outcome when committing", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const first = await createFighter(store, app, "usr_demo_player", "Singer");
+      const second = await createFighter(store, app, "usr_demo_player", "Dancer");
+      first.data.resistances = ["fire"];
+      for (const actor of [first, second]) actor.data.rulesEngine = {
+        concentration: { rollId: "spell-bless", sourceActorId: actor.id, label: "Bless", targetActorIds: [] }
+      };
+      const before = structuredClone([first.data, second.data]);
+      const post = (key: string, fields: object) => app.inject({
+        method: "POST", url: system + "/actors/" + first.id + "/rules-preview", headers: headers(key, "usr_demo_player"),
+        payload: { operation: "typed-damage", prepare: true, targetActorIds: [second.id], ...fields }
+      });
+      const a = { actorId: first.id, expectedActorUpdatedAt: first.updatedAt, damage: 6, dc: 10 };
+      const b = { actorId: second.id, expectedActorUpdatedAt: second.updatedAt, damage: 9, dc: 10 };
+      const base = await post("pending", { components });
+      expect(base.statusCode, base.body).toBe(200);
+      expect(base.json().status).toBe("blocked");
+      expect(base.json().preparation).toBeUndefined();
+      expect(base.json().batch.targets).toMatchObject([
+        { actorId: first.id, preview: { details: { concentrationCheck: { ...a, passed: false } } } },
+        { actorId: second.id, preview: { details: { concentrationCheck: { ...b, passed: false } } } }
+      ]);
+      const partial = await post("partial", { components, successfulConcentrationSaves: [b] });
+      expect(partial.json().status).toBe("blocked");
+      expect(partial.json().batch.targets).toMatchObject([
+        { preview: { status: "blocked" } }, { preview: { status: "ready", details: { concentrationCheck: { ...b, passed: true } } } }
+      ]);
+      for (const [index, invalid] of [
+        { successfulConcentrationSave: a }, { successfulConcentrationSaves: [a, { ...a, damage: 5 }] },
+        { successfulConcentrationSaves: [{ ...a, actorId: "unlisted" }] }, { successfulConcentrationSaves: [{ ...a, damage: -1 }] },
+        { successfulConcentrationSaves: [{ ...a, dc: 31 }] }, { successfulConcentrationSaves: [{ ...a, expectedActorUpdatedAt: undefined }] }
+      ].entries()) {
+        const bad = await post("invalid-" + index, { components, ...invalid });
+        expect(bad.statusCode, bad.body).toBe(400);
+      }
+      const stale = await post("wrong-dc", { components, successfulConcentrationSaves: [{ ...a, dc: 13 }, b] });
+      expect(stale.json().blockers).toContainEqual(expect.objectContaining({ code: "rules.concentration_check_changed" }));
+      expect(stale.json().preparation).toBeUndefined();
+      const prepared = await post("success", { components, successfulConcentrationSaves: [b, a] });
+      expect(prepared.json().status).toBe("ready");
+      expect([first.data, second.data]).toEqual(before);
+      const apply = applyRequest(first, prepared.json(), "commit-saves");
+      const response = await app.inject({ ...apply, headers: headers("commit-saves", "usr_demo_player") });
+      expect(response.statusCode, response.body).toBe(200);
+      const current = [first, second].map(({ id }) => store.state.actors.find((actor) => actor.id === id)!.data);
+      expect(current[0]!.hp).toMatchObject({ current: 14 });
+      expect(current[1]!.hp).toMatchObject({ current: 11 });
+      expect(current.map((entry) => entry.rulesEngine)).toEqual(before.map((entry) => entry.rulesEngine));
+      const changed = await post("stale-success", { components, successfulConcentrationSaves: [a, b] });
+      expect(changed.json().status).toBe("blocked");
+      expect(changed.json().preparation).toBeUndefined();
+    } finally {
+      await app.close();
+    }
+  }, 30_000);
+
+  it("preserves automatic loss but blocks orphaned linked effects on preview and recheck", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const source = await createFighter(store, app, "usr_demo_player", "Singer");
+      const hidden = await createFighter(store, app, "usr_demo_gm", "Hidden target");
+      const rollId = "spell-fear";
+      const concentration = { rollId, sourceActorId: source.id, label: "Fear", targetActorIds: [hidden.id] };
+      source.data.rulesEngine = { concentration };
+      const post = (key: string) => app.inject({
+        method: "POST", url: system + "/actors/" + source.id + "/rules-preview", headers: headers(key),
+        payload: { operation: "typed-damage", prepare: true, amount: 20, damageType: "cold" }
+      });
+      const simple = await post("automatic");
+      expect(simple.json().status).toBe("ready");
+      expect(simple.json().proposedData).not.toHaveProperty("rulesEngine.concentration");
+      hidden.data.rulesEngine = { activeEffects: [{ id: "fear", rollId, sourceActorId: source.id, concentration: true }] };
+      const stale = await app.inject(applyRequest(source, simple.json(), "linked-after-review"));
+      expect(stale.statusCode, stale.body).toBe(409);
+      const linked = await post("linked");
+      expect(linked.json()).toMatchObject({ status: "blocked", details: { concentrationCleanup: "linked-effects" } });
+      expect(linked.json().preparation).toBeUndefined();
+      const denied = await app.inject({
+        method: "POST", url: "/api/v1/actors/" + source.id + "/concentration/end",
+        headers: headers("denied-cleanup", "usr_demo_player"), payload: { prepare: true }
+      });
+      expect(denied.statusCode, denied.body).toBe(403);
+      expect(denied.body).not.toContain(hidden.name);
+      expect(denied.body).not.toContain(hidden.id);
+      expect(store.state.actors.find((actor) => actor.id === source.id)?.data).toMatchObject({
+        rulesEngine: { concentration }, hp: { current: 20 }
+      });
     } finally {
       await app.close();
     }

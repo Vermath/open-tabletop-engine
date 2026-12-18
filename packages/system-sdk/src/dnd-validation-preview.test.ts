@@ -730,6 +730,40 @@ describe("pure D&D rules previews", () => {
     expect(mixed.blockers).toEqual(preview.blockers);
     expect(mixed.proposedData).toEqual(preview.proposedData);
     expect(mixed.details?.pendingSaves).toEqual([expect.objectContaining({ ability: "constitution", dc: 10 })]);
+    const check = { actorId: actor.id, expectedActorUpdatedAt: actor.updatedAt, dc: 10, damage: 8 };
+    expect(mixed.details?.concentrationCheck).toEqual({ ...check, passed: false });
+    for (const hit of [{ amount: 8, damageType: "slashing" }, { components: [{ amount: 5, damageType: "slashing" }, { amount: 3, damageType: "cold" }] }]) {
+      const input = { operation: "typed-damage" as const, actor: concentrating, ...hit, successfulConcentrationSave: check };
+      const reviewed = previewDnd5eSrdRules(input);
+      expect(reviewed.status).toBe("ready");
+      expect(reviewed.proposedData).toEqual(preview.proposedData);
+      expect(reviewed.details).toMatchObject({ pendingSaves: [], concentrationCheck: { ...check, passed: true } });
+      for (const mismatch of [{ actorId: "another" }, { expectedActorUpdatedAt: "stale" }, { dc: 11 }, { damage: 9 }]) {
+        const changed = previewDnd5eSrdRules({ ...input, successfulConcentrationSave: { ...check, ...mismatch } });
+        expect(changed.status).toBe("blocked");
+        expect(changed.blockers).toContainEqual(expect.objectContaining({ code: "rules.concentration_check_changed" }));
+      }
+    }
+  });
+
+  it("uses one post-defense DC before temporary HP and never accepts a save to prevent automatic concentration loss", () => {
+    const concentrating = deepFreeze({ ...actor, data: { ...actor.data, hp: { current: 40, max: 40 },
+      temporaryHitPoints: 12, resistances: ["fire"], rulesEngine: { concentration: { rollId: "spell-bless" } } } });
+    const hit = { operation: "typed-damage" as const, actor: concentrating, components: [{ amount: 21, damageType: "fire" }, { amount: 15, damageType: "force" }] };
+    const check = { actorId: actor.id, expectedActorUpdatedAt: actor.updatedAt, damage: 25, dc: 12 };
+    const success = previewDnd5eSrdRules({ ...hit, successfulConcentrationSave: check });
+    expect(success.status).toBe("ready");
+    expect(success.proposedData).toMatchObject({ hp: { current: 27 }, temporaryHitPoints: 0, rulesEngine: concentrating.data.rulesEngine });
+    const down = { ...hit, components: [{ amount: 52, damageType: "cold" }] };
+    const automatic = previewDnd5eSrdRules(down);
+    expect(automatic.status).toBe("ready");
+    expect(automatic.proposedData).not.toHaveProperty("rulesEngine.concentration");
+    expect(automatic.details).not.toHaveProperty("concentrationCheck");
+    for (const damage of [0, 52]) {
+      const forged = previewDnd5eSrdRules({ ...hit, components: [{ amount: damage, damageType: "cold" }],
+        successfulConcentrationSave: { ...check, dc: damage ? 26 : 10, damage } });
+      expect(forged.status).toBe("blocked");
+    }
   });
 
   it("leaves a stabilized creature alone when all damage components are resisted to zero", () => {

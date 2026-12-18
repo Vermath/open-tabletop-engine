@@ -17,7 +17,7 @@ async function capture(page: Page, info: TestInfo, name: string) {
 }
 
 async function roster(request: APIRequestContext, sceneId: string, run: (setup: {
-  create(name: string, ownerUserId?: string): Promise<Actor>;
+  create(name: string, ownerUserId?: string, templateId?: string): Promise<Actor>;
   place(x: number, name: string, actor?: Actor): Promise<Token>;
   mark(token: Token, userId: string, targeted?: boolean): Promise<Token>;
   read(actor: Actor): Promise<Actor>;
@@ -31,9 +31,9 @@ async function roster(request: APIRequestContext, sceneId: string, run: (setup: 
   try {
     await run({
       read,
-      async create(name, ownerUserId = gm) {
+      async create(name, ownerUserId = gm, templateId = "fighter") {
         const response = await request.post(tableApi + "/campaigns/camp_demo/systems/dnd-5e-srd/characters", {
-          headers: auth(), data: { templateId: "fighter", name, ownerUserId }
+          headers: auth(), data: { templateId, name, ownerUserId }
         });
         expect(response.ok(), await response.text()).toBe(true);
         const { actor } = await response.json();
@@ -130,6 +130,73 @@ test("one HP click leads to a mixed hit on marked sheets, a readable review and 
     await button(page.locator(".toast").filter({ hasText: "Damage applied to 2 characters" }), "Undo").click();
     await expect.poll(async () => hp(await read(first))).toBe(hp(first));
     expect(hp(await read(second))).toBe(hp(second));
+  });
+});
+
+test("a concentrating caster records a success, reviews a failure separately and keeps the original damage roll", async ({ page, request, activeTestScene }, info) => {
+  test.setTimeout(120_000);
+  await roster(request, activeTestScene.id, async ({ create, place, read }) => {
+    const wizard = await create("Aria", gm, "wizard");
+    const base = tableApi + "/campaigns/camp_demo/systems/dnd-5e-srd/actors/" + wizard.id;
+    const post = async (suffix: string, data: object) => {
+      const response = await request.post(base + suffix, { headers: auth(), data });
+      expect(response.ok(), await response.text()).toBe(true);
+      return response.json();
+    };
+    const learned = await post("/compendium", { entryId: "dancing-lights", expectedUpdatedAt: wizard.updatedAt });
+    const cast = await post("/roll", {
+      rollId: "spell-" + learned.item.id + "-effect", expectedUpdatedAt: learned.actor.updatedAt,
+      consumeResources: true, prepare: true, commit: false
+    });
+    await post("/roll", { expectedUpdatedAt: learned.actor.updatedAt, preparedPreviewKey: cast.preparation.preparedPreviewKey });
+    const token = await place(250, wizard.name, wizard);
+    const sheet = await openDamage(page, activeTestScene.name, token);
+    const glance = inspector(page).getByRole("region", { name: "Actor at a glance" });
+    const modal = page.getByRole("dialog", { name: "End concentration for Aria?" });
+    await button(glance, "Review ending concentration").click();
+    await expect(modal).toContainText("Dancing Lights Effect");
+    await page.keyboard.press("Escape");
+    await expect(modal).toBeHidden();
+    await sheet.getByLabel("Typed damage input").selectOption("components");
+    await button(sheet, "Review typed damage").click();
+    await expect(sheet).toContainText("DC 10 Constitution save");
+    await expect(button(sheet, "Apply typed damage")).toHaveCount(0);
+    await button(sheet, "Record success").scrollIntoViewIfNeeded();
+    await capture(page, info, "concentration-check");
+    await button(sheet, "Record success").click();
+    await expect(sheet).toContainText("Concentration kept");
+    expect(hp(await read(wizard))).toBe(hp(wizard));
+    await sheet.getByLabel("Confirm exact typed damage review").check();
+    await button(sheet, "Apply typed damage").click();
+    await expect.poll(async () => hp(await read(wizard))).toBe(hp(wizard) - 2);
+    await expect(glance).toContainText("Concentrating: Dancing Lights Effect");
+    await sheet.getByLabel("Typed damage input").selectOption("formula");
+    await sheet.getByLabel("Typed damage formula").fill("1d4");
+    const nextPreview = () => page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/rules-preview"));
+    const pending = nextPreview();
+    await button(sheet, "Review typed damage").click();
+    const rolled = (await (await pending).json()).batch.targets[0].preview.details.amount;
+    await expect(sheet).toContainText("1d4 = " + rolled);
+    await button(sheet, "Review failed save").click();
+    await expect(modal).toContainText("Failed DC 10 Constitution save after " + rolled + " damage");
+    await expect(modal).toContainText("Damage still needs your separate review");
+    await capture(page, info, "concentration-end");
+    await button(modal, "Cancel").click();
+    await expect(glance).toContainText("Dancing Lights Effect");
+    await button(sheet, "Review failed save").click();
+    const renewed = nextPreview();
+    await button(modal, "End concentration").click();
+    const input = (await renewed).request().postDataJSON();
+    expect(input.amount).toBe(rolled);
+    expect(input.formula).toBeUndefined();
+    await expect(sheet).toContainText("1d4 = " + rolled);
+    await expect(sheet).toContainText("Concentration already ended for Aria");
+    await expect(glance).not.toContainText("Dancing Lights Effect");
+    expect(hp(await read(wizard))).toBe(hp(wizard) - 2);
+    await expect(button(sheet, "Apply typed damage")).toBeDisabled();
+    await sheet.getByLabel("Confirm exact typed damage review").check();
+    await button(sheet, "Apply typed damage").click();
+    await expect.poll(async () => hp(await read(wizard))).toBe(hp(wizard) - 2 - rolled);
   });
 });
 

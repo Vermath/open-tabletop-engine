@@ -108,6 +108,23 @@
 .typed-damage .damage-changes code { white-space: pre-wrap; }
 .typed-damage .damage-submit { flex-wrap: wrap; }
 .typed-damage .damage-submit > button { flex: 1 1 auto; }
+.typed-damage .damage-save {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border-inline-start: 3px solid var(--accent);
+  background: var(--surface-2);
+  border-radius: var(--radius-s);
+}
+.typed-damage .damage-save button { min-height: 36px; white-space: normal; }
+.actor-vitals-row .actor-concentration {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.actor-vitals-row .actor-concentration button { min-height: 32px; }
 .typed-damage :is(.damage-warning, p[role="alert"], p[role="status"]) {
   color: var(--red);
   line-height: 1.45;
@@ -119,6 +136,7 @@
   .typed-damage .damage-recipient strong { min-width: 65px; }
 }
 @media (pointer: coarse) {
+  .actor-vitals-row .actor-concentration button, .typed-damage .damage-save button { min-height: 44px; }
   .typed-damage :is(button, select, summary, .damage-check, input:not([type="checkbox"])) { min-height: 44px; }
   .typed-damage .icon-button { min-width: 44px; }
 }

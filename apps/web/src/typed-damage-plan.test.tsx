@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PreparedTypedDamageResponse } from "./actor-action-review.js";
 import { TypedDamageCard } from "./typed-damage-card.js";
 import {
-  damageCatalog, marksChanged, newDamageDraft, planDamage,
+  concentrationCheck, damageCatalog, freezeDamageRoll, marksChanged, newDamageDraft, planDamage, reviewConcentration,
   type DamageDraft, type DamagePlan, type DamageScope
 } from "./typed-damage-plan.js";
 import { DamageReview, damageBreakdown } from "./typed-damage-review.js";
@@ -110,6 +110,55 @@ describe("damage recipient selection", () => {
 });
 
 describe("exact damage review", () => {
+  it("keeps one server total through multiple concentration checks, including a separate failed save", () => {
+    const plan = checked({ ...draft(), mode: "formula", formula: "4d6" });
+    const check = { actorId: first.id, expectedActorUpdatedAt: "first-revision", damage: 10, dc: 10 };
+    const pending = {
+      actorId: first.id, actorName: first.name,
+      preview: { blockers: [{ code: "rules.save_required", message: "Check save" }],
+        details: { amount: 21, concentrationCheck: { ...check, passed: false } } }
+    };
+    const other = {
+      actorId: second.id, actorName: second.name,
+      preview: { details: { amount: 21, concentrationCheck: { ...check, actorId: second.id, damage: 21, passed: false } } }
+    };
+    const preview: PreparedTypedDamageResponse = { status: "blocked", blockers: [], batch: { targets: [pending, other] } };
+    const rolled = freezeDamageRoll(plan, preview);
+    expect(rolled.rolled).toEqual({ formula: "4d6", total: 21 });
+    expect(rolled.request.amount).toBe(21);
+    expect(rolled.request.formula).toBeUndefined();
+    const success = reviewConcentration(rolled, pending, "pass");
+    expect(success.reason).toBeUndefined();
+    expect(success.next.request.successfulConcentrationSaves).toEqual([check]);
+    const failure = reviewConcentration(success.next, other, "fail");
+    expect(failure.reason).toBe("Failed DC 10 Constitution save after 21 damage");
+    expect(failure.next.request).toEqual(success.next.request);
+    expect(failure.next.ended).toEqual([second.id]);
+    expect(rolled.request.successfulConcentrationSaves).toBeUndefined();
+    const html = renderToStaticMarkup(<DamageReview preview={preview} plan={rolled} catalog={catalog} onSave={vi.fn()} canEnd />);
+    expect(html).toContain("4d6 = 21 fire");
+    expect(html).toContain("DC 10 Constitution save");
+    expect(html).toContain("Record success");
+    expect(html).toContain("Review failed save");
+    expect(html).not.toContain("Check save");
+    expect(html).not.toContain("undefined");
+    expect(concentrationCheck({ ...pending, actorId: second.id })).toBeUndefined();
+    expect(() => reviewConcentration(plan, pending, "pass")).toThrow(/rolled total/);
+    expect(() => reviewConcentration(rolled, { ...pending, actorId: second.id }, "fail")).toThrow(/pending Constitution/);
+  });
+
+  it("offers separate cleanup only for linked effects and keeps controlled creatures in their workflow", () => {
+    const plan = checked(draft());
+    const target = { actorId: first.id, actorName: first.name, preview: { details: { concentrationCleanup: "linked-effects" } } };
+    const preview: PreparedTypedDamageResponse = { status: "blocked", blockers: [], batch: { targets: [target] } };
+    const render = () => renderToStaticMarkup(<DamageReview preview={preview} plan={plan} catalog={catalog} onSave={vi.fn()} canEnd />);
+    expect(render()).toContain("Review linked effects");
+    expect(render()).not.toContain("Record success");
+    expect(reviewConcentration(plan, target, "end").next.ended).toEqual([first.id]);
+    target.preview.details.concentrationCleanup = "controlled-creatures";
+    expect(render()).not.toContain("Review linked effects");
+    expect(() => reviewConcentration(plan, target, "end")).toThrow(/effects need to end/);
+  });
   it("reports authoritative defenses, HP, temporary HP, death saves and exact changes without looking up local HP", () => {
     const plan = checked({ ...draft(), rulings: { [second.id]: "none" } });
     const preview: PreparedTypedDamageResponse = {

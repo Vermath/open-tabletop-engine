@@ -73,8 +73,8 @@ export function ConsequenceReviewDialog(props: { request: ConsequenceReviewReque
   );
 }
 
-export function useConsequenceReview() {
-  const [request, setRequest] = useState<ConsequenceReviewRequest>();
+export function useConsequenceReview(scope?: string) {
+  const [request, setRequest] = useState<{ scope?: string; review: ConsequenceReviewRequest }>();
   const resolverRef = useRef<((confirmed: boolean) => void) | undefined>(undefined);
   const settle = useCallback((confirmed: boolean) => {
     const resolve = resolverRef.current;
@@ -85,11 +85,14 @@ export function useConsequenceReview() {
   const review = useCallback((next: ConsequenceReviewRequest): Promise<boolean> => new Promise((resolve) => {
     resolverRef.current?.(false);
     resolverRef.current = resolve;
-    setRequest(next);
-  }), []);
+    setRequest({ scope, review: next });
+  }), [scope]);
+  useEffect(() => {
+    if (request && request.scope !== scope) settle(false);
+  }, [request, scope, settle]);
   useEffect(() => () => resolverRef.current?.(false), []);
   return {
     review,
-    dialog: request ? <ConsequenceReviewDialog request={request} onConfirm={() => settle(true)} onCancel={() => settle(false)} /> : null
+    dialog: request && request.scope === scope ? <ConsequenceReviewDialog request={request.review} onConfirm={() => settle(true)} onCancel={() => settle(false)} /> : null
   };
 }

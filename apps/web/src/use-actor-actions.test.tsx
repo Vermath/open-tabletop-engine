@@ -19,6 +19,31 @@ const prepared = {
 };
 const undo = { mutationId: "m1", expectedActorUpdatedAt: { hero: timestamp }, expectedItemUpdatedAt: {} };
 
+function concentrationFixture() {
+  const context = actionFixture();
+  const { actor, snapshotRef } = context;
+  actor.data.rulesEngine = { concentration: { label: "Fear" } };
+  const ally = { ...actor, id: "ally", name: "Pearl" };
+  snapshotRef.current.actors.push(ally);
+  const reason = "Failed DC 10 Constitution save after 3 damage";
+  const revisions = { actorUpdatedAt: { hero: timestamp, ally: timestamp }, combatUpdatedAt: { combat: timestamp } };
+  const combatant = { id: "piece", name: "Pearl", conditions: ["frightened:2"] };
+  const preview = {
+    actor, status: "ready",
+    preparation: { preparedPreviewKey: "cleanup", actorId: actor.id, request: { reason }, revisions },
+    review: {
+      reason,
+      changes: [
+        { actorId: actor.id, reason: "ended", removedEffectIds: ["spell"], removedConditionIds: ["concentration"] },
+        { actorId: ally.id, reason: "linked-cleanup", removedEffectIds: [], removedConditionIds: ["frightened"] }
+      ],
+      actorUpdates: [{ actorId: actor.id, before: { rulesEngine: { activeEffects: [{ id: "spell", label: "Fear" }] } } }],
+      combatUpdates: [{ before: { combatants: [combatant] }, after: { combatants: [{ ...combatant, conditions: [] }] } }]
+    }
+  };
+  return { ...context, reason, ally, preview, revisions };
+}
+
 function actionFixture() {
   vi.stubGlobal("window", { crypto: globalThis.crypto });
   const snapshot = createBlankCanvasDemoSnapshot(timestamp);
@@ -63,6 +88,55 @@ afterEach(() => {
 });
 
 describe("actor decisions", () => {
+  it("confirms linked effects and tracker changes before ending concentration, then offers undo", async () => {
+    const { actor, actions, ally, records, notifications, review, reason, preview, revisions } = concentrationFixture();
+    const combat = { id: "combat" };
+    const post = vi.spyOn(api, "apiPost").mockResolvedValueOnce(preview).mockResolvedValueOnce({
+      actor, updatedActors: [actor, ally], updatedCombats: [combat], undo
+    });
+    const pending = actions.endConcentration(actor, reason);
+    expect(await actions.endConcentration(actor, reason)).toBe(false);
+    expect(await pending).toBe(true);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[0]?.[0]).toBe("/api/v1/actors/hero/concentration/end");
+    expect(post.mock.calls[0]?.[1]).toEqual({ prepare: true, reason });
+    expect(review).toHaveBeenCalledWith(expect.objectContaining({
+      title: "End concentration for Ari?", summary: expect.stringContaining("separate review"),
+      sections: [
+        expect.objectContaining({ items: [
+          expect.objectContaining({ label: "Ari", value: "End concentration on Fear" }),
+          expect.objectContaining({ label: "Pearl", detail: "Clear Frightened" }),
+        ] }),
+        expect.objectContaining({ items: [{ label: "Pearl", value: "Clear frightened:2" }] })
+      ]
+    }));
+    expect(post.mock.calls[1]?.[1]).toEqual({
+      preparedPreviewKey: "cleanup", reason,
+      expectedActorUpdatedAt: revisions.actorUpdatedAt, expectedCombatUpdatedAt: revisions.combatUpdatedAt
+    });
+    expect(post.mock.calls[1]?.[2]?.idempotencyKey).not.toBe(post.mock.calls[0]?.[2]?.idempotencyKey);
+    expect(records.applyActorToSnapshot.mock.calls).toEqual([[actor], [ally]]);
+    expect(records.applyCombatToSnapshot).toHaveBeenCalledWith(combat);
+    expect(notifications.pushToast).toHaveBeenCalledWith("Ari ended concentration", "info", 12000,
+      expect.objectContaining({ id: undo.mutationId, label: "Undo" }));
+  });
+
+  it("cancels on rejection, stale sheets or changing seats during a concentration review", async () => {
+    const { actor, actions, review, reason, preview, records, realtimeSelectionRef, notifications } = concentrationFixture();
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue(preview);
+    review.mockResolvedValueOnce(false);
+    expect(await actions.endConcentration(actor, reason)).toBe(false);
+    expect(await actions.endConcentration({ ...actor, updatedAt: "older" }, reason)).toBe(false);
+    expect(notifications.reportError).toHaveBeenCalledOnce();
+    review.mockImplementationOnce(async () => {
+      realtimeSelectionRef.current.userId = "another-seat";
+      return true;
+    });
+    expect(await actions.endConcentration(actor, reason)).toBe(false);
+    expect(post).toHaveBeenCalledTimes(3);
+    expect(review).toHaveBeenCalledTimes(2);
+    expect(records.applyActorToSnapshot).not.toHaveBeenCalled();
+  });
   it("offers a single group undo for prepared damage and ignores a late result from another table", () => {
     const { actions, actor, notifications, realtimeSelectionRef, records } = actionFixture();
     const second = { ...actor, id: "ally" };

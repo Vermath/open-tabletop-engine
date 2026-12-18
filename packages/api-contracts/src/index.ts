@@ -7701,7 +7701,28 @@ const componentSchemas = {
       actor: schemaRef("Actor"),
       concentrationEnded: { type: "boolean", enum: [true] },
       status: { type: "string", enum: ["ready"] },
-      review: { type: "object", additionalProperties: true },
+      review: {
+        type: "object",
+        required: ["reason", "actorUpdates", "changes", "combatUpdates"],
+        properties: {
+          reason: stringSchema,
+          actorUpdates: arrayOf({
+            type: "object", required: ["actorId", "before", "after"],
+            properties: { actorId: idSchema, before: { type: "object" }, after: { type: "object" } },
+          }),
+          changes: arrayOf({
+            type: "object", required: ["actorId", "reason", "removedEffectIds", "removedConditionIds"],
+            properties: {
+              actorId: idSchema, reason: stringSchema,
+              removedEffectIds: arrayOf(stringSchema), removedConditionIds: arrayOf(stringSchema),
+            },
+          }),
+          combatUpdates: arrayOf({
+            type: "object", required: ["combatId", "before", "after"],
+            properties: { combatId: idSchema, before: schemaRef("Combat"), after: schemaRef("Combat") },
+          }),
+        },
+      },
       preparation: {
         type: "object",
         additionalProperties: false,
@@ -11769,6 +11790,23 @@ const componentSchemas = {
             },
           },
           targetActorIds: { ...arrayOf(idSchema), maxItems: 50, uniqueItems: true },
+          successfulConcentrationSaves: {
+            description: "Successful saves recorded at the table. Each must match the character revision, post-defense damage and DC of a pending check for a recipient. Use concentration/end to review a failed save.",
+            type: "array",
+            maxItems: 50,
+            uniqueItems: true,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["actorId", "expectedActorUpdatedAt", "damage", "dc"],
+              properties: {
+                actorId: idSchema,
+                expectedActorUpdatedAt: dateTimeSchema,
+                damage: { type: "integer", minimum: 1 },
+                dc: { type: "integer", minimum: 10, maximum: 30 },
+              },
+            },
+          },
           targetDamages: {
             type: "array",
             maxItems: 50,

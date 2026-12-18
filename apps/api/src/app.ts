@@ -348,7 +348,7 @@ import {
   type SystemRestResult,
   type SystemRestType,
 } from "@open-tabletop/system-sdk";
-import { DND_5E_SRD_LEVEL_ONE_CREATION_MODE, dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, dnd5eSrdValidateLevelOneCharacterCreation, parseDnd5eSrdActorManagedData, parseDnd5eSrdItemManagedData, previewDnd5eSrdActorRepairs, previewDnd5eSrdCharacterOrigins, previewDnd5eSrdItemRepairs, previewDnd5eSrdRules, validateDnd5eSrdActor, validateDnd5eSrdItem, type Dnd5eSrdAdvancementPreviewRequest, type Dnd5eSrdCharacterOriginOptions, type Dnd5eSrdManagedDataParseResult, type Dnd5eSrdRestPreviewRequest, type Dnd5eSrdSpellAdvancementPlan, type Dnd5eSrdTypedDamagePreviewRequest } from "@open-tabletop/system-sdk";
+import { DND_5E_SRD_LEVEL_ONE_CREATION_MODE, dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, dnd5eSrdValidateLevelOneCharacterCreation, parseDnd5eSrdActorManagedData, parseDnd5eSrdItemManagedData, previewDnd5eSrdActorRepairs, previewDnd5eSrdCharacterOrigins, previewDnd5eSrdItemRepairs, previewDnd5eSrdRules, validateDnd5eSrdActor, validateDnd5eSrdItem, type Dnd5eSrdAdvancementPreviewRequest, type Dnd5eSrdCharacterOriginOptions, type Dnd5eSrdManagedDataParseResult, type Dnd5eSrdRestPreviewRequest, type Dnd5eSrdSpellAdvancementPlan } from "@open-tabletop/system-sdk";
 import { DND_5E_SRD_VERSION } from "@open-tabletop/system-sdk";
 import { dnd5eSrdInitiativeMode } from "@open-tabletop/system-sdk";
 import { previewDnd5eSrdSpellPreparation } from "@open-tabletop/system-sdk";
@@ -429,6 +429,7 @@ import { canDisplayAsset, registerTableDisplayRoutes } from "./table-display-rou
 import { registerCallEmbedRoutes } from "./call-embed.js";
 import { registerOpenApiRuntimeValidation } from "./openapi-runtime-validation.js";
 import { activeCombatForTypedDamage, dndTypedDamageCombatantChanges } from "./dnd-typed-damage-combat.js";
+import { isTypedDamageRequest, previewTypedDamageTarget, typedDamageBodyError, type TypedDamageRequest } from "./dnd-typed-damage-preview.js";
 import { registerSceneDelegationRoutes } from "./scene-delegation-routes.js";
 import { exceedsSceneVisionBudget, MAX_SCENE_LIGHTS, MAX_SCENE_WALLS, SceneVisionBudgetError } from "./scene-vision-budget.js";
 import { registerUniversalVttImportRoute } from "./universal-vtt-import.js";
@@ -5328,8 +5329,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
     if (affectedActors.length !== lifecycle.actorUpdates.length) return conflict(reply, "A concentration-linked actor no longer exists");
     for (const affected of affectedActors) {
-      if (!canUpdateActorForUser(store, userId, affected)) return forbidden(reply, `Missing actor.update permission for ${affected.name}`);
-      if (!canReadActorPrivateData(store, userId, affected.campaignId, affected)) return forbidden(reply, `Missing actor.readPrivate permission for ${affected.name}`);
+      if (!canUpdateActorForUser(store, userId, affected)) return forbidden(reply, "A linked character requires actor.update permission. Ask the GM to end concentration.");
+      if (!canReadActorPrivateData(store, userId, affected.campaignId, affected)) return forbidden(reply, "A linked character requires actor.readPrivate permission. Ask the GM to end concentration.");
     }
     const affectedCombats = store.state.combats
       .filter((combat) => combat.campaignId === actor.campaignId && combat.active)
@@ -9879,12 +9880,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { actor: validateDnd5eSrdActor(actor), items: items.map(validateDnd5eSrdItem), repairPreview: { actor: previewDnd5eSrdActorRepairs(actor), items: items.map(previewDnd5eSrdItemRepairs) } };
   });
 
-  type Dnd5eSrdRulesPreviewApiBody = (Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds"> | Omit<Dnd5eSrdRestPreviewRequest, "actor"> | Omit<Dnd5eSrdTypedDamagePreviewRequest, "actor" | "items">) & { prepare?: boolean; targetActorIds?: string[]; targetDamages?: Array<{ actorId: string; amount: number; damageType?: string | string[] }> };
+  type Dnd5eSrdRulesPreviewApiBody = (Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds"> | Omit<Dnd5eSrdRestPreviewRequest, "actor"> | TypedDamageRequest) & { prepare?: boolean };
 
   const dnd5eSrdRulesPreviewBodyError = (body: Record<string, unknown>): string | undefined => {
     if (body.prepare !== undefined && typeof body.prepare !== "boolean") return "Rules preview prepare must be true or false";
     if (body.targetActorIds !== undefined && body.operation !== "typed-damage") return "targetActorIds is supported only for typed damage";
     if (body.targetDamages !== undefined && body.operation !== "typed-damage") return "targetDamages is supported only for typed damage";
+    if (body.successfulConcentrationSaves !== undefined && body.operation !== "typed-damage") return "Concentration saves are supported only for typed damage";
     if (body.prepare === true && body.operation !== "advancement" && body.operation !== "rest" && body.operation !== "typed-damage") return "Prepared rules previews support advancement, rest, and typed damage only";
     if (body.operation === "advancement") {
       if (body.optionId !== undefined && typeof body.optionId !== "string") return "Advancement optionId must be a string";
@@ -9912,37 +9914,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (body.arcaneRecovery !== undefined && (!isRecord(body.arcaneRecovery) || Object.values(body.arcaneRecovery).some((value) => typeof value !== "number" || !Number.isFinite(value)))) return "Rest arcaneRecovery must map slot levels to finite numbers";
       return undefined;
     }
-    if (body.operation === "typed-damage") {
-      if (body.criticalHit !== undefined && typeof body.criticalHit !== "boolean") return "Typed damage criticalHit must be true or false";
-      if (body.amount !== undefined && (typeof body.amount !== "number" || !Number.isFinite(body.amount))) return "Typed damage amount must be a finite number";
-      if (body.formula !== undefined && typeof body.formula !== "string") return "Typed damage formula must be a string";
-      if (body.components !== undefined) {
-        if (body.damageType !== undefined || body.amount !== undefined || body.formula !== undefined || body.targetDamages !== undefined) return "Provide typed components separately from a single damage type, amount, formula or target amounts";
-        if (!Array.isArray(body.components) || body.components.length === 0 || body.components.length > 50) return "Typed damage supports 1 to 50 components";
-        for (const component of body.components) {
-          if (!isRecord(component) || typeof component.amount !== "number" || !Number.isSafeInteger(component.amount) || component.amount < 0 ||
-              typeof component.damageType !== "string" || !component.damageType.trim() || component.damageType.length > 80) {
-            return "Every damage component requires a non-negative whole amount and a damage type of 1 to 80 characters";
-          }
-        }
-      } else if (typeof body.damageType !== "string" && (!Array.isArray(body.damageType) || body.damageType.some((value) => typeof value !== "string"))) return "Typed damage damageType must be a string or an array of strings";
-      if (body.items !== undefined) return "Typed damage items are resolved from the stored actor and cannot be supplied by the client";
-      if (body.targetActorIds !== undefined && (!Array.isArray(body.targetActorIds) || body.targetActorIds.some((value) => typeof value !== "string" || !value.trim()))) return "Typed damage targetActorIds must contain non-empty actor IDs";
-      if (Array.isArray(body.targetActorIds) && body.targetActorIds.length > 50) return "Typed damage supports at most 50 targets";
-      if (body.targetDamages !== undefined && !Array.isArray(body.targetDamages)) return "Typed damage targetDamages must be an array";
-      if (Array.isArray(body.targetDamages)) {
-        if (body.targetDamages.length > 50) return "Typed damage supports at most 50 target damage entries";
-        const targetDamageIds = new Set<string>();
-        for (const entry of body.targetDamages) {
-          if (!isRecord(entry) || typeof entry.actorId !== "string" || !entry.actorId.trim()) return "Each typed damage target entry requires an actorId";
-          if (targetDamageIds.has(entry.actorId.trim())) return "Typed damage targetDamages actor IDs must be unique";
-          targetDamageIds.add(entry.actorId.trim());
-          if (typeof entry.amount !== "number" || !Number.isFinite(entry.amount) || entry.amount < 0) return "Each typed damage target amount must be a finite non-negative number";
-          if (entry.damageType !== undefined && typeof entry.damageType !== "string" && (!Array.isArray(entry.damageType) || entry.damageType.some((value) => typeof value !== "string"))) return "Each typed damage target damageType must be a string or an array of strings";
-        }
-      }
-      return undefined;
-    }
+    if (body.operation === "typed-damage") return typedDamageBodyError(body);
     return "Rules preview operation must be advancement, rest, or typed-damage";
   };
 
@@ -10027,6 +9999,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const targetDamageEntries = Array.isArray(body.targetDamages) ? body.targetDamages.map((entry) => ({ ...entry, actorId: entry.actorId.trim() })) : [];
       const targetIds = [...new Set([actor.id, ...requestedTargetIds, ...targetDamageEntries.map((entry) => entry.actorId)])];
       if (targetIds.length > 50) return badRequest(reply, "Typed damage supports at most 50 unique targets");
+      if (body.successfulConcentrationSaves?.some((save) => !targetIds.includes(save.actorId))) {
+        return badRequest(reply, "A concentration save must belong to a recipient of this hit");
+      }
       const targetActors: Actor[] = [];
       for (const targetId of targetIds) {
         const target = store.state.actors.find((candidate) => candidate.id === targetId && candidate.campaignId === actor.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID);
@@ -10036,12 +10011,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         targetActors.push(target);
       }
       const activeCombat = activeCombatForTypedDamage(store.state.combats, actor.campaignId, targetIds);
-      const { targetActorIds: _targetActorIds, targetDamages: _targetDamages, ...typedPreviewBody } = previewBody;
-      const preparedBody: Omit<Dnd5eSrdTypedDamagePreviewRequest, "actor" | "items"> & { targetActorIds?: string[]; targetDamages?: Array<{ actorId: string; amount: number; damageType?: string | string[] }> } = { ...typedPreviewBody, ...(targetIds.length > 1 ? { targetActorIds: targetIds.filter((targetId) => targetId !== actor.id) } : {}), ...(targetDamageEntries.length > 0 ? { targetDamages: targetDamageEntries } : {}) } as Omit<Dnd5eSrdTypedDamagePreviewRequest, "actor" | "items"> & { targetActorIds?: string[]; targetDamages?: Array<{ actorId: string; amount: number; damageType?: string | string[] }> };
+      const { prepare: _prepareDamage, targetActorIds: _targetIds, targetDamages: _targetDamages, ...typedPreviewBody } = body;
+      const preparedBody = {
+        ...typedPreviewBody,
+        ...(targetIds.length > 1 ? { targetActorIds: targetIds.filter((targetId) => targetId !== actor.id) } : {}),
+        ...(targetDamageEntries.length > 0 ? { targetDamages: targetDamageEntries } : {})
+      } as TypedDamageRequest;
+      const idempotencyKey = body.prepare === true ? opaqueHeaderText(request.headers["idempotency-key"]) : undefined;
+      let damageRoll: ReturnType<typeof rollFormula> | undefined;
       if (body.prepare === true) {
-        const idempotencyKey = opaqueHeaderText(request.headers["idempotency-key"]);
         if (!idempotencyKey) return badRequest(reply, "Prepared typed-damage preview requires an Idempotency-Key header");
-        let damageRoll: ReturnType<typeof rollFormula> | undefined;
         if (preparedBody.amount === undefined && typeof preparedBody.formula === "string" && preparedBody.formula.trim()) {
           try {
             damageRoll = rollFormula(preparedBody.formula.trim());
@@ -10050,24 +10029,24 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
             return badRequest(reply, error instanceof Error ? error.message : "Typed-damage formula is invalid");
           }
         }
-        const previews = targetActors.map((target) => {
-          const { targetActorIds: _targets, targetDamages: _damages, ...singleRequest } = preparedBody;
-          const targetDamage = preparedBody.targetDamages?.find((entry) => entry.actorId === target.id);
-          return { actor: target, preview: previewDnd5eSrdRules({ ...singleRequest, ...(targetDamage ? { amount: targetDamage.amount, ...(targetDamage.damageType !== undefined ? { damageType: targetDamage.damageType } : {}) } : {}), actor: target, items: actorItems(store, target) }) };
-        });
-        const primary = previews[0]!.preview;
-        const allReady = previews.every(({ preview }) => preview.status === "ready");
-        const batch = { targets: previews.map(({ actor: target, preview }) => ({ actorId: target.id, actorName: target.name, preview })) };
-        const allItems = targetActors.flatMap((target) => actorItems(store, target));
-        return { ...primary, status: allReady ? "ready" : "blocked", blockers: previews.flatMap(({ actor: target, preview }) => preview.blockers.map((blocker) => ({ ...blocker, path: `/targets/${target.id}${blocker.path}` }))), batch, ...(allReady ? { preparation: { preparedPreviewKey: idempotencyKey, idempotencyKey, actorUpdatedAt: Object.fromEntries(targetActors.map((target) => [target.id, target.updatedAt])), itemUpdatedAt: Object.fromEntries(allItems.map((item) => [item.id, item.updatedAt])), ...(activeCombat ? { combatId: activeCombat.id, combatUpdatedAt: activeCombat.updatedAt } : {}), request: structuredClone(preparedBody), resolutionHash: hashStableJson(batch), ...(damageRoll ? { damageRoll } : {}) } } : {}) };
       }
-      const previews = targetActors.map((target) => {
-        const { targetActorIds: _targets, targetDamages: _damages, ...singleRequest } = preparedBody;
-        const targetDamage = preparedBody.targetDamages?.find((entry) => entry.actorId === target.id);
-        return { actor: target, preview: previewDnd5eSrdRules({ ...singleRequest, ...(targetDamage ? { amount: targetDamage.amount, ...(targetDamage.damageType !== undefined ? { damageType: targetDamage.damageType } : {}) } : {}), actor: target, items: actorItems(store, target) }) };
-      });
-      const primary = previews[0]!.preview;
-      return { ...primary, status: previews.every(({ preview }) => preview.status === "ready") ? "ready" : "blocked", blockers: previews.flatMap(({ actor: target, preview }) => preview.blockers.map((blocker) => ({ ...blocker, path: `/targets/${target.id}${blocker.path}` }))), batch: { targets: previews.map(({ actor: target, preview }) => ({ actorId: target.id, actorName: target.name, preview })) } };
+      const previews = targetActors.map((target) => previewTypedDamageTarget(
+        store.state, target, actorItems(store, target), preparedBody, syncDnd5eSrdEffectLifecycleToCombat
+      ));
+      const allReady = previews.every(({ preview }) => preview.status === "ready");
+      const batch = { targets: previews.map(({ actor: target, preview }) => ({ actorId: target.id, actorName: target.name, preview })) };
+      const blockers = previews.flatMap(({ actor: target, preview }) => preview.blockers.map((blocker) => ({
+        ...blocker, path: `/targets/${target.id}${blocker.path}`
+      })));
+      const preparation = idempotencyKey && allReady ? {
+        preparedPreviewKey: idempotencyKey, idempotencyKey,
+        actorUpdatedAt: Object.fromEntries(targetActors.map((target) => [target.id, target.updatedAt])),
+        itemUpdatedAt: Object.fromEntries(targetActors.flatMap((target) => actorItems(store, target)).map((item) => [item.id, item.updatedAt])),
+        ...(activeCombat ? { combatId: activeCombat.id, combatUpdatedAt: activeCombat.updatedAt } : {}),
+        request: structuredClone(preparedBody), resolutionHash: hashStableJson(batch),
+        ...(damageRoll ? { damageRoll } : {})
+      } : undefined;
+      return { ...previews[0]!.preview, status: allReady ? "ready" : "blocked", blockers, batch, ...(preparation ? { preparation } : {}) };
     }
     return badRequest(reply, "Rules preview operation must be advancement, rest, or typed-damage");
   });
@@ -10223,6 +10202,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     for (const targetId of targetIds) {
       const target = store.state.actors.find((candidate) => candidate.id === targetId && candidate.campaignId === actor.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID);
       if (!target) return conflict(reply, "A reviewed typed-damage target no longer exists; resolve damage manually");
+      if (!canReadActorPrivateData(store, userId, target.campaignId, target)) return forbidden(reply, "Missing permission: actor.readPrivate");
       if (!canUpdateActorForUser(store, userId, target)) return forbidden(reply, "Missing permission: actor.update");
       if (target.updatedAt !== preparation.actorUpdatedAt[target.id]) return conflict(reply, `${target.name} changed after typed damage was reviewed; preview again`);
       targets.push(target);
@@ -10243,13 +10223,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const items = targets.flatMap((target) => actorItems(store, target));
     const itemMismatch = characterReviewItemRevisionMismatch(items, preparation.itemUpdatedAt);
     if (itemMismatch) return conflict(reply, `${itemMismatch.name} changed after typed damage was reviewed; preview again`);
-    const preparedRequest = structuredClone(preparation.request);
-    const { targetActorIds: _targetActorIds, targetDamages: rawTargetDamages, ...singleRequest } = preparedRequest;
-    const targetDamages = Array.isArray(rawTargetDamages) ? rawTargetDamages.filter(isRecord) : [];
-    const recomputedTargets = targets.map((target) => {
-      const targetDamage = targetDamages.find((entry) => entry.actorId === target.id);
-      return { actor: target, preview: previewDnd5eSrdRules({ ...singleRequest, ...(targetDamage && typeof targetDamage.amount === "number" ? { amount: targetDamage.amount, ...(targetDamage.damageType !== undefined ? { damageType: targetDamage.damageType } : {}) } : {}), actor: target, items: actorItems(store, target) } as unknown as Dnd5eSrdTypedDamagePreviewRequest) };
-    });
+    const preparedRequest = preparation.request;
+    if (!isTypedDamageRequest(preparedRequest) || preparedRequest.successfulConcentrationSaves?.some((save) => !targetIds.includes(save.actorId))) {
+      return conflict(reply, "Prepared typed-damage request is invalid. Review the damage again.");
+    }
+    const recomputedTargets = targets.map((target) => previewTypedDamageTarget(
+      store.state, target, actorItems(store, target), preparedRequest, syncDnd5eSrdEffectLifecycleToCombat
+    ));
     const recomputedBatch = { targets: recomputedTargets.map(({ actor: target, preview }) => ({ actorId: target.id, actorName: target.name, preview })) };
     if (recomputedTargets.some(({ preview }) => preview.status !== "ready" || !preview.proposedData) || preparation.resolutionHash !== hashStableJson(recomputedBatch) || hashStableJson(storedPreview.batch) !== hashStableJson(recomputedBatch)) {
       return conflict(reply, "Typed-damage rules changed after review; preview the damage again");

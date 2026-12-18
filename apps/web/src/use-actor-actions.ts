@@ -1,5 +1,6 @@
 import type { Actor, DiceRoll, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, DndRulesMutationUndoResult } from "@open-tabletop/core";
-import { useState, type RefObject } from "react";
+import type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
+import { useRef, useState, type RefObject } from "react";
 import { apiPost } from "./api.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { systemRollId } from "./system-actions.js";
@@ -8,6 +9,7 @@ import { deathSaveStatusText } from "./actor-sheet-data.js";
 import { errorMessage, formatNumber } from "./sheet-format.js";
 import { actorActionConsequenceReview, actorActionRequest, committedActionStatus, preparedActionIsRoutine, typedDamageConsequenceReview, type CommittedActorActionResponse, type PreparedActorActionResponse, type PreparedTypedDamageResponse } from "./actor-action-review.js";
 import { useConsequenceReview } from "./consequence-review.js";
+import { concentrationEndReview, type EndConcentration } from "./concentration-review.js";
 import type { useStatusToasts } from "./status-toasts.js";
 import type { ActorActionCommitOptions } from "./workspace-types.js";
 import type { ActorRecords } from "./use-actor-records.js";
@@ -41,7 +43,8 @@ export function useActorActions(options: ActorActionOptions) {
   } = requests;
   const { applyActorToSnapshot, applyCombatToSnapshot, reconcileStaleWriteConflict } = records;
   const { setQuietStatus, pushToast, dismissToastAction, reportError } = notifications;
-  const consequenceReview = useConsequenceReview();
+  const consequenceReview = useConsequenceReview(JSON.stringify([campaignId, currentUserId]));
+  const endingConcentration = useRef(false);
   const [controlledCreatureHandoff, setControlledCreatureHandoff] = useState<DndControlledCreatureActionHandoff>();
   const [lastDndRulesUndo, setLastDndRulesUndo] = useState<DndRulesMutationUndoDescriptor>();
 
@@ -173,6 +176,52 @@ export function useActorActions(options: ActorActionOptions) {
     }
   }
 
+  const endConcentration: EndConcentration = async (actor, reason = "voluntary") => {
+    if (endingConcentration.current || actor.campaignId !== campaignId || actor.systemId !== "dnd-5e-srd" ||
+        !workspaceRequestIsCurrent(campaignId, currentUserId)) return false;
+    endingConcentration.current = true;
+    let applied = false;
+    try {
+      await runWorkspaceBoundAction(async (request) => {
+        const path = "/api/v1/actors/" + encodeURIComponent(actor.id) + "/concentration/end";
+        const post = (payload: Dnd5eSrdConcentrationEndInput) => apiPost<Dnd5eSrdConcentrationEndResult>(path, payload, {
+          signal: request.controller.signal,
+          idempotencyKey: "concentration-end:" + globalThis.crypto.randomUUID()
+        });
+        const prepared = await post({ prepare: true, reason });
+        if (!workspaceBoundRequestIsCurrent(request)) return;
+        const { preparation, review } = prepared;
+        if (prepared.status !== "ready" || !preparation || !review || preparation.actorId !== actor.id ||
+            prepared.actor.updatedAt !== actor.updatedAt || preparation.revisions.actorUpdatedAt[actor.id] !== actor.updatedAt ||
+            preparation.request.reason !== reason || !review.changes.some((change) => change.actorId === actor.id && change.reason === "ended")) {
+          throw new Error("Concentration changed. Check the character and review again.");
+        }
+        const approved = await consequenceReview.review(concentrationEndReview(actor, review, snapshotRef.current.actors));
+        if (!approved || !workspaceBoundRequestIsCurrent(request)) return;
+        return post({
+          preparedPreviewKey: preparation.preparedPreviewKey, reason,
+          expectedActorUpdatedAt: preparation.revisions.actorUpdatedAt,
+          expectedCombatUpdatedAt: preparation.revisions.combatUpdatedAt
+        });
+      }, (result) => {
+        if (!result) return;
+        for (const updated of result.updatedActors ?? [result.actor]) applyActorToSnapshot(updated);
+        for (const combat of result.updatedCombats ?? []) applyCombatToSnapshot(combat);
+        const undo = result.undo;
+        const message = actor.name + " ended concentration";
+        setLastDndRulesUndo(undo);
+        setQuietStatus(message);
+        pushToast(message, "info", 12000, undo ? { id: undo.mutationId, label: "Undo", run: () => void undoLastDndRulesMutation(undo) } : undefined);
+        applied = true;
+      });
+    } catch (error) {
+      if (!reconcileStaleWriteConflict(error)) reportError(error);
+    } finally {
+      endingConcentration.current = false;
+    }
+    return applied;
+  };
+
   function applyTypedDamageResult(result: TypedDamageApplyResult, announce = true) {
     if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
     for (const actor of result.actors) applyActorToSnapshot(actor);
@@ -223,6 +272,6 @@ export function useActorActions(options: ActorActionOptions) {
   return {
     reviewDialog: consequenceReview.dialog,
     controlledCreatureHandoff, setControlledCreatureHandoff, lastDndRulesUndo, setLastDndRulesUndo,
-    rollSystemCheck, commitActorAction, undoLastDndRulesMutation, applyTypedDamageResult, prepareAndApplyDndTypedDamage
+    rollSystemCheck, commitActorAction, undoLastDndRulesMutation, endConcentration, applyTypedDamageResult, prepareAndApplyDndTypedDamage
   };
 }

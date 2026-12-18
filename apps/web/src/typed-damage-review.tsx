@@ -1,9 +1,13 @@
 import { HeartPulse, ShieldCheck, ShieldMinus } from "lucide-react";
 import type { PreparedTypedDamageResponse } from "./actor-action-review.js";
 import { formatNumber, recordValue, titleCaseLabel } from "./sheet-format.js";
-import type { DamageCatalog, DamagePlan } from "./typed-damage-plan.js";
+import { concentrationCheck, type DamageCatalog, type DamagePlan, type DamageSaveOutcome } from "./typed-damage-plan.js";
 
 type Target = PreparedTypedDamageResponse["batch"]["targets"][number];
+type ReviewActions = {
+  onSave?(target: Target, outcome: DamageSaveOutcome): void;
+  canEnd?: boolean;
+};
 type Defense = "normal" | "resistance" | "immunity" | "vulnerability" | "resistance-and-vulnerability";
 interface Component {
   amount: number;
@@ -49,7 +53,7 @@ export function typedDamagePreviewValue(value: unknown): string {
 }
 
 /** Summarize only the durable preview. Never infer numbers from mutable local actor data. */
-function DamageResult({ target, label, half }: { target: Target; label: string; half: boolean }) {
+function DamageResult({ target, label, half, onSave, canEnd }: { target: Target; label: string; half: boolean } & ReviewActions) {
   const { changes = [], proposedData, details, blockers } = target.preview;
   const hp = changes.find((entry) => entry.path === "/hp/current");
   const hpAfter = hp?.after ?? recordValue(proposedData?.hp).current;
@@ -58,6 +62,7 @@ function DamageResult({ target, label, half }: { target: Target; label: string; 
   const lostConcentration = changes.some((entry) => entry.path === "/rulesEngine/concentration" && entry.operation === "remove");
   const saves = recordValue(proposedData?.deathSaves);
   const components = damageBreakdown(target);
+  const check = concentrationCheck(target);
   const pending = Array.isArray(details?.pendingSaves) ? details.pendingSaves.map(recordValue) : [];
   const total = typeof details?.totalDamage === "number" ? details.totalDamage : components.reduce((sum, part) => sum + part.adjustedAmount, 0);
   return <article className="damage-result" aria-label={label}>
@@ -77,8 +82,20 @@ function DamageResult({ target, label, half }: { target: Target; label: string; 
     {lifecycle && typeof lifecycle.after === "string" && lifecycle.after !== "conscious" && <strong className="damage-warning">{titleCaseLabel(lifecycle.after)}</strong>}
     {hpAfter === 0 && typeof saves.failures === "number" && <strong className="damage-warning">Death saves · {Number(saves.successes ?? 0)} passed · {saves.failures} failed</strong>}
     {lostConcentration && <strong className="damage-warning">Concentration ends</strong>}
-    {pending.map((save, i) => typeof save.dc === "number" && <strong className="damage-warning" key={i}>DC {save.dc} {typeof save.ability === "string" ? titleCaseLabel(save.ability) : ""} save required</strong>)}
-    {blockers?.map((blocker, index) => <p key={index} className="damage-warning">{blocker.message}</p>)}
+    {check?.passed ? <strong className="damage-source">Concentration kept · DC {check.dc} save recorded</strong>
+      : check ? <div className="damage-save" role="group" aria-label={"Concentration for " + label}>
+        <strong>DC {check.dc} Constitution save</strong>
+        <small>Roll at the table for {check.damage} damage. Record the result to continue.</small>
+        {onSave && <div className="damage-submit">
+          <button className="ghost-button" type="button" onClick={() => onSave(target, "pass")}>Record success</button>
+          {canEnd && <button className="ghost-button" type="button" onClick={() => onSave(target, "fail")}>Review failed save</button>}
+        </div>}
+        {canEnd && <small>On a failure, review ending concentration before applying damage.</small>}
+      </div> : pending.map((save, i) => typeof save.dc === "number" &&
+        <strong className="damage-warning" key={i}>DC {save.dc} {typeof save.ability === "string" ? titleCaseLabel(save.ability) : ""} save required</strong>)}
+    {blockers?.filter((blocker) => !check || blocker.code !== "rules.save_required").map((blocker, index) => <p key={index} className="damage-warning">{blocker.message}</p>)}
+    {canEnd && onSave && details?.concentrationCleanup === "linked-effects" &&
+      <button className="ghost-button" type="button" onClick={() => onSave(target, "end")}>Review linked effects</button>}
     {changes.length ? <details className="damage-changes">
       <summary>Exact changes · {changes.length}</summary>
       {changes.map((change) => <div key={change.path}><code>{change.path}</code><div>{typedDamagePreviewValue(change.before)} → {typedDamagePreviewValue(change.after)}</div></div>)}
@@ -86,25 +103,28 @@ function DamageResult({ target, label, half }: { target: Target; label: string; 
   </article>;
 }
 
-export function DamageReview({ preview, catalog, plan }: { preview: PreparedTypedDamageResponse; catalog: DamageCatalog; plan: DamagePlan }) {
+export function DamageReview({ preview, catalog, plan, onSave, canEnd }: { preview: PreparedTypedDamageResponse; catalog: DamageCatalog; plan: DamagePlan } & ReviewActions) {
   const { request, skipped } = plan;
   const { targets } = preview.batch;
-  const roll = preview.preparation?.damageRoll;
+  const roll = preview.preparation?.damageRoll ?? plan.rolled;
   const ready = preview.status === "ready";
+  const saving = !ready && targets.some((target) => concentrationCheck(target)?.passed === false);
   const Icon = ready ? ShieldCheck : ShieldMinus;
   return <div className="damage-results" role="group" aria-label="Exact typed damage review">
     <div className="damage-heading" role="status"><Icon size={16} aria-hidden="true" /><strong>
-      {ready ? "Review" : "Blocked"} · {formatNumber(targets.length)} {targets.length === 1 ? "recipient" : "recipients"}
+      {ready ? "Review" : saving ? "Check concentration" : "Blocked"} · {formatNumber(targets.length)} {targets.length === 1 ? "recipient" : "recipients"}
     </strong></div>
     <div className="damage-source">
       {request.components
         ? request.components.map((component) => component.amount + " " + component.damageType).join(" + ")
-        : (roll ? roll.formula + " = " + formatNumber(roll.total) : request.amount) + " " + request.damageType}
+        : (roll ? roll.formula + " = " + formatNumber(roll.total) : request.amount ?? request.formula) + " " + request.damageType}
       {request.criticalHit && " · Critical hit"}
     </div>
-    {targets.map((target) => <DamageResult key={target.actorId} target={target} label={catalog.entries.get(target.actorId)?.label ?? target.actorName}
+    {plan.ended?.length ? <small>Concentration already ended for {plan.ended.map((id) => catalog.entries.get(id)?.label).join(", ")}.</small> : null}
+    {targets.map((target) => <DamageResult key={target.actorId} target={target} onSave={onSave} canEnd={canEnd} label={catalog.entries.get(target.actorId)?.label ?? target.actorName}
       half={Boolean(request.targetDamages?.some((ruling) => ruling.actorId === target.actorId))} />)}
     {skipped.length > 0 && <small>Skipped at zero · {skipped.map((id) => catalog.entries.get(id)?.label).join(", ")}</small>}
-    {!ready && <p role="alert">Resolve all blockers before applying damage. Everyone’s HP is unchanged.</p>}
+    {!ready && (saving ? <small>HP stays unchanged until you review and apply damage.</small>
+      : <p role="alert">Resolve all blockers before applying damage. Everyone’s HP is unchanged.</p>)}
   </div>;
 }
