@@ -193,9 +193,17 @@
 @media (min-width: 1100px) {
   .shell:not([data-table-focus]) .rail-live + .workspace .topbar:has(> .live-table-actions) {
     grid-template-areas: "title scenes rolls actions create";
-    grid-template-columns: minmax(200px, .8fr) minmax(80px, 1fr) auto auto auto;
+    /* Let the scene strip absorb changes in button widths as tools load. */
+    grid-template-columns: minmax(200px, 24%) minmax(80px, 1fr) auto auto auto;
     column-gap: 10px;
   }
+  /* Keep the visibility badge on the same row through a connection change.
+     Reserve room for “Reconnecting” and a two-digit participant count. */
+  .rail-live + .workspace .workspace-heading .session-pulse[data-connection-state] {
+    min-inline-size: min(100%, 13em);
+    font-variant-numeric: tabular-nums;
+  }
+  .rail-live + .workspace .workspace-heading .scene-visibility-badge { padding-inline: 0; }
   .rail-live + .workspace .topbar > .live-table-actions {
     grid-area: rolls;
     max-width: 15rem;
