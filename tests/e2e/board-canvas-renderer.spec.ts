@@ -292,6 +292,56 @@ test("lights blend against the board background on mapless and letterboxed board
   await expectBlendedGlows(letterboxed);
 });
 
+test("keyboard steps keep a centered token in view and follow it near the edge", async ({ page }) => {
+  await login(page);
+  const { scene } = await createMapScene(page);
+  const board = await openScene(page, scene);
+  const piece = board.getByRole("button", { name: /token Canvas scout$/ });
+  await page.getByRole("button", { name: /^Reset battle map zoom from / }).click();
+  const zoomIn = page.getByRole("button", { name: "Zoom battle map in", exact: true });
+  for (let step = 0; step < 4; step += 1) await zoomIn.click();
+  await piece.click();
+  await expect(piece).toHaveAttribute("aria-pressed", "true");
+  const place = (fraction: number) => piece.evaluate((element, position) => {
+    const view = element.closest(".scene-viewport")!;
+    const rect = element.getBoundingClientRect();
+    const box = view.getBoundingClientRect();
+    view.scrollBy({
+      left: rect.left + rect.width / 2 - box.left - box.width * position,
+      top: rect.top + rect.height / 2 - box.top - box.height / 2, behavior: "instant"
+    });
+  }, fraction);
+  const view = () => piece.evaluate(element => {
+    const scroller = element.closest(".scene-viewport")!;
+    const rect = element.getBoundingClientRect();
+    const box = scroller.getBoundingClientRect();
+    return { left: scroller.scrollLeft, fraction: (rect.left + rect.width / 2 - box.left) / box.width };
+  });
+  const stepRight = async () => {
+    const moved = page.waitForResponse(response => response.request().method() === "POST"
+      && new URL(response.url()).pathname === `/api/v1/scenes/${scene.id}/tokens/move`);
+    await piece.press("ArrowRight");
+    expect((await moved).ok()).toBe(true);
+    await expect(page.getByRole("status").filter({ hasText: /^Canvas scout moved$/ }).first()).toBeAttached();
+    // Camera follow is scheduled for the frame after the server confirms a move.
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  };
+
+  await place(0.5);
+  const start = await view();
+  expect(start.fraction).toBeCloseTo(0.5, 1);
+  await stepRight();
+  const middle = await view();
+  expect(middle.left).toBe(start.left);
+  expect(middle.fraction).toBeGreaterThan(start.fraction);
+
+  await place(0.8);
+  expect((await view()).fraction).toBeCloseTo(0.8, 1);
+  await stepRight();
+  await expect.poll(async () => (await view()).fraction).toBeCloseTo(0.5, 1);
+  await expectCanvasCoversView(board);
+});
+
 test("one centered high-zoom wheel step keeps the anchor and redraws the map once", async ({ page }) => {
   test.setTimeout(120_000);
   await login(page);
