@@ -282,8 +282,14 @@ test.describe("final strict browser acceptance", () => {
 
     const plusTwo = await creator.getByRole("combobox", { name: "Plus two ability" }).inputValue();
     const plusOne = await creator.getByRole("combobox", { name: "Plus one ability" }).inputValue();
+    const previewRequest = page.waitForRequest((request) => request.method() === "POST"
+      && request.url().endsWith("/systems/dnd-5e-srd/characters/preview"));
     await creator.getByRole("button", { name: /Next/ }).click();
     await creator.getByRole("textbox", { name: "Character name" }).fill(characterName);
+    const previewInput = (await previewRequest).postDataJSON();
+    expect(previewInput).toMatchObject({ templateId: "fighter", speciesId: "orc", standardArrayAssignment: finalAssignment });
+    expect(previewInput).not.toHaveProperty("name");
+    expect(previewInput).not.toHaveProperty("ownerUserId");
 
     const finalPreview = creator.getByRole("region", { name: "Final ability score preview" });
     await expect(finalPreview).toBeVisible();
@@ -335,6 +341,7 @@ test.describe("final strict browser acceptance", () => {
     expect(attempts).toHaveLength(2);
     expect(attempts[0]!.key).toMatch(/^create:[a-f0-9-]{36}$/);
     expect(attempts[0]!.check).toBeUndefined();
+    expect(JSON.parse(attempts[0]!.input!)).toMatchObject({ name: characterName, ownerUserId: "usr_demo_gm" });
     expect(attempts[1]).toEqual({ ...attempts[0], check: "1" });
     const created = await createdResponse.json() as { actor: E2EActor; items: E2EItem[] };
     expect(created.actor.id).toBe(original!.actor.id);

@@ -1,5 +1,5 @@
 import { Check, ChevronLeft, ChevronRight, UserPlus, X } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import type { Dnd5eAbility, Dnd5eAbilityScoreMethod, Dnd5eStandardArrayAssignment } from "@open-tabletop/core";
 import { ApiError, type CampaignMemberInfo, type CharacterTemplateInfo, type Snapshot } from "./api.js";
 import { newCreationKey, validCreationKey, type CollectionCreation } from "./creation-receipt.js";
@@ -130,6 +130,15 @@ export type CharacterCreateInput = {
   pactTomeCantripChoices?: string[];
   pactTomeRitualChoices?: string[];
 };
+
+export type CharacterPreviewInput = Omit<CharacterCreateInput, "name" | "ownerUserId">;
+
+/** The rules engine derives a sheet using the template. Keep the draft's identity on this device. */
+export function characterPreviewInput(template: CharacterTemplateInfo | undefined, input: CharacterCreateInput): CharacterPreviewInput | undefined {
+  if (template?.systemId !== "dnd-5e-srd" || input.creationMode !== "level-one-srd") return;
+  const { name: _name, ownerUserId: _owner, ...rules } = input;
+  return rules;
+}
 
 export type CharacterCreatorValidationIssue = {
   step: "Class" | "Origin" | "Background" | "Finish";
@@ -564,7 +573,7 @@ interface CharacterCreatorDialogProps {
   currentUserId: string;
   onClose(): void;
   onCreate(template: CharacterTemplateInfo, input: CharacterCreateInput, attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">): Promise<void>;
-  onPreview?(template: CharacterTemplateInfo, input: CharacterCreateInput): Promise<CharacterCreatorRulesPreview>;
+  onPreview?(template: CharacterTemplateInfo, input: CharacterPreviewInput): Promise<CharacterCreatorRulesPreview>;
 }
 
 type CharacterCreatorStoredDraftState =
@@ -1022,7 +1031,12 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   };
   const validationIssues = validateCharacterCreatorInput({ template, origins, value: draftSnapshot.input });
   const draftFingerprint = JSON.stringify(draftSnapshot);
-  const rulesPreviewFingerprint = JSON.stringify({ templateId, input: draftSnapshot.input });
+  const previewInput = characterPreviewInput(template, draftSnapshot.input);
+  const rulesPreviewFingerprint = JSON.stringify(previewInput);
+  const previewEnabled = !!props.onPreview;
+  // A live event may replace the parent callback while the rules stay the same.
+  const previewRules = useEffectEvent((choice: CharacterTemplateInfo, rules: CharacterPreviewInput) =>
+    props.onPreview?.(choice, rules));
 
   useEffect(() => {
     if (!draftTouched || unconfirmed) return;
@@ -1030,7 +1044,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   }, [draftFingerprint, store, draftTouched, unconfirmed]);
 
   useEffect(() => {
-    if (unconfirmed || !props.onPreview || !template || stepName !== "Finish" || validationIssues.length > 0) {
+    if (unconfirmed || !previewEnabled || !template || !previewInput || stepName !== "Finish" || validationIssues.length > 0) {
       setRulesPreview(undefined);
       setRulesPreviewState("idle");
       return;
@@ -1038,8 +1052,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     let current = true;
     setRulesPreviewState("loading");
     const timer = window.setTimeout(() => {
-      void props.onPreview!(template, creationInput())
-        .then((preview) => {
+      void previewRules(template, previewInput)
+        ?.then((preview) => {
           if (!current) return;
           setRulesPreview(preview);
           setRulesPreviewState(preview.ok ? "ready" : "error");
@@ -1054,7 +1068,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       current = false;
       window.clearTimeout(timer);
     };
-  }, [props.onPreview, rulesPreviewFingerprint, stepName, template?.id, validationIssues.length, unconfirmed]);
+  }, [previewEnabled, rulesPreviewFingerprint, stepName, template?.id, validationIssues.length, unconfirmed]);
 
   function discardDraft(): void {
     const result = store.change();

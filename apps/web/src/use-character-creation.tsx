@@ -4,7 +4,7 @@ import type { CollectionCreation } from "./creation-receipt.js";
 import { characterDraftKey } from "./character-draft-store.js";
 import { apiGet, apiPost, type CampaignMemberInfo, type CharacterTemplateInfo, type Snapshot } from "./api.js";
 import { systemEncounterThreatId } from "./system-actions.js";
-import type { CharacterCreateInput, CharacterCreatorRulesPreview, CharacterOriginsInfo } from "./character-creator-dialog.js";
+import type { CharacterCreateInput, CharacterCreatorRulesPreview, CharacterOriginsInfo, CharacterPreviewInput } from "./character-creator-dialog.js";
 import type { CharacterImportOutcome } from "./character-import-dialog.js";
 import type { CharacterImportDraft } from "@open-tabletop/api-contracts";
 import { DeferredPanel, LazyCharacterCreatorDialog, LazyCharacterImportDialog } from "./deferred-panels.js";
@@ -63,7 +63,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     // Resolve origins BEFORE opening so the step list never reshuffles under
     // the user. Systems without an origin catalog use the template flow.
     const request = currentWorkspaceRequestIdentity();
-    if (system) {
+    if (system?.id === "dnd-5e-srd") {
       try {
         const origins = await apiGet<CharacterOriginsInfo>(`/api/v1/campaigns/${request.campaignId}/systems/${system.id}/character-origins`);
         if (!workspaceIdentityIsCurrent(request)) return;
@@ -105,7 +105,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     selectInspectorTab("actors");
   }
 
-  async function previewCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterCreateInput): Promise<CharacterCreatorRulesPreview> {
+  async function previewCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterPreviewInput): Promise<CharacterCreatorRulesPreview> {
     const request = currentWorkspaceRequestIdentity();
     const result = await apiPost<{ templateId: string; preview: CharacterCreatorRulesPreview }>(
       `/api/v1/campaigns/${request.campaignId}/systems/${template.systemId}/characters/preview`,
@@ -171,7 +171,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
               currentUserId={currentUserId}
               onClose={() => setCharacterCreatorOpen(false)}
               onCreate={createCharacterFromCreator}
-              onPreview={previewCharacterFromCreator}
+              onPreview={characterOrigins ? previewCharacterFromCreator : undefined}
             />
           </DeferredPanel>
         )}
