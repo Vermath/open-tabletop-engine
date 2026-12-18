@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createRelayTable, hostTokenHash, MemoryRateLimiter, relayLimits, relayTableStatus, verifyHostToken, verifyHostTokenHash } from "./relay-core.js";
-import { safeRelayPath, selectRelayWebSocketProtocol, TableTunnel, type RelayEnv } from "./index.js";
+import relay, { safeRelayPath, selectRelayWebSocketProtocol, TableTunnel, type RelayEnv } from "./index.js";
 
 describe("relay core", () => {
   it("creates high-entropy table credentials with a 12 hour ttl", () => {
@@ -36,6 +36,39 @@ describe("relay core", () => {
     expect(relayLimits.maxClientWebSocketMessageBytes).toBeLessThanOrEqual(1024 * 1024);
     expect(relayLimits.maxClientWebSocketsPerTable).toBeGreaterThanOrEqual(16);
     expect(vi.isFakeTimers()).toBe(false);
+  });
+
+  it("keeps client downloads bounded without spending the allowance for chat or gameplay", async () => {
+    const env = { TABLE_TUNNEL: {
+      idFromName: (name: string) => name,
+      get: () => ({ fetch: () => new Response(null, { status: 204 }) })
+    } } as unknown as RelayEnv;
+    const base = "https://relay.test/t/tbl_synthetic_public_table_A";
+    const send = (path: string, method = "GET", headers = {}) => relay.fetch(new Request(base + path, {
+      method, headers: { "cf-connecting-ip": "192.0.2.10", ...headers }
+    }), env);
+    const extensions = ["js", "mjs", "css", "woff2"];
+    for (let i = 0; i < relayLimits.maxClientFilesPerWindow; i++) {
+      const res = await send(`/assets/part-${i}-ABC_12-X.${extensions[i % extensions.length]}`, i % 5 ? "GET" : "HEAD");
+      expect(res.status).toBe(204);
+    }
+    const capped = await send("/assets/App-4tq0PLeP.js");
+    expect(capped.status).toBe(429);
+    expect(Number(capped.headers.get("retry-after"))).toBeGreaterThan(0);
+    const other = [
+      await send("/assets/App-4tq0PLeP.js", "POST"),
+      await send("/assets/App-4tq0PLeP.js", "GET", { upgrade: "websocket" }),
+      await send("/api/v1/assets/App-4tq0PLeP.js"),
+      await send("/assets/nested/App-4tq0PLeP.js"),
+      await send("/assets/App.js"),
+      await send("/assets/portrait-4tq0PLeP.png"),
+      await send("/api/v1/campaigns/winter/messages", "POST")
+    ];
+    expect(other.every(res => res.status === 204)).toBe(true);
+    for (let i = other.length; i < relayLimits.maxRequestsPerWindow; i++) {
+      expect((await send("/api/v1/health")).status).toBe(204);
+    }
+    expect((await send("/api/v1/health")).status).toBe(429);
   });
 
   it("rate-limits noisy relay callers by bounded time window", () => {

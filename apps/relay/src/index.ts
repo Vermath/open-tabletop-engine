@@ -30,14 +30,21 @@ class RelayHttpResponseError extends Error {
 }
 
 const rateLimiter = new MemoryRateLimiter({ windowMs: relayLimits.rateLimitWindowMs, maxRequests: relayLimits.maxRequestsPerWindow });
+const clientFileLimiter = new MemoryRateLimiter({ windowMs: relayLimits.rateLimitWindowMs, maxRequests: relayLimits.maxClientFilesPerWindow });
+
+// The client loads many chunks at once. Count only direct, hashed build files
+// separately so a page reload cannot consume the budget for the next move.
+const clientFile = /^\/t\/tbl_[A-Za-z0-9_-]{20,128}\/assets\/[A-Za-z0-9_.-]{1,128}-[A-Za-z0-9_-]{8,32}\.(?:js|mjs|css|woff2)$/;
 
 export default {
   async fetch(request: Request, env: RelayEnv): Promise<Response> {
-    const rateLimit = rateLimiter.check(requestIp(request));
+    const url = new URL(request.url);
+    const bundle = (request.method === "GET" || request.method === "HEAD")
+      && !request.headers.has("upgrade") && clientFile.test(url.pathname);
+    const rateLimit = (bundle ? clientFileLimiter : rateLimiter).check(requestIp(request));
     if (!rateLimit.allowed) {
       return json({ error: "rate_limited" }, 429, { "retry-after": String(Math.ceil(rateLimit.retryAfterMs / 1000)) });
     }
-    const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/v1/tables") return createTable(request, env);
 
     const hostMatch = /^\/v1\/hosts\/([^/]+)$/.exec(url.pathname);

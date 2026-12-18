@@ -92,6 +92,7 @@ test("a player joins the desktop relay, recovers a private note and sees shared 
       await selectInspectorPanel(player, "Chat");
       await player.getByRole("textbox", { name: "Chat message", exact: true }).fill(shared);
       await player.getByRole("button", { name: "Send chat command" }).click();
+      await expect(player.getByLabel("Chat messages")).toContainText(shared);
       await expect(host.getByLabel("Chat messages")).toContainText(shared);
       expect(leaks).toEqual([]);
       expect(failures).toEqual([]);

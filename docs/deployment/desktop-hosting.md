@@ -43,6 +43,8 @@ While Internet Sharing is connected, **Copy scene link**, **Copy character link*
 
 Each shared link opens a separate notebook for a remote player. Before a planned stop, let players [save a backup and any unfinished text](../api/device-storage.md#before-joining-a-new-link-or-changing-roles). Players can review a backup on the next link. **Stop** remains immediate and leaves device copies alone.
 
+The relay limits requests per source IP in each one-minute window. Direct downloads of fingerprinted client scripts, styles and fonts have a separate limit of 1,024 requests. They do not consume the 120 requests available for table actions and other traffic. The per-table limits on simultaneous transfers, bytes and sockets still apply to every transfer. If you update a self-hosted relay, update the Worker as well as the desktop app.
+
 The desktop validates the assigned public address against the configured relay origin and table slug. Browser requests for the page, assets, API and WebSocket stay under `/t/{slug}/`. The tunnel checks a supplied browser origin before translating it for the local web server. It scopes session cookies to the publication path and preserves HttpOnly and Secure protections on HTTPS. A public deployment requires HTTPS.
 
 Each publication has separate session, selection, draft and pending message keys. The offline worker and install manifest are disabled on relay paths. These measures prevent accidental collisions between tables. All paths on a relay domain still share a browser origin. Operate a relay only with trusted host software, and use separate origins when tenants need isolation from one another’s scripts.
