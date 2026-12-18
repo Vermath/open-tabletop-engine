@@ -1,17 +1,17 @@
 import { castFitsScene, parseTableSignal, type Scene } from "@open-tabletop/core";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import type { CampaignMemberInfo } from "./api.js";
-import { devicePreferenceKey, readDevicePreference, writeDevicePreference } from "./device-preference.js";
+import { readDevicePreference, writeDevicePreference } from "./device-preference.js";
 import { boardCamera, type MapView } from "./map-camera.js";
-import { seatStorageScope } from "./table-seat.js";
+import { devicePreferenceKeyForSeat } from "./table-seat.js";
 import type { TableSignals } from "./table-signals.js";
 
 type MapIdentity = Pick<Scene, "id" | "campaignId" | "createdAt" | "backgroundAssetId" | "width" | "height">;
 type Camera = ReturnType<typeof boardCamera>;
 
 export function mapPositionKey(seat: CampaignMemberInfo | undefined, scene: MapIdentity) {
-  if (!seat?.active || seat.userId !== seat.user.id || seat.campaignId !== scene.campaignId || !seat.permissions.includes("scene.read")) return;
-  return devicePreferenceKey("camera", ...seatStorageScope(seat), scene.id, scene.createdAt,
+  if (seat?.campaignId !== scene.campaignId || !seat.permissions.includes("scene.read")) return;
+  return devicePreferenceKeyForSeat("camera", seat, scene.id, scene.createdAt,
     scene.backgroundAssetId ?? "", String(scene.width), String(scene.height));
 }
 
