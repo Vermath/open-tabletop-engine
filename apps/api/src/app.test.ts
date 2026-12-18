@@ -32802,6 +32802,18 @@ registerCommand("/state", (input) => {
     }
 
     const settleRealtime = () => new Promise<void>((resolve) => setTimeout(resolve, 100));
+    // Import preserves campaign seats without granting access to the destination workspace.
+    const organizationId = store.state.campaigns.find((campaign) => campaign.id === "camp_beta_ember_vault")!.organizationId!;
+    expect(organizationId).toBeTruthy();
+    const inactiveWhisper = await app.inject({
+      method: "POST", url: "/api/v1/chat/messages", headers: authHeaders,
+      payload: { campaignId: "camp_beta_ember_vault", body: "Pending seat", type: "whisper", recipientUserIds: ["usr_beta_player_2"] }
+    });
+    expect(inactiveWhisper.statusCode).toBe(400);
+    expect(inactiveWhisper.body).toContain("active campaign members");
+    for (const userId of ["usr_beta_player_2", "usr_beta_player_3"]) {
+      store.state.organizationMembers.push(createTimestamped("orgmem", { organizationId, userId, role: "member" as const }));
+    }
     const primaryClients = await Promise.all([openClient("usr_demo_gm"), openClient("usr_demo_player"), openClient("usr_beta_player_2"), openClient("usr_beta_player_3")]);
     const duplicatePlayer = await openClient("usr_beta_player_2");
     const clients = [...primaryClients, duplicatePlayer];
