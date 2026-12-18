@@ -164,7 +164,7 @@ export function SceneAnnotationShape(props: { annotation: SceneAnnotation; scene
   if (!second) return null;
   return (
     <g className="scene-annotation ruler" style={{ color }}>
-      <TerrainRuler scene={props.scene} start={first} end={second} label={annotationLabel(annotation, props.scene)} pixel={props.pixel ?? 1} />
+      <TerrainRuler scene={props.scene} points={[first, second]} label={annotationLabel(annotation, props.scene)} pixel={props.pixel ?? 1} />
     </g>
   );
 }

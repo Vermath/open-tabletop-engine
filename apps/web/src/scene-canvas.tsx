@@ -20,6 +20,7 @@ import {
 export * from "./board-drawing.js";
 import type { ActiveAnnotationTool, AnnotationTool } from "./workspace-types.js";
 import type { TableSignals } from "./table-signals.js";
+import { WaypointRuler, type RulerActions } from "./ruler/waypoints.js";
 import { AnimatedMap } from "./animated-map.js";
 import { hasLampMotion, mapHasMotion, useBoardMotionPaused } from "./scene-motion.js";
 import { SceneWeatherLayer } from "./scene-weather.js";
@@ -293,7 +294,7 @@ export function MapLayerStack(props: { scene?: Scene; showGeometry?: boolean; on
 }
 
 
-export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & DoorProps & { boardOverlay?: React.ReactNode; boardFrame?: BoardFrame; showGeometry?: boolean; tableSignals?: TableSignals; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibration?: GridAlignment; templateShape: SceneTemplateShape; templateBrush?: TemplateBrush; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean | "reveal"): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
+export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & DoorProps & { boardOverlay?: React.ReactNode; boardFrame?: BoardFrame; showGeometry?: boolean; tableSignals?: TableSignals; canShareRuler?: boolean; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibration?: GridAlignment; templateShape: SceneTemplateShape; templateBrush?: TemplateBrush; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean | "reveal"): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
   boardRenderCounts.scene += 1;
   const [showTokenNames, setShowTokenNames] = useState(false);
   useEffect(() => {
@@ -319,6 +320,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const [mapPanning, setMapPanning] = useState(false);
   const [selectionBox, setSelectionBox] = useState<SelectionBoxDraft | null>(null);
   const [stroke] = useState(() => createPointerFrame<BoardStroke | null>(null));
+  const ruler = useRef<RulerActions>(null);
+  const measuringRoute = !props.readOnly && !calibrationActive && props.annotationTool === "ruler";
   const [annotationMoveDraft, setAnnotationMoveDraft] = useState<AnnotationMoveDraft | null>(null);
   const pointerSelectedTokenRef = useRef<string | null>(null);
   const mapPanRef = useRef<MapPanDraft | null>(null);
@@ -1002,6 +1005,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       return true;
     }
     const { kind } = next;
+    if (kind === "ruler" && isClientPointInsideBoard(clientX, clientY)) ruler.current?.release(points, event.shiftKey);
     if (isTransientMeasurementTool(kind)) return true;
     if (kind === "drawing" && props.drawing?.shape === "eraser") {
       if (point && isClientPointInsideBoard(clientX, clientY)) eraseDrawing(point);
@@ -1136,6 +1140,14 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   function handleBoardKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const gestureKind = activeKeyboardGestureKind();
+    const delta = boardArrowDelta(event.key, props.scene, event.shiftKey);
+    if (gestureKind === "ruler" && ruler.current) {
+      if (ruler.current.key(event.key, delta, event.shiftKey)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
     if (event.key === "Escape" && (keyboardGesture || keyboardCursorVisible)) {
       event.preventDefault();
       event.stopPropagation();
@@ -1145,7 +1157,6 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       return;
     }
 
-    const delta = boardArrowDelta(event.key, props.scene, event.shiftKey);
     if (delta && (gestureKind || calibration)) {
       event.preventDefault();
       event.stopPropagation();
@@ -1333,6 +1344,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       />
       <p id={keyboardInstructionsId} className="sr-only">
         {props.readOnly ? "Read-only player map. Scroll to zoom and drag to pan." : "Scroll to zoom the map and right-drag to pan it. Focus a movable token and use arrow keys to move it by one cell. Use Page Up and Page Down for the other hex directions. Hold Shift for one-pixel movement and press Shift+F10 for token actions. For measurement, drawing, fog, and calibration tools, focus the board, use arrow keys to position the cursor, Enter or Space to start and finish, and Escape to cancel."}
+        {measuringRoute && " Shift Enter pins a ruler waypoint. Backspace removes the last one."}
       </p>
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{keyboardStatus}</span>
       <div
@@ -1598,12 +1610,12 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       {vision?.fogActive && !vision.strictVisibility && props.scene.visibilityMode !== "dynamic" && (
         <BoardVisionMaskLayer width={props.scene.width} height={props.scene.height} maskId={maskId} revealed={revealedPolygons} hidden={hiddenPolygons} />
       )}
-      {!props.readOnly && <BoardDraft
+      {!props.readOnly && !measuringRoute && <BoardDraft
         pointer={stroke} keyboard={keyboardGesture} scene={props.scene} drawing={props.drawing}
         pixel={drawingPixel} annotations={renderedAnnotations} templateShape={props.templateShape}
         templateBrush={props.templateBrush} preview={props.visionPreviewLabel ? undefined : tokens}
       />}
-      {!props.readOnly && keyboardCursorVisible && (
+      {!props.readOnly && !measuringRoute && keyboardCursorVisible && (
         <>
           <span
             className="keyboard-board-cursor"
@@ -1726,6 +1738,11 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         document.body
       )}
     </div>
+    {measuringRoute && boardRef.current && <WaypointRuler ref={ruler}
+      key={[menuScope, props.scene.backgroundAssetId, props.scene.width, props.scene.height, props.canShareRuler].join(":")}
+      scene={props.scene} board={boardRef.current} pixel={drawingPixel} pointer={stroke}
+      origin={keyboardCursor} announce={setKeyboardStatus}
+      table={props.canShareRuler && !props.visionPreviewLabel && props.tableSignals?.userId === props.boardCurrentUserId ? props.tableSignals : undefined} />}
     {plannerRole && plannerToken && boardRef.current && <DeferredPanel label="movement planner">
       <LazyMovementPlanner key={menuScope} board={boardRef.current} scene={props.scene}
         userId={props.boardCurrentUserId} actors={actorById} tokens={tokens}
@@ -1811,7 +1828,7 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
       </div>
       <div className="toolbar-group" role="group" aria-label="Measure and point">
         <span className="tool-group-label" aria-hidden="true">Measure</span>
-        <button className={`tool ${props.activeAnnotationTool === "ruler" ? "active" : ""}`} title="Ruler - measure distance (R)" data-tooltip="Ruler · R" aria-label="Ruler" aria-pressed={props.activeAnnotationTool === "ruler"} onClick={() => props.onToggleAnnotationTool("ruler")} disabled={!props.canAnnotate}>
+        <button className={`tool ${props.activeAnnotationTool === "ruler" ? "active" : ""}`} title="Ruler (R) · Drag to measure or tap to pin turns" data-tooltip="Ruler · Tap turns or drag · R" aria-label="Ruler" aria-pressed={props.activeAnnotationTool === "ruler"} onClick={() => props.onToggleAnnotationTool("ruler")} disabled={!props.canAnnotate}>
           <Ruler size={17} />
         </button>
         <button className={`tool tool-mobile-secondary ${props.activeAnnotationTool === "measure-circle" ? "active" : ""}`} title="Measure circle (C)" data-tooltip="Circle · C" aria-label="Measure circle" aria-pressed={props.activeAnnotationTool === "measure-circle"} onClick={() => props.onToggleAnnotationTool("measure-circle")} disabled={!props.canAnnotate}>

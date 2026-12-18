@@ -36,25 +36,29 @@ export function terrainCostLabel(scene: Scene, start: VisionPoint, end: VisionPo
 
 /** Use an SVG clip to colour just the difficult portions of a live ruler.
  * This preview has no movement, history or network side effects. */
-export function TerrainRuler({ scene, start, end, pixel, label }: {
-  scene: Scene; start: VisionPoint; end: VisionPoint; pixel: number; label: string;
+export function TerrainRuler({ scene, points, pixel, label }: {
+  scene: Scene; points: VisionPoint[]; pixel: number; label: string;
 }) {
   const id = useId();
-  const line = { x1: start.x, y1: start.y, x2: end.x, y2: end.y };
+  const end = points.at(-1);
+  if (!end) return null;
+  if (points.length === 1) return <circle cx={end.x} cy={end.y} r={5 * pixel} />;
+  const start = points.at(-2)!;
+  const legs = points.slice(1).map((to, i) => ({ x1: points[i]!.x, y1: points[i]!.y, x2: to.x, y2: to.y }));
   const width = Math.min(scene.width * .94, label.length * pixel * 7.6);
   const x = Math.max(width / 2, Math.min(scene.width - width / 2, (start.x + end.x) / 2));
   const y = Math.max(14 * pixel, Math.min(scene.height - 5 * pixel, (start.y + end.y) / 2 - 11 * pixel));
   return <>
-    <line {...line} />
+    {legs.map((line, i) => <line key={i} {...line} />)}
     {!!scene.difficultTerrain?.length && <>
       <defs><clipPath id={id}>
         {scene.difficultTerrain.map((region) => <path key={region.id} clipRule="evenodd"
           d={"M" + region.points.map((p) => p.x + "," + p.y).join(" ") + "Z"} />)}
       </clipPath></defs>
-      <line {...line} clipPath={`url(#${id})`} style={{ stroke: "var(--accent-strong)", strokeWidth: 5, strokeDasharray: "6 4" }} />
+      {legs.map((line, i) => <line key={i} {...line} clipPath={`url(#${id})`}
+        style={{ stroke: "var(--accent-strong)", strokeWidth: 5, strokeDasharray: "6 4" }} />)}
     </>}
-    <circle cx={start.x} cy={start.y} r={5 * pixel} />
-    <circle cx={end.x} cy={end.y} r={5 * pixel} />
+    {points.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={5 * pixel} />)}
     <text x={x} y={y} textAnchor="middle" style={{ fontSize: 13 * pixel, fill: "var(--color-white)", stroke: "var(--color-black)", strokeWidth: 4 * pixel }}
       textLength={width < label.length * pixel * 7.6 ? width : undefined} lengthAdjust="spacingAndGlyphs">{label}</text>
   </>;
