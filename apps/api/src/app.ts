@@ -19561,11 +19561,15 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     Reflect.set(request, idempotencyReplaySymbol, true);
     const replayHeaders = scimReplayResponseHeaders(record.path, record.responseBody, record.statusCode);
     for (const [name, value] of Object.entries(replayHeaders)) reply.header(name, value);
+    // A seat's permissions may be unchanged while a GM has since hidden
+    // a token, template or other map feature referenced by the receipt.
+    const sceneData = record.contentType?.includes("json") &&
+      /"(?:annotations|annotationHistory|coverOverrides|mapPins|playerAccess|foregroundTiles|levels)"\s*:/.test(record.responseBody);
     reply
       .code(record.statusCode)
       .header("Idempotency-Replayed", "true")
       .type(record.contentType ?? "application/json")
-      .send(record.contentType?.includes("json") && (record.responseBody.includes('"mapPins"') || record.responseBody.includes('"foregroundTiles"') || record.responseBody.includes('"levels"')) ? projectSceneResponseForUser(store, record.userId!, JSON.parse(record.responseBody)) : record.responseBody);
+      .send(sceneData && record.userId ? projectSceneResponseForUser(store, record.userId, JSON.parse(record.responseBody)) : record.responseBody);
     return true;
   };
 
@@ -22923,11 +22927,13 @@ function canReadMapPinTarget(store: StateStore, userId: string, campaignId: stri
 function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): Scene {
   const stripped = withoutSceneEditHistory(scene);
   let result = stripped;
-  if (scene.mapPins !== undefined || scene.foregroundTiles !== undefined) {
-    const stored = store.state.scenes.find((item) => item.id === scene.id && item.campaignId === scene.campaignId);
+  const reveal = canCampaign(store, userId, scene.campaignId, "token.reveal");
+  const hasArt = scene.mapPins !== undefined || scene.foregroundTiles !== undefined;
+  const stored = hasArt || (!reveal && (scene.annotations?.length || scene.annotationHistory?.length))
+    ? store.state.scenes.find((item) => item.id === scene.id && item.campaignId === scene.campaignId) : undefined;
+  if (hasArt) {
     const current = stored && canReadSceneRecord(store, userId, stored) ? stored : undefined;
-    result = projectMapPins(stripped, current,
-      canCampaign(store, userId, scene.campaignId, "token.reveal"), (pin) => canReadMapPinTarget(store, userId, scene.campaignId, pin));
+    result = projectMapPins(stripped, current, reveal, (pin) => canReadMapPinTarget(store, userId, scene.campaignId, pin));
     if (scene.foregroundTiles !== undefined) result = { ...result, foregroundTiles: projectForegroundTiles(scene, current, canManageForeground(store, userId, scene.campaignId)) };
   }
   if (result.levels && !canManageLevels(store, userId, scene.campaignId)) {
@@ -22935,12 +22941,26 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
     const occupied = !scene.active && seatFloors(store.state, scene.campaignId, userId)?.has(scene.id);
     result = occupied ? { ...visible, occupiedLevel: true } : visible;
   }
-  if (canCampaign(store, userId, scene.campaignId, "token.reveal")) return result;
+  if (reveal) return result;
   // Fog history records hidden and since-removed fog geometry; it is GM data, like GET /fog/history.
   const { fogHistory: _fogHistory, ...playerScene } = result;
-  const privateIds = new Set((scene.annotations ?? []).filter((annotation) => !sceneAnnotationIsPublic(annotation)).map((annotation) => annotation.id));
-  const publicAnnotations = (scene.annotations ?? []).filter(sceneAnnotationIsPublic);
-  const visibleTokenIds = scene.coverOverrides?.length || publicAnnotations.some((annotation) => annotation.affectedTokenIds?.length)
+  // An old public event can outlive an edit to GM-only visibility. For a
+  // removed mark its last history entry carries the final audience. Undo
+  // may restore the annotation, in which case the live record wins.
+  const publicIds = new Map<string, boolean>();
+  const current = stored ?? scene;
+  for (const entry of current.annotationHistory ?? []) if (entry.annotationId) publicIds.set(entry.annotationId, sceneAnnotationIsPublic(entry));
+  for (const mark of current.annotations ?? []) if (mark.id) publicIds.set(mark.id, sceneAnnotationIsPublic(mark));
+  // An older receipt may refer to a deletion since evicted from history.
+  // Only a current scene or a proposed change can introduce new IDs.
+  const canIntroduce = !scene.updatedAt || scene.updatedAt >= current.updatedAt;
+  const allowed = (id: string) => publicIds.get(id) ?? canIntroduce;
+  // A proposal can include new, unnumbered annotations. Evaluate their
+  // audiences independently, even if there are several without IDs.
+  for (const mark of scene.annotations ?? []) if (mark.id && !sceneAnnotationIsPublic(mark)) publicIds.set(mark.id, false);
+  const publicAnnotations = (scene.annotations ?? []).filter((mark) => sceneAnnotationIsPublic(mark) && allowed(mark.id));
+  const history = scene.annotationHistory?.filter((entry) => sceneAnnotationIsPublic(entry) && allowed(entry.annotationId));
+  const visibleTokenIds = scene.coverOverrides?.length || publicAnnotations.some((mark) => mark.affectedTokenIds?.length) || history?.some((entry) => entry.affectedTokenIds?.length)
     ? new Set(visibleTokensForUser(store, userId, scene.campaignId, store.state.tokens.filter((token) => token.sceneId === scene.id)).map((token) => token.id))
     : new Set<string>();
   return {
@@ -22954,7 +22974,8 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
       if (visible.kind === "template") visible.effectHint = templateEffectHint(visible.rulesSystemId, visible);
       return visible;
     }),
-    ...(scene.annotationHistory ? { annotationHistory: scene.annotationHistory.filter((entry) => sceneAnnotationIsPublic(entry) && !privateIds.has(entry.annotationId)).map((entry) => entry.affectedTokenIds ? { ...entry, affectedTokenIds: entry.affectedTokenIds.filter((id) => visibleTokenIds.has(id)) } : entry) } : {}),
+    ...(history && { annotationHistory: history.map((entry) => entry.affectedTokenIds
+      ? { ...entry, affectedTokenIds: entry.affectedTokenIds.filter((id) => visibleTokenIds.has(id)) } : entry) }),
   };
 }
 

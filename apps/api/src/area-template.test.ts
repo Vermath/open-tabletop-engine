@@ -4,6 +4,54 @@ import { buildApp } from "./app.js";
 import { MemoryStateStore } from "./store.js";
 
 describe("public area templates", () => {
+  it("rechecks target visibility and later private edits when replaying a scene without pins or foreground", async () => {
+    const state = seedState();
+    const scene = state.scenes[0]!;
+    scene.fog = [];
+    const other = { ...state.tokens[0]!, id: "window-watch", name: "Window watch", actorId: undefined,
+      x: 425, y: 350, hidden: false, visionEnabled: false };
+    state.tokens.push(other);
+    const store = new MemoryStateStore(state);
+    const app = await buildApp({ store, requestLogStream: { write() {} } });
+    const url = "/api/v1/scenes/" + scene.id;
+    const gm = (key: string) => ({ "x-user-id": "usr_demo_gm", "idempotency-key": "area-replay-" + key });
+    const player = { "x-user-id": "usr_demo_player" };
+    try {
+      const placed = await app.inject({ method: "POST", url: url + "/annotations", headers: gm("place"),
+        payload: { expectedUpdatedAt: scene.updatedAt, kind: "template", groupLabel: "Old survey",
+          points: [{ x: 450, y: 375 }, { x: 500, y: 375 }] } });
+      expect(placed.statusCode, placed.body).toBe(200);
+      const area = placed.json<Scene>().annotations[0]!;
+      const ping = { method: "POST" as const, url: url + "/annotations", headers: { ...player, "idempotency-key": "seat-ping" },
+        payload: { expectedUpdatedAt: placed.json<Scene>().updatedAt, kind: "ping", points: [{ x: 310, y: 300 }] } };
+      const first = await app.inject(ping);
+      expect(first.statusCode, first.body).toBe(200);
+      expect(first.json<Scene>().annotations[0]?.affectedTokenIds).toEqual([other.id]);
+      const hide = await app.inject({ method: "PATCH", url: "/api/v1/tokens/" + other.id, headers: gm("hide"),
+        payload: { expectedUpdatedAt: other.updatedAt, hidden: true } });
+      expect(hide.statusCode, hide.body).toBe(200);
+      const replay = await app.inject(ping);
+      expect(replay.headers["idempotency-replayed"]).toBe("true");
+      expect(replay.json<Scene>().annotations[0]).toMatchObject({ affectedTokenIds: [], effectHint: expect.stringContaining("0 affected tokens") });
+      expect(replay.body).not.toContain(other.id);
+      const editUrl = url + "/annotations/" + area.id;
+      const hidden = await app.inject({ method: "PATCH", url: editUrl, headers: gm("make-private"),
+        payload: { expectedUpdatedAt: store.state.scenes[0]!.updatedAt, visibility: "gm" } });
+      expect(hidden.statusCode, hidden.body).toBe(200);
+      expect((await app.inject(ping)).body).not.toContain("Old survey");
+      const removed = await app.inject({ method: "DELETE", url: editUrl, headers: gm("remove"),
+        query: { expectedUpdatedAt: hidden.json<Scene>().updatedAt } });
+      expect(removed.statusCode, removed.body).toBe(200);
+      for (const response of [await app.inject(ping), await app.inject({ url, headers: player })]) {
+        expect(response.body).not.toContain(area.id);
+        expect(response.body).not.toContain("Old survey");
+      }
+      // Simulate the deletion falling out of the 100-entry history.
+      store.state.scenes[0]!.annotationHistory = [];
+      expect((await app.inject(ping)).body).not.toContain(area.id);
+    } finally { await app.close(); }
+  });
+
   it("keeps target lists, hints, history and replay consistent with a delegated editor's view", async () => {
     const state = seedState();
     const scene = state.scenes[0]!;
