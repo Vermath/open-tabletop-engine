@@ -1,6 +1,7 @@
 import type { CardDeck, CardDeckActionRequest, CardDeckInput } from "@open-tabletop/core";
 import { apiDelete, apiGet, apiPost, type Snapshot } from "./api.js";
 import { removeRealtimeRecord, upsertNewestRealtimeRecord } from "./realtime-snapshot-delta.js";
+import { activeTableSeat } from "./table-seat.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import type { WorkspaceRequests } from "./use-workspace-requests.js";
 
@@ -15,9 +16,8 @@ type DeckEvent = { type?: string; campaignId?: string; targetId?: string; payloa
 
 function changeDeck(campaignId: string, userId: string, deckId: string, deck?: CardDeck, expectedUpdatedAt?: string): Update {
   return (current) => {
-    const member = current.members.find((seat) => seat.user.id === userId && seat.campaignId === campaignId);
-    const scope = current.membershipScope;
-    if (!member?.active || current.session?.user.id !== userId || (scope && (scope.campaignId !== campaignId || scope.userId !== userId))) return current;
+    const member = activeTableSeat(current, campaignId, userId);
+    if (!member) return current;
     if (deck && (deck.campaignId !== campaignId || deck.viewerUserId !== userId || deck.id !== deckId)) return current;
     if (deck && (deck.contents || deck.visibility === "gm_only") && !member.permissions.includes("campaign.update")) return current;
     const decks = current.cardDecks ?? [];

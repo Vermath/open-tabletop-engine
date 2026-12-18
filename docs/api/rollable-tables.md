@@ -2,6 +2,8 @@
 
 Open **Chat → Rollable tables**. Campaign managers can choose **New table**, enter results, paste a list or start with a preset. New tables default to **GM only**. A public table exposes every result and its odds to players who can roll dice.
 
+Opening the table controls temporarily hides the dice tray so you can see new results. Close the controls to restore your previous layout or choose **Show dice** to switch back.
+
 ## Make an encounter in a minute
 
 1. Choose **Presets → On the night watch**. Review the six outcomes, choose **Add to draft** and save the table.
@@ -51,6 +53,8 @@ d6
 | Mix | A result from each of two or three different tables in the same campaign, in selection order. |
 
 The server chooses a uniform integer ticket using `crypto.randomInt`. Matching ignores surrounding whitespace and normalizes Unicode to NFC. Matching is case-sensitive. A fresh draw starts with the full table. Previously posted messages keep their audience and text when the source table changes or is removed.
+
+**Draw GM only** uses the campaign's existing GM chat audience. With chat access, the author and seats with `chat.moderate`, `journal.readSecret` or `ai.readGmMemory` can read those results. The table definition itself still requires `campaign.update` when private.
 
 ## REST and SDK
 
