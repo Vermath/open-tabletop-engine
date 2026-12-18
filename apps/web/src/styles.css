@@ -4518,14 +4518,14 @@ input {
 }
 
 .chat-rail-stream {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  /* Stack rows at their natural heights without flex-sizing the entire log
+     on each append. This keeps the DOM in reading order. */
   min-height: 0;
   padding: 10px 10px 12px;
   overflow: auto;
   scrollbar-width: thin;
 }
+.chat-rail-stream > .chat-message + .chat-message { margin-block-start: 8px; }
 .chat-rail-stream:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .chat-jump-latest { margin: 0 8px 6px; color: var(--accent-strong); }
 
