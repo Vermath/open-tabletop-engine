@@ -8,12 +8,12 @@ import { byteLimit, copyDraft, reloadChoices, selectionInfo, type Choice } from 
 import { errorMessage } from "./sheet-format.js";
 import "./library-copy.css";
 
-type Props = { campaignId: string; campaignName: string; close(): void; refresh(): Promise<void> };
+type Props = { campaignId: string; campaignName: string; close(): void; refresh(): Promise<void>; openEncounter?(id: string): void };
 type Review = { draft: LibraryCopyDraft; preview: LibraryCopyPreview };
 type Attempt = { payload: LibraryCopyRequest; idempotencyKey: string };
 type Step = "Loading campaigns" | "Loading library" | "Checking selection" | "Copying" | "Refreshing";
 
-export default function LibraryCopyDialog({ campaignId, campaignName, close, refresh }: Props) {
+export default function LibraryCopyDialog({ campaignId, campaignName, close, refresh, openEncounter }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const request = useRef<AbortController | null>(null);
   const [catalog, setCatalog] = useState<LibraryCatalog>();
@@ -156,13 +156,14 @@ export default function LibraryCopyDialog({ campaignId, campaignName, close, ref
       <div><small>Into</small><strong>{destination}</strong></div>
     </div>}
     <div className="library-content" inert={pending}>
-      {receipt ? <LibraryReceipt receipt={receipt} destination={destination} /> :
+      {receipt ? <LibraryReceipt receipt={receipt} destination={destination}
+        openEncounter={openEncounter && !error ? (id) => { close(); openEncounter(id); } : undefined} /> :
         review ? <LibraryReview preview={review.preview} choices={choices} destination={destination} confirmed={confirmed} confirm={confirm} locked={Boolean(attempt)} /> :
         catalog && source ? <LibraryPicker key={source.id} catalog={catalog} choices={choices} choose={choose} info={info}
           credit={credit} setCredit={setCredit} selectedOnly={selectedOnly} showSelected={showSelected} /> :
         <section className="library-scroll library-start">
           <h3>Bring selected items into {destination}</h3>
-          <p>Choose another campaign you manage as owner or GM. Pick individual maps, handouts, journal entries, images, decks and tables. Review every copy before saving.</p>
+          <p>Choose another campaign you manage as owner or GM. Pick maps, encounter plans, handouts, journal entries, images, decks and tables. Review every copy before saving.</p>
           {catalog && !catalog.sources.length && <p>No other eligible campaigns in this workspace. Both campaigns must be active.</p>}
           {catalog?.sources.map((entry) => <button type="button" className="library-heading" key={entry.id}
             aria-label={"Open library " + entry.name} onClick={() => load(entry.id)}>

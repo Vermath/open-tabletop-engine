@@ -99,7 +99,8 @@ import { LiveMapLayerStack, LiveSceneCanvas } from "./live-scene-canvas.js";
 import { MapSelectionStatus, MapZoomControls, Toolbar, battleMapZoomStep, isUsableImageAsset, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, useAnnotationExpiryClock } from "./scene-canvas.js";
 import { MetricTile } from "./metric-tile.js";
 import { assetMatchesFolderFilter, contentImportEntityData, normalizeAssetFolderPath, type AssetLifecycleStatus, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
-import { EncounterBuilderDialog, encounterMonsterPlacementDrafts, prepareEncounterCombatants, type EncounterBuilderThreatSelection } from "./encounter-builder.js";
+import { EncounterBuilderDialog } from "./encounter-builder.js";
+import { prepareEncounterCombatants, type EncounterStagingPlan } from "./encounter-staging.js";
 import { CombatSetupDialog } from "./combat-setup-dialog.js";
 import { canonicalSceneIdForWorldFilter, selectedSceneForWorldFilter, WorldAtlasPanel, worldFilterMatchesScene, type LoreCollectionLoadState, type WorldAtlasFilter, type WorldAtlasWorld } from "./world-atlas-panel.js";
 import { HandoutLibraryPanel, type HandoutLibraryItem } from "./handout-library-panel.js";
@@ -117,7 +118,7 @@ import { templateActions } from "./templates/actions.js";
 import { errorMessage, formatNumber, formatStorageBytes, recordValue, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
 import { setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
-import { isStaleWriteError, sharedMutationIdempotencyKey } from "./shared-mutation.js";
+import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { InspectorPanelContent, InterfaceSurface } from "./interface-surfaces.js";
 import { clampFloatingPanel, useMovablePanel, type FloatingPanelPosition, type FloatingPanelSize } from "./movable-panel.js";
 import { DiceTableStage } from "./dice-table-stage.js";
@@ -402,7 +403,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const blankCanvasDemoOpen = launch.kind === "blank" || launch.kind === "vault";
   const [encounterPlan, setEncounterPlan] = useState<EncounterPlanInfo>();
   const [encounterBuilderOpen, setEncounterBuilderOpen] = useState(false);
-  const [campaignSearchFocus, setCampaignSearchFocus] = useState<CampaignSearchResult>();
+  const [campaignSearchFocus, setCampaignSearchFocus] = useState<Pick<CampaignSearchResult, "type" | "title" | "target">>();
   const [universalVttImportOpen, setUniversalVttImportOpen] = useState(false);
   const [contentImportKind, setContentImportKind] = useState<ContentImportEntityKind>("journal");
   const [contentImportName, setContentImportName] = useState("");
@@ -1555,6 +1556,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }, [canManageArchives, canManageCampaignSettings, canManagePeople, canManageScenes, manageCategory, snapshot.session?.serverAdmin, snapshot.session?.user.id]);
 
   const { renderCampaignSettings } = useCampaignSettings({
+    openEncounter: openSavedEncounter,
     selectedCampaign, sceneId, snapshotRef, setSnapshot, realtimeSelectionRef, runSharedMutation,
     refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus
   });
@@ -3153,21 +3155,22 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setEncounterBuilderOpen(true);
   }
 
-  async function createEncounterThreatTokens(encounterId: string, threats: EncounterBuilderThreatSelection[], signal: AbortSignal, _placementAttemptId: string): Promise<Token[]> {
-    if (!selectedScene) {
-      setStatus("Select a scene before placing encounter monsters");
-      return [];
+  const placementScope = (id: string) => `encounter-monster-placement:${currentUserId}:${getSessionTransportEpoch()}:${campaignId}:${selectedScene?.id}:${id}`;
+
+  async function createEncounterThreatTokens(plan: EncounterStagingPlan, signal: AbortSignal): Promise<Token[]> {
+    if (!selectedScene || plan.sceneId !== selectedScene.id || realtimeSelectionRef.current.sceneId !== plan.sceneId) {
+      throw new Error("Select the reviewed scene before placing encounter monsters.");
     }
     const targetScene = selectedScene;
-    const systemId = encounterBuilderSystem?.id ?? "dnd-5e-srd";
-    const placements = encounterMonsterPlacementDrafts(threats, targetScene);
-    const scope = `encounter-monster-placement:${targetScene.campaignId}:${targetScene.id}:${encounterId}`;
-    const attempt = beginAppendMutation(scope, { sceneId: targetScene.id, encounterId, systemId, placements });
-    const priorRequestAttempt = encounterMonsterPlacementAttemptsRef.current.get(scope);
-    const requestAttempt = priorRequestAttempt?.idempotencyKey === attempt.idempotencyKey
-      ? priorRequestAttempt
-      : { idempotencyKey: attempt.idempotencyKey, input: { encounterId, systemId, expectedUpdatedAt: targetScene.updatedAt, placements } };
-    if (requestAttempt !== priorRequestAttempt) encounterMonsterPlacementAttemptsRef.current.set(scope, requestAttempt);
+    const scope = placementScope(plan.input.encounterId);
+    const attempt = beginAppendMutation(scope, plan.input);
+    encounterMonsterPlacementAttemptsRef.current.set(scope, { idempotencyKey: attempt.idempotencyKey, input: plan.input });
+    const finish = () => {
+      if (encounterMonsterPlacementAttemptsRef.current.get(scope)?.idempotencyKey === attempt.idempotencyKey) {
+        encounterMonsterPlacementAttemptsRef.current.delete(scope);
+      }
+      completeAppendMutation(scope, attempt);
+    };
     let placedTokens: Token[] = [];
     await runWorkspaceBoundAction(
       async (request) => {
@@ -3175,31 +3178,26 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         if (signal.aborted) cancelFromDialog();
         else signal.addEventListener("abort", cancelFromDialog, { once: true });
         try {
-          try {
-            return await apiPost<EncounterMonsterPlacementBatchResult>(
-              `/api/v1/scenes/${targetScene.id}/encounter-monster-placements`,
-              requestAttempt.input,
-              {
-                signal: request.controller.signal,
-                idempotencyKey: requestAttempt.idempotencyKey,
-              },
-            );
-          } catch (error) {
-            if (isStaleWriteError(error)) {
-              if (encounterMonsterPlacementAttemptsRef.current.get(scope)?.idempotencyKey === attempt.idempotencyKey) {
-                encounterMonsterPlacementAttemptsRef.current.delete(scope);
-              }
-              completeAppendMutation(scope, attempt);
-            }
-            throw error;
-          }
+          return await apiPost<EncounterMonsterPlacementBatchResult>(
+            `/api/v1/scenes/${targetScene.id}/encounter-monster-placements`,
+            plan.input, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey },
+          );
+        } catch (error) {
+          if (error instanceof ApiError && error.status >= 400 && error.status < 500) finish();
+          throw error;
         } finally {
           signal.removeEventListener("abort", cancelFromDialog);
         }
       },
-      (result) => {
+      async (result) => {
         const createdTokens = result.placements.map((placement) => placement.sceneToken);
         placedTokens = createdTokens;
+        finish();
+        if (plan.recovering || realtimeSelectionRef.current.sceneId !== targetScene.id) {
+          // A replay may predate later edits to these tokens. Read their current state.
+          await refresh(targetScene.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
+          return;
+        }
         applySceneToSnapshot(result.scene);
         applyEncounterToSnapshot(result.encounter);
         const linkedSession = result.campaignSession;
@@ -3214,21 +3212,18 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         pushBoardHistoryAction({ kind: "tokens.create", tokens: createdTokens });
         const lastToken = createdTokens.at(-1);
         if (lastToken) selectSingleToken(lastToken.id);
-        if (encounterMonsterPlacementAttemptsRef.current.get(scope)?.idempotencyKey === attempt.idempotencyKey) {
-          encounterMonsterPlacementAttemptsRef.current.delete(scope);
-        }
-        completeAppendMutation(scope, attempt);
         setStatus(`Placed ${formatNumber(createdTokens.length)} encounter monster${createdTokens.length === 1 ? "" : "s"} on ${targetScene.name}`);
       }
     );
     return placedTokens;
   }
 
-  async function spawnEncounterThreatTokens(encounterId: string, threats: EncounterBuilderThreatSelection[], signal: AbortSignal, attemptId: string) {
-    await createEncounterThreatTokens(encounterId, threats, signal, attemptId);
+  async function spawnEncounterThreatTokens(plan: EncounterStagingPlan, signal: AbortSignal) {
+    await createEncounterThreatTokens(plan, signal);
   }
 
-  async function launchEncounterThreatTokens(encounterId: string, threats: EncounterBuilderThreatSelection[], partyActorIds: string[], signal: AbortSignal, attemptId: string) {
+  async function launchEncounterThreatTokens(plan: EncounterStagingPlan, partyActorIds: string[], signal: AbortSignal) {
+    const { encounterId } = plan.input;
     if (activeCombat) throw new Error("End the active combat before launching another encounter.");
     if (!selectedScene) throw new Error("Select a scene before launching an encounter.");
     const partyTokens = partyActorIds.map((actorId) => selectedSceneTokens.find((token) => token.actorId === actorId && tokenLayer(token) !== "map"));
@@ -3238,12 +3233,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       throw new Error(`Place selected party tokens before combat review: ${missingNames.join(", ")}.`);
     }
     const encounter = snapshot.encounters.find((entry) => entry.id === encounterId);
-    if (!encounter) throw new Error("Reopen the encounter from the current campaign before launching combat.");
+    if (!encounter || encounter.updatedAt !== plan.input.expectedEncounterUpdatedAt || plan.sceneId !== selectedScene.id) throw new Error("Reopen this encounter on the selected map before launching combat.");
     const request = currentWorkspaceRequestIdentity();
     const sceneId = selectedScene.id;
     const stillCurrent = () => !signal.aborted && workspaceIdentityIsCurrent(request) && realtimeSelectionRef.current.sceneId === sceneId;
-    const placedTokens = await prepareEncounterCombatants(encounter.tokenIds, selectedSceneTokens, snapshot.actors, threats,
-      (missing) => createEncounterThreatTokens(encounterId, missing, signal, attemptId), stillCurrent);
+    const placedTokens = await prepareEncounterCombatants(plan, () => createEncounterThreatTokens(plan, signal), stillCurrent);
     if (!placedTokens || !stillCurrent()) return;
     if (placedTokens.length === 0) throw new Error("No encounter combatants were placed.");
     const tokenIds = [...new Set([...partyTokens.flatMap((token) => token ? [token.id] : []), ...placedTokens.map((token) => token.id)])];
@@ -3433,6 +3427,18 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (workspaceMode === "prep" || shortPhone) showScene();
     return true;
   };
+  function openSavedEncounter(id: string) {
+    const encounter = snapshot.encounters.find((entry) => entry.id === id && entry.campaignId === selectedCampaign?.id);
+    if (!encounter) {
+      setStatus("This encounter is no longer available. Refresh the campaign and choose a current encounter.");
+      return;
+    }
+    setCampaignSearchFocus({ type: "encounter", title: encounter.name, target: { type: "encounter", id, systemId: encounter.systemId, sourceKind: "campaign" } });
+    if (canUsePrepWorkspace) setWorkspaceMode("prep");
+    setEncounterBuilderOpen(true);
+    setStatus(`Opening ${encounter.name} in Encounter Builder`);
+  }
+
   const openCampaignSearchResult = (result: CampaignSearchResult) => {
     if (blockCampaignSetupNavigation("opening a search result") || sceneEditorNavigationBlocked()) return;
     const item = result.type === "item" ? snapshot.items.find((candidate) => candidate.id === result.target.id) : undefined;
@@ -3442,14 +3448,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
     const itemActorId = item?.actorId ?? result.target.actorId;
     if (result.type === "encounter") {
-      if (!snapshot.encounters.some((encounter) => encounter.id === result.target.id)) {
-        setStatus(`${result.title} is no longer available. Campaign search has refreshed; choose a current encounter.`);
-        return;
-      }
-      setCampaignSearchFocus(result);
-      if (canUsePrepWorkspace) setWorkspaceMode("prep");
-      setEncounterBuilderOpen(true);
-      setStatus(`Opening ${result.title} in Encounter Builder`);
+      openSavedEncounter(result.target.id);
       return;
     }
     const destination = campaignSearchDestination(result.type);
@@ -4483,12 +4482,15 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           systemId={encounterBuilderSystem.id}
           systemName={encounterBuilderSystem.name}
           partyActors={partyActors}
+          actors={snapshot.actors}
+          pendingPlacement={(id) => encounterMonsterPlacementAttemptsRef.current.get(placementScope(id))?.input}
           sceneTokens={selectedSceneTokens}
           savedEncounters={snapshot.encounters}
           initialEncounterId={campaignSearchFocus?.type === "encounter" ? campaignSearchFocus.target.id : undefined}
           activeScene={selectedScene}
           canSave={hasPermission("combat.manage")}
-          canSpawn={Boolean(selectedScene && hasPermission("token.create") && hasPermission("actor.create"))}
+          canSpawn={Boolean(selectedScene && hasPermission("token.create") && hasPermission("actor.create") && hasPermission("combat.manage") &&
+            hasPermission("actor.readPrivate") && hasPermission("actor.read") && hasPermission("token.read") && (hasPermission("token.update") || hasPermission("scene.update")))}
           canLaunch={Boolean(selectedScene && !activeCombat && hasPermission("token.create") && hasPermission("actor.create") && hasPermission("combat.manage"))}
           onClose={() => setEncounterBuilderOpen(false)}
           onPlan={setEncounterPlan}

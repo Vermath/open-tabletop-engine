@@ -21,6 +21,7 @@ interface CampaignSettingsOptions extends SnapshotUpdates {
   selectWorkspaceContext: SelectWorkspace;
   setWorkspaceMode(mode: WorkspaceMode): void;
   selectInspectorTab(tab: InspectorTab): void;
+  openEncounter?(id: string): void;
   setStatus(text: string): void;
 }
 
@@ -183,6 +184,7 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
           {!selectedCampaign.archivedAt && snapshot.members.some((member) => member.userId === currentUserId &&
             member.campaignId === selectedCampaign.id && (member.role === "owner" || member.role === "gm")) &&
             <LibraryCopyControl key={selectedCampaign.id + ":" + currentUserId} campaignId={selectedCampaign.id} campaignName={selectedCampaign.name}
+              openEncounter={hasPermission("combat.manage") ? options.openEncounter : undefined}
               refresh={async () => { await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} />}
           <p className="account-summary">
             Campaign status: {selectedCampaign.archivedAt ? `Archived ${formatDateTime(selectedCampaign.archivedAt)}` : "Active"}

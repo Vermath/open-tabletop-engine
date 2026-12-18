@@ -1,10 +1,12 @@
 import { EmptyState } from "./workspace-states.js";
-import type { Actor, Encounter, EncounterMonsterPlacementDraft, Scene, Token } from "@open-tabletop/core";
+import type { Actor, Encounter, EncounterMonsterPlacementBatchInput, Scene, Token } from "@open-tabletop/core";
 import { FilePlus2, Minus, Plus, Save, Search, Swords, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { apiDelete, apiGet, apiPatch, apiPost, type EncounterPlanInfo } from "./api.js";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, type EncounterPlanInfo } from "./api.js";
+import { EncounterFormation } from "./encounter-formation.js";
+import { defaultFormation, planEncounterStaging, type EncounterStagingPlan } from "./encounter-staging.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
-import { errorMessage, formatNumber, recordValue, titleCaseLabel } from "./sheet-format.js";
+import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { isStaleWriteError, sharedMutationIdempotencyKey, staleDraftPreservedMessage } from "./shared-mutation.js";
 
 export interface EncounterThreatInfo {
@@ -15,63 +17,6 @@ export interface EncounterThreatInfo {
   role: string;
   budget: number;
   challengeRating?: string | number;
-}
-
-export interface EncounterBuilderThreatSelection {
-  id: string;
-  name: string;
-  count: number;
-}
-
-export function encounterMonsterPlacementDrafts(
-  threats: EncounterBuilderThreatSelection[],
-  scene: Scene,
-): EncounterMonsterPlacementDraft[] {
-  const total = threats.reduce((sum, threat) => sum + threat.count, 0);
-  const spacing = Math.max(24, scene.gridSize || 50);
-  const placements: EncounterMonsterPlacementDraft[] = [];
-  for (const threat of threats) {
-    for (let index = 0; index < threat.count; index += 1) {
-      const placementIndex = placements.length;
-      placements.push({
-        threatId: threat.id,
-        name: threat.count > 1 ? `${threat.name} ${index + 1}` : threat.name,
-        x: scene.width / 2 + (placementIndex - Math.floor(total / 2)) * spacing,
-        y: scene.height / 2 + (placementIndex % 2 === 0 ? -spacing / 2 : spacing / 2),
-        width: scene.gridSize,
-        height: scene.gridSize,
-        layer: "player",
-        disposition: "hostile",
-      });
-    }
-  }
-  return placements;
-}
-
-/** Select the saved encounter's existing monsters and place only its missing combatants. */
-export async function prepareEncounterCombatants(
-  tokenIds: string[], sceneTokens: Token[], actors: Actor[], threats: EncounterBuilderThreatSelection[],
-  place: (missing: EncounterBuilderThreatSelection[]) => Promise<Token[]>,
-  stillCurrent: () => boolean,
-): Promise<Token[] | undefined> {
-  if (!stillCurrent()) return undefined;
-  const linkedIds = new Set(tokenIds);
-  const actorsById = new Map(actors.map((actor) => [actor.id, actor]));
-  const available = sceneTokens.filter((token) => linkedIds.has(token.id) && token.layer !== "map" && token.disposition === "hostile");
-  const placed: Token[] = [];
-  const missing: EncounterBuilderThreatSelection[] = [];
-  for (const threat of threats) {
-    const matches = available.filter((token) => recordValue(actorsById.get(token.actorId ?? "")?.data.monster).threatId === threat.id).slice(0, threat.count);
-    placed.push(...matches);
-    if (matches.length < threat.count) missing.push({ ...threat, count: threat.count - matches.length });
-  }
-  if (missing.length) {
-    const additions = await place(missing);
-    if (!stillCurrent()) return undefined;
-    if (additions.length !== missing.reduce((total, threat) => total + threat.count, 0)) throw new Error("Encounter placement was incomplete. Reopen the encounter to review the scene.");
-    placed.push(...additions);
-  }
-  return placed;
 }
 
 export interface EncounterCompositionInput {
@@ -216,6 +161,7 @@ export function EncounterBuilderDialog(props: {
   systemId: string;
   systemName?: string;
   partyActors: Actor[];
+  actors: Actor[];
   sceneTokens: Token[];
   savedEncounters: Encounter[];
   initialEncounterId?: string;
@@ -228,9 +174,10 @@ export function EncounterBuilderDialog(props: {
   onEncounterSaved(encounter: Encounter): void;
   onEncounterDeleted(encounter: Encounter): void;
   onRefreshSharedState(): Promise<void>;
-  onSpawnThreats(encounterId: string, threats: EncounterBuilderThreatSelection[], signal: AbortSignal, attemptId: string): Promise<void>;
+  pendingPlacement(encounterId: string): EncounterMonsterPlacementBatchInput | undefined;
+  onSpawnThreats(plan: EncounterStagingPlan, signal: AbortSignal): Promise<void>;
   onPlacePartyActor(actor: Actor): Promise<void>;
-  onLaunchThreats(encounterId: string, threats: EncounterBuilderThreatSelection[], partyActorIds: string[], signal: AbortSignal, attemptId: string): Promise<void>;
+  onLaunchThreats(plan: EncounterStagingPlan, partyActorIds: string[], signal: AbortSignal): Promise<void>;
   onStatus(message: string): void;
 }) {
   const partyEligibility = encounterPartyEligibility(props.partyActors, props.campaignId, props.systemId);
@@ -256,8 +203,7 @@ export function EncounterBuilderDialog(props: {
   const [savedEncounter, setSavedEncounter] = useState<Encounter | undefined>();
   const [savedThreatFingerprint, setSavedThreatFingerprint] = useState("");
   const spawnAbortRef = useRef<AbortController | null>(null);
-  const placeAttemptIdRef = useRef<string | undefined>(undefined);
-  const launchAttemptIdRef = useRef<string | undefined>(undefined);
+  const [formation, setFormation] = useState(defaultFormation);
   const openedInitialEncounterRef = useRef("");
   const closeDialog = () => {
     spawnAbortRef.current?.abort();
@@ -286,10 +232,21 @@ export function EncounterBuilderDialog(props: {
   const missingPartyActors = partyReadiness.filter((item) => item.status === "missing").map((item) => item.actor);
   const partyKey = selectedPartyIds.join("|");
   const canPlan = composition.length > 0;
-  const canSave = props.canSave && canPlan && Boolean(plan) && !planning && !saving && !deleting;
-  const savedCompositionIsCurrent = Boolean(savedEncounter) && composition.length > 0 && savedThreatFingerprint === encounterThreatFingerprint(composition.map(({ threat, count }) => ({ id: threat.id, count })));
-  const canPlace = props.canSpawn && savedCompositionIsCurrent && !spawning && !launching;
-  const canLaunch = props.canLaunch && savedCompositionIsCurrent && missingPartyActors.length === 0 && !spawning && !launching && !placingPartyActorId;
+  const busy = saving || deleting || spawning || launching || Boolean(placingPartyActorId);
+  const canSave = props.canSave && canPlan && Boolean(plan) && !planning && !busy;
+  const current = availableSavedEncounters.find((entry) => entry.id === savedEncounter?.id);
+  const savedCompositionIsCurrent = current && composition.length > 0 &&
+    savedThreatFingerprint === encounterThreatFingerprint(current.threats) &&
+    savedThreatFingerprint === encounterThreatFingerprint(composition.map(({ threat, count }) => ({ id: threat.id, count })));
+  const pending = current && props.canSpawn ? props.pendingPlacement(current.id) : undefined;
+  const staging = useMemo(() => {
+    if (!current || (!savedCompositionIsCurrent && !pending) || !props.canSpawn || !props.activeScene ||
+        props.systemId !== "dnd-5e-srd" || loadingThreats) return undefined;
+    const names = new Map(threats.map((threat) => [threat.id, threat.name]));
+    return planEncounterStaging(props.activeScene, current, props.sceneTokens, props.actors, names, formation, pending);
+  }, [current, savedCompositionIsCurrent, pending, props.canSpawn, props.activeScene, props.systemId, props.sceneTokens, props.actors, threats, formation, loadingThreats]);
+  const canPlace = staging && !staging.problem && staging.input.placements.length > 0 && !busy;
+  const canLaunch = props.canLaunch && staging && !staging.problem && !staging.recovering && missingPartyActors.length === 0 && !busy;
   const launchTitle = !props.activeScene
     ? "Select a scene first"
     : missingPartyActors.length > 0
@@ -323,9 +280,8 @@ export function EncounterBuilderDialog(props: {
   }, [filterTerm, props.campaignId, props.systemId]);
 
   useEffect(() => {
-    placeAttemptIdRef.current = undefined;
-    launchAttemptIdRef.current = undefined;
-  }, [compositionKey, savedEncounter?.id]);
+    setFormation(defaultFormation);
+  }, [props.activeScene?.id, savedEncounter?.id]);
 
   useEffect(() => {
     if (!savedEncounter) return;
@@ -509,19 +465,26 @@ export function EncounterBuilderDialog(props: {
     }
   }
 
+  async function placementError(cause: unknown, signal: AbortSignal) {
+    if (signal.aborted) return;
+    setError(errorMessage(cause));
+    if (cause instanceof ApiError && cause.status === 409) {
+      try { await props.onRefreshSharedState(); }
+      catch { if (!signal.aborted) setError("Refresh the campaign before retrying this formation."); }
+    }
+  }
+
   async function placeMonsters() {
-    if (!canPlace || !savedEncounter) return;
+    if (!canPlace || !staging) return;
     const controller = new AbortController();
     spawnAbortRef.current = controller;
     setSpawning(true);
     setError("");
-    const attemptId = placeAttemptIdRef.current ?? globalThis.crypto.randomUUID();
-    placeAttemptIdRef.current = attemptId;
     try {
-      await props.onSpawnThreats(savedEncounter.id, composition.map(({ threat, count }) => ({ id: threat.id, name: threat.name, count })), controller.signal, attemptId);
-      placeAttemptIdRef.current = undefined;
+      await props.onSpawnThreats(staging, controller.signal);
+      if (!controller.signal.aborted) setNotice("Placement confirmed. Review combat when the party is ready.");
     } catch (spawnError) {
-      if (!controller.signal.aborted) setError(errorMessage(spawnError));
+      await placementError(spawnError, controller.signal);
     } finally {
       if (spawnAbortRef.current === controller) {
         spawnAbortRef.current = null;
@@ -531,7 +494,7 @@ export function EncounterBuilderDialog(props: {
   }
 
   async function launchCombat() {
-    if (!canLaunch || !savedEncounter) return;
+    if (!canLaunch || !staging) return;
     if (missingPartyActors.length > 0) {
       setError(`Place selected party tokens first: ${missingPartyActors.map((actor) => actor.name).join(", ")}.`);
       return;
@@ -540,13 +503,10 @@ export function EncounterBuilderDialog(props: {
     spawnAbortRef.current = controller;
     setLaunching(true);
     setError("");
-    const attemptId = launchAttemptIdRef.current ?? globalThis.crypto.randomUUID();
-    launchAttemptIdRef.current = attemptId;
     try {
-      await props.onLaunchThreats(savedEncounter.id, composition.map(({ threat, count }) => ({ id: threat.id, name: threat.name, count })), selectedPartyIds, controller.signal, attemptId);
-      launchAttemptIdRef.current = undefined;
+      await props.onLaunchThreats(staging, selectedPartyIds, controller.signal);
     } catch (launchError) {
-      if (!controller.signal.aborted) setError(errorMessage(launchError));
+      await placementError(launchError, controller.signal);
     } finally {
       if (spawnAbortRef.current === controller) {
         spawnAbortRef.current = null;
@@ -572,7 +532,7 @@ export function EncounterBuilderDialog(props: {
               <div className="section-title">Saved Encounters</div>
               <p>Reopen a composition to adjust the party or threats.</p>
             </div>
-            <button className="ghost-button small" type="button" disabled={saving || deleting} onClick={beginNewEncounter}>
+            <button className="ghost-button small" type="button" disabled={busy} onClick={beginNewEncounter}>
               <FilePlus2 size={14} /> New encounter
             </button>
           </div>
@@ -586,7 +546,7 @@ export function EncounterBuilderDialog(props: {
                   type="button"
                   key={encounter.id}
                   aria-pressed={savedEncounter?.id === encounter.id}
-                  disabled={saving || deleting}
+                  disabled={busy}
                   onClick={() => reopenEncounter(encounter)}
                 >
                   <strong>{encounter.name}</strong>
@@ -619,7 +579,7 @@ export function EncounterBuilderDialog(props: {
                         <span>{formatNumber(threat.budget)} XP</span>
                       </div>
                     </div>
-                    <ThreatStepper threatName={threat.name} context="catalog" count={count} disabled={saving || deleting} onDecrease={() => setThreatCount(threat.id, count - 1)} onIncrease={() => setThreatCount(threat.id, count + 1)} />
+                    <ThreatStepper threatName={threat.name} context="catalog" count={count} disabled={busy} onDecrease={() => setThreatCount(threat.id, count - 1)} onIncrease={() => setThreatCount(threat.id, count + 1)} />
                   </article>
                 );
               })}
@@ -641,7 +601,7 @@ export function EncounterBuilderDialog(props: {
           <section className="encounter-compose" aria-label="Encounter composition">
             <label>
               <span>Encounter name</span>
-              <input aria-label="Encounter name" value={name} disabled={saving || deleting} onChange={(event) => setName(event.target.value)} />
+              <input aria-label="Encounter name" value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
             </label>
             <div className="encounter-party" aria-label="Party members">
               <div className="encounter-party-heading">
@@ -707,35 +667,54 @@ export function EncounterBuilderDialog(props: {
                     <span>{threat.name}</span>
                     <strong>x{formatNumber(count)}</strong>
                     <small>{formatNumber(total)} XP</small>
-                    <ThreatStepper threatName={threat.name} context="composition" count={count} disabled={saving || deleting} onDecrease={() => setThreatCount(threat.id, count - 1)} onIncrease={() => setThreatCount(threat.id, count + 1)} />
+                    <ThreatStepper threatName={threat.name} context="composition" count={count} disabled={busy} onDecrease={() => setThreatCount(threat.id, count - 1)} onIncrease={() => setThreatCount(threat.id, count + 1)} />
                   </div>
                 );
               })}
             </div>
           </section>
 
-          <section className="encounter-live-plan" aria-label="Live encounter plan">
-            <div className="operator-heading">
-              <div>
-                <div className="section-title">Live Plan</div>
-                <p>{planning ? "Calculating difficulty..." : plan ? plan.summary : "Add threats to calculate difficulty."}</p>
+          <section className="encounter-live-plan" aria-label="Live encounter plan" data-staging={Boolean(staging)}>
+            {staging && props.activeScene ? <>
+              <div className="formation-summary">
+                {plan && !planning && <>
+                  <span className={`encounter-difficulty ${plan.difficulty}`}>{titleCaseLabel(plan.difficulty)}</span>
+                  <span>Party {formatNumber(plan.partyRating)} · Threat {formatNumber(plan.threatBudget)}</span>
+                </>}
+                {planning && <span>Calculating difficulty…</span>}
               </div>
-              <Swords size={16} />
-            </div>
-            {plan ? (
-              <>
-                <span className={`encounter-difficulty ${plan.difficulty}`}>{titleCaseLabel(plan.difficulty)}</span>
-                <div className="metric-grid">
-                  <div className="metric-tile"><span>Party</span><strong>{formatNumber(plan.partyRating)}</strong></div>
-                  <div className="metric-tile"><span>Threat</span><strong>{formatNumber(plan.threatBudget)}</strong></div>
+              <EncounterFormation scene={props.activeScene} tokens={props.sceneTokens} plan={staging}
+                formation={formation} change={(value) => { setFormation(value); setError(""); }} disabled={busy} />
+            </> : <>
+              <div className="operator-heading">
+                <div>
+                  <div className="section-title">Live Plan</div>
+                  <p>{planning ? "Calculating difficulty..." : plan ? plan.summary : "Add threats to calculate difficulty."}</p>
                 </div>
-                <div className="encounter-plan-threats">
-                  {plan.threats.map((threat) => (
-                    <span key={threat.id}>{threat.name} x{formatNumber(threat.count)} ({formatNumber(threat.budgetTotal)} XP)</span>
-                  ))}
-                </div>
-              </>
-            ) : null}
+                <Swords size={16} />
+              </div>
+              {plan ? (
+                <>
+                  <span className={`encounter-difficulty ${plan.difficulty}`}>{titleCaseLabel(plan.difficulty)}</span>
+                  <div className="metric-grid">
+                    <div className="metric-tile"><span>Party</span><strong>{formatNumber(plan.partyRating)}</strong></div>
+                    <div className="metric-tile"><span>Threat</span><strong>{formatNumber(plan.threatBudget)}</strong></div>
+                  </div>
+                  <div className="encounter-plan-threats">
+                    {plan.threats.map((threat) => (
+                      <span key={threat.id}>{threat.name} x{formatNumber(threat.count)} ({formatNumber(threat.budgetTotal)} XP)</span>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+              {savedEncounter && !loadingThreats && <p className="encounter-notice">
+                {!current ? "This encounter is no longer available. Reopen a saved plan."
+                  : props.systemId !== "dnd-5e-srd" ? "Automatic monster placement is available for D&D SRD plans."
+                    : !props.activeScene ? "Select a scene before placing monsters."
+                      : !props.canSpawn ? "Placement requires full scene and monster access."
+                        : "Save these changes or reopen the current roster to preview the formation."}
+              </p>}
+            </>}
             {error && <p className="creator-error" role="alert">{error}</p>}
             {notice && !error && <p className="encounter-notice" role="status">{notice}</p>}
           </section>
@@ -753,7 +732,7 @@ export function EncounterBuilderDialog(props: {
           <div className="button-row">
             {savedEncounter && (
               <button className="ghost-button" type="button" disabled={!canPlace} onClick={() => void placeMonsters()} title={props.activeScene ? `Place on ${props.activeScene.name}` : "Select a scene first"}>
-                <Swords size={14} /> {spawning ? "Placing..." : "Place monsters on scene"}
+                <Swords size={14} /> {spawning ? "Placing..." : staging?.recovering ? "Place monsters on scene · retry" : "Place monsters on scene"}
               </button>
             )}
             {savedEncounter && (
