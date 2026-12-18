@@ -1083,12 +1083,15 @@ export class SqliteStateStore implements StateStore {
 
   private load(): EngineState {
     const state = emptyState();
+    // Writes insert new records in collection order and UPDATE existing rows
+    // in place. Reading in that same sequence preserves chat history and the
+    // actual last roll when several checks share a timestamp and random IDs.
     const rows = this.db
       .prepare(
         `
       select collection, id, campaign_id, created_at, updated_at, data
       from engine_records
-      order by collection, id
+      order by rowid
     `,
       )
       .all() as StoredEngineRecordRow[];
