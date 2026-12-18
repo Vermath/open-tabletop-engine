@@ -7203,7 +7203,7 @@ const componentSchemas = {
     type: "object",
     additionalProperties: false,
     properties: {
-      actorId: idSchema,
+      actorId: { type: ["string", "null"], minLength: 1, description: "Link a campaign actor. Send null to detach, or omit to keep the current link." },
       name: stringSchema,
       x: { type: "number" },
       y: { type: "number" },
@@ -7224,7 +7224,7 @@ const componentSchemas = {
       lampControl: schemaRef("TokenLampControl"),
       faceChange: schemaRef("TokenFaceCommand"),
       disposition: { type: "string", enum: ["friendly", "neutral", "hostile"] },
-      imageAssetId: idSchema,
+      imageAssetId: { type: ["string", "null"], minLength: 1, description: "Set campaign image art. Send null to clear the token image, or omit to keep it." },
       ownerUserIds: arrayOf(idSchema),
       notes: stringSchema,
       conditions: arrayOf({ type: "object", additionalProperties: true }),

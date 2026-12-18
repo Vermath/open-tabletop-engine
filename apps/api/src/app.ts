@@ -270,7 +270,6 @@ import {
   type SceneEditableState,
   type Token,
   type TokenFace,
-  type TokenFaceCommand,
   type TokenMoveBatchRequest,
   type TokenLayer,
   type User,
@@ -367,7 +366,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { assetStorageKey, createAssetStorage, createAssetStorageForProvider, type AssetStorage } from "./asset-storage.js";
 import { runtimeApiBuildFingerprint } from "./build-fingerprint.js";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneDaylight, isSceneWeather, mapVideoLimits } from "@open-tabletop/core";
-import { terrainSurfaces } from "@open-tabletop/api-contracts";
+import { terrainSurfaces, type TokenPatchInput } from "@open-tabletop/api-contracts";
 import { inspectMapVideo } from "./map-video.js";
 import { starterRenditions } from "./starter-renditions.js";
 import { buildAssetImageRenditions, type AssetRenditionBuildResult, type AssetRenditionBuildWarning, type BuiltAssetRendition } from "./asset-renditions.js";
@@ -502,7 +501,7 @@ import { boardPlayerSeat, isTokenOwnedByUser } from "./board-seat.js";
 import { doorManager, doorOffers, doorPrompts, hasDoorAccess, validDoorAccess, withoutDoorActions } from "./door-offers.js";
 import { interactWithDoor, parseDoorInteraction } from "./door-interaction.js";
 import { projectSecretDoors } from "./secret-doors.js";
-import { canEditLamp, canUseLamp, isLampPatch, lampFrames, lampPatch, visibleLamps, type LampPatch } from "./token-lamp.js";
+import { canEditLamp, canUseLamp, isLampPatch, lampFrames, lampPatch, visibleLamps } from "./token-lamp.js";
 import { applyTokenFaceChange, canManageTokenFaces, canRestoreTokenFaces, storeTokenFaces, tokenFaceSetsForUser, validTokenFaces } from "./token-faces.js";
 import { fitsLevelArea, levelOffers, seatFloors } from "./scene-levels.js";
 import { applyLevelCommand, detachMapReferences } from "./scene-level-mutations.js";
@@ -668,7 +667,7 @@ interface CampaignOwnershipTransferBody {
   reason?: unknown;
 }
 type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "daylight" | "soundZones" | "sceneMix" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
-type TokenPatchBody = LampPatch & Partial<Pick<Token, "actorId" | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked" | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "imageAssetId" | "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds" | "metadata">> & { faceChange?: TokenFaceCommand; visionCone?: Token["visionCone"] | null; brightVisionRadius?: number | null; dimVisionRadius?: number | null; expectedUpdatedAt?: unknown };
+type TokenPatchBody = TokenPatchInput & { expectedUpdatedAt?: unknown };
 type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type ItemPatchBody = Omit<Partial<Item>, "actorId" | "worldId"> & { actorId?: string | null; worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type EncounterPatchBody = Partial<Pick<Encounter, "name" | "summary" | "tokenIds" | "difficulty" | "systemId" | "partyActorIds" | "threats">> & { worldId?: string | null };
@@ -5016,12 +5015,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, permission);
     if (allowed !== true) return allowed;
     if (moved && !canMoveToken(store, userId, campaignId, token)) return forbidden(reply, token.locked ? "Token is locked by the GM" : "Missing token ownership");
-    if (!validTokenArt(store, userId, campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for token art");
-    if (typeof request.body.actorId === "string" && request.body.actorId !== token.actorId) {
-      const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId)!;
+    if (!validTokenArt(store, userId, campaignId, request.body.imageAssetId ?? undefined)) return badRequest(reply, "Choose an image for token art");
+    if (request.body.actorId != null) {
       const linkedActor = store.state.actors.find((actor) => actor.id === request.body.actorId && actor.campaignId === campaignId);
-      const approvalConflict = linkedActor ? dndCharacterApprovalConflict(campaign, linkedActor, actorItems(store, linkedActor), "linked to a token") : undefined;
-      if (approvalConflict) return reply.code(409).send(approvalConflict);
+      if (!linkedActor) return badRequest(reply, "Choose an actor in this campaign");
+      if (linkedActor.id !== token.actorId) {
+        const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId)!;
+        const approvalConflict = dndCharacterApprovalConflict(campaign, linkedActor, actorItems(store, linkedActor), "linked to a token");
+        if (approvalConflict) return reply.code(409).send(approvalConflict);
+      }
     }
     const scene = readableScene;
     const normalizedVision = normalizeTokenVisionPatch(request.body, token);
@@ -5039,13 +5041,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const visionChanged = moved || request.body.width !== undefined || request.body.height !== undefined || Object.keys(normalizedVision.patch).length > 0;
     if ((candidate.visionEnabled || candidate.lamp?.lit) && visionChanged && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [candidate])) throw new SceneVisionBudgetError();
     const displaced = moved && (candidate.x !== token.x || candidate.y !== token.y);
+    const linksChanged = candidate.actorId !== token.actorId || candidate.imageAssetId !== token.imageAssetId;
     if (displaced) rememberSceneSight(store, scene, [token]);
-    Object.assign(token, patch, { updatedAt: nowIso() });
+    Object.assign(token, patch, { updatedAt: nextRevisionTimestamp(token.updatedAt) });
+    if (request.body.actorId === null) delete token.actorId;
+    if (request.body.imageAssetId === null) delete token.imageAssetId;
     if (displaced) rememberSceneSight(store, scene, [token]);
     store.save();
     if (scene) {
       const changesAccess = scene.levels && ["actorId", "ownerUserIds", "hidden", "layer"].some((key) => key in patch);
-      broadcast(createEvent({ campaignId: scene.campaignId, type: moved && !changesAccess ? "token.moved" : "token.updated", targetId: token.id, payload: token }));
+      // Recheck the old owner's sight and retire any previously shared artwork.
+      broadcast(createEvent({ campaignId: scene.campaignId, type: moved && !changesAccess ? "token.moved" : "token.updated", targetId: token.id,
+        payload: linksChanged ? { ...token, refreshRequired: true } : token }));
     }
     return token;
   });
@@ -15983,16 +15990,20 @@ function normalizeCoverOverrideInput(store: StateStore, scene: Scene, body: { so
   return { ok: true, value: { sourceTokenId, targetTokenId, level: level as CoverLevel, ...(note ? { note } : {}) } };
 }
 
+function editsTokenLinks(body: unknown) {
+  return isRecord(body) && (body.actorId !== undefined || body.imageAssetId !== undefined);
+}
+
 function tokenPatchFromBody(body: TokenPatchBody): Partial<Token> {
   const patch: Partial<Token> = {};
-  if (body.actorId !== undefined) patch.actorId = body.actorId;
+  if (body.actorId !== undefined) patch.actorId = body.actorId ?? undefined;
   if (body.name !== undefined) patch.name = body.name;
   if (body.width !== undefined) patch.width = body.width;
   if (body.height !== undefined) patch.height = body.height;
   if (body.hidden !== undefined) patch.hidden = body.hidden;
   if (body.locked !== undefined) patch.locked = body.locked;
   if (body.disposition !== undefined) patch.disposition = body.disposition;
-  if (body.imageAssetId !== undefined) patch.imageAssetId = body.imageAssetId;
+  if (body.imageAssetId !== undefined) patch.imageAssetId = body.imageAssetId ?? undefined;
   if (body.metadata !== undefined) patch.metadata = body.metadata;
   return patch;
 }
@@ -16606,7 +16617,8 @@ function sharedMutationCallerMayMutate(store: StateStore, userId: string, pathna
   const token = store.state.tokens.find((candidate) => candidate.id === record.id);
   if (token) {
     const floor = store.state.scenes.find((candidate) => candidate.id === token.sceneId);
-    if (floor?.levels && (!canReadSceneRecord(store, userId, floor) || !isTokenVisibleToUser(store, userId, floor.campaignId, token))) return false;
+    if ((floor?.levels || (method === "PATCH" && editsTokenLinks(body))) &&
+        (!floor || !canReadSceneRecord(store, userId, floor) || !isTokenVisibleToUser(store, userId, floor.campaignId, token))) return false;
     const campaignId = floor?.campaignId;
     if (/\/target$/.test(pathname)) return campaignPermission(campaignId, "token.read");
     if (method === "DELETE") return campaignPermission(campaignId, "token.delete");
@@ -20424,7 +20436,9 @@ function sceneReplayAllowed(store: StateStore, request: FastifyRequest, userId: 
     if (isLampPatch(request.body)) return Boolean(scene && token && canReadSceneRecord(store, userId, scene) &&
       isTokenVisibleToUser(store, userId, scene.campaignId, token) &&
       canUseLamp(store, userId, scene.campaignId, token, request.body, isTokenOwnedByUser(store, userId, token)));
-    if (scene?.levels) return canReadSceneRecord(store, userId, scene) && isTokenVisibleToUser(store, userId, scene.campaignId, token!);
+    if (scene?.levels || (request.method === "PATCH" && editsTokenLinks(request.body))) {
+      return !!scene && !!token && canReadSceneRecord(store, userId, scene) && isTokenVisibleToUser(store, userId, scene.campaignId, token);
+    }
   }
   return true;
 }

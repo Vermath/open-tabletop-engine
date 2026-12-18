@@ -1060,6 +1060,30 @@ export interface Token extends Timestamps {
   metadata: Record<string, unknown>;
 }
 
+/** Fields for a token update. The request also requires the inspected token's expectedUpdatedAt. */
+export type TokenPatchInput = Partial<Pick<Token,
+  | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked"
+  | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "ownerUserIds" | "notes" | "conditions"
+  | "auras" | "targetedByUserIds" | "metadata"
+>> & {
+  /** Null detaches the actor. Omission keeps the current link. */
+  actorId?: ID | null;
+  /** Null clears the token's image. Omission keeps the current art. */
+  imageAssetId?: ID | null;
+  /** Null restores the runtime-derived bright radius. */
+  brightVisionRadius?: number | null;
+  /** Null restores the runtime-derived dim radius. */
+  dimVisionRadius?: number | null;
+  /** Null restores full-circle vision. */
+  visionCone?: Token["visionCone"] | null;
+  /** Configure or detach a carried light as a standalone token patch. */
+  lamp?: TokenLamp | null;
+  /** An authorized owner may switch or aim their existing light. */
+  lampControl?: TokenLampControl;
+  /** Standalone GM edit. Private alternatives are returned only in the GM campaign snapshot. */
+  faceChange?: TokenFaceCommand;
+};
+
 /** One image, placed in a single operation with no actor, sight or lighting. */
 export interface BoardArtInput {
   expectedUpdatedAt: string;

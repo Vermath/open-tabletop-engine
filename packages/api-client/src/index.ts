@@ -173,10 +173,8 @@ import type {
   SystemManifestIdentity,
   TableDisplayResponse,
   Token,
-  TokenLamp,
-  TokenLampControl,
   TokenFace,
-  TokenFaceCommand,
+  TokenPatchInput,
   TokenFaceSet,
   BoardArtInput,
   BoardArtResult,
@@ -495,46 +493,7 @@ export interface SceneVisionOptions {
   previewUserId?: string;
 }
 
-export type TokenPatchInput = Partial<
-  Pick<
-    Token,
-    | "actorId"
-    | "name"
-    | "x"
-    | "y"
-    | "width"
-    | "height"
-    | "rotation"
-    | "elevation"
-    | "layer"
-    | "hidden"
-    | "locked"
-    | "visionEnabled"
-    | "visionRadius"
-    | "senses"
-    | "disposition"
-    | "imageAssetId"
-    | "ownerUserIds"
-    | "notes"
-    | "conditions"
-    | "auras"
-    | "targetedByUserIds"
-    | "metadata"
-  >
-> & {
-  /** Null restores the runtime-derived bright radius. */
-  brightVisionRadius?: number | null;
-  /** Null restores the runtime-derived dim radius. */
-  dimVisionRadius?: number | null;
-  /** Null restores full-circle vision. */
-  visionCone?: Token["visionCone"] | null;
-  /** Configure or detach a carried light as a standalone token patch. */
-  lamp?: TokenLamp | null;
-  /** An authorized owner may switch or aim their existing light. */
-  lampControl?: TokenLampControl;
-  /** Standalone GM edit. Private alternatives are returned only in the GM campaign snapshot. */
-  faceChange?: TokenFaceCommand;
-};
+export type { TokenPatchInput } from "@open-tabletop/api-contracts";
 
 export interface CampaignSnapshotMember extends CampaignMember {
   user: Pick<User, "id" | "displayName" | "email">;
