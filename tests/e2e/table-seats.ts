@@ -71,6 +71,13 @@ export async function expectCurrentCampaign(page: Page, name: string) {
   await expect(current).toHaveText(name, { timeout: 20_000 });
 }
 
+/** Optional folder text sits beside the exact scene name in the same button. */
+export function sceneTab(page: Page, sceneName: string) {
+  return page.locator(".scene-tabs button.scene-tab").filter({
+    has: page.getByText(sceneName, { exact: true })
+  });
+}
+
 export function expectEmberTable(page: Page) {
   return expectCurrentCampaign(page, "The Ember Vault");
 }
