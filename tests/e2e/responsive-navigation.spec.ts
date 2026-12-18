@@ -88,6 +88,34 @@ for (const viewport of [
   });
 }
 
+test("desktop board actions and the camera dock stay separately clickable beside the inspector", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+  await expectEmberTable(page);
+  await expect(page.locator(".scene-canvas-tools .movement-launch")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Scene weather and motion", exact: true })).toBeVisible();
+  const tools = page.locator(".scene-canvas-tools > button:visible, .map-layer-dock[data-collapsed] button:visible");
+  for (const viewport of [
+    { width: 1280, height: 720 },
+    { width: 1251, height: 768 },
+    { width: 1280, height: 600 },
+    { width: 1366, height: 810 },
+    { width: 1536, height: 864 },
+    { width: 1920, height: 1080 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => tools.evaluateAll((buttons) => buttons.flatMap((button) => {
+      const bounds = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      return button.contains(hit) ? [] : [button.getAttribute("aria-label")];
+    })), { message: `Board controls at ${viewport.width}px` }).toEqual([]);
+    if (process.env.OTTE_E2E_EVIDENCE === "true" && viewport.width === 1280) {
+      await page.screenshot({ path: info.outputPath("board-actions-desktop.png"), animations: "disabled" });
+    }
+  }
+});
+
 test("the inspector menu toggles closed and Escape preserves the active canvas tool", async ({ page }) => {
   await page.addInitScript(() => {
     Reflect.defineProperty(HTMLElement.prototype, "showPopover", { value: undefined });

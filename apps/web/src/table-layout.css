@@ -28,6 +28,51 @@
 .topbar .scene-tab small { overflow: hidden; text-overflow: ellipsis; }
 .topbar .scene-tabs :is(button, input):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
+/* The board actions and camera dock share the same bottom edge on desktop.
+   Size them to the space left by the inspector, including when it closes. */
+@media (min-width: 1251px) {
+  .table-area:has(> .map-layer-dock[data-collapsed="true"]):has(.scene-canvas-tools) {
+    container: board-controls / inline-size;
+    --camera-space: min(58%, 30rem);
+  }
+  .table-area:has(> .map-layer-dock[data-collapsed="true"] .map-selection-status):has(.scene-canvas-tools) {
+    --camera-space: min(58%, 39rem);
+  }
+}
+@container board-controls (width > 0px) {
+  .table-area > .map-layer-dock[data-collapsed="true"] { max-width: var(--camera-space); }
+  .map-play-surface > .scene-canvas-tools:not(:has(> .foreground-placement-bar)) {
+    flex-wrap: wrap;
+    max-width: calc(100% - var(--camera-space) - 36px);
+  }
+  .table-area:has(.personal-hotbar):has(.scene-canvas-tools) > .map-layer-dock[data-collapsed="true"] { bottom: 63px; }
+}
+@container board-controls (width < 72rem) {
+  .scene-canvas-tools > .ghost-button { width: 40px; min-height: 40px; padding: 0; justify-content: center; }
+  .scene-canvas-tools > .ghost-button > span { display: none; }
+}
+@container board-controls (width < 49rem) {
+  .map-layer-dock[data-collapsed] > .workspace-focus-toggle {
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  .map-layer-dock[data-collapsed] > .workspace-focus-toggle :is(span, kbd) { display: none; }
+}
+@media (max-height: 685px), (any-pointer: coarse) and (max-height: 850px) {
+  @container board-controls (width > 0px) {
+    /* Leave a column clear for the tall drawing toolbar. */
+    .map-play-surface > .scene-canvas-tools:not(:has(> .foreground-placement-bar)) {
+      left: 116px;
+      max-width: calc(100% - var(--camera-space) - 140px);
+    }
+  }
+}
+@media (any-pointer: coarse) {
+  .map-layer-dock[data-collapsed] > .workspace-focus-toggle { min-width: 44px; min-height: 44px; }
+}
+
 .live-table-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .live-table-actions > .party-roll-control { min-width: 0; }
 .live-table-actions:has(.signal-launcher) .party-roll-control > .ghost-button { min-width: 36px; min-height: 36px; padding-inline: 8px; }

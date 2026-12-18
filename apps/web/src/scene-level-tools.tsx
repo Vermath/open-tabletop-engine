@@ -1,5 +1,5 @@
 import type { Actor, MapAsset, Scene, SceneLevelLink, SceneLevelOffer, Token } from "@open-tabletop/core";
-import { Layers, Orbit } from "lucide-react";
+import { DoorStairwell, Orbit } from "lucide-react";
 import { lazy, useState } from "react";
 import type { CampaignMemberInfo, Snapshot } from "./api.js";
 import { DeferredPanel, deferredPanelImporters } from "./deferred-panels.js";
@@ -76,8 +76,8 @@ export function SceneLevelTools(props: LevelToolsProps) {
   if (!props.levelScenes || !props.onSelectLevel) return <TravelOffers {...props} />;
   const draftKey = open ? privateMapDraftKey("passage", props.scene, props.deviceSeat) : undefined;
   return <>
-    <button className="ghost-button" type="button" aria-label="Levels" aria-haspopup="dialog" title="Levels" onClick={() => setOpen(true)}>
-      <Layers size={16} aria-hidden="true" /><span>Levels</span>
+    <button className="ghost-button" type="button" aria-label="Levels" aria-haspopup="dialog" title="Levels · passages and party travel" onClick={() => setOpen(true)}>
+      <DoorStairwell size={16} aria-hidden="true" /><span>Levels</span>
     </button>
     {open && <DeferredPanel label="levels editor">
       <SceneLevelEditor key={draftKey} {...props} draftKey={draftKey} levelScenes={props.levelScenes} onClose={() => setOpen(false)} />
