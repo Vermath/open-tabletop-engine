@@ -3,6 +3,20 @@ import { expect, test, type Page } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 
 test("the campaign loading shell settles below 0.05 cumulative layout shift", async ({ page }) => {
+  // Separate the first frame, room connection and lazy controls. If they all
+  // finish in one paint, a wrapping status can move the board undetected.
+  let releaseConnection!: () => void;
+  const connection = new Promise<void>((resolve) => { releaseConnection = resolve; });
+  await page.routeWebSocket(/\/api\/v1\/realtime\?/, async (socket) => {
+    await connection;
+    socket.connectToServer();
+  });
+  let releaseControls!: () => void;
+  const controls = new Promise<void>((resolve) => { releaseControls = resolve; });
+  await page.route((url) => /\/(party-roll|table-tools)-panel[.-]/.test(url.pathname), async (route) => {
+    await controls;
+    await route.continue();
+  });
   let releaseSnapshot!: () => void;
   const pendingSnapshot = new Promise<void>((resolve) => { releaseSnapshot = resolve; });
   await page.route("**/api/v1/campaigns/*/snapshot*", async (route) => {
@@ -31,11 +45,29 @@ test("the campaign loading shell settles below 0.05 cumulative layout shift", as
     releaseSnapshot();
     await expect(loading).toHaveCount(0);
     await expect(page.locator(".scene-viewport")).toBeVisible();
-    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const pulse = page.locator(".workspace-heading .session-pulse");
+    const paint = () => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(pulse).toHaveAttribute("data-connection-state", "connecting");
+    await paint();
+    const boardTop = () => page.locator(".table-grid").evaluate((board) => board.getBoundingClientRect().top);
+    const opening = await boardTop();
+    releaseConnection();
+    await expect(pulse).toHaveAttribute("data-connection-state", "connected");
+    await paint();
+    const connected = await boardTop();
+    releaseControls();
+    await expect(page.getByRole("button", { name: "Table tools", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Party rolls", exact: true })).toBeVisible();
+    await paint();
+    const loaded = await boardTop();
     const shifts = await page.evaluate(() => Reflect.get(window, "campaignLoadingLayoutShift") as Array<{ value: number; targets: string[] }>);
-    expect(shifts.reduce((total, entry) => total + entry.value, 0), JSON.stringify(shifts)).toBeLessThan(0.05);
+    expect(shifts.reduce((total, entry) => total + entry.value, 0), JSON.stringify({ opening, connected, loaded, shifts })).toBeLessThan(0.05);
+    expect(connected).toBeCloseTo(opening, 0);
+    expect(loaded).toBeCloseTo(opening, 0);
   } finally {
     releaseSnapshot();
+    releaseConnection();
+    releaseControls();
   }
 });
 
