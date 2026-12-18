@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { devicePreference } from "./device-preference.js";
 import { playPreferencesKey } from "./play-preferences.js";
-import { textSizeKey, TextSizePreference, validTextSize } from "./text-size.js";
+import { TextSizePreference } from "./text-size.js";
+import { indexOfflineTextSize, readOfflineTextSize, textSizeKey, validTextSize } from "./text-size-state.js";
 
 const user = { id: "reader", createdAt: "2026-12-18" };
 const key = textSizeKey(user);
@@ -42,4 +43,44 @@ it("offers a labelled native selector and falls back to system size on untrusted
   getItem.mockClear();
   expect(render(true, true)).toContain("leave the demo or reload");
   expect(getItem).not.toHaveBeenCalled();
+});
+
+it("uses the same preference offline and never brings another account’s size into the active session", () => {
+  const second = { id: "second", createdAt: "2026-12-19" };
+  const settings = new Map([
+    ["otte:userId", user.id], ["otte:sessionTransport", "cookie"],
+    [key, '"largest"'], [textSizeKey(second), '"compact"'],
+  ]);
+  const setItem = vi.fn((name: string, value: string) => settings.set(name, value));
+  vi.stubGlobal("localStorage", {
+    getItem: (name: string) => settings.get(name) ?? null, setItem,
+    removeItem: (name: string) => settings.delete(name),
+  });
+  indexOfflineTextSize(user);
+  expect(setItem).toHaveBeenCalledExactlyOnceWith("otte:offline-text-generation:1", user.createdAt);
+  expect(readOfflineTextSize()).toBe("largest");
+  settings.set(key, '"larger"');
+  expect(readOfflineTextSize()).toBe("larger");
+  settings.delete(key);
+  expect(readOfflineTextSize()).toBe("system");
+  settings.set(key, '"largest"');
+  settings.set("otte:userId", second.id);
+  expect(readOfflineTextSize()).toBe("system");
+  indexOfflineTextSize(second);
+  indexOfflineTextSize(user); // an older tab must not replace the new lookup
+  expect(readOfflineTextSize()).toBe("compact");
+  settings.delete("otte:sessionTransport");
+  expect(readOfflineTextSize()).toBe("system");
+  settings.set("otte:sessionTransport", "cookie");
+  settings.set(textSizeKey(second), '"unknown"');
+  expect(readOfflineTextSize()).toBe("system");
+  settings.set(textSizeKey(second), '"system"');
+  indexOfflineTextSize(second);
+  expect(settings.has("otte:offline-text-generation:1")).toBe(false);
+  expect(settings.get(key)).toBe('"largest"');
+  settings.clear();
+  expect(readOfflineTextSize()).toBe("system");
+  vi.stubGlobal("localStorage", undefined);
+  expect(() => indexOfflineTextSize(user)).not.toThrow();
+  expect(readOfflineTextSize()).toBe("system");
 });

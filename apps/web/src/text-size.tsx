@@ -2,24 +2,9 @@ import type { User } from "@open-tabletop/core";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useDevicePreference } from "./device-preference.js";
 import { usePaletteTarget } from "./palette-launch.js";
-import { tableStorageKey } from "./table-path.js";
+import { indexOfflineTextSize, sizes, textSizeKey, useTextSize, validTextSize, type TextSize } from "./text-size-state.js";
 
-const sizes = {
-  compact: "Compact (90%)",
-  system: "System default (100%)",
-  larger: "Larger (115%)",
-  largest: "Largest (130%)",
-} as const;
-type TextSize = keyof typeof sizes;
 type Account = Pick<User, "id" | "createdAt">;
-
-export function validTextSize(value: unknown): value is TextSize {
-  return typeof value === "string" && Object.hasOwn(sizes, value);
-}
-
-export function textSizeKey(user: Account) {
-  return tableStorageKey("otte:text-size:1:" + JSON.stringify([user.id, user.createdAt]));
-}
 
 // Stay mounted across workspaces so a browser that blocks storage can still
 // use the chosen size. The setting stays separate from synced preferences.
@@ -30,12 +15,10 @@ export function TextSizePreference({ user, localDemo, visible }: { user: Account
   const id = useId();
   usePaletteTarget("text-size", visible, () => input.current?.focus());
 
+  useTextSize(size);
   useLayoutEffect(() => {
-    const root = document.documentElement;
-    if (size === "system") delete root.dataset.textSize;
-    else root.dataset.textSize = size;
-    return () => { delete root.dataset.textSize; };
-  }, [size]);
+    if (!localDemo && !window.otteDesktop) indexOfflineTextSize(user);
+  }, [localDemo, user.id, user.createdAt, size]);
 
   if (!visible) return null;
   return <div className="account-box text-size-preference">

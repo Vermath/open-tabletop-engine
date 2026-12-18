@@ -89,6 +89,66 @@ test("a player keeps writing in the same device notebook across a fully offline 
   expect(errors).toEqual([]);
 });
 
+test("offline notes follow the account’s text size and a refused shortcut removal can be retried at 320px", async ({ page, context }, info) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await tableSeat(page, "player");
+  const button = (name: string) => ({ name, exact: true });
+  await selectInspectorPanel(page, "Journal");
+  await page.getByRole("button", button("My notes")).click();
+  const sentence = "Remember the blue key";
+  await page.getByRole("textbox", button("Personal note")).fill(sentence);
+  await page.getByRole("button", button("Add note")).click();
+  await page.getByRole("button", button("Files and storage")).click();
+  await page.getByRole("checkbox", { name: "Open My notes offline" }).check();
+  await page.getByRole("button", button("Close my notes")).click();
+  await page.getByRole("button", button("Account")).click();
+  const size = page.getByRole("combobox", { name: "Text size", exact: true });
+  await size.selectOption("largest");
+  const offline = await context.newPage();
+  await offline.setViewportSize({ width: 320, height: 740 });
+  await context.setOffline(true);
+  try {
+    await offline.goto("/");
+    const root = offline.locator("html");
+    await expect(root).toHaveAttribute("data-text-size", "largest");
+    await offline.getByRole("button", button("My notes")).press("Enter");
+    const dialog = offline.getByRole("dialog", { name: "My notes" });
+    const editor = dialog.getByRole("textbox", button("Personal note"));
+    await expect(editor).toBeFocused();
+    expect(await editor.evaluate(input => parseFloat(getComputedStyle(input).fontSize))).toBeGreaterThan(20);
+    await expect(dialog.getByText(sentence)).toBeVisible();
+    for (const area of [root, dialog, dialog.locator(".notebook-body")]) {
+      expect(await area.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    }
+    if (process.env.OTTE_E2E_EVIDENCE) await offline.screenshot({ path: info.outputPath("offline-notebook-largest.png") });
+    await size.selectOption("larger");
+    await expect(root).toHaveAttribute("data-text-size", "larger");
+    await size.selectOption("system");
+    await expect(root).not.toHaveAttribute("data-text-size");
+    await expect(editor).toBeFocused();
+    await offline.getByRole("button", button("Close my notes")).press("Enter");
+    await offline.evaluate(() => {
+      const original = Storage.prototype.removeItem;
+      Storage.prototype.removeItem = function (key: string) {
+        if (this !== localStorage || key !== "otte:offline-notebook:1") return original.call(this, key);
+        Storage.prototype.removeItem = original;
+      };
+    });
+    const remove = offline.getByRole("button", button("Remove shortcut"));
+    await remove.press("Enter");
+    await expect(offline.getByRole("alert")).toContainText("Couldn’t remove the shortcut");
+    await expect(remove).toBeFocused();
+    await remove.press("Enter");
+    await expect(offline.getByRole("heading", { name: "Waiting for the table" })).toBeFocused();
+    await expect(offline.getByRole("alert")).toHaveCount(0);
+    await expect(offline.getByRole("button", button("My notes"))).toHaveCount(0);
+  } finally {
+    await context.setOffline(false);
+    await offline.close();
+  }
+});
+
 test("removing an offline shortcut leaves only a conflicting draft for recovery until sign-out", async ({ page, context }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
