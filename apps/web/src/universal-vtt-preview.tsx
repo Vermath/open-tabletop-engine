@@ -1,13 +1,18 @@
 import { type UniversalVttLayout, type VisionPoint } from "@open-tabletop/core";
 import { Eye, EyeOff, Maximize2, Minus, Plus, Sun } from "lucide-react";
-import { memo, useId, useMemo, useRef, useState } from "react";
+import { memo, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ProjectedGridOverlay } from "./projected-grid.js";
 import { formatNumber } from "./sheet-format.js";
-import type { UniversalVttReview } from "./universal-vtt-import.js";
+import "./universal-vtt-import.css";
+
+type PreviewLayout = Pick<UniversalVttLayout, "width" | "height" | "gridOrigin" | "walls" | "lights"> & {
+  settings: Pick<UniversalVttLayout["settings"], "rotation" | "gridSize" | "gridType" | "showGrid">;
+};
 
 interface PreviewProps {
-  review: UniversalVttReview;
-  layout: UniversalVttLayout;
+  review: { sourceFileName: string; previewUrl?: string };
+  layout: PreviewLayout;
+  children?: ReactNode;
 }
 
 const styles = {
@@ -29,7 +34,7 @@ function groupSegments(walls: UniversalVttLayout["walls"]) {
   }));
 }
 
-function GridOverlay({ layout }: { layout: UniversalVttLayout }) {
+function GridOverlay({ layout }: { layout: PreviewLayout }) {
   const id = useId();
   const { width, height, gridOrigin, settings: { gridSize, gridType, showGrid } } = layout;
   if (!showGrid || gridType === "gridless") return null;
@@ -61,7 +66,7 @@ const Artwork = memo(function Artwork({ review, layout }: PreviewProps) {
     preserveAspectRatio="none" transform={transforms[rotation]} />;
 });
 
-const Overlay = memo(function Overlay({ layout, paths }: { layout: UniversalVttLayout; paths: ReturnType<typeof groupSegments> }) {
+const Overlay = memo(function Overlay({ layout, paths }: { layout: PreviewLayout; paths: ReturnType<typeof groupSegments> }) {
   const dot = Math.max(layout.width, layout.height) / 110;
   return <>
     <GridOverlay layout={layout} />
@@ -85,7 +90,7 @@ function bound(center: VisionPoint, zoom: number) {
 }
 
 /** Center is normalized to the image so resizing and changes of scale keep the same details in view. */
-export function UniversalVttPreview({ review, layout }: PreviewProps) {
+export function UniversalVttPreview({ review, layout, children }: PreviewProps) {
   const [overlays, setOverlays] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [center, setCenter] = useState(middle);
@@ -101,10 +106,10 @@ export function UniversalVttPreview({ review, layout }: PreviewProps) {
 
   return <figure className="universal-vtt-preview">
     <div className="universal-vtt-toolbar">
-      <button type="button" className="ghost-button" aria-pressed={!overlays} onClick={() => setOverlays(!overlays)}
+      {review.previewUrl ? <button type="button" className="ghost-button" aria-pressed={!overlays} onClick={() => setOverlays(!overlays)}
         title="Preview only. Compare your original artwork with the selected grid, walls and lights.">
         {overlays ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />} Artwork only
-      </button>
+      </button> : <strong>Geometry preview</strong>}
       <div className="universal-vtt-zoom">
         <button type="button" className="icon-button" aria-label="Zoom out on map preview" disabled={zoom === 1} onClick={() => changeZoom(zoom / 2)}><Minus size={15} /></button>
         <span>{zoom}×</span>
@@ -142,8 +147,9 @@ export function UniversalVttPreview({ review, layout }: PreviewProps) {
       onLostPointerCapture={() => { drag.current = undefined; }}
     >
       <svg width={width} height={height} overflow="hidden">
-        <Artwork review={review} layout={layout} />
+        {review.previewUrl ? <Artwork review={review} layout={layout} /> : <rect width={width} height={height} fill="var(--surface-2)" />}
         {overlays && <Overlay layout={layout} paths={paths} />}
+        {overlays && children}
       </svg>
     </svg>
     <figcaption>
@@ -156,7 +162,7 @@ export function UniversalVttPreview({ review, layout }: PreviewProps) {
           <i style={{ borderColor: color, borderStyle: dash ? "dashed" : "solid" }} />{label} <b>{formatNumber(count)}</b>
         </span>)}
         {layout.lights.length > 0 && <span><Sun size={15} aria-hidden="true" />Lights <b>{formatNumber(layout.lights.length)}</b></span>}
-        {!paths.length && !layout.lights.length && <span>Background map only</span>}
+        {!paths.length && !layout.lights.length && <span>{review.previewUrl ? "Background map only" : "No walls or lights"}</span>}
       </div>
     </figcaption>
   </figure>;

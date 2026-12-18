@@ -31,6 +31,8 @@
     "dist/events.d.ts",
     "dist/compatibility.js",
     "dist/compatibility.d.ts",
+    "dist/foundry-world.js",
+    "dist/foundry-world.d.ts",
     "dist/ids.js",
     "dist/ids.d.ts",
     "dist/movement-geometry.js",

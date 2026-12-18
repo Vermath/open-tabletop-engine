@@ -53,6 +53,7 @@ export type ContentImportDraftEntity = {
   kind: ContentImportEntityKind;
   name: string;
   body: string;
+  data?: Record<string, unknown>;
 };
 
 

@@ -2,6 +2,7 @@ export * from "./annotation-geometry.js";
 export * from "./character-portability.js";
 export * from "./events.js";
 export * from "./compatibility.js";
+export * from "./foundry-world.js";
 export * from "./ids.js";
 export * from "./movement-geometry.js";
 export * from "./movement-planner.js";

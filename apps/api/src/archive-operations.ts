@@ -3,6 +3,7 @@ import { restoreCardDeck } from "./card-deck.js";
 import { TABLE_CLOCK_LIMIT } from "./table-tools.js";
 import { retireSharedDates } from "./table-schedule.js";
 import { createHash } from "node:crypto";
+import { foundryAdapterId } from "@open-tabletop/core";
 import { createId, createTimestamped, emptyState, normalizeEngineState, nowIso, type Actor, type Campaign, type CampaignMember, type CampaignArchive, type CampaignArchiveFile, type Combat, type ContentImportAppliedRecord, type ContentImportEntity, type ContentImportEntityKind, type ContentImportSource, type Encounter, type EngineState, type Handout, type Item, type JournalEntry, type MapAsset, type PermissionName, type Proposal, type ProposalChange, type Scene, type Token, type User, type World } from "@open-tabletop/core";
 import { assetStorageKey, type AssetStorage } from "./asset-storage.js";
 import { type ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
@@ -636,7 +637,8 @@ export function normalizeContentImportSource(source: Partial<Omit<ContentImportS
 }
 
 export function normalizeContentImportEntity(input: Partial<ContentImportEntity> & { kind: ContentImportEntityKind; name: string }, source: ContentImportSource): ContentImportEntity {
-  if (!["actor", "item", "journal", "handout", "encounter"].includes(input.kind)) throw new Error(`Unsupported content import entity kind: ${input.kind}`);
+  const worldKind = source.adapterId === foundryAdapterId && (input.kind === "scene" || input.kind === "rollable_table");
+  if (!worldKind && !["actor", "item", "journal", "handout", "encounter"].includes(input.kind)) throw new Error(`Unsupported content import entity kind: ${input.kind}`);
   const id = input.id?.trim() || createId("cie");
   const warnings = [...(input.warnings ?? []), ...contentImportEntityWarnings(input, source)];
   return {
@@ -661,6 +663,9 @@ export function contentImportEntityWarnings(input: Pick<ContentImportEntity, "ki
 }
 
 export function applyContentImportEntity(state: EngineState, campaign: Campaign, entity: ContentImportEntity, userId: string): ContentImportAppliedRecord {
+  if (entity.kind === "scene" || entity.kind === "rollable_table" || entity.provenance.adapterId === foundryAdapterId) {
+    throw new Error("World documents require a reviewed Foundry batch.");
+  }
   const recordId = contentImportRecordId(campaign.id, entity);
   if (state.actors.some((item) => item.id === recordId) || state.items.some((item) => item.id === recordId) || state.journals.some((item) => item.id === recordId) || state.handouts.some((item) => item.id === recordId) || state.encounters.some((item) => item.id === recordId)) {
     throw new Error(`Imported record already exists: ${recordId}`);
@@ -773,7 +778,7 @@ export interface ContentImportRollbackConflict {
   dependencies?: ContentImportRollbackDependency[];
 }
 
-function appliedContentImportRecord(
+export function appliedContentImportRecord(
   collection: ContentImportAppliedRecord["collection"],
   entityId: string,
   record: { id: string },
@@ -809,16 +814,8 @@ function nestedContentImportValueContainsExactString(value: unknown, expected: s
     .some((entry) => nestedContentImportValueContainsExactString(entry, expected, seen));
 }
 
-function appliedContentImportCollection(state: EngineState, collection: ContentImportAppliedRecord["collection"]): Array<{ id: string }> {
-  return collection === "actors"
-    ? state.actors
-    : collection === "items"
-      ? state.items
-      : collection === "journals"
-        ? state.journals
-        : collection === "handouts"
-          ? state.handouts
-          : state.encounters;
+function appliedContentImportCollection(state: EngineState, collection: ContentImportAppliedRecord["collection"]): Array<{ id: string; campaignId?: string; sceneId?: string }> {
+  return state[collection];
 }
 
 /**
@@ -857,7 +854,8 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
     seen.add(key);
     const current = appliedContentImportCollection(state, record.collection).find((candidate) => candidate.id === record.id);
     if (!current) continue;
-    if (!record.fingerprint) {
+    const currentCampaign = current.campaignId ?? state.scenes.find((scene) => scene.id === current.sceneId)?.campaignId;
+    if (!record.fingerprint || currentCampaign !== campaignId) {
       conflicts.push({ collection: record.collection, id: record.id, entityId: record.entityId, reason: "fingerprint_unavailable" });
       continue;
     }
@@ -869,10 +867,19 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
 
   const campaignScenes = state.scenes.filter((scene) => scene.campaignId === campaignId);
   for (const scene of campaignScenes) {
+    for (const link of scene.levels?.links ?? []) addDependency("scenes", link.destinationSceneId, "scenes", scene.id, "levels.links.destinationSceneId");
     for (const pin of scene.mapPins ?? []) addDependency(pin.targetType === "journal" ? "journals" : "handouts", pin.targetId, "scenes", scene.id, "mapPins.targetId");
   }
   const campaignSceneIds = new Set(campaignScenes.map((scene) => scene.id));
-  for (const token of state.tokens.filter((token) => campaignSceneIds.has(token.sceneId))) addDependency("actors", token.actorId, "tokens", token.id, "actorId");
+  for (const token of state.tokens.filter((token) => campaignSceneIds.has(token.sceneId))) {
+    addDependency("actors", token.actorId, "tokens", token.id, "actorId");
+    addDependency("scenes", token.sceneId, "tokens", token.id, "sceneId");
+  }
+  for (const preset of state.fogPresets.filter((preset) => preset.campaignId === campaignId)) addDependency("scenes", preset.sourceSceneId, "fogPresets", preset.id, "sourceSceneId");
+  for (const message of state.chat.filter((entry) => entry.campaignId === campaignId)) {
+    addDependency("scenes", message.sceneId, "chat", message.id, "sceneId");
+    addDependency("rollableTables", message.rollableTableId, "chat", message.id, "rollableTableId");
+  }
   for (const actor of state.actors.filter((actor) => actor.campaignId === campaignId)) {
     const controlledCreature = isRecord(actor.data.dnd5eControlledCreature) && actor.data.dnd5eControlledCreature.status === "active" ? actor.data.dnd5eControlledCreature : undefined;
     if (controlledCreature) {
@@ -904,6 +911,9 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
   }
   for (const item of state.items.filter((item) => item.campaignId === campaignId)) {
     addDependency("actors", item.actorId, "items", item.id, "actorId");
+    const inventory = isRecord(item.data.dnd5eInventory) ? item.data.dnd5eInventory : undefined;
+    addDependency("items", typeof inventory?.parentItemId === "string" ? inventory.parentItemId : undefined, "items", item.id, "data.dnd5eInventory.parentItemId");
+    addDependency("items", typeof inventory?.ammunitionSourceItemId === "string" ? inventory.ammunitionSourceItemId : undefined, "items", item.id, "data.dnd5eInventory.ammunitionSourceItemId");
     const loot = isRecord(item.data.dnd5eLoot) ? item.data.dnd5eLoot : undefined;
     addDependency("actors", typeof loot?.claimedForActorId === "string" ? loot.claimedForActorId : undefined, "items", item.id, "data.dnd5eLoot.claimedForActorId");
     addDependency("actors", typeof loot?.assignedToActorId === "string" ? loot.assignedToActorId : undefined, "items", item.id, "data.dnd5eLoot.assignedToActorId");
@@ -919,19 +929,19 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
     addDependency("journals", journal.parentId, "journals", journal.id, "parentId");
     for (const actorId of journal.visibleToActorIds) addDependency("actors", actorId, "journals", journal.id, "visibleToActorIds");
     for (const link of journal.links ?? []) {
-      if (link.targetType === "actor" || link.targetType === "item" || link.targetType === "journal" || link.targetType === "handout" || link.targetType === "encounter") {
-        const targetCollection = link.targetType === "actor" ? "actors" : link.targetType === "item" ? "items" : link.targetType === "journal" ? "journals" : link.targetType === "handout" ? "handouts" : "encounters";
-        addDependency(targetCollection, link.targetId, "journals", journal.id, "links.targetId");
-      }
+      const target = { actor: "actors", scene: "scenes", item: "items", journal: "journals", handout: "handouts", encounter: "encounters" } as const;
+      addDependency(target[link.targetType], link.targetId, "journals", journal.id, "links.targetId");
     }
   }
   for (const handout of state.handouts.filter((handout) => handout.campaignId === campaignId)) {
     for (const actorId of handout.visibleToActorIds ?? []) addDependency("actors", actorId, "handouts", handout.id, "visibleToActorIds");
   }
   for (const encounter of state.encounters.filter((encounter) => encounter.campaignId === campaignId)) {
+    for (const tokenId of encounter.tokenIds) addDependency("tokens", tokenId, "encounters", encounter.id, "tokenIds");
     for (const actorId of encounter.partyActorIds ?? []) addDependency("actors", actorId, "encounters", encounter.id, "partyActorIds");
   }
   for (const session of state.campaignSessions.filter((session) => session.campaignId === campaignId)) {
+    for (const sceneId of session.sceneIds) addDependency("scenes", sceneId, "campaignSessions", session.id, "sceneIds");
     addDependency("journals", session.recapJournalId, "campaignSessions", session.id, "recapJournalId");
     for (const encounterId of session.encounterIds) addDependency("encounters", encounterId, "campaignSessions", session.id, "encounterIds");
   }
@@ -941,6 +951,7 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
   }
   for (const combat of state.combats.filter((combat) => combat.campaignId === campaignId)) {
     addDependency("encounters", combat.encounterId, "combats", combat.id, "encounterId");
+    for (const combatant of combat.combatants) addDependency("tokens", combatant.tokenId, "combats", combat.id, "combatants.tokenId");
     for (const combatant of combat.combatants) addDependency("actors", combatant.actorId, "combats", combat.id, "combatants.actorId");
     for (const prompt of combat.legendaryActionPrompts ?? []) addDependency("actors", prompt.actorId, "combats", combat.id, "legendaryActionPrompts.actorId");
     for (const event of combat.effectScheduleEvents ?? []) addDependency("actors", event.actorId, "combats", combat.id, "effectScheduleEvents.actorId");
@@ -986,13 +997,9 @@ export function rollbackAppliedContentImportRecords(
     ids.add(record.id);
     idsByCollection.set(record.collection, ids);
   }
-  Object.assign(state, {
-    actors: state.actors.filter((record) => !idsByCollection.get("actors")?.has(record.id)),
-    items: state.items.filter((record) => !idsByCollection.get("items")?.has(record.id)),
-    journals: state.journals.filter((record) => !idsByCollection.get("journals")?.has(record.id)),
-    handouts: state.handouts.filter((record) => !idsByCollection.get("handouts")?.has(record.id)),
-    encounters: state.encounters.filter((record) => !idsByCollection.get("encounters")?.has(record.id)),
-  });
+  for (const [collection, ids] of idsByCollection) {
+    Object.assign(state, { [collection]: appliedContentImportCollection(state, collection).filter((record) => !ids.has(record.id)) });
+  }
   return {
     ok: true,
     removed: records.filter((record) => existing.has(`${record.collection}:${record.id}`)),
@@ -1014,7 +1021,9 @@ export function contentImportRecordId(campaignId: string, entity: ContentImportE
     item: "item_imp",
     journal: "jnl_imp",
     handout: "hnd_imp",
-    encounter: "enc_imp"
+    encounter: "enc_imp",
+    scene: "scn_imp",
+    rollable_table: "tbl_imp"
   };
   return `${prefix[entity.kind]}_${campaignId.replace(/[^a-zA-Z0-9_]/g, "_")}_${entity.id.replace(/[^a-zA-Z0-9_]/g, "_")}`;
 }
@@ -1091,7 +1100,7 @@ export function archiveImportDependencyWarnings(scope: "all" | "assets_only" | "
     encounters: ["worlds", "actors", "tokens"],
     campaignSessions: ["scenes", "encounters", "journals"],
     combats: ["actors", "tokens", "scenes"],
-    contentImports: ["actors", "items", "journals", "handouts", "encounters"]
+    contentImports: [...new Set(archive.data.contentImports.flatMap((batch) => batch.appliedRecords.map((record) => record.collection)))]
   };
   return collections.flatMap((collection) => {
     if ((archive.data[collection] as Array<{ id: string }>).length === 0) return [];

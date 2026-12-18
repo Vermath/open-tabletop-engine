@@ -3205,7 +3205,7 @@ export interface PluginReview extends Timestamps {
 
 export type ContentImportStatus = "previewed" | "applied" | "rolled_back" | "deleted";
 
-export type ContentImportEntityKind = "actor" | "item" | "journal" | "handout" | "encounter";
+export type ContentImportEntityKind = "actor" | "item" | "journal" | "handout" | "encounter" | "scene" | "rollable_table";
 
 export interface ContentImportSource {
   sourceType: "user_upload" | "adapter" | "manual";
@@ -3236,7 +3236,7 @@ export interface ContentImportEntity {
 }
 
 export interface ContentImportAppliedRecord {
-  collection: "actors" | "items" | "journals" | "handouts" | "encounters";
+  collection: "actors" | "items" | "journals" | "handouts" | "encounters" | "scenes" | "tokens" | "rollableTables";
   id: ID;
   entityId: ID;
   /**

@@ -389,6 +389,8 @@ import { activeCombatForTypedDamage, dndTypedDamageCombatantChanges } from "./dn
 import { registerSceneDelegationRoutes } from "./scene-delegation-routes.js";
 import { exceedsSceneVisionBudget, MAX_SCENE_LIGHTS, MAX_SCENE_WALLS, SceneVisionBudgetError } from "./scene-vision-budget.js";
 import { registerUniversalVttImportRoute } from "./universal-vtt-import.js";
+import { foundryAdapterId } from "@open-tabletop/core";
+import { foundryPermissions, foundryRollbackPermissions, prepareFoundryWorld } from "./foundry-world-import.js";
 import { partyRollChangedEvent, partyRollForUser, registerPartyRollRoutes, replacePartyRollResult } from "./party-roll-routes.js";
 import { registerTableToolsRoutes } from "./table-tools-routes.js";
 import { tableToolsForEvent, tableToolsForUser } from "./table-tools.js";
@@ -8517,10 +8519,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!campaign) return notFound(reply, "Campaign not found");
     if (!request.body.entities || request.body.entities.length === 0) return reply.code(400).send({ error: "content_import_entities_required" });
 
-    const source = normalizeContentImportSource(request.body.source, userId);
+    let source: ContentImportSource;
     let entities: ContentImportEntity[];
     try {
-      entities = request.body.entities.map((entity) => normalizeContentImportEntity(entity, source));
+      source = normalizeContentImportSource(request.body.source, userId);
+      const foundry = source.adapterId === foundryAdapterId;
+      entities = request.body.entities.map((entity) => normalizeContentImportEntity(foundry ? { ...entity, id: undefined, warnings: undefined } : entity, source));
+      if (foundry) {
+        const missing = [...foundryPermissions(entities)].find((permission) => !canCampaign(store, userId, campaign.id, permission));
+        if (missing) return forbidden(reply, `Missing permission: ${missing}`);
+        const review = prepareFoundryWorld(store.state, campaign, userId, source, entities);
+        for (const entity of entities) entity.warnings.push(...(review.warnings.get(entity.id) ?? []));
+      }
     } catch (error) {
       return badRequest(reply, errorMessage(error));
     }
@@ -8743,8 +8753,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!campaign) return notFound(reply, "Campaign not found");
     const appliedRecords: ContentImportAppliedRecord[] = [];
     try {
-      for (const entity of selected) {
-        appliedRecords.push(applyContentImportEntity(store.state, campaign, entity, userId));
+      if (batch.source.adapterId === foundryAdapterId) {
+        const missing = [...foundryPermissions(selected)].find((permission) => !canCampaign(store, userId, campaign.id, permission));
+        if (missing) return forbidden(reply, `Missing permission: ${missing}`);
+        const prepared = prepareFoundryWorld(store.state, campaign, userId, batch.source, selected);
+        appliedRecords.push(...prepared.commit());
+      } else {
+        for (const entity of selected) appliedRecords.push(applyContentImportEntity(store.state, campaign, entity, userId));
       }
     } catch (error) {
       for (const record of appliedRecords) removeAppliedContentImportRecord(store.state, record);
@@ -8759,7 +8774,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     batch.appliedRecords = appliedRecords;
     batch.appliedAt = nowIso();
     batch.appliedByUserId = userId;
-    batch.updatedAt = nowIso();
+    batch.updatedAt = nextRevisionTimestamp(batch.updatedAt);
     store.state.auditLogs.push(createTimestamped("audit", { campaignId: batch.campaignId, actorUserId: userId, actorType: "user" as const, action: "contentImport.applied", targetType: "contentImport", targetId: batch.id, after: { selectedEntityIds, appliedRecords } }));
     store.save();
     broadcast(createEvent({ campaignId: batch.campaignId, type: "contentImport.applied", targetId: batch.id, payload: batch }));
@@ -8774,6 +8789,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     if (batch.status !== "applied") return reply.code(409).send({ error: "content_import_not_applied" });
+
+    if (batch.source.adapterId === foundryAdapterId || batch.appliedRecords.some((record) => ["scenes", "tokens", "rollableTables"].includes(record.collection))) {
+      const missing = [...foundryRollbackPermissions(batch.appliedRecords)].find((permission) => !canCampaign(store, userId, batch.campaignId, permission));
+      if (missing) return forbidden(reply, `Missing permission: ${missing}`);
+    }
 
     const rollback = rollbackAppliedContentImportRecords(store.state, batch.campaignId, batch.appliedRecords);
     if (!rollback.ok) {

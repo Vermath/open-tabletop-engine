@@ -556,7 +556,9 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
     }
   }
   if (collection === "contentImports") {
-    const error = validateNestedRecords(record.appliedRecords, [name("collection"), id("id"), id("entityId")], "appliedRecords");
+    const error = validateNestedRecords(record.appliedRecords, [
+      enumeration("collection", "actors", "items", "journals", "handouts", "encounters", "scenes", "tokens", "rollableTables"), id("id"), id("entityId")
+    ], "appliedRecords");
     if (error) return error;
   }
   return undefined;
