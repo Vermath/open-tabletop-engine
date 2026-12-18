@@ -292,6 +292,18 @@ test("lights blend against the board background on mapless and letterboxed board
   await expectBlendedGlows(letterboxed);
 });
 
+async function expectPieceCentered(piece: Locator) {
+  await expect.poll(() => piece.evaluate(node => {
+    const view = node.closest(".scene-viewport")!;
+    const box = view.getBoundingClientRect();
+    const rect = node.getBoundingClientRect();
+    return Math.max(
+      Math.abs(rect.left + rect.width / 2 - box.left - view.clientWidth / 2),
+      Math.abs(rect.top + rect.height / 2 - box.top - view.clientHeight / 2),
+    );
+  })).toBeLessThan(2);
+}
+
 async function selectZoomedScout(page: Page) {
   await login(page);
   const { scene } = await createMapScene(page);
@@ -302,12 +314,13 @@ async function selectZoomedScout(page: Page) {
   for (let step = 0; step < 4; step += 1) await zoomIn.click();
   await piece.click();
   await expect(piece).toHaveAttribute("aria-pressed", "true");
+  // Selection schedules a camera update for the next frame.
+  await expectPieceCentered(piece);
   return { board, piece, scene };
 }
 
 test("move feedback stays in reach without displacing a zoomed map", async ({ page }) => {
   const { board, piece, scene } = await selectZoomedScout(page);
-  await piece.evaluate(node => node.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }));
   const camera = () => board.evaluate(node => {
     const viewport = node.closest(".scene-viewport")!;
     return { scroll: viewport.scrollTop, top: node.getBoundingClientRect().top };
@@ -426,8 +439,19 @@ test("keyboard steps keep a centered token in view and follow it near the edge",
   await place(0.8);
   expect((await view()).fraction).toBeCloseTo(0.8, 1);
   await stepRight();
-  await expect.poll(async () => (await view()).fraction).toBeCloseTo(0.5, 1);
-  await expectCanvasCoversView(board);
+  await expectPieceCentered(piece);
+  if (await board.getAttribute("data-map-renderer") === "dom") {
+    // Browsers without canvas filters use the image at full board size.
+    const image = board.locator("img.scene-map");
+    await expect(image).toBeInViewport();
+    await expect(image).toHaveCSS("clip-path", "none");
+    expect(await image.evaluate(node => {
+      const surface = node.closest(".scene-board")!;
+      return node.clientWidth === surface.clientWidth && node.clientHeight === surface.clientHeight;
+    })).toBe(true);
+  } else {
+    await expectCanvasCoversView(board);
+  }
 });
 
 test("one centered high-zoom wheel step keeps the anchor and redraws the map once", async ({ page }) => {

@@ -386,7 +386,7 @@ describe("pointer selection and viewport layout", () => {
     board.scope.tokenFrameOverrides[hero.id] = { x: 600, y: 400, width: 80, height: 60 } satisfies TokenFrame;
     board.scheduleRecenter();
     board.frames[1]!();
-    expect(board.scrollTo).toHaveBeenCalledExactlyOnceWith({ left: 280, top: 172.5, behavior: "auto" });
+    expect(board.scrollTo).toHaveBeenCalledExactlyOnceWith({ left: 293, top: 185.5, behavior: "auto" });
   });
 
   it("keeps the camera still for repeated confirmed nudges in the middle of the view", async () => {
@@ -430,8 +430,8 @@ describe("pointer selection and viewport layout", () => {
     board.scheduleRecenter();
     board.frames[0]!();
     const { left, top } = board.scrollTo.mock.calls[0]![0];
-    expect(left).toBeCloseTo(625 * 0.75 - 320 * 0.24);
-    expect(top).toBeCloseTo(425 * 0.75 - 170 * 0.22);
+    expect(left).toBeCloseTo(12 + 1 + 625 * 0.75 - 320 * 0.24);
+    expect(top).toBeCloseTo(12 + 1 + 425 * 0.75 - 170 * 0.22);
     board.scope.tokenFrameOverrides.hero = { x: 0, y: 0, width: 50, height: 50 };
     board.scheduleRecenter();
     board.frames[1]!();
