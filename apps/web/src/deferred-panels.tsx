@@ -10,6 +10,8 @@ export const deferredPanelImporters = {
   soundboard: () => import("./audio-soundboard.js"),
   campaignSetup: () => import("./campaign-setup-steps.js"),
   campaignRules: () => import("./campaign-rules-profile.js"),
+  campaignPeople: () => import("./campaign-people-panels.js"),
+  sceneDelegation: () => import("./scene-delegation-panel.js"),
   combatSetup: () => import("./combat-setup-dialog.js"),
   encounters: () => import("./encounter-builder.js"),
   combat: () => import("./combat-panel.js"),
@@ -58,6 +60,10 @@ export const LazyAudioSoundboard = lazy(async () => ({ default: (await deferredP
 export const LazyCampaignSetupSteps = lazy(async () => ({ default: (await deferredPanelImporters.campaignSetup()).CampaignSetupSteps }));
 export const LazyFirstSessionSetupChecklist = lazy(async () => ({ default: (await deferredPanelImporters.campaignSetup()).FirstSessionSetupChecklist }));
 export const LazyCampaignRulesProfilePanel = lazy(async () => ({ default: (await deferredPanelImporters.campaignRules()).CampaignRulesProfilePanel }));
+export const LazyCampaignMembersPanel = lazy(async () => ({ default: (await deferredPanelImporters.campaignPeople()).CampaignMembersPanel }));
+export const LazyCampaignOwnershipTransfer = lazy(async () => ({ default: (await deferredPanelImporters.campaignPeople()).CampaignOwnershipTransfer }));
+export const LazyOrganizationInviteRoster = lazy(async () => ({ default: (await deferredPanelImporters.campaignPeople()).OrganizationInviteRoster }));
+export const LazySceneDelegationPanel = lazy(async () => ({ default: (await deferredPanelImporters.sceneDelegation()).SceneDelegationPanel }));
 export const LazyCombatSetupDialog = lazy(async () => ({ default: (await deferredPanelImporters.combatSetup()).CombatSetupDialog }));
 export const LazyDeviceStoragePanel = lazy(async () => ({ default: (await deferredPanelImporters.deviceStorage()).DeviceStoragePanel }));
 export const LazyEncounterBuilderDialog = lazy(async () => ({ default: (await deferredPanelImporters.encounters()).EncounterBuilderDialog }));

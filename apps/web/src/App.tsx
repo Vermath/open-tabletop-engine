@@ -91,7 +91,6 @@ import { useSceneGeometry } from "./map-geometry/use-scene-geometry.js";
 import { roomKeyPermissions } from "@open-tabletop/core";
 import { useDungeonBuilder } from "./dungeon/control.js";
 import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
-import { SceneDelegationPanel } from "./scene-delegation-panel.js";
 import { ProfilePreferences } from "./profile-preferences.js";
 import { saveScenePin } from "./scene-pin-client.js";
 import { ChatSplitter, PhonePanels, useLiveLayout } from "./live-layout.js";
@@ -112,6 +111,7 @@ import { CampaignSearchPanel, campaignSearchAnchorId, campaignSearchDestination,
 import { TacticalMapAids } from "./tactical-map-aids.js";
 import { fireReviewer } from "./line-of-fire/control.js";
 import {
+  LazySceneDelegationPanel,
   LazyEncounterBuilderDialog as EncounterBuilderDialog,
   LazyCombatPanel as CombatPanel,
   LazyJournalPanel as JournalPanel,
@@ -3626,16 +3626,18 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 {hasPermission("scene.create") && renderSceneCreation(campaignMapAssets, reportError, dungeon.button)}
                 {renderSceneEditor({ snapshot, activeScene, selectedMapAsset, campaignMapAssets, annotationExpiryNow, reportError })}
                 {!blankCanvasDemoOpen && selectedScene && hasPermission("scene.update") && (
-                  <SceneDelegationPanel
-                    key={`scene-delegation:${selectedScene.id}:${currentUserId}`}
-                    scene={selectedScene}
-                    members={snapshot.members}
-                    currentUserId={currentUserId}
-                    onSceneChange={applySceneToSnapshot}
-                    onStatus={setStatus}
-                  />
+                  <DeferredPanel label="scene access">
+                    <LazySceneDelegationPanel
+                      key={`scene-delegation:${selectedScene.id}:${currentUserId}`}
+                      scene={selectedScene}
+                      members={snapshot.members}
+                      currentUserId={currentUserId}
+                      onSceneChange={applySceneToSnapshot}
+                      onStatus={setStatus}
+                    />
+                  </DeferredPanel>
                 )}
-                        <SceneMapUpload selectedScene={selectedScene} hasPermission={hasPermission} uploadMap={tableAssets.uploadMap} setStatus={setStatus} />
+                <SceneMapUpload selectedScene={selectedScene} hasPermission={hasPermission} uploadMap={tableAssets.uploadMap} setStatus={setStatus} />
               </div>
             )}
             {activeManageCategory === "archives" && (

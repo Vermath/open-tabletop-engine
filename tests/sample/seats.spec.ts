@@ -85,6 +85,31 @@ test("two fresh profiles share only the disposable sample game", async ({ page: 
   }
 });
 
+test("the GM loads people and scene access tools only when opening those settings", async ({ page }) => {
+  const downloads = new Set<string>();
+  page.on("request", request => {
+    const section = new URL(request.url()).pathname.match(/\/assets\/(campaign-people-panels|scene-delegation-panel)-[\w-]+\.js$/)?.[1];
+    if (section) downloads.add(section);
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Run as GM" }).click();
+  await expectEmberTable(page);
+  expect([...downloads]).toEqual([]);
+
+  await page.getByRole("button", { name: "Manage", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Manage workspace panel" });
+  await panel.getByRole("button", { name: /^People\b/ }).click();
+  await expect(panel.getByRole("region", { name: "Campaign members" })).toBeVisible();
+  await expect(panel.getByRole("textbox", { name: "Invite email", exact: true })).toBeEditable();
+  await expect(panel.getByRole("region", { name: "Organization invite roster" })).toBeVisible();
+  await expect(panel.getByRole("region", { name: "Campaign Ownership" })).toBeVisible();
+  expect([...downloads]).toEqual(["campaign-people-panels"]);
+
+  await panel.getByRole("button", { name: /^Scenes\b/ }).click();
+  await expect(panel.getByRole("list", { name: "Scene member delegations" })).toBeVisible();
+  expect([...downloads]).toEqual(["campaign-people-panels", "scene-delegation-panel"]);
+});
+
 test("a player's messages follow them to a second browser but private notes and drafts stay on the first", async ({ page, browser, baseURL }) => {
   const marker = "private-" + crypto.randomUUID();
   const published = "I took the brass key " + crypto.randomUUID().slice(0, 8);
