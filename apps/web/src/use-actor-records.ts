@@ -53,16 +53,7 @@ export function useActorRecords(options: ActorRecordOptions) {
     } else if (body.resourceType === "item" && hasRevision) {
       applyItemToSnapshot(current as unknown as Item);
     } else if (body.resourceType === "combat" && hasRevision && Array.isArray(current.combatants)) {
-      const combat = current as unknown as Combat;
-      if (combat.campaignId === realtimeSelectionRef.current.campaignId) {
-        invalidateInFlightRefreshes();
-        setSnapshot((snapshot) => ({
-          ...snapshot,
-          combats: snapshot.combats.some((item) => item.id === combat.id)
-            ? snapshot.combats.map((item) => (item.id === combat.id ? combat : item))
-            : [...snapshot.combats, combat]
-        }));
-      }
+      applyCombatToSnapshot(current as unknown as Combat);
     }
     setStatus(`${error.message} Latest state loaded; review and retry.`);
     return true;

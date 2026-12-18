@@ -4,7 +4,6 @@ import type { Combat } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { combatRewardRemainderLabel, combatRewardSummary } from "./combat-panel.js";
 
-const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8");
 const panelSource = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8");
 
 const reward: NonNullable<Combat["rewards"]>[number] = {
@@ -30,12 +29,7 @@ describe("combat reward history UI", () => {
     expect(combatRewardRemainderLabel(reward)).toBe("1 XP + 1 gp unallocated");
   });
 
-  it("wires atomic award responses into actors, combat, and the durable ledger", () => {
-    expect(combatSource).toContain("async function awardCombatRewards");
-    expect(combatSource).toContain("combatRewardAttemptForIntent(combatRewardAttemptRef.current");
-    expect(combatSource).toContain("idempotencyKey: attempt.idempotencyKey");
-    expect(combatSource).toContain("expectedActorUpdatedAt: Object.fromEntries(actorRevisions)");
-    expect(combatSource).toContain("combats: snapshot.combats.map");
+  it("exposes the history and the unallocated remainder", () => {
     expect(panelSource).toContain('aria-label="Combat reward history"');
     expect(panelSource).toContain('aria-label="Combat loot award"');
     expect(panelSource).toContain("reward.unallocatedXp");

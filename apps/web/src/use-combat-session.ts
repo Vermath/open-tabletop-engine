@@ -1,6 +1,7 @@
 import type { Actor, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, DiceRoll, PermissionName, Scene, Token, Dnd5eSrdCombatantSyncMutationResult, DndRulesMutationUndoDescriptor } from "@open-tabletop/core";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ApiError, apiDelete, apiPatch, apiPost } from "./api.js";
+import { mergeActorChanges } from "./realtime-snapshot-delta.js";
 import { campaignParty } from "./actor-rails.js";
 import { combatRosterPatch, nextCombatTurnPosition } from "./combat-order.js";
 import { recordLegendaryActionSpend } from "./legendary-action-client.js";
@@ -60,12 +61,6 @@ export function useCombatSession(options: CombatSessionOptions) {
 
   function snapshotCombat(combat: Combat) {
     return snapshotRef.current.combats.find((candidate) => candidate.id === combat.id) ?? combat;
-  }
-
-  function latestTurnRevision(combat: Combat) {
-    // A safe retry can carry a more recent server revision than the last render.
-    const snapshot = snapshotCombat(combat);
-    return snapshot.updatedAt > combat.updatedAt ? snapshot : combat;
   }
 
   function reportCombatError(request: WorkspaceRequestIdentity, error: unknown): never {
@@ -139,9 +134,11 @@ export function useCombatSession(options: CombatSessionOptions) {
   async function updateCombat(combat: Combat, patch: Partial<Combat>) {
     const request = currentWorkspaceRequestIdentity();
     try {
-      const latest = latestTurnRevision(combat);
-      const payload = { ...patch, expectedUpdatedAt: latest.updatedAt };
-      const updated = await apiPatch<Combat>(`/api/v1/combats/${combat.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`combat:update:${combat.id}`, latest.updatedAt, payload) });
+      // Pin the revision used to compute this patch, including on a safe retry.
+      const payload = { ...patch, expectedUpdatedAt: combat.updatedAt };
+      const updated = await apiPatch<Combat>(`/api/v1/combats/${combat.id}`, payload, {
+        idempotencyKey: sharedMutationIdempotencyKey(`combat:update:${combat.id}`, combat.updatedAt, payload)
+      });
       if (!workspaceIdentityIsCurrent(request)) return;
       applyCombatToSnapshot(updated);
       setStatus("Combat updated");
@@ -155,26 +152,22 @@ export function useCombatSession(options: CombatSessionOptions) {
 
   async function advanceCombatTurn(combat: Combat, direction: 1 | -1) {
     if (combat.combatants.length === 0) return;
-    const attempted = latestTurnRevision(combat);
+    const request = currentWorkspaceRequestIdentity();
+    const attempted = snapshotCombat(combat);
+    if (!attempted.active || !combatTurnAdvanceRetryIsSafe(combat, attempted)) {
+      reportCombatError(request, new Error("The turn order changed. Review it before advancing."));
+    }
     const next = nextCombatTurnPosition(attempted, direction);
     try {
-      await updateCombat(attempted, {
-        turnIndex: next.turnIndex,
-        round: next.round
-      });
+      await updateCombat(attempted, next);
     } catch (error) {
-      // A concurrent server write (rules progression, sheet sync, another
-      // client) can bump the combat revision without moving the turn. Rebase
-      // on the authoritative state from the structured conflict and retry the
-      // advance exactly once when the turn position is unchanged. Other
-      // conflicts keep the reconciled state for explicit review.
+      if (!workspaceIdentityIsCurrent(request)) return;
       const refreshed = staleWriteCurrentCombat(error, combat.id);
-      if (!refreshed || !combatTurnAdvanceRetryIsSafe(attempted, refreshed)) throw error;
-      const retryNext = nextCombatTurnPosition(refreshed, direction);
-      await updateCombat(refreshed, {
-        turnIndex: retryNext.turnIndex,
-        round: retryNext.round
-      });
+      if (!refreshed?.active || refreshed.campaignId !== request.campaignId || !combatTurnAdvanceRetryIsSafe(attempted, refreshed)) throw error;
+      // Realtime may already be ahead of the conflict response.
+      const current = snapshotCombat(refreshed);
+      if (current.updatedAt > refreshed.updatedAt) throw error;
+      await updateCombat(refreshed, next);
     }
   }
 
@@ -301,12 +294,7 @@ export function useCombatSession(options: CombatSessionOptions) {
         (request) => apiPost<{ combat: Combat; actors: Actor[]; reward: NonNullable<Combat["rewards"]>[number] }>(`/api/v1/combats/${combat.id}/rewards`, attempt.request, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey }),
         (result) => {
           invalidateInFlightRefreshes();
-          const actorsById = new Map(result.actors.map((actor) => [actor.id, actor]));
-          setSnapshot((snapshot) => ({
-            ...snapshot,
-            actors: snapshot.actors.map((actor) => actorsById.get(actor.id) ?? actor),
-            combats: snapshot.combats.map((candidate) => (candidate.id === result.combat.id ? result.combat : candidate))
-          }));
+          setSnapshot((snapshot) => mergeActorChanges(snapshot, result));
           const parts = [
             result.reward.totalXp > 0 ? `${formatNumber(result.reward.totalXp)} XP (${formatNumber(result.reward.xpPerActor)} each)` : "",
             result.reward.totalGp > 0 ? `${formatNumber(result.reward.totalGp)} gp (${formatNumber(result.reward.gpPerActor)} each)` : "",
