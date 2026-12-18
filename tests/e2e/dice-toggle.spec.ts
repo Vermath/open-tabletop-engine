@@ -89,10 +89,29 @@ test("3D dice preloads the physics stage when enabled", async ({ page }) => {
 
   await openInspectorPanel(page, "Chat");
   await expect(await ensure3dDiceEnabled(page)).toHaveAttribute("aria-pressed", "true");
-  await expect.poll(() => page.locator("#dice-box-stage canvas").count(), { timeout: 6_000 }).toBeGreaterThan(0);
+  const canvas = page.locator("#dice-box-stage canvas");
+  await expect(canvas).toBeVisible({ timeout: 6_000 });
+  // Signing out unmounts the tabletop. A warmed renderer must not keep drawing
+  // into an old, detached surface when the player sits back down.
+  await page.getByRole("button", { name: "Manage", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Manage workspace panel" });
+  await panel.locator(".manage-category-button", { hasText: "Account" }).click();
+  await panel.getByRole("button", { name: "Logout", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+  await expect(canvas).toHaveCount(0);
+  await page.getByRole("button", { name: "Explore demo" }).click();
+  await expectEmberTable(page);
+  await openInspectorPanel(page, "Chat");
+  await ensure3dDiceEnabled(page);
+  await expect(canvas).toBeVisible({ timeout: 6_000 });
 });
 
 test("the layered dice cast reveals one result without progress or fallback toasts", async ({ page }) => {
+  const physicsRequests: string[] = [];
+  page.on("request", (request) => {
+    const url = decodeURIComponent(request.url());
+    if (/dice-runtime-|dice-box-threejs/.test(url)) physicsRequests.push(url);
+  });
   // Start behind the API clock so we can pause at real time just before the new roll.
   await page.clock.install({ time: Date.now() - 60_000 });
   await page.addInitScript(() => {
@@ -138,6 +157,7 @@ test("the layered dice cast reveals one result without progress or fallback toas
   await rollCard.locator(".chat-roll-summary").click();
   await expect(rollCard.locator(".chat-roll-dice")).toHaveCount(1);
   await expect(page.locator(".rail > .status")).toContainText(/Rolled [1-4]/);
+  expect(physicsRequests).toEqual([]);
 });
 
 async function rollFromPage(page: Page, formula: string, visibility: "public" | "gm_only" | "whisper") {
