@@ -17,6 +17,8 @@ Choose **Ruler** or press **R**. Drag for a quick measurement that disappears wh
 - With the board focused, press Enter to start and use the arrows to aim. **Shift + Enter** pins a turn. Enter finishes the measurement. Backspace undoes a waypoint. Escape clears the route.
 - The route stays private unless you choose **Share 12s** on a connected live map. Only the pinned line and your table name appear to viewers who can see the full route. No token moves. The ruler accepts up to 64 points and clears when you change tools.
 
+Older maps and integrations may also have a saved ruler. Under **Layers** → **Terrain & cover**, **Measure saved ruler** shows its distance separately from the cost to move your chosen figure to its endpoint. The latter starts at the figure and keeps it inside the map. If the map or figure changes, review again. **Commit reviewed move** moves the piece directly. Use **Plan move** to route around obstacles.
+
 ## Share a route with the party
 
 1. Open **Live Table** and the live map. Players choose **Party sketch**. GMs choose **Drawing** and then **Party · 12s**. Press **D** to open drawing settings from the board.

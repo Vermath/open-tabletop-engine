@@ -1,7 +1,7 @@
 import type { Scene, Token } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween, terrainRectanglePoints } from "./tactical-map-aids.js";
+import { TacticalMapAids, coverLevelLabel, savedRulerReview, sceneCoverOverrideBetween, terrainRectanglePoints } from "./tactical-map-aids.js";
 
 const timestamp = "2026-07-13T00:00:00.000Z";
 const tokens = [
@@ -62,10 +62,24 @@ describe("TacticalMapAids", () => {
     expect(table).toMatch(/Add rectangle<\/button>/);
     expect(table).toContain("Save ruling");
     expect(table).toContain("Paint terrain");
-    expect(table).not.toContain("Measure latest ruler");
+    expect(table).not.toContain("Measure saved ruler");
     const local = render(true);
     expect(local).toContain("Paint terrain");
     expect(local).not.toMatch(/Add rectangle|Save ruling|>Delete</);
+  });
+
+  it("distinguishes a saved line from the bounded movement of the selected piece", () => {
+    const token = { ...tokens[0]!, x: 700, y: 170, width: 100, height: 100 };
+    const points = [{ x: 930, y: 220 }, { x: 980, y: 220 }];
+    expect(savedRulerReview(scene, points, token)).toMatchObject({
+      measurement: { movementCostDistance: 5, unit: "feet" },
+      move: { center: { x: 950, y: 220 }, position: { x: 900, y: 170 }, cost: 20 }
+    });
+    expect(savedRulerReview({ ...scene, gridType: "gridless" }, points, token)).toMatchObject({
+      measurement: { movementCostDistance: 50, unit: "scene" },
+      move: { cost: 200 }
+    });
+    expect(savedRulerReview(scene, points).move).toBeUndefined();
   });
 
   it("keeps rectangle math and source-target cover lookup pure", () => {

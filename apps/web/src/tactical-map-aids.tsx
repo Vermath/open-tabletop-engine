@@ -1,6 +1,7 @@
-import { movementAdjacent, tokenCenter } from "@open-tabletop/core";
+import { measureScenePath, movementAdjacent, tokenCenter } from "@open-tabletop/core";
 import type { Combat, Scene, ScenePathMeasurement, Token, VisionPoint } from "@open-tabletop/core";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { boundedTokenCoordinates } from "./board-token-geometry.js";
 import { apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
 import { isStaleWriteError } from "./shared-mutation.js";
 import { CoverRulings, type Ruling } from "./line-of-fire/cover.js";
@@ -32,6 +33,21 @@ export function terrainRectanglePoints(x: number, y: number, width: number, heig
   return [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }];
 }
 
+/** Saved rulers can come from an older table or an integration. Their
+ * artwork need not start at the piece or leave room for it at the edge. */
+export function savedRulerReview(scene: Scene, points: VisionPoint[], token?: Token) {
+  const measure = (path: VisionPoint[]) => measureScenePath(path, scene.difficultTerrain ?? [], scene.gridType === "gridless" ? {} : scene);
+  const measurement = measure(points);
+  const end = points.at(-1);
+  if (!token || !end) return { measurement };
+  const position = boundedTokenCoordinates(scene, token, end.x - token.width / 2, end.y - token.height / 2);
+  const center = tokenCenter({ ...token, ...position });
+  const cost = measure([tokenCenter(token), center]).movementCostDistance;
+  return { measurement, move: { position, center, cost } };
+}
+
+type SavedReview = ReturnType<typeof savedRulerReview> & { revision: string; approved: boolean };
+
 export function TacticalMapAids({ scene, tokens, reviewer, selected, canManage, canMoveTokens, local, onPaintTerrain, combat, onSceneChange, onTokenChange, onStatus }: TacticalMapAidsProps) {
   const [terrainLabel, setTerrainLabel] = useState("Difficult terrain");
   const [terrainX, setTerrainX] = useState("0");
@@ -39,10 +55,8 @@ export function TacticalMapAids({ scene, tokens, reviewer, selected, canManage, 
   const [terrainWidth, setTerrainWidth] = useState(String(scene.gridSize * 2));
   const [terrainHeight, setTerrainHeight] = useState(String(scene.gridSize * 2));
   const [terrainColor, setTerrainColor] = useState("#d97706");
-  const [sourceTokenId, setSourceTokenId] = useState(tokens[0]?.id ?? "");
-  const [measurement, setMeasurement] = useState<ScenePathMeasurement>();
-  const [movementReviewOpen, setMovementReviewOpen] = useState(false);
-  const [opportunityReviewed, setOpportunityReviewed] = useState(false);
+  const [sourceTokenId, setSourceTokenId] = useState(selected ?? "");
+  const [review, setReview] = useState<SavedReview>();
   const [operationStatus, setOperationStatus] = useState<{ kind: "pending" | "success" | "error"; message: string }>();
   const retryRef = useRef<RetryableSceneOperation | undefined>(undefined);
   const sceneTokens = tokens.filter((token) => token.sceneId === scene.id);
@@ -50,16 +64,15 @@ export function TacticalMapAids({ scene, tokens, reviewer, selected, canManage, 
   const latestRuler = [...(scene.annotations ?? [])].reverse().find((annotation) => annotation.kind === "ruler" && annotation.points.length >= 2);
   const sourceToken = sceneTokens.find((token) => token.id === selectedSourceTokenId);
   const movementLocked = sourceToken?.locked && !canManage;
-  const destination = latestRuler?.points.at(-1);
-  const potentialOpportunityReactors = sourceToken && combat?.active
+  const potentialOpportunityReactors = latestRuler && sourceToken && combat?.active
     ? sceneTokens.filter((token) => token.id !== sourceToken.id && token.disposition !== "neutral" && sourceToken.disposition !== "neutral" && token.disposition !== sourceToken.disposition && movementAdjacent(scene, tokenCenter(sourceToken), token))
     : [];
   const busy = operationStatus?.kind === "pending";
 
-  useEffect(() => {
-    setMovementReviewOpen(false);
-    setOpportunityReviewed(false);
-  }, [latestRuler?.id, selectedSourceTokenId, scene.id]);
+  const revision = latestRuler && JSON.stringify([scene.id, scene.updatedAt, latestRuler.id, latestRuler.updatedAt,
+    sourceToken?.id, sourceToken?.updatedAt, combat?.updatedAt, potentialOpportunityReactors.map((token) => [token.id, token.updatedAt])]);
+  const current = review?.revision === revision ? review : undefined;
+  const measurement = current?.measurement, move = current?.move, approved = current?.approved;
 
   async function runSceneOperation(operation: RetryableSceneOperation): Promise<void> {
     retryRef.current = operation;
@@ -106,23 +119,14 @@ export function TacticalMapAids({ scene, tokens, reviewer, selected, canManage, 
   }
 
   function measureLatestRuler(): void {
-    if (!latestRuler) return;
-    setOperationStatus({ kind: "pending", message: "Measuring latest ruler…" });
-    apiPost<ScenePathMeasurement>(`/api/v1/scenes/${encodeURIComponent(scene.id)}/path-measurement`, { points: latestRuler.points })
-      .then((result) => {
-        setMeasurement(result);
-        setMovementReviewOpen(true);
-        setOperationStatus({ kind: "success", message: "Latest ruler measured" });
-      })
-      .catch((error) => {
-        const message = error instanceof Error ? error.message : String(error);
-        setOperationStatus({ kind: "error", message: `Measure latest ruler failed: ${message}` });
-      });
+    if (!latestRuler || !revision) return;
+    setReview({ revision, ...savedRulerReview(scene, latestRuler.points, sourceToken), approved: false });
+    setOperationStatus(undefined);
   }
 
   async function moveTokenAlongLatestRuler(): Promise<void> {
-    if (!sourceToken || !destination || !measurement || !canMoveTokens || movementLocked) return;
-    if (potentialOpportunityReactors.length > 0 && !opportunityReviewed) {
+    if (!sourceToken || !move || !measurement || !canMoveTokens || movementLocked) return;
+    if (potentialOpportunityReactors.length > 0 && !approved) {
       setOperationStatus({ kind: "error", message: "Review potential opportunity reactions before committing movement." });
       return;
     }
@@ -131,15 +135,13 @@ export function TacticalMapAids({ scene, tokens, reviewer, selected, canManage, 
     setOperationStatus({ kind: "pending", message: `Moving ${sourceToken.name}...` });
     try {
       const updated = await apiPatch<Token>(`/api/v1/tokens/${encodeURIComponent(sourceToken.id)}`, {
-        x: Math.max(0, destination.x - sourceToken.width / 2),
-        y: Math.max(0, destination.y - sourceToken.height / 2),
+        ...move.position,
         expectedUpdatedAt
       }, { idempotencyKey });
       onTokenChange(updated);
-      setMovementReviewOpen(false);
-      setOpportunityReviewed(false);
+      setReview(undefined);
       setOperationStatus({ kind: "success", message: `${updated.name} moved after terrain and reaction review.` });
-      onStatus(`${updated.name} moved ${formatDistance(measurement.movementCostDistance, measurement.unit)} of movement cost`);
+      onStatus(`${updated.name} moved for a cost of ${formatDistance(move.cost, measurement.unit)}`);
     } catch (error) {
       const stale = isStaleWriteError(error);
       if (stale) onTokenChange(await apiGet<Token>(`/api/v1/tokens/${encodeURIComponent(sourceToken.id)}`));
@@ -198,13 +200,14 @@ export function TacticalMapAids({ scene, tokens, reviewer, selected, canManage, 
 
         <section aria-label="Path measurement assistance">
           <h3>Path assistance</h3>
-          <p>Drag the ruler over difficult ground to see the travel distance and total movement cost.</p>
+          <p>Drag the ruler to measure, or tap each turn for a detour. These private measurements never move a token.</p>
           {latestRuler && !local && <>
-          <p>Review terrain and reactions, then commit the ruler endpoint as an explicit token move. Walls and collisions remain board rulings for ruler moves. Select a token and choose <strong>Plan move</strong> for routes around walls.</p>
-          <label><span>Moving token</span><select aria-label="Token movement source" value={selectedSourceTokenId} disabled={busy} onChange={(event) => setSourceTokenId(event.target.value)}>{sceneTokens.map((token) => <option key={token.id} value={token.id}>{token.name}</option>)}</select></label>
+          <p>This map also has a saved ruler. Review terrain and reactions, then commit the ruler endpoint as an explicit token move. Walls and collisions remain board rulings for ruler moves. Choose <strong>Plan move</strong> for routes around walls.</p>
+          <label><span>Moving token</span><select aria-label="Token movement source" value={selectedSourceTokenId} disabled={busy} onChange={(event) => { setSourceTokenId(event.target.value); setReview(undefined); }}>{sceneTokens.map((token) => <option key={token.id} value={token.id}>{token.name}</option>)}</select></label>
           <button className="ghost-button small" type="button" disabled={!latestRuler || busy} onClick={measureLatestRuler}>
-            Measure latest ruler
+            Measure saved ruler
           </button>
+          {review && !current && <p role="status">The map or a figure changed. Measure the saved ruler again.</p>}
           {measurement && (
             <dl className="tactical-measurement" aria-label="Terrain path measurement" aria-live="polite">
               <div><dt>Normal</dt><dd>{formatDistance(measurement.normalDistance, measurement.unit)}</dd></div>
@@ -212,18 +215,18 @@ export function TacticalMapAids({ scene, tokens, reviewer, selected, canManage, 
               <div><dt>Movement cost</dt><dd>{formatDistance(measurement.movementCostDistance, measurement.unit)}</dd></div>
             </dl>
           )}
-          {movementReviewOpen && measurement && sourceToken && destination && (
+          {current && move && sourceToken && (
             <div className="tactical-movement-review" role="region" aria-label="Reviewed token movement">
               <strong>Review {sourceToken.name}'s move</strong>
-              <span>Endpoint {Math.round(destination.x)}, {Math.round(destination.y)} - movement cost {formatDistance(measurement.movementCostDistance, measurement.unit)}</span>
+              <span>From this figure to {Math.round(move.center.x)}, {Math.round(move.center.y)} · movement cost {formatDistance(move.cost, current.measurement.unit)}</span>
               {potentialOpportunityReactors.length > 0 ? (
                 <>
                   <p><strong>Potential opportunity reactions:</strong> {potentialOpportunityReactors.map((token) => token.name).join(", ")}. Resolve or decline these reactions at the table before movement commits.</p>
-                  <label className="inline-check"><input type="checkbox" checked={opportunityReviewed} onChange={(event) => setOpportunityReviewed(event.target.checked)} /><span>Opportunity reactions reviewed</span></label>
+                  <label className="inline-check"><input type="checkbox" checked={approved} onChange={(event) => setReview({ ...current, approved: event.target.checked })} /><span>Opportunity reactions reviewed</span></label>
                 </>
               ) : <p>No adjacent hostile token was detected at the starting position.</p>}
               {movementLocked && <p>Movement locked by the GM.</p>}
-              <button className="primary-button small" type="button" disabled={!canMoveTokens || movementLocked || busy || (potentialOpportunityReactors.length > 0 && !opportunityReviewed)} onClick={() => void moveTokenAlongLatestRuler()}>Commit reviewed move</button>
+              <button className="primary-button small" type="button" disabled={!canMoveTokens || movementLocked || busy || (potentialOpportunityReactors.length > 0 && !approved)} onClick={() => void moveTokenAlongLatestRuler()}>Commit reviewed move</button>
             </div>
           )}
           </>}
@@ -266,7 +269,7 @@ export function TacticalMapAids({ scene, tokens, reviewer, selected, canManage, 
 }
 
 function formatDistance(distance: number, unit: ScenePathMeasurement["unit"]): string {
-  return `${Number.isInteger(distance) ? distance.toFixed(0) : distance.toFixed(1)}${unit === "feet" ? " ft" : " units"}`;
+  return distance + (unit === "feet" ? " ft" : " px");
 }
 
 function newIdempotencyKey(): string {

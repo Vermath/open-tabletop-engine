@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
-import type { Scene } from "../../packages/core/src/types.js";
+import type { Scene, Token } from "../../packages/core/src/types.js";
 import { test } from "./active-scene-fixture.js";
 import { board, button, capture, draw, gm, openBoard, spread } from "./map-drawing.js";
 import { tableApi } from "./table-seats.js";
@@ -92,4 +92,43 @@ test("a player taps a route on a phone, snaps it, then explicitly shares a tempo
     const latest = await request.get(tableApi + "/scenes/" + scene.id, { headers: gm });
     expect((await latest.json() as Scene).updatedAt).toBe(scene.updatedAt);
   } finally { await context.close(); }
+});
+
+test("a saved ruler review shows the piece's true cost and expires when another client moves it", async ({ page, request, activeTestScene: scene }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1450, height: 940 });
+  const url = tableApi + "/scenes/" + scene.id;
+  const headers = () => ({ ...gm, "idempotency-key": randomUUID() });
+  const piece = await request.post(url + "/tokens", { headers: headers(), data: {
+    name: "Draft horse", x: 200, y: 250, width: 100, height: 100, expectedUpdatedAt: scene.updatedAt,
+  } });
+  expect(piece.ok(), await piece.text()).toBe(true);
+  const token = await piece.json() as Token;
+  const latest = await request.get(url, { headers: gm });
+  const line = await request.post(url + "/annotations", { headers: headers(), data: {
+    kind: "ruler", points: [{ x: 690, y: 300 }, { x: 800, y: 300 }], expectedUpdatedAt: (await latest.json() as Scene).updatedAt,
+  } });
+  expect(line.ok(), await line.text()).toBe(true);
+  await openBoard(page, scene, "gm");
+  const expand = button(page, "Expand layer panel");
+  if (await expand.isVisible()) await expand.click();
+  await page.locator(".tactical-map-aids > summary").click();
+  const inspect = button(page, "Measure saved ruler");
+  const review = page.getByRole("region", { name: "Reviewed token movement" });
+  await inspect.click();
+  await expect(page.locator(".tactical-measurement")).toContainText("11 ft");
+  await expect(review).toContainText("movement cost 50 ft");
+  const tokenUrl = tableApi + "/tokens/" + token.id;
+  const moved = await request.patch(tokenUrl, { headers: headers(), data: { x: 300, expectedUpdatedAt: token.updatedAt } });
+  expect(moved.ok(), await moved.text()).toBe(true);
+  await expect(review).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator(".tactical-map-aids")).toContainText("Measure the saved ruler again.");
+  await inspect.click();
+  await expect(review).toContainText("movement cost 40 ft");
+  const [result] = await Promise.all([
+    page.waitForResponse((response) => response.request().method() === "PATCH" && response.url().endsWith("/tokens/" + token.id)),
+    button(review, "Commit reviewed move").click()
+  ]);
+  expect(result.ok(), await result.text()).toBe(true);
+  expect(await result.json()).toMatchObject({ x: 700, y: 250 });
 });
