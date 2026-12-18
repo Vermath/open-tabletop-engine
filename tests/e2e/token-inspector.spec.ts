@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { Token } from "../../packages/core/src/types.js";
 import { openTable, placeSceneToken, test } from "./active-scene-fixture.js";
+import { selectInspectorPanel } from "./inspector-navigation.js";
 import { retireTokenImage, tokenSettings, uploadTokenImage } from "./token-settings.js";
 import { tableApi, watchForSentText } from "./table-seats.js";
 
@@ -36,7 +37,8 @@ test("shared token notes stay local through a reload until the author reviews an
   const editor = settings.getByRole("region", { name: "Notes on this token" });
   const note = editor.getByRole("textbox", { name: "Token notes" });
   const save = editor.getByRole("button", { name: "Save token notes" });
-  await expect(editor).toContainText("Anyone who can see the token");
+  await expect(editor).toContainText("Table members who can see this token");
+  await expect(editor).toContainText("Notes stay off the projector");
   const longDraft = marker + "x".repeat(2000);
   await note.fill(longDraft);
   await expect(note).toHaveValue(longDraft);
@@ -69,6 +71,36 @@ test("shared token notes stay local through a reload until the author reviews an
   await editor.getByRole("button", { name: "Clear token notes" }).click();
   await expect(editor.getByRole("button", { name: "Discard draft" })).toHaveCount(0);
   expect((await stored(request, token, true)).notes).toBe("");
+});
+
+test("a note too large for device storage stays private through player preview and reopening the inspector", async ({ page, request, activeTestScene }) => {
+  test.setTimeout(75_000);
+  const marker = "unsaved-" + randomUUID();
+  const sent = watchForSentText(page, marker);
+  const token = await placeSceneToken(request, activeTestScene.id, { name: "Scribe" });
+  const board = await openTable(page, activeTestScene.name);
+  const settings = await inspect(page, board, token);
+  const editor = settings.getByRole("region", { name: "Notes on this token" });
+  const note = editor.getByRole("textbox", { name: "Token notes" });
+  const draft = marker + "x".repeat(20_000);
+  await note.fill(draft);
+  await expect(editor).toContainText("Could not update the draft");
+  await page.getByLabel("Advanced tools", { exact: true }).click();
+  await page.getByRole("button", { name: "Preview player view", exact: true }).click();
+  const preview = page.getByRole("dialog", { name: "Player view", exact: true });
+  await expect(preview).toBeVisible();
+  await expect(preview).not.toContainText(marker);
+  await preview.getByRole("button", { name: "Exit player view" }).click();
+  await expect(note).toHaveValue(draft);
+  await selectInspectorPanel(page, "Chat");
+  await inspect(page, board, token);
+  await expect(note).toHaveValue(draft);
+  await editor.getByRole("button", { name: "Discard draft" }).click();
+  await selectInspectorPanel(page, "Chat");
+  await inspect(page, board, token);
+  await expect(note).toHaveValue("");
+  expect(sent).toEqual([]);
+  expect((await stored(request, token, true)).notes).toBeFalsy();
 });
 
 test("a move keeps a local rename, competing fields need review and blank dimensions never write", async ({ page, request, activeTestScene }) => {

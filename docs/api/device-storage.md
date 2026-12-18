@@ -23,7 +23,7 @@ If you host a table, let players know before a planned role change or before you
 | What you do | Where it lives | What happens next |
 | --- | --- | --- |
 | Write in My notes | Browser storage for this campaign seat | Reopen on this device. Follow links only while the linked records are visible to you. |
-| Edit **Token settings → Shared token notes** | Browser draft, scoped to the seat and token | **Save token notes** writes to the host. People who can see that token can read its saved notes. Leaving the field only keeps the draft. |
+| Edit **Token settings → Shared token notes** | Browser draft for this seat and token. If storage fails or another tab changes the draft, copy your text before reloading, leaving the campaign or signing out. | **Save token notes** shares the text with table members who can see the token. The projector omits notes. Leaving the field keeps the draft private. |
 | Prepare session highlights | This browser, separately for public and GM drafts | Saving one recap to the journal leaves the other draft alone. [Review the other draft](session-highlights.md#make-a-recap) if storage fails. |
 | Start a campaign | This browser, for your account, organization and starting campaign | Resume within seven days. After creation, matching progress can also be resumed in the new campaign. One-time invite links are excluded. |
 | Choose Step away | This browser, for your current seat | Catch up uses the saved position on your return. It only shows activity you can still access. |
