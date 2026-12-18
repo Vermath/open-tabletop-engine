@@ -161,6 +161,10 @@ test("a phone player can find private notes, preview odds and review local stora
   const search = page.getByRole("combobox", { name: "Command palette search" });
   const list = page.getByRole("listbox", { name: "Command results" });
   await expect(search).toBeFocused();
+  for (const control of [search, page.getByRole("combobox", { name: "Filter commands" }), page.getByRole("button", { name: "Close command palette" })]) {
+    const box = await control.boundingBox();
+    expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+  }
   await expect(list).not.toContainText(/Scene weather|Table display|Straighten photo|Party rolls|Trace map/);
   await search.fill("private notes");
   await expect(list.getByRole("option").first()).toContainText("My notes");

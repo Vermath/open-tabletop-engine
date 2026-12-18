@@ -32,6 +32,9 @@ for (const viewport of [{ width: 1366, height: 810 }, { width: 1024, height: 768
     await expect(token).toBeInViewport({ ratio: .99 });
     await expect(page.getByText("Live to players")).toHaveCount(0);
     await expect(page.getByText("Local demo · Only in this tab")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "The Ember Vault", exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+    await expect(page.locator(".workspace-heading .eyebrow")).toHaveText("Generic Fantasy");
     const lead = page.locator('[data-token-id="tok_ember_vault_valen"]');
     await expect(lead).toHaveAttribute("aria-pressed", "true");
     if (viewport.width <= 900) {

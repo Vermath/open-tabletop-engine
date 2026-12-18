@@ -334,10 +334,14 @@ export function WorkspaceHeading({
   campaignName, workspaceEyebrow, heading, realtimeUiState,
   sessionPulseStatus, onlineParticipantLabel, onlineCount, sceneActive, localDemo
 }: WorkspaceHeadingProps) {
+  const sharedTitle = campaignName === heading;
+  const campaign = <span aria-label="Current campaign">{campaignName ?? "No campaign selected"}</span>;
   return (
     <div className="workspace-heading">
-      <div className="eyebrow" title={[campaignName, workspaceEyebrow].filter(Boolean).join(" · ")}><span aria-label="Current campaign">{campaignName ?? "No campaign selected"}</span><span aria-hidden="true"> · </span>{workspaceEyebrow}</div>
-      <h1 title={heading}>{heading}</h1>
+      <div className="eyebrow" title={sharedTitle ? workspaceEyebrow : [campaignName, workspaceEyebrow].filter(Boolean).join(" · ")}>
+        {!sharedTitle && <>{campaign}<span aria-hidden="true"> · </span></>}{workspaceEyebrow}
+      </div>
+      <h1 title={heading} aria-label={sharedTitle ? heading : undefined}>{sharedTitle ? campaign : heading}</h1>
       {localDemo ? <div className="session-pulse" role="status">Local demo · Only in this tab</div> :
       <div className="session-pulse" data-connection-state={realtimeUiState} role="status" aria-live="polite" aria-atomic="true" aria-label={`Session connection: ${sessionPulseStatus}; ${onlineParticipantLabel}`}>
         <span aria-hidden="true" />

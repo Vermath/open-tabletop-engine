@@ -8993,8 +8993,10 @@ a:focus-visible {
   .command-palette-backdrop { padding: max(6px, env(safe-area-inset-top)) 6px 6px; }
   .command-palette { max-height: calc(100dvh - 24px - env(safe-area-inset-top)); }
   .command-palette-input-row { padding: 6px 10px; gap: 4px; }
-  .command-palette-input-row input { font-size: var(--type-title); }
+  .command-palette-input-row input { font-size: var(--type-title); min-height: 44px; }
+  .command-palette-input-row .icon-button { min-width: 44px; min-height: 44px; }
   .command-palette-filters { padding: 4px 8px; }
+  .command-palette-filters select { min-height: 44px; font-size: var(--type-title); }
   .command-palette-item { min-height: 44px; padding-inline: 7px; }
   .command-palette-item-section { letter-spacing: 0; text-transform: none; }
   .command-palette-item-label { overflow-wrap: anywhere; white-space: normal; }
