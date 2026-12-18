@@ -1,6 +1,13 @@
 import type { Actor, CalculationFieldExplanation, Item } from "@open-tabletop/api-contracts";
 import { describe, expect, it } from "vitest";
-import { DND_5E_SRD_VERSION, dnd5eSrdCalculationExplanation } from "./index.js";
+import {
+  DND_5E_SRD_VERSION,
+  dnd5eSrdCalculationExplanation,
+  dnd5eSrdQuickRolls,
+  dnd5eSrdSavingThrow,
+  dnd5eSrdSkillCheck,
+  startDnd5eSrdRage
+} from "./index.js";
 
 const timestamp = "2026-07-13T00:00:00.000Z";
 
@@ -41,6 +48,39 @@ function field(fields: CalculationFieldExplanation[], id: string): CalculationFi
 }
 
 describe("D&D SRD calculation explanations", () => {
+  it("uses the same Rage advantage and cancellation for the Athletics formula and its d20 term", () => {
+    const barbarian = actor({ class: "Barbarian", level: 5, attributes: { strength: 18 }, features: ["Rage"],
+      resources: { rage: { current: 3, max: 3, recovery: "short" } } });
+    barbarian.data = startDnd5eSrdRage({ actor: barbarian, now: timestamp }).data;
+    for (const [conditions, expected] of [[[], "2d20kh1"], [["poisoned"], "1d20"]] as const) {
+      const active = { ...barbarian, data: { ...barbarian.data, conditions } };
+      const check = dnd5eSrdSkillCheck(active, "Athletics");
+      expect(check.formula).toBe(expected + "+7");
+      const explanation = field(dnd5eSrdCalculationExplanation(active).fields, "skill.athletics");
+      expect(explanation.result).toBe(check.formula);
+      expect(explanation.terms[0]).toMatchObject({ formula: expected, source: { kind: "feature", name: "Rage" } });
+    }
+  });
+
+  it("shares check math within a sheet and recomputes after skill and equipment changes", () => {
+    const rogue = actor({ class: "Rogue", level: 1, attributes: { dexterity: 16 },
+      skillProficiencies: ["Sleight of Hand"], skillExpertise: ["sleightOfHand"] });
+    const boots = item("boots", "Boots", { savingThrowBonus: 1 });
+    for (const expected of [["+7", "+6"], ["+5", "+5"]]) {
+      const skills = dnd5eSrdQuickRolls(rogue, [boots]);
+      const fields = dnd5eSrdCalculationExplanation(rogue, [boots]).fields;
+      const skill = dnd5eSrdSkillCheck(rogue, "sleightOfHand");
+      const save = dnd5eSrdSavingThrow(rogue, "dexterity", [boots]);
+      expect(skill.formula).toBe("1d20" + expected[0]);
+      expect(save.formula).toBe("1d20" + expected[1]);
+      expect(skills).toEqual(expect.arrayContaining([skill, save]));
+      expect(field(fields, "skill.sleight-of-hand").result).toBe(skill.formula);
+      expect(field(fields, "saving-throw.dexterity").result).toBe(save.formula);
+      rogue.data.skillExpertise = [];
+      boots.data.equipped = false;
+    }
+  });
+
   it("explains exact level-one ability, defense, health, save, expertise, passive, speed, and roll math", () => {
     const rogue = actor({
       class: "Rogue",
