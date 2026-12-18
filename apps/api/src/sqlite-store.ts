@@ -304,6 +304,7 @@ export interface SqliteBackupResult {
 
 export interface SqliteStateStoreOptions extends StoreSeedOptions {
   backupRetentionCount?: number;
+  requireExistingSqlite?: boolean;
   /** Test-only deterministic failure injection for atomic restore verification. */
   restoreFaultInjector?: (phase: SqliteRestoreFaultPhase) => void;
 }
@@ -380,6 +381,14 @@ export class SqliteStateStore implements StateStore {
   ) {
     mkdirSync(dirname(filePath), { recursive: true });
     recoverInterruptedRestore(filePath);
+    // A restore can temporarily rename the live file. Only check a returning
+    // profile once its journal has had a chance to put that file back.
+    if (options.requireExistingSqlite) {
+      const database = statSync(filePath, { throwIfNoEntry: false });
+      if (!database?.isFile() || !database.size) {
+        throw new Error(`Incomplete table folder. Restore ${filePath} from the same backup or start in a new empty folder.`);
+      }
+    }
     // Create new filesystem databases privately before SQLite opens the main
     // file and derives permissions for its WAL. Leave existing files, temporary
     // databases and SQLite URI open modes to the caller.

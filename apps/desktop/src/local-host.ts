@@ -9,6 +9,7 @@ export async function startLocalHost(
   paths: DesktopDataPaths,
   webRoot: string,
   retry: (detail: string) => Promise<boolean>,
+  options: { requireExistingSqlite?: boolean } = {},
 ): Promise<{ web: WebStaticRuntime; api: ApiRuntime } | undefined> {
   await Promise.all([paths.dataDir, paths.uploadDir, paths.pluginDir, paths.logsDir, paths.backupsDir]
     .map((path) => mkdir(path, { recursive: true })));
@@ -30,6 +31,7 @@ export async function startLocalHost(
       host: "127.0.0.1",
       port: 0,
       sqlitePath: paths.sqlitePath,
+      requireExistingSqlite: options.requireExistingSqlite,
       uploadDir: paths.uploadDir,
       pluginRoot: paths.pluginDir,
       env

@@ -10,6 +10,8 @@ export interface ApiRuntimeOptions {
   host?: string;
   port?: number;
   sqlitePath?: string;
+  /** Require an existing database after recovery instead of creating a fresh store. */
+  requireExistingSqlite?: boolean;
   uploadDir?: string;
   pluginRoot?: string;
   bundledPluginRoot?: string;
@@ -125,7 +127,9 @@ export async function startApiRuntime(options: ApiRuntimeOptions = {}): Promise<
   const host = options.host ?? process.env.HOST ?? "0.0.0.0";
   const port = options.port ?? Number(process.env.PORT ?? 4000);
   const appOptions: BuildAppOptions = {
-    store: new SqliteStateStore(options.sqlitePath ?? process.env.OTTE_SQLITE_PATH),
+    store: new SqliteStateStore(options.sqlitePath ?? process.env.OTTE_SQLITE_PATH, {
+      requireExistingSqlite: options.requireExistingSqlite,
+    }),
     seedDemoPresentation: options.seedDemoPresentation ?? (process.env.NODE_ENV !== "test"),
     uploadDir: options.uploadDir,
     pluginRoot,

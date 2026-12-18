@@ -1,16 +1,21 @@
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { join, posix, win32 } from "node:path";
 import { parseArgs } from "node:util";
 import { desktopDataPaths } from "./desktop-runtime.js";
 
-export function localTableDirectory(args: string[]) {
+export function localTableDirectory(args: string[], platform = process.platform) {
   const { values } = parseArgs({ args, options: { "data-dir": { type: "string" }, help: { type: "boolean", short: "h" } } });
   if (values.help) return;
-  const path = values["data-dir"] ?? join(homedir(), ".opentabletop", "table");
-  if (!isAbsolute(path)) throw new Error("--data-dir needs an absolute path to a local table folder.");
-  const root = resolve(path);
-  if (resolve(desktopDataPaths(root).root) !== root) throw new Error("Choose a table path without literal backslashes.");
+  const paths = platform === "win32" ? win32 : posix;
+  const path = values["data-dir"] ?? paths.join(homedir(), ".opentabletop", "table");
+  if (!paths.isAbsolute(path)) throw new Error("--data-dir needs an absolute path to a local table folder.");
+  // A single leading slash on Windows resolves against the checkout's current drive.
+  if (platform === "win32" && paths.parse(path).root.length === 1) {
+    throw new Error("--data-dir needs an absolute path with a drive letter or a full UNC path on Windows.");
+  }
+  const root = paths.resolve(path);
+  if (paths.resolve(desktopDataPaths(root).root) !== root) throw new Error("Choose a table path without literal backslashes.");
   return root;
 }
 
@@ -24,12 +29,13 @@ export async function openLocalProfile(root: string) {
   const files = await readdir(root);
   if (!files.length) {
     await writeFile(marker, profileVersion, { flag: "wx", mode: 0o600, flush: true });
-    return paths;
+    return { paths, existing: false };
   }
   if (!files.includes("local-table") || await readFile(marker, "utf8") !== profileVersion) {
     throw new Error(`Unrecognized table folder ${root}. Choose an empty folder or a profile created by pnpm table.`);
   }
-  const required = ["desktop-web-port", "data/asset-url-signing.key", "data/opentabletop.sqlite"];
+  // SQLite checks its own file after recovering any interrupted restore.
+  const required = ["desktop-web-port", "data/asset-url-signing.key"];
   for (const name of required) {
     const item = await stat(join(root, name)).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error;
@@ -39,12 +45,12 @@ export async function openLocalProfile(root: string) {
       throw new Error(`Incomplete table folder ${root}. Restore ${name} from the same backup or start in a new empty folder.`);
     }
   }
-  return paths;
+  return { paths, existing: true };
 }
 
 /** A shell used for a deployment or demo must not redirect this private table. */
 export function setLocalEnvironment(env: NodeJS.ProcessEnv) {
-  for (const key of Object.keys(env)) if (key.startsWith("OTTE_")) delete env[key];
+  for (const key of Object.keys(env)) if (/^OTTE_/i.test(key)) delete env[key];
   Object.assign(env, {
     NODE_ENV: "production",
     OTTE_PUBLIC_REGISTRATION: "false",

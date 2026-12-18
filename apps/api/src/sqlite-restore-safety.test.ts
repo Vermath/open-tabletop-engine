@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -467,8 +467,10 @@ describe("atomic destructive SQLite restore", () => {
         ),
       ).toBe(true);
 
+      const interruptedSwap = faultPhase === "after_live_renamed";
+      if (interruptedSwap) expect(existsSync(path)).toBe(false);
       const reopened = trackStore(
-        new SqliteStateStore(path, { seedDemo: false }),
+        new SqliteStateStore(path, { seedDemo: false, requireExistingSqlite: interruptedSwap }),
       );
       expect(reopened.state.campaigns[0]!.name).toBe(liveName);
       expect(

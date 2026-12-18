@@ -119,6 +119,27 @@ describe("desktop runtime startup", () => {
     expect(startup.closeApi).toHaveBeenCalledOnce();
   });
 
+  it("binds the original address before checking the returning table database and closes it on failure", async () => {
+    const { openLocalProfile } = await import("./local-profile.js");
+    const { startLocalHost } = await import("./local-host.js");
+    const first = await openLocalProfile(startup.profile);
+    const root = join(startup.profile, "web");
+    vi.stubEnv("OTTE_ASSET_URL_SIGNING_SECRET", "");
+    const host = await startLocalHost(first.paths, root, async () => false, { requireExistingSqlite: first.existing });
+    expect(startup.startApi).toHaveBeenCalledWith(expect.objectContaining({ requireExistingSqlite: false }));
+    await host!.web.close();
+    await host!.api.close();
+    const { paths, existing } = await openLocalProfile(startup.profile);
+    startup.startApi.mockRejectedValueOnce(new Error("Incomplete table folder"));
+    await expect(startLocalHost(paths, root, async () => false, { requireExistingSqlite: existing }))
+      .rejects.toThrow("Incomplete table folder");
+    expect(startup.onWebBind.mock.calls).toEqual([[0], [43127]]);
+    expect(startup.startApi).toHaveBeenLastCalledWith(expect.objectContaining({
+      sqlitePath: paths.sqlitePath, requireExistingSqlite: true,
+    }));
+    expect(startup.closeWeb).toHaveBeenCalledTimes(2);
+  });
+
   it.each(["", "https://public.example.test"])("binds and trusts the exact renderer origin before API startup, preserving configured origin %j", async (configuredOrigin) => {
     vi.stubEnv("OTTE_WEB_ORIGIN", configuredOrigin);
     vi.stubEnv("OTTE_PUBLIC_URL", configuredOrigin);

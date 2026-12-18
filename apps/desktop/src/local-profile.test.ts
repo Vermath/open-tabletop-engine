@@ -26,9 +26,19 @@ it("uses a stable per-user path and only accepts explicit absolute overrides", (
   if (process.platform !== "win32") expect(() => localTableDirectory(["--data-dir", "/a\\b"])).toThrow("backslashes");
 });
 
+it("requires a fully qualified Windows path so changing checkout drives cannot change the profile", () => {
+  const windows = (path: string) => localTableDirectory(["--data-dir", path], "win32");
+  for (const path of ["/tables/game", "\\tables\\game"]) {
+    expect(() => windows(path)).toThrow("drive letter");
+  }
+  expect(() => windows("D:tables\\game")).toThrow("absolute path");
+  expect(windows("D:/Local tables/game")).toBe("D:\\Local tables\\game");
+  expect(windows("\\\\server\\share\\game")).toBe("\\\\server\\share\\game");
+});
+
 it("keeps deployment and sample overrides out of the host process", () => {
   const env = { OTTE_WEB_ORIGIN: "https://example.com", OTTE_SQLITE_PATH: "other.sqlite", OTTE_DEMO_SEED: "true",
-    OTTE_EMAIL_WEBHOOK_URL: "https://example.org", OTTE_PUBLIC_REGISTRATION: "true", NODE_ENV: "test", HOME: "home" };
+    otte_email_webhook_url: "https://example.org", Otte_Admin_User_Ids: "other", OTTE_PUBLIC_REGISTRATION: "true", NODE_ENV: "test", HOME: "home" };
   setLocalEnvironment(env);
   expect(env).toEqual({
     NODE_ENV: "production", OTTE_PUBLIC_REGISTRATION: "false", HOME: "home",
@@ -36,21 +46,25 @@ it("keeps deployment and sample overrides out of the host process", () => {
   });
 });
 
-it("sets up a private folder and only resumes a complete profile", async () => {
+it("checks the original address and signing key on resume and leaves database recovery to SQLite", async () => {
   const root = join(await folder(), "data folder");
-  const paths = await openLocalProfile(root);
+  const { paths, existing } = await openLocalProfile(root);
+  expect(existing).toBe(false);
   if (process.platform !== "win32") expect((await stat(root)).mode & 0o077).toBe(0);
   const marker = await readFile(join(root, "local-table"), "utf8");
   await mkdir(paths.dataDir);
-  for (const name of ["desktop-web-port", "data/asset-url-signing.key", "data/opentabletop.sqlite"]) {
+  for (const name of ["desktop-web-port", "data/asset-url-signing.key"]) {
     await expect(openLocalProfile(root)).rejects.toThrow(name);
     await writeFile(join(root, name), "");
     await expect(openLocalProfile(root)).rejects.toThrow(name);
     await writeFile(join(root, name), name);
   }
-  expect(await openLocalProfile(root)).toEqual(paths);
+  expect(await openLocalProfile(root)).toEqual({ paths, existing: true });
+  await expect(stat(paths.sqlitePath)).rejects.toMatchObject({ code: "ENOENT" });
+  await writeFile(paths.sqlitePath, "existing table");
+  expect(await openLocalProfile(root)).toEqual({ paths, existing: true });
   expect(await readFile(join(root, "local-table"), "utf8")).toBe(marker);
-  expect(await readFile(paths.sqlitePath, "utf8")).toBe("data/opentabletop.sqlite");
+  expect(await readFile(paths.sqlitePath, "utf8")).toBe("existing table");
 });
 
 it("leaves other profiles and unknown versions alone, including their filenames", async () => {

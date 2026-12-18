@@ -7,6 +7,24 @@ import { describe, expect, it, vi } from "vitest";
 import { registerApiRuntimeShutdown, seedBundledPluginPackages, startApiRuntime } from "./runtime.js";
 
 describe("api runtime entrypoint", () => {
+  it("refuses to initialize a missing or empty SQLite database for a returning profile", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-api-profile-"));
+    const sqlitePath = join(root, "opentabletop.sqlite");
+    const start = () => startApiRuntime({ sqlitePath, requireExistingSqlite: true, host: "127.0.0.1", port: 0 });
+    try {
+      await expect(start()).rejects.toThrow(/Incomplete table folder.*opentabletop\.sqlite.*backup/);
+      expect(existsSync(sqlitePath)).toBe(false);
+      writeFileSync(sqlitePath, "");
+      await expect(start()).rejects.toThrow("Incomplete table folder");
+      expect(readFileSync(sqlitePath)).toHaveLength(0);
+      rmSync(sqlitePath);
+      mkdirSync(sqlitePath);
+      await expect(start()).rejects.toThrow("Incomplete table folder");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("starts on an ephemeral local port and answers health checks", async () => {
     const root = mkdtempSync(join(tmpdir(), "otte-api-runtime-"));
     const bundledPluginRoot = join(root, "bundled-plugins");
