@@ -26,6 +26,7 @@
   border-radius: 0;
 }
 .scene-board .token-selection-frame { border: 0; }
+.scene-board .token:has(.token-resize-corner) .token-nameplate { bottom: calc(100% + 13px); }
 .scene-board .token:not(.has-image) .token-visual {
   border-radius: inherit;
   container-type: inline-size;
@@ -60,12 +61,37 @@
 }
 .scene-board .token .token-hp.warning > span { --token-hp-color: var(--brass); }
 .scene-board .token .token-hp.danger > span { --token-hp-color: var(--red); }
+@media (forced-colors: active) {
+  .scene-board .token .token-hp > span {
+    forced-color-adjust: none;
+    background: conic-gradient(from 118deg, CanvasText calc(var(--token-hp-fill) * .345), Canvas 0 34.5%, transparent 0);
+  }
+  .scene-board .token.selected { outline-color: Highlight; }
+}
 
 .scene-board .token-conditions { top: calc(100% + 5px); }
 .scene-board .token-condition-chip { min-width: 20px; padding-inline: 4px; }
 .scene-board .token-condition-chip svg { vertical-align: middle; }
 /* At overview scale keep the count legible and leave neighbouring tokens clickable. */
 @container board-piece (width < 38px) {
+  /* Leave the full drag targets in place while opening the corners around small portraits. */
+  .scene-board .token-resize-corner:not(:hover) {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+  .scene-board .token-resize-corner:not(:hover)::after {
+    content: "";
+    position: absolute;
+    inset: 1px;
+    border: solid var(--accent-strong);
+    border-width: 2px 0 0 2px;
+    border-top-left-radius: 3px;
+    filter: drop-shadow(0 1px 1px var(--ink));
+  }
+  .scene-board .token-resize-corner.handle-ne::after { rotate: 90deg; }
+  .scene-board .token-resize-corner.handle-se::after { rotate: 180deg; }
+  .scene-board .token-resize-corner.handle-sw::after { rotate: 270deg; }
   .scene-board .token .token-conditions { top: calc(100% + 3px); max-width: none; }
   .scene-board .token .token-condition-chip { display: none; }
   .scene-board .token .token-conditions::after {

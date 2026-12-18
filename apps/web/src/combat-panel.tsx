@@ -1,5 +1,7 @@
 import { nextCombatTurnPosition, combatTurnCombatant } from "./combat-order.js";
-import type { Actor, AuditLog, Combat, CombatAction, CombatLegendaryActionPrompt, Dnd5eSrdCombatVitalsKind, DndRulesMutationUndoDescriptor, Token } from "@open-tabletop/core";
+import type { Actor, AuditLog, Combat, CombatAction, CombatLegendaryActionPrompt, Dnd5eSrdCombatVitalsKind, DndRulesMutationUndoDescriptor, MapAsset, Token } from "@open-tabletop/core";
+import { actorPortraitImage, Portrait } from "./actor-identity.js";
+import { actorHealth } from "./actor-rails.js";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Clock, HeartPulse, Plus, ScrollText, ShieldPlus, Swords, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { actorCombatResource } from "./actor-sheet-data.js";
@@ -10,7 +12,7 @@ import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-car
 import type { EndConcentration } from "./concentration-review.js";
 
 
-export function CombatPanel(props: { campaignId: string; currentUserId: string; sceneId?: string; combat?: Combat; recentCombats: Combat[]; auditLogs: AuditLog[]; actors: Actor[]; tokens: Token[]; onFocusCombatant(combatant: Combat["combatants"][number]): void; onStart(): Promise<void>; onPlanEncounter(): void; onNext(combat: Combat): Promise<void>; onPrevious(combat: Combat): Promise<void>; onEnd(combat: Combat): Promise<void>; onAwardPartyXp(total: number): Promise<void>; onAwardPartyGold(totalGp: number): Promise<void>; onRecordLoot(loot: string, note?: string): Promise<void>; canAwardRewards: boolean; onUpdateCombatant(combat: Combat, combatantId: string, patch: Partial<Combat["combatants"][number]>): Promise<void>; onConfirmAction(combat: Combat, action: CombatAction): Promise<void>; onRejectAction(combat: Combat, action: CombatAction): Promise<void>; onCombatUpdated(combat: Combat): void; onRefresh(): Promise<void>; onStatus(message: string): void; onRulesMutationApplied?(undo: DndRulesMutationUndoDescriptor): void; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; onAdjustVitals(actor: Actor, kind: Dnd5eSrdCombatVitalsKind, amount: number, combat: Combat): Promise<void>; onAddCombatant(combat: Combat, token: Token, initiative: number): Promise<void>; onRemoveCombatant(combat: Combat, combatantId: string): Promise<void>; onSpendLegendaryAction(combat: Combat, prompt: CombatLegendaryActionPrompt, optionName: string, cost: number): Promise<void>; canManage: boolean; canManageEffects: boolean; canPreviewEffects: boolean; canAdjustVitals: boolean; vitalsDisabledReason: string; canManageRoster: boolean; rosterDisabledReason: string; canManageLegendaryActions: boolean; legendaryActionsDisabledReason: string }) {
+export function CombatPanel(props: { campaignId: string; currentUserId: string; sceneId?: string; combat?: Combat; recentCombats: Combat[]; auditLogs: AuditLog[]; actors: Actor[]; tokens: Token[]; portraits: ReadonlyMap<string, MapAsset>; onFocusCombatant(combatant: Combat["combatants"][number]): void; onStart(): Promise<void>; onPlanEncounter(): void; onNext(combat: Combat): Promise<void>; onPrevious(combat: Combat): Promise<void>; onEnd(combat: Combat): Promise<void>; onAwardPartyXp(total: number): Promise<void>; onAwardPartyGold(totalGp: number): Promise<void>; onRecordLoot(loot: string, note?: string): Promise<void>; canAwardRewards: boolean; onUpdateCombatant(combat: Combat, combatantId: string, patch: Partial<Combat["combatants"][number]>): Promise<void>; onConfirmAction(combat: Combat, action: CombatAction): Promise<void>; onRejectAction(combat: Combat, action: CombatAction): Promise<void>; onCombatUpdated(combat: Combat): void; onRefresh(): Promise<void>; onStatus(message: string): void; onRulesMutationApplied?(undo: DndRulesMutationUndoDescriptor): void; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; onAdjustVitals(actor: Actor, kind: Dnd5eSrdCombatVitalsKind, amount: number, combat: Combat): Promise<void>; onAddCombatant(combat: Combat, token: Token, initiative: number): Promise<void>; onRemoveCombatant(combat: Combat, combatantId: string): Promise<void>; onSpendLegendaryAction(combat: Combat, prompt: CombatLegendaryActionPrompt, optionName: string, cost: number): Promise<void>; canManage: boolean; canManageEffects: boolean; canPreviewEffects: boolean; canAdjustVitals: boolean; vitalsDisabledReason: string; canManageRoster: boolean; rosterDisabledReason: string; canManageLegendaryActions: boolean; legendaryActionsDisabledReason: string }) {
   const [expandedCombatantId, setExpandedCombatantId] = useState("");
   const [endConfirmationId, setEndConfirmationId] = useState("");
   const [pendingControls, setPendingControls] = useState<Set<string>>(() => new Set());
@@ -143,10 +145,12 @@ export function CombatPanel(props: { campaignId: string; currentUserId: string; 
               const isTurn = combatant.id === activeCombatant?.id;
               const expanded = expandedCombatantId === combatant.id;
               const actor = combatantActor(combatant);
-              const hp = actor?.data.hp as { current?: number; max?: number } | undefined;
-              const hpRatio = hp && typeof hp.current === "number" && typeof hp.max === "number" && hp.max > 0 ? Math.max(0, Math.min(1, hp.current / hp.max)) : undefined;
+              const token = tokenById.get(combatant.tokenId);
+              const portrait = actorPortraitImage(actor, token, props.portraits);
+              const hp = actorHealth(actor);
+              const hpRatio = hp?.ratio;
               const hpTone = hpRatio === undefined ? "" : hpRatio <= 0.25 ? "danger" : hpRatio <= 0.5 ? "warning" : "healthy";
-              const stateLabel = combatant.defeated ? "Defeated" : combatant.surprised ? (isTurn ? "Surprised turn" : "Surprised") : isTurn ? "Taking turn" : combatant.readiness === "ready" ? "Ready action" : combatant.readiness === "delayed" ? "Delayed" : hp && typeof hp.current === "number" && typeof hp.max === "number" ? `${formatNumber(hp.current)}/${formatNumber(hp.max)} HP` : "Waiting";
+              const stateLabel = combatant.defeated ? "Defeated" : combatant.surprised ? (isTurn ? "Surprised turn" : "Surprised") : isTurn ? "Taking turn" : combatant.readiness === "ready" ? "Ready action" : combatant.readiness === "delayed" ? "Delayed" : hp ? `${formatNumber(hp.current)}/${formatNumber(hp.max)} HP` : "Waiting";
               const readinessPending = pendingControls.has(`combatant:${combatant.id}:readiness`);
               const defeatedPending = pendingControls.has(`combatant:${combatant.id}:defeated`);
               const resourcePending = pendingControls.has(`combatant:${combatant.id}:resource`);
@@ -155,7 +159,7 @@ export function CombatPanel(props: { campaignId: string; currentUserId: string; 
                   <div className="combatant-row-main">
                     <span className="combatant-order" aria-hidden="true">{isTurn ? <ChevronRight size={14} /> : formatNumber(index + 1)}</span>
                     <button className="combatant-focus" type="button" title="Select this token on the board" onClick={() => props.onFocusCombatant(combatant)}>
-                      <span className="party-avatar">{combatant.name.slice(0, 2).toUpperCase()}</span>
+                      <Portrait compact name={combatant.name} src={portrait?.src} adversary={token?.disposition === "hostile"} />
                       <span className="combatant-name">
                         <strong>{combatant.name}</strong>
                         <small>

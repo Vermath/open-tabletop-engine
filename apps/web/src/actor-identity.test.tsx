@@ -1,7 +1,7 @@
 import type { Actor, MapAsset } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ActorPortrait, actorIdentityLabel } from "./actor-identity.js";
+import { ActorPortrait, Portrait, actorIdentityLabel, actorPortraitImage } from "./actor-identity.js";
 
 const createdAt = "2026-06-01T00:00:00Z";
 const actor: Actor = {
@@ -33,6 +33,20 @@ describe("character sheet identity", () => {
       expect(html).not.toContain("<img");
       expect(html).toContain(">VF<");
     }
+  });
+
+  it("looks up a compact portrait within the campaign and only renders the supplied health", () => {
+    const index = new Map([[art.id, { ...art, campaignId: "other" }], [icon.id, icon]]);
+    const portrait = actorPortraitImage(actor, token, index);
+    expect(portrait).toEqual({ src: "blob:staff", assetId: icon.id });
+    expect(actorPortraitImage(undefined, token, index)).toBeUndefined();
+    expect(actorPortraitImage(actor, { ...token, actorId: "other" }, index)).toBeUndefined();
+    const html = renderToStaticMarkup(<Portrait compact name={actor.name} src={portrait?.src} adversary />);
+    expect(html).toContain('class="party-avatar adversary-avatar"');
+    expect(html).toContain('loading="lazy"');
+    expect(html).toContain(">VF<");
+    expect(html).not.toMatch(/party-health|blob:wizard/);
+    expect(renderToStaticMarkup(<Portrait compact name={actor.name} health={0} />)).toContain("--health:0%");
   });
 
   it("shows class and level only when defined, and keeps the NPC designation", () => {

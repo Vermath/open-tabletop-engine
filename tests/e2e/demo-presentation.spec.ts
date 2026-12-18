@@ -26,6 +26,15 @@ test("Explore demo opens the illustrated vault and gives its monsters playable s
   await capture(page, info, "illustrated-gm");
 
   await board.getByRole("button", { name: /token Cinder Sentry$/ }).click();
+  const selected = board.locator(".token.primary-selected");
+  await expect(selected.locator(".token-resize-corner")).toHaveCount(4);
+  await expect.poll(() => selected.evaluate((piece) => {
+    const tag = piece.querySelector(".token-nameplate")!.getBoundingClientRect();
+    return [...piece.querySelectorAll(".token-resize-corner")].every((corner) => {
+      const box = corner.getBoundingClientRect();
+      return box.top >= tag.bottom && box.width >= 10 && box.height >= 10;
+    });
+  })).toBe(true);
   const inspector = page.getByRole("complementary", { name: "Inspector", exact: true });
   await expect(inspector.getByRole("heading", { name: "Cinder Sentry", exact: true })).toBeVisible();
   await expect(inspector.getByText("AC 18", { exact: true })).toBeVisible();
@@ -43,6 +52,9 @@ test("the player seat keeps the illustrated map and owned hero at phone size", a
   await expectEmberTable(page);
   await expect(page.getByRole("button", { name: "Prep", exact: true })).toHaveCount(0);
   const valen = board.getByRole("button", { name: /token Valen Ash$/ });
+  await expect(valen.locator(".token-hp")).toBeVisible();
+  await expect(valen).toHaveAccessibleDescription(/Health \d+%/);
+  await expect(board.locator(".token.hostile .token-hp")).toHaveCount(0);
   await expect.poll(() => board.locator(".scene-map").evaluate((element: HTMLImageElement) =>
     element.complete && element.naturalWidth / element.naturalHeight === 4 / 3)).toBe(true);
   await expect.poll(() => valen.locator(".token-image").evaluate((element: HTMLImageElement) =>

@@ -61,7 +61,10 @@ describe("board token", () => {
     const hidden = render({ hpRatio: 0.5, showVitals: false });
     expect(hidden).toContain(" bloodied");
     expect(hidden).not.toContain("token-hp");
+    expect(hidden).not.toContain("Health 50%");
     const shown = render({ hpRatio: 0.5, showVitals: true });
+    expect(shown).toMatch(/token-condition-description" id="[^"]+">Health 50%/);
+    expect(shown).toMatch(/aria-describedby="board-help [^"]+"/);
     expect(shown).toContain('<span class="token-hp warning" aria-hidden="true"><span style="--token-hp-fill:50%"></span></span>');
     expect(render({ hpRatio: 0.2, showVitals: true })).toContain('class="token-hp danger"');
     expect(render({ hpRatio: 0.9, showVitals: true })).toContain('class="token-hp healthy"');

@@ -34,7 +34,8 @@ import type { BoardTokenFrameChange, UndoBoardMove } from "./board-history.js";
 import { computeTokenMovements, formatGridDistance } from "./board-animation.js";
 import { scenePointFromClient } from "./board-geometry.js";
 import { activeSceneAnnotations, nextAnnotationExpiryMs } from "./annotation-expiry.js";
-import { actorConditionLabels, actorHitPoints } from "./actor-sheet-data.js";
+import { actorConditionLabels } from "./actor-sheet-data.js";
+import { actorHealth, canShowVitals } from "./actor-rails.js";
 import { templateTargets, tokenCenter } from "@open-tabletop/core";
 export { tokenCenter };
 import { aimArea, type TemplateBrush } from "./templates/aim.js";
@@ -1632,9 +1633,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         const activeLayerToken = activeLayerTokenIds.has(token.id);
         const canResize = props.canResizeToken && selected && activeLayerToken && !calibrationActive && !props.fogBrushMode && !props.annotationTool;
         const linkedActor = token.actorId ? actorById.get(token.actorId) : undefined;
-        const tokenHp = linkedActor?.data.hp as { current?: number; max?: number } | undefined;
-        const tokenHpRatio = tokenHp && typeof tokenHp.current === "number" && typeof tokenHp.max === "number" && tokenHp.max > 0 ? Math.max(0, Math.min(1, tokenHp.current / tokenHp.max)) : undefined;
-        const showTokenVitals = tokenHpRatio !== undefined && (props.canSeeAllVitals || token.ownerUserIds?.includes(props.boardCurrentUserId));
+        const tokenHpRatio = actorHealth(linkedActor)?.ratio;
+        const showTokenVitals = tokenHpRatio !== undefined && canShowVitals(linkedActor, token, props.boardCurrentUserId, props.canSeeAllVitals);
         const tokenConditionEntries = [...(token.conditions ?? []).map((condition) => condition.name), ...(linkedActor ? actorConditionLabels(linkedActor) : [])];
         const auras = token.auras?.length ? displayAuras(props.scene, token) : undefined;
         const isCurrentTurn = currentTurnTokenIdSet.has(token.id);
@@ -1661,7 +1661,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
             rotation={token.rotation}
             elevation={token.elevation ?? 0}
             hpRatio={tokenHpRatio}
-            showVitals={Boolean(showTokenVitals)}
+            showVitals={showTokenVitals}
             conditions={JSON.stringify(tokenConditionEntries)}
             readOnly={Boolean(props.readOnly)}
             canMove={props.canMoveToken}

@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { expectEmberTable } from "./table-seats.js";
+import { selectInspectorPanel } from "./inspector-navigation.js";
 
 async function openDetails(details: Locator) {
   const summary = details.locator(":scope > summary");
@@ -184,4 +185,19 @@ test("a new GM can replay a lost Ember Vault creation response and open the play
     await expect(page.getByRole("button", { name: new RegExp(`^${name}, initiative`) })).toBeVisible();
   }
   await expect(board.locator(".token-image")).toHaveCount(5);
+  await selectInspectorPanel(page, "Combat");
+  const order = page.getByRole("list", { name: "Initiative order" });
+  const faces = order.locator(".party-avatar img");
+  await expect(faces).toHaveCount(5);
+  await faces.last().scrollIntoViewIfNeeded();
+  await expect.poll(() => faces.evaluateAll((images: HTMLImageElement[]) => images.every((image) => image.complete && image.naturalWidth > 0))).toBe(true);
+  if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("initiative-portraits.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const show = page.getByRole("button", { name: "Show inspector", exact: true });
+  if (await show.isVisible()) await show.click();
+  await expect(order).toBeVisible();
+  await expect.poll(() => order.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(order.locator(".combatant-hp").first()).toHaveCSS("outline-style", "solid");
+  if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("initiative-contrast-phone.png") });
 });

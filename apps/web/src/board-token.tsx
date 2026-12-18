@@ -94,8 +94,13 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
   const conditionEntries = rawConditions.length > 1
     ? [...new Map(rawConditions.map((label) => [label.toLowerCase(), label])).values()] : rawConditions;
   const descriptionId = useId();
-  const conditionDescription = conditionEntries.length || props.auraDescription ? descriptionId : undefined;
-  const summary = [conditionEntries.join(", "), props.auraDescription && (props.auraCount === 1 ? "Aura " : "Auras ") + props.auraDescription].filter(Boolean).join(". ");
+  const health = props.showVitals && hpRatio !== undefined ? Math.round(hpRatio * 100) + "%" : undefined;
+  const summary = [
+    conditionEntries.join(", "),
+    props.auraDescription && (props.auraCount === 1 ? "Aura " : "Auras ") + props.auraDescription,
+    health && "Health " + health,
+  ].filter(Boolean).join(". ");
+  const conditionDescription = summary ? descriptionId : undefined;
   const hint = props.readOnly ? props.name : props.movementLocked ? "Movement locked by the GM" : !props.canMove
     ? "Token movement requires token.move" : "Arrow keys move; Shift moves 1 px; right-click for token actions";
   return (
@@ -144,7 +149,7 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
       )}
       {props.showVitals && (
         <span className={`token-hp ${tokenHpTone}`} aria-hidden="true">
-          <span style={{ "--token-hp-fill": `${Math.round((hpRatio ?? 0) * 100)}%` } as CSSProperties} />
+          <span style={{ "--token-hp-fill": health } as CSSProperties} />
         </span>
       )}
       {(isCurrentTurn || isNextTurn) && <span className={`token-turn-ring ${isCurrentTurn ? "current" : "next"}`} aria-hidden="true" />}
