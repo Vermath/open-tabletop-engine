@@ -123,9 +123,13 @@ function SceneTabs({
     // Only scroll this strip. A deep link must not move the board or the page.
     const reveal = () => {
       if (!strip.clientWidth || strip.scrollWidth <= strip.clientWidth) return;
+      // Keyboard navigation moves focus without changing scenes. A late
+      // measurement must keep that control in view until focus leaves the strip.
+      const focused = strip.ownerDocument.activeElement;
+      const target = focused && strip.contains(focused) ? focused : button;
       const viewport = strip.getBoundingClientRect();
-      const selected = button.getBoundingClientRect();
-      const link = strip.querySelector(".workspace-link")?.getBoundingClientRect();
+      const selected = target.getBoundingClientRect();
+      const link = target === button ? strip.querySelector(".workspace-link")?.getBoundingClientRect() : undefined;
       const end = link && link.right - selected.left <= viewport.width ? link.right : selected.right;
       // Scroll offsets are rounded to device pixels. Round outward so a fractional edge isn't left clipped.
       if (selected.left < viewport.left) strip.scrollLeft += Math.floor(selected.left - viewport.left);
