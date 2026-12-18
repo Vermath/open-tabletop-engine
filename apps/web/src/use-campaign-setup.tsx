@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiPost, loadOrganizationInvites, type InviteCreateInfo, type Snapshot } from "./api.js";
 import type { InspectorTab } from "./workspace-navigation.js";
 import { campaignPermissionTemplates } from "./admin-data.js";
-import { campaignSetupDraftStorageKey, clearCampaignSetupDraft, defaultCampaignSetupDraft, loadCampaignSetupDraft, saveCampaignSetupDraft, type CampaignSetupDraftInput, type CampaignSetupDraftScope, type CampaignSetupIdempotencyKeys, type CampaignSetupProgress } from "./campaign-setup-state.js";
+import { campaignSetupDraftStorageKey, defaultCampaignSetupDraft, openCampaignSetupDraft, setupStorageConflict, setupStorageUnavailable, type CampaignSetupDraftInput, type CampaignSetupDraftScope, type CampaignSetupIdempotencyKeys, type CampaignSetupProgress } from "./campaign-setup-state.js";
 import { CampaignSetupSteps } from "./campaign-setup-steps.js";
 import { isAbortError } from "./ai-agent-event-utils.js";
 import type { ManageCategoryId, WorkspaceMode } from "./workspace-types.js";
@@ -43,6 +43,7 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
   const [isCreatingCampaignSetup, setIsCreatingCampaignSetup] = useState(false);
   const [campaignSetupRecoveryPending, setCampaignSetupRecoveryPending] = useState(false);
   const [campaignSetupDraftNotice, setCampaignSetupDraftNotice] = useState("");
+  const setupDraftStore = useRef<ReturnType<typeof openCampaignSetupDraft> | null>(null);
   const [loadedCampaignSetupDraftKey, setLoadedCampaignSetupDraftKey] = useState("");
   const [campaignSetupDirty, setCampaignSetupDirty] = useState(false);
   const campaignSetupBusyRef = useRef(false);
@@ -57,8 +58,12 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
 
   useEffect(() => {
     if (!snapshotReady || campaignSetupBusyRef.current || !campaignSetupDraftScope || !campaignSetupDraftKey || loadedCampaignSetupDraftKey === campaignSetupDraftKey) return;
-    const restored = loadCampaignSetupDraft(window.localStorage, campaignSetupDraftScope);
+    setupDraftStore.current = openCampaignSetupDraft(campaignSetupDraftScope);
+    const restored = setupDraftStore.current.initial;
     if (restored.status !== "ready") {
+      campaignSetupIdempotencyRef.current = null;
+      campaignSetupProgressRef.current = null;
+      setCampaignSetupRecoveryPending(false);
       resetCampaignSetupDraft();
       if (restored.status !== "missing") setCampaignSetupDraftNotice(restored.message);
       setLoadedCampaignSetupDraftKey(campaignSetupDraftKey);
@@ -117,10 +122,6 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
     setupDefaultsAppliedRef.current = "";
   }
 
-  function currentCampaignSetupDraftScope(): CampaignSetupDraftScope | undefined {
-    return campaignSetupDraftScope;
-  }
-
   function currentCampaignSetupDraft(progress = campaignSetupProgressRef.current, idempotencyKeys = campaignSetupIdempotencyRef.current): CampaignSetupDraftInput {
     return {
       ...campaignSetupForm,
@@ -130,14 +131,14 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
   }
 
   function persistCampaignSetupDraft(progress = campaignSetupProgressRef.current) {
-    const scope = currentCampaignSetupDraftScope();
-    if (scope) saveCampaignSetupDraft(window.localStorage, scope, currentCampaignSetupDraft(progress));
-  }
-
-  function clearCampaignSetupDraftScopes(progress = campaignSetupProgressRef.current) {
-    const scope = currentCampaignSetupDraftScope();
-    if (!scope) return;
-    for (const scopedCampaignId of new Set([scope.campaignId, progress?.draftScopeCampaignId, progress?.campaign.id].filter((value): value is string => Boolean(value)))) clearCampaignSetupDraft(window.localStorage, { ...scope, campaignId: scopedCampaignId });
+    const store = setupDraftStore.current;
+    if (!store || loadedCampaignSetupDraftKey !== campaignSetupDraftKey) return;
+    const result = store.save(currentCampaignSetupDraft(progress));
+    if (result === "failed") setCampaignSetupDraftNotice(setupStorageUnavailable);
+    if (result === "conflict" && (store.initial.status === "ready" || store.initial.status === "missing")) {
+      setCampaignSetupDraftNotice(setupStorageConflict);
+    }
+    if (result === "saved") setCampaignSetupDraftNotice((notice) => notice === setupStorageUnavailable ? "" : notice);
   }
 
   function updateCampaignSetupDraft(patch: Partial<CampaignSetupDraftInput>) {
@@ -147,11 +148,15 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
   }
 
   function discardCampaignSetupDraft() {
-    clearCampaignSetupDraftScopes();
+    const result = setupDraftStore.current?.clear();
+    if (result === "conflict") {
+      setCampaignSetupDraftNotice(setupStorageConflict);
+      return;
+    }
     invalidateCampaignSetupProgress();
     resetCampaignSetupDraft();
-    setCampaignSetupDirty(false);
-    setStatus("Campaign setup draft cleared");
+    if (result === "failed") setCampaignSetupDraftNotice(setupStorageUnavailable);
+    setStatus(result === "idle" ? "Campaign setup draft cleared" : "Setup reset in this tab. Could not clear device storage.");
   }
 
   function invalidateCampaignSetupProgress() {
@@ -190,7 +195,7 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
   async function keepCampaignSetupAsIs() {
     const progress = campaignSetupProgressRef.current;
     if (!progress) return;
-    clearCampaignSetupDraftScopes(progress);
+    setupDraftStore.current?.clear();
     const setupInvite = progress.invite;
     const hasSetupInvite = Boolean(setupInvite || progress.inviteCreatedWithoutLink);
     const targetSceneId = progress.scene?.id ?? "";
@@ -269,7 +274,7 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
           ...(setupStarterAdventure ? { starterAdventure: setupStarterAdventure } : {})
         }, { signal: controller.signal, idempotencyKey: setupIdempotencyKeys.campaign });
         if (!setupRequestIsCurrent()) return;
-        progress = { key: progressKey, organizationId: activeOrganizationId, userId: currentUserId, campaign, draftScopeCampaignId: currentCampaignSetupDraftScope()?.campaignId, onboardingCreated: setupStarterContent };
+        progress = { key: progressKey, organizationId: activeOrganizationId, userId: currentUserId, campaign, draftScopeCampaignId: campaignSetupDraftScope?.campaignId, onboardingCreated: setupStarterContent };
         campaignSetupProgressRef.current = progress;
         persistCampaignSetupDraft(progress);
       } else {
@@ -341,8 +346,6 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
       }
       const setupInvite = progress.invite;
       const hasSetupInvite = Boolean(setupInvite || progress.inviteCreatedWithoutLink);
-      const targetDraftScope = { organizationId: activeOrganizationId, userId: currentUserId, campaignId: campaign.id } satisfies CampaignSetupDraftScope;
-      saveCampaignSetupDraft(window.localStorage, targetDraftScope, currentCampaignSetupDraft(progress));
       selectWorkspaceContext(campaign.id, progress.scene?.id ?? "", currentUserId, { preserveCampaignSetup: true });
       campaignSetupProgressRef.current = progress;
       showSetupInvite(progress);
@@ -360,7 +363,7 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
       } else {
         resetWorkspaceNavigation("prep", setupStarterContent ? "sessions" : "content");
       }
-      clearCampaignSetupDraftScopes(progress);
+      setupDraftStore.current?.clear();
       campaignSetupProgressRef.current = null;
       campaignSetupIdempotencyRef.current = null;
       resetCampaignSetupDraft();

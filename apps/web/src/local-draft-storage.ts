@@ -57,20 +57,19 @@ function encodeLocalDraft<T>(value: T): string {
 export type DraftWriteStatus = "idle" | "saved" | "failed" | "conflict";
 
 /** Compare the exact copy a user reviewed. Do not reparse the whole draft on every keystroke. */
-export function openDraftCopy<T>(key: string | undefined, storage: DraftStorage | undefined = browserStorage()) {
+export function openDeviceCopy(key: string | undefined, storage: DraftStorage | undefined = browserStorage()) {
   function read() {
     if (!key || !storage) return;
     try { return storage.getItem(key); } catch { return; }
   }
   let expected = read();
-  function change(value?: T): DraftWriteStatus {
+  function change(encoded: string | null): DraftWriteStatus {
     if (!key) return "idle";
     if (!storage || expected === undefined) return "failed";
     const latest = read();
     if (latest === undefined) return "failed";
     if (latest !== expected) return "conflict";
     try {
-      const encoded = value === undefined ? null : encodeLocalDraft(value);
       if (encoded === null) storage.removeItem(key);
       else storage.setItem(key, encoded);
       if (read() !== encoded) return "failed";
@@ -78,7 +77,17 @@ export function openDraftCopy<T>(key: string | undefined, storage: DraftStorage 
       return encoded === null ? "idle" : "saved";
     } catch { return "failed"; }
   }
-  return { key, initial: decodeLocalDraft<T>(expected ?? null), change, unchanged: () => expected !== undefined && read() === expected };
+  return { key, initial: expected, change, unchanged: () => expected !== undefined && read() === expected };
+}
+
+export function openDraftCopy<T>(key: string | undefined, storage?: DraftStorage) {
+  const copy = openDeviceCopy(key, storage);
+  function change(value?: T): DraftWriteStatus {
+    if (!key) return "idle";
+    try { return copy.change(value === undefined ? null : encodeLocalDraft(value)); }
+    catch { return "failed"; }
+  }
+  return { ...copy, initial: decodeLocalDraft<T>(copy.initial ?? null), change };
 }
 
 export function writeLocalDraft<T>(key: string, value: T, storage: DraftStorage | undefined = browserStorage()): boolean {
