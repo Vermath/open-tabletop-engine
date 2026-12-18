@@ -19,3 +19,20 @@ export function campaignActorOwnerUserId(
   }
   return { ok: true, value: ownerUserId };
 }
+
+/** Resolve a batch once, retaining the first in-campaign record for each actor. */
+export function campaignActorsById(actors: readonly Actor[], campaignId: string, ids: ReadonlySet<string>): Map<string, Actor> {
+  const selected = new Map<string, Actor>();
+  if (!ids.size) return selected;
+  for (const actor of actors) {
+    if (actor.campaignId !== campaignId || !ids.has(actor.id) || selected.has(actor.id)) continue;
+    selected.set(actor.id, actor);
+    if (selected.size === ids.size) break;
+  }
+  return selected;
+}
+
+export function campaignActorsInOrder(actors: readonly Actor[], campaignId: string, ids: ReadonlySet<string>): Actor[] {
+  const selected = campaignActorsById(actors, campaignId, ids);
+  return [...ids].map((id) => selected.get(id)).filter((actor): actor is Actor => actor !== undefined);
+}

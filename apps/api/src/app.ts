@@ -1,10 +1,26 @@
+import {
+  appendCombatantConditions,
+  normalizeCombatantConditionList,
+  combatantConditionBase,
+  syncDnd5eSrdResolvedConditionToCombat,
+  syncDnd5eSrdEffectLifecycleToCombat,
+  syncCombatDefeatedFromActorIds
+} from "./combat-actor-sync.js";
+import {
+  systemRollTargetActorIds,
+  normalizeSystemRollWeaponMasteryUse,
+  dnd5eSrdRollModeLabelSuffix,
+  dnd5eSrdCommitInputMessage,
+  dnd5eSrdResolutionWithConcentrationCleanups
+} from "./actor-action-resolution.js";
+import { registerControlledCreatureRoutes } from "./controlled-creature-routes.js";
 import { createPreparedPreviewReader } from "./prepared-preview.js";
 import { type SystemActorRollBody, type FairActionRollResult, type VerifiedActorRoll, verifyPreparedActorRoll, reviewedRollConflict, sameReviewedRolls } from "./prepared-actor-roll.js";
 import { registerCharacterReviewRoutes } from "./character-review-routes.js";
 import { registerActorCompendiumRoutes } from "./actor-compendium-routes.js";
 import { registerActorConditionRoutes } from "./actor-condition-routes.js";
 import { registerCompendiumRoutes, registerCustomContentRoutes } from "./compendium-routes.js";
-import { findSystemActor, campaignActorOwnerUserId } from "./system-actor-access.js";
+import { campaignActorsInOrder, findSystemActor, campaignActorOwnerUserId } from "./system-actor-access.js";
 import { systemRuntimeInfo, registeredSystemDetails } from "./system-details.js";
 import { registerSystemRoutes, registerSystemInstallRoutes } from "./system-routes.js";
 import { registerCharacterRoutes, registerCharacterImportRoutes } from "./character-routes.js";
@@ -271,16 +287,7 @@ import type {
 import type { CampaignRulesProfile, CharacterTransfer, UserPreferences } from "@open-tabletop/core";
 import type { CalculationOverride, WorldRecord, WorldRelation } from "@open-tabletop/core";
 import type {
-  DndControlledCreatureActionHandoff,
-  DndControlledCreatureCommandRequest,
-  DndControlledCreatureConcentrationEndRequest,
-  DndControlledCreatureConfirmRequest,
-  DndControlledCreatureCreateRequest,
-  DndControlledCreatureEndRequest,
-  DndControlledCreatureMutationResult,
-  DndControlledCreaturePreview,
   DndControlledCreatureRecord,
-  DndControlledCreatureRevisionSet
 } from "@open-tabletop/core";
 import type { Dnd5eSrdCombatantSyncMutationResult, Dnd5eSrdCombatVitalsMutationResult, Dnd5eSrdCombatVitalsRequest, Dnd5eSrdCriticalOutcome, Dnd5eSrdPendingAdvancement, DndRulesMutation } from "@open-tabletop/core";
 import type { Dnd5eLootData } from "@open-tabletop/core";
@@ -300,9 +307,7 @@ import {
   dnd5eSrdCanMulticlassInto,
   dnd5eSrdClassHitDieSize,
   dnd5eSrdSubclassOptionsForActor,
-  dnd5eSrdConcentrationCleanupActorUpdates,
   dndControlledCreatureActionHandoff,
-  dndControlledCreatureHandoffRequestErrors,
   dndControlledCreatureHandoffWithPreparation,
   dnd5eSrdGeneralFeats,
   grantDnd5eSrdHeroicInspiration,
@@ -330,7 +335,6 @@ import {
   type EncounterThreatSelection,
   type RulesActionResolutionResult,
   type RulesSaveOutcome,
-  type Dnd5eSrdWeaponMasteryUse,
   type Dnd5eSrdTacticalMindCheck,
   type SystemActionUseResult,
   type SystemRestOptions,
@@ -355,7 +359,7 @@ import {
 import { DND_5E_SRD_VERSION } from "@open-tabletop/system-sdk";
 import { dnd5eSrdInitiativeMode } from "@open-tabletop/system-sdk";
 import { previewDnd5eSrdSpellPreparation } from "@open-tabletop/system-sdk";
-import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration, type Dnd5eSrdEffectLifecycleResult } from "@open-tabletop/system-sdk";
+import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration } from "@open-tabletop/system-sdk";
 import type { SystemManifest } from "@open-tabletop/system-sdk";
 import { dnd5eCustomMonsterActorData } from "@open-tabletop/system-sdk";
 import {
@@ -417,7 +421,7 @@ import { deliverEmailMessage, emailWebhookUrl } from "./email-outbox.js";
 import { normalizeOperatorTargetSetHash, operatorTargetSetHash } from "./operator-mutation.js";
 import { aiProviderConfiguration, aiRetentionExpiresAt, annotateAiToolOutput, normalizeAiCampaignPolicyInput, resolveAiInstallationPolicy, resolveEffectiveAiPolicy, validateAiContextScopes } from "./ai-safety.js";
 import { measureScenePath, type CoverLevel, type DifficultTerrainRegion, type SceneCoverOverride, type ScenePathMeasurement } from "@open-tabletop/core";
-import { buildDndControlledCreaturePreview, commandDndControlledCreature, confirmDndControlledCreature, controlledCreatureConcentrationReplacementActors, controlledCreatureLifecycleRevisions, controlledCreatureRevisionMismatch, dndControlledCreatureEntries, emptyDndControlledCreatureRevisions, endDndControlledCreatureRecord, mergeDndControlledCreatureRevisions, type ControlledCreatureRevisionMismatch } from "./dnd-controlled-creatures.js";
+import { dndControlledCreatureEntries } from "./dnd-controlled-creatures.js";
 import { DND_CHARACTER_REVIEW_DATA_KEY, dndCharacterIsApproved } from "./dnd-character-review.js";
 import { migrateDnd5eSrdStoredArmorClassIntent } from "./dnd-armor-class-intent.js";
 import { campaignWebhookEnvelope, campaignWebhookEnvelopeFromDelivery, campaignWebhookEventTypes, campaignWebhookSignedRequest, createCampaignWebhookTransport, isCampaignWebhookEventType, type CampaignWebhookTransport, type CampaignWebhookTransportResult } from "./campaign-webhooks.js";
@@ -724,18 +728,6 @@ interface CombatEffectScheduleBody {
   preparedPreviewKey?: unknown;
 }
 
-interface PreparedControlledCreatureAction extends VerifiedActorRoll {
-  handoff: DndControlledCreatureActionHandoff;
-}
-
-interface AppliedPreparedControlledCreatureAction {
-  state: EngineState;
-  resolution: RulesActionResolutionResult;
-  sourceActorId: string;
-  updatedActorIds: string[];
-  rolls: DiceRoll[];
-  chatMessages: ChatMessage[];
-}
 interface Dnd5eSpellHelperPreviewBody {
   casterActorId?: unknown;
   spellId?: unknown;
@@ -8723,235 +8715,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   registerCalculationOverrideRoutes(app, contentRoutes);
 
-  app.get<{ Params: { campaignId: string; systemId: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/controlled-creatures", async (request, reply) => {
-    if (request.params.systemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Controlled-creature lifecycles are D&D 5.5e-specific");
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    return {
-      records: dndControlledCreatureEntries(store.state, request.params.campaignId)
-        .filter(({ actor, record }) => record.controllerUserId === userId || record.ownerUserId === userId || canReadActorPrivateData(store, userId, actor.campaignId, actor))
-        .map(({ actor, record }) => ({ actor: actorPayloadForUser(store, userId, actor), record, requiredRevisions: controlledCreatureLifecycleRevisions(store.state, actor) })),
-    };
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string }; Body: DndControlledCreatureCreateRequest }>("/api/v1/campaigns/:campaignId/systems/:systemId/controlled-creatures/preview", async (request, reply): Promise<DndControlledCreaturePreview | FastifyReply> => {
-    if (request.params.systemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Controlled-creature lifecycles are D&D 5.5e-specific");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, request.params.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    const parsed = controlledCreatureCreateRequest(request.body);
-    if (!parsed) return badRequest(reply, "Controlled-creature request is incomplete");
-    const authorized = authorizeControlledCreaturePreparation(store, userId, request.params.campaignId, parsed);
-    if (authorized !== true) return forbidden(reply, authorized);
-    if (parsed.originatingAction) {
-      const reviewed = preparedControlledCreatureAction(store, request.headers, userId, request.params.campaignId, parsed);
-      if ("error" in reviewed) return conflict(reply, reviewed.error);
-    }
-    return buildDndControlledCreaturePreview(store.state, request.params.campaignId, parsed);
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string }; Body: DndControlledCreatureConfirmRequest }>("/api/v1/campaigns/:campaignId/systems/:systemId/controlled-creatures", async (request, reply): Promise<DndControlledCreatureMutationResult | FastifyReply> => {
-    if (request.params.systemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Controlled-creature lifecycles are D&D 5.5e-specific");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Controlled-creature confirmation requires an Idempotency-Key header");
-    const parsed = controlledCreatureConfirmRequest(request.body);
-    if (!parsed) return badRequest(reply, "Controlled-creature confirmation is incomplete");
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, request.params.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    const authorized = authorizeControlledCreaturePreparation(store, userId, request.params.campaignId, parsed.request);
-    if (authorized !== true) return forbidden(reply, authorized);
-    const reviewedAction = parsed.request.originatingAction
-      ? preparedControlledCreatureAction(store, request.headers, userId, request.params.campaignId, parsed.request)
-      : undefined;
-    if (reviewedAction && "error" in reviewedAction) return conflict(reply, reviewedAction.error);
-    if (parsed.request.originatingAction && store.state.auditLogs.some((log) => log.campaignId === request.params.campaignId
-      && (log.action === "actor.controlledCreatureCreated" || log.action === "actor.controlledCreatureTransformed")
-      && isRecord(log.after)
-      && log.after.preparedPreviewKey === parsed.request.originatingAction?.preparedPreviewKey)) {
-      return conflict(reply, "This prepared controlled-creature action was already confirmed");
-    }
-    const preview = buildDndControlledCreaturePreview(store.state, request.params.campaignId, parsed.request);
-    if (!preview.ready) return reply.code(409).send({ error: "manual_review_required", message: preview.summary, preview });
-    if (parsed.previewToken !== preview.previewToken) return reply.code(409).send({ error: "stale_preview", message: "Controlled-creature preview changed. Review and confirm again.", preview });
-    const mismatch = controlledCreatureRevisionMismatch(store.state, parsed.expectedUpdatedAt, preview.requiredRevisions);
-    if (mismatch) return controlledCreatureStaleWrite(reply, mismatch);
-    const replacementActors = controlledCreatureConcentrationReplacementActors(store.state, request.params.campaignId, parsed.request);
-    const replacementEntries = dndControlledCreatureEntries(store.state, request.params.campaignId).filter(({ actor }) => replacementActors.some((candidate) => candidate.id === actor.id));
-    if (replacementEntries.some(({ actor, record }) => record.controllerUserId !== userId && record.ownerUserId !== userId && !canUpdateActorForUser(store, userId, actor))) return forbidden(reply, "Missing permission for a concentration-linked controlled creature");
-    if (reviewedAction && "value" in reviewedAction) {
-      const activeCombat = store.state.combats.find((candidate) => candidate.campaignId === request.params.campaignId && candidate.active);
-      const mismatch = reviewedRollConflict(store.state, request.params.campaignId, reviewedAction.value, activeCombat);
-      if (mismatch) return conflict(reply, mismatch);
-    }
-
-    let nextState = structuredClone(store.state);
-    let appliedAction: AppliedPreparedControlledCreatureAction | undefined;
-    if (reviewedAction && "value" in reviewedAction) {
-      try {
-        appliedAction = applyPreparedControlledCreatureAction(nextState, request.params.campaignId, userId, reviewedAction.value);
-        nextState = appliedAction.state;
-      } catch (error) {
-        return conflict(reply, error instanceof Error ? error.message : "Prepared D&D action could not be committed");
-      }
-      const unauthorizedActorId = appliedAction.updatedActorIds.find((actorId) => {
-        const currentActor = store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === request.params.campaignId);
-        return currentActor && !canUpdateActorForUser(store, userId, currentActor);
-      });
-      if (unauthorizedActorId) return forbidden(reply, "Missing permission: actor.update");
-    }
-    const cleanupResults: DndControlledCreatureMutationResult[] = [];
-    for (const replacement of controlledCreatureConcentrationReplacementActors(nextState, request.params.campaignId, parsed.request)) {
-      cleanupResults.push(endDndControlledCreatureRecord(nextState, replacement, "concentration_ended"));
-    }
-    let primaryResult: DndControlledCreatureMutationResult;
-    try {
-      primaryResult = confirmDndControlledCreature(nextState, request.params.campaignId, parsed);
-    } catch (error) {
-      return conflict(reply, error instanceof Error ? error.message : "Controlled-creature confirmation could not be completed");
-    }
-    if (appliedAction) {
-      const sourceActor = nextState.actors.find((candidate) => candidate.id === appliedAction?.sourceActorId && candidate.campaignId === request.params.campaignId);
-      if (sourceActor && !primaryResult.actors.some((candidate) => candidate.id === sourceActor.id)) primaryResult.actors.push(sourceActor);
-    }
-    const result = mergeControlledCreatureMutationResults(primaryResult, cleanupResults);
-    nextState.auditLogs.push(createTimestamped("audit", { campaignId: request.params.campaignId, actorUserId: userId, actorType: "user" as const, action: result.action === "transformed" ? "actor.controlledCreatureTransformed" : "actor.controlledCreatureCreated", targetType: "actor", targetId: primaryResult.records[0]?.linkedActorId, before: { previewToken: parsed.previewToken, expectedUpdatedAt: parsed.expectedUpdatedAt }, after: { action: result.action, recordIds: result.records.map((record) => record.id), actorIds: result.records.map((record) => record.linkedActorId), tokenIds: result.records.flatMap((record) => record.linkedTokenIds), ...(parsed.request.originatingAction ? { preparedPreviewKey: parsed.request.originatingAction.preparedPreviewKey, originatingAction: parsed.request.originatingAction } : {}) } }));
-    store.replace(nextState);
-    for (const cleanup of cleanupResults) broadcastControlledCreatureMutation(broadcast, userId, cleanup);
-    broadcastControlledCreatureMutation(broadcast, userId, primaryResult);
-    if (appliedAction) {
-      const sourceActor = store.state.actors.find((candidate) => candidate.id === appliedAction?.sourceActorId && candidate.campaignId === request.params.campaignId);
-      if (sourceActor && !primaryResult.actors.some((candidate) => candidate.id === sourceActor.id)) broadcastActorUpdated(broadcast, sourceActor);
-      for (const roll of appliedAction.rolls) broadcast(createEvent({ campaignId: roll.campaignId, type: "dice.roll.created", actorUserId: userId, targetId: roll.id, payload: roll }));
-      for (const message of appliedAction.chatMessages) broadcast(createEvent({ campaignId: message.campaignId, type: "chat.message.created", actorUserId: userId, targetId: message.id, payload: message }));
-    }
-    return controlledCreatureMutationPayload(store, userId, result);
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string; actorId: string }; Body: DndControlledCreatureCommandRequest }>("/api/v1/campaigns/:campaignId/systems/:systemId/controlled-creatures/:actorId/command", async (request, reply): Promise<DndControlledCreatureMutationResult | FastifyReply> => {
-    if (request.params.systemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Controlled-creature lifecycles are D&D 5.5e-specific");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const lifecycleAccess = requireControlledCreatureLifecycleAccess(store, reply, request.headers, userId, request.params.campaignId);
-    if (lifecycleAccess !== true) return lifecycleAccess;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Controlled-creature commands require an Idempotency-Key header");
-    if (!controlledCreatureRevisionSet(request.body?.expectedUpdatedAt)) return badRequest(reply, "expectedUpdatedAt must contain every controlled-creature revision collection");
-    if (request.body.note !== undefined && (typeof request.body.note !== "string" || request.body.note.length > 500)) return badRequest(reply, "Command note must be 500 characters or fewer");
-    const actor = store.state.actors.find((candidate) => candidate.id === request.params.actorId && candidate.campaignId === request.params.campaignId);
-    if (!actor) return notFound(reply, "Controlled creature not found");
-    const entry = dndControlledCreatureEntries(store.state, request.params.campaignId).find((candidate) => candidate.actor.id === actor.id);
-    if (!entry || entry.record.status !== "active") return conflict(reply, "Controlled creature is not active");
-    if (entry.record.controllerUserId !== userId && !canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Only the controller or an actor editor can command this creature");
-    const required = controlledCreatureLifecycleRevisions(store.state, actor);
-    const actorOnly = emptyDndControlledCreatureRevisions();
-    actorOnly.actors[actor.id] = required.actors[actor.id]!;
-    const mismatch = controlledCreatureRevisionMismatch(store.state, request.body.expectedUpdatedAt, actorOnly);
-    if (mismatch) return controlledCreatureStaleWrite(reply, mismatch);
-    const result = commandDndControlledCreature(actor, userId, request.body);
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "actor.controlledCreatureCommanded", targetType: "actor", targetId: actor.id, before: { updatedAt: required.actors[actor.id] }, after: result.records[0]?.lastCommand });
-    store.save();
-    broadcastControlledCreatureMutation(broadcast, userId, result);
-    return controlledCreatureMutationPayload(store, userId, result);
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string; actorId: string }; Body: DndControlledCreatureEndRequest }>("/api/v1/campaigns/:campaignId/systems/:systemId/controlled-creatures/:actorId/end", async (request, reply): Promise<DndControlledCreatureMutationResult | FastifyReply> => {
-    if (request.params.systemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Controlled-creature lifecycles are D&D 5.5e-specific");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const lifecycleAccess = requireControlledCreatureLifecycleAccess(store, reply, request.headers, userId, request.params.campaignId);
-    if (lifecycleAccess !== true) return lifecycleAccess;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Controlled-creature cleanup requires an Idempotency-Key header");
-    if (!controlledCreatureRevisionSet(request.body?.expectedUpdatedAt)) return badRequest(reply, "expectedUpdatedAt must contain every controlled-creature revision collection");
-    if (request.body.reason !== "dismissed" && request.body.reason !== "expired") return badRequest(reply, "Cleanup reason must be dismissed or expired");
-    const actor = store.state.actors.find((candidate) => candidate.id === request.params.actorId && candidate.campaignId === request.params.campaignId);
-    if (!actor) return notFound(reply, "Controlled creature not found");
-    const entry = dndControlledCreatureEntries(store.state, request.params.campaignId).find((candidate) => candidate.actor.id === actor.id);
-    if (!entry || entry.record.status !== "active") return conflict(reply, "Controlled creature is not active");
-    if (entry.record.controllerUserId !== userId && entry.record.ownerUserId !== userId && !canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Only the controller, owner, or an actor editor can end this lifecycle");
-    const required = controlledCreatureLifecycleRevisions(store.state, actor);
-    const mismatch = controlledCreatureRevisionMismatch(store.state, request.body.expectedUpdatedAt, required);
-    if (mismatch) return controlledCreatureStaleWrite(reply, mismatch);
-    let result: DndControlledCreatureMutationResult;
-    try {
-      result = endDndControlledCreatureRecord(store.state, actor, request.body.reason);
-    } catch (error) {
-      return conflict(reply, error instanceof Error ? error.message : "Controlled-creature cleanup could not be completed");
-    }
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: request.body.reason === "expired" ? "actor.controlledCreatureExpired" : result.action === "reverted" ? "actor.controlledCreatureReverted" : "actor.controlledCreatureDismissed", targetType: "actor", targetId: actor.id, before: { record: entry.record, expectedUpdatedAt: request.body.expectedUpdatedAt }, after: { action: result.action, removedActorIds: result.removedActorIds, removedTokenIds: result.removedTokenIds } });
-    store.save();
-    broadcastControlledCreatureMutation(broadcast, userId, result);
-    return controlledCreatureMutationPayload(store, userId, result);
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string }; Body: DndControlledCreatureConcentrationEndRequest }>("/api/v1/campaigns/:campaignId/systems/:systemId/controlled-creatures/concentration/end", async (request, reply): Promise<DndControlledCreatureMutationResult | FastifyReply> => {
-    if (request.params.systemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Controlled-creature lifecycles are D&D 5.5e-specific");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const lifecycleAccess = requireControlledCreatureLifecycleAccess(store, reply, request.headers, userId, request.params.campaignId);
-    if (lifecycleAccess !== true) return lifecycleAccess;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Concentration cleanup requires an Idempotency-Key header");
-    if (!controlledCreatureRevisionSet(request.body?.expectedUpdatedAt)) return badRequest(reply, "expectedUpdatedAt must contain every controlled-creature revision collection");
-    if (typeof request.body.sourceActorId !== "string" || typeof request.body.groupId !== "string" || !request.body.groupId.trim()) return badRequest(reply, "sourceActorId and groupId are required");
-    if (request.body.reason !== undefined && (typeof request.body.reason !== "string" || request.body.reason.length > 500)) return badRequest(reply, "Reason must be 500 characters or fewer");
-    const sourceActor = store.state.actors.find((actor) => actor.id === request.body.sourceActorId && actor.campaignId === request.params.campaignId && actor.systemId === DND_5E_SRD_SYSTEM_ID);
-    if (!sourceActor) return notFound(reply, "Concentration source actor not found");
-    if (!canUpdateActorForUser(store, userId, sourceActor)) return forbidden(reply, "Missing permission: actor.update");
-    const entries = dndControlledCreatureEntries(store.state, request.params.campaignId).filter(({ record }) => record.status === "active" && record.concentration?.sourceActorId === sourceActor.id && record.concentration.groupId === request.body.groupId);
-    if (entries.length === 0) return conflict(reply, "No active controlled creatures use this concentration group");
-    if (entries.some(({ actor, record }) => record.controllerUserId !== userId && record.ownerUserId !== userId && !canUpdateActorForUser(store, userId, actor))) return forbidden(reply, "Missing permission for a concentration-linked controlled creature");
-
-    const lifecycle = endDnd5eSrdConcentration(
-      store.state.actors.filter((actor) => actor.campaignId === sourceActor.campaignId && actor.systemId === DND_5E_SRD_SYSTEM_ID),
-      sourceActor.id,
-    );
-    const required = emptyDndControlledCreatureRevisions();
-    required.actors[sourceActor.id] = sourceActor.updatedAt;
-    for (const { actor } of entries) mergeDndControlledCreatureRevisions(required, controlledCreatureLifecycleRevisions(store.state, actor));
-    for (const update of lifecycle.actorUpdates) {
-      const actor = store.state.actors.find((candidate) => candidate.id === update.actorId && candidate.campaignId === sourceActor.campaignId);
-      if (actor) required.actors[actor.id] = actor.updatedAt;
-    }
-    for (const combat of store.state.combats.filter((candidate) => candidate.campaignId === sourceActor.campaignId && candidate.active)) required.combats[combat.id] = combat.updatedAt;
-    const mismatch = controlledCreatureRevisionMismatch(store.state, request.body.expectedUpdatedAt, required);
-    if (mismatch) return controlledCreatureStaleWrite(reply, mismatch);
-
-    const updatedActors: Actor[] = [];
-    for (const update of lifecycle.actorUpdates) {
-      const actor = store.state.actors.find((candidate) => candidate.id === update.actorId && candidate.campaignId === sourceActor.campaignId);
-      if (!actor) continue;
-      actor.data = update.after;
-      actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
-      updatedActors.push(actor);
-    }
-    const changedCombats = store.state.combats.filter((combat) => combat.campaignId === sourceActor.campaignId && combat.active && syncDnd5eSrdEffectLifecycleToCombat(combat, lifecycle));
-    for (const combat of changedCombats) combat.updatedAt = nextRevisionTimestamp(combat.updatedAt);
-    const combined: DndControlledCreatureMutationResult = { action: "concentration_ended", records: [], actors: [], tokens: [], combats: [], removedActorIds: [], removedTokenIds: [] };
-    for (const entry of entries) {
-      const current = store.state.actors.find((actor) => actor.id === entry.actor.id);
-      if (!current) continue;
-      const ended = endDndControlledCreatureRecord(store.state, current, "concentration_ended");
-      combined.records.push(...ended.records);
-      combined.actors.push(...ended.actors);
-      combined.tokens.push(...ended.tokens);
-      combined.combats.push(...ended.combats);
-      combined.removedActorIds.push(...ended.removedActorIds);
-      combined.removedTokenIds.push(...ended.removedTokenIds);
-    }
-    combined.actors.push(...updatedActors.filter((actor) => store.state.actors.includes(actor)));
-    combined.combats.push(...changedCombats);
-    combined.actors = [...new Map(combined.actors.map((actor) => [actor.id, actor])).values()];
-    combined.combats = [...new Map(combined.combats.map((combat) => [combat.id, combat])).values()];
-    combined.removedActorIds = [...new Set(combined.removedActorIds)];
-    combined.removedTokenIds = [...new Set(combined.removedTokenIds)];
-    appendServerAuditLog(store, userId, { campaignId: sourceActor.campaignId, action: "actor.controlledCreatureConcentrationEnded", targetType: "actor", targetId: sourceActor.id, before: { groupId: request.body.groupId, controlledRecordIds: entries.map(({ record }) => record.id), expectedUpdatedAt: request.body.expectedUpdatedAt }, after: { reason: request.body.reason?.trim() || "concentration ended", removedActorIds: combined.removedActorIds, removedTokenIds: combined.removedTokenIds } });
-    store.save();
-    broadcastControlledCreatureMutation(broadcast, userId, combined);
-    return controlledCreatureMutationPayload(store, userId, combined);
-  });
-
+  registerControlledCreatureRoutes(app, { ...contentRoutes, readPreparedPreview });
   registerCharacterReviewRoutes(app, contentRoutes);
 
   app.get<{ Params: { campaignId: string; systemId: string; actorId: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/rules-validation", async (request, reply) => {
@@ -10356,7 +10120,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const resolutionCriticalOutcomes = dnd5eSrdCriticalOutcomesForCombatAction(resolution.action.metadata.criticalOutcomes);
       store.state.auditLogs.push(createTimestamped("audit", { campaignId: request.params.campaignId, actorUserId: userId, actorType: "user" as const, action: "system.actor.roll", targetType: "actor", targetId: actor.id, after: { systemId: actor.systemId, actorId: actor.id, rollId: rollDefinition.id, label: rollDefinition.label, actorType: actor.type, consumeResources: Boolean(actionBody.consumeResources), applyEffect: effectRequested, hasUsage: Boolean(resolution.usage), hasEffect: Boolean(effect), hasResolution: true, commitMode: resolution.commitMode, targetActorIds: targetActorIdsForResolution, ...(actionBody.sneakAttackEligible !== undefined ? { sneakAttackEligible: actionBody.sneakAttackEligible } : {}), ...(resolutionContinuationId ? { continuationId: resolutionContinuationId } : {}), ...(resolutionCriticalOutcomes.length > 0 ? { criticalOutcomes: resolutionCriticalOutcomes } : {}), ...(resolution.tacticalMind ? { tacticalMind: resolution.tacticalMind } : {}), ...(resolution.weaponMastery ? { weaponMastery: resolution.weaponMastery } : {}), ...(resolution.deathSave ? { deathSave: resolution.deathSave } : {}), ...(calculationOverrideAudit ? { calculationOverride: calculationOverrideAudit.data } : {}), ...(preparedAction ? { preparedPreviewKey: preparedAction.preparedPreviewKey } : {}), ...(rulesMutationId ? { rulesMutationId } : {}) } }));
       store.save();
-      const updatedActors = [...actorsToBroadcast].map((actorId) => store.state.actors.find((item) => item.id === actorId && item.campaignId === request.params.campaignId)).filter((item): item is Actor => Boolean(item));
+      const updatedActors = campaignActorsInOrder(store.state.actors, request.params.campaignId, actorsToBroadcast);
       for (const updatedActor of updatedActors) broadcastActorUpdated(broadcast, updatedActor);
       if (combatUpdated && activeCombat) {
         broadcast(createEvent({ campaignId: activeCombat.campaignId, type: "combat.turnChanged", targetId: activeCombat.id, payload: activeCombat }));
@@ -10454,7 +10218,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     broadcast(createEvent({ campaignId: roll.campaignId, type: "dice.roll.created", actorUserId: userId, targetId: roll.id, payload: roll }));
     broadcast(createEvent({ campaignId: message.campaignId, type: "chat.message.created", actorUserId: userId, targetId: message.id, payload: message }));
     const responseActor = store.state.actors.find((item) => item.id === actor.id && item.campaignId === request.params.campaignId) ?? actor;
-    const updatedActors = [...actorsToBroadcast].map((actorId) => store.state.actors.find((item) => item.id === actorId && item.campaignId === request.params.campaignId)).filter((item): item is Actor => Boolean(item));
+    const updatedActors = campaignActorsInOrder(store.state.actors, request.params.campaignId, actorsToBroadcast);
     const responseEffects = systemRollEffectsPayloadForUser(store, userId, request.params.campaignId, effects);
     return { roll, chat: message, quickRoll: { ...rollDefinition, formula: resolvedFormula }, usage, effect: responseEffects[0], effects: responseEffects, actor: responseActor, updatedActors: updatedActors.map((updatedActor) => actorPayloadForUser(store, userId, updatedActor)), sheet: systemSheetForStore(store, responseActor, actorItems(store, responseActor)) };
   });
@@ -14930,104 +14694,6 @@ function normalizeActionLookup(value: string): string {
     .trim();
 }
 
-function systemRollTargetActorIds(targetActorIds: string[] | undefined, targetActorId?: string, fallbackTargetActorId?: string): string[] {
-  const explicitTargets = [...(Array.isArray(targetActorIds) ? targetActorIds : []), targetActorId].filter((value): value is string => typeof value === "string" && value.trim().length > 0);
-  const targets = explicitTargets.length > 0 ? explicitTargets : fallbackTargetActorId ? [fallbackTargetActorId] : [];
-  return [...new Set(targets.map((value) => value.trim()))];
-}
-
-function normalizeSystemRollWeaponMasteryUse(value: unknown): { value?: Dnd5eSrdWeaponMasteryUse; error?: string } {
-  if (value === undefined) return {};
-  if (!isRecord(value)) return { error: "weaponMastery must be an object" };
-  const allowed = new Set(["use", "damageDealt", "nickExtraAttack", "secondaryTargetActorId", "geometryConfirmed", "pushDistanceFeet"]);
-  if (Object.keys(value).some((key) => !allowed.has(key))) return { error: "weaponMastery contains an unsupported field" };
-  if (typeof value.use !== "boolean") return { error: "weaponMastery.use must be a boolean" };
-  for (const key of ["damageDealt", "nickExtraAttack", "geometryConfirmed"] as const) if (value[key] !== undefined && typeof value[key] !== "boolean") return { error: `weaponMastery.${key} must be a boolean` };
-  if (value.secondaryTargetActorId !== undefined && (typeof value.secondaryTargetActorId !== "string" || !value.secondaryTargetActorId.trim())) return { error: "weaponMastery.secondaryTargetActorId must be a non-empty string" };
-  if (value.pushDistanceFeet !== undefined && (typeof value.pushDistanceFeet !== "number" || !Number.isInteger(value.pushDistanceFeet) || value.pushDistanceFeet < 0 || value.pushDistanceFeet > 10)) return { error: "weaponMastery.pushDistanceFeet must be an integer from 0 through 10" };
-  return { value: { use: value.use, ...(typeof value.damageDealt === "boolean" ? { damageDealt: value.damageDealt } : {}), ...(typeof value.nickExtraAttack === "boolean" ? { nickExtraAttack: value.nickExtraAttack } : {}), ...(typeof value.secondaryTargetActorId === "string" ? { secondaryTargetActorId: value.secondaryTargetActorId.trim() } : {}), ...(typeof value.geometryConfirmed === "boolean" ? { geometryConfirmed: value.geometryConfirmed } : {}), ...(typeof value.pushDistanceFeet === "number" ? { pushDistanceFeet: value.pushDistanceFeet } : {}) } };
-}
-
-function dnd5eSrdRollModeLabelSuffix(roll: RulesActionResolutionResult["rolls"][number]): string {
-  const advantageSources = roll.advantageSources ?? [];
-  const disadvantageSources = roll.disadvantageSources ?? [];
-  if (roll.d20Mode === "advantage") return ` [Advantage${advantageSources.length > 0 ? `: ${advantageSources.join(", ")}` : ""}]`;
-  if (roll.d20Mode === "disadvantage") return ` [Disadvantage${disadvantageSources.length > 0 ? `: ${disadvantageSources.join(", ")}` : ""}]`;
-  if (roll.d20Mode === "normal" && advantageSources.length > 0 && disadvantageSources.length > 0) return ` [Normal: Advantage (${advantageSources.join(", ")}) and Disadvantage (${disadvantageSources.join(", ")}) cancel]`;
-  return "";
-}
-
-function dnd5eSrdCommitInputMessage(resolution: RulesActionResolutionResult, applyEffect: boolean): string | undefined {
-  if (resolution.pendingSaves.some((save) => save.requiredForCommit)) return "Save outcomes are required before this D&D action can be committed.";
-  if (applyEffect && resolution.weaponMastery?.status === "choice-required") return resolution.weaponMastery.message;
-  if (applyEffect && resolution.pendingChoice) return resolution.pendingChoice.reason;
-  if (applyEffect && resolution.manualResolutionRequired?.supportStatus === "unsupported") return resolution.manualResolutionRequired.reason;
-  return undefined;
-}
-
-function dnd5eSrdResolutionWithConcentrationCleanups(store: StateStore, campaignId: string, resolution: RulesActionResolutionResult): RulesActionResolutionResult {
-  const cleanups = resolution.concentrationCleanups ?? [];
-  if (cleanups.length === 0) return resolution;
-  const actorUpdates = new Map(resolution.actorUpdates.map((update) => [update.actorId, update]));
-  const targetActors = [...new Set(cleanups.flatMap((cleanup) => cleanup.targetActorIds))]
-    .map((actorId) => store.state.actors.find((actor) => actor.id === actorId && actor.campaignId === campaignId))
-    .filter((actor): actor is Actor => Boolean(actor))
-    .map((actor) => {
-      const pendingUpdate = actorUpdates.get(actor.id);
-      return pendingUpdate ? { ...actor, data: pendingUpdate.after } : actor;
-    });
-  for (const cleanupUpdate of dnd5eSrdConcentrationCleanupActorUpdates(targetActors, cleanups)) {
-    const pendingUpdate = actorUpdates.get(cleanupUpdate.actorId);
-    actorUpdates.set(cleanupUpdate.actorId, pendingUpdate ? { ...pendingUpdate, after: cleanupUpdate.after, reason: `${pendingUpdate.reason}; ${cleanupUpdate.reason}` } : cleanupUpdate);
-  }
-  return { ...resolution, actorUpdates: [...actorUpdates.values()] };
-}
-
-function syncDnd5eSrdResolvedConditionToCombat(combat: Combat, condition: { actorId: string; operation: string; conditionId?: string; durationRounds?: number }): boolean {
-  if (condition.operation !== "apply" || !condition.conditionId) return false;
-  const combatant = combat.combatants.find((item) => item.actorId === condition.actorId);
-  if (!combatant) return false;
-  const addition = condition.durationRounds ? `${condition.conditionId}:${condition.durationRounds}` : condition.conditionId;
-  const before = normalizeCombatantConditionList(combatant.conditions);
-  const after = normalizeCombatantConditionList([...before, addition]);
-  if (after.length === before.length && after.every((item, index) => item === before[index])) return false;
-  combatant.conditions = after;
-  return true;
-}
-
-function syncDnd5eSrdEffectLifecycleToCombat(combat: Combat, lifecycle: Dnd5eSrdEffectLifecycleResult): boolean {
-  const removedByActorId = new Map<string, Set<string>>();
-  const removalsFor = (actorId: string): Set<string> => {
-    const existing = removedByActorId.get(actorId);
-    if (existing) return existing;
-    const created = new Set<string>();
-    removedByActorId.set(actorId, created);
-    return created;
-  };
-  for (const change of lifecycle.changes) {
-    const removals = removalsFor(change.actorId);
-    for (const conditionId of change.removedConditionIds) removals.add(conditionId.toLowerCase());
-  }
-  for (const cleanup of lifecycle.concentrationCleanups) {
-    const removals = removalsFor(cleanup.sourceActorId);
-    removals.add("concentration");
-    removals.add("concentrating");
-  }
-
-  let changed = false;
-  for (const combatant of combat.combatants) {
-    if (!combatant.actorId) continue;
-    const removals = removedByActorId.get(combatant.actorId);
-    if (!removals || removals.size === 0) continue;
-    const before = normalizeCombatantConditionList(combatant.conditions);
-    const after = before.filter((condition) => !removals.has(combatantConditionBase(condition)));
-    if (after.length === before.length && after.every((condition, index) => condition === before[index])) continue;
-    combatant.conditions = after;
-    changed = true;
-  }
-  return changed;
-}
-
 function systemRollEffectTotalForSave(rollDefinition: { id: string; label: string; metadata?: Record<string, unknown> }, total: number, saveOutcome?: RulesSaveOutcome): number | undefined {
   if (saveOutcome !== "success") return total;
   const metadata = isRecord(rollDefinition.metadata) ? rollDefinition.metadata : {};
@@ -15045,11 +14711,7 @@ function syncDnd5eSrdRollConditionToCombat(combat: Combat, targetActorId: string
   if (conditions.length === 0) return false;
   const durationRounds = systemRollConditionDurationRounds(rollDefinition);
   const additions = conditions.map((condition) => (durationRounds ? `${condition.id}:${durationRounds}` : condition.id));
-  const before = normalizeCombatantConditionList(combatant.conditions);
-  const after = normalizeCombatantConditionList([...before, ...additions]);
-  if (after.length === before.length && after.every((condition, index) => condition === before[index])) return false;
-  combatant.conditions = after;
-  return true;
+  return appendCombatantConditions(combatant, additions);
 }
 
 function systemRollConditionDurationRounds(rollDefinition: { metadata?: Record<string, unknown> }): number | undefined {
@@ -21873,41 +21535,8 @@ function applyPendingCombatAction(store: StateStore, userId: string, combat: Com
   store.state.rolls.push(...rolls);
   store.state.chat.push(...chatMessages);
   appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.actionConfirmed", targetType: "combat", targetId: combat.id, after: { actionId: action.id, actorId: action.actorId, rollId: action.rollId, targetActorIds: action.targetActorIds, actorUpdateCount: action.actorUpdates.length, itemUpdateCount: action.itemUpdates?.length ?? 0, resultSummary: action.resultSummary } });
-  const updatedActors = [...actorIds].map((actorId) => store.state.actors.find((actor) => actor.id === actorId && actor.campaignId === combat.campaignId)).filter((actor): actor is Actor => Boolean(actor));
+  const updatedActors = campaignActorsInOrder(store.state.actors, combat.campaignId, actorIds);
   return { combat, combatAction: action, updatedActors, rolls, chatMessages };
-}
-
-function syncCombatDefeatedFromActorIds(combat: Combat, actors: Actor[], actorIds: string[]): boolean {
-  const actorIdSet = new Set(actorIds);
-  let updated = false;
-  for (let index = 0; index < combat.combatants.length; index += 1) {
-    const combatant = combat.combatants[index]!;
-    if (!combatant.actorId || !actorIdSet.has(combatant.actorId)) continue;
-    const actor = actors.find((candidate) => candidate.id === combatant.actorId && candidate.campaignId === combat.campaignId);
-    if (!actor) continue;
-    if (actor.systemId === DND_5E_SRD_SYSTEM_ID) {
-      const synchronization = synchronizeDnd5eSrdActorCombatState(actor, combatant);
-      if (synchronization.combatantUpdate) {
-        combat.combatants[index] = synchronization.combatantUpdate.after;
-        updated = true;
-      }
-      continue;
-    }
-    const defeated = actorHpCurrent(actor) <= 0;
-    if (combatant.defeated !== defeated) {
-      combatant.defeated = defeated;
-      updated = true;
-    }
-  }
-  return updated;
-}
-
-function actorHpCurrent(actor: Actor): number {
-  if (!isRecord(actor.data)) return Number.POSITIVE_INFINITY;
-  const hp = actor.data.hp;
-  if (!isRecord(hp)) return Number.POSITIVE_INFINITY;
-  const current = Number(hp.current);
-  return Number.isFinite(current) ? current : Number.POSITIVE_INFINITY;
 }
 
 function combatActionEffectSummary(effect: SystemRollEffectResult): NonNullable<CombatAction["effects"]>[number] {
@@ -23007,14 +22636,6 @@ function applyCombatantRulesAutomation(combatant: Combat["combatants"][number], 
   return { ...combatant, defeated: deathSaveOutcome === "dead" ? true : combatant.defeated, conditions, deathSaveSuccesses, deathSaveFailures, deathSaveOutcome };
 }
 
-function normalizeCombatantConditionList(conditions: string[] | undefined): string[] {
-  return [...new Set((conditions ?? []).map((condition) => condition.trim().toLowerCase()).filter(Boolean))];
-}
-
-function combatantConditionBase(condition: string): string {
-  return condition.split(":")[0]?.trim() ?? condition.trim();
-}
-
 function isCombatantConcentrationCondition(condition: string): boolean {
   const base = combatantConditionBase(condition);
   return base === "concentration" || base === "concentrating";
@@ -23673,277 +23294,6 @@ function dnd5eSrdSpellAdvancementPlanFromValue(value: unknown): Dnd5eSrdSpellAdv
   }));
   if (hashStableJson(value.spellGrants) !== hashStableJson(expectedGrants)) return undefined;
   return structuredClone(value) as Dnd5eSrdSpellAdvancementPlan;
-}
-
-function applyPreparedControlledCreatureAction(
-  state: EngineState,
-  campaignId: string,
-  userId: string,
-  prepared: PreparedControlledCreatureAction,
-): AppliedPreparedControlledCreatureAction {
-  const workingStore: StateStore = {
-    state,
-    save() {},
-    replace(nextState) { this.state = nextState; },
-  };
-  const actionBody = prepared.request;
-  const actor = workingStore.state.actors.find((candidate) => candidate.id === prepared.handoff.action.actorId && candidate.campaignId === campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID);
-  if (!actor) throw new Error("Prepared D&D action source actor no longer exists");
-  const items = actorItems(workingStore, actor);
-  const calculationContext = calculationOverrideContextForActor(workingStore, actor, items);
-  const rollDefinition = systemQuickRolls(actor, items, calculationContext).find((roll) => roll.id === prepared.handoff.action.rollId);
-  if (!rollDefinition) throw new Error("Prepared D&D action is no longer available for this actor");
-  const spellSlotLevel = numberFromRecord(actionBody, "spellSlotLevel", 1, 9);
-  const actionOptions = systemActionOptions(spellSlotLevel, actionBody.resourceAmount, actionBody.useFreeResource, actionBody);
-  const formula = systemActionFormula(actor, items, rollDefinition.id, actionOptions, calculationContext) ?? rollDefinition.formula;
-  const resolvedRollDefinition = { ...rollDefinition, formula };
-  const masteryInput = normalizeSystemRollWeaponMasteryUse(actionBody.weaponMastery);
-  if (masteryInput.error) throw new Error(masteryInput.error);
-  const masteryEffectRequested = masteryInput.value?.use === true;
-  const effectRequested = Boolean(actionBody.applyEffect || masteryEffectRequested);
-  const masteryTargetIds = masteryEffectRequested
-    ? [actionBody.targetActorId, ...(actionBody.targetActorIds ?? []), masteryInput.value?.secondaryTargetActorId].filter((value): value is string => typeof value === "string" && value.trim().length > 0)
-    : undefined;
-  const targetActorIds = masteryTargetIds
-    ? systemRollTargetActorIds(masteryTargetIds)
-    : systemRollTargetActorIds(actionBody.targetActorIds, actionBody.targetActorId, actionBody.applyEffect ? actor.id : undefined);
-  const targets = targetActorIds.map((actorId) => {
-    const target = workingStore.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === campaignId);
-    if (!target) throw new Error("Prepared D&D action target actor no longer exists");
-    return target;
-  });
-  const combat = workingStore.state.combats.find((candidate) => candidate.campaignId === campaignId && candidate.active);
-  const resolutionOptions = {
-    ...actionOptions,
-    consumeResources: Boolean(actionBody.consumeResources),
-    applyEffect: Boolean(actionBody.applyEffect),
-    commit: true,
-    effectChoice: actionBody.effectChoice,
-    saveOutcomes: actionBody.saveOutcomes,
-    reactionUse: actionBody.reactionUse,
-    sneakAttackEligible: actionBody.sneakAttackEligible,
-    rechargeCheck: actionBody.rechargeCheck,
-    weaponMastery: masteryInput.value,
-  };
-  let resolution = resolveDnd5eSrdAction({
-    actor,
-    items,
-    roll: resolvedRollDefinition,
-    targets: targets.map((target) => ({ actor: target, items: actorItems(workingStore, target), saveOutcome: actionBody.saveOutcomes?.[target.id] })),
-    combat,
-    options: resolutionOptions,
-    now: prepared.preparedAt,
-  });
-  if (resolution.blocked) throw new Error(resolution.blocked.reason);
-  const pending = dnd5eSrdCommitInputMessage(resolution, effectRequested);
-  if (pending) throw new Error(pending);
-  if (!sameReviewedRolls(prepared.rolledResults, resolution.rolls)) throw new Error("D&D action rolls changed after review; review the action again");
-  const defaultRollTotal = prepared.rolledResults[0]?.rolled.total;
-  const rollTotalByTarget = new Map<string, number>();
-  const naturalD20ByTarget = new Map<string, number>();
-  for (const result of prepared.rolledResults) {
-    if (!result.resolutionRoll.targetActorId) continue;
-    rollTotalByTarget.set(result.resolutionRoll.targetActorId, result.rolled.total);
-    const naturalD20 = dnd5eSrdNaturalD20FromRollTerms(result.rolled.terms);
-    if (naturalD20 !== undefined) naturalD20ByTarget.set(result.resolutionRoll.targetActorId, naturalD20);
-  }
-  const selfRoll = prepared.rolledResults.find(({ resolutionRoll }) => !resolutionRoll.targetActorId);
-  const selfNaturalD20 = selfRoll ? dnd5eSrdNaturalD20FromRollTerms(selfRoll.rolled.terms) : undefined;
-  const selfRollResult = selfRoll ? { total: selfRoll.rolled.total, ...(selfNaturalD20 !== undefined ? { naturalD20: selfNaturalD20 } : {}) } : undefined;
-  resolution = resolveDnd5eSrdAction({
-    actor,
-    items,
-    roll: resolvedRollDefinition,
-    targets: targets.map((target) => ({ actor: target, items: actorItems(workingStore, target), saveOutcome: actionBody.saveOutcomes?.[target.id], rollTotal: rollTotalByTarget.get(target.id) ?? defaultRollTotal, naturalD20: naturalD20ByTarget.get(target.id) })),
-    combat,
-    options: selfRollResult ? { ...resolutionOptions, selfRollResult } : resolutionOptions,
-    now: prepared.preparedAt,
-  });
-  if (resolution.blocked) throw new Error(resolution.blocked.reason);
-  const finalPending = dnd5eSrdCommitInputMessage(resolution, effectRequested);
-  if (finalPending) throw new Error(finalPending);
-  resolution = dnd5eSrdResolutionWithConcentrationCleanups(workingStore, campaignId, resolution);
-  const resolutionHash = hashStableJson({ actorUpdates: resolution.actorUpdates, itemUpdates: resolution.itemUpdates.map((item) => ({ id: item.id, data: item.data })), effects: resolution.effects, conditions: resolution.conditions, resourceConsumption: resolution.resourceConsumption, usage: resolution.usage, weaponMastery: resolution.weaponMastery, concentrationCleanups: resolution.concentrationCleanups, auditEvents: resolution.auditEvents });
-  if (resolutionHash !== prepared.resolutionHash) throw new Error("D&D action consequences changed after review; review the action again");
-
-  const updatedActorIds: string[] = [];
-  for (const update of resolution.actorUpdates) {
-    const storedActor = workingStore.state.actors.find((candidate) => candidate.id === update.actorId && candidate.campaignId === campaignId);
-    if (!storedActor) throw new Error("Prepared D&D action update actor no longer exists");
-    storedActor.data = structuredClone(update.after);
-    storedActor.updatedAt = nextRevisionTimestamp(storedActor.updatedAt);
-    updatedActorIds.push(storedActor.id);
-  }
-  const itemRevision = nowIso();
-  for (const update of resolution.itemUpdates) {
-    const storedItem = workingStore.state.items.find((candidate) => candidate.id === update.id && candidate.campaignId === campaignId);
-    if (!storedItem) throw new Error("Prepared D&D action update item no longer exists");
-    storedItem.data = structuredClone(update.data);
-    storedItem.updatedAt = nextRevisionTimestamp(storedItem.updatedAt || itemRevision);
-  }
-  let combatUpdated = false;
-  if (effectRequested && combat) {
-    for (const condition of resolution.conditions) combatUpdated = syncDnd5eSrdResolvedConditionToCombat(combat, condition) || combatUpdated;
-  }
-  if (combat && resolution.actorUpdates.length > 0) combatUpdated = syncCombatDefeatedFromActorIds(combat, workingStore.state.actors, updatedActorIds) || combatUpdated;
-  if (combatUpdated && combat) combat.updatedAt = nextRevisionTimestamp(combat.updatedAt);
-
-  const deathSaveSuffix = resolution.deathSave ? ` — ${dnd5eSrdDeathSaveChatSuffix(resolution.deathSave)}` : "";
-  const rolls = prepared.rolledResults.map(({ resolutionRoll, rolled, fairness }) => createTimestamped("roll", {
-    campaignId,
-    userId,
-    actorId: actor.id,
-    formula: resolutionRoll.formula,
-    label: `${resolutionRoll.targetActorId && prepared.rolledResults.length > 1 ? `${rollDefinition.label} (${targets.find((target) => target.id === resolutionRoll.targetActorId)?.name ?? resolutionRoll.targetActorId})` : rollDefinition.label}${dnd5eSrdRollModeLabelSuffix(resolutionRoll)}${deathSaveSuffix}`,
-    visibility: actionBody.visibility ?? "public",
-    terms: structuredClone(rolled.terms),
-    total: rolled.total,
-    fairness: structuredClone(fairness),
-  }) satisfies DiceRoll);
-  const chatMessages = rolls.map((roll) => createTimestamped("msg", { campaignId, userId, type: "roll" as const, body: `${actor.name} ${roll.label}: ${roll.formula} = ${roll.total}`, visibility: roll.visibility, recipientUserIds: [], rollId: roll.id }) satisfies ChatMessage);
-  workingStore.state.rolls.push(...rolls);
-  workingStore.state.chat.push(...chatMessages);
-  workingStore.state.auditLogs.push(createTimestamped("audit", { campaignId, actorUserId: userId, actorType: "user" as const, action: "system.actor.roll", targetType: "actor", targetId: actor.id, after: { systemId: actor.systemId, actorId: actor.id, rollId: rollDefinition.id, label: rollDefinition.label, consumeResources: Boolean(actionBody.consumeResources), applyEffect: effectRequested, hasResolution: true, preparedPreviewKey: prepared.handoff.action.preparedPreviewKey, controlledCreatureHandoff: true } }));
-  return { state: workingStore.state, resolution, sourceActorId: actor.id, updatedActorIds: [...new Set(updatedActorIds)], rolls, chatMessages };
-}
-
-function controlledCreatureCreateRequest(value: unknown): DndControlledCreatureCreateRequest | undefined {
-  if (!isRecord(value) || !isRecord(value.source) || !isRecord(value.actor) || !isRecord(value.actor.data) || !isRecord(value.duration) || !isRecord(value.initiative) || !isRecord(value.command)) return undefined;
-  return value as unknown as DndControlledCreatureCreateRequest;
-}
-
-function controlledCreatureConfirmRequest(value: unknown): DndControlledCreatureConfirmRequest | undefined {
-  if (!isRecord(value) || typeof value.previewToken !== "string") return undefined;
-  const request = controlledCreatureCreateRequest(value.request);
-  if (!request || !controlledCreatureRevisionSet(value.expectedUpdatedAt)) return undefined;
-  return { request, previewToken: value.previewToken, expectedUpdatedAt: value.expectedUpdatedAt };
-}
-
-function preparedControlledCreatureAction(
-  store: StateStore,
-  headers: Record<string, string | string[] | undefined>,
-  userId: string,
-  campaignId: string,
-  request: DndControlledCreatureCreateRequest,
-): { value: PreparedControlledCreatureAction } | { error: string } {
-  const origin = request.originatingAction;
-  if (!origin) return { error: "Controlled-creature request is not linked to a prepared action" };
-  const path = `/api/v1/campaigns/${campaignId}/systems/${DND_5E_SRD_SYSTEM_ID}/actors/${origin.actorId}/roll`;
-  const reviewed = readPreparedPreview(store, headers, { userId, key: origin.preparedPreviewKey, path });
-  if ("reason" in reviewed) return { error: `Prepared D&D action is ${reviewed.reason}; review the action again` };
-  const stored = reviewed.value;
-  if (!isRecord(stored) || stored.status !== "ready" || !isControlledCreatureActionHandoff(stored.controlledCreatureHandoff) || !isRecord(stored.preparation)) return { error: "Prepared D&D action does not contain a controlled-creature handoff" };
-  const verified = verifyPreparedActorRoll(stored.preparation, {
-    kind: "controlled-creature", actorId: origin.actorId, preparedPreviewKey: origin.preparedPreviewKey,
-  });
-  if ("error" in verified) return verified;
-  const handoff = stored.controlledCreatureHandoff;
-  if (handoff.action.actorId !== origin.actorId
-    || handoff.action.rollId !== origin.rollId
-    || handoff.action.label !== origin.label
-    || handoff.action.preparedPreviewKey !== origin.preparedPreviewKey
-    || handoff.action.resolutionHash !== origin.resolutionHash
-    || verified.value.resolutionHash !== origin.resolutionHash) return { error: "Controlled-creature handoff does not match its prepared action" };
-  const requestErrors = dndControlledCreatureHandoffRequestErrors(handoff, request);
-  if (requestErrors.length > 0) return { error: requestErrors.join(" ") };
-  return { value: { handoff, ...verified.value } };
-}
-
-function isControlledCreatureActionHandoff(value: unknown): value is DndControlledCreatureActionHandoff {
-  return isRecord(value)
-    && value.version === 1
-    && (value.status === "supported" || value.status === "manual_required")
-    && isRecord(value.action)
-    && typeof value.action.actorId === "string"
-    && typeof value.action.rollId === "string"
-    && typeof value.action.label === "string"
-    && isRecord(value.prefill)
-    && Array.isArray(value.sourcedFields)
-    && value.sourcedFields.every((field) => typeof field === "string")
-    && Array.isArray(value.manualChoices);
-}
-
-function controlledCreatureRevisionSet(value: unknown): value is DndControlledCreatureRevisionSet {
-  if (!isRecord(value)) return false;
-  for (const collection of ["actors", "items", "tokens", "combats", "scenes", "encounters"] as const) {
-    const revisions = value[collection];
-    if (!isRecord(revisions) || Object.values(revisions).some((revision) => typeof revision !== "string" || !Number.isFinite(Date.parse(revision)))) return false;
-  }
-  return true;
-}
-
-function authorizeControlledCreaturePreparation(store: StateStore, userId: string, campaignId: string, request: DndControlledCreatureCreateRequest): true | string {
-  const sourceActor = store.state.actors.find((actor) => actor.id === request.source.actorId && actor.campaignId === campaignId);
-  const controllerActor = store.state.actors.find((actor) => actor.id === request.controllerActorId && actor.campaignId === campaignId);
-  if (!sourceActor || !controllerActor) return "Source and controller actors must belong to this campaign";
-  if (!canReadActorPrivateData(store, userId, campaignId, sourceActor) || !canReadActorPrivateData(store, userId, campaignId, controllerActor)) return "Missing permission: actor.readPrivate";
-  if (!canUpdateActorForUser(store, userId, sourceActor) || !canUpdateActorForUser(store, userId, controllerActor)) return "Missing permission: actor.update";
-  const memberUserIds = new Set(store.state.members.filter((member) => member.campaignId === campaignId).map((member) => member.userId));
-  if (!memberUserIds.has(request.controllerUserId) || !memberUserIds.has(request.ownerUserId)) return "Controller and owner must be campaign members";
-  if ((request.controllerUserId !== userId || request.ownerUserId !== userId) && !canCampaign(store, userId, campaignId, "campaign.update")) return "Only a campaign editor can assign another controller or owner";
-  if (request.kind === "transformation") {
-    const target = store.state.actors.find((actor) => actor.id === request.targetActorId && actor.campaignId === campaignId);
-    if (!target || !canUpdateActorForUser(store, userId, target)) return "Missing permission to transform the target actor";
-  } else {
-    if (!canCampaign(store, userId, campaignId, "actor.create")) return "Missing permission: actor.create";
-    if (!canCampaign(store, userId, campaignId, "token.create")) return "Missing permission: token.create";
-    if (!canCampaign(store, userId, campaignId, "scene.update")) return "Missing permission: scene.update";
-  }
-  if (request.combatId && !canCampaign(store, userId, campaignId, "combat.manage")) return "Missing permission: combat.manage";
-  return true;
-}
-
-function requireControlledCreatureLifecycleAccess(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, userId: string, campaignId: string): true | FastifyReply {
-  const activeOrganization = requireCampaignActiveOrganization(store, reply, headers, userId, campaignId);
-  if (activeOrganization !== true) return activeOrganization;
-  return store.state.members.some((member) => member.campaignId === campaignId && member.userId === userId)
-    ? true
-    : forbidden(reply, "Current campaign membership is required for controlled-creature lifecycle changes");
-}
-
-function controlledCreatureStaleWrite(reply: FastifyReply, mismatch: ControlledCreatureRevisionMismatch): FastifyReply {
-  return reply.code(409).send({ error: "conflict", code: "stale_write", message: `${mismatch.collection} record ${mismatch.id} changed after this lifecycle was previewed. Review the latest state and retry.`, resourceType: mismatch.collection, resourceId: mismatch.id, expectedUpdatedAt: mismatch.expectedUpdatedAt, currentUpdatedAt: mismatch.currentUpdatedAt, current: mismatch.current ?? { deleted: true } });
-}
-
-function controlledCreatureMutationPayload(store: StateStore, userId: string, result: DndControlledCreatureMutationResult): DndControlledCreatureMutationResult {
-  return { ...result, actors: result.actors.map((actor) => actorPayloadForUser(store, userId, actor)) };
-}
-
-function mergeControlledCreatureMutationResults(
-  primary: DndControlledCreatureMutationResult,
-  secondary: DndControlledCreatureMutationResult[],
-): DndControlledCreatureMutationResult {
-  const unique = <T extends { id: string }>(items: T[]): T[] => [...new Map(items.map((item) => [item.id, item])).values()];
-  return {
-    ...primary,
-    records: unique([...secondary.flatMap((result) => result.records), ...primary.records]),
-    actors: unique([...secondary.flatMap((result) => result.actors), ...primary.actors]),
-    tokens: unique([...secondary.flatMap((result) => result.tokens), ...primary.tokens]),
-    combats: unique([...secondary.flatMap((result) => result.combats), ...primary.combats]),
-    removedActorIds: [...new Set([...secondary.flatMap((result) => result.removedActorIds), ...primary.removedActorIds])],
-    removedTokenIds: [...new Set([...secondary.flatMap((result) => result.removedTokenIds), ...primary.removedTokenIds])],
-  };
-}
-
-function broadcastControlledCreatureMutation(broadcast: (event: EngineEvent) => void, userId: string, result: DndControlledCreatureMutationResult): void {
-  const campaignId = result.records[0]?.campaignId;
-  if (!campaignId) return;
-  const createdActorIds = new Set(result.action === "created" ? result.records.filter((record) => record.kind !== "transformation").map((record) => record.linkedActorId) : []);
-  for (const actor of result.actors) {
-    broadcast(createEvent({ campaignId, type: createdActorIds.has(actor.id) ? "actor.created" : "actor.updated", actorUserId: userId, targetId: actor.id, payload: actor }));
-  }
-  for (const token of result.tokens) {
-    broadcast(createEvent({ campaignId, type: "token.created", actorUserId: userId, targetId: token.id, payload: token }));
-  }
-  for (const actorId of result.removedActorIds) {
-    broadcast(createEvent({ campaignId, type: "actor.deleted", actorUserId: userId, targetId: actorId, payload: { id: actorId } }));
-  }
-  for (const tokenId of result.removedTokenIds) {
-    broadcast(createEvent({ campaignId, type: "token.deleted", actorUserId: userId, targetId: tokenId, payload: { id: tokenId } }));
-  }
-  for (const combat of result.combats) {
-    broadcast(createEvent({ campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
-  }
 }
 
 function recoverInterruptedCampaignWebhookDeliveries(store: StateStore): number {
