@@ -176,7 +176,9 @@ test("T30 explains an actor total and exposes the campaign compatibility report"
   await expect(compatibility.locator(".compatibility-report")).toBeVisible();
   await expect(compatibility).toContainText("Rules-system coverage");
   await expect(compatibility).toContainText("Read-only preview. Nothing changed automatically");
-  await expect(compatibility.locator(".compatibility-version-grid").getByText("0", { exact: true })).toBeVisible();
+  const repairs = compatibility.locator(".compatibility-version-grid > div").filter({ hasText: "Repair candidates" }).getByRole("definition");
+  await expect(repairs).toBeVisible();
+  await expect(repairs).toHaveText("0");
   await expect(compatibility).toContainText("Manual calculations");
 });
 

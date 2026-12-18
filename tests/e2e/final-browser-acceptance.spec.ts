@@ -156,6 +156,9 @@ async function advanceCharacterByApi(page: Page, actor: E2EActor): Promise<E2EAc
 
 function classActorData(className: "Fighter" | "Monk" | "Barbarian", level: number, extra: JsonRecord = {}): JsonRecord {
   return {
+    // These are current SRD characters. Omitting the version leaves three
+    // migration candidates in the campaign compatibility report.
+    ruleset: "SRD 5.2.1",
     class: className,
     level,
     classes: [{ className, level }],
