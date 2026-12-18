@@ -2,9 +2,10 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { mkdirSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, clipboard, ipcMain, shell, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, type IpcMainInvokeEvent } from "electron";
 import { startApiRuntime, type ApiRuntime } from "@open-tabletop/api/runtime";
-import { startWebStaticRuntime, type WebStaticRuntime, type WebStaticRuntimeOptions } from "@open-tabletop/web/static-runtime";
+import type { WebStaticRuntime, WebStaticRuntimeOptions } from "@open-tabletop/web/static-runtime";
+import { startDesktopWeb } from "./desktop-web.js";
 import { desktopDataPaths, desktopRendererUrlAllowed, desktopRuntimeEnv, ensureDesktopAssetSigningSecret, shutdownDesktopResources, type DesktopDataPaths } from "./desktop-runtime.js";
 import { RelayTunnelSession } from "./tunnel-client.js";
 import { restrictTableDisplayWindow, tableDisplayWindow } from "./table-display-window.js";
@@ -35,12 +36,25 @@ async function main(): Promise<void> {
   const env = desktopRuntimeEnv(paths);
   env.OTTE_ASSET_URL_SIGNING_SECRET = await ensureDesktopAssetSigningSecret(paths, env);
   const webOptions: WebStaticRuntimeOptions = {
-    host: "127.0.0.1",
-    port: 0,
     root: resolveWebRoot(),
     tableCalls: env.OTTE_TABLE_CALLS?.trim()
   };
-  webRuntime = await startWebStaticRuntime(webOptions);
+  webRuntime = await startDesktopWeb(paths.root, webOptions, async (detail) => {
+    const { response } = await dialog.showMessageBox({
+      type: "warning",
+      title: "OpenTabletop",
+      message: "This profile’s local address is unavailable",
+      detail,
+      buttons: ["Try again", "Quit"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    return response === 0;
+  });
+  if (!webRuntime) {
+    app.quit();
+    return;
+  }
   // Bind first so cookie authentication trusts this exact renderer origin.
   if (!env.OTTE_WEB_ORIGIN?.trim()) env.OTTE_WEB_ORIGIN = webRuntime.url;
   if (!env.OTTE_PUBLIC_URL?.trim()) env.OTTE_PUBLIC_URL = webRuntime.url;
@@ -186,7 +200,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("activate", () => {
-  if (!mainWindow && webRuntime) {
+  if (!mainWindow && webRuntime && apiRuntime && !shutdownStarted) {
     mainWindow = createMainWindow();
     void mainWindow.loadURL(webRuntime.url);
   }

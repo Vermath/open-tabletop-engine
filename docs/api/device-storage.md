@@ -4,6 +4,8 @@ Open **Journal → My notes** to write privately. Your notes and unfinished edit
 
 To share something, create a journal entry, handout or message and choose its audience. The host checks that audience before saving and sending it. A GM opening the campaign on another computer can see shared records they have access to. They cannot fetch a player's notebook.
 
+The [desktop app](../deployment/desktop-hosting.md) reuses the same local web address when you reopen your profile. Keep your profile and its `desktop-web-port` file together. If you use an older version that changes addresses each launch, export your notes before upgrading. Browser and desktop copies are separate.
+
 ## Where to look
 
 | What you do | Where it lives | What happens next |
@@ -44,7 +46,7 @@ In **Prep → Compendium**, the builders keep new entries separate from changes 
 
 ## Keep writing offline
 
-1. On your own browser profile, open **My notes → Files** and turn on **Open My notes offline**. The option appears after the production web client installs its offline resources on a supported secure origin. Desktop relay links and the development server do not install them.
+1. On your own browser profile, open **My notes → Files** and turn on **Open My notes offline**. The option appears after the production web client installs its offline resources on a supported secure origin. The Electron app, desktop relay links and the development server do not install them.
 2. Reopen the root address of the table while offline. Choose **My notes**. The shortcut opens your existing device notebook. You can keep editing, search, check off tasks and download a backup. Return to the live table to follow links.
 3. Choose **Remove shortcut** to hide it from the offline screen. Signing out also removes the shortcut. The writing stays in the browser unless you clear it. Only one notebook has an offline shortcut at a time.
 

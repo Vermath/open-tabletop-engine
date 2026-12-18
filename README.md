@@ -95,8 +95,9 @@ pnpm --filter @open-tabletop/tunnel-protocol test
 
 ## Desktop Local Hosting
 
-OpenTabletop can be packaged as an Electron desktop app for Windows and macOS. The desktop app starts the existing API on `127.0.0.1:<ephemeral>`, serves the built web client on `127.0.0.1:<ephemeral>`, and proxies `/api` plus realtime WebSockets to the local API. It uses SQLite and local asset storage under Electron `userData`:
+OpenTabletop can be packaged as an Electron desktop app for Windows and macOS. The desktop app starts the existing API on `127.0.0.1:<ephemeral>`, serves the built web client on a [saved loopback port](docs/deployment/desktop-hosting.md) so private notes and preferences survive a restart, and proxies `/api` plus realtime WebSockets to the local API. It uses SQLite and local asset storage under Electron `userData`:
 
+- `desktop-web-port`
 - `data/opentabletop.sqlite`
 - `uploads/`
 - `plugins/`

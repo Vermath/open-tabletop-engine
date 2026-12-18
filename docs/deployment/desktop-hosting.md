@@ -1,6 +1,6 @@
 # Desktop Hosting
 
-The desktop app packages the API and built web client into Electron. It starts the API and web static server on `127.0.0.1` ephemeral ports, stores SQLite and files under the OS app data directory, and exposes games to remote players only when the host starts the managed relay.
+The desktop app packages the API and built web client into Electron. It binds both servers to `127.0.0.1`, stores SQLite and files under the OS app data directory, and exposes games to remote players only when the host starts the managed relay. The API uses a new port on each launch. The app saves the first available web port for the profile so private notes, drafts and preferences remain available after quitting and reopening.
 
 The web server binds before API startup so the desktop can configure its exact browser origin. Blank `OTTE_WEB_ORIGIN` and `OTTE_PUBLIC_URL` values default to that address; explicitly configured values and CDN settings remain honored. The assigned browser origin is added to the existing `OTTE_CORS_ALLOWED_ORIGINS` list. Default signed image URLs use the bundled web proxy, while cookie origin checks and the content security policy remain enforced.
 
@@ -15,12 +15,17 @@ NODE_ENV=production
 
 Data layout under Electron `userData`:
 
+- `desktop-web-port` (this profile’s loopback web port)
 - `data/opentabletop.sqlite`
 - `data/asset-url-signing.key` (generated once on first start and reused)
 - `uploads/`
 - `plugins/`
 - `logs/`
 - `backups/`
+
+Electron keeps [device-only data](../api/device-storage.md) under a browser origin that includes the port. Keep the profile and its port file together. If the address is busy, close the other copy of OpenTabletop or free the port and choose **Try again**. The app never loads somebody else’s listener. If the port file is damaged, restore its original contents and retry. **Quit** leaves the saved address unchanged.
+
+Older versions chose a new port at every start. Export your notes before closing an older version if possible. The first launch after upgrading establishes a stable address. It cannot automatically find copies left under older addresses. Keep a separate export when moving between profiles, machines or relay links. Campaign backups omit personal browser data.
 
 The desktop generates its own cryptographically random asset URL signing key when `OTTE_ASSET_URL_SIGNING_SECRET` is not configured. Keep the key with the installation data; an invalid existing key fails startup instead of silently rotating it. Explicitly configured keys remain honored. The generated file uses mode `0600` on POSIX; Windows protects it through the data directory ACL. The key is never included in desktop status or exported diagnostics.
 
