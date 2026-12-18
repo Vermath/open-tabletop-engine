@@ -8,7 +8,7 @@
 .rollable-tables > summary::marker,
 .rollable-tables > summary:hover { color: var(--accent-strong); }
 .rollable-table-controls {
-  max-height: min(36dvh, 310px);
+  max-height: clamp(112px, 100dvh - 520px, 310px);
   padding-block: var(--space-1);
   overflow: auto;
   scrollbar-width: thin;

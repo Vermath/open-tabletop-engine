@@ -9,6 +9,7 @@ async function tables(page: Page, seat: "gm" | "player") {
   await selectInspectorPanel(page, "Chat");
   const root = page.locator("details.rollable-tables");
   await root.locator("summary").click();
+  await expect(page.getByRole("button", { name: "Show dice", exact: true })).toBeVisible();
   const button = (name: string) => root.getByRole("button", { name, exact: true });
   const results = page.getByLabel("Chat messages").locator(".rollable-chat-result");
   const active = root.getByRole("combobox", { name: "Campaign table" });
@@ -41,6 +42,7 @@ test("review CSV odds, draw distinct results and mix in a GM-only encounter with
     buffer: Buffer.from('result,weight\n"Salt, silver",3\nCopper,2\n=Beacon,1\nCopper,2\n'),
   });
   const preview = gm.dialog.getByRole("region", { name: "First draw odds" });
+  await expect(gm.dialog.getByText("Loaded cargo.csv")).toBeVisible();
   await expect(preview).toContainText("3 distinct · 8 total weight");
   await expect(preview.getByRole("button", { name: /Copper/ })).toContainText("50%");
   await expect(preview).toContainText("Matching results share one probability.");
@@ -68,6 +70,7 @@ test("review CSV odds, draw distinct results and mix in a GM-only encounter with
     await expect(peer.dialog).toContainText("37.5%");
     await expect(peer.button("Export CSV")).toHaveCount(0);
     await peer.button("Close table").click();
+    await expect(peer.button("Odds")).toBeFocused();
     await peer.button("Unique").click();
     await peer.root.getByLabel("Different results").selectOption("3");
     await peer.button("Draw to chat").click();
@@ -98,12 +101,25 @@ test("review CSV odds, draw distinct results and mix in a GM-only encounter with
     const mixed = gm.results.filter({ hasText: secret });
     await expect(mixed).toHaveCount(1);
     await expect(mixed).toContainText(name);
+    await expect(mixed).toBeInViewport({ ratio: .75 });
+    expect(await page.getByLabel("Chat messages").evaluate((node) => node.clientHeight)).toBeGreaterThan(120);
     await expect(peer.root).not.toContainText(secret);
     await expect(peer.results.filter({ hasText: secret })).toHaveCount(0);
     const snapshot = await player.request.get(tableApi + "/campaigns/camp_demo/snapshot");
     expect(snapshot.ok()).toBe(true);
     expect((await snapshot.text()) + packets.join("")).not.toContain(secret);
     if (process.env.OTTE_E2E_EVIDENCE === "true") await page.screenshot({ path: info.outputPath("tables-mix.png"), animations: "disabled" });
+    await gm.root.locator("summary").click();
+    const hideDice = page.getByRole("button", { name: "Hide dice", exact: true });
+    const showDice = page.getByRole("button", { name: "Show dice", exact: true });
+    await hideDice.click();
+    await gm.root.locator("summary").click();
+    await gm.root.locator("summary").click();
+    await expect(showDice).toBeVisible();
+    await gm.root.locator("summary").click();
+    await showDice.click();
+    await expect(gm.root).not.toHaveAttribute("open", "");
+    await expect(hideDice).toBeVisible();
   } finally { await context.close(); }
 });
 
@@ -137,4 +153,7 @@ test("on a phone, repair die ranges before replacing a draft and undo the import
   await expect(gm.dialog).toContainText("Roll 3–5 · Weight 3");
   await evidence(page, gm.dialog, info, "tables-phone-odds");
   await gm.button("Close table").click();
+  await gm.button("Draw GM only").click();
+  await expect(gm.results.filter({ hasText: name })).toBeInViewport({ ratio: .5 });
+  if (process.env.OTTE_E2E_EVIDENCE === "true") await page.screenshot({ path: info.outputPath("tables-phone-draw.png"), animations: "disabled" });
 });

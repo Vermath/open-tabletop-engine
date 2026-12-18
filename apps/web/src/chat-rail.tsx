@@ -86,7 +86,14 @@ export const MemoizedChatRail = memoWithEventProps(ChatRail, [
 function CampaignChatRail(props: ChatRailProps) {
   const streamRef = useRef<HTMLDivElement>(null);
   const previousMessagesRef = useRef(props.messages);
-  const [trayHidden, setTrayHidden] = useState(false);
+  const [diceHidden, setDiceHidden] = useState(false);
+  const [tablesOpen, setTablesOpen] = useState(false);
+  const canDrawTables = Boolean(props.canRollDice && props.canWrite);
+  const tables = props.tables?.filter((table) => table.campaignId === props.campaignId && (props.canManageTables || table.visibility === "public"));
+  // A second full-height tray would leave no space to read the draw. Keep
+  // the seat's manual dice preference when they collapse the table tools.
+  const tablesExpanded = Boolean(tablesOpen && tables && props.onTableMutation && (props.canManageTables || (canDrawTables && tables.length)));
+  const trayHidden = diceHidden || tablesExpanded;
   const [diceActionStatus, setDiceActionStatus] = useState("");
   const [followingLatest, setFollowingLatest] = useState(true);
   const [unseenMessageCount, setUnseenMessageCount] = useState(0);
@@ -120,7 +127,7 @@ function CampaignChatRail(props: ChatRailProps) {
     } else if (added > 0) {
       setUnseenMessageCount((count) => count + added);
     }
-  }, [followingLatest, props.messages]);
+  }, [followingLatest, props.messages, trayHidden, tablesExpanded]);
 
   const jumpToLatest = () => {
     const stream = streamRef.current;
@@ -160,7 +167,10 @@ function CampaignChatRail(props: ChatRailProps) {
         <div className="chat-layout-controls">
           {macros && props.docked && <button type="button" className="ghost-button small" aria-haspopup="dialog"
             onClick={macros.open}><Dices size={14} aria-hidden="true" /> Macros</button>}
-          {!props.docked && <button className="ghost-button small" type="button" aria-expanded={!trayHidden} onClick={() => setTrayHidden(!trayHidden)}>
+          {!props.docked && <button className="ghost-button small" type="button" aria-expanded={!trayHidden} onClick={() => {
+            setTablesOpen(false);
+            setDiceHidden(!trayHidden);
+          }}>
             <Dices size={14} aria-hidden="true" />{trayHidden ? "Show dice" : "Hide dice"}
           </button>}
           {props.onPin && <button className="ghost-button small chat-pin" type="button" title={props.docked ? "Return to full chat and dice" : "Keep chat below your other panels"} onClick={props.onPin}>
@@ -180,7 +190,9 @@ function CampaignChatRail(props: ChatRailProps) {
               article?.focus({ preventScroll: true });
               article?.scrollIntoView({ block: "center" });
             }} />}
-          {props.tables && props.onTableMutation && <RollableTablesPanel key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables)])} tables={props.tables.filter((table) => table.campaignId === props.campaignId && (props.canManageTables || table.visibility === "public"))} canManage={Boolean(props.canManageTables)} canDraw={Boolean(props.canRollDice && props.canWrite)} mutate={props.onTableMutation} />}
+          {tables && props.onTableMutation && <RollableTablesPanel key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables)])}
+            expanded={tablesExpanded} onExpand={setTablesOpen} tables={tables}
+            canManage={Boolean(props.canManageTables)} canDraw={canDrawTables} mutate={props.onTableMutation} />}
           {props.cardDecks && props.onCardDeckMutation && <CardDeckLauncher key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables), props.canRollDice, props.canWrite])}
             decks={props.cardDecks.filter((deck) => deck.campaignId === props.campaignId && deck.viewerUserId === props.currentUserId && (props.canManageTables || deck.visibility === "public"))}
             members={props.members} canManage={Boolean(props.canManageTables)} canPlay={Boolean(props.canRollDice && props.canWrite)} mutate={props.onCardDeckMutation} />}

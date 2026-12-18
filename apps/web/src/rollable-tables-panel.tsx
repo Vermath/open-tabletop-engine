@@ -11,6 +11,8 @@ type Drawer = { mode: "new" } | { mode: "edit" | "odds"; saved: RollableTable };
 type Mode = "One" | "Unique" | "Mix";
 export interface RollableTablesPanelProps {
   tables: RollableTable[];
+  expanded: boolean;
+  onExpand(open: boolean): void;
   canManage: boolean;
   canDraw: boolean;
   mutate(action: TableMutation): Promise<void>;
@@ -71,15 +73,15 @@ function TableDrawBar({ table, tables, canManage, submit }: {
   </>;
 }
 
-export function RollableTablesPanel({ tables: all, canManage, canDraw, mutate }: RollableTablesPanelProps) {
+export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage, canDraw, mutate }: RollableTablesPanelProps) {
   const tables = canManage ? all : all.filter((item) => item.visibility === "public");
   const [selectedId, select] = useState("");
   const [drawer, open] = useState<Drawer>();
-  const [expanded, setExpanded] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<RollableTable>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
+  const launcher = useRef<HTMLButtonElement | null>(null);
   const created = useRef<{ input: RollableTableInput; previous: Set<string> } | undefined>(undefined);
   const table = selectedId ? tables.find((item) => item.id === selectedId) : tables[0];
   const reviewed = drawer && drawer.mode !== "new" ? drawer.saved : confirmDelete;
@@ -96,7 +98,12 @@ export function RollableTablesPanel({ tables: all, canManage, canDraw, mutate }:
   }, [tables, busy]);
   if (!canManage && (!canDraw || !tables.length)) return null;
 
-  function show(next?: Drawer) {
+  function show(next?: Drawer, trigger?: HTMLButtonElement) {
+    if (trigger) launcher.current = trigger;
+    if (!next && drawer) {
+      const target = launcher.current;
+      requestAnimationFrame(() => target?.focus({ preventScroll: true }));
+    }
     open(next);
     setConfirmDelete(undefined);
     setError("");
@@ -116,7 +123,7 @@ export function RollableTablesPanel({ tables: all, canManage, canDraw, mutate }:
     finally { pending.current = false; setBusy(false); }
   }
 
-  return <details className="rollable-tables" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+  return <details open={expanded} className="rollable-tables" onToggle={(event) => onExpand(event.currentTarget.open)}>
     <summary>Rollable tables</summary>
     <div className="rollable-table-controls">
       <fieldset disabled={busy || Boolean(drawer)}>
@@ -125,16 +132,16 @@ export function RollableTablesPanel({ tables: all, canManage, canDraw, mutate }:
             {!table && <option value="">Choose a table</option>}
             {tables.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.category}</option>)}
           </select></label>
-          {table && <button className="ghost-button" type="button" aria-haspopup="dialog" onClick={() => show({ mode: "odds", saved: table })}>
+          {table && <button className="ghost-button" type="button" aria-haspopup="dialog" onClick={(event) => show({ mode: "odds", saved: table }, event.currentTarget)}>
             <ChartPie size={14} /> Odds
           </button>}
         </div>}
         {!confirmDelete && <>
           {table && canDraw && <TableDrawBar key={table.id} table={table} tables={tables} canManage={canManage} submit={submit} />}
           {canManage && <div className="rollable-buttons rollable-management">
-            <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={() => show({ mode: "new" })}><Plus size={13} /> New table</button>
+            <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={(event) => show({ mode: "new" }, event.currentTarget)}><Plus size={13} /> New table</button>
             {table && <>
-              <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={() => show({ mode: "edit", saved: table })}>Edit table</button>
+              <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={(event) => show({ mode: "edit", saved: table }, event.currentTarget)}>Edit table</button>
               <button type="button" className="ghost-button" onClick={() => { setConfirmDelete(table); setError(""); }}>Delete table</button>
             </>}
           </div>}

@@ -100,7 +100,7 @@ describe("weighted table preparation", () => {
 describe("table views", () => {
   it("omits private options and manager actions from a player's draw panel", () => {
     const panel = (canManage: boolean, canDraw: boolean) => renderToStaticMarkup(
-      <RollableTablesPanel tables={[secret, publicTable]} canDraw={canDraw} canManage={canManage} mutate={async () => undefined} />,
+      <RollableTablesPanel tables={[secret, publicTable]} expanded onExpand={vi.fn()} canDraw={canDraw} canManage={canManage} mutate={async () => undefined} />,
     );
     expect(panel(false, false)).toBe("");
     const player = panel(false, true);

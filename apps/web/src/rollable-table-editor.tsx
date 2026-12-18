@@ -1,6 +1,6 @@
 import { rollableTableLimits as limits } from "@open-tabletop/api-contracts/rollable-table-draw";
 import type { RollableTable, RollableTableEntry, RollableTableInput } from "@open-tabletop/core";
-import { Anchor, BookOpen, Download, Gem, MessageCircle, Plus, Sprout, Swords, Wind, X } from "lucide-react";
+import { Anchor, BookOpen, Download, Gem, MessageCircle, Plus, Sprout, Swords, Upload, Wind, X } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { validTableEntry } from "./rollable-table-odds.js";
 import { exportTablePreset, parseTablePreset, type TableFormat } from "./rollable-table-preset.js";
@@ -110,7 +110,7 @@ export default function TableEditor({ active, readOnly, source, busy, error, cha
       const data = await readPresetFile(file);
       setFormat(data.format ?? "auto");
       setText(data.source);
-      setFileName(file.name.replace(/\.[^.]+$/, "").slice(0, 100));
+      setFileName(file.name);
     } catch (cause) { setFileError(errorMessage(cause)); setText(""); setFileName(""); }
     finally { setReading(false); }
   }
@@ -124,7 +124,7 @@ export default function TableEditor({ active, readOnly, source, busy, error, cha
     if (reading || !incoming.length || (!replace && tooMany)) return;
     setUndo(draft);
     setDraft({
-      ...draft, name: draft.name.trim() ? draft.name : preset ? starter.name : fileName,
+      ...draft, name: draft.name.trim() ? draft.name : preset ? starter.name : fileName.replace(/\.[^.]+$/, "").slice(0, 100),
       category: preset && !retained.length ? starter.category : draft.category,
       entries: replace ? incoming : [...retained, ...incoming],
     });
@@ -172,7 +172,9 @@ export default function TableEditor({ active, readOnly, source, busy, error, cha
                 </button>)}
               </div>
             </> : preset ? <StarterPicker active={starter} choose={choose} /> : <div className="rollable-import">
-              <label>File up to 256 KiB<input type="file" accept=".csv,.tsv,.txt,text/plain,text/csv,text/tab-separated-values" disabled={reading}
+              <label className="rollable-file">File up to 256 KiB
+                <span><Upload size={15} aria-hidden="true" />{fileName ? "Loaded " + fileName : "Choose a text, CSV or TSV file"}</span>
+                <input type="file" aria-label="File up to 256 KiB" accept=".csv,.tsv,.txt,text/plain,text/csv,text/tab-separated-values" disabled={reading}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   if (file) void load(file);
