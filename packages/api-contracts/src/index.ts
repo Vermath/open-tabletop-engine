@@ -1295,6 +1295,17 @@ const idempotencyKeyParameter: OpenApiParameter = {
   },
 };
 
+const creationParameters: OpenApiParameter[] = [
+  { ...idempotencyKeyParameter, required: true },
+  {
+    name: "X-OTTE-Replay-Only",
+    in: "header",
+    required: false,
+    description: "Use 1 with the original creation body and Idempotency-Key to check an unconfirmed save. Returns the current authorized record or a conflict. Never creates a new record.",
+    schema: { type: "string", enum: ["1"] },
+  },
+];
+
 const requiredWebhookIdempotencyKeyParameter: OpenApiParameter = {
   ...idempotencyKeyParameter,
   required: true,
@@ -16422,9 +16433,12 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     responses: { "200": jsonResponse("Decks visible to the current seat", arrayOf(schemaRef("CardDeck"))) },
   },
   "POST /api/v1/campaigns/{campaignId}/card-decks": {
-    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    parameters: creationParameters,
     requestBody: jsonRequestBody(schemaRef("CardDeckInput")),
-    responses: { "200": jsonResponse("New shuffled deck", schemaRef("CardDeck")) },
+    responses: {
+      "200": jsonResponse("Created deck or current authorized view", schemaRef("CardDeck")),
+      "409": jsonResponse("No matching deck or key already used", schemaRef("ErrorResponse")),
+    },
   },
   "POST /api/v1/campaigns/{campaignId}/card-decks/{deckId}/actions": {
     parameters: [{ ...idempotencyKeyParameter, required: true }],
@@ -16442,9 +16456,12 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     responses: { "200": jsonResponse("Visible weighted tables", arrayOf(schemaRef("RollableTable"))) },
   },
   "POST /api/v1/campaigns/{campaignId}/rollable-tables": {
-    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    parameters: creationParameters,
     requestBody: jsonRequestBody(schemaRef("RollableTableInput")),
-    responses: { "200": jsonResponse("Created table", schemaRef("RollableTable")) },
+    responses: {
+      "200": jsonResponse("Created or recovered table", schemaRef("RollableTable")),
+      "409": jsonResponse("No matching table or key already used", schemaRef("ErrorResponse")),
+    },
   },
   "PATCH /api/v1/campaigns/{campaignId}/rollable-tables/{tableId}": {
     parameters: [{ ...idempotencyKeyParameter, required: true }],
@@ -16909,6 +16926,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters": {
+    parameters: creationParameters,
     requestBody: jsonRequestBody(schemaRef("SystemCharacterCreateRequest")),
     responses: {
       "200": jsonResponse(
@@ -16916,6 +16934,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
         schemaRef("SystemCharacterCreateResponse"),
       ),
       "400": jsonResponse("Invalid or incomplete guided character choices", schemaRef("ErrorResponse")),
+      "409": jsonResponse("No matching character or key already used", schemaRef("ErrorResponse")),
       "422": unsupportedSystemCapabilityResponse,
     },
   },

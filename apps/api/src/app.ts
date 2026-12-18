@@ -134,6 +134,7 @@ import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
 import { stringArrayValue, isStringRecord, clampNumber, numberFromRecord, booleanFromRecord, stringFromRecord, isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
 import { cloneJsonValue, cloneRecord, stableJson, hashStableJson } from "./stable-json.js";
 import { matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
+import { supportsCreationCheck } from "./creation-identity.js";
 import { badRequest, unauthorized, forbidden, notFound, conflict, errorMessage, storageRecoveryBusy } from "./route-errors.js";
 import { matchesCampaignRevisions, ownedItemRevisionMismatch, requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
 import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
@@ -17254,6 +17255,16 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
   };
 
   app.addHook("preHandler", async (request, reply) => {
+    if (request.headers["x-otte-replay-only"] !== undefined) {
+      // A receipt check must authorize against live state, never return a cached
+      // deleted record or repopulate the normal replay ledger with a lookup.
+      if (request.headers["x-otte-replay-only"] !== "1" || !supportsCreationCheck(request.method, request.routeOptions.url)) {
+        return badRequest(reply, "This endpoint does not support creation checks.");
+      }
+      const key = opaqueHeaderText(request.headers["idempotency-key"]);
+      if (!key || key.length > IDEMPOTENCY_MAX_KEY_LENGTH) return badRequest(reply, "Provide the original Idempotency-Key.");
+      return;
+    }
     if (!isIdempotentReplayCandidate(request.method)) return;
     const routePath = request.url.split("?")[0] ?? request.url;
     if (!idempotencyPathIsEligible(routePath)) return;
