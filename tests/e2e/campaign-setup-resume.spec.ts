@@ -42,6 +42,7 @@ test("a browser that blocks storage can still set up a campaign and take tempora
   await expect(panel.getByRole("heading", { name: "Prepare the first scene" })).toBeVisible();
   await page.getByRole("combobox", { name: "Session user" }).selectOption("usr_demo_player");
   await expect(page.getByRole("combobox", { name: "Session user" })).toHaveValue("usr_demo_player");
+  await page.getByRole("button", { name: "Live Table", exact: true }).click();
   await selectInspectorPanel(page, "Journal");
   await page.getByRole("button", { name: "My notes", exact: true }).click();
   const notes = page.getByRole("dialog", { name: "My notes" });

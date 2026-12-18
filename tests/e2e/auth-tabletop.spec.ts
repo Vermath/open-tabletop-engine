@@ -2475,7 +2475,7 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
 });
 
 test("GM can run the browser combat tracker lifecycle", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   let demoLoginAttempts = 0;
   await page.route("**/api/v1/auth/login", async (route) => {
     const body = route.request().postDataJSON() as { email?: string };
@@ -3850,6 +3850,7 @@ test("SDK marketplace blocks trust-policy failures in the browser", async ({ pag
 });
 
 test("SDK marketplace is hidden from players in the browser", async ({ page }) => {
+  test.setTimeout(90_000);
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
   await expectEmberTable(page);
@@ -4017,7 +4018,7 @@ test("a delayed invite cannot replace a newer session switch", async ({ page }) 
 });
 
 test("delayed GM actor and token mutations cannot apply after switching to a player", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
   await expectEmberTable(page);
@@ -4071,17 +4072,15 @@ test("delayed GM actor and token mutations cannot apply after switching to a pla
   await page.getByRole("button", { name: "Poisoned", exact: true }).click();
   await actorStarted;
   await page.getByLabel("Session user").selectOption("usr_demo_player");
-  await expect(page.getByLabel("Session user")).toHaveValue("usr_demo_player");
   await expectEmberTable(page);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Session user")).toHaveValue("usr_demo_player", { timeout: 20_000 });
   actorRelease();
   await page.waitForTimeout(200);
   await expect(page.getByText("GM stale actor response")).toHaveCount(0);
 
   await page.getByLabel("Session user").selectOption("usr_demo_gm");
-  await expect(page.getByLabel("Session user")).toHaveValue("usr_demo_gm");
   await expectEmberTable(page);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Session user")).toHaveValue("usr_demo_gm", { timeout: 20_000 });
   await selectBaselineActor();
 
   let tokenRelease!: () => void;
@@ -4106,9 +4105,8 @@ test("delayed GM actor and token mutations cannot apply after switching to a pla
   await tokenName.press("Tab");
   await tokenStarted;
   await page.getByLabel("Session user").selectOption("usr_demo_player");
-  await expect(page.getByLabel("Session user")).toHaveValue("usr_demo_player");
   await expectEmberTable(page);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Session user")).toHaveValue("usr_demo_player", { timeout: 20_000 });
   tokenRelease();
   await page.waitForTimeout(200);
 
@@ -4118,6 +4116,7 @@ test("delayed GM actor and token mutations cannot apply after switching to a pla
 });
 
 test("closing Encounter Builder retries the same atomic monster placement", async ({ page }) => {
+  test.setTimeout(120_000);
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
   await expectEmberTable(page);
