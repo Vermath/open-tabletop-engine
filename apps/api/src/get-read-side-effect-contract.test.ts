@@ -122,8 +122,10 @@ describe("GET read-side-effect contract", () => {
   it("wires audited admin routes through the serialized read sink", () => {
     expect(appSource).toMatch(/const adminRoutes: AdminRouteDependencies = \{[^}]*appendReadAudit: appendSerializedReadAudit/);
     expect(appSource).toContain("registerAdminJobRoutes(app, adminRoutes)");
-    for (const path of readSideEffectInventory.filter((path) => path.startsWith("/api/v1/admin/jobs"))) {
-      expect(byPath.get(path)?.handlerSource, path).toContain("appendReadAudit(");
+    expect(appSource).toMatch(/registerAdminStorageRoutes\(app, \{\s*\.\.\.adminRoutes,/);
+    for (const path of readSideEffectInventory) {
+      const route = byPath.get(path)!;
+      if (route.sourceName.startsWith("admin-")) expect(route.handlerSource, path).toContain("appendReadAudit(");
     }
   });
 });

@@ -1,5 +1,8 @@
+import { envText, envNumber, envBoolean } from "./runtime-settings.js";
+import { createStorageBackupScheduler } from "./storage-backup-scheduler.js";
+import { registerAdminStorageRoutes } from "./admin-storage-routes.js";
 import type { AdminRouteDependencies } from "./admin-route-types.js";
-import { type WorkerJobExecution, type WorkerRouteAuthorization, appendWorkerAuditLog, authorizeWorkerDispatchRoute } from "./worker-route-access.js";
+import { type WorkerJobExecution, appendWorkerAuditLog, authorizeWorkerDispatchRoute } from "./worker-route-access.js";
 import { registerAdminJobRoutes } from "./admin-job-routes.js";
 import { countBy, topCountEntries } from "./collection-counts.js";
 import { registerDiceRoutes, registerDiceMacroRoutes } from "./dice-routes.js";
@@ -38,7 +41,7 @@ import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
 import { isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
 import { stableJson, hashStableJson } from "./stable-json.js";
 import { matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
-import { badRequest, unauthorized, forbidden, notFound, conflict } from "./route-errors.js";
+import { badRequest, unauthorized, forbidden, notFound, conflict, errorMessage, storageRecoveryBusy } from "./route-errors.js";
 import { requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
 import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
 import { type ServerAuditLogInput, appendServerAuditLog } from "./server-audit.js";
@@ -334,7 +337,6 @@ import type { CampaignWebhookDelivery, CampaignWebhookEnvelopeV1, CampaignWebhoo
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { assetStorageKey, createAssetStorage, createAssetStorageForProvider, type AssetStorage } from "./asset-storage.js";
 import { runtimeApiBuildFingerprint } from "./build-fingerprint.js";
-import { createManagedAssetSnapshot, pruneUnreferencedManagedAssetSnapshots, removeManagedAssetSnapshot, restoreManagedAssetSnapshot, sameAssetInventory, verifyManagedAssetSnapshot } from "./paired-storage-backup.js";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, mapVideoLimits } from "@open-tabletop/core";
 import { terrainSurfaces } from "@open-tabletop/api-contracts";
 import { inspectMapVideo } from "./map-video.js";
@@ -363,8 +365,6 @@ import { createRequestLoggerOptions, type RequestLogStream } from "./request-log
 import { FileStateStore, MemoryStateStore, demoSeedEnabled, type StateStore } from "./store.js";
 import { buildEmberVaultStarter, seedDemoPresentation } from "./demo-presentation.js";
 import { linkEncounterToLiveSession, resolveSingleLiveCampaignSession } from "./encounter-session-link.js";
-import type { AssetSnapshotIdentity, AssetSnapshotProvider, SqliteBackupOptions, SqliteRestoreDrillOptions } from "./sqlite-store.js";
-import { assetMetadataInventoryForAssets } from "./sqlite-store.js";
 import { authenticateWorkerPrincipal, workerAuthorizationRequested, workerIdempotencyAuthorizationHash, workerIdentityRuntimePosture } from "./worker-identity.js";
 import { ADMIN_JOB_TYPES, type PublicJobInfo } from "./admin-job-operations.js";
 import { adminSessionRiskReport, normalizeSessionRiskStaleDays, pruneExpiredPasswordResetTokens, publicSession, type AdminSessionRiskReason } from "./admin-identity-operations.js";
@@ -384,8 +384,7 @@ import { campaignWebhookEnvelope, campaignWebhookEnvelopeFromDelivery, campaignW
 import { assertOidcEndpointUrl, oidcJsonRequest, type OidcHttpSecurityOptions } from "./oidc-http-security.js";
 import { applyCalculationOverrides, registerCalculationOverrideRoutes } from "./calculation-override-routes.js";
 import { applyDnd5eSrdCalculationOverridesToRolls, applyDnd5eSrdCalculationOverridesToSheet, buildDnd5eSrdCalculationOverrideContext, dnd5eSrdActionKind, dnd5eSrdFormulaOverride, dnd5eSrdSafeOverrideFormula, type Dnd5eSrdCalculationOverrideContext } from "@open-tabletop/system-sdk";
-import { assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo, campaignAssetStorageInfo, createAssetCleanupScheduler, createStorageBackupScheduler, defaultAssetLifecycle, deleteStoredAssetObjects, isAssetDeliverable, isLocalhostRuntimeUrl, isValidAssetSignature, normalizeAssetLifecycleStatus, normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDecodeURIComponent, safeDownloadFileName, scanUploadedAsset, severityRank, signedAssetCacheControl, signedAssetDelivery, sourceStorageForAsset } from "./asset-operations.js";
-import type { StorageBackupSchedulerStatus } from "./asset-operations.js";
+import { assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo, campaignAssetStorageInfo, createAssetCleanupScheduler, defaultAssetLifecycle, deleteStoredAssetObjects, isAssetDeliverable, isLocalhostRuntimeUrl, isValidAssetSignature, normalizeAssetLifecycleStatus, normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDecodeURIComponent, safeDownloadFileName, scanUploadedAsset, severityRank, signedAssetCacheControl, signedAssetDelivery, sourceStorageForAsset } from "./asset-operations.js";
 import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
 import { CampaignArchiveExportSizeError, applyContentImportEntity, archiveForExportScope, archiveForImportScope, archiveImportDependencyWarnings, archiveReferenceProtection, archiveWithRegeneratedIds, archiveWithoutConflicts, campaignArchiveCompatibilityNotes, campaignIdsForArchiveConflicts, checksumForBuffer, countArchiveRecords, existingArchiveCampaignIds, findArchiveConflicts, isArchiveImportMode, isArchiveImportScope, isSupportedArchiveVersion, mergeArchive, normalizeArchiveForImport, normalizeArchiveImportCollections, normalizeArchiveImportError, normalizeCampaignArchiveExportOptions, normalizeContentImportEntity, normalizeContentImportSource, removeAppliedContentImportRecord, rollbackAppliedContentImportRecords, rollbackCampaignArchiveImport, secureArchiveIdentityForImport, stateForArchiveMerge, withArchivedAssetFiles } from "./archive-operations.js";
 import { CampaignArchiveImportRecoveryError, createCampaignArchiveImportOperation, deleteCampaignArchiveImportInverseObjects, prepareCampaignArchiveImportAssetSteps, previewCampaignArchiveImportRollback, publicCampaignArchiveImportOperation, rollbackCampaignArchiveImportOperation, withCampaignArchiveImportRecoveryCleanup } from "./campaign-archive-import-recovery.js";
@@ -579,48 +578,6 @@ interface AdminAuditLogQuery {
   until?: string;
   limit?: string | number;
   format?: string;
-}
-
-interface AdminStorageOperations {
-  provider: string;
-  supported: boolean;
-  actionRequired: boolean;
-  actionReasons: string[];
-  scheduledBackups?: StorageBackupSchedulerStatus;
-  restoreStateRevision?: string;
-  [key: string]: unknown;
-}
-
-interface AdminStorageCapableStore extends StateStore {
-  backupArtifactDirectory(): string;
-  storageOperations(): AdminStorageOperations;
-  createBackup(options?: SqliteBackupOptions): { status: string; fileName: string; sizeBytes: number; createdAt: string; reason?: string; [key: string]: unknown };
-  runRestoreDrill(options?: SqliteRestoreDrillOptions): { status: string; checkedAt: string; backup?: unknown; error?: string; [key: string]: unknown };
-  restoreBackup(options: SqliteRestoreDrillOptions & { backupFileName: string; reason?: string; expectedStateRevision?: string; recoveryAdminUserId?: string; reconcileSecurityPlane?: boolean }): { status: string; checkedAt: string; restoredAt?: string; backup?: unknown; error?: string; [key: string]: unknown };
-}
-
-interface AdminAssetSnapshotIdentityInput {
-  provider?: unknown;
-  snapshotId?: unknown;
-  createdAt?: unknown;
-}
-
-interface AdminStorageBackupBody {
-  reason?: unknown;
-  requireAssetSnapshot?: unknown;
-  assetSnapshot?: AdminAssetSnapshotIdentityInput;
-}
-
-interface AdminStorageRestoreDrillBody {
-  backupFileName?: unknown;
-  requireAssetSnapshot?: unknown;
-  expectedAssetSnapshot?: AdminAssetSnapshotIdentityInput;
-}
-
-interface AdminStorageRestoreBody extends AdminStorageRestoreDrillBody {
-  confirmFileName?: unknown;
-  reason?: unknown;
-  expectedStateRevision?: unknown;
 }
 
 type PluginReviewPolicyMode = "allow_unreviewed" | "require_approved";
@@ -1141,7 +1098,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (run.status === "skipped") return;
     const durationMs = Math.max(0, Date.parse(run.completedAt) - Date.parse(run.startedAt));
     operationsObservability.recordRecovery("backup", run.status === "succeeded" ? "succeeded" : "failed", Number.isFinite(durationMs) ? durationMs : 0);
-  });
+  }, uploadDir);
   const maxAssetBytes = options.maxAssetBytes ?? 25 * 1024 * 1024;
   const campaignArchiveStreamLimits = { maxMetadataBytes: campaignArchiveImportMaxBytes(), maxAssetBytes, maxEmbeddedAssetBytes: campaignArchiveEmbeddedAssetMaxBytes(), maxAssetFiles: campaignArchiveAssetMaxFiles() };
   const webhookTransport = options.webhookTransport ?? createCampaignWebhookTransport();
@@ -2206,244 +2163,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { exportedAt, count: auditLogs.length, filters: options.filters, summary, auditLogs };
   });
 
-  app.get("/api/v1/admin/storage/operations", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const operations = storageOperationsForStore(store, storageBackupScheduler.status());
-    appendSerializedReadAudit(adminUserId, { action: "admin.storage.inspect", targetType: "storage", after: { provider: operations.provider, supported: operations.supported, actionRequired: operations.actionRequired, actionReasons: operations.actionReasons } });
-    return operations;
-  });
-
-  app.get("/api/v1/admin/operations/metrics", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const metrics = operationsObservability.snapshot();
-    appendSerializedReadAudit(adminUserId, { action: "admin.operationsMetrics.inspect", targetType: "operations_metrics", after: { enabled: metrics.enabled, requests: metrics.http.requests, errorResponses: metrics.http.errorResponses, staleWriteConflicts: metrics.http.staleWriteConflicts, activeRealtimeConnections: metrics.realtime.activeConnections, persistenceFailures: metrics.persistence.failed, recoveryFailures: Object.values(metrics.recovery).reduce((total, operation) => total + operation.failed, 0) } });
-    return metrics;
-  });
-
-  app.post<{ Body: AdminStorageBackupBody }>("/api/v1/admin/storage/backup", async (request, reply) => {
-    let adminUserId: string | undefined;
-    let workerExecution: WorkerJobExecution | undefined;
-    if (workerAuthorizationRequested(request.headers)) {
-      let authorization!: WorkerRouteAuthorization;
-      await durableMutations.runExclusive(() => {
-        authorization = authorizeWorkerDispatchRoute(store, reply, request.headers, { method: "POST", path: request.url, body: request.body ?? {} });
-        if (authorization.ok) persistPhasedMutationState(request, store);
-      });
-      if (!authorization.ok) return authorization.response;
-      workerExecution = authorization.execution;
-    } else {
-      const authorized = requireServerAdmin(store, reply, request.headers);
-      if (typeof authorized !== "string") return authorized;
-      adminUserId = authorized;
-    }
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Storage backup creation requires an Idempotency-Key header");
-    const storageStore = asAdminStorageCapableStore(store);
-    if (!storageStore) return badRequest(reply, "SQLite storage backup is not available for the active store");
-    const reason = normalizeAdminStorageReason(request.body?.reason);
-    if (!reason.ok) return badRequest(reply, reason.error);
-    const requireAssetSnapshot = normalizeOptionalBoolean(request.body?.requireAssetSnapshot);
-    if (!requireAssetSnapshot.ok) return badRequest(reply, "requireAssetSnapshot must be a boolean");
-    const requestedAssetSnapshot = normalizeAdminAssetSnapshotIdentity(request.body?.assetSnapshot, assetStorage.provider);
-    if (!requestedAssetSnapshot.ok) return badRequest(reply, requestedAssetSnapshot.error);
-    const backupArtifactDirectory = storageStore.backupArtifactDirectory();
-    const backupStartedAt = Date.now();
-    const prepared = await durableMutations.runExclusive(() => ({
-      restoreStateRevision: adminStorageRestoreStateRevision(storageStore),
-      assets: structuredClone(store.state.assets),
-    }));
-    let backup: ReturnType<AdminStorageCapableStore["createBackup"]> | undefined;
-    let createdAssetSnapshot: Awaited<ReturnType<typeof createManagedAssetSnapshot>> | undefined;
-    try {
-      const assetSnapshot = requestedAssetSnapshot.value ?? (createdAssetSnapshot = await createManagedAssetSnapshot(prepared.assets, assetStorage, backupArtifactDirectory, { uploadDir })).identity;
-      let verifiedSnapshot: ReturnType<typeof verifyManagedAssetSnapshot>;
-      try {
-        verifiedSnapshot = verifyManagedAssetSnapshot(backupArtifactDirectory, assetSnapshot);
-      } catch (error) {
-        if (requestedAssetSnapshot.value) {
-          operationsObservability.recordRecovery("backup", "failed", Date.now() - backupStartedAt);
-          return badRequest(reply, `assetSnapshot must identify a verified app-managed snapshot: ${errorMessage(error)}`);
-        }
-        throw error;
-      }
-      if (!sameAssetInventory(assetMetadataInventoryForAssets(prepared.assets, assetStorage.provider), verifiedSnapshot.manifest.assetInventory)) {
-        operationsObservability.recordRecovery("backup", "failed", Date.now() - backupStartedAt);
-        return reply.code(409).send({ error: "conflict", message: "Managed asset snapshot inventory does not match the current SQLite asset inventory" });
-      }
-      let stateChanged = false;
-      await durableMutations.runExclusive(() => {
-        const currentInventory = assetMetadataInventoryForAssets(store.state.assets, assetStorage.provider);
-        if (adminStorageRestoreStateRevision(storageStore) !== prepared.restoreStateRevision || !sameAssetInventory(currentInventory, verifiedSnapshot.manifest.assetInventory)) {
-          stateChanged = true;
-          return;
-        }
-        backup = storageStore.createBackup({ reason: reason.value, assetProvider: assetStorage.provider, requireAssetSnapshot: true, assetSnapshot });
-        const audit = { action: "admin.storage.backup", targetType: "storage_backup", targetId: backup.fileName, after: { status: backup.status, fileName: backup.fileName, sizeBytes: backup.sizeBytes, reason: backup.reason, recoveryPoint: backup.recoveryPoint } };
-        if (workerExecution) appendWorkerAuditLog(store, workerExecution, audit);
-        else appendServerAuditLog(store, adminUserId!, audit);
-        store.save();
-        persistPhasedMutationState(request, store);
-      });
-      if (stateChanged || !backup) {
-        if (createdAssetSnapshot) removeManagedAssetSnapshot(backupArtifactDirectory, createdAssetSnapshot.identity.snapshotId);
-        operationsObservability.recordRecovery("backup", "failed", Date.now() - backupStartedAt);
-        return reply.code(409).send({ error: "conflict", message: "Storage changed while the paired asset snapshot was being created; retry backup" });
-      }
-      try {
-        pruneUnreferencedManagedAssetSnapshots(backupArtifactDirectory);
-      } catch (error) {
-        request.log.warn({ error: errorMessage(error) }, "Managed asset snapshot retention cleanup failed after a successful paired backup");
-      }
-      operationsObservability.recordRecovery("backup", "succeeded", Date.now() - backupStartedAt);
-    } catch (error) {
-      if (createdAssetSnapshot) removeManagedAssetSnapshot(backupArtifactDirectory, createdAssetSnapshot.identity.snapshotId);
-      operationsObservability.recordRecovery("backup", "failed", Date.now() - backupStartedAt);
-      throw error;
-    }
-    return backup;
-  });
-
-  app.post<{ Body: AdminStorageRestoreDrillBody }>("/api/v1/admin/storage/restore-drill", async (request, reply) => {
-    let adminUserId: string | undefined;
-    let workerExecution: WorkerJobExecution | undefined;
-    if (workerAuthorizationRequested(request.headers)) {
-      let authorization!: WorkerRouteAuthorization;
-      await durableMutations.runExclusive(() => {
-        authorization = authorizeWorkerDispatchRoute(store, reply, request.headers, { method: "POST", path: request.url, body: request.body ?? {} });
-        if (authorization.ok) persistPhasedMutationState(request, store);
-      });
-      if (!authorization.ok) return authorization.response;
-      workerExecution = authorization.execution;
-    } else {
-      const authorized = requireServerAdmin(store, reply, request.headers);
-      if (typeof authorized !== "string") return authorized;
-      adminUserId = authorized;
-    }
-    const storageStore = asAdminStorageCapableStore(store);
-    if (!storageStore) return badRequest(reply, "SQLite restore drills are not available for the active store");
-    const backupFileName = normalizeOptionalBackupFileName(request.body?.backupFileName);
-    if (!backupFileName.ok) return badRequest(reply, backupFileName.error);
-    const requireAssetSnapshot = normalizeOptionalBoolean(request.body?.requireAssetSnapshot);
-    if (!requireAssetSnapshot.ok) return badRequest(reply, "requireAssetSnapshot must be a boolean");
-    const expectedAssetSnapshot = normalizeAdminAssetSnapshotIdentity(request.body?.expectedAssetSnapshot, assetStorage.provider);
-    if (!expectedAssetSnapshot.ok) return badRequest(reply, expectedAssetSnapshot.error);
-    let expectedAssetInventory: ReturnType<typeof verifyManagedAssetSnapshot>["manifest"]["assetInventory"] | undefined;
-    if (expectedAssetSnapshot.value) {
-      try {
-        expectedAssetInventory = verifyManagedAssetSnapshot(storageStore.backupArtifactDirectory(), expectedAssetSnapshot.value).manifest.assetInventory;
-      } catch (error) {
-        return reply.code(409).send({ status: "failed", checkedAt: nowIso(), error: `Paired managed-asset snapshot verification failed: ${errorMessage(error)}`, actionRequired: true, actionReasons: ["asset_snapshot_verification_failed"] });
-      }
-    }
-    const drillStartedAt = Date.now();
-    let drill!: ReturnType<AdminStorageCapableStore["runRestoreDrill"]>;
-    try {
-      await durableMutations.runExclusive(() => {
-        drill = storageStore.runRestoreDrill({ backupFileName: backupFileName.value, requireAssetSnapshot: requireAssetSnapshot.value, expectedAssetSnapshot: expectedAssetSnapshot.value, expectedAssetInventory });
-        const audit = { action: "admin.storage.restoreDrill", targetType: "storage_backup", after: { status: drill.status, backup: drill.backup, recoveryPoint: drill.recoveryPoint, actionRequired: drill.actionRequired, actionReasons: drill.actionReasons, error: drill.error } };
-        if (workerExecution) appendWorkerAuditLog(store, workerExecution, audit);
-        else appendServerAuditLog(store, adminUserId!, audit);
-        store.save();
-        persistPhasedMutationState(request, store);
-      });
-      operationsObservability.recordRecovery("restore_drill", drill.status === "failed" ? "failed" : "succeeded", Date.now() - drillStartedAt);
-    } catch (error) {
-      operationsObservability.recordRecovery("restore_drill", "failed", Date.now() - drillStartedAt);
-      throw error;
-    }
-    if (drill.status === "failed") return reply.code(409).send(drill);
-    return drill;
-  });
-
-  app.post<{ Body: AdminStorageRestoreBody }>("/api/v1/admin/storage/restore", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const storageStore = asAdminStorageCapableStore(store);
-    if (!storageStore) return badRequest(reply, "SQLite destructive restore is not available for the active store");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Destructive storage restore requires an Idempotency-Key header");
-    const normalizedBackupFileName = normalizeOptionalBackupFileName(request.body?.backupFileName);
-    if (!normalizedBackupFileName.ok) return badRequest(reply, normalizedBackupFileName.error);
-    const backupFileName = normalizedBackupFileName.value;
-    if (!backupFileName) return badRequest(reply, "backupFileName is required for destructive restore");
-    if (request.body?.confirmFileName !== backupFileName) return badRequest(reply, "confirmFileName must exactly match backupFileName");
-    const reason = normalizeAdminStorageReason(request.body?.reason);
-    if (!reason.ok) return badRequest(reply, reason.error);
-    const expectedStateRevision = normalizeRestoreStateRevision(request.body?.expectedStateRevision);
-    if (!expectedStateRevision.ok) return badRequest(reply, expectedStateRevision.error);
-    const requireAssetSnapshot = normalizeOptionalBoolean(request.body?.requireAssetSnapshot);
-    if (!requireAssetSnapshot.ok) return badRequest(reply, "requireAssetSnapshot must be a boolean");
-    const expectedAssetSnapshot = normalizeAdminAssetSnapshotIdentity(request.body?.expectedAssetSnapshot, assetStorage.provider);
-    if (!expectedAssetSnapshot.ok) return badRequest(reply, expectedAssetSnapshot.error);
-    if (requireAssetSnapshot.value !== true || !expectedAssetSnapshot.value) {
-      return badRequest(reply, "Destructive storage restore requires the exact paired managed-asset snapshot identity");
-    }
-    const restoreStartedAt = Date.now();
-    let restored: ReturnType<AdminStorageCapableStore["restoreBackup"]>;
-    const backupArtifactDirectory = storageStore.backupArtifactDirectory();
-    let verifiedTargetSnapshot: ReturnType<typeof verifyManagedAssetSnapshot>;
-    try {
-      verifiedTargetSnapshot = verifyManagedAssetSnapshot(backupArtifactDirectory, expectedAssetSnapshot.value);
-    } catch (error) {
-      operationsObservability.recordRecovery("restore", "failed", Date.now() - restoreStartedAt);
-      return reply.code(409).send({ status: "failed", checkedAt: nowIso(), error: `Paired managed-asset snapshot verification failed: ${errorMessage(error)}`, actionRequired: true, actionReasons: ["asset_snapshot_verification_failed"] });
-    }
-    const releaseStorageRecovery = storageRecoveryMaintenance.begin();
-    if (!releaseStorageRecovery) return storageRecoveryBusy(reply);
-    try {
-    let rollbackSnapshot: Awaited<ReturnType<typeof createManagedAssetSnapshot>> | undefined;
-    let verifiedRollbackSnapshot: ReturnType<typeof verifyManagedAssetSnapshot> | undefined;
-    let rollbackBackup: ReturnType<AdminStorageCapableStore["createBackup"]> | undefined;
-    const liveAssets = structuredClone(store.state.assets);
-    let databaseRestored = false;
-    let restoredAssets: MapAsset[] = [];
-    try {
-      rollbackSnapshot = await createManagedAssetSnapshot(liveAssets, assetStorage, backupArtifactDirectory, { uploadDir });
-      verifiedRollbackSnapshot = verifyManagedAssetSnapshot(backupArtifactDirectory, rollbackSnapshot.identity);
-      rollbackBackup = storageStore.createBackup({ reason: `pre-restore rollback for ${backupFileName}`, assetProvider: assetStorage.provider, requireAssetSnapshot: true, assetSnapshot: rollbackSnapshot.identity });
-      restored = storageStore.restoreBackup({ backupFileName, reason: reason.value, expectedStateRevision: expectedStateRevision.value, recoveryAdminUserId: adminUserId, requireAssetSnapshot: requireAssetSnapshot.value, expectedAssetSnapshot: expectedAssetSnapshot.value, expectedAssetInventory: verifiedTargetSnapshot.manifest.assetInventory });
-      if (restored.status === "failed") {
-        operationsObservability.recordRecovery("restore", "failed", Date.now() - restoreStartedAt);
-        const rejected = { ...restored, paired: true };
-        appendServerAuditLog(store, adminUserId, { action: "admin.storage.restore", targetType: "storage_backup", targetId: backupFileName, after: rejected });
-        store.save();
-        return reply.code(409).send(rejected);
-      }
-      databaseRestored = true;
-      restoredAssets = structuredClone(store.state.assets);
-      const assetRestore = await restoreManagedAssetSnapshot(backupArtifactDirectory, expectedAssetSnapshot.value, store.state.assets, assetStorage, { uploadDir, removeAssets: liveAssets });
-      restored = { ...restored, paired: true, assetRestore: { identity: assetRestore.identity, assetCount: assetRestore.assetCount, objectCount: assetRestore.objectCount, storedObjectCount: assetRestore.storedObjectCount, sizeBytes: assetRestore.sizeBytes }, rollbackRecoveryPoint: { backupFileName: rollbackBackup.fileName, assetSnapshot: rollbackSnapshot.identity } };
-      operationsObservability.recordRecovery("restore", restored.status === "failed" ? "failed" : "succeeded", Date.now() - restoreStartedAt);
-    } catch (error) {
-      operationsObservability.recordRecovery("restore", "failed", Date.now() - restoreStartedAt);
-      const rollbackErrors: string[] = [];
-      if (databaseRestored && rollbackBackup && rollbackSnapshot && verifiedRollbackSnapshot) {
-        try {
-          const databaseRollback = storageStore.restoreBackup({ backupFileName: rollbackBackup.fileName, reason: `automatic rollback after failed restore of ${backupFileName}`, recoveryAdminUserId: adminUserId, requireAssetSnapshot: true, expectedAssetSnapshot: rollbackSnapshot.identity, expectedAssetInventory: verifiedRollbackSnapshot.manifest.assetInventory, reconcileSecurityPlane: false });
-          if (databaseRollback.status === "failed") rollbackErrors.push(databaseRollback.error ? String(databaseRollback.error) : "SQLite rollback failed");
-        } catch (rollbackError) {
-          rollbackErrors.push(`SQLite rollback failed: ${errorMessage(rollbackError)}`);
-        }
-        try {
-          await restoreManagedAssetSnapshot(backupArtifactDirectory, rollbackSnapshot.identity, store.state.assets, assetStorage, { uploadDir, removeAssets: restoredAssets });
-        } catch (rollbackError) {
-          rollbackErrors.push(`Managed-asset rollback failed: ${errorMessage(rollbackError)}`);
-        }
-      } else if (databaseRestored) {
-        rollbackErrors.push("Pre-restore rollback pair was not created");
-      }
-      const failed = { status: "failed", checkedAt: nowIso(), error: errorMessage(error), paired: true, ...(databaseRestored ? { rollback: { status: rollbackErrors.length === 0 ? "succeeded" : "failed", errors: rollbackErrors } } : {}), actionRequired: rollbackErrors.length > 0, actionReasons: rollbackErrors.length > 0 ? ["paired_restore_rollback_failed"] : [databaseRestored ? "paired_restore_failed_and_rolled_back" : "paired_restore_failed_before_swap"] };
-      appendServerAuditLog(store, adminUserId, { action: "admin.storage.restore", targetType: "storage_backup", targetId: backupFileName, after: failed });
-      store.save();
-      return reply.code(rollbackErrors.length === 0 ? 409 : 500).send(failed);
-    }
-    appendServerAuditLog(store, adminUserId, { action: "admin.storage.restore", targetType: "storage_backup", targetId: backupFileName, after: { status: restored.status, backup: restored.backup, recoveryPoint: restored.recoveryPoint, actionRequired: restored.actionRequired, actionReasons: restored.actionReasons, restoredAt: restored.restoredAt, reason: restored.reason, error: restored.error } });
-    store.save();
-    if (restored.status === "failed") return reply.code(409).send(restored);
-    return restored;
-    } finally {
-      releaseStorageRecovery();
-    }
+  registerAdminStorageRoutes(app, {
+    ...adminRoutes, assetStorage, uploadDir, durableMutations, operationsObservability, storageBackupScheduler,
+    beginRecovery: () => storageRecoveryMaintenance.begin(),
+    persistPhase: (request) => persistPhasedMutationState(request, store)
   });
 
   registerAdminJobRoutes(app, adminRoutes);
@@ -14418,24 +14141,11 @@ function jsonCharacterLength(value: unknown): number {
   }
 }
 
-function envNumber(name: string): number | undefined {
-  const value = Number(process.env[name]);
-  return Number.isFinite(value) && value >= 0 ? value : undefined;
-}
-
 function aiRuntimeNumberEnv(name: string): { name: string; configured: boolean; value?: number } {
   const rawValue = process.env[name]?.trim();
   if (!rawValue) return { name, configured: false };
   const value = Number(rawValue);
   return Number.isFinite(value) && value >= 0 ? { name, configured: true, value } : { name, configured: true };
-}
-
-function envBoolean(name: string, fallback: boolean): boolean {
-  const value = process.env[name]?.trim().toLowerCase();
-  if (!value) return fallback;
-  if (["1", "true", "yes", "on"].includes(value)) return true;
-  if (["0", "false", "no", "off"].includes(value)) return false;
-  return fallback;
 }
 
 function queryBoolean(value: string | boolean | undefined, fallback: boolean): boolean {
@@ -14445,11 +14155,6 @@ function queryBoolean(value: string | boolean | undefined, fallback: boolean): b
   if (["1", "true", "yes", "on"].includes(normalized)) return true;
   if (["0", "false", "no", "off"].includes(normalized)) return false;
   return fallback;
-}
-
-function envText(name: string): string | undefined {
-  const value = process.env[name]?.trim();
-  return value ? value : undefined;
 }
 
 function roundCurrency(value: number): number {
@@ -19515,15 +19220,6 @@ function requestMayMutateDuringStorageRecovery(request: FastifyRequest): boolean
   return requestUsesPhasedAuthMutation(request);
 }
 
-function storageRecoveryBusy(reply: FastifyReply): FastifyReply {
-  reply.header("Retry-After", "1");
-  return reply.code(503).send({
-    error: "storage_recovery_in_progress",
-    message: "A destructive storage recovery is in progress. Retry this mutation after recovery completes.",
-    retryAfterSeconds: 1,
-  });
-}
-
 function registerStorageRecoveryMaintenanceGate(app: FastifyInstance, gate: StorageRecoveryMaintenanceGate): void {
   app.addHook("onRequest", async (request, reply) => {
     if (!gate.isActive || !requestMayMutateDuringStorageRecovery(request)) return;
@@ -21990,12 +21686,6 @@ function isLocalhostUrl(url: URL): boolean {
 
 function base64Url(input: Buffer): string {
   return input.toString("base64url");
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (isRecord(error) && typeof error.message === "string") return error.message;
-  return String(error);
 }
 
 function findLoginUser(store: StateStore, input: { userId?: string; email?: string }): User | undefined {
@@ -27024,80 +26714,8 @@ function recordKeys(value: unknown): string[] {
   return isRecord(value) ? Object.keys(value).sort() : [];
 }
 
-function normalizeAdminStorageReason(value: unknown): { ok: true; value?: string } | { ok: false; error: string } {
-  if (value === undefined) return { ok: true };
-  if (typeof value !== "string") return { ok: false, error: "reason must be a string" };
-  const reason = value.trim();
-  if (reason.length > 160) return { ok: false, error: "reason must be at most 160 characters" };
-  return { ok: true, ...(reason ? { value: reason } : {}) };
-}
-
-function normalizeOptionalBoolean(value: unknown): { ok: true; value: boolean } | { ok: false } {
-  if (value === undefined) return { ok: true, value: false };
-  return typeof value === "boolean" ? { ok: true, value } : { ok: false };
-}
-
-function normalizeOptionalBackupFileName(value: unknown): { ok: true; value?: string } | { ok: false; error: string } {
-  if (value === undefined) return { ok: true };
-  if (typeof value !== "string") return { ok: false, error: "backupFileName must be a string" };
-  const fileName = value.trim();
-  if (!fileName || fileName.length > 255 || basename(fileName) !== fileName || !fileName.endsWith(".sqlite")) {
-    return { ok: false, error: "backupFileName must be a plain .sqlite filename no longer than 255 characters" };
-  }
-  return { ok: true, value: fileName };
-}
-
-function normalizeRestoreStateRevision(value: unknown): { ok: true; value: string } | { ok: false; error: string } {
-  if (typeof value !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value)) {
-    return { ok: false, error: "expectedStateRevision must be the exact sha256 revision returned by storage operations" };
-  }
-  return { ok: true, value };
-}
-
-function normalizeAdminAssetSnapshotIdentity(value: AdminAssetSnapshotIdentityInput | undefined, activeProvider: AssetSnapshotProvider): { ok: true; value?: AssetSnapshotIdentity } | { ok: false; error: string } {
-  if (value === undefined) return { ok: true };
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "Asset snapshot identity must be an object" };
-  const keys = Object.keys(value);
-  if (keys.some((key) => key !== "provider" && key !== "snapshotId" && key !== "createdAt")) {
-    return { ok: false, error: "Asset snapshot identity contains unsupported fields" };
-  }
-  if (value.provider !== "local" && value.provider !== "s3") return { ok: false, error: "Asset snapshot provider must be local or s3" };
-  if (value.provider !== activeProvider) return { ok: false, error: "Asset snapshot provider must exactly match the active asset provider" };
-  if (typeof value.snapshotId !== "string" || value.snapshotId !== value.snapshotId.trim() || value.snapshotId.length < 1 || value.snapshotId.length > 200 || /[\u0000-\u001f\u007f]/.test(value.snapshotId)) {
-    return { ok: false, error: "Asset snapshot ID must be 1 to 200 visible characters without surrounding whitespace" };
-  }
-  if (typeof value.createdAt !== "string" || value.createdAt.length > 40) return { ok: false, error: "Asset snapshot createdAt must be a canonical ISO timestamp" };
-  const timestamp = Date.parse(value.createdAt);
-  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString() !== value.createdAt) {
-    return { ok: false, error: "Asset snapshot createdAt must be a canonical ISO timestamp" };
-  }
-  return { ok: true, value: { provider: value.provider, snapshotId: value.snapshotId, createdAt: value.createdAt } };
-}
-
-function asAdminStorageCapableStore(store: StateStore): AdminStorageCapableStore | undefined {
-  const candidate = store as Partial<AdminStorageCapableStore>;
-  if (typeof candidate.storageOperations !== "function" || typeof candidate.createBackup !== "function" || typeof candidate.runRestoreDrill !== "function" || typeof candidate.restoreBackup !== "function" || typeof candidate.backupArtifactDirectory !== "function") return undefined;
-  return candidate as AdminStorageCapableStore;
-}
-
-function adminStorageRestoreStateRevision(store: AdminStorageCapableStore): string {
-  const revision = store.storageOperations().restoreStateRevision;
-  if (typeof revision !== "string" || !/^sha256:[a-f0-9]{64}$/.test(revision)) {
-    throw new Error("SQLite storage restore-state revision is unavailable");
-  }
-  return revision;
-}
-
 function flushStore(store: StateStore): void {
   store.flush?.();
-}
-
-function storageOperationsForStore(store: StateStore, scheduledBackups?: StorageBackupSchedulerStatus): AdminStorageOperations {
-  const storageStore = asAdminStorageCapableStore(store);
-  if (storageStore) {
-    return { ...storageStore.storageOperations(), ...(scheduledBackups ? { scheduledBackups } : {}) };
-  }
-  return { provider: "non-sqlite-state-store", supported: false, actionRequired: true, actionReasons: ["sqlite_store_required"], ...(scheduledBackups ? { scheduledBackups } : {}), remediation: "Use the SQLite-backed state store for v1 storage operations, backups, and restore drills." };
 }
 
 function sendTokenMoveBatchCommandFailure(reply: FastifyReply, failure: TokenMoveBatchCommandFailure): FastifyReply {

@@ -1,15 +1,20 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { AssetStorageRef, MapAsset } from "@open-tabletop/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { createStorageBackupScheduler } from "./asset-operations.js";
+import { buildApp } from "./app.js";
+import { createStorageBackupScheduler } from "./storage-backup-scheduler.js";
+import { createPairedBackup } from "./storage-backup.js";
+import { restorePairedBackup } from "./storage-restore.js";
 import { assetStorageKey, LocalAssetStorage, type AssetStorage } from "./asset-storage.js";
 import {
   assertManagedAssetSnapshotPublishable,
   createManagedAssetSnapshot,
   managedAssetSnapshotLimits,
+  managedAssetSnapshotRoot,
+  pruneUnreferencedManagedAssetSnapshots,
   restoreManagedAssetSnapshot,
   verifyManagedAssetSnapshot,
 } from "./paired-storage-backup.js";
@@ -22,6 +27,170 @@ afterEach(() => {
 });
 
 describe("paired storage backup", () => {
+  it("keeps a published recovery pair usable after the request audit flush fails", async () => {
+    const root = temporaryRoot();
+    const store = new SqliteStateStore(join(root, "table.sqlite"), { seedDemo: true });
+    const assetStorage = new LocalAssetStorage(join(root, "maps"));
+    const admin = store.state.users.find((user) => user.id === "usr_demo_gm")!;
+    admin.serverAdmin = true;
+    const body = Buffer.from("backed up before the audit");
+    const asset = mapAsset(body, store.state.campaigns[0]!.id);
+    asset.storage = await assetStorage.put(asset, body);
+    store.state.assets.push(asset);
+    store.save();
+    store.flush();
+
+    const app = await buildApp({ store, assetStorage });
+    const flush = store.flush.bind(store);
+    let failed = false;
+    store.flush = () => {
+      if (!failed && store.state.auditLogs.some((entry) => entry.action === "admin.storage.backup")) {
+        failed = true;
+        throw new Error("Simulated audit flush failure");
+      }
+      flush();
+    };
+    try {
+      const response = await app.inject({
+        method: "POST", url: "/api/v1/admin/storage/backup",
+        headers: { "x-user-id": admin.id, "idempotency-key": "paired-flush-failure" },
+        payload: { reason: "manual restore point" }
+      });
+      expect(failed).toBe(true);
+      expect(response.statusCode).toBeGreaterThanOrEqual(500);
+      const backup = store.storageOperations().backups.latest!;
+      const identity = backup.recoveryPoint.manifest!.assetSnapshot!;
+      const verified = verifyManagedAssetSnapshot(store.backupArtifactDirectory(), identity);
+      expect(verified).toMatchObject({ storedObjectCount: 1, sizeBytes: body.length });
+      expect(store.runRestoreDrill({
+        backupFileName: backup.fileName, requireAssetSnapshot: true, expectedAssetSnapshot: identity,
+        expectedAssetInventory: verified.manifest.assetInventory
+      })).toMatchObject({ status: "passed", actionRequired: false });
+    } finally {
+      store.flush = flush;
+      await app.close();
+      store.close();
+    }
+  });
+
+  it("only cleans up snapshots created by the rejected operation when the live state changes", async () => {
+    const root = temporaryRoot();
+    const store = new SqliteStateStore(join(root, "table.sqlite"), { seedDemo: true });
+    const assetStorage = new LocalAssetStorage(join(root, "maps"));
+    const directory = store.backupArtifactDirectory();
+    let locks = 0;
+    const coordinator = {
+      async runExclusive<T>(operation: () => T | Promise<T>) {
+        if (++locks % 2 === 0) {
+          store.state.campaigns[0]!.name = "Changed during snapshot " + locks;
+          store.save();
+          store.flush();
+        }
+        return await operation();
+      }
+    };
+    try {
+      const request = { store, assetStorage, coordinator };
+      const rejectPublish = () => { throw new Error("Unexpected publication"); };
+      await expect(createPairedBackup(request, rejectPublish)).rejects.toMatchObject({ kind: "state_changed" });
+      expect(readdirSync(managedAssetSnapshotRoot(directory))).toEqual([]);
+      const existing = await createManagedAssetSnapshot(store.state.assets, assetStorage, directory);
+      await expect(createPairedBackup({ ...request, assetSnapshot: existing.identity }, rejectPublish))
+        .rejects.toMatchObject({ kind: "state_changed" });
+      expect(verifyManagedAssetSnapshot(directory, existing.identity)).toMatchObject({ assetCount: 0 });
+      expect(store.storageOperations().backups.count).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("rejects a pending backup when another retention run prunes its snapshot before publication", async () => {
+    const root = temporaryRoot();
+    const store = new SqliteStateStore(join(root, "table.sqlite"), { seedDemo: true });
+    const assetStorage = new LocalAssetStorage(join(root, "maps"));
+    let locks = 0;
+    const coordinator = {
+      async runExclusive<T>(operation: () => T | Promise<T>) {
+        if (++locks === 2) expect(pruneUnreferencedManagedAssetSnapshots(store.backupArtifactDirectory())).toHaveLength(1);
+        return await operation();
+      }
+    };
+    try {
+      await expect(createPairedBackup({ store, assetStorage, coordinator }, () => {}))
+        .rejects.toMatchObject({ kind: "state_changed" });
+      expect(store.storageOperations().backups.count).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("checks for an already published sidecar after a late SQLite backup error", async () => {
+    const root = temporaryRoot();
+    const store = new SqliteStateStore(join(root, "table.sqlite"), { seedDemo: true });
+    const assetStorage = new LocalAssetStorage(join(root, "maps"));
+    const createBackup = store.createBackup.bind(store);
+    store.createBackup = (options) => {
+      createBackup(options);
+      throw new Error("SQLite retention failed");
+    };
+    try {
+      await expect(createPairedBackup({
+        store, assetStorage, coordinator: { runExclusive: async (operation) => operation() }
+      }, () => {})).rejects.toThrow("SQLite retention failed");
+      const backup = store.storageOperations().backups.latest!;
+      const identity = backup.recoveryPoint.manifest!.assetSnapshot!;
+      expect(verifyManagedAssetSnapshot(store.backupArtifactDirectory(), identity)).toMatchObject({ assetCount: 0 });
+    } finally {
+      store.close();
+    }
+  });
+
+  it.each([false, true])("rolls back the database and reports asset rollback failure=%s after a failed swap", async (failRollback) => {
+    const root = temporaryRoot();
+    const store = new SqliteStateStore(join(root, "table.sqlite"), { seedDemo: true });
+    const uploadDir = join(root, "maps");
+    const storage = new LocalAssetStorage(uploadDir);
+    const campaign = store.state.campaigns[0]!;
+    const put = storage.put.bind(storage);
+    const updateMap = async (name: string) => {
+      campaign.name = name;
+      const bytes = Buffer.from(name);
+      const asset = mapAsset(bytes, campaign.id);
+      asset.storage = await put(asset, bytes);
+      store.state.assets = [asset];
+      store.save();
+      store.flush();
+    };
+    try {
+      await updateMap("old map");
+      const directory = store.backupArtifactDirectory();
+      const snapshot = await createManagedAssetSnapshot(store.state.assets, storage, directory);
+      const backup = store.createBackup({ assetProvider: "local", requireAssetSnapshot: true, assetSnapshot: snapshot.identity });
+      await updateMap("live map");
+      storage.put = async (asset, bytes) => {
+        const ref = await put(asset, bytes);
+        if (bytes.toString() === "old map" || failRollback) throw new Error("Write acknowledgement failed");
+        return ref;
+      };
+      const result = await restorePairedBackup(store, storage, {
+        uploadDir, adminUserId: campaign.ownerUserId, backupFileName: backup.fileName,
+        target: verifyManagedAssetSnapshot(directory, snapshot.identity),
+        expectedStateRevision: store.storageOperations().restoreStateRevision
+      });
+      expect(result).toMatchObject({
+        status: "failed", error: "Write acknowledgement failed", actionRequired: failRollback,
+        actionReasons: [failRollback ? "paired_restore_rollback_failed" : "paired_restore_failed_and_rolled_back"],
+        rollback: failRollback
+          ? { status: "failed", errors: ["Managed-asset rollback failed: Write acknowledgement failed"] }
+          : { status: "succeeded", errors: [] }
+      });
+      expect(store.state.campaigns[0]!.name).toBe("live map");
+      expect(await storage.read(store.state.assets[0]!)).toEqual(Buffer.from("live map"));
+    } finally {
+      store.close();
+    }
+  });
+
   it("schedules a checksum-proven SQLite and asset pair and restores it into isolated volumes", async () => {
     const root = temporaryRoot();
     const databasePath = join(root, "source", "opentabletop.sqlite");

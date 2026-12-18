@@ -22,7 +22,7 @@ describe("API composition-root architecture budget", () => {
 
   it("keeps app.ts below the composition root budget", () => {
     const lineCount = appSource.split(/\r?\n/).length;
-    expect(lineCount).toBeLessThanOrEqual(28_050);
+    expect(lineCount).toBeLessThanOrEqual(27_650);
   });
 
   it.each(routeSources.filter(({ name }) => name.endsWith("-routes.ts")))(

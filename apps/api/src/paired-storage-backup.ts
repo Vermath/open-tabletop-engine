@@ -285,7 +285,8 @@ export async function restoreManagedAssetSnapshot(
 }
 
 export function removeManagedAssetSnapshot(backupArtifactDirectory: string, snapshotId: string): void {
-  if (!snapshotIdPattern.test(snapshotId)) return;
+  // SQLite may have published its recovery sidecar before pruning older backups failed.
+  if (!snapshotIdPattern.test(snapshotId) || referencedSnapshotIds(backupArtifactDirectory).has(snapshotId)) return;
   rmSync(managedAssetSnapshotDirectory(backupArtifactDirectory, snapshotId), { recursive: true, force: true });
 }
 

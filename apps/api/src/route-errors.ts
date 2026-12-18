@@ -1,3 +1,4 @@
+import { isRecord } from "./route-input.js";
 import type { FastifyReply } from "fastify";
 
 export function badRequest(reply: FastifyReply, message: string): FastifyReply {
@@ -18,4 +19,19 @@ export function notFound(reply: FastifyReply, message: string): FastifyReply {
 
 export function conflict(reply: FastifyReply, message: string): FastifyReply {
   return reply.code(409).send({ error: "conflict", message });
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (isRecord(error) && typeof error.message === "string") return error.message;
+  return String(error);
+}
+
+export function storageRecoveryBusy(reply: FastifyReply): FastifyReply {
+  reply.header("Retry-After", "1");
+  return reply.code(503).send({
+    error: "storage_recovery_in_progress",
+    message: "A destructive storage recovery is in progress. Retry this mutation after recovery completes.",
+    retryAfterSeconds: 1,
+  });
 }

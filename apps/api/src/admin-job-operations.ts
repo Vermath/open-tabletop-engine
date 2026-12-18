@@ -1,3 +1,5 @@
+import { envText } from "./runtime-settings.js";
+import { isRecord } from "./route-input.js";
 import { createHash } from "node:crypto";
 import {
   nowIso,
@@ -449,15 +451,6 @@ function jobAlertWebhookTimeoutMs(): number {
   return Number.isFinite(value) && value > 0 ? value : 5000;
 }
 
-function envText(name: string): string | undefined {
-  const value = process.env[name]?.trim();
-  return value || undefined;
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }

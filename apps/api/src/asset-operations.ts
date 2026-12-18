@@ -1,3 +1,8 @@
+import { envBoolean, envNumber, envText } from "./runtime-settings.js";
+import { isRecord } from "./route-input.js";
+import { errorMessage } from "./route-errors.js";
+import { maintenanceSchedule } from "./maintenance-schedule.js";
+import type { ExclusiveMutationCoordinator } from "./storage-backup.js";
 import { countBy } from "./collection-counts.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
@@ -18,19 +23,7 @@ import {
 import type { BuiltAssetRendition } from "./asset-renditions.js";
 import { createCampaignWebhookTransport, type CampaignWebhookTransport } from "./campaign-webhooks.js";
 import { operatorTargetSetHash } from "./operator-mutation.js";
-import {
-  createManagedAssetSnapshot,
-  pruneUnreferencedManagedAssetSnapshots,
-  removeManagedAssetSnapshot,
-  sameAssetInventory,
-  verifyManagedAssetSnapshot,
-} from "./paired-storage-backup.js";
-import { type StateStore } from "./store.js";
-import type {
-  SqliteBackupOptions,
-  SqliteRestoreDrillOptions,
-} from "./sqlite-store.js";
-import { assetMetadataInventoryForAssets } from "./sqlite-store.js";
+import type { StateStore } from "./store.js";
 
 const DEFAULT_ASSET_QUOTA_BYTES = 1024 * 1024 * 1024;
 
@@ -45,73 +38,6 @@ interface AssetS3RuntimeConfig {
   forcePathStyle: boolean;
   explicitCredentialsConfigured: boolean;
   partialExplicitCredentials: boolean;
-}
-
-interface ExclusiveMutationCoordinator {
-  runExclusive<T>(operation: () => Promise<T> | T): Promise<T>;
-}
-
-interface AdminStorageCapableStore extends StateStore {
-  storageOperations(): Record<string, unknown>;
-  backupArtifactDirectory(): string;
-  createBackup(options?: SqliteBackupOptions): {
-    status: string;
-    fileName: string;
-    sizeBytes: number;
-    createdAt: string;
-    reason?: string;
-    recoveryPoint?: unknown;
-    [key: string]: unknown;
-  };
-  runRestoreDrill(options?: SqliteRestoreDrillOptions): Record<string, unknown>;
-}
-
-function asAdminStorageCapableStore(
-  store: StateStore,
-): AdminStorageCapableStore | undefined {
-  const candidate = store as Partial<AdminStorageCapableStore>;
-  if (
-    typeof candidate.storageOperations !== "function" ||
-    typeof candidate.backupArtifactDirectory !== "function" ||
-    typeof candidate.createBackup !== "function" ||
-    typeof candidate.runRestoreDrill !== "function"
-  )
-    return undefined;
-  return candidate as AdminStorageCapableStore;
-}
-
-function flushStore(store: StateStore): void {
-  store.flush?.();
-}
-
-function storageRestoreStateRevision(store: AdminStorageCapableStore): string {
-  const revision = store.storageOperations().restoreStateRevision;
-  if (typeof revision !== "string" || !/^sha256:[a-f0-9]{64}$/.test(revision)) {
-    throw new Error("SQLite storage restore-state revision is unavailable");
-  }
-  return revision;
-}
-
-function envText(name: string): string | undefined {
-  const value = process.env[name]?.trim();
-  return value ? value : undefined;
-}
-
-function envNumber(name: string): number | undefined {
-  const value = Number(process.env[name]);
-  return Number.isFinite(value) && value >= 0 ? value : undefined;
-}
-
-function envBoolean(name: string, fallback: boolean): boolean {
-  const value = process.env[name]?.trim().toLowerCase();
-  if (!value) return fallback;
-  if (["1", "true", "yes", "on"].includes(value)) return true;
-  if (["0", "false", "no", "off"].includes(value)) return false;
-  return fallback;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function stringFromRecord(
@@ -132,13 +58,6 @@ function numberFromRecord(
   return typeof value === "number" && Number.isFinite(value)
     ? Math.max(min, Math.min(max, value))
     : undefined;
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (isRecord(error) && typeof error.message === "string")
-    return error.message;
-  return String(error);
 }
 
 function checksumForBuffer(body: Buffer): string {
@@ -807,40 +726,6 @@ export interface AssetCleanupScheduler {
   start(): void;
   stop(): void;
   status(): AssetCleanupSchedulerStatus;
-}
-
-export type StorageBackupSchedulerTrigger = "startup" | "interval";
-
-export interface StorageBackupSchedulerRun {
-  trigger: StorageBackupSchedulerTrigger;
-  status: "succeeded" | "failed" | "skipped";
-  startedAt: string;
-  completedAt: string;
-  fileName?: string;
-  sizeBytes?: number;
-  reason?: string;
-  paired?: boolean;
-  assetSnapshotId?: string;
-  assetObjectCount?: number;
-  assetSizeBytes?: number;
-  restoreDrillStatus?: "passed" | "failed";
-  error?: string;
-}
-
-export interface StorageBackupSchedulerStatus {
-  enabled: boolean;
-  running: boolean;
-  runOnStart: boolean;
-  reason: string;
-  intervalSeconds?: number;
-  lastRun?: StorageBackupSchedulerRun;
-}
-
-export interface StorageBackupScheduler {
-  start(): void;
-  stop(): void;
-  runNow(trigger?: StorageBackupSchedulerTrigger): Promise<void>;
-  status(): StorageBackupSchedulerStatus;
 }
 
 export type AssetStorageOperationsSummary = Record<string, unknown> & {
@@ -1744,7 +1629,6 @@ export function createAssetCleanupScheduler(
   const options = scheduledAssetCleanupOptions();
   const updatedByUserId =
     envText("OTTE_ASSET_CLEANUP_USER_ID") ?? "system_asset_cleanup";
-  let timer: ReturnType<typeof setInterval> | undefined;
   let running = false;
   let lastRun: AssetCleanupSchedulerRun | undefined;
 
@@ -1784,7 +1668,7 @@ export function createAssetCleanupScheduler(
         }
         if (result.changed || shouldAudit) {
           store.save();
-          flushStore(store);
+          store.flush?.();
         }
         lastRun = assetCleanupSchedulerSuccess(trigger, startedAt, result);
       });
@@ -1800,7 +1684,7 @@ export function createAssetCleanupScheduler(
           },
         });
         store.save();
-        flushStore(store);
+        store.flush?.();
         lastRun = {
           trigger,
           status: "failed",
@@ -1815,23 +1699,7 @@ export function createAssetCleanupScheduler(
   };
 
   return {
-    start(): void {
-      if (!enabled) return;
-      if (runOnStart) void run("startup");
-      if (intervalSeconds === undefined) return;
-      timer = setInterval(
-        () => {
-          void run("interval");
-        },
-        Math.max(100, Math.round(intervalSeconds * 1000)),
-      );
-      unrefTimer(timer);
-    },
-    stop(): void {
-      if (!timer) return;
-      clearInterval(timer);
-      timer = undefined;
-    },
+    ...maintenanceSchedule(run, runOnStart, intervalSeconds),
     status(): AssetCleanupSchedulerStatus {
       const status: AssetCleanupSchedulerStatus = {
         enabled,
@@ -1852,183 +1720,6 @@ export function createAssetCleanupScheduler(
   };
 }
 
-export function createStorageBackupScheduler(
-  store: StateStore,
-  assetStorage: AssetStorage,
-  coordinator: ExclusiveMutationCoordinator,
-  observeRun?: (run: StorageBackupSchedulerRun) => void,
-  uploadDir?: string,
-): StorageBackupScheduler {
-  const intervalSeconds = sqliteBackupIntervalSeconds();
-  const runOnStart = envBoolean("OTTE_SQLITE_BACKUP_RUN_ON_START", false);
-  const reason = envText("OTTE_SQLITE_BACKUP_REASON") ?? "scheduled-backup";
-  const enabled = runOnStart || intervalSeconds !== undefined;
-  let timer: ReturnType<typeof setInterval> | undefined;
-  let running = false;
-  let lastRun: StorageBackupSchedulerRun | undefined;
-
-  const run = async (trigger: StorageBackupSchedulerTrigger): Promise<void> => {
-    const startedAt = nowIso();
-    if (running) {
-      lastRun = {
-        trigger,
-        status: "skipped",
-        startedAt,
-        completedAt: nowIso(),
-        reason,
-        error: "sqlite_backup_already_running",
-      };
-      observeRun?.({ ...lastRun });
-      return;
-    }
-    running = true;
-    let unboundSnapshot: { snapshotId: string; backupDirectory: string } | undefined;
-    try {
-      const prepared = await coordinator.runExclusive(() => {
-        const storageStore = asAdminStorageCapableStore(store);
-        if (!storageStore) throw new Error("SQLite storage backup is not available for the active store");
-        return {
-          storageStore,
-          backupDirectory: storageStore.backupArtifactDirectory(),
-          restoreStateRevision: storageRestoreStateRevision(storageStore),
-          assets: structuredClone(store.state.assets),
-        };
-      });
-      const assetSnapshot = await createManagedAssetSnapshot(
-        prepared.assets,
-        assetStorage,
-        prepared.backupDirectory,
-        { uploadDir },
-      );
-      unboundSnapshot = { snapshotId: assetSnapshot.identity.snapshotId, backupDirectory: prepared.backupDirectory };
-      const verifiedSnapshot = verifyManagedAssetSnapshot(prepared.backupDirectory, assetSnapshot.identity);
-      await coordinator.runExclusive(() => {
-        if (storageRestoreStateRevision(prepared.storageStore) !== prepared.restoreStateRevision) {
-          throw new Error("Storage changed while the paired asset snapshot was being created; retry backup");
-        }
-        const currentInventory = assetMetadataInventoryForAssets(store.state.assets, assetStorage.provider);
-        if (!sameAssetInventory(currentInventory, verifiedSnapshot.manifest.assetInventory)) {
-          throw new Error("Managed asset snapshot inventory no longer matches the SQLite asset inventory");
-        }
-        const storageStore = prepared.storageStore;
-        const backupDirectory = prepared.backupDirectory;
-        const backup = storageStore.createBackup({
-          reason: `${reason}:${trigger}`,
-          assetProvider: assetStorage.provider,
-          assetSnapshot: assetSnapshot.identity,
-          requireAssetSnapshot: true,
-        });
-        unboundSnapshot = undefined;
-        const drill = storageStore.runRestoreDrill({
-          backupFileName: backup.fileName,
-          requireAssetSnapshot: true,
-          expectedAssetSnapshot: assetSnapshot.identity,
-          expectedAssetInventory: verifiedSnapshot.manifest.assetInventory,
-        });
-        if (drill.status !== "passed") {
-          throw new Error(typeof drill.error === "string" ? drill.error : "Scheduled paired restore drill failed");
-        }
-        pruneUnreferencedManagedAssetSnapshots(backupDirectory);
-        appendServerAuditLog(store, "system_storage_backup", {
-          action: "system.storage.backupScheduled",
-          targetType: "storage_backup",
-          targetId: backup.fileName,
-          after: {
-            trigger,
-            status: backup.status,
-            fileName: backup.fileName,
-            sizeBytes: backup.sizeBytes,
-            reason: backup.reason,
-            recoveryPoint: backup.recoveryPoint,
-            assetSnapshot: assetSnapshot.identity,
-            assetObjectCount: verifiedSnapshot.storedObjectCount,
-            assetSizeBytes: verifiedSnapshot.sizeBytes,
-            restoreDrillStatus: drill.status,
-          },
-        });
-        store.save();
-        flushStore(store);
-        lastRun = {
-          trigger,
-          status: "succeeded",
-          startedAt,
-          completedAt: nowIso(),
-          fileName: backup.fileName,
-          sizeBytes: backup.sizeBytes,
-          reason: backup.reason,
-          paired: true,
-          assetSnapshotId: assetSnapshot.identity.snapshotId,
-          assetObjectCount: verifiedSnapshot.storedObjectCount,
-          assetSizeBytes: verifiedSnapshot.sizeBytes,
-          restoreDrillStatus: "passed",
-        };
-        observeRun?.({ ...lastRun });
-      });
-    } catch (error) {
-      if (unboundSnapshot) removeManagedAssetSnapshot(unboundSnapshot.backupDirectory, unboundSnapshot.snapshotId);
-      await coordinator.runExclusive(() => {
-        appendServerAuditLog(store, "system_storage_backup", {
-          action: "system.storage.backupScheduled",
-          targetType: "storage_backup",
-          after: {
-            trigger,
-            status: "failed",
-            error: errorMessage(error),
-          },
-        });
-        store.save();
-        flushStore(store);
-        lastRun = {
-          trigger,
-          status: "failed",
-          startedAt,
-          completedAt: nowIso(),
-          reason,
-          error: errorMessage(error),
-        };
-        observeRun?.({ ...lastRun });
-      });
-    } finally {
-      running = false;
-    }
-  };
-
-  return {
-    start(): void {
-      if (!enabled) return;
-      if (runOnStart) void run("startup");
-      if (intervalSeconds === undefined) return;
-      timer = setInterval(
-        () => {
-          void run("interval");
-        },
-        Math.max(100, Math.round(intervalSeconds * 1000)),
-      );
-      unrefTimer(timer);
-    },
-    stop(): void {
-      if (!timer) return;
-      clearInterval(timer);
-      timer = undefined;
-    },
-    runNow(trigger = "interval"): Promise<void> {
-      return run(trigger);
-    },
-    status(): StorageBackupSchedulerStatus {
-      const status: StorageBackupSchedulerStatus = {
-        enabled,
-        running,
-        runOnStart,
-        reason,
-      };
-      if (intervalSeconds !== undefined)
-        status.intervalSeconds = intervalSeconds;
-      if (lastRun) status.lastRun = lastRun;
-      return status;
-    },
-  };
-}
-
 export function scheduledAssetCleanupOptions(): AssetCleanupOptions {
   const options: AssetCleanupOptions = {
     dryRun: envBoolean("OTTE_ASSET_CLEANUP_DRY_RUN", false),
@@ -2043,11 +1734,6 @@ export function scheduledAssetCleanupOptions(): AssetCleanupOptions {
 
 export function assetCleanupIntervalSeconds(): number | undefined {
   const seconds = envNumber("OTTE_ASSET_CLEANUP_INTERVAL_SECONDS");
-  return seconds && seconds > 0 ? seconds : undefined;
-}
-
-export function sqliteBackupIntervalSeconds(): number | undefined {
-  const seconds = envNumber("OTTE_SQLITE_BACKUP_INTERVAL_SECONDS");
   return seconds && seconds > 0 ? seconds : undefined;
 }
 
@@ -2094,15 +1780,6 @@ export function resultNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value)
     ? value
     : undefined;
-}
-
-export function unrefTimer(timer: ReturnType<typeof setInterval>): void {
-  if (
-    typeof timer === "object" &&
-    "unref" in timer &&
-    typeof timer.unref === "function"
-  )
-    timer.unref();
 }
 
 export function selectAssetOperationTargets(
