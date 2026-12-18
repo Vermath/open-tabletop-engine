@@ -223,6 +223,7 @@ test("desktop workspaces emphasize the scene and give preparation its own readin
       sceneIds.push((await response.json() as { id: string }).id);
     }
     await page.reload();
+    await expectEmberTable(page);
     await expect(page.getByRole("heading", { level: 1, name: "Vault Entry", exact: true })).toBeVisible();
     await expect.poll(() => page.locator(".scene-tabs .scene-tab").count()).toBeGreaterThanOrEqual(11);
 
