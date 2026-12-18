@@ -2,7 +2,7 @@ import type { ChatMessage } from "@open-tabletop/core";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const hooks = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0, changed: false, effects: [] as (() => void)[] }));
+const hooks = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0, changed: false, layouts: [] as (() => void)[], effects: [] as (() => void)[] }));
 
 // Match the repository's editor rerender harness: preserve hook state and flush
 // effects after attaching the stream ref, without introducing a DOM dependency.
@@ -24,15 +24,18 @@ vi.mock("react", async () => ({
     if (!(index in hooks.values)) hooks.values[index] = { current: initial };
     return hooks.values[index];
   },
-  useEffect: (effect: () => void, deps?: unknown[]) => {
-    const index = hooks.cursor++;
-    const previous = hooks.values[index] as unknown[] | undefined;
-    if (!deps || !previous || deps.length !== previous.length || deps.some((value, position) => !Object.is(value, previous[position]))) {
-      hooks.effects.push(effect);
-      hooks.values[index] = deps;
-    }
-  }
+  useEffect: (effect: () => void, deps?: unknown[]) => schedule(hooks.effects, effect, deps),
+  useLayoutEffect: (effect: () => void, deps?: unknown[]) => schedule(hooks.layouts, effect, deps)
 }));
+
+function schedule(queue: (() => void)[], effect: () => void, deps?: unknown[]) {
+  const index = hooks.cursor++;
+  const previous = hooks.values[index] as unknown[] | undefined;
+  if (!deps || !previous || deps.length !== previous.length || deps.some((value, position) => !Object.is(value, previous[position]))) {
+    queue.push(effect);
+    hooks.values[index] = deps;
+  }
+}
 
 import { ChatRail, type ChatRailProps } from "./chat-rail.js";
 import { interfaceMotionReduced } from "./interface-presence.js";
@@ -76,15 +79,18 @@ function harness(initialMessages = messages(0)) {
   const stream = { clientHeight: 400, scrollHeight: 4000, scrollTop: 3600, scrollTo: vi.fn() };
   let view: ReactNode;
   const streamNode = () => nodes(view).find((node) => node.props["aria-label"] === "Chat messages")!;
-  const render = (nextMessages = props.messages) => {
+  const render = (nextMessages = props.messages, beforePaint?: () => void) => {
     props.messages = nextMessages;
     for (let attempt = 0; attempt < 20; attempt += 1) {
       hooks.cursor = 0;
       hooks.changed = false;
       hooks.effects = [];
+      hooks.layouts = [];
       const component = ChatRail(props);
       view = (component.type as (input: ChatRailProps) => ReactNode)(component.props);
       (streamNode().props.ref as { current: unknown }).current = stream;
+      for (const effect of hooks.layouts) effect();
+      beforePaint?.();
       for (const effect of hooks.effects) effect();
       if (!hooks.changed) return view;
     }
@@ -113,9 +119,9 @@ function harness(initialMessages = messages(0)) {
 beforeEach(() => { hooks.values = []; hooks.cursor = 0; hooks.effects = []; hooks.changed = false; });
 
 describe("chat scrolling across message window updates", () => {
-  it("follows the appended tail when a full 200-message window shifts without growing", () => {
+  it("follows the appended tail before paint when a full 200-message window shifts without growing", () => {
     const chat = harness();
-    chat.render(messages(1));
+    chat.render(messages(1), () => expect(chat.stream.scrollTo).toHaveBeenCalledWith({ top: 4000 }));
     expect(chat.stream.scrollTo).toHaveBeenCalledOnce();
     expect(chat.stream.scrollTo).toHaveBeenCalledWith({ top: 4000 });
     expect(chat.unread()).toBe("");

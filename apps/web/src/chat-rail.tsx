@@ -9,7 +9,7 @@ import { useDevicePreference } from "./device-preference.js";
 import { EmptyState } from "./workspace-states.js";
 import type { CardDeck, ChatMessage, ChatSpeaker, DiceRoll, RollableTable } from "@open-tabletop/core";
 import { Check, ChevronDown, Dices, Drama, LockKeyhole, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Sigma, Trash2, X } from "lucide-react";
-import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TableSkipLink } from "./table-skip-link.js";
 import { verifyDiceRoll, type DiceRollVerification, type Snapshot } from "./api.js";
 import { ActionMenu } from "./action-menu.js";
@@ -160,24 +160,26 @@ function CampaignChatRail(props: ChatRailProps) {
   const sceneNames = new Map(props.scenes.map((scene) => [scene.id, scene.name]));
   const macros = props.canRollDice ? props.macroTools : undefined;
 
-  useEffect(() => {
+  // Keep the new tail in the first painted frame, including when the oldest row
+  // drops out of a full window. Readers in history keep control of their scroll.
+  useLayoutEffect(() => {
     const stream = streamRef.current;
     const previousMessages = previousMessagesRef.current;
     const previousTail = previousMessages.at(-1);
-    const previousIds = new Set(previousMessages.map((message) => message.id));
-    const previousTailIndex = previousTail ? props.messages.findIndex((message) => message.id === previousTail.id) : -1;
-    const added = props.messages.filter((message, index) => !previousIds.has(message.id)
-      && (!previousTail || (previousTailIndex >= 0 ? index > previousTailIndex : message.createdAt > previousTail.createdAt))).length;
     const currentTail = props.messages.at(-1);
     // Older history and tail deletion must not move the known latest point back.
     if (!previousTail || (currentTail && currentTail.createdAt >= previousTail.createdAt)) previousMessagesRef.current = props.messages;
     if (!stream) return;
     if (followingLatest) {
       stream.scrollTo({ top: stream.scrollHeight });
-      setUnseenMessageCount(0);
-    } else if (added > 0) {
-      setUnseenMessageCount((count) => count + added);
+      return;
     }
+    if (previousMessages === props.messages) return;
+    const previousIds = new Set(previousMessages.map((message) => message.id));
+    const previousTailIndex = previousTail ? props.messages.findIndex((message) => message.id === previousTail.id) : -1;
+    const added = props.messages.filter((message, index) => !previousIds.has(message.id)
+      && (!previousTail || (previousTailIndex >= 0 ? index > previousTailIndex : message.createdAt > previousTail.createdAt))).length;
+    if (added > 0) setUnseenMessageCount((count) => count + added);
   }, [followingLatest, props.messages, trayHidden, tablesExpanded, props.concealedRollIds.size, replying, Boolean(props.inlinePreview)]);
 
   const jumpToLatest = () => {
