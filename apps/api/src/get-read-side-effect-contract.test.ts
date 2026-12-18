@@ -43,6 +43,7 @@ function directReadSideEffects(handlerSource: string): string[] {
     [/\bstore\.state\.[A-Za-z0-9_]+\.(?:push|splice)\s*\(/, "primary-state collection mutation"],
     [/\bappendAssetDeliveryAuditLog\s*\(/, "direct asset-audit mutation"],
     [/\bsaveCampaignRecord\s*\(/, "campaign record mutation"],
+    [/\bsaveCharacter\s*\(/, "character creation"],
     [/\b(?:appendAudit|saveAdminJob)\s*\(/, "direct administration mutation"],
     [/\bappendServerAuditLog\s*\(/, "direct server-audit mutation"]
   ];

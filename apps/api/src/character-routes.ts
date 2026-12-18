@@ -1,0 +1,295 @@
+import { calculationOverrideContextForActor, systemSheetForStore } from "./actor-runtime.js";
+import { UnsupportedSystemCapabilityError, characterTemplatesForSystem, systemSheet } from "./system-catalog.js";
+import { actorItems, canReadActorPrivateData, actorPayloadForUser, itemPayloadForUser } from "./campaign-record-access.js";
+import { opaqueHeaderText } from "./route-input.js";
+import { cloneRecord } from "./stable-json.js";
+import { badRequest, forbidden, notFound, conflict } from "./route-errors.js";
+import { createTemplateItems, exportCharacter, prepareCharacterImport } from "./character-portability.js";
+import { supportsCharacterFiles, createEvent, createTimestamped, type Actor, type Item } from "@open-tabletop/core";
+import {
+  DND_5E_SRD_SYSTEM_ID,
+  dnd5eSrdApplyCharacterOrigins,
+  dnd5eSrdCharacterOrigins,
+  type CharacterImportInput,
+  DND_5E_SRD_LEVEL_ONE_CREATION_MODE,
+  dnd5eSrdValidateLevelOneCharacterCreation,
+  previewDnd5eSrdCharacterOrigins,
+  type Dnd5eSrdCharacterOriginOptions,
+} from "@open-tabletop/system-sdk";
+import type { FastifyInstance } from "fastify";
+import { findRegisteredSystem } from "./registries.js";
+import { migrateDnd5eSrdStoredArmorClassIntent } from "./dnd-armor-class-intent.js";
+import { findSystemActor, campaignActorOwnerUserId } from "./system-actor-access.js";
+import type { AuthenticatedCampaignRoutes } from "./campaign-route-types.js";
+
+type CharacterSystem = { campaignId: string; systemId: string };
+
+/** Keep creation metadata limited to the choices the rules engine accepts. */
+function characterOriginOptions(body: Dnd5eSrdCharacterOriginOptions) {
+  return {
+    backgroundId: body.backgroundId,
+    speciesId: body.speciesId,
+    abilityScoreMethod: body.abilityScoreMethod,
+    standardArrayAssignment: body.standardArrayAssignment,
+    abilityScoreIncreases: body.abilityScoreIncreases,
+    classSkillProficiencies: body.classSkillProficiencies,
+    originLanguageChoices: body.originLanguageChoices,
+    classLanguageChoices: body.classLanguageChoices,
+    draconicAncestry: body.draconicAncestry,
+    giantAncestry: body.giantAncestry,
+    skillProficiency: body.skillProficiency,
+    originFeat: body.originFeat,
+    elfLineage: body.elfLineage,
+    elfCantrip: body.elfCantrip,
+    gnomeLineage: body.gnomeLineage,
+    tieflingLegacy: body.tieflingLegacy,
+    speciesSpellcastingAbility: body.speciesSpellcastingAbility,
+    classEquipmentPackageId: body.classEquipmentPackageId,
+    backgroundEquipmentPackageId: body.backgroundEquipmentPackageId,
+    classEquipmentChoices: body.classEquipmentChoices,
+    backgroundEquipmentChoices: body.backgroundEquipmentChoices,
+    classToolProficiencyChoices: body.classToolProficiencyChoices,
+    backgroundToolProficiencyChoice: body.backgroundToolProficiencyChoice,
+    weaponMasteryChoices: body.weaponMasteryChoices,
+    classCantripChoices: body.classCantripChoices,
+    classPreparedSpellChoices: body.classPreparedSpellChoices,
+    wizardSpellbookChoices: body.wizardSpellbookChoices,
+    backgroundMagicInitiateCantrips: body.backgroundMagicInitiateCantrips,
+    backgroundMagicInitiateSpell: body.backgroundMagicInitiateSpell,
+    backgroundMagicInitiateAbility: body.backgroundMagicInitiateAbility,
+    originFeatMagicInitiateCantrips: body.originFeatMagicInitiateCantrips,
+    originFeatMagicInitiateSpell: body.originFeatMagicInitiateSpell,
+    originFeatMagicInitiateAbility: body.originFeatMagicInitiateAbility,
+    skilledProficiencyChoices: body.skilledProficiencyChoices,
+    fightingStyle: body.fightingStyle,
+    divineOrder: body.divineOrder,
+    primalOrder: body.primalOrder,
+    rogueExpertiseChoices: body.rogueExpertiseChoices,
+    eldritchInvocation: body.eldritchInvocation,
+    pactTomeCantripChoices: body.pactTomeCantripChoices,
+    pactTomeRitualChoices: body.pactTomeRitualChoices,
+  } satisfies Record<keyof Dnd5eSrdCharacterOriginOptions, unknown>;
+}
+
+function saveCharacter(
+  { store, broadcast }: Pick<AuthenticatedCampaignRoutes, "store" | "broadcast">,
+  userId: string,
+  actor: Actor,
+  items: Item[],
+) {
+  store.state.actors.push(actor);
+  store.state.items.push(...items);
+  migrateDnd5eSrdStoredArmorClassIntent(store.state, { actorIds: [actor.id], initiatedByUserId: userId });
+  store.save();
+  broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.created", targetId: actor.id, payload: actor }));
+  const privateDataVisible = canReadActorPrivateData(store, userId, actor.campaignId, actor);
+
+  return {
+    privateDataVisible,
+    character: {
+      actor: actorPayloadForUser(store, userId, actor),
+      items: items.map((item) => itemPayloadForUser(store, userId, item)),
+      ...(privateDataVisible ? { sheet: systemSheetForStore(store, actor, items) } : {}),
+    },
+  };
+}
+
+export function registerCharacterRoutes(app: FastifyInstance, dependencies: AuthenticatedCampaignRoutes) {
+  const { store, requireCampaignPermission, requireUser } = dependencies;
+  app.get<{ Params: CharacterSystem }>("/api/v1/campaigns/:campaignId/systems/:systemId/character-templates", async (request, reply) => {
+    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
+    if (allowed !== true) return allowed;
+    const system = findRegisteredSystem(store.state, request.params.systemId);
+    if (!system) return notFound(reply, "System not found");
+    return characterTemplatesForSystem(system.id);
+  });
+
+  app.get<{ Params: CharacterSystem }>("/api/v1/campaigns/:campaignId/systems/:systemId/character-origins", async (request, reply) => {
+    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
+    if (allowed !== true) return allowed;
+    const system = findRegisteredSystem(store.state, request.params.systemId);
+    if (!system) return notFound(reply, "System not found");
+    if (system.id !== DND_5E_SRD_SYSTEM_ID) throw new UnsupportedSystemCapabilityError(system.id, "character-origins");
+    return dnd5eSrdCharacterOrigins();
+  });
+
+  app.post<{ Params: CharacterSystem; Body: Dnd5eSrdCharacterOriginOptions & { templateId?: string } }>(
+    "/api/v1/campaigns/:campaignId/systems/:systemId/characters/preview",
+    async (request, reply) => {
+      const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
+      if (allowed !== true) return allowed;
+      if (request.params.systemId !== DND_5E_SRD_SYSTEM_ID)
+        return badRequest(reply, "Guided character preview is only supported for the D&D SRD runtime");
+      const template = characterTemplatesForSystem(request.params.systemId).find((item) => item.id === request.body.templateId);
+      if (!template) return notFound(reply, "Character template not found");
+      const { templateId: _templateId, ...originOptions } = request.body;
+      return { templateId: template.id, preview: previewDnd5eSrdCharacterOrigins(template, originOptions) };
+    },
+  );
+
+  app.post<{
+    Params: CharacterSystem;
+    Body: Dnd5eSrdCharacterOriginOptions & { creationMode?: string; templateId?: string; name?: string; ownerUserId?: string };
+  }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters", async (request, reply) => {
+    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.create");
+    if (allowed !== true) return allowed;
+    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Character creation requires an Idempotency-Key header");
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    const template = characterTemplatesForSystem(request.params.systemId).find((item) => item.id === request.body.templateId);
+    if (!template) return notFound(reply, "Character template not found");
+    const ownerUserId = campaignActorOwnerUserId(store, request.params.campaignId, request.body.ownerUserId, userId);
+    if (!ownerUserId.ok) return badRequest(reply, ownerUserId.error);
+    const originOptions = characterOriginOptions(request.body);
+    if (request.body.abilityScoreMethod !== undefined && request.body.abilityScoreMethod !== "standard-array") {
+      return reply
+        .code(400)
+        .send({
+          error: "bad_request",
+          message: "Unsupported ability score method",
+          issues: [{ field: "abilityScoreMethod", code: "invalid_choice", message: "Choose the standard array ability score method" }],
+        });
+    }
+    if (request.body.abilityScoreMethod === "standard-array" && request.body.standardArrayAssignment === undefined) {
+      return reply
+        .code(400)
+        .send({
+          error: "bad_request",
+          message: "Complete the standard array assignment",
+          issues: [{ field: "standardArrayAssignment", code: "required", message: "Assign every standard array score to one ability" }],
+        });
+    }
+    if (request.body.standardArrayAssignment !== undefined && request.body.abilityScoreMethod !== "standard-array") {
+      return reply
+        .code(400)
+        .send({
+          error: "bad_request",
+          message: "Choose an ability score method",
+          issues: [
+            {
+              field: "abilityScoreMethod",
+              code: "required",
+              message: "Set abilityScoreMethod to standard-array when sending a standard array assignment",
+            },
+          ],
+        });
+    }
+    if (request.body.creationMode && request.body.creationMode !== DND_5E_SRD_LEVEL_ONE_CREATION_MODE) {
+      return badRequest(reply, "Unsupported character creation mode");
+    }
+    if (request.body.creationMode === DND_5E_SRD_LEVEL_ONE_CREATION_MODE) {
+      if (request.params.systemId !== DND_5E_SRD_SYSTEM_ID)
+        return badRequest(reply, "Guided level-one creation is only supported for the D&D SRD runtime");
+      const issues = [
+        ...(!request.body.name?.trim() ? [{ field: "name", code: "required", message: "Enter a character name" }] : []),
+        ...dnd5eSrdValidateLevelOneCharacterCreation(template, originOptions).issues,
+      ];
+      if (issues.length > 0) {
+        return reply
+          .code(400)
+          .send({
+            error: "bad_request",
+            message: `Complete the guided level-one character: ${issues.map((issue) => issue.message).join("; ")}`,
+            issues,
+          });
+      }
+    }
+    let characterData = cloneRecord(template.data);
+    let templateItems = template.items;
+    let origins: ReturnType<typeof dnd5eSrdApplyCharacterOrigins> | undefined;
+    if (request.params.systemId === DND_5E_SRD_SYSTEM_ID && Object.values(originOptions).some((value) => value !== undefined)) {
+      try {
+        origins = dnd5eSrdApplyCharacterOrigins(template, originOptions);
+      } catch (error) {
+        return badRequest(reply, error instanceof Error ? error.message : "Invalid D&D SRD character origin choices");
+      }
+      characterData = origins.data;
+      templateItems = origins.items;
+    }
+    if (request.body.creationMode === DND_5E_SRD_LEVEL_ONE_CREATION_MODE) {
+      characterData.dnd5eCharacterCreation = {
+        version: 1,
+        mode: DND_5E_SRD_LEVEL_ONE_CREATION_MODE,
+        templateId: template.id,
+        options: cloneRecord(originOptions),
+      };
+    }
+    const actor = createTimestamped("act", {
+      campaignId: request.params.campaignId,
+      systemId: template.systemId,
+      ownerUserId: ownerUserId.value,
+      type: template.actorType,
+      name: request.body.name?.trim() || template.name,
+      data: cloneRecord(characterData),
+      permissions: {},
+    }) satisfies Actor;
+    const items = createTemplateItems(request.params.campaignId, actor, { ...template, items: templateItems });
+    const { character } = saveCharacter(dependencies, userId, actor, items);
+    return { template, origins, ...character };
+  });
+}
+
+export function registerCharacterImportRoutes(app: FastifyInstance, dependencies: AuthenticatedCampaignRoutes) {
+  const { store, requireCampaignPermission, requireUser } = dependencies;
+  app.post<{ Params: CharacterSystem; Body: CharacterImportInput }>(
+    "/api/v1/campaigns/:campaignId/systems/:systemId/characters/import/preview",
+    async (request, reply) => {
+      const { campaignId, systemId } = request.params;
+      const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "actor.read");
+      if (allowed !== true) return allowed;
+      if (!findRegisteredSystem(store.state, systemId)) return notFound(reply, "System not found");
+      if (!supportsCharacterFiles(systemId)) throw new UnsupportedSystemCapabilityError(systemId, "character-import");
+      const result = prepareCharacterImport(campaignId, systemId, "preview", request.body, true);
+      if ("error" in result) return badRequest(reply, result.error);
+      reply.header("Cache-Control", "private, no-store");
+      return result.preview;
+    },
+  );
+
+  app.get<{ Params: { campaignId: string; systemId: string; actorId: string } }>(
+    "/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/character-export",
+    async (request, reply) => {
+      const { campaignId, systemId, actorId } = request.params;
+      const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "actor.read");
+      if (allowed !== true) return allowed;
+      const userId = requireUser(store, reply, request.headers);
+      if (typeof userId !== "string") return userId;
+      const actor = findSystemActor(store, campaignId, systemId, actorId);
+      if (!actor) return notFound(reply, "System actor not found");
+      if (!canReadActorPrivateData(store, userId, campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
+      if (actor.type !== "character") return badRequest(reply, "Choose a player character to export.");
+      if (!supportsCharacterFiles(systemId)) throw new UnsupportedSystemCapabilityError(systemId, "character-import");
+      const items = actorItems(store, actor).filter((item) => item.systemId === systemId);
+      const sheet = systemSheet(actor, items, calculationOverrideContextForActor(store, actor, items));
+      reply.header("Cache-Control", "private, no-store");
+      try {
+        return exportCharacter(actor, items, sheet.data);
+      } catch (error) {
+        return badRequest(reply, error instanceof Error ? error.message : "Unable to prepare the character file.");
+      }
+    },
+  );
+
+  app.post<{ Params: CharacterSystem; Body: CharacterImportInput & { ownerUserId?: string; reviewHash?: string } }>(
+    "/api/v1/campaigns/:campaignId/systems/:systemId/characters/import",
+    async (request, reply) => {
+      const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.create");
+      if (allowed !== true) return allowed;
+      if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Character imports require an Idempotency-Key header");
+      const userId = requireUser(store, reply, request.headers);
+      if (typeof userId !== "string") return userId;
+      const system = findRegisteredSystem(store.state, request.params.systemId);
+      if (!system) return notFound(reply, "System not found");
+      const ownerUserId = campaignActorOwnerUserId(store, request.params.campaignId, request.body?.ownerUserId, userId);
+      if (!ownerUserId.ok) return badRequest(reply, ownerUserId.error);
+      const reviewed = request.body?.reviewHash !== undefined;
+      const prepared = prepareCharacterImport(request.params.campaignId, system.id, ownerUserId.value, request.body ?? {}, reviewed);
+      if ("error" in prepared) return badRequest(reply, prepared.error);
+      if (reviewed && prepared.preview?.reviewHash !== request.body.reviewHash)
+        return conflict(reply, "The character or rules changed. Review the import again.");
+      const { actor, items, imported } = prepared;
+      const { character, privateDataVisible } = saveCharacter(dependencies, userId, actor, items);
+      return { import: privateDataVisible ? imported : { ...imported, data: {}, items: [] }, ...character };
+    },
+  );
+}

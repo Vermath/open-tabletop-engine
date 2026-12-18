@@ -1,3 +1,7 @@
+import { findSystemActor, campaignActorOwnerUserId } from "./system-actor-access.js";
+import { systemRuntimeInfo, registeredSystemDetails } from "./system-details.js";
+import { registerSystemRoutes, registerSystemInstallRoutes } from "./system-routes.js";
+import { registerCharacterRoutes, registerCharacterImportRoutes } from "./character-routes.js";
 import { calculationOverrideContextForActor, systemSheetForStore, systemQuickRollsForStore, systemActionOptions } from "./actor-runtime.js";
 import { configuredBrowserOrigins, requestBrowserOrigins } from "./request-origin.js";
 import { type OidcProviderConfig, type OidcDiscoveryDocument, oidcProviderConfig, oidcHttpSecurityOptions, discoverOidc } from "./oidc-provider.js";
@@ -46,7 +50,6 @@ import {
   compendiumEntryForSystem,
   encounterThreatsForSystem,
   encounterPlanForSystem,
-  systemSheet,
   systemQuickRolls,
   systemActionFormula,
   useSystemAction,
@@ -109,8 +112,7 @@ import { requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRe
 import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
 import { type ServerAuditLogInput, appendServerAuditLog } from "./server-audit.js";
 import { campaignCharacterClaimRoster, characterClaimOption } from "./character-claims.js";
-import { createTemplateItems, exportCharacter, prepareCharacterImport } from "./character-portability.js";
-import { supportsCharacterFiles } from "@open-tabletop/core";
+import { createTemplateItems } from "./character-portability.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { dnd5eSrdMonsterCatalog } from "@open-tabletop/system-sdk";
 import { registerCompendiumPlacementRoutes } from "./compendium-placement-routes.js";
@@ -256,15 +258,13 @@ import {
 import { comparePluginVersions, isPluginEventType, pluginEventPermission, type PluginEventEnvelope } from "@open-tabletop/plugin-sdk";
 import { rollFormula } from "@open-tabletop/dice-engine";
 import { revertProposal, validWallSight, wallBlocksSightFrom, wallBlocksVision } from "@open-tabletop/core";
-import { CURRENT_CAMPAIGN_ARCHIVE_VERSION, SUPPORTED_CAMPAIGN_ARCHIVE_VERSIONS, WEB_API_COMPATIBILITY_VERSION, orderCampaignCompatibilityIssues, summarizeCampaignCompatibility } from "@open-tabletop/core";
+import { WEB_API_COMPATIBILITY_VERSION } from "@open-tabletop/core";
 import type {
   ActorCalculationExplanation,
   AiCampaignPolicy,
   AiCitation,
   AiContextScope,
   AiSourceReference,
-  CampaignCompatibilityIssue,
-  CampaignCompatibilityReport,
   CombatEnvironmentMechanic,
   CombatEnvironmentMechanicKind,
   CombatEnvironmentMechanicSchedule,
@@ -308,7 +308,6 @@ import {
   dnd5eSrdWeaponMasteryEligibleWeaponIds,
   dnd5eSrdXpProgress,
   dnd5eSrdAdvancementSpells,
-  dnd5eSrdApplyCharacterOrigins,
   dnd5eSrdDeathSaveChatSuffix,
   dnd5eSrdNaturalD20FromRollTerms,
   synchronizeDnd5eSrdActorCombatState,
@@ -324,7 +323,6 @@ import {
   resolveDnd5eSrdConcentrationDamage,
   spendDnd5eSrdHeroicInspiration,
   summarizeActor,
-  type CharacterImportInput,
   type CharacterTemplate,
   type EncounterThreatSelection,
   type RulesActionResolutionResult,
@@ -336,14 +334,28 @@ import {
   type SystemRestResult,
   type SystemRestType,
 } from "@open-tabletop/system-sdk";
-import { DND_5E_SRD_LEVEL_ONE_CREATION_MODE, dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, dnd5eSrdValidateLevelOneCharacterCreation, parseDnd5eSrdActorManagedData, parseDnd5eSrdItemManagedData, previewDnd5eSrdActorRepairs, previewDnd5eSrdCharacterOrigins, previewDnd5eSrdItemRepairs, previewDnd5eSrdRules, validateDnd5eSrdActor, validateDnd5eSrdItem, type Dnd5eSrdAdvancementPreviewRequest, type Dnd5eSrdCharacterOriginOptions, type Dnd5eSrdManagedDataParseResult, type Dnd5eSrdRestPreviewRequest, type Dnd5eSrdSpellAdvancementPlan } from "@open-tabletop/system-sdk";
+import {
+  dnd5eSrdClassSpellGrantData,
+  dnd5eSrdSpellcastingClassProfile,
+  parseDnd5eSrdActorManagedData,
+  parseDnd5eSrdItemManagedData,
+  previewDnd5eSrdActorRepairs,
+  previewDnd5eSrdItemRepairs,
+  previewDnd5eSrdRules,
+  validateDnd5eSrdActor,
+  validateDnd5eSrdItem,
+  type Dnd5eSrdAdvancementPreviewRequest,
+  type Dnd5eSrdManagedDataParseResult,
+  type Dnd5eSrdRestPreviewRequest,
+  type Dnd5eSrdSpellAdvancementPlan
+} from "@open-tabletop/system-sdk";
 import { DND_5E_SRD_VERSION } from "@open-tabletop/system-sdk";
 import { dnd5eSrdInitiativeMode } from "@open-tabletop/system-sdk";
 import { previewDnd5eSrdSpellPreparation } from "@open-tabletop/system-sdk";
 import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration, type Dnd5eSrdEffectLifecycleResult } from "@open-tabletop/system-sdk";
 import { applyDnd5eSrdAttunement, dnd5eSrdAttunementPrerequisite, dnd5eSrdAttunementState } from "@open-tabletop/system-sdk";
-import { SystemManifestValidationError, validateSystemManifest, type SystemManifest } from "@open-tabletop/system-sdk";
-import { DND_5E_SRD_ACTOR_SCHEMA_VERSION, DND_5E_SRD_ITEM_SCHEMA_VERSION, OPEN_TABLETOP_CORE_VERSION, dnd5eSrdCalculationExplanation, systemCoreCompatibility } from "@open-tabletop/system-sdk";
+import type { SystemManifest } from "@open-tabletop/system-sdk";
+import { dnd5eSrdCalculationExplanation } from "@open-tabletop/system-sdk";
 import { buildDndCustomContent, type DndCustomContentDraft } from "@open-tabletop/system-sdk";
 import { dnd5eCustomMonsterActorData } from "@open-tabletop/system-sdk";
 import {
@@ -355,7 +367,6 @@ import {
   dnd5eLootData
 } from "@open-tabletop/system-sdk";
 import { advanceDnd5eSrdCombatRules, combatEnvironmentMechanicDue, evaluateDnd5eSrdEffectSchedules, previewDnd5eSrdSpellHelper, spendDnd5eSrdLegendaryAction, type Dnd5eSrdCombatRulesProgressionResult, type Dnd5eSrdEffectScheduleEvaluation, type Dnd5eSrdSpellHelperPreview } from "@open-tabletop/system-sdk";
-import type { SystemInstallation } from "@open-tabletop/core";
 import type { CampaignWebhookDelivery, CampaignWebhookEnvelopeV1, CampaignWebhookEventType, CampaignWebhookSubscription } from "@open-tabletop/core";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { assetStorageKey, createAssetStorage, createAssetStorageForProvider, type AssetStorage } from "./asset-storage.js";
@@ -371,13 +382,17 @@ import { campaignArchiveAssetMaxFiles, campaignArchiveEmbeddedAssetMaxBytes, cam
 import { CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE, CampaignArchiveStreamError, ParsedCampaignArchiveStream, assertCampaignArchiveStreamExportSize, createCampaignArchiveStream, isParsedCampaignArchiveStream, parseCampaignArchiveStream } from "./archive-stream.js";
 import { extractPdfTextPages, parsePdfContentImportEntities, pdfContentImportPagePrompt, type PdfTextExtractor, type PdfTextPage } from "./pdf-content-import.js";
 import { PluginPackageError, loadPluginRegistry, pluginPackageIdentityChecksum, type LoadedPlugin, type PluginBridgeRequest, type PluginChatCommandResult, type PluginCommandTokenContext, type PluginInventoryWarning, type PluginRuntimeRegistry } from "./plugin-runtime.js";
-import { findRegisteredSystem, isBundledSystem, registeredSystems, systemRuntimeCapabilities } from "./registries.js";
-import { declarativeSystemCapabilities } from "@open-tabletop/system-sdk";
-import type { CampaignArchiveSystemRequirement, SystemManifestIdentity } from "@open-tabletop/core";
+import { findRegisteredSystem, isBundledSystem, registeredSystems } from "./registries.js";
+import type { CampaignArchiveSystemRequirement } from "@open-tabletop/core";
 import { assertDeclarativeArchiveDependencies, declarativeArchiveSystemRequirement, DeclarativeArchiveDependencyError } from "./declarative-system-archive.js";
-import { declarativeSystemManifestChecksum, DeclarativeRuntimeError } from "./declarative-system-runtime.js";
+import { DeclarativeRuntimeError } from "./declarative-system-runtime.js";
 import { assertDeclarativeSystemRecord, assertDeclarativeSystemStateCandidate, DeclarativeSystemStateError, resolvePinnedDeclarativeSystem } from "./declarative-system-state.js";
-import { advanceDeclarativeBindingRevisions, advanceImportedDeclarativeBindingRevisions, declarativeRuntimeForActor, initialDeclarativeBinding, installedDeclarativeIdentity, isDeclarativeSystem, sameSystemIdentity } from "./declarative-system-host.js";
+import {
+  advanceImportedDeclarativeBindingRevisions,
+  declarativeRuntimeForActor,
+  initialDeclarativeBinding,
+  isDeclarativeSystem
+} from "./declarative-system-host.js";
 import { PRESENTATION_TTL_MS, type RealtimePresentation } from "@open-tabletop/core";
 import { RealtimeHub, type RealtimeClient } from "./realtime.js";
 import { TableCalls } from "./table-calls.js";
@@ -8550,266 +8565,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       });
     });
   });
-  app.get("/api/v1/systems", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    return registeredSystems(store.state).map((system) => systemRuntimeInfo(store, system));
-  });
-
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/systems", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.read");
-    if (allowed !== true) return allowed;
-    const campaign = store.state.campaigns.find((item) => item.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    return registeredSystems(store.state).map((system) => {
-      const binding = campaign.systemBindings?.find((entry) => entry.systemId === system.id);
-      const selected = binding ? resolvePinnedDeclarativeSystem(store.state, campaign.id, system.id).manifest : system;
-      return systemRuntimeInfo(store, selected, campaign.defaultSystemId === system.id, binding);
-    });
-  });
-
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/compatibility", async (request, reply): Promise<CampaignCompatibilityReport | FastifyReply> => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const campaign = store.state.campaigns.find((item) => item.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    return buildCampaignCompatibilityReport(store, campaign);
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string }; Body: { expectedUpdatedAt?: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/install", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const campaign = store.state.campaigns.find((item) => item.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    const system = findRegisteredSystem(store.state, request.params.systemId);
-    if (!system) return notFound(reply, "System not found");
-    const revision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: campaign, label: "Campaign" });
-    if (revision !== true) return revision;
-    if (isDeclarativeSystem(store.state, system.id)) resolvePinnedDeclarativeSystem(store.state, campaign.id, system.id);
-    const previousSystemId = campaign.defaultSystemId;
-    campaign.defaultSystemId = system.id;
-    campaign.updatedAt = nextRevisionTimestamp(campaign.updatedAt);
-    store.state.auditLogs.push(createTimestamped("audit", { campaignId: campaign.id, actorUserId: userId, actorType: "user" as const, action: "system.activate", targetType: "system", targetId: system.id, before: { defaultSystemId: previousSystemId }, after: { defaultSystemId: system.id } }));
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    const binding = campaign.systemBindings?.find((entry) => entry.systemId === system.id);
-    const selected = binding ? resolvePinnedDeclarativeSystem(store.state, campaign.id, system.id).manifest : system;
-    return { system: systemRuntimeInfo(store, selected, true, binding), campaign };
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string }; Body: { expectedUpdatedAt?: unknown; system?: unknown; expectedBinding?: unknown } }>("/api/v1/campaigns/:campaignId/systems/:systemId/binding", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "System binding requires an Idempotency-Key header");
-    const campaign = store.state.campaigns.find((entry) => entry.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    const body = request.body;
-    if (!isRecord(body) || Object.keys(body).some((key) => !["expectedUpdatedAt", "system", "expectedBinding"].includes(key))) return badRequest(reply, "System binding requires the displayed campaign revision and exact system identities");
-    const revision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: body.expectedUpdatedAt, current: campaign, label: "Campaign" });
-    if (revision !== true) return revision;
-    const identityShape = (value: unknown): value is SystemManifestIdentity => isRecord(value) && Object.keys(value).length === 3 && typeof value.systemId === "string" && typeof value.version === "string" && typeof value.checksum === "string" && /^[a-f0-9]{64}$/.test(value.checksum);
-    if (!identityShape(body.system) || (body.expectedBinding !== null && !identityShape(body.expectedBinding))) return badRequest(reply, "System identities require systemId, version and checksum; an unbound campaign uses expectedBinding: null");
-    if (body.system.systemId !== request.params.systemId) return badRequest(reply, "System identity must match the route");
-    const previous = campaign.systemBindings?.find((entry) => entry.systemId === request.params.systemId);
-    if (!sameSystemIdentity(previous, body.expectedBinding)) return conflict(reply, "The campaign system binding changed; reload before selecting a version");
-    const requestedSystem = body.system;
-    const installation = store.state.systemInstallations.find((entry) => entry.manifest.id === requestedSystem.systemId && entry.manifest.version === requestedSystem.version);
-    if (!installation || installation.manifest.definition?.kind !== "declarative-v1") return notFound(reply, "Exact executable system version is not installed");
-    const identity = installedDeclarativeIdentity(installation);
-    if (!sameSystemIdentity(identity, body.system)) return conflict(reply, "The requested system checksum does not match the installed definition");
-    if (sameSystemIdentity(previous, identity)) return { campaign, binding: identity };
-    const candidate = structuredClone(store.state);
-    const changedCampaign = candidate.campaigns.find((entry) => entry.id === campaign.id)!;
-    changedCampaign.systemBindings = [...(changedCampaign.systemBindings ?? []).filter((entry) => entry.systemId !== identity.systemId), identity];
-    advanceDeclarativeBindingRevisions(candidate, changedCampaign, identity.systemId, nextRevisionTimestamp);
-    assertDeclarativeSystemStateCandidate(store.state, candidate);
-    store.replace(candidate, { flush: false });
-    const updatedCampaign = store.state.campaigns.find((entry) => entry.id === campaign.id)!;
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "system.binding.update", targetType: "system", targetId: identity.systemId, before: { binding: previous ?? null }, after: { binding: identity } });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: updatedCampaign }));
-    for (const actor of store.state.actors) if (actor.campaignId === campaign.id && actor.systemId === identity.systemId) broadcastActorUpdated(broadcast, actor);
-    for (const item of store.state.items) if (item.campaignId === campaign.id && item.systemId === identity.systemId) broadcast(createEvent({ campaignId: campaign.id, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
-    return { campaign: updatedCampaign, binding: identity };
-  });
-
-  app.get<{ Params: { campaignId: string; systemId: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/character-templates", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
-    if (allowed !== true) return allowed;
-    const system = findRegisteredSystem(store.state, request.params.systemId);
-    if (!system) return notFound(reply, "System not found");
-    return characterTemplatesForSystem(system.id);
-  });
-
-  app.get<{ Params: { campaignId: string; systemId: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/character-origins", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
-    if (allowed !== true) return allowed;
-    const system = findRegisteredSystem(store.state, request.params.systemId);
-    if (!system) return notFound(reply, "System not found");
-    if (system.id !== DND_5E_SRD_SYSTEM_ID) throw new UnsupportedSystemCapabilityError(system.id, "character-origins");
-    return dnd5eSrdCharacterOrigins();
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string }; Body: Dnd5eSrdCharacterOriginOptions & { templateId?: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters/preview", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
-    if (allowed !== true) return allowed;
-    if (request.params.systemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Guided character preview is only supported for the D&D SRD runtime");
-    const template = characterTemplatesForSystem(request.params.systemId).find((item) => item.id === request.body.templateId);
-    if (!template) return notFound(reply, "Character template not found");
-    const { templateId: _templateId, ...originOptions } = request.body;
-    return { templateId: template.id, preview: previewDnd5eSrdCharacterOrigins(template, originOptions) };
-  });
-
-  app.post<{
-    Params: { campaignId: string; systemId: string };
-    Body: {
-      creationMode?: string;
-      templateId?: string;
-      name?: string;
-      ownerUserId?: string;
-      backgroundId?: string;
-      speciesId?: string;
-      abilityScoreMethod?: "standard-array";
-      standardArrayAssignment?: unknown;
-      abilityScoreIncreases?: unknown;
-      classSkillProficiencies?: string[];
-      originLanguageChoices?: string[];
-      classLanguageChoices?: string[];
-      draconicAncestry?: string;
-      giantAncestry?: string;
-      skillProficiency?: string;
-      originFeat?: string;
-      elfLineage?: string;
-      elfCantrip?: string;
-      gnomeLineage?: string;
-      tieflingLegacy?: string;
-      speciesSpellcastingAbility?: string;
-      classEquipmentPackageId?: string;
-      backgroundEquipmentPackageId?: string;
-      classEquipmentChoices?: Record<string, string>;
-      backgroundEquipmentChoices?: Record<string, string>;
-      classToolProficiencyChoices?: string[];
-      backgroundToolProficiencyChoice?: string;
-      weaponMasteryChoices?: string[];
-      classCantripChoices?: string[];
-      classPreparedSpellChoices?: string[];
-      wizardSpellbookChoices?: string[];
-      backgroundMagicInitiateCantrips?: string[];
-      backgroundMagicInitiateSpell?: string;
-      backgroundMagicInitiateAbility?: string;
-      originFeatMagicInitiateCantrips?: string[];
-      originFeatMagicInitiateSpell?: string;
-      originFeatMagicInitiateAbility?: string;
-      skilledProficiencyChoices?: string[];
-      fightingStyle?: string;
-      divineOrder?: string;
-      primalOrder?: string;
-      rogueExpertiseChoices?: string[];
-      eldritchInvocation?: string;
-      pactTomeCantripChoices?: string[];
-      pactTomeRitualChoices?: string[];
-    };
-  }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.create");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Character creation requires an Idempotency-Key header");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const template = characterTemplatesForSystem(request.params.systemId).find((item) => item.id === request.body.templateId);
-    if (!template) return notFound(reply, "Character template not found");
-    const ownerUserId = campaignActorOwnerUserId(store, request.params.campaignId, request.body.ownerUserId, userId);
-    if (!ownerUserId.ok) return badRequest(reply, ownerUserId.error);
-    const originOptions = {
-      backgroundId: request.body.backgroundId,
-      speciesId: request.body.speciesId,
-      abilityScoreMethod: request.body.abilityScoreMethod,
-      standardArrayAssignment: request.body.standardArrayAssignment,
-      abilityScoreIncreases: request.body.abilityScoreIncreases,
-      classSkillProficiencies: request.body.classSkillProficiencies,
-      originLanguageChoices: request.body.originLanguageChoices,
-      classLanguageChoices: request.body.classLanguageChoices,
-      draconicAncestry: request.body.draconicAncestry,
-      giantAncestry: request.body.giantAncestry,
-      skillProficiency: request.body.skillProficiency,
-      originFeat: request.body.originFeat,
-      elfLineage: request.body.elfLineage,
-      elfCantrip: request.body.elfCantrip,
-      gnomeLineage: request.body.gnomeLineage,
-      tieflingLegacy: request.body.tieflingLegacy,
-      speciesSpellcastingAbility: request.body.speciesSpellcastingAbility,
-      classEquipmentPackageId: request.body.classEquipmentPackageId,
-      backgroundEquipmentPackageId: request.body.backgroundEquipmentPackageId,
-      classEquipmentChoices: request.body.classEquipmentChoices,
-      backgroundEquipmentChoices: request.body.backgroundEquipmentChoices,
-      classToolProficiencyChoices: request.body.classToolProficiencyChoices,
-      backgroundToolProficiencyChoice: request.body.backgroundToolProficiencyChoice,
-      weaponMasteryChoices: request.body.weaponMasteryChoices,
-      classCantripChoices: request.body.classCantripChoices,
-      classPreparedSpellChoices: request.body.classPreparedSpellChoices,
-      wizardSpellbookChoices: request.body.wizardSpellbookChoices,
-      backgroundMagicInitiateCantrips: request.body.backgroundMagicInitiateCantrips,
-      backgroundMagicInitiateSpell: request.body.backgroundMagicInitiateSpell,
-      backgroundMagicInitiateAbility: request.body.backgroundMagicInitiateAbility,
-      originFeatMagicInitiateCantrips: request.body.originFeatMagicInitiateCantrips,
-      originFeatMagicInitiateSpell: request.body.originFeatMagicInitiateSpell,
-      originFeatMagicInitiateAbility: request.body.originFeatMagicInitiateAbility,
-      skilledProficiencyChoices: request.body.skilledProficiencyChoices,
-      fightingStyle: request.body.fightingStyle,
-      divineOrder: request.body.divineOrder,
-      primalOrder: request.body.primalOrder,
-      rogueExpertiseChoices: request.body.rogueExpertiseChoices,
-      eldritchInvocation: request.body.eldritchInvocation,
-      pactTomeCantripChoices: request.body.pactTomeCantripChoices,
-      pactTomeRitualChoices: request.body.pactTomeRitualChoices,
-    };
-    if (request.body.abilityScoreMethod !== undefined && request.body.abilityScoreMethod !== "standard-array") {
-      return reply.code(400).send({ error: "bad_request", message: "Unsupported ability score method", issues: [{ field: "abilityScoreMethod", code: "invalid_choice", message: "Choose the standard array ability score method" }] });
-    }
-    if (request.body.abilityScoreMethod === "standard-array" && request.body.standardArrayAssignment === undefined) {
-      return reply.code(400).send({ error: "bad_request", message: "Complete the standard array assignment", issues: [{ field: "standardArrayAssignment", code: "required", message: "Assign every standard array score to one ability" }] });
-    }
-    if (request.body.standardArrayAssignment !== undefined && request.body.abilityScoreMethod !== "standard-array") {
-      return reply.code(400).send({ error: "bad_request", message: "Choose an ability score method", issues: [{ field: "abilityScoreMethod", code: "required", message: "Set abilityScoreMethod to standard-array when sending a standard array assignment" }] });
-    }
-    if (request.body.creationMode && request.body.creationMode !== DND_5E_SRD_LEVEL_ONE_CREATION_MODE) {
-      return badRequest(reply, "Unsupported character creation mode");
-    }
-    if (request.body.creationMode === DND_5E_SRD_LEVEL_ONE_CREATION_MODE) {
-      if (request.params.systemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Guided level-one creation is only supported for the D&D SRD runtime");
-      const issues = [...(!request.body.name?.trim() ? [{ field: "name", code: "required", message: "Enter a character name" }] : []), ...dnd5eSrdValidateLevelOneCharacterCreation(template, originOptions).issues];
-      if (issues.length > 0) {
-        return reply.code(400).send({ error: "bad_request", message: `Complete the guided level-one character: ${issues.map((issue) => issue.message).join("; ")}`, issues });
-      }
-    }
-    let characterData = cloneRecord(template.data);
-    let templateItems = template.items;
-    let origins: ReturnType<typeof dnd5eSrdApplyCharacterOrigins> | undefined;
-    if (request.params.systemId === DND_5E_SRD_SYSTEM_ID && Object.values(originOptions).some((value) => value !== undefined)) {
-      try {
-        origins = dnd5eSrdApplyCharacterOrigins(template, originOptions);
-      } catch (error) {
-        return badRequest(reply, error instanceof Error ? error.message : "Invalid D&D SRD character origin choices");
-      }
-      characterData = origins.data;
-      templateItems = origins.items;
-    }
-    if (request.body.creationMode === DND_5E_SRD_LEVEL_ONE_CREATION_MODE) {
-      characterData.dnd5eCharacterCreation = { version: 1, mode: DND_5E_SRD_LEVEL_ONE_CREATION_MODE, templateId: template.id, options: { ...cloneRecord(originOptions), ...(request.body.abilityScoreMethod ? { abilityScoreMethod: request.body.abilityScoreMethod } : {}) } };
-    }
-    const actor = createTimestamped("act", { campaignId: request.params.campaignId, systemId: template.systemId, ownerUserId: ownerUserId.value, type: template.actorType, name: request.body.name?.trim() || template.name, data: cloneRecord(characterData), permissions: {} }) satisfies Actor;
-    const items = createTemplateItems(request.params.campaignId, actor, { ...template, items: templateItems });
-    store.state.actors.push(actor);
-    store.state.items.push(...items);
-    migrateDnd5eSrdStoredArmorClassIntent(store.state, { actorIds: [actor.id], initiatedByUserId: userId });
-    store.save();
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.created", targetId: actor.id, payload: actor }));
-    const privateDataVisible = canReadActorPrivateData(store, userId, actor.campaignId, actor);
-    return { template, origins, actor: actorPayloadForUser(store, userId, actor), items: items.map((item) => itemPayloadForUser(store, userId, item)), ...(privateDataVisible ? { sheet: systemSheetForStore(store, actor, items) } : {}) };
-  });
+  registerSystemRoutes(app, contentRoutes);
+  registerCharacterRoutes(app, contentRoutes);
 
   app.post<{ Params: { campaignId: string; systemId: string }; Body: { threatId?: string; customMonsterItemId?: string; name?: string; ownerUserId?: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/monsters", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.create");
@@ -8983,62 +8740,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { placements: prepared.map((placement) => placement.result), scene, encounter, ...(linkedSession ? { campaignSession: linkedSession } : {}) } satisfies EncounterMonsterPlacementBatchResult;
   });
 
-  app.post<{ Params: { campaignId: string; systemId: string }; Body: CharacterImportInput }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters/import/preview", async (request, reply) => {
-    const { campaignId, systemId } = request.params;
-    const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "actor.read");
-    if (allowed !== true) return allowed;
-    if (!findRegisteredSystem(store.state, systemId)) return notFound(reply, "System not found");
-    if (!supportsCharacterFiles(systemId)) throw new UnsupportedSystemCapabilityError(systemId, "character-import");
-    const result = prepareCharacterImport(campaignId, systemId, "preview", request.body, true);
-    if ("error" in result) return badRequest(reply, result.error);
-    reply.header("Cache-Control", "private, no-store");
-    return result.preview;
-  });
-
-  app.get<{ Params: { campaignId: string; systemId: string; actorId: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/character-export", async (request, reply) => {
-    const { campaignId, systemId, actorId } = request.params;
-    const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "actor.read");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const actor = findSystemActor(store, campaignId, systemId, actorId);
-    if (!actor) return notFound(reply, "System actor not found");
-    if (!canReadActorPrivateData(store, userId, campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
-    if (actor.type !== "character") return badRequest(reply, "Choose a player character to export.");
-    if (!supportsCharacterFiles(systemId)) throw new UnsupportedSystemCapabilityError(systemId, "character-import");
-    const items = actorItems(store, actor).filter((item) => item.systemId === systemId);
-    const sheet = systemSheet(actor, items, calculationOverrideContextForActor(store, actor, items));
-    reply.header("Cache-Control", "private, no-store");
-    try {
-      return exportCharacter(actor, items, sheet.data);
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Unable to prepare the character file.");
-    }
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string }; Body: CharacterImportInput & { ownerUserId?: string; reviewHash?: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters/import", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.create");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Character imports require an Idempotency-Key header");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const system = findRegisteredSystem(store.state, request.params.systemId);
-    if (!system) return notFound(reply, "System not found");
-    const ownerUserId = campaignActorOwnerUserId(store, request.params.campaignId, request.body?.ownerUserId, userId);
-    if (!ownerUserId.ok) return badRequest(reply, ownerUserId.error);
-    const reviewed = request.body?.reviewHash !== undefined;
-    const prepared = prepareCharacterImport(request.params.campaignId, system.id, ownerUserId.value, request.body ?? {}, reviewed);
-    if ("error" in prepared) return badRequest(reply, prepared.error);
-    if (reviewed && prepared.preview?.reviewHash !== request.body.reviewHash) return conflict(reply, "The character or rules changed. Review the import again.");
-    const { actor, items, imported } = prepared;
-    store.state.actors.push(actor);
-    store.state.items.push(...items);
-    migrateDnd5eSrdStoredArmorClassIntent(store.state, { actorIds: [actor.id], initiatedByUserId: userId });
-    store.save();
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.created", targetId: actor.id, payload: actor }));
-    const privateDataVisible = canReadActorPrivateData(store, userId, actor.campaignId, actor);
-    return { import: privateDataVisible ? imported : { ...imported, data: {}, items: [] }, actor: actorPayloadForUser(store, userId, actor), items: items.map((item) => itemPayloadForUser(store, userId, item)), ...(privateDataVisible ? { sheet: systemSheetForStore(store, actor, items) } : {}) };
-  });
+  registerCharacterImportRoutes(app, contentRoutes);
 
   app.get<{ Params: { campaignId: string; systemId: string }; Querystring: { q?: string; type?: string; types?: string; includeMonsters?: boolean } }>("/api/v1/campaigns/:campaignId/systems/:systemId/compendium", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.read");
@@ -11301,48 +11003,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { roll, chat: message, quickRoll: { ...rollDefinition, formula: resolvedFormula }, usage, effect: responseEffects[0], effects: responseEffects, actor: responseActor, updatedActors: updatedActors.map((updatedActor) => actorPayloadForUser(store, userId, updatedActor)), sheet: systemSheetForStore(store, responseActor, actorItems(store, responseActor)) };
   });
 
-  app.post<{ Body: { campaignId?: unknown; manifest?: unknown } }>("/api/v1/systems/install", async (request, reply) => {
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "System installation body must be a JSON object");
-    if (typeof body.campaignId !== "string" || !body.campaignId.trim()) return badRequest(reply, "System installation requires an explicit campaignId");
-    const campaignId = body.campaignId.trim();
-    const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "System installation requires an Idempotency-Key header");
-    if (!isRecord(body.manifest)) return badRequest(reply, "System installation requires a manifest object");
-    const manifest = structuredClone(body.manifest) as unknown as SystemManifest;
-    try {
-      validateSystemManifest(manifest);
-    } catch (error) {
-      if (error instanceof SystemManifestValidationError) {
-        return reply.code(400).send({ error: "invalid_system_manifest", message: "System manifest validation failed", issues: error.issues });
-      }
-      throw error;
-    }
-    const executable = manifest.definition?.kind === "declarative-v1";
-    const supportedCapabilities = executable ? declarativeSystemCapabilities(manifest) : ["data-model"];
-    const unsupportedCapabilities = manifest.capabilities.filter((capability) => !supportedCapabilities.includes(capability));
-    if (unsupportedCapabilities.length) {
-      return reply.code(422).send({ error: "unsupported_system_capabilities", systemId: manifest.id, capabilities: unsupportedCapabilities, message: "This server can register external systems as data models, but it cannot execute untrusted system runtime capabilities" });
-    }
-    const systems = registeredSystems(store.state);
-    const idConflict = systems.find((system) => system.id === manifest.id);
-    const installedVersion = store.state.systemInstallations.find((entry) => entry.manifest.id === manifest.id && entry.manifest.version === manifest.version);
-    if (installedVersion || (idConflict && (!executable || idConflict.definition?.kind !== "declarative-v1" || isBundledSystem(manifest.id)))) return conflict(reply, `System id and version are already installed or reserved: ${manifest.id}@${installedVersion?.manifest.version ?? idConflict?.version}`);
-    const nameConflict = systems.find((system) => system.id !== manifest.id && system.name.toLocaleLowerCase() === manifest.name.toLocaleLowerCase());
-    if (nameConflict) return conflict(reply, `System name conflicts with installed system ${nameConflict.id}`);
-    const requestedPaths = new Set([manifest.entrypoints.client, manifest.entrypoints.server].filter((value): value is string => Boolean(value)));
-    const pathConflict = systems.find((system) => [system.entrypoints.client, system.entrypoints.server].some((path) => path && requestedPaths.has(path)));
-    if (pathConflict) return conflict(reply, `System entrypoint conflicts with installed system ${pathConflict.id}`);
-    const checksum = executable ? declarativeSystemManifestChecksum(manifest) : undefined;
-    const installation = createTimestamped("sysinst", { manifest, ...(checksum ? { checksum } : {}), installedByUserId: adminUserId, authorizedByCampaignId: campaignId, source: "api" as const }) satisfies SystemInstallation;
-    store.state.systemInstallations.push(installation);
-    store.state.auditLogs.push(createTimestamped("audit", { campaignId, actorUserId: adminUserId, actorType: "user" as const, action: "system.install", targetType: "system", targetId: manifest.id, after: { installationId: installation.id, manifest } }));
-    store.save();
-    return systemRuntimeInfo(store, manifest);
-  });
+  registerSystemInstallRoutes(app, { store, requireCampaignPermission, requireServerAdmin: adminRoutes.requireServerAdmin });
 
   app.get<{ Params: { campaignId: string }; Querystring: { scope?: string; scopeId?: string; collections?: string; version?: string; redaction?: string } }>("/api/v1/campaigns/:campaignId/export", async (request, reply) => {
     if (workerAuthorizationRequested(request.headers)) {
@@ -21323,11 +20984,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     }
   }
 
-  const systems = registeredSystems(store.state).map((system) => {
-    const binding = campaign.systemBindings?.find((entry) => entry.systemId === system.id);
-    const selected = binding ? resolvePinnedDeclarativeSystem(store.state, campaign.id, system.id).manifest : system;
-    return systemRuntimeInfo(store, selected, campaign.defaultSystemId === system.id, binding);
-  });
+  const systems = registeredSystemDetails(store, campaign);
   const activeSystemId = systems.find((system) => system.active)?.id ?? systems[0]?.id;
   const activeCombat = store.state.combats.find((combat) => combat.campaignId === campaignId && combat.active);
   const aiThreads = canAiOperations ? visibleAiOperationalThreads(store, userId, campaignId) : [];
@@ -22420,15 +22077,6 @@ function campaignLifecycleAuditSummary(campaign: Campaign): Record<string, unkno
 
 function campaignUpdateAuditSummary(campaign: Campaign): Record<string, unknown> {
   return { id: campaign.id, name: campaign.name, descriptionLength: campaign.description.length, visibility: campaign.visibility, defaultSystemId: campaign.defaultSystemId };
-}
-
-function campaignActorOwnerUserId(store: StateStore, campaignId: string, requestedOwnerUserId: unknown, fallbackOwnerUserId?: string): { ok: true; value: string | undefined } | { ok: false; error: string } {
-  const ownerUserId = requestedOwnerUserId === undefined ? fallbackOwnerUserId : normalizeNonEmptyString(requestedOwnerUserId);
-  if (requestedOwnerUserId !== undefined && !ownerUserId) return { ok: false, error: "Actor ownerUserId must be a non-empty string" };
-  if (ownerUserId && !store.state.members.some((member) => member.campaignId === campaignId && member.userId === ownerUserId)) {
-    return { ok: false, error: "Actor ownerUserId must reference a member of the same campaign" };
-  }
-  return { ok: true, value: ownerUserId };
 }
 
 function sceneDeletionAuditSummary(store: StateStore, scene: Scene) {
@@ -23719,166 +23367,6 @@ function normalizeConfiguredPluginRegistryUrl(value: string): string | undefined
   } catch {
     return undefined;
   }
-}
-
-function findSystemActor(store: StateStore, campaignId: string, systemId: string, actorId: string): Actor | undefined {
-  return store.state.actors.find((actor) => actor.id === actorId && actor.campaignId === campaignId && actor.systemId === systemId);
-}
-
-function systemRuntimeInfo(store: { state: Pick<EngineState, "systemInstallations"> }, system: SystemManifest, active = false, binding?: SystemManifestIdentity) {
-  const installation = store.state.systemInstallations.find((entry) => entry.manifest.id === system.id && entry.manifest.version === system.version);
-  const runtimeCapabilities = system.definition?.kind === "declarative-v1" ? declarativeSystemCapabilities(structuredClone(system)) : systemRuntimeCapabilities(system.id);
-  const installedVersions = store.state.systemInstallations.filter((entry) => entry.manifest.id === system.id && entry.manifest.definition?.kind === "declarative-v1").map(installedDeclarativeIdentity);
-  return { ...system, active, source: isBundledSystem(system.id) ? ("bundled" as const) : ("api" as const), dataDriven: !isBundledSystem(system.id), runtimeCapabilities, unsupportedCapabilities: system.capabilities.filter((capability) => !runtimeCapabilities.includes(capability)), installedAt: installation?.createdAt, ...(installedVersions.length ? { installedVersions } : {}), ...(binding ? { binding } : {}) };
-}
-
-function buildCampaignCompatibilityReport(store: StateStore, campaign: Campaign): CampaignCompatibilityReport {
-  const actors = store.state.actors.filter((actor) => actor.campaignId === campaign.id).sort((left, right) => left.id.localeCompare(right.id));
-  const items = store.state.items.filter((item) => item.campaignId === campaign.id).sort((left, right) => left.id.localeCompare(right.id));
-  const actorById = new Map(actors.map((actor) => [actor.id, actor]));
-  const manifests = registeredSystems(store.state);
-  const manifestById = new Map(manifests.map((manifest) => [manifest.id, manifest]));
-  const referencedSystemIds = new Set<string>([campaign.defaultSystemId, ...(campaign.systemBindings ?? []).map((binding) => binding.systemId), ...actors.map((actor) => actor.systemId), ...items.map((item) => item.systemId)].filter(Boolean));
-  const issues: CampaignCompatibilityIssue[] = [];
-  const occurrences = new Map<string, number>();
-  const pushIssue = (issue: Omit<CampaignCompatibilityIssue, "id">, fieldId?: string) => {
-    const digest = createHash("sha256")
-      .update(JSON.stringify([issue.group, issue.code, issue.entityType, issue.entityId, fieldId, issue.detail]))
-      .digest("hex")
-      .slice(0, 12);
-    // Multiple fields on one character can share an explanation. Even an
-    // identical validation message must retain a distinct row in the report.
-    const count = (occurrences.get(digest) ?? 0) + 1;
-    occurrences.set(digest, count);
-    issues.push({ id: `compat-${issue.group}-${digest}${count > 1 ? "-" + count : ""}`, ...issue });
-  };
-  const countValues = (values: string[]): Record<string, number> =>
-    values
-      .sort((left, right) => left.localeCompare(right))
-      .reduce<Record<string, number>>((counts, value) => {
-        counts[value] = (counts[value] ?? 0) + 1;
-        return counts;
-      }, {});
-  const objectValue = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
-
-  const systems = [...referencedSystemIds]
-    .sort((left, right) => left.localeCompare(right))
-    .map((systemId) => {
-      const binding = campaign.systemBindings?.find((entry) => entry.systemId === systemId);
-      const manifest = binding ? store.state.systemInstallations.find((entry) => entry.manifest.id === binding.systemId && entry.manifest.version === binding.version && entry.checksum === binding.checksum)?.manifest : manifestById.get(systemId);
-      const compatibility = manifest ? systemCoreCompatibility(manifest.compatibleCore, OPEN_TABLETOP_CORE_VERSION) : { valid: false, satisfied: false };
-      const systemActors = actors.filter((actor) => actor.systemId === systemId);
-      const systemItems = items.filter((item) => item.systemId === systemId);
-      if (!manifest) {
-        pushIssue({ group: "system", severity: "blocking", code: "system.missing", title: "Referenced rules system is missing", detail: `Campaign records reference ${systemId}, but no registered system manifest is available.`, action: "Install a compatible data-model system package or restore the expected bundled system before using those records.", entityType: "system", entityId: systemId });
-      } else if (!compatibility.valid || !compatibility.satisfied) {
-        pushIssue({ group: "system", severity: "blocking", code: compatibility.valid ? "system.core_incompatible" : "system.core_range_invalid", title: "Rules system is incompatible with this core", detail: `${manifest.name} ${manifest.version} requires core ${manifest.compatibleCore}; this server is ${OPEN_TABLETOP_CORE_VERSION}.`, action: "Install a compatible system version. This report will not migrate or discard system data.", entityType: "system", entityId: systemId });
-      }
-      return { systemId, ...(manifest ? { name: manifest.name, installedVersion: manifest.version, compatibleCore: manifest.compatibleCore } : {}), coreCompatible: compatibility.valid && compatibility.satisfied, bundled: isBundledSystem(systemId), default: campaign.defaultSystemId === systemId, actorCount: systemActors.length, itemCount: systemItems.length, actorRulesVersions: countValues(systemActors.map((actor) => binding?.version ?? stringValue(actor.data.ruleset) ?? "unversioned")), itemContentVersions: countValues(systemItems.map((item) => stringValue(objectValue(item.data.compendiumProvenance).contentVersion) ?? "unversioned")) };
-    });
-
-  for (const item of items) {
-    if (!item.actorId) continue;
-    const actor = actorById.get(item.actorId);
-    if (!actor) {
-      pushIssue({ group: "reference", severity: "blocking", code: "reference.actor_missing", title: "Item references a missing actor", detail: `Item ${item.id} references actor ${item.actorId}, which is not present in this campaign.`, action: "Restore the referenced actor or explicitly reassign the item after review.", entityType: "item", entityId: item.id });
-    } else if (actor.systemId !== item.systemId) {
-      pushIssue({ group: "reference", severity: "blocking", code: "reference.system_mismatch", title: "Actor and item systems differ", detail: `Item ${item.id} uses ${item.systemId}, while its actor uses ${actor.systemId}.`, action: "Review the original source and correct the reference without dropping unknown fields.", entityType: "item", entityId: item.id });
-    }
-  }
-
-  const dndActors = actors.filter((actor) => actor.systemId === DND_5E_SRD_SYSTEM_ID);
-  const dndItems = items.filter((item) => item.systemId === DND_5E_SRD_SYSTEM_ID);
-  const validationReports = [...dndActors.map((actor) => validateDnd5eSrdActor(actor)), ...dndItems.map((item) => validateDnd5eSrdItem(item))];
-  const repairPreviews = [...dndActors.map((actor) => previewDnd5eSrdActorRepairs(actor)), ...dndItems.map((item) => previewDnd5eSrdItemRepairs(item))];
-  const repairCandidates = repairPreviews.flatMap((preview) => preview.candidates.map((candidate) => ({ id: candidate.id, entityKind: candidate.entityKind, entityId: candidate.entityId, path: candidate.path, operation: candidate.operation, ...(candidate.before === undefined ? {} : { before: candidate.before }), after: candidate.after, issue: { severity: candidate.issue.severity, code: candidate.issue.code, message: candidate.issue.message }, rationale: candidate.rationale, inverse: { operation: candidate.inverse.operation, path: candidate.inverse.path, ...(candidate.inverse.before === undefined ? {} : { before: candidate.inverse.before }), ...(candidate.inverse.after === undefined ? {} : { after: candidate.inverse.after }) } })));
-  let validationErrors = 0;
-  let validationWarnings = 0;
-  for (const report of validationReports) {
-    for (const validationIssue of report.issues) {
-      if (validationIssue.severity === "error") validationErrors += 1;
-      else validationWarnings += 1;
-      pushIssue({ group: "validation", severity: validationIssue.severity === "error" ? "blocking" : "warning", code: validationIssue.code, title: `D&D ${report.entityKind} validation ${validationIssue.severity}`, detail: `${validationIssue.path || "/"}: ${validationIssue.message}`, action: validationIssue.severity === "error" ? "Review this field before relying on automated D&D actions or previews." : "Review the preserved value; the report does not rewrite homebrew or legacy data.", entityType: report.entityKind, entityId: report.entityId });
-    }
-  }
-
-  const calculationFlags = { manualFields: 0, overrideFields: 0, unsupportedFields: 0, ambiguousFields: 0 };
-  for (const actor of dndActors) {
-    try {
-      const explanation = dnd5eSrdCalculationExplanation(
-        actor,
-        items.filter((item) => item.actorId === actor.id),
-      );
-      for (const field of explanation.fields) {
-        if (field.flags.manual) calculationFlags.manualFields += 1;
-        if (field.flags.override) calculationFlags.overrideFields += 1;
-        if (field.flags.unsupported) calculationFlags.unsupportedFields += 1;
-        if (field.flags.ambiguous) calculationFlags.ambiguousFields += 1;
-        if (!field.flags.manual && !field.flags.override && !field.flags.unsupported && !field.flags.ambiguous) continue;
-        const code = field.flags.unsupported ? "calculation.unsupported" : field.flags.manual ? "calculation.manual" : field.flags.override ? "calculation.override" : "calculation.ambiguous";
-        pushIssue({ group: "manual", severity: "warning", code, title: `${field.label} needs review`, detail: field.flags.reasons.join(" ") || "The calculation carries a manual, override, unsupported, or ambiguous flag.", action: "Open the actor calculation explanation and review the ordered source terms. No value is changed by this report.", entityType: "actor", entityId: actor.id }, field.id);
-      }
-    } catch {
-      calculationFlags.unsupportedFields += 1;
-      pushIssue({ group: "manual", severity: "warning", code: "calculation.unavailable", title: "Calculation explanation is unavailable", detail: `Actor ${actor.id} could not be explained using the current D&D helper.`, action: "Review the actor validation issues and preserved legacy fields before using automated calculations.", entityType: "actor", entityId: actor.id });
-    }
-  }
-
-  const compendium = { trackedEntries: 0, currentEntries: 0, driftedEntries: 0, missingProvenance: 0, unknownEntries: 0 };
-  const inspectCompendiumReference = (entityType: "item" | "condition", entityId: string, systemId: string, entryId: string, rawProvenance: unknown) => {
-    compendium.trackedEntries += 1;
-    const provenance = compendiumProvenanceFromValue(rawProvenance, systemId);
-    if (!provenance) {
-      compendium.missingProvenance += 1;
-      pushIssue({ group: "compendium", severity: "warning", code: "compendium.provenance_missing", title: "Compendium provenance is missing", detail: `${entityType} ${entityId} references ${entryId} without complete source/version/license provenance.`, action: "Review the source manually. Do not infer or overwrite provenance without evidence.", entityType, entityId });
-      return;
-    }
-    if (provenance.sourceKind === "user") {
-      compendium.currentEntries += 1;
-      return;
-    }
-    const current = isBundledSystem(systemId) ? compendiumEntryForSystem(systemId, entryId) : undefined;
-    if (!current) {
-      compendium.unknownEntries += 1;
-      pushIssue({ group: "compendium", severity: "warning", code: "compendium.entry_unknown", title: "Compendium source entry is unavailable", detail: `${entryId} from ${provenance.sourceName} ${provenance.contentVersion} is not present in the installed ${systemId} catalog.`, action: "Install the matching open-content system version or keep the preserved campaign copy for manual review.", entityType, entityId });
-      return;
-    }
-    if (current.provenance.contentVersion !== provenance.contentVersion) {
-      compendium.driftedEntries += 1;
-      pushIssue({ group: "compendium", severity: "warning", code: "compendium.version_drift", title: "Compendium content version differs", detail: `${entryId} stores ${provenance.contentVersion}; the installed catalog provides ${current.provenance.contentVersion}.`, action: "Use the explicit compendium keep or replace flow after reviewing the versioned source.", entityType, entityId });
-      return;
-    }
-    compendium.currentEntries += 1;
-  };
-  for (const item of items) {
-    const entryId = stringValue(item.data.compendiumId);
-    if (entryId) inspectCompendiumReference("item", item.id, item.systemId, entryId, item.data.compendiumProvenance);
-  }
-  for (const actor of dndActors) {
-    const conditionProvenance = objectValue(actor.data.compendiumConditionProvenance);
-    const conditionIds = Array.isArray(actor.data.conditions) ? actor.data.conditions.flatMap((condition) => (typeof condition === "string" ? [condition] : isRecord(condition) && typeof condition.id === "string" ? [condition.id] : [])) : [];
-    for (const conditionId of [...new Set(conditionIds)].sort((left, right) => left.localeCompare(right))) {
-      if (dnd5eSrdCompendiumEntry(conditionId)?.type === "condition") {
-        inspectCompendiumReference("condition", `${actor.id}:${conditionId}`, actor.systemId, conditionId, conditionProvenance[conditionId]);
-      }
-    }
-  }
-
-  const orderedIssues = orderCampaignCompatibilityIssues(issues);
-  const compatibleChecks = 3 + systems.filter((system) => system.coreCompatible).length + validationReports.filter((report) => report.valid).length + compendium.currentEntries;
-  const { status, ...summary } = summarizeCampaignCompatibility(orderedIssues, compatibleChecks);
-  return {
-    campaignId: campaign.id,
-    readOnly: true,
-    status,
-    summary,
-    platform: { coreVersion: OPEN_TABLETOP_CORE_VERSION, currentArchiveVersion: CURRENT_CAMPAIGN_ARCHIVE_VERSION, supportedArchiveVersions: [...SUPPORTED_CAMPAIGN_ARCHIVE_VERSIONS], dndRulesVersion: DND_5E_SRD_VERSION, dndActorSchemaVersion: DND_5E_SRD_ACTOR_SCHEMA_VERSION, dndItemSchemaVersion: DND_5E_SRD_ITEM_SCHEMA_VERSION },
-    systems,
-    validation: { actorReports: dndActors.length, itemReports: dndItems.length, errors: validationErrors, warnings: validationWarnings, repairPreview: { automaticChanges: repairCandidates.length, manualIssues: repairPreviews.reduce((total, preview) => total + preview.manualIssues.length, 0) + calculationFlags.manualFields + calculationFlags.unsupportedFields + calculationFlags.ambiguousFields, note: "Read-only repair candidates require explicit confirmation and include exact inverse patches. Intent-sensitive and unknown/homebrew data is never rewritten.", candidates: repairCandidates } },
-    compendium,
-    calculationFlags,
-    issues: orderedIssues,
-  };
 }
 
 function preflightArchiveSystemDependencies(state: EngineState, archive: CampaignArchive): void {

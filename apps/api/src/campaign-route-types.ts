@@ -22,9 +22,12 @@ export type RequireCampaignPermissionForUser = (
   store: StateStore, reply: FastifyReply, headers: Headers, userId: string, campaignId: string, permission: PermissionName
 ) => true | FastifyReply;
 
-/** Campaign records with actor identity and active organization checks. */
-export interface ContentRouteDependencies extends CampaignRouteDependencies {
-  currentUserId: CurrentUserId;
+export interface AuthenticatedCampaignRoutes extends CampaignRouteDependencies {
   requireUser: RequireUser;
+}
+
+/** Campaign records with actor identity and active organization checks. */
+export interface ContentRouteDependencies extends AuthenticatedCampaignRoutes {
+  currentUserId: CurrentUserId;
   requireCampaignActiveOrganization: RequireActiveOrganization;
 }
