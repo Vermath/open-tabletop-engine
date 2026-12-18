@@ -7443,6 +7443,7 @@ const componentSchemas = {
       terms: arrayOf(schemaRef("DiceRollTerm")),
       total: { type: "number" },
       fairness: schemaRef("DiceRollFairness"),
+      requiresChatModeration: { type: "boolean", enum: [true] },
     },
   },
   DiceRollFairness: {

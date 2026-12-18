@@ -2178,6 +2178,8 @@ export interface DiceRoll extends Timestamps {
   total: number;
   fairness?: DiceRollFairness;
   heroicInspiration?: DiceRollHeroicInspirationLink;
+  /** A deleted, conflicting private chat link leaves the result and any remaining linked text visible only to chat moderators. */
+  requiresChatModeration?: true;
 }
 
 export type DiceRollHeroicInspirationLink =

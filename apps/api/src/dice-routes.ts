@@ -1,10 +1,10 @@
-import { canCampaign, canReadDiceRoll } from "./campaign-record-access.js";
+import { canCampaign, canReadStoredDiceRoll, visibleChatHistory } from "./campaign-record-access.js";
 import { isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { badRequest, forbidden, notFound } from "./route-errors.js";
 import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
 import { saveCampaignRecord } from "./campaign-record-write.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
-import { createTimestamped, type ChatMessage, type DiceMacro, type DiceRoll } from "@open-tabletop/core";
+import { createTimestamped, type DiceMacro, type DiceRoll } from "@open-tabletop/core";
 import { prepareTableDiceRoll, validateMacroTemplate, type TableDiceRoll } from "./dice-macro-roll.js";
 import type { FastifyInstance } from "fastify";
 import { verifyDiceRollRecord as verifyFairDiceRollRecord } from "./fair-dice.js";
@@ -51,13 +51,12 @@ export function registerDiceRoutes(app: FastifyInstance, dependencies: DiceRoute
     if (allowed !== true) return allowed;
     const roll = store.state.rolls.find((item) => item.id === request.params.rollId && item.campaignId === request.params.campaignId);
     if (!roll) return notFound(reply, "Dice roll not found");
-    const linkedMessage = store.state.chat.find((message) => message.rollId === roll.id && message.campaignId === roll.campaignId);
-    if (!canReadDiceRoll(store, userId, roll, linkedMessage)) return notFound(reply, "Dice roll not found");
+    if (!canReadStoredDiceRoll(store, userId, roll)) return notFound(reply, "Dice roll not found");
     const sourceRollId = roll.heroicInspiration?.kind === "reroll" ? roll.heroicInspiration.originalRollId : undefined;
     const sourceRoll = sourceRollId
       ? store.state.rolls.find((candidate) => candidate.id === sourceRollId && candidate.campaignId === roll.campaignId)
       : undefined;
-    const visibleSource = sourceRoll && canReadDiceRoll(store, userId, sourceRoll, store.state.chat.find((message) => message.rollId === sourceRoll.id && message.campaignId === sourceRoll.campaignId)) ? sourceRoll : undefined;
+    const visibleSource = sourceRoll && canReadStoredDiceRoll(store, userId, sourceRoll) ? sourceRoll : undefined;
     return verifyFairDiceRollRecord(roll, visibleSource);
   });
 
@@ -68,16 +67,7 @@ export function registerDiceRoutes(app: FastifyInstance, dependencies: DiceRoute
     if (allowed !== true) return allowed;
     const pagination = normalizeListPagination(request.query);
     if ("error" in pagination) return badRequest(reply, pagination.error);
-    const linkedMessagesByRollId = new Map<string, ChatMessage>();
-    for (const message of store.state.chat) {
-      if (message.campaignId !== request.params.campaignId || !message.rollId || linkedMessagesByRollId.has(message.rollId)) continue;
-      linkedMessagesByRollId.set(message.rollId, message);
-    }
-    const rolls = store.state.rolls.filter((roll) => {
-      if (roll.campaignId !== request.params.campaignId) return false;
-      const linkedMessage = linkedMessagesByRollId.get(roll.id);
-      return canReadDiceRoll(store, userId, roll, linkedMessage);
-    });
+    const { rolls } = visibleChatHistory(store, userId, request.params.campaignId);
     return pagination.requested ? paginateList(rolls, pagination) : rolls;
   });
 }

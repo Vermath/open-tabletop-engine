@@ -83,7 +83,7 @@ import { registerAdminJobRoutes } from "./admin-job-routes.js";
 import { countBy, topCountEntries } from "./collection-counts.js";
 import { registerDiceRoutes, registerDiceMacroRoutes } from "./dice-routes.js";
 import { registerRollableTableRoutes } from "./rollable-table-routes.js";
-import { registerChatRoutes } from "./chat-routes.js";
+import { registerChatRoutes, removeChatMessages } from "./chat-routes.js";
 import { registerJournalRoutes } from "./journal-routes.js";
 import { registerHandoutRoutes } from "./handout-routes.js";
 import {
@@ -116,7 +116,12 @@ import {
   journalPayloadForUser,
   canManageSceneSecrets,
   canReadChatMessage,
-  canReadDiceRoll
+  canReadDiceRoll,
+  canReadStoredChatMessage,
+  canReadStoredDiceRoll,
+  inconsistentRollLinks,
+  linkedRollMessages,
+  visibleChatHistory
 } from "./campaign-record-access.js";
 import type { CampaignRouteDependencies } from "./campaign-route-types.js";
 import { registerAudioRoutes } from "./audio-routes.js";
@@ -4768,9 +4773,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const replacementScene = deleted.active ? store.state.scenes.filter((scene) => scene.campaignId === deleted.campaignId && scene.id !== deleted.id).sort((left, right) => left.sortOrder - right.sortOrder || left.createdAt.localeCompare(right.createdAt))[0] : undefined;
     if (replacementScene) activateSceneForCampaignSession(store, replacementScene, userId, nowIso());
     removeSceneRecords(store, deleted.id);
+    const refreshFor = removeChatMessages(store, campaignId, (message) => message.sceneId === deleted.id);
     appendServerAuditLog(store, userId, { campaignId: deleted.campaignId, action: "scene.delete", targetType: "scene", targetId: deleted.id, before: auditSummary, after: replacementScene ? { deleted: true, activatedSceneId: replacementScene.id } : { deleted: true } });
     store.save();
-    broadcast(createEvent({ campaignId: deleted.campaignId, type: "scene.deleted", targetId: deleted.id, payload: deleted }));
+    broadcast(createEvent({ campaignId: deleted.campaignId, type: "scene.deleted", targetId: deleted.id, payload: deleted }), { refreshFor });
     if (replacementScene) {
       broadcast(createEvent({ campaignId: replacementScene.campaignId, type: "scene.activated", actorUserId: userId, targetId: replacementScene.id, payload: replacementScene }));
     }
@@ -9336,8 +9342,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const originalIndex = store.state.rolls.findIndex((candidate) => candidate.id === originalRollId && candidate.campaignId === actor.campaignId);
     const original = originalIndex >= 0 ? store.state.rolls[originalIndex] : undefined;
     if (!original || original.actorId !== actor.id) return notFound(reply, "Eligible actor roll not found");
-    const originalMessage = store.state.chat.find((message) => message.campaignId === actor.campaignId && message.rollId === original.id);
-    if (!canReadDiceRoll(store, userId, original, originalMessage)) return notFound(reply, "Eligible actor roll not found");
+    const links = linkedRollMessages(store, original);
+    const originalMessage = links[0];
+    // A reroll repeats the original result in chat. Never copy an ambiguous
+    // or conflicting imported audience onto a fresh message.
+    if (inconsistentRollLinks(original, links) || !canReadDiceRoll(store, userId, original, originalMessage)) {
+      return notFound(reply, "Eligible actor roll not found");
+    }
     if (original.heroicInspiration) return conflict(reply, "This roll is already part of a Heroic Inspiration reroll");
     if (store.state.rolls.slice(originalIndex + 1).some((candidate) => candidate.campaignId === actor.campaignId && candidate.actorId === actor.id)) {
       return conflict(reply, "Heroic Inspiration must be used immediately after the roll, before another action roll");
@@ -18700,8 +18711,7 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
   if (event.type === "dice.roll.created") {
     const roll = diceRollFromRealtimeEvent(store, event);
     if (!roll || !canCampaign(store, userId, roll.campaignId, "chat.read")) return undefined;
-    const linkedMessage = store.state.chat.find((message) => message.rollId === roll.id && message.campaignId === roll.campaignId);
-    return canReadDiceRoll(store, userId, roll, linkedMessage) ? event : undefined;
+    return canReadStoredDiceRoll(store, userId, roll) ? event : undefined;
   }
   if (event.type.startsWith("ai.thread.") || event.type.startsWith("ai.evaluation.") || event.type.startsWith("ai.message.") || event.type.startsWith("ai.reasoning.") || event.type.startsWith("ai.activity.") || event.type.startsWith("ai.tool.")) {
     const payload = isRecord(event.payload) ? event.payload : {};
@@ -18752,7 +18762,7 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
     const campaignId = message?.campaignId ?? event.campaignId;
     if (!canCampaign(store, userId, campaignId, "chat.read")) return undefined;
     if (!message?.id || !message.userId || !message.type || typeof message.body !== "string" || !message.visibility || !Array.isArray(message.recipientUserIds)) return undefined;
-    return canReadChatMessage(store, userId, message as ChatMessage) ? event : undefined;
+    return canReadStoredChatMessage(store, userId, message as ChatMessage) ? event : undefined;
   }
   if (event.type.startsWith("scene.")) {
     const scene = event.payload as Partial<Scene> | undefined;
@@ -19790,13 +19800,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
   const readableWorldRecordIds = new Set(readableWorldRecords.map((record) => record.id));
   const readableWorldRelations = canWorld ? store.state.worldRelations.filter((relation) => relation.campaignId === campaignId && (canManage || relation.visibility === "public") && readableWorldRecordIds.has(relation.sourceRecordId) && readableWorldRecordIds.has(relation.targetRecordId)) : [];
 
-  const linkedMessagesByRollId = new Map<string, ChatMessage>();
-  if (canChat) {
-    for (const message of store.state.chat) {
-      if (message.campaignId !== campaignId || !message.rollId || linkedMessagesByRollId.has(message.rollId)) continue;
-      linkedMessagesByRollId.set(message.rollId, message);
-    }
-  }
+  const history = canChat ? visibleChatHistory(store, userId, campaignId) : undefined;
 
   const systems = registeredSystemDetails(store, campaign);
   const activeSystemId = systems.find((system) => system.active)?.id ?? systems[0]?.id;
@@ -19865,8 +19869,8 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     items: canActor ? visibleItemsForUser(store, userId, campaignId) : [],
     journals: canJournal ? store.state.journals.filter((entry) => entry.campaignId === campaignId && canReadJournalEntry(store, userId, entry)).map((entry) => journalPayloadForUser(store, userId, entry)) : [],
     handouts: canHandout ? store.state.handouts.filter((handout) => handout.campaignId === campaignId && canReadHandout(store, userId, handout)).map((handout) => handoutPayloadForUser(store, userId, handout)) : [],
-    chat: canChat ? store.state.chat.filter((message) => message.campaignId === campaignId && canReadChatMessage(store, userId, message)) : [],
-    rolls: canChat ? store.state.rolls.filter((roll) => roll.campaignId === campaignId && canReadDiceRoll(store, userId, roll, linkedMessagesByRollId.get(roll.id))) : [],
+    chat: history?.chat ?? [],
+    rolls: history?.rolls ?? [],
     rollableTables: canDice || canManage ? visibleRollableTables(store.state.rollableTables, campaignId, canManage) : [],
     cardDecks: visibleCardDecks(store.state, campaignId, userId),
     diceMacros: canDice ? store.state.diceMacros.filter((macro) => macro.campaignId === campaignId && (macro.visibility === "public" || canManage)) : [],
@@ -20624,18 +20628,18 @@ function campaignSearchResults(store: StateStore, userId: string, campaignId: st
       add({ type: "memory", id: memory.id, title: memory.subject || memory.type?.replaceAll("_", " ") || "Campaign memory", searchable: `${memory.type ?? ""} ${memory.subject ?? ""} ${memory.text} ${memory.sourceIds.join(" ")}`, snippetSource: memory.text, updatedAt: memory.updatedAt, worldId: memory.worldId, visibility: memory.visibility });
     }
   }
-  if (types.has("chat") && !worldId && canCampaign(store, userId, campaignId, "chat.read")) {
-    for (const message of store.state.chat) {
-      if (message.campaignId !== campaignId || !canReadChatMessage(store, userId, message)) continue;
+  const history = !worldId && (types.has("chat") || types.has("roll")) && canCampaign(store, userId, campaignId, "chat.read")
+    ? visibleChatHistory(store, userId, campaignId)
+    : undefined;
+  if (history && types.has("chat")) {
+    for (const message of history.chat) {
       const author = store.state.users.find((candidate) => candidate.id === message.userId)?.displayName ?? message.userId;
       const byline = message.speakerName ? `${author} as ${message.speakerName}` : author;
       add({ type: "chat", id: message.id, title: `${byline} - ${message.type}`, searchable: message.body, snippetSource: message.body, updatedAt: message.updatedAt, visibility: message.visibility });
     }
   }
-  if (types.has("roll") && !worldId && canCampaign(store, userId, campaignId, "chat.read")) {
-    const linkedMessagesByRollId = new Map(store.state.chat.filter((message) => message.campaignId === campaignId && message.rollId).map((message) => [message.rollId!, message] as const));
-    for (const roll of store.state.rolls) {
-      if (roll.campaignId !== campaignId || !canReadDiceRoll(store, userId, roll, linkedMessagesByRollId.get(roll.id))) continue;
+  if (history && types.has("roll")) {
+    for (const roll of history.rolls) {
       const title = roll.label?.trim() || roll.formula;
       const summary = `${roll.formula} = ${roll.total}`;
       add({ type: "roll", id: roll.id, title, searchable: `${roll.label ?? ""} ${summary}`, snippetSource: summary, updatedAt: roll.updatedAt, visibility: roll.visibility });
@@ -21297,7 +21301,6 @@ function removeSceneRecords(store: StateStore, sceneId: string): void {
   store.state.doorRequests = store.state.doorRequests.filter((item) => item.sceneId !== sceneId);
   store.state.tokens = store.state.tokens.filter((item) => item.sceneId !== sceneId);
   store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => !tokenIds.has(set.tokenId));
-  store.state.chat = store.state.chat.filter((item) => item.sceneId !== sceneId);
   // A named preset owns its regions even when its source is later removed.
   for (const preset of store.state.fogPresets) {
     if (preset.sourceSceneId !== sceneId) continue;
@@ -21361,21 +21364,18 @@ function pluginEventVisibleToGrant(store: StateStore, event: EngineEvent, permis
     const item = itemFromPluginEvent(store, event);
     return Boolean(item && (!item.actorId || has("actor.readPrivate")));
   }
-  if (event.type.startsWith("chat.message.")) {
-    const message = chatMessageFromPluginEvent(store, event);
-    if (!message) return false;
-    if (message.visibility === "public") return true;
-    if (message.visibility === "whisper") return has("chat.moderate");
-    return has("chat.moderate") || has("journal.readSecret") || has("ai.readGmMemory");
-  }
-  if (event.type === "dice.roll.created") {
-    const roll = diceRollFromRealtimeEvent(store, event);
-    if (!roll) return false;
-    const linkedMessage = store.state.chat.find((message) => message.rollId === roll.id && message.campaignId === roll.campaignId);
-    if (linkedMessage?.visibility === "whisper" && !has("chat.moderate")) return false;
-    if (roll.visibility === "public") return true;
-    if (roll.visibility === "whisper") return has("chat.moderate");
-    return has("chat.moderate") || has("journal.readSecret") || has("ai.readGmMemory");
+  if (event.type.startsWith("chat.message.") || event.type === "dice.roll.created") {
+    const allowed = (entry: ChatMessage | DiceRoll) => entry.visibility === "public" || has("chat.moderate") ||
+      (entry.visibility !== "whisper" && (has("journal.readSecret") || has("ai.readGmMemory")));
+    let roll: DiceRoll | undefined;
+    if (event.type === "dice.roll.created") roll = diceRollFromRealtimeEvent(store, event);
+    else {
+      const message = chatMessageFromPluginEvent(store, event);
+      if (!message || !allowed(message)) return false;
+      if (!message.rollId) return true;
+      roll = store.state.rolls.find((row) => row.campaignId === message.campaignId && row.id === message.rollId);
+    }
+    return Boolean(roll && (!roll.requiresChatModeration || has("chat.moderate")) && allowed(roll) && linkedRollMessages(store, roll).every(allowed));
   }
   if (event.type.startsWith("audio.")) {
     const track = audioTrackFromPluginEvent(store, event);

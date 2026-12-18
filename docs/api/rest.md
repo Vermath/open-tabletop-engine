@@ -156,7 +156,9 @@ The engine retains up to 1,000 eligible idempotency responses across the server.
   - Send `expectedUpdatedAt` on `POST .../read` to acknowledge the edition that was opened. A stale revision returns `409` and an unavailable handout returns `404`. Older clients can still acknowledge the current edition with an empty body. The SDK supports `markHandoutRead(handoutId, expectedUpdatedAt)`.
   - `readByUserIds` is response-only and scoped to the active reader unless they have `handout.update`. Editing the title, body or attached asset list clears receipts. Read acknowledgements do not change `updatedAt`. See [handout links and reading progress](./table-tools.md#handouts-and-reading-progress).
 - `POST /api/v1/dice/roll` accepts ordinary dice, [success pools and Fate dice](./dice-pools.md).
-- `GET /api/v1/campaigns/{campaignId}/rolls`
+- `GET /api/v1/campaigns/{campaignId}/rolls` checks the audience of the roll and every same-campaign message linked to it. Older imports can have conflicting links. The same checks protect verification, search, snapshots, chat exports and the linked message text.
+  - When a conflicting private link disappears through message or scene deletion, the server sets `requiresChatModeration` to `true` on the roll. Only readers with `chat.moderate` can see the remaining result and linked text. The restriction survives restart and archive copies. The server refuses to attach the result to a new message or reuse it for Heroic Inspiration.
+  - Ordinary rolls omit this flag. Deleting a message with one matching link keeps the roll's own visibility rules.
 - `GET|POST /api/v1/campaigns/{campaignId}/dice-macros` lists or saves [named dice macros with sheet fields and prompts](./dice-macros.md).
 - `GET|POST /api/v1/campaigns/{campaignId}/card-decks`, `POST .../{deckId}/actions` and `DELETE .../{deckId}` manage [playing cards, custom decks, private hands and shared plays](./card-decks.md).
 - `GET|POST /api/v1/campaigns/{campaignId}/rollable-tables`, `PATCH|DELETE .../{tableId}` and `POST .../{tableId}/draw` support [weighted tables, unique draws and linked results](./rollable-tables.md).

@@ -120,6 +120,12 @@ describe("api contracts", () => {
     );
   });
 
+  it("marks protected legacy rolls without requiring a flag on normal rolls", () => {
+    const roll = openApiSpec.components.schemas.DiceRoll;
+    expect(roll.properties.requiresChatModeration).toEqual({ type: "boolean", enum: [true] });
+    expect(roll.required).not.toContain("requiresChatModeration");
+  });
+
   it("publishes the same optional replay metadata for persisted and pending combat rolls without claiming a pre-roll commitment", () => {
     expect(openApiSpec.components.schemas.DiceRoll.properties.fairness).toEqual({
       $ref: "#/components/schemas/DiceRollFairness",
