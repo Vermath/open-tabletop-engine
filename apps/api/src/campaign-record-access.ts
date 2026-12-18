@@ -24,14 +24,13 @@ export function campaignMemberUserIds(store: StateStore, campaignId: string): Se
   return new Set(store.state.members.filter((member) => member.campaignId === campaignId).map((member) => member.userId));
 }
 
-/**
- * Scene read permission means "may participate at the table" for players and
- * observers.  It must not implicitly disclose the GM's inactive prep scenes.
- * Roles which can author or administer the table retain access to the full
- * scene collection.
- */
+const preparationPermissions: PermissionName[] = [
+  "campaign.update", "scene.create", "scene.update", "scene.delete", "scene.activate", "token.reveal", "combat.manage"
+];
+
+// Table participation alone must not expose inactive GM preparation.
 export function canAccessPreparedScenes(store: StateStore, userId: string, campaignId: string): boolean {
-  return canCampaign(store, userId, campaignId, "campaign.update") || canCampaign(store, userId, campaignId, "scene.create") || canCampaign(store, userId, campaignId, "scene.update") || canCampaign(store, userId, campaignId, "scene.delete") || canCampaign(store, userId, campaignId, "scene.activate") || canCampaign(store, userId, campaignId, "token.reveal") || canCampaign(store, userId, campaignId, "combat.manage");
+  return preparationPermissions.some((permission) => canCampaign(store, userId, campaignId, permission));
 }
 
 export function hasDelegatedScenePermission(scene: Scene, userId: string, permission: PermissionName): boolean {
@@ -61,13 +60,17 @@ export function campaignIdForScene(store: StateStore, sceneId: string): string |
   return store.state.scenes.find((scene) => scene.id === sceneId)?.campaignId;
 }
 
+function actorGrantsPrivateRead(actor: Actor | undefined, userId: string): boolean {
+  return actor?.ownerUserId === userId || actor?.permissions[userId]?.includes("actor.readPrivate") === true;
+}
+
 export function canReadActorPrivateData(store: StateStore, userId: string, campaignId: string, actor?: Actor): boolean {
-  return Boolean(canCampaign(store, userId, campaignId, "actor.readPrivate") || actor?.ownerUserId === userId || actor?.permissions[userId]?.includes("actor.readPrivate"));
+  return canCampaign(store, userId, campaignId, "actor.readPrivate") || actorGrantsPrivateRead(actor, userId);
 }
 
 export function canReadActorPrivateDataById(store: StateStore, userId: string, campaignId: string, actorId: string): boolean {
   const actor = store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === campaignId);
-  return actor ? canReadActorPrivateData(store, userId, campaignId, actor) : canCampaign(store, userId, campaignId, "actor.readPrivate");
+  return canReadActorPrivateData(store, userId, campaignId, actor);
 }
 
 export function canUpdateActorForUser(store: StateStore, userId: string, actor: Actor): boolean {
@@ -83,12 +86,18 @@ export function actorPayloadForUser(store: StateStore, userId: string, actor: Ac
 }
 
 export function visibleItemsForUser(store: StateStore, userId: string, campaignId: string): Item[] {
-  return store.state.items.filter((item) => {
-    if (item.campaignId !== campaignId) return false;
-    if (!item.actorId) return true;
-    const actor = store.state.actors.find((candidate) => candidate.id === item.actorId && candidate.campaignId === campaignId);
-    return Boolean(actor && canReadActorPrivateData(store, userId, campaignId, actor));
-  });
+  // Resolve each parent once. Keep dangling and cross-campaign attachments
+  // out of listings even for callers with campaign-wide private access.
+  const allActors = canCampaign(store, userId, campaignId, "actor.readPrivate");
+  const visibleActors = new Map<string, boolean>();
+  for (const actor of store.state.actors) {
+    if (actor.campaignId === campaignId && !visibleActors.has(actor.id)) {
+      visibleActors.set(actor.id, allActors || actorGrantsPrivateRead(actor, userId));
+    }
+  }
+  return store.state.items.filter((item) =>
+    item.campaignId === campaignId && (!item.actorId || visibleActors.get(item.actorId) === true)
+  );
 }
 
 export function canReadItemPrivateData(store: StateStore, userId: string, campaignId: string, item: Item): boolean {
@@ -117,21 +126,26 @@ export function encounterPayloadForUser(store: StateStore, userId: string, encou
   return { ...visible, summary: "", tokenIds: [], redacted: true };
 }
 
+type Audience = Pick<JournalEntry, "campaignId" | "visibility" | "visibleToUserIds" | "visibleToActorIds">;
+
+function sharedWithReader(store: StateStore, userId: string, audience: Audience): boolean {
+  if (audience.visibility === "public" || audience.visibleToUserIds.includes(userId)) return true;
+  if (!audience.visibleToActorIds.length) return false;
+  const recipients = new Set(audience.visibleToActorIds);
+  return store.state.actors.some((actor) =>
+    actor.campaignId === audience.campaignId && actor.ownerUserId === userId && recipients.has(actor.id)
+  );
+}
+
 export function canReadHandout(store: StateStore, userId: string, rawHandout: Handout): boolean {
   const handout = normalizeHandout(rawHandout);
-  if (!canCampaign(store, userId, handout.campaignId, "handout.read")) return false;
-  if (handout.visibility === "public") return true;
-  if ((handout.visibleToUserIds ?? []).includes(userId)) return true;
-  if ((handout.visibleToActorIds ?? []).some((actorId) => store.state.actors.some((actor) => actor.id === actorId && actor.campaignId === handout.campaignId && actor.ownerUserId === userId))) return true;
-  return canCampaign(store, userId, handout.campaignId, "handout.readSecret");
+  return canCampaign(store, userId, handout.campaignId, "handout.read") &&
+    (sharedWithReader(store, userId, handout) || canCampaign(store, userId, handout.campaignId, "handout.readSecret"));
 }
 
 export function canReadJournalEntry(store: StateStore, userId: string, journal: JournalEntry): boolean {
-  if (!canCampaign(store, userId, journal.campaignId, "journal.read")) return false;
-  if (journal.visibility === "public") return true;
-  if (journal.visibleToUserIds.includes(userId)) return true;
-  if (journal.visibleToActorIds.some((actorId) => store.state.actors.some((actor) => actor.id === actorId && actor.campaignId === journal.campaignId && actor.ownerUserId === userId))) return true;
-  return canCampaign(store, userId, journal.campaignId, "journal.readSecret");
+  return canCampaign(store, userId, journal.campaignId, "journal.read") &&
+    (sharedWithReader(store, userId, journal) || canCampaign(store, userId, journal.campaignId, "journal.readSecret"));
 }
 
 export function journalLinkTargetVisibleToUser(store: StateStore, userId: string, campaignId: string, targetType: JournalEntityType, targetId: string): boolean {

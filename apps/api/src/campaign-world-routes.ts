@@ -1,7 +1,7 @@
 import { normalizeBoundedText, opaqueHeaderText } from "./route-input.js";
 import { badRequest, notFound, conflict } from "./route-errors.js";
 import { requireExpectedRevision, advanceCampaignAggregateRevision } from "./resource-revision.js";
-import { appendServerAuditLog } from "./server-audit.js";
+import { saveCampaignRecord } from "./campaign-record-write.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { createEvent, createId, createTimestamped, nowIso, type World, type WorldRecord, type WorldRelation } from "@open-tabletop/core";
 import type { FastifyInstance } from "fastify";
@@ -40,9 +40,10 @@ export function registerCampaignWorldRoutes(app: FastifyInstance, dependencies: 
     const world = createTimestamped("world", { campaignId: request.params.campaignId, name, description }) satisfies World;
     store.state.worlds.push(world);
     const campaign = advanceCampaignAggregateRevision(store, world.campaignId);
-    appendServerAuditLog(store, userId, { campaignId: world.campaignId, action: "world.create", targetType: "world", targetId: world.id, after: world });
-    store.save();
-    broadcast(createEvent({ campaignId: world.campaignId, type: "world.created", actorUserId: userId, targetId: world.id, payload: world }));
+    saveCampaignRecord(dependencies, userId, world, {
+      action: "world.create", targetType: "world", event: "world.created",
+      after: world
+    });
     if (campaign) broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
     return world;
   });
@@ -73,9 +74,10 @@ export function registerCampaignWorldRoutes(app: FastifyInstance, dependencies: 
     }
     world.updatedAt = nextRevisionTimestamp(world.updatedAt);
     const userId = currentUserId(store, request.headers)!;
-    appendServerAuditLog(store, userId, { campaignId: world.campaignId, action: "world.update", targetType: "world", targetId: world.id, before, after: { name: world.name, description: world.description } });
-    store.save();
-    broadcast(createEvent({ campaignId: world.campaignId, type: "world.updated", actorUserId: userId, targetId: world.id, payload: world }));
+    saveCampaignRecord(dependencies, userId, world, {
+      action: "world.update", targetType: "world", event: "world.updated",
+      before, after: { name: world.name, description: world.description }
+    });
     return world;
   });
 
@@ -98,9 +100,10 @@ export function registerCampaignWorldRoutes(app: FastifyInstance, dependencies: 
     }
     store.state.worlds.splice(index, 1);
     const userId = currentUserId(store, request.headers)!;
-    appendServerAuditLog(store, userId, { campaignId: world.campaignId, action: "world.delete", targetType: "world", targetId: world.id, before: world, after: { deleted: true, detachedRecords: affected } });
-    store.save();
-    broadcast(createEvent({ campaignId: world.campaignId, type: "world.deleted", actorUserId: userId, targetId: world.id, payload: world }));
+    saveCampaignRecord(dependencies, userId, world, {
+      action: "world.delete", targetType: "world", event: "world.deleted",
+      before: world, after: { deleted: true, detachedRecords: affected }
+    });
     return { ...world, detachedRecords: affected };
   });
 
@@ -134,9 +137,10 @@ export function registerCampaignWorldRoutes(app: FastifyInstance, dependencies: 
     applyWorldRecordLifecycleTimestamps(record, record.lifecycle, changedAt);
     store.state.worldRecords.push(record);
     campaign.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "world.record.create", targetType: "world_record", targetId: record.id, after: record });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "world.updated", actorUserId: userId, targetId: record.id, payload: record }));
+    saveCampaignRecord(dependencies, userId, record, {
+      action: "world.record.create", targetType: "world_record", event: "world.updated",
+      after: record
+    });
     broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
     return reply.code(201).send(record);
   });
@@ -156,9 +160,10 @@ export function registerCampaignWorldRoutes(app: FastifyInstance, dependencies: 
     const changedAt = nextRevisionTimestamp(record.updatedAt);
     Object.assign(record, normalized.value, { updatedByUserId: currentUserId(store, request.headers)!, updatedAt: changedAt });
     if (normalized.value.lifecycle) applyWorldRecordLifecycleTimestamps(record, normalized.value.lifecycle, changedAt);
-    appendServerAuditLog(store, record.updatedByUserId, { campaignId: record.campaignId, action: "world.record.update", targetType: "world_record", targetId: record.id, before, after: record });
-    store.save();
-    broadcast(createEvent({ campaignId: record.campaignId, type: "world.updated", actorUserId: record.updatedByUserId, targetId: record.id, payload: record }));
+    saveCampaignRecord(dependencies, record.updatedByUserId, record, {
+      action: "world.record.update", targetType: "world_record", event: "world.updated",
+      before, after: record
+    });
     return record;
   });
 
@@ -178,9 +183,10 @@ export function registerCampaignWorldRoutes(app: FastifyInstance, dependencies: 
     record.updatedAt = changedAt;
     record.updatedByUserId = currentUserId(store, request.headers)!;
     applyWorldRecordLifecycleTimestamps(record, lifecycle, changedAt);
-    appendServerAuditLog(store, record.updatedByUserId, { campaignId: record.campaignId, action: "world.record.lifecycle", targetType: "world_record", targetId: record.id, before, after: record });
-    store.save();
-    broadcast(createEvent({ campaignId: record.campaignId, type: "world.updated", actorUserId: record.updatedByUserId, targetId: record.id, payload: record }));
+    saveCampaignRecord(dependencies, record.updatedByUserId, record, {
+      action: "world.record.lifecycle", targetType: "world_record", event: "world.updated",
+      before, after: record
+    });
     return record;
   });
 
@@ -193,14 +199,17 @@ export function registerCampaignWorldRoutes(app: FastifyInstance, dependencies: 
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World record deletion requires an Idempotency-Key header");
     const revision = requireExpectedRevision(reply, { resourceType: "world_record", resourceId: record.id, currentUpdatedAt: record.updatedAt, expectedUpdatedAt: request.query.expectedUpdatedAt, current: record, label: "World record" });
     if (revision !== true) return revision;
-    const relations = store.state.worldRelations.filter((relation) => relation.sourceRecordId === record.id || relation.targetRecordId === record.id);
+    const linked = (relation: WorldRelation) => relation.sourceRecordId === record.id || relation.targetRecordId === record.id;
+    const deletedRelationIds = store.state.worldRelations.filter(linked).map((relation) => relation.id);
+    const result = { record, deletedRelationIds };
     store.state.worldRecords.splice(index, 1);
-    store.state.worldRelations = store.state.worldRelations.filter((relation) => !relations.includes(relation));
+    store.state.worldRelations = store.state.worldRelations.filter((relation) => !linked(relation));
     const userId = currentUserId(store, request.headers)!;
-    appendServerAuditLog(store, userId, { campaignId: record.campaignId, action: "world.record.delete", targetType: "world_record", targetId: record.id, before: record, after: { deleted: true, deletedRelationIds: relations.map((relation) => relation.id) } });
-    store.save();
-    broadcast(createEvent({ campaignId: record.campaignId, type: "world.deleted", actorUserId: userId, targetId: record.id, payload: { record, deletedRelationIds: relations.map((relation) => relation.id) } }));
-    return { record, deletedRelationIds: relations.map((relation) => relation.id) };
+    saveCampaignRecord(dependencies, userId, record, {
+      action: "world.record.delete", targetType: "world_record", event: "world.deleted",
+      before: record, after: { deleted: true, deletedRelationIds }, payload: result
+    });
+    return result;
   });
 
   app.get<{ Params: { campaignId: string }; Querystring: { recordId?: string; worldId?: string } }>("/api/v1/campaigns/:campaignId/world-relations", async (request, reply) => {
@@ -234,9 +243,10 @@ export function registerCampaignWorldRoutes(app: FastifyInstance, dependencies: 
     const relation: WorldRelation = { id: createId("wrel"), campaignId: campaign.id, ...normalized.value, createdByUserId: userId, updatedByUserId: userId, createdAt: changedAt, updatedAt: changedAt };
     store.state.worldRelations.push(relation);
     campaign.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "world.relation.create", targetType: "world_relation", targetId: relation.id, after: relation });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "world.updated", actorUserId: userId, targetId: relation.id, payload: relation }));
+    saveCampaignRecord(dependencies, userId, relation, {
+      action: "world.relation.create", targetType: "world_relation", event: "world.updated",
+      after: relation
+    });
     broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
     return reply.code(201).send(relation);
   });
@@ -258,9 +268,10 @@ export function registerCampaignWorldRoutes(app: FastifyInstance, dependencies: 
     }
     const before = structuredClone(relation);
     Object.assign(relation, normalized.value, { updatedByUserId: currentUserId(store, request.headers)!, updatedAt: nextRevisionTimestamp(relation.updatedAt) });
-    appendServerAuditLog(store, relation.updatedByUserId, { campaignId: relation.campaignId, action: "world.relation.update", targetType: "world_relation", targetId: relation.id, before, after: relation });
-    store.save();
-    broadcast(createEvent({ campaignId: relation.campaignId, type: "world.updated", actorUserId: relation.updatedByUserId, targetId: relation.id, payload: relation }));
+    saveCampaignRecord(dependencies, relation.updatedByUserId, relation, {
+      action: "world.relation.update", targetType: "world_relation", event: "world.updated",
+      before, after: relation
+    });
     return relation;
   });
 
@@ -275,9 +286,10 @@ export function registerCampaignWorldRoutes(app: FastifyInstance, dependencies: 
     if (revision !== true) return revision;
     store.state.worldRelations.splice(index, 1);
     const userId = currentUserId(store, request.headers)!;
-    appendServerAuditLog(store, userId, { campaignId: relation.campaignId, action: "world.relation.delete", targetType: "world_relation", targetId: relation.id, before: relation, after: { deleted: true } });
-    store.save();
-    broadcast(createEvent({ campaignId: relation.campaignId, type: "world.deleted", actorUserId: userId, targetId: relation.id, payload: relation }));
+    saveCampaignRecord(dependencies, userId, relation, {
+      action: "world.relation.delete", targetType: "world_relation", event: "world.deleted",
+      before: relation, after: { deleted: true }
+    });
     return relation;
   });
 }

@@ -42,6 +42,7 @@ function directReadSideEffects(handlerSource: string): string[] {
     [/\bstore\.state\.[A-Za-z0-9_]+\s*=/, "primary-state assignment"],
     [/\bstore\.state\.[A-Za-z0-9_]+\.(?:push|splice)\s*\(/, "primary-state collection mutation"],
     [/\bappendAssetDeliveryAuditLog\s*\(/, "direct asset-audit mutation"],
+    [/\bsaveCampaignRecord\s*\(/, "campaign record mutation"],
     [/\bappendServerAuditLog\s*\(/, "direct server-audit mutation"]
   ];
   return checks.flatMap(([pattern, label]) => (pattern.test(handlerSource) ? [label] : []));

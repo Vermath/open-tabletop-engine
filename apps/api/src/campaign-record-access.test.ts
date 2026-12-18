@@ -4,6 +4,7 @@ import {
   actorPayloadForUser,
   canReadChatMessage,
   canReadDiceRoll,
+  canReadHandout,
   canReadJournalEntry,
   canReadSceneRecord,
   itemPayloadForUser,
@@ -56,6 +57,52 @@ describe("campaign record visibility", () => {
     expect(itemPayloadForUser(store, player, item, [other.id, actor.id])).toMatchObject({
       name: "Redacted item", redacted: true, data: {}
     });
+  });
+
+  it("checks campaign ownership and delegated reads before listing attached gear", () => {
+    const store = fixture();
+    const actor = store.state.actors[0]!;
+    const { campaignId, createdAt, updatedAt, systemId } = actor;
+    const delegated = { ...actor, id: "delegated", ownerUserId: gm, permissions: { [player]: ["actor.readPrivate" as const] } };
+    const outside = { ...actor, id: "outside", campaignId: "another-campaign" };
+    store.state.actors.push(delegated, outside);
+    const base = { campaignId, createdAt, updatedAt, systemId, type: "gear", data: {}, name: "Compass" };
+    const loose = { ...base, id: "loose" };
+    const attached = { ...base, id: "attached", actorId: delegated.id };
+    store.state.items = [
+      loose, { ...base, id: "dangling", actorId: "missing" }, attached,
+      { ...base, id: "elsewhere", actorId: outside.id }, { ...base, id: "other", campaignId: outside.campaignId }
+    ];
+    expect(visibleItemsForUser(store, gm, campaignId)).toEqual([loose, attached]);
+    expect(visibleItemsForUser(store, player, campaignId)).toEqual([loose, attached]);
+    delegated.permissions[player] = [];
+    expect(visibleItemsForUser(store, player, campaignId)).toEqual([loose]);
+  });
+
+  it("requires read permission as well as an applicable journal or handout audience", () => {
+    const store = fixture();
+    const actor = store.state.actors[0]!;
+    const outside = { ...actor, id: "outside", campaignId: "another-campaign" };
+    store.state.actors.push(outside);
+    const journal: JournalEntry = {
+      ...store.state.journals[0]!, visibility: "specific_characters", visibleToUserIds: [], visibleToActorIds: [outside.id]
+    };
+    const access = (userId: string) => [
+      canReadJournalEntry(store, userId, journal), canReadHandout(store, userId, { ...journal, assetIds: [] })
+    ];
+    expect(access(gm)).toEqual([true, true]);
+    expect(access(player)).toEqual([false, false]);
+    journal.visibleToActorIds.push(actor.id);
+    expect(access(player)).toEqual([true, true]);
+    journal.visibleToActorIds.length = 0;
+    journal.visibleToUserIds.push(player, "nonmember");
+    expect(access(player)).toEqual([true, true]);
+    expect(access("nonmember")).toEqual([false, false]);
+    expect(canReadHandout(store, player, {
+      ...journal, assetIds: [], visibleToActorIds: undefined, visibleToUserIds: undefined
+    })).toBe(false);
+    journal.visibility = "public";
+    expect(access("nonmember")).toEqual([false, false]);
   });
 
   it("hides journal parentage, references and GM review notes independently", () => {
