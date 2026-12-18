@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { appSource, routeSources } from "./fixtures/route-inventory.js";
 
-const appPath = fileURLToPath(new URL("./app.ts", import.meta.url));
-const appSource = readFileSync(appPath, "utf8");
 const campaignSessionRoutesSource = readFileSync(new URL("./campaign-session-routes.ts", import.meta.url), "utf8");
 const campaignWebhookRoutesSource = readFileSync(new URL("./campaign-webhook-routes.ts", import.meta.url), "utf8");
 const campaignWebhookLedgerSource = readFileSync(new URL("./campaign-webhook-ledger.ts", import.meta.url), "utf8");
@@ -14,6 +12,14 @@ const scimRoutesSource = readFileSync(new URL("./scim-routes.ts", import.meta.ur
 const adminAssetRoutesSource = readFileSync(new URL("./admin-asset-routes.ts", import.meta.url), "utf8");
 
 describe("API composition-root architecture budget", () => {
+  it("includes every production route module in the audited source inventory", () => {
+    const names = new Set(routeSources.map(({ name }) => name));
+    const missing = readdirSync(new URL("./", import.meta.url))
+      .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !names.has(file))
+      .filter((file) => /\bapp\.(?:get|post|patch|put|delete)\s*[<(]/.test(readFileSync(new URL(file, import.meta.url), "utf8")));
+    expect(missing).toEqual([]);
+  });
+
   it("keeps app.ts below the remediated 38,500-line ceiling", () => {
     const lineCount = appSource.split(/\r?\n/).length;
     expect(lineCount).toBeLessThanOrEqual(38_500);

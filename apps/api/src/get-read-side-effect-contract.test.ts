@@ -1,35 +1,5 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-
-interface GetRoute {
-  path: string;
-  sourceName: string;
-  handlerSource: string;
-}
-
-const appPath = fileURLToPath(new URL("./app.ts", import.meta.url));
-const appSource = readFileSync(appPath, "utf8");
-const calculationOverrideRoutesPath = fileURLToPath(new URL("./calculation-override-routes.ts", import.meta.url));
-const calculationOverrideRoutesSource = readFileSync(calculationOverrideRoutesPath, "utf8");
-const campaignSessionRoutesSource = readFileSync(new URL("./campaign-session-routes.ts", import.meta.url), "utf8");
-const campaignWebhookRoutesSource = readFileSync(new URL("./campaign-webhook-routes.ts", import.meta.url), "utf8");
-const sceneDelegationRoutesSource = readFileSync(new URL("./scene-delegation-routes.ts", import.meta.url), "utf8");
-const adminIdentityRoutesSource = readFileSync(new URL("./admin-identity-routes.ts", import.meta.url), "utf8");
-const scimRoutesSource = readFileSync(new URL("./scim-routes.ts", import.meta.url), "utf8");
-const adminAssetRoutesSource = readFileSync(new URL("./admin-asset-routes.ts", import.meta.url), "utf8");
-const routeSources = [
-  { name: "app.ts", source: appSource },
-  { name: "table-display-routes.ts", source: readFileSync(new URL("./table-display-routes.ts", import.meta.url), "utf8") },
-  { name: "card-deck-routes.ts", source: readFileSync(new URL("./card-deck-routes.ts", import.meta.url), "utf8") },
-  { name: "calculation-override-routes.ts", source: calculationOverrideRoutesSource },
-  { name: "campaign-session-routes.ts", source: campaignSessionRoutesSource },
-  { name: "campaign-webhook-routes.ts", source: campaignWebhookRoutesSource },
-  { name: "scene-delegation-routes.ts", source: sceneDelegationRoutesSource },
-  { name: "admin-identity-routes.ts", source: adminIdentityRoutesSource },
-  { name: "scim-routes.ts", source: scimRoutesSource },
-  { name: "admin-asset-routes.ts", source: adminAssetRoutesSource },
-] as const;
+import { appSource, nonAiRoutes, routeSources } from "./fixtures/route-inventory.js";
 
 const oidcCallbackPath = "/api/v1/auth/oidc/callback";
 
@@ -39,6 +9,7 @@ const oidcCallbackPath = "/api/v1/auth/oidc/callback";
 const readSideEffectInventory = [
   "/api/v1/auth/sessions",
   "/api/v1/admin/users",
+  "/api/v1/admin/users/:userId/sessions/revocation-plan",
   "/api/v1/admin/sessions",
   "/api/v1/admin/sessions/risk",
   "/api/v1/admin/auth/config",
@@ -46,6 +17,8 @@ const readSideEffectInventory = [
   "/api/v1/admin/email-outbox",
   "/api/v1/admin/audit-logs",
   "/api/v1/admin/storage/operations",
+  "/api/v1/admin/operations/metrics",
+  "/api/v1/admin/retention/operations",
   "/api/v1/admin/jobs",
   "/api/v1/admin/jobs/operations",
   "/api/v1/admin/jobs/:jobId",
@@ -54,29 +27,12 @@ const readSideEffectInventory = [
   "/api/v1/admin/systems/operations",
   "/api/v1/admin/rendering/operations",
   "/api/v1/admin/scim/group-role-mappings",
+  "/api/v1/admin/scim/group-role-mappings/preview",
   oidcCallbackPath,
   "/api/v1/admin/assets/storage",
   "/api/v1/admin/assets/integrity",
   "/api/v1/campaigns/:campaignId/chat/export"
 ] as const;
-
-function extractGetRoutes(sourceName: string, source: string): GetRoute[] {
-  const routePattern = /app\.(get|post|put|patch|delete)(?:<[\s\S]{0,3000}?>)?\(\s*"([^"]+)"/g;
-  const matches = [...source.matchAll(routePattern)];
-  return matches.flatMap((match, index) => {
-    if (match[1] !== "get") return [];
-    const start = match.index!;
-    const nextRoute = matches[index + 1]?.index ?? source.length;
-    // Route registrars can sit between two inline handlers. Their dependency
-    // wiring may legitimately reference mutation helpers, but that code is not
-    // part of the preceding GET handler and must not create a false positive.
-    const registrar = source.slice(start, nextRoute).match(/\n\s{2}register[A-Z][A-Za-z0-9]*Routes\s*\(/);
-    const end = registrar?.index === undefined ? nextRoute : start + registrar.index;
-    const path = match[2]!;
-    if (path.includes("/ai/") || path.startsWith("/api/v1/ai/") || path.startsWith("/api/v1/agent/")) return [];
-    return [{ path, sourceName, handlerSource: source.slice(start, end) }];
-  });
-}
 
 function directReadSideEffects(handlerSource: string): string[] {
   const checks: ReadonlyArray<readonly [RegExp, string]> = [
@@ -90,21 +46,27 @@ function directReadSideEffects(handlerSource: string): string[] {
 }
 
 describe("GET read-side-effect contract", () => {
-  const getRoutes = routeSources.flatMap(({ name, source }) => extractGetRoutes(name, source));
+  const getRoutes = nonAiRoutes.filter((route) => route.method === "GET");
   const byPath = new Map(getRoutes.map((route) => [route.path, route]));
 
-  it("locks the audited 21-route inventory", () => {
-    expect(new Set(readSideEffectInventory).size).toBe(21);
+  it("locks the audited GET inventory, including the delegated read audits", () => {
+    expect(getRoutes).toHaveLength(132);
+    expect(byPath.size).toBe(getRoutes.length);
+    for (const { name, reads } of routeSources) {
+      expect(getRoutes.filter((route) => route.sourceName === name), name).toHaveLength(reads);
+    }
+    expect(new Set(readSideEffectInventory).size).toBe(25);
     expect(readSideEffectInventory.filter((path) => !byPath.has(path))).toEqual([]);
     expect(getRoutes.filter((route) => route.sourceName === "calculation-override-routes.ts").map((route) => route.path)).toEqual([
       "/api/v1/campaigns/:campaignId/actors/:actorId/calculation-overrides",
     ]);
 
-    const unclassifiedDirectWrites = getRoutes
-      .filter((route) => directReadSideEffects(route.handlerSource).length > 0)
+    const unclassifiedWrites = getRoutes
+      .filter((route) => directReadSideEffects(route.handlerSource).length > 0
+        || /\bappend(?:Serialized|Admin)?ReadAudit\s*\(/.test(route.handlerSource))
       .filter((route) => !readSideEffectInventory.includes(route.path as (typeof readSideEffectInventory)[number]))
       .map((route) => route.path);
-    expect(unclassifiedDirectWrites).toEqual([]);
+    expect(unclassifiedWrites).toEqual([]);
   });
 
   it("keeps the OIDC callback as the sole explicit state-mutating GET transaction", () => {

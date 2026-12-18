@@ -14,6 +14,7 @@ import { assetStorageKey, LocalAssetStorage, type AssetStorage } from "./asset-s
 import { createManagedAssetSnapshot } from "./paired-storage-backup.js";
 import { buildApp as buildRawApp, type ImageAssetGenerationInput, type ImageAssetGenerator } from "./app.js";
 import type { CampaignWebhookTransport } from "./campaign-webhooks.js";
+import { declaredRoutes } from "./fixtures/route-inventory.js";
 import { installLegacyMutationContractAdapter } from "./fixtures/legacy-mutation-contract.js";
 import { loadPluginRegistry, pluginPackageIdentityChecksum, pluginSignatureForPackage } from "./plugin-runtime.js";
 import { installedSystems } from "./registries.js";
@@ -2060,13 +2061,10 @@ describe("api", () => {
       expect(jsonRequestSchema(spec.paths["/api/v1/import/campaign"]?.post)).toMatchObject({ $ref: "#/components/schemas/CampaignImportRequest" });
       expect(jsonResponseSchema(spec.paths["/api/v1/import/campaign"]?.post)).toMatchObject({ $ref: "#/components/schemas/CampaignImportResponse" });
 
-      const appSource = readFileSync(new URL("./app.ts", import.meta.url), "utf8");
       const documentedRoutes = new Set(Object.entries(spec.paths).flatMap(([path, methods]) => Object.keys(methods).map((method) => `${method.toUpperCase()} ${path}`)));
-      const liveRestRoutes = Array.from(appSource.matchAll(/app\.(get|post|patch|delete|put)(?:<[^]*?>)?\(\s*"([^"]+)"/g), (match) => {
-        const method = match[1]?.toUpperCase();
-        const path = match[2]?.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
-        return method && path ? `${method} ${path}` : undefined;
-      }).filter((route): route is string => Boolean(route) && route !== "GET /api/v1/realtime");
+      const liveRestRoutes = declaredRoutes
+        .filter(({ method, path }) => method !== "GET" || path !== "/api/v1/realtime")
+        .map(({ method, path }) => method + " " + path.replace(/:([A-Za-z0-9_]+)/g, "{$1}"));
       const missingRoutes = Array.from(new Set(liveRestRoutes)).filter((route) => !documentedRoutes.has(route)).sort();
       expect(missingRoutes).toEqual([]);
     } finally {
