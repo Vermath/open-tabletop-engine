@@ -3484,7 +3484,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {activeManageCategory === "account" && (
               <div className="manage-card-grid">
                 {accountOpen && demoSessionPicker}
-                {profileUser && <ProfilePreferences user={profileUser} sync={syncPreferences} localDemo={blankCanvasDemoOpen} onSave={saveProfilePreferences} />}
+                {profileUser && <ProfilePreferences key={profileUser.id} user={profileUser} sync={syncPreferences} localDemo={blankCanvasDemoOpen} onSave={saveProfilePreferences} />}
                 {deviceSeat && <DeferredPanel label="device storage">
                   <LazyDeviceStoragePanel key={JSON.stringify([campaignId, currentUserId, deviceSeat.id, deviceSeat.role, deviceSeat.createdAt])}
                     seat={deviceSeat} apiBase={apiBase} campaignName={selectedCampaign?.name ?? "this campaign"} />

@@ -72,7 +72,8 @@ export function ProfilePreferences(props: { user: User; localDemo?: boolean; syn
     setDisplayName(props.user.displayName);
     setPreferences(resolvedUserPreferences(props.user));
     setError("");
-    setSuccess("");
+    // The server revision can arrive after the save resolves. Keep its
+    // confirmation until the next edit or the form changes accounts.
     attemptRef.current = undefined;
   }, [props.user.id, props.user.updatedAt, props.sync]);
 
