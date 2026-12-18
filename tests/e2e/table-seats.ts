@@ -10,7 +10,7 @@ export function tableRoute(endpoint: string) {
 }
 
 /** Each seat needs a separate BrowserContext. Use the project's disposable API fixture. */
-export async function tableSeat(page: Page, seat: "gm" | "player", address = "/") {
+export async function prepareTableSeat(page: Page, seat: "gm" | "player") {
   const response = await page.request.post(tableApi + "/auth/login", { data: { email: seat + "@example.test" } });
   expect(response.ok(), await response.text()).toBe(true);
   const { user } = await response.json();
@@ -19,6 +19,10 @@ export async function tableSeat(page: Page, seat: "gm" | "player", address = "/"
     localStorage.setItem("otte:userId", id);
     localStorage.setItem("otte:sessionTransport", "cookie");
   }, user.id as string);
+}
+
+export async function tableSeat(page: Page, seat: "gm" | "player", address = "/") {
+  await prepareTableSeat(page, seat);
   await page.goto(address);
   await expectEmberTable(page);
   if (address === "/") await page.getByRole("button", { name: "Live Table", exact: true }).click();
