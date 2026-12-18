@@ -200,7 +200,10 @@ function Plan({ board, scene, draft, draftWarning, members, mode, setMode, eligi
       const undo = await onPersist(reviewedChanges(scene.updatedAt, paths, mode, { budget, dash, via, ...(avoidReactions && { avoidReactions }) }));
       const cost = group ? paths.map((path) => path.cost).join(" / ") + " " + unit : active.cost + " " + unit;
       onCommitted({ cost, undo: undo || undefined, paths });
-    } catch (reason) { setError(errorMessage(reason)); setBusy(false); }
+    } catch (reason) {
+      if (!(reason instanceof DOMException && reason.name === "AbortError")) setError(errorMessage(reason));
+      setBusy(false);
+    }
   }
 
   function step(delta: VisionPoint) {

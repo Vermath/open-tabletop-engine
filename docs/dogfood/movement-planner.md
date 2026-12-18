@@ -24,7 +24,7 @@ With [map memory](map-memory.md) on, confirming a route can record ground seen a
 
 If you reload the table before confirming, open **Plan move** on the same leader in the same browser. Choose **Resume plan** to recover your waypoints, destination, budget, Dash, reaction setting and marching order. The planner checks the map and your control of every member again. A changed map or a missing, locked or moved piece can make an older plan unavailable. Review the new route and any reactions before confirming.
 
-The draft belongs to your seat on this device. Other players cannot see it. It contains your inputs and piece references. The browser does not save the sight mask, opponent names, computed paths or reaction approvals with it. **Discard draft**, **Cancel move**, Escape or a successful move clears the draft. If browser storage is blocked, you can still move while the planner is open.
+The draft belongs to your seat on this device. Other players cannot see it. It contains your inputs and piece references. The browser does not save the sight mask, opponent names, computed paths or reaction approvals with it. **Discard draft**, **Cancel move**, Escape or a successful move clears the draft. If you change seats before the table confirms a move, the browser keeps your draft. When you return, check where the pieces ended up before trying again. If browser storage is blocked, you can still move while the planner is open.
 
 ## Move a group
 

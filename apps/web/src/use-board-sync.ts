@@ -66,12 +66,18 @@ export function useBoardSync(options: BoardSyncOptions) {
       const art = changingFace.current.get(token.id);
       if (art) await art;
     }
-    if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+    const review = changes[0]!.review;
+    // A resolved planner move clears its private draft. Ordinary drags
+    // already drop stale results silently when the seat changes.
+    function cancelledMove() {
+      if (review) throw new DOMException("The move was not confirmed.", "AbortError");
+      return undefined;
+    }
+    if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return cancelledMove();
     const sceneId = changes[0]!.token.sceneId;
     const scene = snapshotRef.current.scenes.find((candidate) => candidate.id === sceneId);
     if (!scene) throw new Error("Scene is unavailable for token movement");
     // Preserve the exact scene and token revisions shown in the review.
-    const review = changes[0]!.review;
     const payload: TokenMoveBatchRequest = {
       expectedSceneUpdatedAt: scene.updatedAt,
       ...review,
@@ -84,7 +90,7 @@ export function useBoardSync(options: BoardSyncOptions) {
     for (const { token } of changes) moving.current.set(token.id, pending);
     try {
       const confirmed = await pending;
-      if (!confirmed) return;
+      if (!confirmed) return cancelledMove();
       if (!review) confirmed.tokens.forEach(checkConfirmation);
       return recordTokenMoveAction(changes, review ? { sceneId, plan: review.movementPlan, next: confirmed.undo } : undefined);
     } finally {

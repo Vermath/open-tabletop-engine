@@ -49,7 +49,7 @@ function tabletop(local = false) {
   }
   renderToStaticMarkup(<Probe />);
   return {
-    history, sync, requests, snapshotRef, scene, tokens, setStatus,
+    history, sync, requests, snapshotRef, realtimeSelectionRef, scene, tokens, setStatus,
     applyTokensToSnapshot, refresh, changePlacement, selectCanvasTokens
   };
 }
@@ -96,6 +96,37 @@ describe("board history and synchronization", () => {
     await expect(history.persistSceneCanvasTokenMove(changes)).rejects.toThrow("Too far");
     expect(applyTokensToSnapshot).toHaveBeenCalledExactlyOnceWith(tokens);
     expect(history.shortcuts(true).undoCount).toBe(1);
+  });
+
+  it.each(["before dispatch", "during a request", "before a late receipt"])(
+    "keeps a reviewed route unconfirmed when switching seats %s", async (when) => {
+      const { history, requests, realtimeSelectionRef, scene, tokens, applyTokensToSnapshot, setStatus } = tabletop();
+      const plan = reviewedChanges(scene.updatedAt, [{
+        token: tokens[0]!, points: [{ x: 25, y: 25 }, { x: 75, y: 25 }], cost: 5, reactions: [],
+      }], "formation", { budget: 30, dash: false, via: [] });
+      const post = vi.spyOn(api, "apiPost").mockResolvedValue({ tokens });
+      if (when === "during a request") post.mockRejectedValueOnce(new DOMException("Cancelled", "AbortError"));
+      if (when === "before dispatch") realtimeSelectionRef.current.userId = "other";
+      const pending = history.persistSceneCanvasTokenMove(plan);
+      requests.abortWorkspaceRequests();
+      realtimeSelectionRef.current.userId = "other";
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+      expect(post).toHaveBeenCalledTimes(when === "before dispatch" ? 0 : 1);
+      expect(applyTokensToSnapshot).not.toHaveBeenCalled();
+      expect(history.shortcuts(true).undoCount).toBe(0);
+      expect(setStatus).not.toHaveBeenCalled();
+    }
+  );
+
+  it("still drops a cancelled ordinary drag silently", async () => {
+    const { history, requests, tokens, applyTokensToSnapshot, setStatus } = tabletop();
+    vi.spyOn(api, "apiPost").mockResolvedValue({ tokens });
+    const pending = history.persistSceneCanvasTokenMove([{ token: tokens[0]!, position: { x: 50, y: 0 } }]);
+    requests.abortWorkspaceRequests();
+    await expect(pending).resolves.toBeUndefined();
+    expect(applyTokensToSnapshot).not.toHaveBeenCalled();
+    expect(history.shortcuts(true).undoCount).toBe(0);
+    expect(setStatus).not.toHaveBeenCalled();
   });
 
   it("does not borrow a later revision for a stale move batch or resize", async () => {
