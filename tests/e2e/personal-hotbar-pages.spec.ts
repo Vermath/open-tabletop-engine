@@ -99,11 +99,15 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
     expect(references.join(" ")).not.toMatch(/lantern|Hotbar scout|Longsword|Scout token/);
     await page.reload();
     await expect(current).toHaveValue("Social");
+    await expect(page.locator('.session-pulse[data-connection-state="connected"]')).toBeVisible();
     await current.selectOption("Combat");
     await page.setViewportSize({ width: 375, height: 770 });
+    const show = page.getByRole("button", { name: "Show scene", exact: true });
+    if (await show.isVisible()) await show.click();
     await expect(current).toBeInViewport();
     await expect(edit).toBeInViewport();
     await expect(weapon).toBeInViewport();
+    await expect(weapon).toBeEnabled();
     if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("hotbar-phone.png"), animations: "disabled" });
     await weapon.click();
     await expect(attack).toBeInViewport();
@@ -111,8 +115,14 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
     expect(changed.ok(), await changed.text()).toBe(true);
     await expect(item).toBeHidden();
     await expect(bar.getByRole("button", { name: "Slot 1: Unavailable" })).toBeDisabled();
+    await page.reload();
+    if (await show.isVisible()) await show.click();
+    await expect(current).toHaveValue("Combat");
+    await expect(bar.getByRole("button", { name: "Slot 1: Unavailable" })).toBeDisabled();
+    await expect(bar).not.toContainText("Longsword");
     await current.selectOption("Play");
     await expect(bar.getByRole("button", { name: "Slot 2: Unavailable" })).toBeDisabled();
+    await expect(bar).not.toContainText("Hotbar scout");
   } finally {
     const removed = await request.delete(actorUrl, { headers: mutation(), params: { expectedUpdatedAt: await revision() } });
     expect(removed.ok(), await removed.text()).toBe(true);

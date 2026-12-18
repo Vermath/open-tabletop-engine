@@ -123,9 +123,12 @@ function HotbarPicker({ index, pins, actors, items, tokens, selectedActorId, sel
         {visible.map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}
       </select></label>
     </>}
-    {source === "chat" && <label>Draft<select value={draft} onChange={(event) => setDraft(event.target.value as typeof draft)}>
-      <option value="gm">Message GMs · /gm</option><option value="emote">Public emote · /me</option>
-    </select><small>Opens the composer. You decide when to send.</small></label>}
+    {source === "chat" && <>
+      <label>Draft<select value={draft} aria-describedby="hotbar-draft-help" onChange={(event) => setDraft(event.target.value as typeof draft)}>
+        <option value="gm">Message GMs · /gm</option><option value="emote">Public emote · /me</option>
+      </select></label>
+      <small id="hotbar-draft-help">Opens the composer. You decide when to send.</small>
+    </>}
     {source === "item" && <p>Open the item card to check quantities and review available actions.</p>}
     {source === "formula" && <label>Dice formula<input list="hotbar-saved-formulas" value={formula} onChange={(event) => setFormula(event.target.value)} placeholder="1d20+5" />
       <datalist id="hotbar-saved-formulas">{savedFormulas.map((saved) => <option key={saved} value={saved} />)}</datalist></label>}
