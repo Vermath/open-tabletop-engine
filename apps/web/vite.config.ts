@@ -356,7 +356,7 @@ export function guardCompatibleDevApi(target: string): Plugin {
 
 const apiProxyTarget = devApiProxyTarget();
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [restartDevServerOnApiSourceChange(), guardCompatibleDevApi(apiProxyTarget), react(), copyDiceBoxAssets(), enforceEntryChunkBudget(), offlineShell(projectDir)],
   // Desktop can serve the same bundle under a relay mount. Only the HTML
   // entry needs rebasing when fonts and lazy chunks resolve beside their importer.
@@ -366,6 +366,8 @@ export default defineConfig({
     renderBuiltUrl: (_filename, { hostType }) => ({ relative: hostType !== "html" })
   },
   define: {
+    // A local sample must never inherit a development or hosted campaign endpoint.
+    ...(mode === "table-sample" ? { "import.meta.env.VITE_API_URL": JSON.stringify("") } : {}),
     "import.meta.env.VITE_EXPECTED_API_BUILD_FINGERPRINT": JSON.stringify(devApiSourceFingerprint)
   },
   build: {
@@ -388,4 +390,4 @@ export default defineConfig({
   preview: {
     allowedHosts
   }
-});
+}));

@@ -264,10 +264,10 @@ export function useSessionEntry() {
     }
   }
 
-  async function startDemoGmSession() {
+  async function startDemoSession(seat: "gm" | "player" = "gm") {
     cancelInviteAcceptance();
     const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await loginSession("usr_demo_gm", { persist: false });
+    const login = await loginSession(seat === "gm" ? "usr_demo_gm" : "usr_demo_player", { persist: false });
     await commitDeferredCredential(login, credentialTicket, () => true, () => {
       setAuthRequired(false);
       setAuthStatus("Seeded demo signed in");
@@ -294,6 +294,39 @@ export function useSessionEntry() {
   }
 
   function renderSessionEntry() {
+    if (import.meta.env.MODE === "table-sample" && authRequired && !joinFormOpen && !resetMode) {
+      const busy = authStatus === "Opening the table…";
+      function enter(seat: "gm" | "player") {
+        setAuthStatus("Opening the table…");
+        void startDemoSession(seat).catch(error => setAuthStatus(seededDemoLoginErrorMessage(error)));
+      }
+      return <main className="auth-shell entry-shell">
+        <VaultInvitation onPlay={() => startLocalDemo("vault")} />
+        <section className="reset-panel auth-panel" aria-labelledby="sample-title">
+          <div className="reset-heading">
+            <div className="reset-mark" aria-hidden="true"><Users size={22} /></div>
+            <div>
+              <div className="eyebrow">Shared demo</div>
+              <h1 id="sample-title">Choose a seat</h1>
+            </div>
+          </div>
+          <div className="account-summary">
+            <strong>Explore the Ember Vault together.</strong>
+            <span>Run the encounter as the GM or play as Valen. Open another browser profile to see both sides at once.</span>
+          </div>
+          <button type="button" className="primary-button wide" disabled={busy} onClick={() => enter("gm")}>
+            Run as GM <ChevronRight size={17} aria-hidden="true" />
+          </button>
+          <button type="button" className="ghost-button wide" disabled={busy} onClick={() => enter("player")}>
+            Join as player
+          </button>
+          <div className="account-summary">
+            <span>The shared game resets when the sample server restarts. Personal notes stay in this browser. Use fictional details here.</span>
+          </div>
+          {authStatus && <div className="status reset-status" role="status">{authStatus}</div>}
+        </section>
+      </main>;
+    }
     if (resetMode) {
       return (
         <main className="auth-shell">
@@ -527,7 +560,7 @@ export function useSessionEntry() {
             <div className="auth-actions">
               <div className="auth-actions-heading">Explore without setup</div>
               {import.meta.env.DEV && (
-                <button className="ghost-button wide" type="button" hidden={authStatus === seededDemoUnavailableMessage} onClick={() => startDemoGmSession().catch((error) => setAuthStatus(seededDemoLoginErrorMessage(error)))}>
+                <button className="ghost-button wide" type="button" hidden={authStatus === seededDemoUnavailableMessage} onClick={() => startDemoSession().catch((error) => setAuthStatus(seededDemoLoginErrorMessage(error)))}>
                   <Users size={16} /> Explore demo
                 </button>
               )}

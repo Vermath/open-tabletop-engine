@@ -9,6 +9,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev --parallel",
+    "sample": "turbo run build --filter=@open-tabletop/api... && pnpm --filter @open-tabletop/web build:sample && node scripts/start-sample.mjs",
     "lint": "turbo run lint",
     "test": "turbo run test",
     "e2e": "playwright test && playwright test -c playwright.bootstrap.config.ts && playwright test -c playwright.demo.config.ts && pnpm e2e:web-build && pnpm e2e:calls",
