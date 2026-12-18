@@ -57,71 +57,12 @@ const { DatabaseSync } = require("node:sqlite") as {
   DatabaseSync: new (location: string) => SqliteDatabase;
 };
 
-const stateCollections = [
-  "users",
-  "sessions",
-  "identities",
-  "oauthStates",
-  "passwordResetTokens",
-  "emailOutbox",
-  "scimGroups",
-  "scimGroupRoleMappings",
-  "organizations",
-  "organizationMembers",
-  "invites",
-  "campaigns",
-  "members",
-  "worlds",
-  "worldRecords",
-  "worldRelations",
-  "scenes",
-  "assets",
-  "tokens",
-  "tokenFaceSets",
-  "actors",
-  "calculationOverrides",
-  "characterTransfers",
-  "items",
-  "dndRulesMutations",
-  "pendingAdvancements",
-  "journals",
-  "handouts",
-  "chat",
-  "rolls",
-  "partyRollRequests",
-  "tableRules",
-  "tableTools",
-  "sceneMemories",
-  "doorRequests",
-  "tableClocks",
-  "diceMacros",
-  "rollableTables",
-  "cardDecks",
-  "audioTracks",
-  "encounters",
-  "campaignSessions",
-  "combats",
-  "compendia",
-  "proposals",
-  "aiThreads",
-  "aiEvaluations",
-  "aiMemory",
-  "aiToolCalls",
-  "auditLogs",
-  "permissionGrants",
-  "systemInstallations",
-  "pluginStorage",
-  "pluginRecoveries",
-  "pluginReviews",
-  "contentImports",
-  "fogPresets",
-  "campaignWebhooks",
-  "campaignWebhookDeliveries",
-  "idempotencyRecords",
-  "jobs",
-] as const satisfies ReadonlyArray<keyof EngineState>;
-
-type StateCollection = (typeof stateCollections)[number];
+type StateCollection = keyof EngineState;
+// File and memory stores already persist the complete EngineState. Derive the
+// SQLite collection list from the same exhaustive schema, including server-only
+// recovery rows that must never travel in a campaign archive.
+const stateCollections = Object.keys(emptyState()) as StateCollection[];
+const knownStateCollections = new Set<string>(stateCollections);
 const expectedMigrationVersions = [1, 2];
 const requiredEngineRecordIndexes = [
   "idx_engine_records_campaign",
@@ -451,7 +392,7 @@ export class SqliteStateStore implements StateStore {
       throw error;
     }
     this.writer = new CoalescedStateWriter(() => this.flushNow());
-    if (this.isEmpty() && demoSeedEnabled(this.options)) {
+    if (this.persistedRecords.size === 0 && demoSeedEnabled(this.options)) {
       this.state = seedState();
       this.save();
       this.flush();
@@ -509,7 +450,9 @@ export class SqliteStateStore implements StateStore {
     }
     const deletedRecords: PersistedEngineRecord[] = [];
     for (const [key, record] of this.persistedRecords) {
-      if (desiredByKey.has(key)) continue;
+      // A newer engine may have written an unfamiliar collection. Its absence
+      // from the in-memory schema does not represent a user deletion.
+      if (desiredByKey.has(key) || !isStateCollection(record.collection)) continue;
       deletedRecords.push(record);
       if (isDeclarativeStateCollection(record.collection)) declarativeChanges.push({ collection: record.collection, id: record.id, beforeJson: record.data });
     }
@@ -1143,12 +1086,6 @@ export class SqliteStateStore implements StateStore {
     return normalizedState;
   }
 
-  private isEmpty(): boolean {
-    return stateCollections.every(
-      (collection) => this.state[collection].length === 0,
-    );
-  }
-
   private campaignIdForRecord(
     collection: StateCollection,
     record: IdentifiedRecord,
@@ -1502,7 +1439,7 @@ type RecoveryManifestReadResult =
   | { status: "present"; envelope: SqliteRecoveryManifestEnvelope };
 
 function isStateCollection(value: string): value is StateCollection {
-  return (stateCollections as readonly string[]).includes(value);
+  return knownStateCollections.has(value);
 }
 
 function managedBackupFileName(fileName: string): boolean {

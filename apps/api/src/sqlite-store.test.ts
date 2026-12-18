@@ -615,6 +615,24 @@ describe("SqliteStateStore", () => {
     reopened.close();
   });
 
+  it("retains records from an unrecognized collection when saving known rows", () => {
+    const database = join(directory, "state.sqlite");
+    const payload = JSON.stringify({ id: "future-row", version: 2, nested: { kept: true } });
+    store.replace(emptyState());
+    store.db.prepare("insert into engine_records (collection, id, data) values (?, ?, ?)")
+      .run("futureTools", "future-row", payload);
+    store.close();
+
+    store = new SqliteStateStore(database, { seedDemo: true });
+    expect(store.state.campaigns).toEqual([]);
+    expect(store.state).not.toHaveProperty("futureTools");
+    store.state.campaigns.push(alphaCampaign);
+    store.save();
+    store.flush();
+    expect(store.db.prepare("select data from engine_records where collection = ?").get("futureTools"))
+      .toMatchObject({ data: payload });
+  });
+
   it("does not replace existing non-campaign data with the demo seed", () => {
     const existingUser: User = {
       id: "usr_existing_without_campaign",
