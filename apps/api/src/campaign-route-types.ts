@@ -1,0 +1,23 @@
+import type { EngineEvent, PermissionName } from "@open-tabletop/core";
+import type { FastifyReply, FastifyRequest } from "fastify";
+import type { StateStore } from "./store.js";
+
+type Headers = FastifyRequest["headers"];
+
+/** Session resolution stays with the application. Each registrar accepts only the checks needed by its routes. */
+export interface CampaignRouteDependencies {
+  store: StateStore;
+  broadcast(event: EngineEvent): void;
+  requireCampaignPermission(
+    store: StateStore, reply: FastifyReply, headers: Headers, campaignId: string, permission: PermissionName
+  ): true | FastifyReply;
+}
+
+export type CurrentUserId = (store: StateStore, headers: Headers) => string | undefined;
+export type RequireUser = (store: StateStore, reply: FastifyReply, headers: Headers) => string | FastifyReply;
+export type RequireActiveOrganization = (
+  store: StateStore, reply: FastifyReply, headers: Headers, userId: string, campaignId: string
+) => true | FastifyReply;
+export type RequireCampaignPermissionForUser = (
+  store: StateStore, reply: FastifyReply, headers: Headers, userId: string, campaignId: string, permission: PermissionName
+) => true | FastifyReply;

@@ -1,3 +1,30 @@
+import {
+  canCampaign,
+  campaignMemberUserIds,
+  canAccessPreparedScenes,
+  canScenePermission,
+  canReadSceneRecord,
+  readableScenesForUser,
+  campaignIdForScene,
+  canReadActorPrivateData,
+  canReadActorPrivateDataById,
+  canUpdateActorForUser,
+  redactedActorPayload,
+  actorPayloadForUser,
+  visibleItemsForUser,
+  canReadItemPrivateData,
+  canReadItemPrivateDataById,
+  itemPayloadForUser,
+  canReadEncounter,
+  encounterPayloadForUser,
+  canReadHandout,
+  canReadJournalEntry,
+  journalLinkTargetVisibleToUser,
+  journalPayloadForUser,
+  canReadChatMessage,
+  canReadDiceRoll
+} from "./campaign-record-access.js";
+import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
 import { isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
 import { badRequest, unauthorized, forbidden, notFound, conflict } from "./route-errors.js";
 import { requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
@@ -346,7 +373,6 @@ import { DND_CHARACTER_REVIEW_DATA_KEY, dndCharacterIsApproved, dndCharacterRevi
 import { migrateDnd5eSrdStoredArmorClassIntent } from "./dnd-armor-class-intent.js";
 import { campaignWebhookEnvelope, campaignWebhookEnvelopeFromDelivery, campaignWebhookEventTypes, campaignWebhookSignedRequest, createCampaignWebhookTransport, isCampaignWebhookEventType, type CampaignWebhookTransport, type CampaignWebhookTransportResult } from "./campaign-webhooks.js";
 import { assertOidcEndpointUrl, oidcJsonRequest, type OidcHttpSecurityOptions } from "./oidc-http-security.js";
-import { applyWorldRecordLifecycleTimestamps, normalizeWorldRecordLifecycle, normalizeWorldRecordMutation, normalizeWorldRelationMutation, type WorldRecordMutationBody, type WorldRelationMutationBody } from "./world-graph-domain.js";
 import { applyCalculationOverrides, registerCalculationOverrideRoutes } from "./calculation-override-routes.js";
 import { applyDnd5eSrdCalculationOverridesToRolls, applyDnd5eSrdCalculationOverridesToSheet, buildDnd5eSrdCalculationOverrideContext, dnd5eSrdActionKind, dnd5eSrdFormulaOverride, dnd5eSrdSafeOverrideFormula, type Dnd5eSrdCalculationOverrideContext } from "@open-tabletop/system-sdk";
 import { assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo, campaignAssetStorageInfo, countBy, createAssetCleanupScheduler, createStorageBackupScheduler, defaultAssetLifecycle, deleteStoredAssetObjects, isAssetDeliverable, isLocalhostRuntimeUrl, isValidAssetSignature, normalizeAssetLifecycleStatus, normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDecodeURIComponent, safeDownloadFileName, scanUploadedAsset, severityRank, signedAssetCacheControl, signedAssetDelivery, sourceStorageForAsset, topCountEntries } from "./asset-operations.js";
@@ -3953,263 +3979,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return deleted;
   });
 
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/worlds", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "world.read");
-    if (allowed !== true) return allowed;
-    return store.state.worlds.filter((world) => world.campaignId === request.params.campaignId);
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: Partial<Pick<World, "name" | "description">> }>("/api/v1/campaigns/:campaignId/worlds", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "world.create");
-    if (allowed !== true) return allowed;
-    const name = normalizeBoundedText(request.body?.name ?? "New World", 160);
-    const description = normalizeBoundedText(request.body?.description ?? "", 20_000);
-    if (!name) return badRequest(reply, "World name must be 1-160 characters");
-    if (description === undefined) return badRequest(reply, "World description must be no longer than 20000 characters");
-    const userId = currentUserId(store, request.headers)!;
-    const world = createTimestamped("world", { campaignId: request.params.campaignId, name, description }) satisfies World;
-    store.state.worlds.push(world);
-    const campaign = advanceCampaignAggregateRevision(store, world.campaignId);
-    appendServerAuditLog(store, userId, { campaignId: world.campaignId, action: "world.create", targetType: "world", targetId: world.id, after: world });
-    store.save();
-    broadcast(createEvent({ campaignId: world.campaignId, type: "world.created", actorUserId: userId, targetId: world.id, payload: world }));
-    if (campaign) broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    return world;
-  });
-
-  app.get<{ Params: { worldId: string } }>("/api/v1/worlds/:worldId", async (request, reply) => {
-    const world = store.state.worlds.find((item) => item.id === request.params.worldId);
-    if (!world) return notFound(reply, "World not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, world.campaignId, "world.read");
-    if (allowed !== true) return allowed;
-    return world;
-  });
-
-  app.patch<{ Params: { worldId: string }; Body: Partial<Pick<World, "name" | "description">> }>("/api/v1/worlds/:worldId", async (request, reply) => {
-    const world = store.state.worlds.find((item) => item.id === request.params.worldId);
-    if (!world) return notFound(reply, "World not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, world.campaignId, "world.update");
-    if (allowed !== true) return allowed;
-    const before = { name: world.name, description: world.description };
-    if (request.body?.name !== undefined) {
-      const name = normalizeBoundedText(request.body.name, 160);
-      if (!name) return badRequest(reply, "World name must be 1-160 characters");
-      world.name = name;
-    }
-    if (request.body?.description !== undefined) {
-      const description = normalizeBoundedText(request.body.description, 20_000);
-      if (description === undefined) return badRequest(reply, "World description must be no longer than 20000 characters");
-      world.description = description;
-    }
-    world.updatedAt = nextRevisionTimestamp(world.updatedAt);
-    const userId = currentUserId(store, request.headers)!;
-    appendServerAuditLog(store, userId, { campaignId: world.campaignId, action: "world.update", targetType: "world", targetId: world.id, before, after: { name: world.name, description: world.description } });
-    store.save();
-    broadcast(createEvent({ campaignId: world.campaignId, type: "world.updated", actorUserId: userId, targetId: world.id, payload: world }));
-    return world;
-  });
-
-  app.delete<{ Params: { worldId: string } }>("/api/v1/worlds/:worldId", async (request, reply) => {
-    const index = store.state.worlds.findIndex((item) => item.id === request.params.worldId);
-    const world = store.state.worlds[index];
-    if (!world) return notFound(reply, "World not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, world.campaignId, "world.delete");
-    if (allowed !== true) return allowed;
-    const affected: Record<string, number> = {};
-    for (const collection of ["worldRecords", "worldRelations", "scenes", "actors", "items", "journals", "handouts", "encounters", "aiMemory"] as const) {
-      let count = 0;
-      for (const record of store.state[collection]) {
-        if (record.campaignId !== world.campaignId || record.worldId !== world.id) continue;
-        record.worldId = undefined;
-        record.updatedAt = nowIso();
-        count += 1;
-      }
-      affected[collection] = count;
-    }
-    store.state.worlds.splice(index, 1);
-    const userId = currentUserId(store, request.headers)!;
-    appendServerAuditLog(store, userId, { campaignId: world.campaignId, action: "world.delete", targetType: "world", targetId: world.id, before: world, after: { deleted: true, detachedRecords: affected } });
-    store.save();
-    broadcast(createEvent({ campaignId: world.campaignId, type: "world.deleted", actorUserId: userId, targetId: world.id, payload: world }));
-    return { ...world, detachedRecords: affected };
-  });
-
-  app.get<{ Params: { campaignId: string }; Querystring: { worldId?: string; kind?: string; lifecycle?: string } }>("/api/v1/campaigns/:campaignId/world-records", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "world.read");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    const canManage = canCampaign(store, userId, request.params.campaignId, "world.update");
-    return store.state.worldRecords
-      .filter((record) => record.campaignId === request.params.campaignId)
-      .filter((record) => canManage || record.visibility === "public")
-      .filter((record) => !request.query.worldId || record.worldId === request.query.worldId)
-      .filter((record) => !request.query.kind || record.kind === request.query.kind)
-      .filter((record) => !request.query.lifecycle || record.lifecycle === request.query.lifecycle)
-      .sort((left, right) => left.kind.localeCompare(right.kind) || left.name.localeCompare(right.name));
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: WorldRecordMutationBody }>("/api/v1/campaigns/:campaignId/world-records", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "world.create");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World record creation requires an Idempotency-Key header");
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    const revision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: request.body?.expectedCampaignUpdatedAt, current: campaign, label: "Campaign" });
-    if (revision !== true) return revision;
-    const normalized = normalizeWorldRecordMutation(store, request.params.campaignId, request.body ?? {}, true);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const userId = currentUserId(store, request.headers)!;
-    const changedAt = nextRevisionTimestamp(campaign.updatedAt);
-    const record: WorldRecord = { id: createId("wrec"), campaignId: campaign.id, ...normalized.value, createdByUserId: userId, updatedByUserId: userId, createdAt: changedAt, updatedAt: changedAt };
-    applyWorldRecordLifecycleTimestamps(record, record.lifecycle, changedAt);
-    store.state.worldRecords.push(record);
-    campaign.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "world.record.create", targetType: "world_record", targetId: record.id, after: record });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "world.updated", actorUserId: userId, targetId: record.id, payload: record }));
-    broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    return reply.code(201).send(record);
-  });
-
-  app.patch<{ Params: { recordId: string }; Body: WorldRecordMutationBody }>("/api/v1/world-records/:recordId", async (request, reply) => {
-    const record = store.state.worldRecords.find((candidate) => candidate.id === request.params.recordId);
-    if (!record) return notFound(reply, "World record not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, record.campaignId, "world.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World record updates require an Idempotency-Key header");
-    const revision = requireExpectedRevision(reply, { resourceType: "world_record", resourceId: record.id, currentUpdatedAt: record.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: record, label: "World record" });
-    if (revision !== true) return revision;
-    const normalized = normalizeWorldRecordMutation(store, record.campaignId, request.body ?? {}, false);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    if (Object.keys(normalized.value).length === 0) return badRequest(reply, "At least one world record field must be updated");
-    const before = structuredClone(record);
-    const changedAt = nextRevisionTimestamp(record.updatedAt);
-    Object.assign(record, normalized.value, { updatedByUserId: currentUserId(store, request.headers)!, updatedAt: changedAt });
-    if (normalized.value.lifecycle) applyWorldRecordLifecycleTimestamps(record, normalized.value.lifecycle, changedAt);
-    appendServerAuditLog(store, record.updatedByUserId, { campaignId: record.campaignId, action: "world.record.update", targetType: "world_record", targetId: record.id, before, after: record });
-    store.save();
-    broadcast(createEvent({ campaignId: record.campaignId, type: "world.updated", actorUserId: record.updatedByUserId, targetId: record.id, payload: record }));
-    return record;
-  });
-
-  app.post<{ Params: { recordId: string }; Body: { lifecycle?: unknown; expectedUpdatedAt?: unknown } }>("/api/v1/world-records/:recordId/lifecycle", async (request, reply) => {
-    const record = store.state.worldRecords.find((candidate) => candidate.id === request.params.recordId);
-    if (!record) return notFound(reply, "World record not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, record.campaignId, "world.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World record lifecycle changes require an Idempotency-Key header");
-    const revision = requireExpectedRevision(reply, { resourceType: "world_record", resourceId: record.id, currentUpdatedAt: record.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: record, label: "World record" });
-    if (revision !== true) return revision;
-    const lifecycle = normalizeWorldRecordLifecycle(request.body?.lifecycle);
-    if (!lifecycle) return badRequest(reply, "World record lifecycle must be draft, active, inactive, resolved, or archived");
-    const before = structuredClone(record);
-    const changedAt = nextRevisionTimestamp(record.updatedAt);
-    record.lifecycle = lifecycle;
-    record.updatedAt = changedAt;
-    record.updatedByUserId = currentUserId(store, request.headers)!;
-    applyWorldRecordLifecycleTimestamps(record, lifecycle, changedAt);
-    appendServerAuditLog(store, record.updatedByUserId, { campaignId: record.campaignId, action: "world.record.lifecycle", targetType: "world_record", targetId: record.id, before, after: record });
-    store.save();
-    broadcast(createEvent({ campaignId: record.campaignId, type: "world.updated", actorUserId: record.updatedByUserId, targetId: record.id, payload: record }));
-    return record;
-  });
-
-  app.delete<{ Params: { recordId: string }; Querystring: { expectedUpdatedAt?: string } }>("/api/v1/world-records/:recordId", async (request, reply) => {
-    const index = store.state.worldRecords.findIndex((candidate) => candidate.id === request.params.recordId);
-    const record = store.state.worldRecords[index];
-    if (!record) return notFound(reply, "World record not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, record.campaignId, "world.delete");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World record deletion requires an Idempotency-Key header");
-    const revision = requireExpectedRevision(reply, { resourceType: "world_record", resourceId: record.id, currentUpdatedAt: record.updatedAt, expectedUpdatedAt: request.query.expectedUpdatedAt, current: record, label: "World record" });
-    if (revision !== true) return revision;
-    const relations = store.state.worldRelations.filter((relation) => relation.sourceRecordId === record.id || relation.targetRecordId === record.id);
-    store.state.worldRecords.splice(index, 1);
-    store.state.worldRelations = store.state.worldRelations.filter((relation) => !relations.includes(relation));
-    const userId = currentUserId(store, request.headers)!;
-    appendServerAuditLog(store, userId, { campaignId: record.campaignId, action: "world.record.delete", targetType: "world_record", targetId: record.id, before: record, after: { deleted: true, deletedRelationIds: relations.map((relation) => relation.id) } });
-    store.save();
-    broadcast(createEvent({ campaignId: record.campaignId, type: "world.deleted", actorUserId: userId, targetId: record.id, payload: { record, deletedRelationIds: relations.map((relation) => relation.id) } }));
-    return { record, deletedRelationIds: relations.map((relation) => relation.id) };
-  });
-
-  app.get<{ Params: { campaignId: string }; Querystring: { recordId?: string; worldId?: string } }>("/api/v1/campaigns/:campaignId/world-relations", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "world.read");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    const canManage = canCampaign(store, userId, request.params.campaignId, "world.update");
-    const readableRecordIds = new Set(store.state.worldRecords.filter((record) => record.campaignId === request.params.campaignId && (canManage || record.visibility === "public")).map((record) => record.id));
-    return store.state.worldRelations
-      .filter((relation) => relation.campaignId === request.params.campaignId)
-      .filter((relation) => canManage || relation.visibility === "public")
-      .filter((relation) => readableRecordIds.has(relation.sourceRecordId) && readableRecordIds.has(relation.targetRecordId))
-      .filter((relation) => !request.query.recordId || relation.sourceRecordId === request.query.recordId || relation.targetRecordId === request.query.recordId)
-      .filter((relation) => !request.query.worldId || relation.worldId === request.query.worldId)
-      .sort((left, right) => left.type.localeCompare(right.type) || left.id.localeCompare(right.id));
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: WorldRelationMutationBody }>("/api/v1/campaigns/:campaignId/world-relations", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "world.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World relation creation requires an Idempotency-Key header");
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    const revision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: request.body?.expectedCampaignUpdatedAt, current: campaign, label: "Campaign" });
-    if (revision !== true) return revision;
-    const normalized = normalizeWorldRelationMutation(store, campaign.id, request.body ?? {}, true);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    if (store.state.worldRelations.some((candidate) => candidate.campaignId === campaign.id && candidate.sourceRecordId === normalized.value.sourceRecordId && candidate.targetRecordId === normalized.value.targetRecordId && candidate.type === normalized.value.type)) return conflict(reply, "This typed world relation already exists");
-    const userId = currentUserId(store, request.headers)!;
-    const changedAt = nextRevisionTimestamp(campaign.updatedAt);
-    const relation: WorldRelation = { id: createId("wrel"), campaignId: campaign.id, ...normalized.value, createdByUserId: userId, updatedByUserId: userId, createdAt: changedAt, updatedAt: changedAt };
-    store.state.worldRelations.push(relation);
-    campaign.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "world.relation.create", targetType: "world_relation", targetId: relation.id, after: relation });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "world.updated", actorUserId: userId, targetId: relation.id, payload: relation }));
-    broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    return reply.code(201).send(relation);
-  });
-
-  app.patch<{ Params: { relationId: string }; Body: WorldRelationMutationBody }>("/api/v1/world-relations/:relationId", async (request, reply) => {
-    const relation = store.state.worldRelations.find((candidate) => candidate.id === request.params.relationId);
-    if (!relation) return notFound(reply, "World relation not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, relation.campaignId, "world.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World relation updates require an Idempotency-Key header");
-    const revision = requireExpectedRevision(reply, { resourceType: "world_relation", resourceId: relation.id, currentUpdatedAt: relation.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: relation, label: "World relation" });
-    if (revision !== true) return revision;
-    const normalized = normalizeWorldRelationMutation(store, relation.campaignId, request.body ?? {}, false, relation);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    if (Object.keys(normalized.value).length === 0) return badRequest(reply, "At least one world relation field must be updated");
-    const merged = { ...relation, ...normalized.value };
-    if (store.state.worldRelations.some((candidate) => candidate.id !== relation.id && candidate.campaignId === relation.campaignId && candidate.sourceRecordId === merged.sourceRecordId && candidate.targetRecordId === merged.targetRecordId && candidate.type === merged.type)) {
-      return conflict(reply, "This typed world relation already exists");
-    }
-    const before = structuredClone(relation);
-    Object.assign(relation, normalized.value, { updatedByUserId: currentUserId(store, request.headers)!, updatedAt: nextRevisionTimestamp(relation.updatedAt) });
-    appendServerAuditLog(store, relation.updatedByUserId, { campaignId: relation.campaignId, action: "world.relation.update", targetType: "world_relation", targetId: relation.id, before, after: relation });
-    store.save();
-    broadcast(createEvent({ campaignId: relation.campaignId, type: "world.updated", actorUserId: relation.updatedByUserId, targetId: relation.id, payload: relation }));
-    return relation;
-  });
-
-  app.delete<{ Params: { relationId: string }; Querystring: { expectedUpdatedAt?: string } }>("/api/v1/world-relations/:relationId", async (request, reply) => {
-    const index = store.state.worldRelations.findIndex((candidate) => candidate.id === request.params.relationId);
-    const relation = store.state.worldRelations[index];
-    if (!relation) return notFound(reply, "World relation not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, relation.campaignId, "world.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "World relation deletion requires an Idempotency-Key header");
-    const revision = requireExpectedRevision(reply, { resourceType: "world_relation", resourceId: relation.id, currentUpdatedAt: relation.updatedAt, expectedUpdatedAt: request.query.expectedUpdatedAt, current: relation, label: "World relation" });
-    if (revision !== true) return revision;
-    store.state.worldRelations.splice(index, 1);
-    const userId = currentUserId(store, request.headers)!;
-    appendServerAuditLog(store, userId, { campaignId: relation.campaignId, action: "world.relation.delete", targetType: "world_relation", targetId: relation.id, before: relation, after: { deleted: true } });
-    store.save();
-    broadcast(createEvent({ campaignId: relation.campaignId, type: "world.deleted", actorUserId: userId, targetId: relation.id, payload: relation }));
-    return relation;
-  });
+  registerCampaignWorldRoutes(app, { store, broadcast, requireCampaignPermission, currentUserId });
 
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/scenes", async (request, reply) => {
     const userId = requireUser(store, reply, request.headers);
@@ -20079,28 +19849,6 @@ function journalParentChainContains(store: StateStore, campaignId: string, start
   return false;
 }
 
-function journalLinkTargetVisibleToUser(store: StateStore, userId: string, campaignId: string, targetType: JournalEntityType, targetId: string): boolean {
-  if (targetType === "journal") {
-    const journal = store.state.journals.find((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
-    return Boolean(journal && canReadJournalEntry(store, userId, journal));
-  }
-  if (targetType === "handout") {
-    const handout = store.state.handouts.find((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
-    return Boolean(handout && canReadHandout(store, userId, handout));
-  }
-  if (targetType === "encounter") {
-    const encounter = store.state.encounters.find((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
-    return Boolean(encounter && canReadEncounter(store, userId, encounter));
-  }
-  if (targetType === "actor") {
-    return canCampaign(store, userId, campaignId, "actor.read") && store.state.actors.some((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
-  }
-  if (targetType === "scene") {
-    return canCampaign(store, userId, campaignId, "scene.read") && store.state.scenes.some((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
-  }
-  return canCampaign(store, userId, campaignId, "actor.read") && visibleItemsForUser(store, userId, campaignId).some((candidate) => candidate.id === targetId);
-}
-
 function journalRevisionSnapshot(entry: JournalEntry, changedBy: string, createdAt: string): JournalEntryRevision {
   const journal = normalizeJournalEntry(entry);
   return { id: `jrev_${journal.id}_${journal.revision ?? 1}`, revision: journal.revision ?? 1, kind: journal.kind ?? "entry", parentId: journal.parentId, title: journal.title, body: journal.body, visibility: journal.visibility, visibleToUserIds: [...journal.visibleToUserIds], visibleToActorIds: [...journal.visibleToActorIds], tags: [...journal.tags], links: (journal.links ?? []).map((link) => ({ ...link })), canonStatus: journal.canonStatus ?? "draft", changedBy, createdAt };
@@ -21697,10 +21445,6 @@ function isCharacterClaimManager(store: StateStore, campaignId: string, userId: 
     && canCampaign(store, userId, campaignId, "actor.update") && canCampaign(store, userId, campaignId, "token.update"));
 }
 
-function campaignMemberUserIds(store: StateStore, campaignId: string): Set<string> {
-  return new Set(store.state.members.filter((member) => member.campaignId === campaignId).map((member) => member.userId));
-}
-
 function foregroundForUser(store: StateStore, userId: string, scene: Scene, visibility: CachedSceneVisibility): ResolvedForeground | undefined {
   if (!scene.foregroundTiles?.length) return undefined;
   const resolved = visibility.foregroundByUser ??= new Map();
@@ -22817,41 +22561,6 @@ function isJournalEntryPayload(payload: Record<string, unknown> | undefined, cam
   return typeof payload.id === "string" && payload.campaignId === campaignId && typeof payload.title === "string" && typeof payload.body === "string" && typeof payload.visibility === "string" && Array.isArray(payload.visibleToUserIds) && Array.isArray(payload.visibleToActorIds) && Array.isArray(payload.tags);
 }
 
-function canReadJournalEntry(store: StateStore, userId: string, journal: JournalEntry): boolean {
-  if (!canCampaign(store, userId, journal.campaignId, "journal.read")) return false;
-  if (journal.visibility === "public") return true;
-  if (journal.visibleToUserIds.includes(userId)) return true;
-  if (journal.visibleToActorIds.some((actorId) => store.state.actors.some((actor) => actor.id === actorId && actor.campaignId === journal.campaignId && actor.ownerUserId === userId))) return true;
-  return canCampaign(store, userId, journal.campaignId, "journal.readSecret");
-}
-
-function journalPayloadForUser(store: StateStore, userId: string, rawJournal: JournalEntry): JournalEntry {
-  const journal = normalizeJournalEntry(rawJournal);
-  const parentVisible = !journal.parentId || store.state.journals.some((parent) => parent.id === journal.parentId && parent.campaignId === journal.campaignId && canReadJournalEntry(store, userId, parent));
-  const canReviewCanon = canCampaign(store, userId, journal.campaignId, "campaign.update");
-  return { ...journal, parentId: parentVisible ? journal.parentId : undefined, links: (journal.links ?? []).filter((link) => journalLinkTargetVisibleToUser(store, userId, journal.campaignId, link.targetType, link.targetId)), revisions: undefined, canonReviewedBy: canReviewCanon ? journal.canonReviewedBy : undefined, canonReviewedAt: canReviewCanon ? journal.canonReviewedAt : undefined, canonReviewNote: canReviewCanon ? journal.canonReviewNote : undefined };
-}
-
-function canReadHandout(store: StateStore, userId: string, rawHandout: Handout): boolean {
-  const handout = normalizeHandout(rawHandout);
-  if (!canCampaign(store, userId, handout.campaignId, "handout.read")) return false;
-  if (handout.visibility === "public") return true;
-  if ((handout.visibleToUserIds ?? []).includes(userId)) return true;
-  if ((handout.visibleToActorIds ?? []).some((actorId) => store.state.actors.some((actor) => actor.id === actorId && actor.campaignId === handout.campaignId && actor.ownerUserId === userId))) return true;
-  return canCampaign(store, userId, handout.campaignId, "handout.readSecret");
-}
-
-function canReadEncounter(store: StateStore, userId: string, encounter: Encounter): boolean {
-  if (!canCampaign(store, userId, encounter.campaignId, "campaign.read")) return false;
-  return canAccessPreparedScenes(store, userId, encounter.campaignId) || store.state.combats.some((combat) => combat.campaignId === encounter.campaignId && combat.active && combat.encounterId === encounter.id);
-}
-
-function encounterPayloadForUser(store: StateStore, userId: string, encounter: Encounter): Encounter & { redacted?: true } {
-  if (canAccessPreparedScenes(store, userId, encounter.campaignId)) return encounter;
-  const { difficulty: _difficulty, partyActorIds: _partyActorIds, threats: _threats, ...visible } = encounter;
-  return { ...visible, summary: "", tokenIds: [], redacted: true };
-}
-
 function diceRollFromRealtimeEvent(store: StateStore, event: EngineEvent): DiceRoll | undefined {
   const payload = isRecord(event.payload) ? event.payload : undefined;
   const payloadId = typeof payload?.id === "string" ? payload.id : undefined;
@@ -22917,33 +22626,6 @@ function actorFromRealtimeEvent(store: StateStore, event: EngineEvent): Actor | 
 function isActorPayload(payload: Record<string, unknown> | undefined, campaignId: string): boolean {
   if (!payload) return false;
   return typeof payload.id === "string" && payload.campaignId === campaignId && typeof payload.systemId === "string" && typeof payload.type === "string" && typeof payload.name === "string" && isRecord(payload.data) && isRecord(payload.permissions);
-}
-
-function canReadActorPrivateData(store: StateStore, userId: string, campaignId: string, actor?: Actor): boolean {
-  return Boolean(canCampaign(store, userId, campaignId, "actor.readPrivate") || actor?.ownerUserId === userId || actor?.permissions[userId]?.includes("actor.readPrivate"));
-}
-
-function actorPayloadForUser(store: StateStore, userId: string, actor: Actor): Actor & { redacted?: true } {
-  return canReadActorPrivateData(store, userId, actor.campaignId, actor) ? actor : redactedActorPayload(actor);
-}
-
-function itemPayloadForUser(store: StateStore, userId: string, item: Item, actorIds: Array<string | undefined> = [item.actorId]): Item & { redacted?: true } {
-  const hiddenActor = actorIds.filter((actorId): actorId is string => typeof actorId === "string").some((actorId) => !canReadActorPrivateDataById(store, userId, item.campaignId, actorId));
-  if (!hiddenActor) return item;
-  return { ...item, name: "Redacted item", type: "redacted", data: {}, redacted: true };
-}
-
-function visibleItemsForUser(store: StateStore, userId: string, campaignId: string): Item[] {
-  return store.state.items.filter((item) => {
-    if (item.campaignId !== campaignId) return false;
-    if (!item.actorId) return true;
-    const actor = store.state.actors.find((candidate) => candidate.id === item.actorId && candidate.campaignId === campaignId);
-    return Boolean(actor && canReadActorPrivateData(store, userId, campaignId, actor));
-  });
-}
-
-function redactedActorPayload(actor: Actor): Actor & { redacted: true } {
-  return { ...actor, data: {}, permissions: {}, redacted: true };
 }
 
 function combatFromRealtimeEvent(store: StateStore, event: EngineEvent): Combat | undefined {
@@ -23097,20 +22779,6 @@ function combatAuditValueForUser(store: StateStore, userId: string, campaignId: 
       return redacted;
     }),
   };
-}
-
-function canReadActorPrivateDataById(store: StateStore, userId: string, campaignId: string, actorId: string): boolean {
-  const actor = store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === campaignId);
-  return actor ? canReadActorPrivateData(store, userId, campaignId, actor) : canCampaign(store, userId, campaignId, "actor.readPrivate");
-}
-
-function canReadItemPrivateData(store: StateStore, userId: string, campaignId: string, item: Item): boolean {
-  return item.campaignId === campaignId && (!item.actorId || canReadActorPrivateDataById(store, userId, campaignId, item.actorId));
-}
-
-function canReadItemPrivateDataById(store: StateStore, userId: string, campaignId: string, itemId: string): boolean {
-  const item = store.state.items.find((candidate) => candidate.id === itemId && candidate.campaignId === campaignId);
-  return Boolean(item && canReadItemPrivateData(store, userId, campaignId, item));
 }
 
 function redactedTargetPayload(targetId: string | undefined): Record<string, unknown> {
@@ -24555,25 +24223,6 @@ function normalizeChatModerationStatus(value: unknown): ChatMessage["moderationS
   return value === "open" || value === "follow_up" || value === "reviewed" ? value : undefined;
 }
 
-function canReadChatMessage(store: StateStore, userId: string, message: ChatMessage): boolean {
-  if (message.visibility === "public") return true;
-  if (message.visibility === "whisper") {
-    return message.userId === userId || message.recipientUserIds.includes(userId) || canCampaign(store, userId, message.campaignId, "chat.moderate");
-  }
-  return message.userId === userId || canCampaign(store, userId, message.campaignId, "chat.moderate") || canCampaign(store, userId, message.campaignId, "journal.readSecret") || canCampaign(store, userId, message.campaignId, "ai.readGmMemory");
-}
-
-function canReadDiceRoll(store: StateStore, userId: string, roll: DiceRoll, linkedMessage?: ChatMessage): boolean {
-  const canModerate = canCampaign(store, userId, roll.campaignId, "chat.moderate");
-  const linkedMessageVisible = linkedMessage ? canReadChatMessage(store, userId, linkedMessage) : true;
-  if (!linkedMessageVisible) return false;
-  if (roll.visibility === "public") return true;
-  if (roll.visibility === "whisper") {
-    return roll.userId === userId || canModerate || Boolean(linkedMessage && linkedMessage.visibility === "whisper" && linkedMessage.recipientUserIds.includes(userId));
-  }
-  return canModerate || canCampaign(store, userId, roll.campaignId, "journal.readSecret") || canCampaign(store, userId, roll.campaignId, "ai.readGmMemory");
-}
-
 function normalizeAudioTrackKind(value: unknown): AudioTrackKind {
   return value === "music" || value === "ambient" || value === "sfx" ? value : "ambient";
 }
@@ -25297,26 +24946,6 @@ function requireCampaignArchiveImportOperationUpdatePermission(store: StateStore
   return true;
 }
 
-function canCampaign(store: StateStore, userId: string, campaignId: string, permission: PermissionName): boolean {
-  return hasPermission({ userId, campaignId, permission, members: store.state.members, grants: store.state.permissionGrants });
-}
-
-/**
- * Scene read permission means "may participate at the table" for players and
- * observers.  It must not implicitly disclose the GM's inactive prep scenes.
- * Roles which can author or administer the table retain access to the full
- * scene collection.
- */
-function canAccessPreparedScenes(store: StateStore, userId: string, campaignId: string): boolean {
-  return canCampaign(store, userId, campaignId, "campaign.update") || canCampaign(store, userId, campaignId, "scene.create") || canCampaign(store, userId, campaignId, "scene.update") || canCampaign(store, userId, campaignId, "scene.delete") || canCampaign(store, userId, campaignId, "scene.activate") || canCampaign(store, userId, campaignId, "token.reveal") || canCampaign(store, userId, campaignId, "combat.manage");
-}
-
-function canReadSceneRecord(store: StateStore, userId: string, scene: Scene): boolean {
-  if (!canScenePermission(store, userId, scene, "scene.read")) return false;
-  if (canAccessPreparedScenes(store, userId, scene.campaignId) || hasDelegatedScenePermission(scene, userId, "scene.read")) return true;
-  return scene.levels ? seatFloors(store.state, scene.campaignId, userId)?.has(scene.id) ?? scene.active : scene.active;
-}
-
 /** A membership hash cannot encode changes of floor, token control or sight.
  * Level acknowledgements contain no map data and remain safe after a crossing. */
 function sceneReplayAllowed(store: StateStore, request: FastifyRequest, userId: string): boolean {
@@ -25334,23 +24963,6 @@ function sceneReplayAllowed(store: StateStore, request: FastifyRequest, userId: 
     if (scene?.levels) return canReadSceneRecord(store, userId, scene) && isTokenVisibleToUser(store, userId, scene.campaignId, token!);
   }
   return true;
-}
-
-function readableScenesForUser(store: StateStore, userId: string, campaignId: string): Scene[] {
-  const includePrepared = canAccessPreparedScenes(store, userId, campaignId);
-  const floors = includePrepared ? undefined : seatFloors(store.state, campaignId, userId);
-  return store.state.scenes.filter((scene) => scene.campaignId === campaignId && canScenePermission(store, userId, scene, "scene.read") &&
-    (includePrepared || (floors?.has(scene.id) ?? scene.active) || hasDelegatedScenePermission(scene, userId, "scene.read")));
-}
-
-function hasDelegatedScenePermission(scene: Scene, userId: string, permission: PermissionName): boolean {
-  return scene.permissions?.[userId]?.includes(permission) === true;
-}
-
-function canScenePermission(store: StateStore, userId: string, scene: Scene, permission: PermissionName): boolean {
-  if (canCampaign(store, userId, scene.campaignId, permission)) return true;
-  const member = store.state.members.some((candidate) => candidate.campaignId === scene.campaignId && candidate.userId === userId);
-  return member && hasDelegatedScenePermission(scene, userId, permission);
 }
 
 function requireScenePermission(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, scene: Scene, permission: PermissionName): true | FastifyReply {
@@ -25421,10 +25033,6 @@ function isPresentationImage(asset: MapAsset): boolean {
 function canReadAssetRecord(store: StateStore, userId: string, asset: MapAsset): boolean {
   if (!canCampaign(store, userId, asset.campaignId, "scene.read")) return false;
   return readableAssetIdsForUser(store, userId, asset.campaignId).has(asset.id);
-}
-
-function campaignIdForScene(store: StateStore, sceneId: string): string | undefined {
-  return store.state.scenes.find((scene) => scene.id === sceneId)?.campaignId;
 }
 
 function compareScenesForDisplay(left: Scene, right: Scene): number {
@@ -25563,7 +25171,7 @@ function campaignSearchResults(store: StateStore, userId: string, campaignId: st
   if (types.has("handout")) {
     for (const rawHandout of store.state.handouts) {
       const handout = normalizeHandout(rawHandout);
-      if (handout.campaignId !== campaignId || !inWorld(handout.worldId) || !canReadHandoutRecord(store, userId, handout)) continue;
+      if (handout.campaignId !== campaignId || !inWorld(handout.worldId) || !canReadHandout(store, userId, handout)) continue;
       add({ type: "handout", id: handout.id, title: handout.title, searchable: `${handout.tags?.join(" ") ?? ""} ${handout.body}`, snippetSource: handout.body, updatedAt: handout.updatedAt, worldId: handout.worldId, visibility: handout.visibility });
     }
   }
@@ -25603,10 +25211,6 @@ function campaignSearchResults(store: StateStore, userId: string, campaignId: st
     }
   }
   return results.sort((left, right) => right.score - left.score || left.title.localeCompare(right.title) || left.type.localeCompare(right.type) || left.id.localeCompare(right.id) || (left.target.systemId ?? "").localeCompare(right.target.systemId ?? ""));
-}
-
-function canReadHandoutRecord(store: StateStore, userId: string, handout: Handout): boolean {
-  return canReadHandout(store, userId, handout);
 }
 
 function normalizeCampaignSearchText(value: string): string {
@@ -28348,10 +27952,6 @@ function restoreActorResource(resources: Record<string, unknown>, resourceKey: s
   const max = Number(currentResource.max ?? Number.POSITIVE_INFINITY);
   const nextCurrent = Number.isFinite(max) ? Math.min(max, current + 1) : current + 1;
   resources[resourceKey] = { ...currentResource, current: nextCurrent };
-}
-
-function canUpdateActorForUser(store: StateStore, userId: string, actor: Actor): boolean {
-  return canCampaign(store, userId, actor.campaignId, "actor.update") || (actor.ownerUserId === userId && canCampaign(store, userId, actor.campaignId, "actor.updateOwned"));
 }
 
 function broadcastActorUpdated(broadcast: (event: EngineEvent) => void, actor: Actor): void {

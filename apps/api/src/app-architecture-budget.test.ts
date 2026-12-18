@@ -20,10 +20,22 @@ describe("API composition-root architecture budget", () => {
     expect(missing).toEqual([]);
   });
 
-  it("keeps app.ts below the remediated 38,500-line ceiling", () => {
+  it("keeps app.ts below the composition root budget", () => {
     const lineCount = appSource.split(/\r?\n/).length;
-    expect(lineCount).toBeLessThanOrEqual(38_500);
+    expect(lineCount).toBeLessThanOrEqual(29_400);
   });
+
+  it.each(routeSources.filter(({ name }) => name.endsWith("-routes.ts")))(
+    "keeps $name independent of the composition root",
+    ({ name, source }) => {
+      const registrar = source.match(/export (?:async )?function (register[A-Z][A-Za-z0-9]*Routes)[<(]/)?.[1];
+      expect(registrar).toBeDefined();
+      expect(appSource).toContain(registrar + "(");
+      expect(appSource).toContain('from "./' + name.replace(/\.ts$/, ".js") + '"');
+      expect(source).not.toMatch(/from ["']\.\/app(?:\.js)?["']/);
+      expect(source.trimEnd().split("\n").length).toBeLessThanOrEqual(1_500);
+    }
+  );
 
   it("keeps asset and archive machinery behind focused modules", () => {
     expect(appSource).toContain('from "./asset-operations.js"');
