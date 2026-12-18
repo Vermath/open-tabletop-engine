@@ -150,7 +150,7 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `GET|POST /api/v1/campaigns/{campaignId}/handouts`; `GET|PATCH|DELETE /api/v1/handouts/{handoutId}`; and `POST /api/v1/handouts/{handoutId}/read` provide audience-scoped handouts and idempotent per-user read receipts.
 - `POST /api/v1/dice/roll`
 - `GET /api/v1/campaigns/{campaignId}/rolls`
-- `GET|POST /api/v1/campaigns/{campaignId}/dice-macros`
+- `GET|POST /api/v1/campaigns/{campaignId}/dice-macros` lists or saves [named dice macros with sheet fields and prompts](./dice-macros.md).
 - `GET|POST /api/v1/campaigns/{campaignId}/card-decks`, `POST .../{deckId}/actions` and `DELETE .../{deckId}` manage [playing cards, custom decks, private hands and shared plays](./card-decks.md).
 - `PATCH|DELETE /api/v1/dice-macros/{macroId}`
 - `GET|POST /api/v1/chat/messages`

@@ -1,0 +1,63 @@
+# Dice macros
+
+In **Chat**, choose **Macros** to review a saved roll or build one from a formula. The **+** button in the dice tray starts a new personal macro using the current expression. The library also opens in pinned chat and from the command palette.
+
+## Rolling at the table
+
+1. Choose **New macro**, give it a name and try `1d20 + @attributes.strength + @ask.bonus`.
+2. Use a sample character to insert fields from that sheet. Only the expression is saved. Each person chooses their own character at roll time.
+3. Choose **This device** for a personal shortcut. Campaign managers can choose **Campaign**, which starts at **GM only**. Choosing **Public** shares a campaign macro’s name and formula with seats that can roll.
+4. Open the macro, check your character and the values being used, enter any adjustments and inspect the exact dice and modifiers. For a leading d20, choose normal, advantage or disadvantage. Confirm the audience with **Roll for everyone** or **Roll for GM**.
+
+Pin a macro to a numbered hotbar slot for a single-key roll with a fixed expression. Sheet fields or prompts always open a review. The command palette behaves the same way. Typing `/macro Hold the bridge` in chat opens a review for an exact name. If several names match, the library opens with the search already filled. Use `/macros` to browse.
+
+A character or macro edit during review requires checking the current version. Removed characters, lost control and missing numeric fields prevent the roll. **Roll again** in your own chat breakdown reviews the recorded numbers. Use the original macro to fetch current sheet values. **Replay recorded roll** checks the existing result without rolling again.
+
+### Formula reference
+
+| Input | Meaning |
+| --- | --- |
+| `1d20`, `2d20kh1`, `2d20kl1`, `adv`, `dis` | A leading d20 can switch modes in review. Ordinary dice notation, including keep, drop, reroll and explode, is supported. |
+| `@attributes.strength` | The ability modifier, calculated as floor of (score − 10) / 2. The legacy spellings `@abilities.str.mod` and `@str-mod` also work. |
+| `@level`, `@proficiencyBonus` | Existing numeric fields on the selected sheet. |
+| `@aptitudes.pilot`, `@skills.resolve` | Numeric values directly under the named section, when present. |
+| `@ask.bonus`, `@ask.cover_penalty` | One signed whole number per distinct name, initially 0. Reusing a name uses the same answer. |
+
+Use `+` or `-` between terms. An expression accepts up to 4,096 characters, 100 terms and six distinct prompts. Prompt values range from −9,999 to 9,999. Start a name with a letter and use up to 32 ASCII letters, digits or underscores. Arbitrary property paths, nested commands and scripts are rejected. A request for an absent sheet field never substitutes zero.
+
+### Privacy and offline play
+
+- A personal macro’s name and saved definition stay in local browser storage scoped by server, account and campaign. Up to 48 shortcuts can be stored per library. Clearing browser storage removes them. Anyone with direct access to that browser’s storage can read them.
+- Rolling sends the expression to the server for validation. The recorded roll and accompanying message use the resolved expression, its total and a label. A public roll exposes all numeric modifiers. A campaign macro uses its name as the label. A personal or inline roll uses **Table roll**.
+- **GM only** macros cannot be rolled publicly. The same restriction applies to a `/gmroll` expression and to repeating a private roll. A shortcut pinned while private remains restricted even if the original macro is later shared. Edit the shortcut to change that choice.
+- Chat accepts `/r` and `/roll` for public rolls and `/gr` and `/gmroll` for private rolls. Use just one prefix. Expressions containing `@` go through review.
+- When disconnected, a submitted roll can wait in the current tab’s **Outbox**. The server rolls when it receives the request. Reconnection retains the reviewed audience, values, revisions, submitting account and original retry key. A stale request needs to be removed and reviewed again.
+
+## API
+
+Use `GET /api/v1/campaigns/{campaignId}/dice-macros` with `dice.roll`. Campaign managers with `campaign.update` can use `POST` on the same route to save `name`, `formula` and `visibility` (`public` or `gm_only`). Send the current `expectedUpdatedAt` in the body for `PATCH /api/v1/dice-macros/{macroId}` or in the query string for `DELETE`. Supply an `Idempotency-Key` on writes. Use a new key for a new operation and retain the same key when retrying an uncertain delivery.
+
+Use the normal `POST /api/v1/dice/roll` route for a reviewed macro. For a character with Strength 14, a macro of `1d20 + @attributes.strength + @ask.bonus`, advantage and a −1 adjustment, the typed client request is
+
+```ts
+const retryKey = crypto.randomUUID();
+const result = await client.roll({
+  campaignId,
+  expectedUserId: userId,
+  formula: "2d20kh1+2-1",
+  visibility: "public",
+  macro: {
+    macroId: saved.id,
+    expectedMacroUpdatedAt: saved.updatedAt,
+    actorId: actor.id,
+    expectedActorUpdatedAt: actor.updatedAt,
+    d20: "advantage",
+    inputs: [{ name: "bonus", value: -1 }],
+    visibility: "public"
+  }
+}, retryKey);
+```
+
+Use `macro.template` in place of the campaign macro ID and revision for an inline or personal formula. Omit actor fields unless the expression uses a sheet. Supply `inputs: []` for a fixed expression and omit the top-level `label` for all reviewed rolls. The public or GM-only audience must match in both places.
+
+The server checks campaign membership, macro visibility, actor control, private sheet access and exact record revisions. It rebuilds the formula before rolling. A stale revision or formula mismatch returns HTTP 409. Malformed inputs, unresolved bindings and incompatible audiences return HTTP 400. Inaccessible actor and macro references return HTTP 404. Numeric table rolls without a macro continue to work. Use `GET /api/v1/campaigns/{campaignId}/rolls/{rollId}/verify` to check the stored roll against its recorded seed.
