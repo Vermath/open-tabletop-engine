@@ -107,16 +107,23 @@ export function readAudioDesk(key: string): AudioDesk {
   };
 }
 
-export function readListeningPreferences(key: string, saveData: boolean): ListeningPreferences {
+export function readListeningPreferences(key: string, saveData: boolean, previous?: ListeningPreferences): ListeningPreferences {
   const stored = load(key);
   const settings = record(stored) ? stored : {};
-  return {
+  const prefs: ListeningPreferences = {
     masterVolume: volume(settings.masterVolume) ? settings.masterVolume : 0.8,
     muted: settings.muted === true,
     linked: settings.linked === true,
     files: typeof settings.files === "boolean" ? settings.files : !saveData,
     ...(settings.mapSounds === false && { mapSounds: false }),
   };
+  // Clearing storage must never make an already open table louder or start
+  // fetching files. Stay silent until the listener opts back in.
+  if (!record(stored) && previous) {
+    prefs.muted = previous.muted || previous.masterVolume < prefs.masterVolume ||
+      (!previous.files && prefs.files) || previous.mapSounds === false;
+  }
+  return prefs;
 }
 
 export function cueFromPlayback(tracks: readonly AudioTrack[]): TableCue {

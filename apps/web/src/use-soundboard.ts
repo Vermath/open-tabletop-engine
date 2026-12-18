@@ -174,12 +174,16 @@ export function useSoundboard(options: SoundboardOptions) {
     );
   }
 
+  const deskSeat = options.canManage && options.deviceSeat?.campaignId === campaignId &&
+    options.deviceSeat.userId === userId && options.deviceSeat.permissions.includes("scene.update")
+    ? options.deviceSeat : undefined;
   return {
     audioSoundboardOpen, setAudioSoundboardOpen,
     playback: { ...playback, seat: options.seat },
     controls: {
+      deskSeat,
       mapEditor: options.canManage && options.mapScene ? {
-        deviceSeat: options.deviceSeat?.userId === userId ? options.deviceSeat : undefined,
+        deviceSeat: deskSeat,
         scene: options.mapScene, asset: options.mapAsset, save: saveSoundZones,
       } : undefined,
       ...listening, onCue: applyAudioCue,

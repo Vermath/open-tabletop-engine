@@ -41,6 +41,8 @@ Choose **Tracks**, select the kind and upload an audio file you have permission 
 
 Under **Playlists**, choose **New playlist**, give the list a name and add tracks in order. Use the arrows to reorder them. Save, then choose **Play next** when the action calls for a change. Each step replaces its own layer, so a new song can leave the rain running. The next position advances after a successful command and wraps at the end. Playback never advances automatically. Editing the order starts the list again.
 
+Close **Soundboard** or reload to pause an edit. Reopen **Cues** or **Playlists** with the same seat to resume on this device. **Back** discards unfinished changes and a successful save clears the draft. If another tab changed or removed the original, save your edits as a copy. Drafts keep the private name, track references, levels, scene and weather choices or playlist order. Files, source links, private previews and playback commands stay out of drafts.
+
 Saved cues, playlists and the next position live in this browser for this account and campaign. Browser storage is shared by anyone with access to this browser profile. These settings are outside campaign backups. To use a second device, prepare its cues there. The active mix belongs to the campaign. The host stores the live tracks, levels and start times. Rejoining after a restart restores looping layers at the table's current position. A stopped mix stays stopped. Your master volume, mute, file permissions and private listening previews never change that shared state.
 
 ## Control what you hear
@@ -48,5 +50,7 @@ Saved cues, playlists and the next position live in this browser for this accoun
 Use **Table audio** or the top of **Soundboard** to change master volume or mute this device. Both affect interface sounds, too. If your browser pauses playback, choose **Enable table audio** or **Stay muted**. Loop timing follows the table’s start time approximately. Joining, reloading or unmuting skips past effects.
 
 Open **Listening on this device** to turn off file playback and save data. Browsers reporting data saver start with files off. Built-in sounds still work. When map ambience is live, turn off **Hear nearby map sounds** to keep music and effects without the proximity sounds. Muting the device leaves nearby captions visible. Playback preferences are local to this account, campaign and browser.
+
+Volume, mute, nearby sounds, file playback and linked-site permission update across open tabs for the same account and campaign. Clearing **Audio cues and listening settings** under **On this device** revokes linked-site permission. If restoring the defaults would make an open table louder, the tab stays muted until you choose **Unmute**.
 
 Playing a file shares its name and source with listeners. Prefer uploads. For a link, use a public direct audio URL without credentials or private tokens. Each listener must opt in to **Allow audio from linked sites** before their browser fetches third-party audio. Linked sites can see the listener’s network address. Turn that option off again to stop connecting to them.

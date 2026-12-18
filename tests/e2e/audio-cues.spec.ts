@@ -1,7 +1,7 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { test } from "./active-scene-fixture.js";
 import { button, capture, clean, cueResponse, endpoint, observePlayback, playback, tracks } from "./audio-fixture.js";
-import { tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableSeat } from "./table-seats.js";
 
 test("a GM previews privately, moves the table and respects a phone player's local mute", async ({ page, browser, baseURL, activeTestScene }, info) => {
   test.setTimeout(120_000);
@@ -62,6 +62,15 @@ test("a GM previews privately, moves the table and respects a phone player's loc
     await button(gm, "Cues").click();
     await expect(gm.getByLabel("Cue name")).toHaveValue(privateName);
     await expect(gm.getByLabel("Scene destination")).toHaveValue("scn_vault_entry");
+    await button(gm, "Close soundboard").click();
+    await expect(gm).toHaveCount(0);
+    await button(page, "Soundboard").click();
+    await expect(gm.getByText("Draft restored from this device.")).toBeVisible();
+    await expect(gm.getByLabel("Cue name")).toHaveValue(privateName);
+    await expect(gm.getByLabel("Scene destination")).toHaveValue("scn_vault_entry");
+    await expect(gm.getByLabel("Music source")).toHaveValue("otte:sound/harp");
+    await expect(gm.getByLabel("Effect source")).toHaveValue("otte:sound/bell");
+    expect(payloads).toHaveLength(1);
     await capture(page, info, "cue-editor");
     await button(gm, "Save cue").click();
     await expect(button(gm, "Play cue " + privateName)).toBeEnabled();
@@ -155,8 +164,19 @@ test("a GM orders uploaded songs, advances by hand and keeps the current ambienc
     await button(panel, "Tracks").click();
     await button(panel, "Playlists").click();
     await expect(panel.getByLabel("Playlist name")).toHaveValue(playlist);
+    await page.reload();
+    await expectEmberTable(page);
+    await button(page, "Soundboard").click();
+    await expect(button(panel, "Playlists")).toHaveAttribute("aria-pressed", "true");
+    await expect(panel.getByLabel("Playlist name")).toHaveValue(playlist);
+    await expect(panel.getByRole("list", { name: "Track order" }).locator("li").first()).toContainText("Nightfall");
+    const draft = await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.includes("otte:draft:audio-playlist:"))?.[1]);
+    expect(draft).toContain(playlist);
+    expect(draft).not.toMatch(/https?:|blob:|\/media|\/assets|Nightfall|Low tide/);
     await capture(page, info, "playlist-edit");
     await button(panel, "Save playlist").click();
+    await expect(panel.getByLabel("Playlist name")).toHaveCount(0);
+    expect(await page.evaluate(() => Object.keys(localStorage).some((key) => key.includes("otte:draft:audio-playlist:")))).toBe(false);
     await button(panel, "Cues").click();
     await button(panel, "Play cue Fireside").click();
     await expect(panel.locator(".audio-now")).toContainText("Crackling fire");
@@ -182,4 +202,46 @@ test("a GM orders uploaded songs, advances by hand and keeps the current ambienc
   } finally {
     await clean(page, original);
   }
+});
+
+test("listening permissions and mute follow the same account across tabs without changing table playback", async ({ page }) => {
+  test.setTimeout(75_000);
+  // A returning account previously allowed external files. No linked source
+  // is started and this test never contacts a third-party host.
+  await page.addInitScript(() => {
+    localStorage.setItem("otte:audio:" + JSON.stringify(["camp_demo", "usr_demo_player"]) + ":listen",
+      JSON.stringify({ masterVolume: .7, muted: true, linked: true, files: true }));
+  });
+  await tableSeat(page, "player");
+  const peer = await page.context().newPage();
+  try {
+    const commands: string[] = [];
+    for (const tab of [page, peer]) tab.on("request", (request) => {
+      if (request.url().includes("/api/v1/") && request.url().includes("/audio") && request.method() !== "GET") commands.push(request.url());
+    });
+    await peer.goto("/");
+    await expectEmberTable(peer);
+    await button(peer, "Live Table").click();
+    const listen = async (tab: Page) => {
+      await button(tab, "Table audio").click();
+      const panel = tab.getByRole("complementary", { name: "Table audio" });
+      await panel.locator(".audio-device summary").click();
+      await expect(panel.getByLabel("Allow audio from linked sites")).toBeChecked();
+      await expect(button(panel, "Unmute")).toBeVisible();
+      return panel;
+    };
+    const [first, second] = await Promise.all([listen(page), listen(peer)]);
+    await second.getByLabel("Allow audio from linked sites").click();
+    await expect(first.getByLabel("Allow audio from linked sites").and(first.locator(":checked"))).toHaveCount(0);
+    await first.getByLabel("Play audio files").uncheck();
+    await expect(second.getByLabel("Play audio files")).not.toBeChecked();
+    await button(second, "Unmute").click();
+    await expect(button(first, "Mute")).toBeVisible();
+    await first.getByLabel("Master volume").press("End");
+    await expect(second.getByLabel("Master volume")).toHaveValue("1");
+    await button(first, "Mute").click();
+    await expect(button(second, "Unmute")).toBeVisible();
+    await expect(second.getByLabel("Allow audio from linked sites").and(second.locator(":checked"))).toHaveCount(0);
+    expect(commands).toEqual([]);
+  } finally { await peer.close(); }
 });

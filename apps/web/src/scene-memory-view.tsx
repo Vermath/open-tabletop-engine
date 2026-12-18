@@ -2,8 +2,8 @@ import type { Scene, SceneMemoryMask, VisionSnapshot } from "@open-tabletop/core
 import { Map as MapIcon, MapPinOff } from "lucide-react";
 import { useMemo } from "react";
 import type { CampaignMemberInfo } from "./api.js";
-import { devicePreferenceKey, useDevicePreference } from "./device-preference.js";
-import { seatStorageScope } from "./table-seat.js";
+import { useDevicePreference } from "./device-preference.js";
+import { devicePreferenceKeyForSeat } from "./table-seat.js";
 
 export interface RememberedGround {
   path: string;
@@ -59,9 +59,9 @@ export function useMapMemory(scene: Scene, vision: VisionSnapshot | undefined, r
   const shape = useMemo(() => mask && memoryShape(mask), [mask]);
   // Only the presentation choice belongs here. The server's current mask
   // remains the sole source of remembered ground on every render.
-  const key = !readOnly && view && vision?.sceneId === scene.id && seat?.active && seat.campaignId === scene.campaignId &&
-    seat.userId === seat.user.id && seat.userId === vision.userId && seat.permissions.includes("scene.read")
-    ? devicePreferenceKey("map-memory", ...seatStorageScope(seat), scene.id, scene.createdAt, view.generation) : undefined;
+  const key = !readOnly && view && vision?.sceneId === scene.id && seat?.campaignId === scene.campaignId &&
+    seat.userId === vision.userId && seat.permissions.includes("scene.read")
+    ? devicePreferenceKeyForSeat("map-memory", seat, scene.id, scene.createdAt, view.generation) : undefined;
   const [hidden, setHidden] = useDevicePreference(key, false, isHidden);
   if (!shape || !view || !vision) return {};
   const shown = readOnly || !hidden;

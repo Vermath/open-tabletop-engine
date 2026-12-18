@@ -9,6 +9,7 @@ import { describeMix, listeningTracks, mapLayerUrl, useAudibleMap } from "./map-
 import { DeferredPanel } from "./deferred-panels.js";
 import { clampFloatingPanel, useMovablePanel } from "./movable-panel.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
+import { devicePreferenceKeyForSeat } from "./table-seat.js";
 import type { useSoundboard } from "./use-soundboard.js";
 import "./audio-workspace.css";
 
@@ -205,7 +206,8 @@ export function AudioSoundboard(props: Panel) {
         <ListeningControls {...props} busy={busy} stopAll={() => play(audioCommand(props.tracks, { mode: "mix", layers: [] }))} />
         <RetryableActionNotice operation={action.operation} onDismiss={action.clearAction} />
         {props.canManage && <DeferredPanel label="sound cues">
-          <CueDesk tracks={props.tracks} scenes={props.scenes} canActivate={props.canActivate} storageKey={props.keyScope + ":desk"}
+          <CueDesk key={devicePreferenceKeyForSeat("soundboard", props.deskSeat)} deviceSeat={props.deskSeat}
+            tracks={props.tracks} scenes={props.scenes} canActivate={props.canActivate} storageKey={props.keyScope + ":desk"}
             mapEditor={props.mapEditor} run={action.runAction} endPreview={props.onEndAudition} toggle={props.onToggleTrack}
             quiet={props.muted || props.masterVolume === 0} busy={busy} play={play}
             preview={(name, layers) => props.onAudition(name, layers, props.tracks)}>

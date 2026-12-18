@@ -1,7 +1,8 @@
 import type { AudioCueLayer } from "@open-tabletop/api-contracts/audio-cue";
 import type { AudioTrack } from "@open-tabletop/core";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { deskKey, previewTracks, readListeningPreferences, rememberAudio, type ListeningPreferences } from "./audio-cues.js";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { deskKey, previewTracks } from "./audio-cues.js";
+import { listeningDevice } from "./audio-listening.js";
 import type { PlaybackStatus } from "./audio-player.js";
 
 function saveData() {
@@ -11,13 +12,12 @@ function saveData() {
 
 export function useLocalAudio(campaignId: string, userId: string, panelOpen: boolean, canManage: boolean) {
   const key = deskKey(campaignId, userId);
-  const defaults = useMemo(() => readListeningPreferences(key + ":listen", saveData()), [key]);
-  const [edited, setEdited] = useState<{ key: string; prefs: ListeningPreferences; saved: boolean }>();
+  const device = useMemo(() => listeningDevice(key + ":listen", saveData()), [key]);
+  const { prefs, saved } = useSyncExternalStore(device.subscribe, device.snapshot, device.snapshot);
   const [preview, setPreview] = useState<{ key: string; name: string; tracks: AudioTrack[] }>();
   const [issue, setIssue] = useState<{ key: string; status: PlaybackStatus }>();
   const resumeRef = useRef<(() => void) | undefined>(undefined);
-  const prefs = edited?.key === key ? edited.prefs : defaults;
-  const audition = preview?.key === key && panelOpen && canManage ? preview : undefined;
+  const audition = preview?.key === key && panelOpen && canManage && !prefs.muted && prefs.masterVolume > 0 ? preview : undefined;
 
   useEffect(() => {
     if (!audition) { setPreview(undefined); return; }
@@ -25,11 +25,7 @@ export function useLocalAudio(campaignId: string, userId: string, panelOpen: boo
     return () => window.clearTimeout(timer);
   }, [audition]);
 
-  function change(update: Partial<ListeningPreferences>) {
-    const next = { ...prefs, ...update };
-    setEdited({ key, prefs: next, saved: rememberAudio(key + ":listen", next) });
-    if (next.muted || !next.masterVolume) setPreview(undefined);
-  }
+  const { change } = device;
   const onStatus = useCallback((status: PlaybackStatus) => setIssue({ key, status }), [key]);
   const status = issue?.key === key ? issue.status : "ready";
 
@@ -37,7 +33,7 @@ export function useLocalAudio(campaignId: string, userId: string, panelOpen: boo
     playback: { ...prefs, keyScope: key, preview: audition?.tracks, resumeRef, onStatus, status },
     listening: {
       auditionName: audition?.name,
-      sessionOnly: edited?.key === key && !edited.saved,
+      sessionOnly: !saved,
       onMasterVolumeChange: (masterVolume: number) => change({ masterVolume }),
       onToggleMuted: () => change({ muted: !prefs.muted }),
       onFiles: (files: boolean) => change({ files }),
