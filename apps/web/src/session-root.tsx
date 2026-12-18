@@ -20,7 +20,8 @@ export function SessionRoot() {
   return (
     <DeferredPanelErrorBoundary label="table">
       <Suspense fallback={<WorkspaceLoading status="Opening table" />}>
-        <Workspace entry={entry} launch={entry.launch} />
+        {/* A trial has its own undo stack, object URLs, sheet drafts and request queues. */}
+        <Workspace key={entry.localRun} entry={entry} launch={entry.launch} />
       </Suspense>
     </DeferredPanelErrorBoundary>
   );

@@ -401,7 +401,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [desktopAvailable] = useState(() => Boolean(window.otteDesktop));
   const [desktopStatus, setDesktopStatus] = useState<DesktopStatus | null>(null);
   const [desktopShareBusy, setDesktopShareBusy] = useState(false);
-  const [blankCanvasDemoOpen, setBlankCanvasDemoOpen] = useState(false);
+  const blankCanvasDemoOpen = launch.kind === "blank" || launch.kind === "vault";
   const [encounterPlan, setEncounterPlan] = useState<EncounterPlanInfo>();
   const [encounterBuilderOpen, setEncounterBuilderOpen] = useState(false);
   const [campaignSearchFocus, setCampaignSearchFocus] = useState<CampaignSearchResult>();
@@ -1170,8 +1170,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       if (launch.kind === "bootstrap") resetWorkspaceNavigation("prep", "content");
       else resetWorkspaceNavigation();
       if (launch.kind === "demo") {
-        setStatelessDemoApiMode(false);
-        setBlankCanvasDemoOpen(false);
         restoreSeededSelection();
       }
     }
@@ -1643,29 +1641,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setChatReplyToMessageId("");
     setAuthRequired(false);
     setBootstrapRequired(false);
-    setBlankCanvasDemoOpen(true);
     setStatus(blankCanvasDemoNotice);
     setAuthStatus(trial ? "Ember Vault demo" : "Blank canvas demo");
   }
 
   function exitBlankCanvasDemo() {
-    sessionCredentialCommitQueueRef.current.invalidate();
-    revokeBlankCanvasAssetUrls();
     setStatelessDemoApiMode(false);
-    setBlankCanvasDemoOpen(false);
-    setSnapshotReady(false);
-    setAuthRequired(true);
-    const restoredUserId = getSessionUserId();
-    const restoredCampaignId = initialStoredId("otte:selectedCampaignId", "camp_demo");
-    const restoredSceneId = initialStoredId("otte:selectedSceneId", "scn_vault_entry");
-    syncSessionTransportState();
-    selectWorkspaceContext(restoredCampaignId, restoredSceneId, restoredUserId);
-    restoreSeededSelection();
-    boardHistory.clear();
-    resetWorkspaceNavigation();
-    setAiAgentMessages(initialAiAgentMessages(aiAgentHistoryStorageKey(restoredCampaignId, restoredUserId)));
-    setStatus("Sign in required");
-    setAuthStatus(publicRegistration ? "" : "Sign in or use an invite link to join the beta");
+    entry.leaveLocalDemo();
   }
 
   async function submitLogout() {
@@ -4542,7 +4524,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               )}
               {launch.kind === "vault" && blankCanvasDemoOpen && workspaceMode === "live" && selectedScene?.id === blankCanvasDemoSceneId && (
                 <VaultGuide scene={selectedScene} snapshot={snapshot} roll={rollDice} move={persistSceneCanvasTokenMove}
-                  openDoor={toggleScenePortal} reset={startBlankCanvasDemo} showLog={() => selectInspectorTab("chat")} reportError={reportError} />
+                  openDoor={toggleScenePortal} reset={entry.restartVault} showLog={() => selectInspectorTab("chat")} reportError={reportError} />
               )}
               {workspaceMode === "live" && !sceneWorkspaceHidden && !playerPreview.open && !blankCanvasDemoOpen && selectedScene?.campaignId === campaignId && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId &&
                 <PersonalHotbar key={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} storagePrefix={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} campaignId={campaignId} userId={currentUserId}

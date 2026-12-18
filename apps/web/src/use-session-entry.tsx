@@ -32,6 +32,7 @@ export interface SessionLaunch {
  * Only a committed credential (or an explicit local demo) can launch the workspace. */
 export function useSessionEntry() {
   const [launch, setLaunch] = useState<SessionLaunch>();
+  const [localRun, setLocalRun] = useState(0);
   const [status, setStatus] = useState("Loading campaign");
   const credentials = useSessionCredentials();
   const { sessionCredentialCommitQueueRef, commitDeferredCredential, syncSessionTransportState } = credentials;
@@ -279,7 +280,17 @@ export function useSessionEntry() {
     cancelInviteAcceptance();
     sessionCredentialCommitQueueRef.current.invalidate();
     setAuthRequired(false);
+    setLocalRun(run => run + 1);
     setLaunch({ kind });
+  }
+
+  function leaveLocalDemo() {
+    sessionCredentialCommitQueueRef.current.invalidate();
+    syncSessionTransportState();
+    setLaunch(undefined);
+    setAuthRequired(true);
+    setStatus("Sign in required");
+    setAuthStatus(publicRegistration ? "" : "Sign in or use an invite link to join the beta");
   }
 
   function renderSessionEntry() {
@@ -582,6 +593,7 @@ export function useSessionEntry() {
   return {
     authRequired, setAuthRequired, setAuthMode, setAuthStatus, setBootstrapRequired, publicRegistration,
     credentials, launch, status, setStatus, screen: renderSessionEntry(),
+    localRun, restartVault: () => startLocalDemo("vault"), leaveLocalDemo,
     ssoEnabled, startSso, cancelInviteAcceptance, renderJoinDrawer
   };
 }
