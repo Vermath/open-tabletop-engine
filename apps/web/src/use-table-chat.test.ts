@@ -1,4 +1,4 @@
-import type { ChatMessage } from "@open-tabletop/core";
+import type { CardDeck, CardDeckInput, ChatMessage } from "@open-tabletop/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api.js";
 import { blankCanvasChatMessage, blankCanvasTableRoll, createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
@@ -250,12 +250,16 @@ describe("table chat actions", () => {
     const apiPost = vi.spyOn(api, "apiPost").mockResolvedValueOnce(draw);
     await rail.onTableMutation({ kind: "draw", tableId: "loot", visibility: "public" });
     expect(t.snapshot().chat.at(-1)).toBe(draw);
-    const deck = { id: "deck", name: "Court", campaignId: t.campaignId, viewerUserId: t.userId, visibility: "gm_only", updatedAt: "1" };
+    const input: CardDeckInput = {
+      name: "Court", visibility: "gm_only", allowPlayerDraw: false, back: "indigo", contents: { kind: "standard", jokers: false }
+    };
+    const deck: CardDeck = {
+      ...input, id: "deck", campaignId: t.campaignId, viewerUserId: t.userId, kind: input.contents.kind,
+      size: 52, drawCount: 52, hand: [], handCounts: [], table: [], discard: [], createdAt: "1", updatedAt: "1"
+    };
     apiPost.mockResolvedValueOnce(deck);
     const applied = vi.fn();
-    await rail.onCardDeckMutation({ kind: "create", input: {
-      name: "Court", visibility: "gm_only", allowPlayerDraw: false, back: "indigo", contents: { kind: "standard", jokers: false }
-    } }, applied);
+    await rail.onCardDeckMutation({ kind: "create", input }, applied);
     expect(applied).toHaveBeenCalledExactlyOnceWith("deck");
     expect(t.snapshot().cardDecks).toEqual([deck]);
     expect(t.invalidate).toHaveBeenCalledTimes(2);
