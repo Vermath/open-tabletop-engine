@@ -3,7 +3,7 @@ import { Upload } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { apiPatch, apiPost } from "./api.js";
 import { SceneManagerTabs } from "./scene-manager-tabs.js";
-import { worldFilterMatchesScene, type WorldAtlasFilter } from "./world-atlas-panel.js";
+import { worldFilterMatchesScene, type WorldAtlasFilter } from "./world-scene-filter.js";
 import { formatNumber } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { WorkspaceMode } from "./workspace-types.js";

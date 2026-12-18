@@ -85,13 +85,11 @@ import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { SceneDelegationPanel } from "./scene-delegation-panel.js";
 import { ProfilePreferences, resolvedUserPreferences } from "./profile-preferences.js";
 import { saveScenePin } from "./scene-pin-client.js";
-import { JournalPanel } from "./journal-panel.js";
 import { ChatSplitter, PhonePanels, useLiveLayout } from "./live-layout.js";
 import { MemoizedChatRail as ChatRail } from "./chat-rail.js";
 import { campaignSurpriseEnabled } from "./campaign-rules-profile.js";
-import { CharacterTransferPanel } from "./character-transfer-panel.js";
 import { campaignPeopleCount } from "./campaign-people-state.js";
-import { combatTurnCombatant, CombatPanel } from "./combat-panel.js";
+import { combatTurnCombatant } from "./combat-order.js";
 import { PersonalHotbar } from "./personal-hotbar.js";
 import { hotbarStoragePrefix } from "./personal-hotbar-state.js";
 import { prepareDeclarativeRoll, rollDeclarativeActor } from "./declarative-system-client.js";
@@ -99,18 +97,28 @@ import { LiveMapLayerStack, LiveSceneCanvas } from "./live-scene-canvas.js";
 import { MapSelectionStatus, MapZoomControls, Toolbar, battleMapZoomStep, isUsableImageAsset, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, useAnnotationExpiryClock } from "./scene-canvas.js";
 import { MetricTile } from "./metric-tile.js";
 import { assetMatchesFolderFilter, contentImportEntityData, normalizeAssetFolderPath, type AssetLifecycleStatus, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
-import { EncounterBuilderDialog } from "./encounter-builder.js";
 import { prepareEncounterCombatants, type EncounterStagingPlan } from "./encounter-staging.js";
 import { CombatSetupDialog } from "./combat-setup-dialog.js";
-import { canonicalSceneIdForWorldFilter, selectedSceneForWorldFilter, WorldAtlasPanel, worldFilterMatchesScene, type LoreCollectionLoadState, type WorldAtlasFilter, type WorldAtlasWorld } from "./world-atlas-panel.js";
-import { HandoutLibraryPanel, type HandoutLibraryItem } from "./handout-library-panel.js";
+import { canonicalSceneIdForWorldFilter, selectedSceneForWorldFilter, worldFilterMatchesScene, type LoreCollectionLoadState, type WorldAtlasFilter } from "./world-scene-filter.js";
+import type { WorldAtlasWorld } from "./world-atlas-panel.js";
+import type { HandoutLibraryItem } from "./handout-library-panel.js";
 import { CampaignSearchPanel, campaignSearchAnchorId, campaignSearchDestination, campaignSearchTypeHasRenderedAnchor, type CampaignSearchResult } from "./campaign-search-panel.js";
 import { TacticalMapAids } from "./tactical-map-aids.js";
+import {
+  LazyEncounterBuilderDialog as EncounterBuilderDialog,
+  LazyCombatPanel as CombatPanel,
+  LazyJournalPanel as JournalPanel,
+  LazyWorldAtlasPanel as WorldAtlasPanel,
+  LazyHandoutLibraryPanel as HandoutLibraryPanel,
+  LazySessionDeskPanel as SessionDeskPanel,
+  LazyLiveSessionBanner as LiveSessionBanner,
+  LazyCharacterTransferPanel as CharacterTransferPanel
+} from "./deferred-panels.js";
 import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAiPanel, LazyCampaignMemoryPanel, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazySdkPanel } from "./deferred-panels.js";
 
 import type { PartyRollRequest } from "@open-tabletop/api-contracts";
 import { sessionCheckContext } from "./session-check-navigation.js";
-import { LiveSessionBanner, SessionDeskPanel, sessionReportAllowed } from "./session-desk-panel.js";
+import { sessionReportAllowed } from "./session-report.js";
 import { usePlayerPreview } from "./player-preview.js";
 import { PlayerPreviewPanel } from "./player-preview-panel.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
@@ -3354,17 +3362,19 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   if (!snapshotReady) return <WorkspaceLoading status={status} />;
 
   const characterTransferPanel = (
-    <CharacterTransferPanel
-      campaignId={campaignId}
-      currentUserId={currentUserId}
-      actors={snapshot.actors}
-      members={snapshot.members}
-      canTransferCharacters={hasPermission("actor.update") || hasPermission("actor.updateOwned")}
-      canShareCharacters={hasPermission("actor.update")}
-      refreshSignal={characterTransferRevision}
-      onActorUpdated={applyActorToSnapshot}
-      onPendingCount={setCharacterTransferPendingCount}
-    />
+    <DeferredPanel label="character transfers">
+      <CharacterTransferPanel
+        campaignId={campaignId}
+        currentUserId={currentUserId}
+        actors={snapshot.actors}
+        members={snapshot.members}
+        canTransferCharacters={hasPermission("actor.update") || hasPermission("actor.updateOwned")}
+        canShareCharacters={hasPermission("actor.update")}
+        refreshSignal={characterTransferRevision}
+        onActorUpdated={applyActorToSnapshot}
+        onPendingCount={setCharacterTransferPendingCount}
+      />
+    </DeferredPanel>
   );
   const manageCategories = [
     { id: "account", label: "Account", description: "Profile, preferences, security, and character transfers", icon: <UserCog size={16} />, badge: characterTransferPendingCount > 0 ? `${formatNumber(characterTransferPendingCount)} transfer` : snapshot.organizations.length > 0 ? formatNumber(snapshot.organizations.length) : undefined },
@@ -4067,13 +4077,15 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         </header>
 
         {liveCampaignSession && workspaceMode !== "manage" && (
-          <LiveSessionBanner
-            session={liveCampaignSession}
-            sceneName={activeScene?.name}
-            canComplete={hasPermission("campaign.update")}
-            onOpen={() => { setWorkspaceMode("prep"); selectInspectorTab("sessions"); }}
-            onComplete={() => completeLiveCampaignSession(liveCampaignSession).catch((error) => setStatus(`Session completion failed: ${errorMessage(error)}`))}
-          />
+          <DeferredPanel label="live session">
+            <LiveSessionBanner
+              session={liveCampaignSession}
+              sceneName={activeScene?.name}
+              canComplete={hasPermission("campaign.update")}
+              onOpen={() => { setWorkspaceMode("prep"); selectInspectorTab("sessions"); }}
+              onComplete={() => completeLiveCampaignSession(liveCampaignSession).catch((error) => setStatus(`Session completion failed: ${errorMessage(error)}`))}
+            />
+          </DeferredPanel>
         )}
 
         {playerPreview.open && <PlayerPreviewPanel preview={playerPreview} />}
@@ -4475,35 +4487,37 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         )} />
       </>}
       {encounterBuilderOpen && selectedCampaign && encounterBuilderSystem && (
-        <EncounterBuilderDialog
-          key={`encounter-builder:${selectedCampaign.id}:${currentUserId}:${encounterBuilderSystem.id}`}
-          campaignId={selectedCampaign.id}
-          campaignUpdatedAt={selectedCampaign.updatedAt}
-          systemId={encounterBuilderSystem.id}
-          systemName={encounterBuilderSystem.name}
-          partyActors={partyActors}
-          actors={snapshot.actors}
-          pendingPlacement={(id) => encounterMonsterPlacementAttemptsRef.current.get(placementScope(id))?.input}
-          sceneTokens={selectedSceneTokens}
-          savedEncounters={snapshot.encounters}
-          initialEncounterId={campaignSearchFocus?.type === "encounter" ? campaignSearchFocus.target.id : undefined}
-          activeScene={selectedScene}
-          canSave={hasPermission("combat.manage")}
-          canSpawn={Boolean(selectedScene && hasPermission("token.create") && hasPermission("actor.create") && hasPermission("combat.manage") &&
-            hasPermission("actor.readPrivate") && hasPermission("actor.read") && hasPermission("token.read") && (hasPermission("token.update") || hasPermission("scene.update")))}
-          canLaunch={Boolean(selectedScene && !activeCombat && hasPermission("token.create") && hasPermission("actor.create") && hasPermission("combat.manage"))}
-          onClose={() => setEncounterBuilderOpen(false)}
-          onPlan={setEncounterPlan}
-          onEncounterSaved={applyEncounterToSnapshot}
-          onEncounterDeleted={removeEncounterFromSnapshot}
-          onRefreshSharedState={async () => { await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
-          onSpawnThreats={spawnEncounterThreatTokens}
-          onPlacePartyActor={(actor) => placeActorOnSelectedScene(actor, globalThis.crypto.randomUUID())}
-          onLaunchThreats={launchEncounterThreatTokens}
-          onStatus={(message) => {
-            if (realtimeSelectionRef.current.campaignId === selectedCampaign.id) setStatus(message);
-          }}
-        />
+        <DeferredPanel label="encounter builder">
+          <EncounterBuilderDialog
+            key={`encounter-builder:${selectedCampaign.id}:${currentUserId}:${encounterBuilderSystem.id}`}
+            campaignId={selectedCampaign.id}
+            campaignUpdatedAt={selectedCampaign.updatedAt}
+            systemId={encounterBuilderSystem.id}
+            systemName={encounterBuilderSystem.name}
+            partyActors={partyActors}
+            actors={snapshot.actors}
+            pendingPlacement={(id) => encounterMonsterPlacementAttemptsRef.current.get(placementScope(id))?.input}
+            sceneTokens={selectedSceneTokens}
+            savedEncounters={snapshot.encounters}
+            initialEncounterId={campaignSearchFocus?.type === "encounter" ? campaignSearchFocus.target.id : undefined}
+            activeScene={selectedScene}
+            canSave={hasPermission("combat.manage")}
+            canSpawn={Boolean(selectedScene && hasPermission("token.create") && hasPermission("actor.create") && hasPermission("combat.manage") &&
+              hasPermission("actor.readPrivate") && hasPermission("actor.read") && hasPermission("token.read") && (hasPermission("token.update") || hasPermission("scene.update")))}
+            canLaunch={Boolean(selectedScene && !activeCombat && hasPermission("token.create") && hasPermission("actor.create") && hasPermission("combat.manage"))}
+            onClose={() => setEncounterBuilderOpen(false)}
+            onPlan={setEncounterPlan}
+            onEncounterSaved={applyEncounterToSnapshot}
+            onEncounterDeleted={removeEncounterFromSnapshot}
+            onRefreshSharedState={async () => { await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
+            onSpawnThreats={spawnEncounterThreatTokens}
+            onPlacePartyActor={(actor) => placeActorOnSelectedScene(actor, globalThis.crypto.randomUUID())}
+            onLaunchThreats={launchEncounterThreatTokens}
+            onStatus={(message) => {
+              if (realtimeSelectionRef.current.campaignId === selectedCampaign.id) setStatus(message);
+            }}
+          />
+        </DeferredPanel>
       )}
       {macroDesk.panel}
       {dungeon.dialog}

@@ -2,7 +2,7 @@ import type { JournalCanonStatus, JournalEntry, Visibility } from "@open-tableto
 import { useMemo } from "react";
 import { apiPost, type Snapshot } from "./api.js";
 import { upsertNewestPrependedRealtimeRecord } from "./realtime-snapshot-delta.js";
-import { deleteJournalEntry, updateJournalEntry, type JournalCreateOptions, type JournalDraft, type JournalLinkTargetOption } from "./journal-panel.js";
+import { deleteJournalEntry, updateJournalEntry, type JournalCreateOptions, type JournalDraft, type JournalLinkTargetOption } from "./journal-commands.js";
 import type { HandoutLibraryItem } from "./handout-library-panel.js";
 import { sessionRecapJournalPayload } from "./session-recap.js";
 import type { WorkspaceRequestIdentity } from "./workspace-bound-action.js";

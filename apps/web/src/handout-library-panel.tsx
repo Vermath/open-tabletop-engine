@@ -1,3 +1,5 @@
+import { HandoutAssetGallery } from "./handout-asset-gallery.js";
+export { HandoutAssetGallery } from "./handout-asset-gallery.js";
 import { PresentToPlayers } from "./presentation.js";
 import { writePinDrag } from "./scene-pin-drag.js";
 import { EmptyState } from "./workspace-states.js";
@@ -5,7 +7,7 @@ import type { PageClipResult } from "@open-tabletop/api-contracts";
 import type { Actor, MapAsset, Visibility } from "@open-tabletop/core";
 import { BookOpen, Check, Eye, FileText, Link2, Plus, Save, Scissors, Search, Trash2, Users } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { apiDelete, apiPatch, apiPost, assetBlobUrl, assetThumbnailUrl, getSessionTransportEpoch, type Snapshot } from "./api.js";
+import { apiDelete, apiPatch, apiPost, getSessionTransportEpoch, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
 import { DraftPersistenceNotice, draftPersistenceStatus, type DraftPersistenceStatus } from "./draft-persistence-notice.js";
 import { localDraftKey, readLocalDraft, removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
@@ -587,23 +589,5 @@ export function HandoutEditor(props: {
         </div>
       )}
     </form>
-  );
-}
-
-export function HandoutAssetGallery({ assets }: { assets: MapAsset[] }) {
-  if (assets.length === 0) return null;
-  return (
-    <section className="handout-asset-gallery" aria-label="Linked handout media">
-      {assets.map((asset) => asset.mimeType.startsWith("image/") ? (
-        <figure key={asset.id}>
-          <a href={assetBlobUrl(asset)} target="_blank" rel="noreferrer">
-            <img src={assetThumbnailUrl(asset)} alt={asset.name} loading="lazy" />
-          </a>
-          <figcaption>{asset.name}</figcaption>
-        </figure>
-      ) : (
-        <a className="handout-asset-link" key={asset.id} href={assetBlobUrl(asset)} target="_blank" rel="noreferrer"><FileText size={15} /> {asset.name}</a>
-      ))}
-    </section>
   );
 }

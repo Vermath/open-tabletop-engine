@@ -1,3 +1,5 @@
+import type { JournalLinkTargetOption, JournalDraft, JournalCreateOptions } from "./journal-commands.js";
+export { journalDraftPayload, journalUpdateIdempotencyKey, updateJournalEntry, deleteJournalEntry, type JournalLinkTargetOption, type JournalDraft, type JournalCreateOptions } from "./journal-commands.js";
 import { EmptyState } from "./workspace-states.js";
 import type {
   Actor,
@@ -12,7 +14,7 @@ import type {
 import { writePinDrag } from "./scene-pin-drag.js";
 import { BookOpenCheck, Film, Folder, History, Link2, PencilLine, Plus, Save, ScrollText, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { apiDelete, apiGet, apiPatch, type CampaignSessionInfo, type Snapshot } from "./api.js";
+import { apiGet, type CampaignSessionInfo, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
 import { workspaceSharePath } from "./workspace-route.js";
@@ -22,39 +24,7 @@ import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 import type { SessionRecapSnapshot } from "./session-recap.js";
 import { DeferredPanel, LazySessionReplayEditor, LazySessionReplayViewer } from "./deferred-panels.js";
 
-export interface JournalLinkTargetOption {
-  type: JournalEntityType;
-  id: string;
-  label: string;
-}
-
-export interface JournalDraft {
-  expectedUpdatedAt?: string;
-  kind: "folder" | "entry";
-  parentId?: string;
-  title: string;
-  body: string;
-  visibility: Visibility;
-  visibleToUserIds: string[];
-  visibleToActorIds: string[];
-  tags: string;
-  links: JournalEntityLink[];
-}
-
-export interface JournalCreateOptions {
-  kind: "folder" | "entry";
-  parentId?: string;
-  title: string;
-  body: string;
-  visibility: Visibility;
-  visibleToUserIds: string[];
-  visibleToActorIds: string[];
-  tags: string;
-  links: JournalEntityLink[];
-  idempotencyKey: string;
-}
-
-interface JournalCreateDraft extends Omit<JournalDraft, "expectedUpdatedAt"> {}
+type JournalCreateDraft = Omit<JournalDraft, "expectedUpdatedAt">;
 
 interface JournalBacklinksResponse {
   entryId: string;
@@ -73,21 +43,6 @@ export function journalVisibilityHasTargets(visibility: Visibility, visibleToUse
   return true;
 }
 
-export function journalDraftPayload(input: JournalDraft) {
-  return {
-    ...(input.expectedUpdatedAt ? { expectedUpdatedAt: input.expectedUpdatedAt } : {}),
-    kind: input.kind,
-    parentId: input.parentId ?? null,
-    title: input.title.trim(),
-    body: input.body.trim(),
-    visibility: input.visibility,
-    visibleToUserIds: input.visibility === "specific_players" ? [...new Set(input.visibleToUserIds)] : [],
-    visibleToActorIds: input.visibility === "specific_characters" ? [...new Set(input.visibleToActorIds)] : [],
-    tags: [...new Set(input.tags.split(",").map((tag) => tag.trim()).filter(Boolean))],
-    links: input.links.map((link) => ({ ...link })),
-  };
-}
-
 export function storedJournalDraft(value: unknown): JournalDraft | undefined {
   if (!value || typeof value !== "object") return undefined;
   const draft = value as Partial<JournalDraft>;
@@ -99,24 +54,6 @@ export function storedJournalDraft(value: unknown): JournalDraft | undefined {
   return draft as JournalDraft;
 }
 
-function opaqueJournalPayloadFingerprint(value: unknown): string {
-  const text = JSON.stringify(value);
-  let first = 0x811c9dc5;
-  let second = 0x9e3779b9;
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    first = Math.imul(first ^ code, 0x01000193) >>> 0;
-    second = Math.imul(second ^ (code + index), 0x85ebca6b) >>> 0;
-  }
-  return `${first.toString(16).padStart(8, "0")}${second.toString(16).padStart(8, "0")}`;
-}
-
-export function journalUpdateIdempotencyKey(entryId: string, input: JournalDraft): string {
-  const expectedUpdatedAt = input.expectedUpdatedAt;
-  if (!expectedUpdatedAt) throw new Error("Reload the journal entry before saving changes.");
-  return `journal-update:${entryId}:${expectedUpdatedAt}:${opaqueJournalPayloadFingerprint(journalDraftPayload(input))}`;
-}
-
 export function journalRevisionStateKey(journal: Pick<JournalEntry, "canonStatus" | "updatedAt">): string {
   return `${journal.updatedAt}:${journal.canonStatus ?? "draft"}`;
 }
@@ -124,18 +61,6 @@ export function journalRevisionStateKey(journal: Pick<JournalEntry, "canonStatus
 export function journalLinkDisplay(link: JournalEntityLink, targets: readonly JournalLinkTargetOption[]): { type: JournalEntityType; target: string; relationship?: string } {
   const target = targets.find((candidate) => candidate.type === link.targetType && candidate.id === link.targetId);
   return { type: link.targetType, target: target?.label ?? link.targetId, ...(link.label ? { relationship: link.label } : {}) };
-}
-
-export function updateJournalEntry(entryId: string, input: JournalDraft): Promise<JournalEntry> {
-  const expectedUpdatedAt = input.expectedUpdatedAt;
-  if (!expectedUpdatedAt) return Promise.reject(new Error("Reload the journal entry before saving changes."));
-  return apiPatch<JournalEntry>(`/api/v1/journal/${entryId}`, journalDraftPayload(input), {
-    idempotencyKey: journalUpdateIdempotencyKey(entryId, input),
-  });
-}
-
-export function deleteJournalEntry(entryId: string, expectedUpdatedAt: string, idempotencyKey: string): Promise<JournalEntry> {
-  return apiDelete<JournalEntry>(`/api/v1/journal/${entryId}?expectedUpdatedAt=${encodeURIComponent(expectedUpdatedAt)}`, { idempotencyKey });
 }
 
 export function journalHierarchyRows(journals: readonly JournalEntry[]): Array<{ journal: JournalEntry; depth: number }> {

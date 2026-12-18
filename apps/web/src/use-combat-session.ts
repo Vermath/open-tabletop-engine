@@ -2,7 +2,7 @@ import type { Actor, ChatMessage, Combat, CombatAction, CombatLegendaryActionPro
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ApiError, apiDelete, apiPatch, apiPost } from "./api.js";
 import { campaignParty } from "./actor-rails.js";
-import { combatRosterPatch, nextCombatTurnPosition } from "./combat-panel.js";
+import { combatRosterPatch, nextCombatTurnPosition } from "./combat-order.js";
 import { recordLegendaryActionSpend } from "./legendary-action-client.js";
 import { combatTurnAdvanceRetryIsSafe, staleWriteCurrentCombat } from "./combat-conflict.js";
 import { combatRewardAttemptForIntent, combatRewardIntentFingerprint, type CombatRewardAttempt } from "./combat-reward-idempotency.js";
