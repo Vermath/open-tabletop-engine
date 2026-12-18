@@ -28,7 +28,7 @@ export default defineConfig({
       command: `pnpm --filter @open-tabletop/web exec vite --host 127.0.0.1 --port ${webPort} --strictPort`,
       url: webOrigin,
       timeout: 60_000,
-      env: { VITE_API_URL: apiOrigin },
+      env: { VITE_API_URL: apiOrigin, OTTE_BUNDLED_DEV: process.env.OTTE_BUNDLED_DEV ?? "true" },
     },
   ],
 });

@@ -48,6 +48,7 @@ export default defineConfig({
       env: {
         ...process.env,
         VITE_API_URL: apiBaseUrl,
+        OTTE_BUNDLED_DEV: process.env.OTTE_BUNDLED_DEV ?? "true",
       },
     },
   ],

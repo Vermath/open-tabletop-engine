@@ -20,7 +20,7 @@ test("a deferred workspace reports loading, survives one chunk failure, and relo
 
   let releaseChunk!: () => void;
   const chunkReleased = new Promise<void>((resolve) => { releaseChunk = resolve; });
-  const chunkPattern = /\/src\/admin-panel\.tsx(?:\?|$)/;
+  const chunkPattern = /\/(?:src\/admin-panel\.tsx|assets\/admin-panel-[\w-]+\.js)(?:\?|$)/;
   const failOnce = async (route: Route) => {
     await chunkReleased;
     await route.abort("failed");

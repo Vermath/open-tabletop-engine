@@ -51,6 +51,9 @@ export function tabletopTests(builtWeb = false) {
         env: {
           ...process.env,
           VITE_API_URL: apiBaseUrl,
+          // Load a bundled graph per fresh context. Avoid hundreds of round
+          // trips on every reload while retaining the dev server and fixtures.
+          OTTE_BUNDLED_DEV: process.env.OTTE_BUNDLED_DEV ?? "true",
           ...(builtWeb ? { HOST: "127.0.0.1", PORT: String(webPort), OTTE_API_URL: apiBaseUrl } : {}),
         },
       },
