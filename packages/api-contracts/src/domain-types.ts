@@ -2095,22 +2095,50 @@ export interface PartyRollRecipient {
   result?: Pick<DiceRoll, "id" | "formula" | "total">;
 }
 
+export interface PartyRollChallenge {
+  dc: number;
+  rule: "any" | "half" | "all";
+  audience: "gm_only" | "recipients";
+}
+
+export interface PartyRollCreate {
+  rollId: string;
+  actorIds: ID[];
+  instruction?: string;
+  challenge?: PartyRollChallenge;
+  /** Guard the intended audience against character transfers while composing. */
+  expectedRecipients?: Array<{ actorId: ID; recipientVersion: string }>;
+}
+
+export interface PartyRollClose {
+  action: "close";
+  requestId: ID;
+  expectedUpdatedAt: string;
+}
+
 export interface PartyRollRequest extends Timestamps {
   id: ID;
   campaignId: ID;
   rollId: string;
   label: string;
+  instruction?: string;
+  challenge?: PartyRollChallenge;
+  closedAt?: string;
   recipients: PartyRollRecipient[];
 }
 
-/** Installation-local retry identity. Never included in player or GM responses. */
+/** Installation-local retry and seat identity. Never included in player or GM responses. */
 export interface StoredPartyRollRequest extends PartyRollRequest {
   creation?: { scopedKeyHash: string; inputHash: string };
+  closure?: { scopedKeyHash: string; inputHash: string };
+  recipients: Array<PartyRollRecipient & { memberId?: ID }>;
 }
 
 export interface PartyRollChoice {
   actorId: ID;
   actorName: string;
+  playerName: string;
+  recipientVersion: string;
   rolls: Array<{ id: string; label: string }>;
 }
 

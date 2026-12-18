@@ -1,8 +1,10 @@
-import type { PartyRollChoice, PartyRollRequest } from "@open-tabletop/api-contracts";
+import type { PartyRollClose, PartyRollRequest } from "@open-tabletop/api-contracts";
 import { Dices, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import { apiGet, apiPost } from "./api.js";
-import { tableStorageKey } from "./table-path.js";
+import { ApiError, apiPost, getSessionTransportEpoch } from "./api.js";
+import { PartyRollComposer } from "./party-roll-composer.js";
+import { PartyRollRoster } from "./party-roll-roster.js";
+import { pendingPartyRows } from "./party-roll-state.js";
 import { errorMessage } from "./sheet-format.js";
 import "./party-roll-panel.css";
 
@@ -10,9 +12,10 @@ export interface PartyRollHandle {
   openRequest(id: string): void;
 }
 
-export function PartyRollPanel({ campaignId, currentUserId, canManage, requests, onRefresh, handle }: {
+export function PartyRollPanel({ campaignId, draftKey, canManage, requests, truncated, onRefresh, handle }: {
   campaignId: string;
-  currentUserId: string;
+  draftKey?: string;
+  truncated?: boolean;
   canManage: boolean;
   requests: PartyRollRequest[];
   handle?: Ref<PartyRollHandle>;
@@ -21,21 +24,22 @@ export function PartyRollPanel({ campaignId, currentUserId, canManage, requests,
   const dialog = useRef<HTMLDialogElement>(null);
   const jump = useRef("");
   const [open, setOpen] = useState(false);
-  const [choices, setChoices] = useState<PartyRollChoice[]>();
-  const [check, setCheck] = useState("skill-perception");
-  const [actorIds, setActorIds] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const submitting = useRef(false);
+  const submitting = useRef<AbortController | null>(null);
   const requestPath = `/api/v1/campaigns/${encodeURIComponent(campaignId)}/party-roll-requests`;
-  const storageKey = tableStorageKey(`otte:party-roll-attempt:${campaignId}:${currentUserId}`);
 
+  function review(id: string) {
+    jump.current = id;
+    setError("");
+    setOpen(true);
+  }
+
+  useEffect(() => () => submitting.current?.abort(), []);
   useImperativeHandle(handle, () => ({
     openRequest(id) {
       if (canManage || !requests.some((request) => request.id === id)) return;
-      jump.current = id;
-      setError("");
-      setOpen(true);
+      review(id);
     },
   }), [canManage, requests]);
 
@@ -52,92 +56,68 @@ export function PartyRollPanel({ campaignId, currentUserId, canManage, requests,
     return () => element?.close();
   }, [open]);
 
-  useEffect(() => {
-    if (!open || !canManage) return;
-    const controller = new AbortController();
-    setChoices(undefined);
-    apiGet<PartyRollChoice[]>(`${requestPath}/choices`, { signal: controller.signal })
-      .then((next) => {
-        if (controller.signal.aborted) return;
-        setChoices(next);
-        setCheck((id) => next.some((choice) => choice.rolls.some((roll) => roll.id === id)) ? id : next[0]?.rolls[0]?.id ?? "");
-      })
-      .catch((cause) => { if (!controller.signal.aborted) setError(errorMessage(cause)); });
-    return () => controller.abort();
-  }, [open, requestPath, canManage]);
-
-  const checks = Array.from(new Map(choices?.flatMap((choice) => choice.rolls.map((roll) => [roll.id, roll] as const))).values());
-  const eligible = choices?.filter((choice) => choice.rolls.some((roll) => roll.id === check)) ?? [];
-  const selected = eligible.filter((choice) => actorIds.includes(choice.actorId)).map((choice) => choice.actorId);
   const newest = [...requests].reverse();
-  const pending = newest.flatMap((entry) => entry.recipients.filter((row) => !row.result && !row.unavailable).map((row) => ({ entry, row })));
+  const pending = newest.flatMap((entry) => pendingPartyRows(entry).map((row) => ({ entry, row })));
+  const outstanding = new Set(pending.map(({ entry }) => entry.id));
+  const ordered = newest.sort((left, right) => Number(outstanding.has(right.id)) - Number(outstanding.has(left.id)));
 
-  async function mutate(action: () => Promise<void>) {
-    if (submitting.current) return;
-    submitting.current = true;
+  async function mutate(path: string, body: object, idempotencyKey?: string): Promise<boolean> {
+    if (submitting.current) return false;
+    const controller = new AbortController();
+    submitting.current = controller;
+    const epoch = getSessionTransportEpoch();
+    const current = () => !controller.signal.aborted && epoch === getSessionTransportEpoch();
     setBusy(true);
     setError("");
     try {
-      await action();
-      await onRefresh();
+      await apiPost(path, body, { idempotencyKey, signal: controller.signal });
+      if (!current()) return false;
+      try { await onRefresh(); }
+      catch { if (current()) setError("Saved. Reopen the table to refresh the results."); }
+      return current();
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (current()) {
+        setError(errorMessage(cause));
+        if (cause instanceof ApiError && cause.status === 409) await onRefresh().catch(() => undefined);
+      }
+      return false;
     } finally {
-      submitting.current = false;
-      setBusy(false);
+      submitting.current = null;
+      if (current()) setBusy(false);
     }
   }
 
-  async function sendRequest() {
-    const input = { rollId: check, actorIds: [...selected].sort() };
-    const fingerprint = JSON.stringify(input);
-    const last = sessionStorage.getItem(storageKey);
-    const id = last?.startsWith(fingerprint + "\n") ? last.slice(fingerprint.length + 1) : crypto.randomUUID();
-    sessionStorage.setItem(storageKey, fingerprint + "\n" + id);
-    await apiPost(requestPath, input, { idempotencyKey: id });
-    sessionStorage.removeItem(storageKey);
-    setActorIds([]);
+  function answer(requestId: string, actorId: string) {
+    void mutate(requestPath + "/" + encodeURIComponent(requestId) + "/actors/" + encodeURIComponent(actorId) + "/roll", {});
   }
 
-  function answer(requestId: string, actorId: string) {
-    return mutate(async () => { await apiPost(`${requestPath}/${encodeURIComponent(requestId)}/actors/${encodeURIComponent(actorId)}/roll`, {}); });
+  function close(entry: PartyRollRequest) {
+    if (!canManage || entry.closedAt) return;
+    const body: PartyRollClose = { action: "close", requestId: entry.id, expectedUpdatedAt: entry.updatedAt };
+    void mutate(requestPath, body, "party-close:" + entry.id + ":" + entry.updatedAt);
   }
 
   if (!canManage && !requests.length) return null;
   const first = pending[0];
+  const needsReview = first && (first.entry.instruction || first.entry.challenge);
   return <div className="party-roll-control">
     {!canManage && first && <button type="button" className="primary-button" disabled={busy}
-      onClick={() => void answer(first.entry.id, first.row.actorId)}>Roll {first.entry.label} · {first.row.actorName}</button>}
+      onClick={() => needsReview ? review(first.entry.id) : answer(first.entry.id, first.row.actorId)}>{needsReview ? "Review" : "Roll"} {first.entry.label} · {first.row.actorName}</button>}
     <button type="button" className="ghost-button" aria-haspopup="dialog" title={canManage ? "Party rolls" : "My rolls"} onClick={() => { setError(""); setOpen(true); }}>
       <Dices size={16} aria-hidden="true" /> <span className="party-roll-label">{canManage ? "Party rolls" : "My rolls"}</span>
       {pending.length > 0 && <span aria-label={`${pending.length} pending`}>{pending.length}</span>}
     </button>
     {!open && error && <span role="alert">{error}</span>}
     {open && <dialog ref={dialog} className="party-roll-dialog" aria-label={canManage ? "Party rolls" : "My rolls"}
-      onCancel={() => setOpen(false)}>
+      onCancel={() => setOpen(false)} onKeyDown={(event) => event.stopPropagation()}>
       <header><h2>{canManage ? "Party rolls" : "My rolls"}</h2><button type="button" className="icon-button" aria-label="Close party rolls" onClick={() => setOpen(false)}><X size={18} /></button></header>
-      {canManage && <form onSubmit={(event) => { event.preventDefault(); if (selected.length) void mutate(sendRequest); }}>
-        <label>Skill check or save<select value={check} onChange={(event) => { setCheck(event.target.value); }}>
-          {checks.map((roll) => <option key={roll.id} value={roll.id}>{roll.label}</option>)}
-        </select></label>
-        <fieldset><legend>Player characters</legend>
-          {eligible.map((choice) => <label className="inline-check" key={choice.actorId}><input type="checkbox"
-            checked={actorIds.includes(choice.actorId)} onChange={(event) => setActorIds((ids) => event.target.checked
-              ? [...ids, choice.actorId] : ids.filter((id) => id !== choice.actorId))} /> {choice.actorName}</label>)}
-          {!choices && !error && <span>Loading characters…</span>}
-          {choices && !eligible.length && <span>No player characters have an available check.</span>}
-        </fieldset>
-        <button type="submit" className="primary-button" disabled={busy || !selected.length}>Request roll</button>
-      </form>}
+      {canManage ? <PartyRollComposer draftKey={draftKey} path={requestPath} busy={busy}
+        onSend={(input, key) => mutate(requestPath, input, key)} />
+        : <p>Each check uses your current sheet. Your roll is private to you, the GMs and chat moderators.</p>}
       {error && <p role="alert">{error}</p>}
-      <div aria-live="polite">{newest.map((entry) => <section className="party-roll-roster" key={entry.id} aria-label={entry.label} data-request={entry.id} tabIndex={-1}>
-        <h3>{entry.label}</h3>
-        <ul>{entry.recipients.map((row) => <li key={row.actorId}><span>{row.actorName}</span>
-          {row.result ? <strong>{row.result.formula} = {row.result.total}</strong>
-            : canManage ? <span>{row.unavailable ? "Unavailable" : "Pending"}</span>
-            : <button type="button" className="ghost-button" disabled={busy} onClick={() => void answer(entry.id, row.actorId)}>Roll {entry.label}</button>}
-        </li>)}</ul>
-      </section>)}</div>
+      <div aria-live="polite">{ordered.map((entry) => <PartyRollRoster key={entry.id}
+        entry={entry} canManage={canManage} busy={busy} onAnswer={answer} onClose={close} />)}</div>
+      {truncated && <small>Showing recent checks, with pending requests first. Earlier checks may be missing.</small>}
     </dialog>}
   </div>;
 }

@@ -81,7 +81,7 @@ export type CatchUpProjection = NonNullable<ReturnType<typeof catchUpProjection>
 export function pendingChecks({ requests, member, snapshot }: CatchUpContext) {
   if (member.role !== "player" || !member.active || !member.permissions.includes("dice.roll") || !member.permissions.includes("actor.read")) return [];
   return requests.flatMap((request) => {
-    if (request.campaignId !== member.campaignId) return [];
+    if (request.campaignId !== member.campaignId || request.closedAt) return [];
     const actors = request.recipients.filter((row) => row.userId === member.userId && !row.result && !row.unavailable
       && snapshot.actors.some((actor) => actor.campaignId === member.campaignId && actor.id === row.actorId && actor.ownerUserId === member.userId));
     return actors.length ? [{ id: request.id, label: request.label, actors: actors.map((row) => row.actorName) }] : [];

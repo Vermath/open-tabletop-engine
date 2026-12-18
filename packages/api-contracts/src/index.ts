@@ -5446,15 +5446,39 @@ const componentSchemas = {
     properties: { actorId: idSchema, sceneId: idSchema, tokenId: idSchema },
   },
   PartyRollChoice: {
-    type: "object", required: ["actorId", "actorName", "rolls"],
-    properties: { actorId: idSchema, actorName: { type: "string" }, rolls: arrayOf({
+    type: "object", required: ["actorId", "actorName", "playerName", "recipientVersion", "rolls"],
+    properties: { actorId: idSchema, actorName: stringSchema, playerName: stringSchema, recipientVersion: stringSchema, rolls: arrayOf({
       type: "object", required: ["id", "label"], properties: { id: idSchema, label: { type: "string" } },
     }) },
+  },
+  PartyRollChallenge: {
+    type: "object", additionalProperties: false, required: ["dc", "rule", "audience"],
+    properties: {
+      dc: { type: "integer", minimum: 1, maximum: 100 },
+      rule: { type: "string", enum: ["any", "half", "all"] },
+      audience: { type: "string", enum: ["gm_only", "recipients"] },
+    },
+  },
+  PartyRollCreate: {
+    type: "object", additionalProperties: false, required: ["rollId", "actorIds"],
+    properties: {
+      rollId: idSchema, actorIds: { type: "array", items: idSchema, minItems: 1, maxItems: 100, uniqueItems: true },
+      instruction: { type: "string", minLength: 1, maxLength: 180 }, challenge: schemaRef("PartyRollChallenge"),
+      expectedRecipients: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: {
+        type: "object", additionalProperties: false, required: ["actorId", "recipientVersion"],
+        properties: { actorId: idSchema, recipientVersion: { type: "string", pattern: "^[a-f0-9]{64}$" } },
+      } },
+    },
+  },
+  PartyRollClose: {
+    type: "object", additionalProperties: false, required: ["action", "requestId", "expectedUpdatedAt"],
+    properties: { action: { type: "string", enum: ["close"] }, requestId: idSchema, expectedUpdatedAt: dateTimeSchema },
   },
   PartyRollRequest: {
     type: "object", required: ["id", "campaignId", "rollId", "label", "recipients", "createdAt", "updatedAt"],
     properties: {
       ...idTimestampProperties, campaignId: idSchema, rollId: idSchema, label: { type: "string" },
+      instruction: stringSchema, challenge: schemaRef("PartyRollChallenge"), closedAt: dateTimeSchema,
       recipients: arrayOf({
         type: "object", required: ["actorId", "actorName", "userId"],
         properties: {
@@ -14827,16 +14851,18 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   },
   "POST /api/v1/campaigns/{campaignId}/party-roll-requests": {
     parameters: [{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 1, maxLength: 160 } }],
-    requestBody: jsonRequestBody({ type: "object", required: ["rollId", "actorIds"], properties: {
-      rollId: idSchema, actorIds: { type: "array", items: idSchema, minItems: 1, maxItems: 100, uniqueItems: true },
-    } }),
+    requestBody: jsonRequestBody({ oneOf: [schemaRef("PartyRollCreate"), schemaRef("PartyRollClose")] }),
     responses: {
+      "200": jsonResponse("Closed or replayed party roll request ID", schemaRef("PartyRollReceipt")),
       "201": jsonResponse("Created or replayed party roll request ID", schemaRef("PartyRollReceipt")),
-      "409": jsonResponse("This key identifies a different party roll request", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Stale request or recipient, closed check or reused key", schemaRef("ErrorResponse")),
     },
   },
   "POST /api/v1/campaigns/{campaignId}/party-roll-requests/{requestId}/actors/{actorId}/roll": {
-    responses: { "200": jsonResponse("Recorded roll ID, including on retry", schemaRef("PartyRollReceipt")) },
+    responses: {
+      "200": jsonResponse("Recorded roll ID, including on retry", schemaRef("PartyRollReceipt")),
+      "409": jsonResponse("This request is closed or unavailable on the current sheet", schemaRef("ErrorResponse")),
+    },
   },
   "GET /api/v1/campaigns/{campaignId}/character-transfers": {
     responses: { "200": jsonResponse("Visible pending and resolved character transfers", arrayOf(schemaRef("CharacterTransfer"))) },

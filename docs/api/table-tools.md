@@ -4,6 +4,8 @@ Open **Table tools** in the Live Table header. The button shows unanswered quest
 
 ## At the table
 
+Use [**Party rolls**](./party-rolls.md) alongside Table tools for private group checks, optional instructions, difficulty targets and live results.
+
 - **Ready** lets the GM ask whether to keep playing. Each player can choose Ready or Wait and change that answer until the GM closes the check. Everyone sees the roster and named replies. Dismissing the check clears them.
 - **Polls** accepts a question and two to six choices. Named voting shows who picked each option. With **Conceal votes** selected, everyone sees the number of ballots, and only the voter sees their current choice. The GM closes the poll to reveal totals. Saving the results keeps the five most recent questions, options and totals for the table. The GM can clear that history.
 - **Timer** runs one shared countdown from one second through 24 hours. A GM can pause, resume, restart or clear it. Refreshing the browser or restarting the server preserves the deadline.

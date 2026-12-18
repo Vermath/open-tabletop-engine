@@ -17,6 +17,7 @@ export type { AudioCueCommand, AudioCueResult, AudioCueScene, AudioCueLayer, Tab
 export type { AmbientLayer, MapAmbience, SceneSoundZone, ZoneSound } from "@open-tabletop/api-contracts";
 import type { CharacterImportDraft, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
 export type { CharacterImportDraft, CharacterFile, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
+export type { PartyRollChallenge, PartyRollChoice, PartyRollClose, PartyRollCreate, PartyRollRequest } from "@open-tabletop/api-contracts";
 import type {
   Actor,
   ActorCalculationExplanation,
@@ -36,6 +37,8 @@ import type {
   CampaignSession,
   PartyRollRequest,
   PartyRollChoice,
+  PartyRollCreate,
+  PartyRollClose,
   TableRules,
   TableRuleCommand,
   TableTools,
@@ -3123,8 +3126,12 @@ export class OpenTabletopClient {
     return this.post(routes.tableTools(campaignId), command, { "Idempotency-Key": idempotencyKey });
   }
 
-  async requestPartyRoll(campaignId: string, input: { rollId: string; actorIds: string[] }, idempotencyKey: string): Promise<{ id: string }> {
+  async requestPartyRoll(campaignId: string, input: PartyRollCreate, idempotencyKey: string): Promise<{ id: string }> {
     return this.post(routes.partyRollRequests(campaignId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async closePartyRoll(campaignId: string, requestId: string, expectedUpdatedAt: string, idempotencyKey: string): Promise<{ id: string }> {
+    return this.post(routes.partyRollRequests(campaignId), { action: "close", requestId, expectedUpdatedAt } satisfies PartyRollClose, { "Idempotency-Key": idempotencyKey });
   }
 
   async answerPartyRoll(campaignId: string, requestId: string, actorId: string): Promise<{ id: string }> {

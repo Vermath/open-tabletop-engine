@@ -149,6 +149,7 @@ describe("returning to a live table", () => {
   it("shows the exact outstanding requests, explains history bounds and withholds content while reconnecting", () => {
     const context = fixture();
     expect(pendingChecks(context)).toEqual([{ id: "request", label: "Perception", actors: ["Wren"] }]);
+    expect(pendingChecks({ ...context, requests: context.requests.map((row) => ({ ...row, closedAt: after })) })).toEqual([]);
     expect(pendingChecks({ ...context, member: { ...seat, role: "gm" } })).toEqual([]);
     const view = project(context);
     const since = Date.parse(before);

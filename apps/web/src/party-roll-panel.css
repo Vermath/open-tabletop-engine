@@ -1,9 +1,9 @@
 .party-roll-control { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
-.party-roll-dialog { width: min(30rem, calc(100vw - 2rem)); max-height: 80dvh; overflow-y: auto; box-sizing: border-box; padding: 1rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--panel); color: inherit; }
+.party-roll-dialog { width: min(32rem, calc(100vw - 1.5rem)); max-height: 88dvh; overflow-y: auto; overflow-wrap: anywhere; box-sizing: border-box; padding: 1rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--panel); color: inherit; }
 .party-roll-dialog::backdrop { background: color-mix(in srgb, var(--color-black) 55%, transparent); }
 .party-roll-dialog header, .party-roll-roster li { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
 .party-roll-dialog h2, .party-roll-dialog h3, .party-roll-roster ul { margin: 0; }
-.party-roll-dialog form, .party-roll-dialog fieldset, .party-roll-dialog form > label { display: grid; gap: .55rem; }
+.party-roll-dialog form, .party-roll-dialog fieldset, .party-roll-dialog form > label, .party-roll-grid label { display: grid; gap: .55rem; min-width: 0; }
 .party-roll-dialog form { margin-block: .85rem; }
 .party-roll-dialog fieldset { border: 1px solid var(--line); border-radius: .4rem; }
 .party-roll-dialog .inline-check { display: flex; align-items: center; gap: .5rem; }
@@ -11,3 +11,19 @@
 .party-roll-roster { border-top: 1px solid var(--line); padding-top: .7rem; margin-top: .7rem; }
 .party-roll-roster ul { list-style: none; padding: 0; }
 .party-roll-roster li { padding: .3rem 0; }
+.party-roll-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: .6rem; }
+.party-roll-dialog :is(select, input) { min-width: 0; max-width: 100%; }
+.party-roll-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+.party-roll-actions > :first-child { margin-right: auto; }
+.party-roll-options { max-height: 24dvh; overflow: auto; }
+.party-roll-options label { min-height: 2.3rem; }
+.party-roll-options small, .party-roll-dialog form > small:not([role]) { color: var(--muted); }
+.party-roll-roster p { margin-block: .4rem; }
+.party-roll-roster strong { text-align: right; }
+.party-roll-progress { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .35rem; border-radius: .45rem; padding: .6rem; margin-block: .45rem; background: var(--panel-2); }
+.party-roll-progress progress { width: 100%; height: .5rem; accent-color: var(--accent); }
+.party-roll-progress small:empty { display: none; }
+@media (max-width: 420px) {
+  .party-roll-grid:has(label + label select) { grid-template-columns: 1fr; }
+  .party-roll-dialog :is(button, select, label.inline-check) { min-height: 2.5rem; }
+}
