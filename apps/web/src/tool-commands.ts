@@ -26,7 +26,7 @@ interface ToolContext {
 const panels = [
   ["actors", "Character sheet", "actors character party token stats inventory attacks health player"],
   ["combat", "Combat tracker", "initiative turn order rounds effects conditions rewards loot"],
-  ["chat", "Chat and dice", "rolls whisper history cards card decks tables dice odds"],
+  ["chat", "Chat and dice", "rolls whisper messages chat history"],
   ["compendium", "Compendium", "srd rules items spells classes monsters bestiary"],
   ["handouts", "Handout library", "handouts player documents pictures share"],
   ["journal", "Journal", "notes logs campaign entry lore"],
@@ -70,6 +70,7 @@ export function toolCommands(context: ToolContext): PaletteCommand[] {
 }
 
 interface WorkspaceTools extends ToolContext {
+  destinations?: PaletteCommand[];
   snapshot: Pick<Snapshot, "actors" | "journals" | "campaigns">;
   scenes: ReadonlyArray<{ id: string; name: string; folder?: string }>;
   workspaces: ReadonlyArray<{ id: WorkspaceMode; label: string }>;
@@ -93,7 +94,7 @@ interface WorkspaceTools extends ToolContext {
 /** Bind a command to the exact accessible record that supplied its label. */
 export function workspaceCommands(options: WorkspaceTools): PaletteCommand[] {
   const { snapshot, hasPermission, mode, rollAudience } = options;
-  const commands = toolCommands(options);
+  const commands = [...toolCommands(options), ...(options.destinations ?? [])];
   for (const workspace of options.workspaces) commands.push({
     id: "workspace:" + workspace.id, label: "Go to " + workspace.label, section: "Workspace",
     keywords: "workspace mode switch view", open: () => options.switchMode(workspace.id),

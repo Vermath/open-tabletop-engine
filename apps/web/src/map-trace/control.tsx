@@ -1,3 +1,4 @@
+import { usePaletteTarget } from "../palette-launch.js";
 import type { MapAsset, Scene } from "@open-tabletop/core";
 import { ScanLine } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
@@ -15,6 +16,7 @@ export function TraceMapControl({ scene, asset, disabled, onSave }: {
 }) {
   const [open, setOpen] = useState(false);
   const launcher = useRef<HTMLButtonElement>(null);
+  usePaletteTarget("trace-map", !disabled && canTraceImage(asset), () => setOpen(true));
   if (!canTraceImage(asset)) return null;
   return <>
     <button type="button" className="ghost-button" aria-haspopup="dialog" ref={launcher} disabled={disabled}

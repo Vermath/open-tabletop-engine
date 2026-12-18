@@ -5,6 +5,8 @@ import type { Actor } from "@open-tabletop/core";
 import { apiGet, type Snapshot } from "./api.js";
 import { blankCanvasDemoCampaignId } from "./blank-canvas-demo.js";
 import { errorMessage } from "./sheet-format.js";
+import { canExportCharacter } from "./actor-rails.js";
+import { usePaletteTarget } from "./palette-launch.js";
 
 export function CharacterExportControl({ actor, userId, members }: {
   actor: Actor;
@@ -15,10 +17,14 @@ export function CharacterExportControl({ actor, userId, members }: {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const permissions = members.find((member) => member.userId === userId)?.permissions;
-  const canExport = actor.campaignId !== blankCanvasDemoCampaignId && actor.type === "character"
-    && permissions?.includes("actor.read") && (permissions.includes("actor.readPrivate") || actor.ownerUserId === userId
-    || actor.permissions[userId]?.includes("actor.readPrivate"));
+  const permissions = members.find((member) => member.userId === userId && member.campaignId === actor.campaignId && member.active)?.permissions;
+  const canExport = actor.campaignId !== blankCanvasDemoCampaignId && canExportCharacter(actor, userId, permissions);
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  usePaletteTarget("sheet-export", canExport, () => {
+    if (!disclosure.current) return;
+    disclosure.current.open = true;
+    disclosure.current.querySelector("summary")?.focus();
+  });
   useEffect(() => () => request.current?.abort(), [actor.id, actor.campaignId, canExport, userId]);
   if (!canExport) return null;
 
@@ -45,7 +51,7 @@ export function CharacterExportControl({ actor, userId, members }: {
   }
 
   return (
-    <details className="actor-offline-sheet">
+    <details className="actor-offline-sheet" ref={disclosure}>
       <summary><FileJson size={15} aria-hidden="true" /> Export character</summary>
       <p>Take this character to another game. The file contains private stats, conditions and catalog references. Keep it safe.</p>
       <p>Notes, portraits, ownership, rulings and custom items stay here. Check the new sheet before play.</p>

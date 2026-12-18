@@ -1,3 +1,4 @@
+import { usePaletteTarget } from "../palette-launch.js";
 import type { PageClipResult } from "@open-tabletop/api-contracts/page-clip";
 import { ScanLine } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
@@ -15,6 +16,7 @@ type Props = {
 
 export function PhotoMapLauncher({ campaignId, campaignUpdatedAt, disabled, onImported, refresh }: Props) {
   const [open, setOpen] = useState(false);
+  usePaletteTarget("photo-map", !disabled, () => setOpen(true));
   return <>
     <button type="button" className="ghost-button" aria-haspopup="dialog" disabled={disabled} onClick={() => setOpen(true)}
       title={disabled ? "Save or discard scene edits first" : "Fit a square grid to a tilted photo or scan"}>

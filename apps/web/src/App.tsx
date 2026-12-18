@@ -63,6 +63,8 @@ import { useDiceMacros } from "./use-dice-macros.js";
 import { useDiceTray } from "./table-device.js";
 import { workspaceCommands } from "./tool-commands.js";
 import { palettePinKey, type PaletteCommand } from "./command-palette.js";
+import { PaletteLaunch, usePaletteLaunch } from "./palette-launch.js";
+import { paletteDestinations } from "./palette-destinations.js";
 import type { DesktopStatus } from "./desktop-api.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
 import { useTableOutbox } from "./use-table-outbox.js";
@@ -508,6 +510,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   useLayoutEffect(() => { sceneDraftDirtyRef.current = hasUnsavedSceneDraft; }, [hasUnsavedSceneDraft]);
   const activeSystemId = snapshot.systems.find((system) => system.active)?.id ?? selectedCampaign?.defaultSystemId;
   const selectedActor = actorForSelection(snapshot.actors, selectedActorId, selectedToken, activeSystemId);
+  const palette = usePaletteLaunch(JSON.stringify([campaignId, currentUserId, sessionTransportEpoch,
+    deviceSeat?.id, deviceSeat?.role, deviceSeat?.createdAt, sceneId, selectedActor?.id, selectedToken?.id]));
   const roster = useMemo(() => actorRoster(snapshot.actors, snapshot.tokens, selectedScene?.id, snapshot.assets),
     [snapshot.actors, snapshot.tokens, selectedScene?.id, snapshot.assets]);
   const { partyActors, adversaryActors } = roster;
@@ -1321,6 +1325,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const restoreTarget = tableFocusRestoreRef.current;
     tableFocusRestoreRef.current = null;
     setTableFocusMode(false);
+    if (commandPaletteOpen) return; // The destination owns focus.
     window.requestAnimationFrame(() => {
       if (restoreTarget?.isConnected && restoreTarget.offsetParent !== null) restoreTarget.focus();
       else tableFocusToggleRef.current?.focus();
@@ -3280,6 +3285,19 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       importCharacter: supportsCharacterFiles(activeSystemId) ? () => setCharacterImportOpen(true) : undefined,
       importMap: () => setUniversalVttImportOpen(true),
       macros: macroDesk.palette, formulas: savedDiceFormulas, rollAudience,
+      destinations: paletteDestinations({
+        mode: workspaceMode, seat: deviceSeat, snapshot, actor: selectedActor, token: selectedToken, scene: selectedScene, map: selectedMapAsset,
+        prep: canUsePrepWorkspace, editing: sceneEditDirty, canPreview: canPreviewPlayer, canManagePartyRolls,
+        open(target, { mode, tab }) {
+          if (workspaceMode !== mode && !selectWorkspaceMode(mode)) return;
+          if (mode === "manage" && !selectManageCategory("account")) return;
+          if (tableFocusMode && !tab) exitTableFocusMode();
+          liveLayout.setFullPanel(Boolean(tab && window.matchMedia("(max-width: 640px)").matches));
+          if (tab) selectInspectorTab(tab);
+          else if (mode !== "manage") showScene();
+          palette.request(target);
+        },
+      }),
       runMacro: (id) => void macroDesk.runPalette(id).catch(reportError),
       showPanel(mode, next) {
         if (workspaceMode !== mode && !selectWorkspaceMode(mode)) return;
@@ -3288,7 +3306,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       },
       openScene(id) {
         const destination = sceneSelectionDestination(workspaceMode, canManageScenes);
-        if (!selectScene(id)) return;
+        const filtered = !visibleScenes.some((scene) => scene.id === id);
+        if (!selectScene(id, filtered ? "all" : undefined)) return;
+        if (filtered) resetSceneFilters();
+        if (!destination.manageCategory) liveLayout.setFullPanel(false);
         if (destination.manageCategory) setManageCategory(destination.manageCategory);
         if (destination.workspaceMode !== workspaceMode) selectWorkspaceMode(destination.workspaceMode);
       },
@@ -3429,17 +3450,18 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const quickActions = (
     <div className="rail-quick-actions">
       {snapshot.session?.user && <button className="icon-button" type="button" aria-label={interfaceSounds.enabled ? "Mute interface sounds" : "Unmute interface sounds"} aria-pressed={interfaceSounds.enabled} onClick={toggleInterfaceSounds}><Music size={15} aria-hidden="true" /></button>}
-      <button className="icon-button" type="button" title="Command palette (Ctrl+K)" aria-label="Open command palette" onClick={() => setCommandPaletteOpen(true)}>
-        <Search size={15} />
-      </button>
       <button className="icon-button" type="button" title={themeTitle} aria-label="Switch color theme" onClick={toggleTheme}>
         {uiTheme === "midnight" ? <Moon size={15} /> : <Flame size={15} />}
+      </button>
+      <button className="command-palette-trigger" type="button" title="Find tools and records (Ctrl+K)" aria-label="Open command palette · Find tools"
+        aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" onClick={() => setCommandPaletteOpen(true)}>
+        <Search size={15} aria-hidden="true" /><span>Find tools</span><kbd aria-hidden="true">Ctrl K</kbd>
       </button>
     </div>
   );
 
   return (
-    <>
+    <PaletteLaunch.Provider value={palette.current}>
     {rollDamage.dialog}
     {reviewDialog}
     {boardImages.dialog}
@@ -4229,7 +4251,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       <ToastStack key={`${campaignId}:${currentUserId}`} toasts={toasts} onDismiss={dismissToast} />
     </main>
     {realtimeUiState === "syncing" && <RealtimeSyncGuard />}
-    </>
+    </PaletteLaunch.Provider>
   );
 }
 

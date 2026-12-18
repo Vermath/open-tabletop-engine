@@ -1,3 +1,4 @@
+import { usePaletteTarget } from "./palette-launch.js";
 import type { PartyRollClose, PartyRollRequest } from "@open-tabletop/api-contracts";
 import { Dices, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
@@ -97,6 +98,7 @@ export function PartyRollPanel({ campaignId, draftKey, canManage, requests, trun
     void mutate(requestPath, body, "party-close:" + entry.id + ":" + entry.updatedAt);
   }
 
+  usePaletteTarget("party-rolls", canManage || requests.length > 0, () => { setError(""); setOpen(true); });
   if (!canManage && !requests.length) return null;
   const first = pending[0];
   const needsReview = first && (first.entry.instruction || first.entry.challenge);

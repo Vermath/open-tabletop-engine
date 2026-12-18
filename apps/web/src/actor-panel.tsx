@@ -1,7 +1,8 @@
 import type { Actor, Combat, DeclarativeActorSheet as DeclarativeSheet, Item, MapAsset, Scene, Token, TokenLayer } from "@open-tabletop/core";
 import type { Dnd5eSrdSpellPreparationMutationResult } from "@open-tabletop/core";
 import { Boxes, Check, ChevronRight, ChevronUp, Crosshair, Dices, Eraser, Eye, FileText, Grip, Hand, LockKeyhole, MapPin, PencilLine, Pentagon, Plus, Shield, Swords, Timer, Upload, Users, WandSparkles, X, Zap } from "lucide-react";
-import { useEffect, useId, useMemo, useReducer, useRef, useState, type ComponentProps } from "react";
+import { useContext, useEffect, useId, useMemo, useReducer, useRef, useState, type ComponentProps } from "react";
+import { PaletteLaunch, usePaletteTarget } from "./palette-launch.js";
 import { apiGet, apiPost, type Snapshot } from "./api.js";
 import { isAdversaryActor } from "./actor-rails.js";
 import { ActorPortrait, actorIdentityLabel } from "./actor-identity.js";
@@ -217,6 +218,15 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
   const tokenAction = useRetryableAction(`${props.campaignId}:${props.actor?.id ?? "none"}:${props.token?.id ?? "none"}`);
   const [sheetView, setSheetView] = useState<(typeof sheetViews)[number]>("stats");
   const sheetPanelId = useId();
+  const launch = useContext(PaletteLaunch);
+  useEffect(() => {
+    // Let the export disclosure consume the request after its tab mounts.
+    if (launch?.target === "sheet-export") setSheetView("stats");
+  }, [launch]);
+  usePaletteTarget("sheet-actions", Boolean(props.actor), () => {
+    setSheetView("actions");
+    document.getElementById(sheetPanelId + "-actions")?.focus();
+  });
   const [loadoutSearch, setLoadoutSearch] = useState("");
   const [placementSearch, setPlacementSearch] = useState(props.initialPlacementSearch ?? "");
   const [loadoutFilter, setLoadoutFilter] = useState<ActorLoadoutFilter>("all");

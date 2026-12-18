@@ -1,3 +1,4 @@
+import { usePaletteTarget } from "./palette-launch.js";
 import { rollableTableLimits as limits, tableResultKey } from "@open-tabletop/api-contracts/rollable-table-draw";
 import type { RollableTable, RollableTableInput } from "@open-tabletop/core";
 import { ChartPie, Dices, LockKeyhole, Plus } from "lucide-react";
@@ -97,7 +98,13 @@ export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage
     if (matches.length === 1) select(matches[0]!.id);
     created.current = undefined;
   }, [tables, busy]);
-  if (!canManage && (!canDraw || !tables.length)) return null;
+  const summary = useRef<HTMLElement>(null);
+  const available = canManage || (canDraw && tables.length > 0);
+  usePaletteTarget("tables", available, () => {
+    onExpand(true);
+    summary.current?.focus();
+  });
+  if (!available) return null;
 
   function show(next?: Drawer, trigger?: HTMLButtonElement) {
     if (trigger) launcher.current = trigger;
@@ -125,7 +132,7 @@ export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage
   }
 
   return <details open={expanded} className="rollable-tables" onToggle={(event) => onExpand(event.currentTarget.open)}>
-    <summary>Rollable tables</summary>
+    <summary ref={summary}>Rollable tables</summary>
     <div className="rollable-table-controls">
       <fieldset disabled={busy || Boolean(drawer)}>
         {Boolean(tables.length) && <div className="rollable-pick">

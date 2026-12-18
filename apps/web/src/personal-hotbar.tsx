@@ -1,3 +1,4 @@
+import { usePaletteTarget } from "./palette-launch.js";
 import type { Actor, DeclarativeActorSheet, Item, PermissionName, RollableTable, Token } from "@open-tabletop/core";
 import { Backpack, BookOpen, Columns3, Map, MessageCircle, Pencil, Plus, Scan } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -51,6 +52,7 @@ export function PersonalHotbar(props: Props) {
   const [targetRequest, setTargetRequest] = useState<{ pin: ActorPin; sceneId: string }>();
   const [busy, setBusy] = useState(false);
   const [slotsOpen, setSlotsOpen] = useState(false);
+  usePaletteTarget("hotbar", !busy, () => setEditIndex(0));
   const toggle = useRef<HTMLButtonElement>(null);
   const pending = useRef(false);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);

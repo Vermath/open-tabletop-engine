@@ -1,3 +1,4 @@
+import { usePaletteTarget } from "./palette-launch.js";
 import { isSceneDaylight, isSceneWeather, type MapAsset, type Scene, type SceneDaylight, type SceneWeather } from "@open-tabletop/core";
 import { CloudFog, CloudRain, CloudRainWind, Flame, Pause, Play, Snowflake, Sun, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -33,6 +34,7 @@ export function SceneAtmosphere({ scene, asset, userId, onSave, lampMotion, canS
   const launcher = useRef<HTMLButtonElement>(null);
   const motion = Boolean(lampMotion) || mapHasMotion(scene, asset);
   const mode = useMapMotion(userId, motion || open);
+  usePaletteTarget("weather", Boolean(onSave), () => setOpen(true));
   if (!motion && !onSave) return null;
   const paused = mode !== "playing";
   const reduced = mode === "reduced";

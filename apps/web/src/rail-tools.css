@@ -1,6 +1,41 @@
 .rail-tools, .rail-tool-items { display: contents; }
 .rail .rail-tools-toggle, .rail-tool-items > .rail-quick-actions { display: none; }
 
+.command-palette-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 9px;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--line);
+  color: var(--paper);
+  background: var(--surface-2);
+  font-size: var(--type-body);
+  font-weight: 550;
+  white-space: nowrap;
+}
+.command-palette-trigger svg { color: var(--accent-strong); }
+.command-palette-trigger:is(:hover, :focus-visible) {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.command-palette-trigger kbd {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+}
+@media (min-width: 1041px) {
+  .rail .brand-block {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    row-gap: 7px;
+  }
+  .rail .brand-block > .rail-quick-actions { display: contents; }
+  .rail .brand-block .command-palette-trigger { grid-column: 1 / -1; }
+}
+
 /* The bar sizes itself. A campaign picker adds a full row only for members
    with several campaigns. The workspace gets the remaining height. */
 @media (max-width: 1040px) {
@@ -60,6 +95,8 @@
     box-shadow: var(--shadow-2);
   }
   .rail-play .rail-tool-items > .rail-quick-actions { display: flex; justify-content: space-around; }
+  .command-palette-trigger { min-height: 44px; flex: 1; justify-content: center; }
+  .command-palette-trigger kbd { display: none; }
   .rail-play .rail-tool-items .rail-quick-actions .icon-button { width: 44px; height: 44px; }
   .rail-play .rail-tool-items > button { min-height: 44px; }
   .rail-play .rail-tool-items > button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }

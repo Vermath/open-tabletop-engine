@@ -2,6 +2,7 @@ import { useRef } from "react";
 import type { CampaignMemberInfo, Snapshot } from "./api.js";
 import { DeferredPanel, LazyPartyRollPanel, LazyTableToolsPanel } from "./deferred-panels.js";
 import type { PartyRollHandle } from "./party-roll-panel.js";
+import { partyRollsForSeat } from "./party-roll-access.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
 import { TableEffects } from "./table-effects.js";
 import type { TableSignals } from "./table-signals.js";
@@ -32,15 +33,9 @@ interface LiveTableActionsProps {
 
 export function LiveTableActions({ snapshot, member, canManage, canRoll, onRefresh, onUpdate, table, sceneId, showMap, catchUp }: LiveTableActionsProps) {
   const party = useRef<PartyRollHandle>(null);
-  const { campaignId, userId, role } = member;
+  const { campaignId, userId } = member;
   const tools = snapshot.tableTools;
-  const requests = (snapshot.partyRollRequests ?? []).filter((entry) => entry.campaignId === campaignId).flatMap((entry) => {
-    if (canManage) return [entry];
-    if (role !== "player" || !canRoll) return [];
-    const recipients = entry.recipients.filter((row) => row.userId === userId && snapshot.actors.some((actor) =>
-      actor.campaignId === campaignId && actor.id === row.actorId && actor.type === "character" && actor.ownerUserId === userId));
-    return recipients.length ? [{ ...entry, recipients, challenge: entry.challenge?.audience === "recipients" ? entry.challenge : undefined }] : [];
-  });
+  const requests = partyRollsForSeat(snapshot, member, canManage, canRoll);
   const reactions = member.permissions.includes("chat.read");
   if (!reactions && !canManage && !requests.length && tools?.campaignId !== campaignId) return null;
   return <div className="live-table-actions" role="group" aria-label="Live table actions">

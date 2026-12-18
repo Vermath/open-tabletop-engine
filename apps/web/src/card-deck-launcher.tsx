@@ -1,3 +1,4 @@
+import { usePaletteTarget } from "./palette-launch.js";
 import type { CardDeck } from "@open-tabletop/core";
 import { Spade } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
@@ -18,6 +19,7 @@ export type CardDeckPanelProps = {
 
 export function CardDeckLauncher(props: CardDeckPanelProps) {
   const [open, setOpen] = useState(false);
+  usePaletteTarget("cards", props.canManage || props.decks.length > 0, () => setOpen(true));
   if (!props.canManage && !props.decks.length) return null;
   const count = props.canPlay ? props.decks.reduce((sum, deck) => sum + deck.hand.length, 0) : 0;
   return <>

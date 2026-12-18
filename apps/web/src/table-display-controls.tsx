@@ -1,3 +1,4 @@
+import { usePaletteTarget } from "./palette-launch.js";
 import type { TableDisplayBoard, TableDisplayResponse } from "@open-tabletop/api-contracts";
 import { Check, Crosshair, Eye, EyeOff, Focus, GripVertical, Maximize, Minus, Monitor, Plus, Ruler, Square, X } from "lucide-react";
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
@@ -88,6 +89,7 @@ function DisplaySession({ campaignId, visible, revision }: ControlsProps) {
     trigger.current?.focus();
   }
 
+  usePaletteTarget("table-display", visible, () => setPanelOpen(true));
   if (!visible) return null;
   return <>
     <button ref={trigger} type="button" className={`ai-agent-toggle table-display-launcher${panelOpen ? " active" : ""}`}
