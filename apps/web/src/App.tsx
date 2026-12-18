@@ -453,6 +453,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const selectedScene = workspaceMode === "prep" && !sceneSwitchTarget
     ? selectedSceneForWorldFilter(accessibleScenes, sceneId, selectedWorldId)
     : accessibleScenes.find((scene) => scene.id === sceneId) ?? accessibleScenes.find((scene) => scene.active) ?? accessibleScenes.find((scene) => scene.occupiedLevel);
+  const playingVault = launch.kind === "vault" && workspaceMode === "live" && selectedScene?.id === blankCanvasDemoSceneId;
+  const adventure = useVaultAdventure(playingVault ? selectedScene : undefined, snapshot);
   const sceneLibrary = useSceneLibrary({
     campaignId, sceneId, selectedScene, orderedScenes, accessibleScenes, workspaceMode, selectedWorldId,
     snapshotRef, runSharedMutation, refresh, hasPermission, setStatus, setSceneId
@@ -3760,8 +3762,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const contentWorkspace = workspaceMode === "prep" && ["sessions", "worlds", "handouts", "journal", "memory", "search", "compendium", "plugins"].includes(tab);
   const phonePanel = liveLayout.panelOnly && workspaceModeOptions.length === 2 && inspectorVisible;
   const sceneWorkspaceHidden = showTableWorkspace && ((contentWorkspace && !prepScenePreview) || shortPhone || phonePanel) && inspectorVisible;
-  const playingVault = launch.kind === "vault" && workspaceMode === "live" && selectedScene?.id === blankCanvasDemoSceneId;
-  const adventure = useVaultAdventure(playingVault ? selectedScene : undefined, snapshot);
   const showSceneTabs = workspaceMode !== "manage" && !sceneWorkspaceHidden && !(playingVault && accessibleScenes.length === 1);
   const showScenePrepControls = workspaceMode === "prep" && !sceneWorkspaceHidden;
   const prepOnMap = workspaceMode === "prep" && !sceneWorkspaceHidden && selectedScene;

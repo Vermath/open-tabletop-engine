@@ -47,6 +47,13 @@ describe("App shell architecture budget", () => {
     expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(5_080);
   });
 
+  it("runs every workspace hook before returning the loading or login screens", () => {
+    const start = appSource.indexOf("  if (sessionEntry) return");
+    expect(start).toBeGreaterThan(0);
+    const workspace = appSource.slice(start, appSource.indexOf("\n}", start));
+    expect(workspace.match(/\buse[A-Z]\w*\s*\(/g) ?? []).toEqual([]);
+  });
+
   it("keeps entry and authentication independent of the live tabletop", () => {
     const root = source("session-root.tsx");
     expect(root).toContain('() => import("./App.js")');
