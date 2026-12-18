@@ -7,7 +7,7 @@ import { createOwner, launchDesktop, startLocalRelay, watchForNote } from "./des
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expectCurrentCampaign } from "./table-seats.js";
 
-test("a player joins the desktop relay, recovers a private note and sees shared chat before the host stops at 200% zoom", async ({ page: player }) => {
+test("a player joins the desktop relay, recovers a private note and sees shared chat before the host stops at 200% zoom", async ({ page: player }, info) => {
   player.setDefaultTimeout(15_000);
   const root = await mkdtemp(join(tmpdir(), "otte-relay-"));
   const profile = join(root, "host");
@@ -78,6 +78,8 @@ test("a player joins the desktop relay, recovers a private note and sees shared 
       const note = book.getByRole("textbox", { name: "Personal note", exact: true });
       await player.getByRole("button", { name: "My notes", exact: true }).click();
       await expect(book).toContainText("This link can expire");
+      await note.fill(marker + " entry");
+      await book.getByRole("button", { name: "Add note", exact: true }).click();
       await note.fill(marker);
       await expect(book).toContainText("Draft saved on this device");
       await player.reload();
@@ -110,6 +112,30 @@ test("a player joins the desktop relay, recovers a private note and sees shared 
         const status = await fetch(origin + "/v1/tables/" + slug + "/status");
         return (await status.json() as { hostConnected: boolean }).hostConnected;
       }).toBe(false);
+
+      // The old link cannot reload the app. Work in the original tab can
+      // still be downloaded without a request to the host.
+      const previousLink = await player.context().newPage();
+      await previousLink.setViewportSize({ width: 360, height: 640 });
+      const offline = await previousLink.goto(invitation.href);
+      expect(offline?.status()).toBe(503);
+      await expect(previousLink.getByRole("heading", { name: "The host is offline" })).toBeVisible();
+      await expect(previousLink.getByRole("main")).toContainText("My notes → Files");
+      expect(await previousLink.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (process.env.OTTE_E2E_EVIDENCE === "true") await previousLink.screenshot({ path: info.outputPath("stopped-share.png") });
+      await previousLink.close();
+      await selectInspectorPanel(player, "Journal");
+      await player.getByRole("button", { name: "My notes", exact: true }).click();
+      await expect(note).toHaveValue(marker);
+      await book.getByRole("button", { name: "Files and storage" }).click();
+      const download = async (name: string) => {
+        const wait = player.waitForEvent("download");
+        await book.getByRole("button", { name, exact: true }).click();
+        return readFile(await (await wait).path(), "utf8");
+      };
+      expect(await download("Save draft file")).toBe(marker);
+      expect(await download("Save backup")).toContain(marker + " entry");
+      expect(leaks).toEqual([]);
     } finally {
       await app.close();
     }

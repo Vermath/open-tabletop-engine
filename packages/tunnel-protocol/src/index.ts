@@ -183,6 +183,11 @@ function safePath(record: Record<string, unknown>): string {
   return validateTunnelPath(stringField(record, "path"));
 }
 
+/** Paths that load the shared web application, relative to a table's mount. */
+export function isTableDocumentPath(path: string): boolean {
+  return /^\/(?:index\.html|join|reset-password)?(?:\?|$)/.test(path);
+}
+
 export function validateTunnelPath(path: unknown): string {
   if (typeof path !== "string" || path.length === 0)
     throw new Error("path must be a non-empty string");

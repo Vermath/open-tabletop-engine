@@ -68,7 +68,13 @@ describe("relay core", () => {
     for (let i = other.length; i < relayLimits.maxRequestsPerWindow; i++) {
       expect((await send("/api/v1/health")).status).toBe(204);
     }
-    expect((await send("/api/v1/health")).status).toBe(429);
+    const limited = await send("/api/v1/health");
+    expect(limited.status).toBe(429);
+    await expect(limited.json()).resolves.toMatchObject({ error: "rate_limited", message: expect.stringContaining("Try again") });
+    const page = await send("/join?invite=private-link", "GET", { accept: "text/html" });
+    expect(page.status).toBe(429);
+    expect(Number(page.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await page.text()).toContain("Too many requests");
   });
 
   it("rate-limits noisy relay callers by bounded time window", () => {
@@ -127,6 +133,27 @@ describe("relay core", () => {
     );
     expect(bearer.status).toBe(426);
     await expect(bearer.json()).resolves.toEqual({ error: "websocket_required" });
+  });
+
+  it.each([
+    ["unknown_table", 404, undefined],
+    ["table_expired", 410, { expiresAt: new Date(0).toISOString() }],
+    ["host_offline", 503, { expiresAt: new Date(8_000_000_000_000).toISOString() }],
+  ] as const)("offers a page only for HTML navigation when the share reports %s", async (error, status, table) => {
+    const state = { storage: { get: async () => table } } as unknown as DurableObjectState;
+    const tunnel = new TableTunnel(state, {} as RelayEnv);
+    const load = (path: string, accept = "text/html,application/xhtml+xml", method = "GET") => tunnel.fetch(
+      new Request("https://table.internal/http?path=" + encodeURIComponent(path), { method, headers: { accept } }));
+    for (const path of ["/", "/join?invite=private-link", "/index.html", "/?table-display"]) {
+      const document = await load(path);
+      expect(document.status).toBe(status);
+      expect(document.headers.get("content-type")).toContain("text/html");
+      expect(await document.text()).not.toContain("private-link");
+    }
+    for (const response of [await load("/api/v1/health"), await load("/assets/application.js"), await load("/join", "application/json"), await load("/", "text/html", "POST")]) {
+      expect(response.status).toBe(status);
+      await expect(response.json()).resolves.toEqual({ error });
+    }
   });
 
   it("reports closed host sockets as offline before attempting to proxy", async () => {

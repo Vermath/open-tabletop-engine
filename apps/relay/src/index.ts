@@ -1,4 +1,5 @@
-import { normalizeWebSocketCloseCode, parseTunnelFrameText, serializeTunnelFrame, validateTunnelPath, type TunnelFrame, type TunnelHeaders } from "@open-tabletop/tunnel-protocol";
+import { shareUnavailable } from "./share-unavailable.js";
+import { isTableDocumentPath, normalizeWebSocketCloseCode, parseTunnelFrameText, serializeTunnelFrame, validateTunnelPath, type TunnelFrame, type TunnelHeaders } from "@open-tabletop/tunnel-protocol";
 import { createRelayTable, hostTokenHash, MemoryRateLimiter, relayLimits, relayTableStatus, requestIp, verifyHostTokenHash, type RelayTableRecord } from "./relay-core.js";
 
 export interface RelayEnv {
@@ -39,11 +40,15 @@ const clientFile = /^\/t\/tbl_[A-Za-z0-9_-]{20,128}\/assets\/[A-Za-z0-9_.-]{1,12
 export default {
   async fetch(request: Request, env: RelayEnv): Promise<Response> {
     const url = new URL(request.url);
+    const tableMatch = /^\/t\/([^/]+)(\/.*)?$/.exec(url.pathname);
     const bundle = (request.method === "GET" || request.method === "HEAD")
       && !request.headers.has("upgrade") && clientFile.test(url.pathname);
     const rateLimit = (bundle ? clientFileLimiter : rateLimiter).check(requestIp(request));
     if (!rateLimit.allowed) {
-      return json({ error: "rate_limited" }, 429, { "retry-after": String(Math.ceil(rateLimit.retryAfterMs / 1000)) });
+      const seconds = Math.ceil(rateLimit.retryAfterMs / 1000);
+      if (tableMatch && wantsTableDocument(request, tableMatch[2] ?? "/")) return shareUnavailable("rate_limited", 429, seconds);
+      return json({ error: "rate_limited", message: `The relay is busy. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.` },
+        429, { "retry-after": String(seconds) });
     }
     if (request.method === "POST" && url.pathname === "/v1/tables") return createTable(request, env);
 
@@ -59,11 +64,11 @@ export default {
       return stub ? stub.fetch(new Request("https://table.internal/status")) : json({ error: "bad_table_slug" }, 400);
     }
 
-    const tableMatch = /^\/t\/([^/]+)(\/.*)?$/.exec(url.pathname);
     if (tableMatch) {
       const slug = tableMatch[1]!;
       const stub = maybeTableStub(env, slug);
-      if (!stub) return json({ error: "bad_table_slug" }, 400);
+      if (!stub) return wantsTableDocument(request, tableMatch[2] ?? "/")
+        ? shareUnavailable("unknown_table", 400) : json({ error: "bad_table_slug" }, 400);
       const localPath = `${tableMatch[2] ?? "/"}${url.search}`;
       const endpoint = request.headers.get("upgrade")?.toLowerCase() === "websocket" ? "/ws" : "/http";
       const proxied = doRequest(request, `${endpoint}?path=${encodeURIComponent(localPath)}`);
@@ -130,9 +135,9 @@ export class TableTunnel {
 
   private async proxyHttp(request: Request, path: string): Promise<Response> {
     const table = await this.table();
-    if (!table) return json({ error: "unknown_table" }, 404);
-    if (isExpired(table)) return json({ error: "table_expired" }, 410);
-    if (!this.hostConnected()) return json({ error: "host_offline" }, 503);
+    if (!table) return missingShare(request, path, "unknown_table", 404);
+    if (isExpired(table)) return missingShare(request, path, "table_expired", 410);
+    if (!this.hostConnected()) return missingShare(request, path, "host_offline", 503);
     let tunnelPath: string;
     try {
       tunnelPath = safeRelayPath(path);
@@ -166,7 +171,7 @@ export class TableTunnel {
       } catch {
         this.discardPendingHttpResponse(requestId, new RelayHttpResponseError(503, "host_offline", "Desktop host is not connected"));
         void responsePromise.catch(() => undefined);
-        return json({ error: "host_offline" }, 503);
+        return missingShare(request, path, "host_offline", 503);
       }
       try {
         return await responsePromise;
@@ -513,6 +518,15 @@ export function selectRelayWebSocketProtocol(value: string | null): string | und
 
 export function safeRelayPath(path: string): string {
   return validateTunnelPath(path);
+}
+
+function wantsTableDocument(request: Request, path: string) {
+  return request.method === "GET" && !request.headers.has("upgrade") && isTableDocumentPath(path)
+    && /(?:^|,)\s*text\/html\s*(?:[,;]|$)/i.test(request.headers.get("accept") ?? "");
+}
+
+function missingShare(request: Request, path: string, error: "unknown_table" | "table_expired" | "host_offline", status: number) {
+  return wantsTableDocument(request, path) ? shareUnavailable(error, status) : json({ error }, status);
 }
 
 function isExpired(table: StoredTable): boolean {
