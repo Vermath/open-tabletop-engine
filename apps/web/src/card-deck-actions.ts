@@ -19,7 +19,7 @@ function changeDeck(campaignId: string, userId: string, deckId: string, deck?: C
     const member = activeTableSeat(current, campaignId, userId);
     if (!member) return current;
     if (deck && (deck.campaignId !== campaignId || deck.viewerUserId !== userId || deck.id !== deckId)) return current;
-    if (deck && (deck.hand.length || deck.round?.phase === "choosing" && deck.round.choiceUpdatedAt)
+    if (deck && (deck.hand.length || deck.trades?.length || deck.round?.phase === "choosing" && deck.round.choiceUpdatedAt)
       && (!member.permissions.includes("dice.roll") || !member.permissions.includes("chat.write"))) return current;
     if (deck && (deck.contents || deck.visibility === "gm_only") && !member.permissions.includes("campaign.update")) return current;
     const decks = current.cardDecks ?? [];

@@ -2,7 +2,7 @@
 
 Open **Live Table → Chat → Card decks**. The badge counts cards in your hands across decks. If chat is pinned, unpin it to reach the full controls.
 
-This seat remembers your deck choice on this device. An active blind round opens first. A missing deck or a change between **Whole table** and **GMs only** asks you to choose again. The picker stores only the deck ID and its visibility. The campaign database keeps the hands, table, draw order and scores.
+This seat remembers your deck choice on this device. An active blind round opens first, followed by a trade that needs your choice. A missing deck or a change between **Whole table** and **GMs only** asks you to choose again. The picker stores only the deck ID and its visibility. The campaign database keeps hands, trades, table, draw order and scores.
 
 While building a **New deck**, you can close the editor and reopen it on the same device and seat to resume. The [device draft](chat-replies.md#recover-a-draft) saves the current design, including imported cards once you apply them. Switching to playing cards removes custom faces from the saved draft. Choose **Discard draft** to start over. **Create deck** moves the design into the campaign database and clears the draft. Edits to an existing deck, private hands, scores and draw order never enter device drafts.
 
@@ -13,7 +13,17 @@ While building a **New deck**, you can close the editor and reopen it on the sam
 3. Select a card in **Your hand** to play face up or down, pass privately to another player or discard privately. With a mouse, drag a card to either play area. The player who placed a card can take it back. The GM can use **Reveal all** for simultaneous bids.
 4. **Shuffle** mixes the remaining draw pile. **Recall** returns the selected pile, all hands or everything in play and shuffles again. Recall everything before changing faces or visibility.
 
-Only you receive your hand. Everyone who can view the deck sees seat counts, public faces and the backs of hidden cards. Even a GM sees no other hand. A public play or reveal leaves a chat message. A face-down play announces the move without a name for the card. A GM-only deck sends no chat messages. Deleting a deck leaves prior messages in place.
+Only you receive your hand. A trade lets you show a single card to another player. Everyone who can view the deck sees seat counts, public faces and the backs of hidden cards. Even a GM sees no other hand. A public play or reveal leaves a chat message. A face-down play announces the move without a name for the card. A GM-only deck sends no chat messages. Deleting a deck leaves prior messages in place.
+
+## Trade one card privately
+
+1. Choose a card in **Your hand**. Under **Give to**, pick another player with cards in the same deck. **Pass privately** gives them your card immediately. For a swap, choose **Offer trade**, check the card and player, then **Send offer**. They can now see that card.
+2. The recipient opens **Private trades**. They can **Decline trade** or select one **Return card** and choose **Offer return card**. Only the person who made the first offer receives this preview. Neither card has moved yet.
+3. The first player reviews both faces and chooses **Accept trade** to swap them together. If the deck changes, review the current offer again. Either player can cancel until the exchange. Cancel and start over to change a card.
+
+Each player can start one trade per deck. You can answer other offers with cards you haven't already offered. Playing, passing, discarding or recalling an offered card closes that trade. Starting a blind round closes all offers. Offers can wait for an offline player and survive a server restart with persistent storage. Losing access to the deck or changing campaign seats invalidates the offer. Portable copies start with empty hands and no offers.
+
+Trades stay out of chat. Other viewers can see that the deck updated. The audit identifies the acting account, and the host can access saved game data. A partner may remember a face after cancellation.
 
 ## Tell a story together
 
@@ -62,6 +72,17 @@ Every write requires a new `Idempotency-Key`. Retry a lost response with the sam
 An active member with `campaign.read` and `chat.read` can watch public decks. Playing requires `dice.roll` and `chat.write`. Managers with `campaign.update` can create, edit, delete, deal, recall, shuffle and reveal all. The server uses Fisher–Yates with cryptographic random integers. Audits summarize counts, revisions and the shuffle method without exposing the draw order.
 
 `snapshot.cardDecks` and `cardDeck.updated` use the same seat-specific view. Match `viewerUserId` and `campaignId`, ignore older revisions and replace the entire deck view. A `cardDeck.deleted` event removes a deck, including when a manager makes it private. Refresh after reconnecting or missing events.
+
+### Trade actions
+
+Send one action with the full deck revision. A participant's `trades` list includes `id`, `partnerUserId`, `role`, their own committed `yourCardId` and the partner's offered `theirFace` where available. The partner's card ID stays private. Other viewers receive no trade entry. An old retry receipt excludes a closed offer and never adds a later return card.
+
+| Action | Who | Input and effect |
+| --- | --- | --- |
+| `trade.offer` | Player with cards | `cardId` in your hand and another eligible `userId` with a card. Shares the chosen face with them. |
+| `trade.counter` | Recipient | `tradeId` and your `cardId`. Shares that face and fixes the pair. |
+| `trade.accept` | Original sender | `tradeId`. Exchanges both cards in their current hand positions and gives them fresh IDs. |
+| `trade.cancel` | Either participant | `tradeId`. Closes the offer with both hands unchanged. |
 
 ### Blind round actions
 

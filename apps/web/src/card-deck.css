@@ -276,7 +276,7 @@
   background: var(--surface-2);
   box-shadow: var(--shadow-1);
 }
-.deck-dealer .deck-line:last-child { justify-content: end; }
+.deck-dealer .deck-line:last-child, .deck-trades > .deck-line:last-child { justify-content: end; }
 .deck-recipients { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .deck-recipients label { min-height: 32px; overflow-wrap: anywhere; }
 .deck-inspector { grid-template-columns: 106px minmax(0, 1fr); align-items: center; }
@@ -284,6 +284,19 @@
 .deck-inspector .deck-line:first-child > div { flex: 1; min-width: 0; }
 .deck-inspector .deck-description { color: var(--paper); white-space: pre-wrap; }
 .deck-give select { max-width: 40%; }
+.deck-trades { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.deck-trades .icon-button { margin-left: auto; }
+.deck-trades select { width: 100%; }
+.deck-trade-pair, .deck-trade-card {
+  display: grid;
+  align-items: center;
+  gap: var(--space-2);
+}
+.deck-trade-pair { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.deck-trade-card { grid-template-columns: 64px minmax(0, 1fr); }
+.deck-trade-card .card-art { width: 100%; }
+.deck-trade-card :is(.deck-label, strong) { display: block; }
+.deck-trade-card p { font-size: var(--type-small); white-space: pre-wrap; }
 
 /* Deck builder */
 .deck-editor-fields { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: var(--space-5); }
@@ -344,6 +357,12 @@
   .deck-inspector .deck-line:not(:first-child), .deck-inspector .deck-description { grid-column: 1 / -1; }
   .deck-tray { gap: var(--space-2); }
   .deck-give select { flex: 1; max-width: none; }
+  .deck-give:has(button + button) select { flex-basis: 100%; }
+  .deck-trades { max-height: min(66dvh, 440px); }
+  .deck-trade-pair { align-items: start; }
+  .deck-trade-pair > svg { margin-top: var(--space-5); }
+  .deck-trade-card { grid-template-columns: minmax(0, 1fr); text-align: center; }
+  .deck-trade-card .card-art { width: 52px; justify-self: center; }
 }
 @media (max-width: 420px) {
   .deck-felt.deck-round { padding: var(--space-3); }

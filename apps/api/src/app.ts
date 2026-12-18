@@ -457,7 +457,7 @@ import { ruleManager, tableRulesForUser } from "./table-rules-preview.js";
 import { registerTableToolsRoutes } from "./table-tools-routes.js";
 import { tableToolsForEvent, tableToolsForUser } from "./table-tools.js";
 import { visibleRollableTables } from "./rollable-tables.js";
-import { broadcastCardDeckChanges, cardDeckEventForUser, cardDeckReplayAllowed, registerCardDeckRoutes } from "./card-deck-routes.js";
+import { broadcastCardDeckChanges, cardDeckEventForUser, cardDeckReplayBody, registerCardDeckRoutes } from "./card-deck-routes.js";
 import { visibleCardDecks } from "./card-deck.js";
 import { registerCampaignSessionRoutes } from "./campaign-session-routes.js";
 import { registerCampaignWebhookRoutes } from "./campaign-webhook-routes.js";
@@ -17119,7 +17119,8 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     }
     const authorizationHash = idempotencyAuthorizationHash(store, request.headers, record.userId);
     if (!authorizationHash || authorizationHash !== record.authorizationHash) return false;
-    if (record.userId && !cardDeckReplayAllowed(store, request, record.userId)) return false;
+    const replayBody = record.userId ? cardDeckReplayBody(store, request, record.userId, record.responseBody) : record.responseBody;
+    if (replayBody === false) return false;
     if (record.userId && !calculationOverrideReplayAllowed(store, request, record.userId)) return false;
     const reviewDenial = record.userId && actorReviewReplayDenial(store, request, record.userId);
     if (reviewDenial) {
@@ -17137,7 +17138,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     const creatureData = record.contentType?.includes("json") && request.routeOptions.url?.includes("/controlled-creatures");
     const undoData = request.routeOptions.url === "/api/v1/campaigns/:campaignId/dnd/rules-mutations/:mutationId/undo";
     const vitalsData = request.routeOptions.url?.endsWith("/combat-vitals");
-    let responseBody: unknown = record.responseBody;
+    let responseBody: unknown = replayBody;
     if (record.userId && (sceneData || creatureData || undoData || vitalsData)) {
       const parsed = JSON.parse(record.responseBody);
       responseBody = creatureData && Array.isArray(parsed?.actors) && Array.isArray(parsed?.records)

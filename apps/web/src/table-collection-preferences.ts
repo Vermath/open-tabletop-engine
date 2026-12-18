@@ -1,5 +1,5 @@
 import { rollableTableLimits } from "@open-tabletop/api-contracts/rollable-table-draw";
-import type { CardDeck, RollableTable } from "@open-tabletop/core";
+import type { CardDeck, CardDeckTrade, RollableTable } from "@open-tabletop/core";
 
 // Visibility binds the selection to the version of the audience the user saw.
 // Always derive the draw audience and available actions from current records.
@@ -18,10 +18,14 @@ export function matchingChoice<T extends CollectionChoice>(items: T[], saved?: C
   return saved ? items.find((item) => item.id === saved.id && item.visibility === saved.visibility) : undefined;
 }
 
-/** Pick up a live round first, without saving a hand, its size or an automatic selection. */
+export function tradeNeedsAnswer(trade: CardDeckTrade) {
+  return trade.role === "sender" ? Boolean(trade.theirFace) : !trade.yourCardId;
+}
+
+/** Pick up a live round or pending choice first. Neither a hand nor an automatic selection is stored. */
 export function openingDeck(decks: CardDeck[], saved: CollectionChoice | null) {
-  const round = decks.find((deck) => deck.round);
-  if (round) return choice(round);
+  const active = decks.find((deck) => deck.round) ?? decks.find((deck) => deck.trades?.some(tradeNeedsAnswer));
+  if (active) return choice(active);
   if (saved) return saved;
   const initial = decks.find((deck) => deck.hand.length) ?? decks[0];
   return initial && choice(initial);

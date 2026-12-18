@@ -4,9 +4,10 @@ import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CampaignArchive, CardDeck, CardDeckAction, CardDeckInput, EngineEvent, StoredCardGame } from "@open-tabletop/core";
+import { makeArchive } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
-import { cardFaces, shuffleCards } from "./card-deck.js";
+import { cardFaces, restoreCardDeck, shuffleCards } from "./card-deck.js";
 import { activeCampaignSeat } from "./campaign-seat.js";
 import { readCardDeckInput } from "./card-deck-validation.js";
 import { MemoryStateStore, type StateStore } from "./store.js";
@@ -400,6 +401,151 @@ describe("card deck rules", () => {
       expect(publicDeck.drawCount).toBe(3);
       expect(publicDeck.scores).toBeUndefined();
       expect(publicDeck.round).toBeUndefined();
+    } finally {
+      await h.app.close();
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("shows only the two offered faces to the two seats and exchanges fresh IDs after both agree", async () => {
+    const { app, store, create, act, view, listen, success } = await harness();
+    const watch = await listen(observer), receive = await listen(other);
+    try {
+      const deck = await success(create());
+      await success(act(deck, { type: "deal", count: 2, userIds: [player, other] }));
+      const before = (await view(player))[0]!, recipient = (await view(other))[0]!;
+      const [first, spare] = before.hand, [second, untouched] = recipient.hand;
+      const baseline = store.state.chat.length;
+      const offer = { type: "trade.offer", userId: other, cardId: first!.id } as const;
+      for (const userId of [gm, player, observer, "missing"]) {
+        expect((await act(before, { ...offer, userId }, player)).statusCode).toBe(400);
+      }
+      expect((await act(before, { ...offer, cardId: second!.id }, player)).statusCode).toBe(404);
+      const sent = await success(act(before, offer, player, "private-offer"));
+      const tradeId = sent.trades![0]!.id;
+      expect(sent.trades).toEqual([{ id: tradeId, role: "sender", partnerUserId: other, yourCardId: first!.id }]);
+      expect((await act(sent, { ...offer, cardId: spare!.id }, player)).statusCode).toBe(409);
+      const request = (await view(other))[0]!;
+      expect(request.trades).toEqual([{ id: tradeId, role: "recipient", partnerUserId: player, theirFace: first!.face }]);
+      expect(JSON.stringify(request)).not.toContain(spare!.face.name);
+      expect(JSON.stringify(request)).not.toContain(first!.id);
+      await expect.poll(() => receive.events.at(-1)?.payload).toEqual(request);
+      const accept = { type: "trade.accept", tradeId } as const;
+      expect((await act(sent, accept, player)).statusCode).toBe(409);
+      const counter = { type: "trade.counter", tradeId, cardId: second!.id } as const;
+      expect((await act(before, counter, other)).statusCode).toBe(409);
+      expect((await act(sent, { ...counter, cardId: spare!.id }, other)).statusCode).toBe(404);
+      const answer = () => act(sent, counter, other, "return-once");
+      const offered = await success(answer());
+      expect(offered.trades![0]!.yourCardId).toBe(second!.id);
+      expect((await act(offered, { ...counter, cardId: untouched!.id }, other)).statusCode).toBe(409);
+      expect((await act(offered, accept, other)).statusCode).toBe(404);
+      expect((await act(offered, accept, gm)).statusCode).toBe(404);
+      expect((await act(offered, { type: "trade.cancel", tradeId }, gm)).statusCode).toBe(404);
+      expect((await act(sent, accept, player)).statusCode).toBe(409);
+      const final = (await view(player))[0]!;
+      expect(final.trades).toEqual([{ ...sent.trades![0], theirFace: second!.face }]);
+      expect(JSON.stringify(final)).not.toContain(untouched!.face.name);
+      expect(JSON.stringify(final)).not.toContain(second!.id);
+      const previous = await success(act(before, offer, player, "private-offer"));
+      expect(previous.trades).toEqual(sent.trades);
+      await expect.poll(() => watch.events.at(-1)?.payload).toMatchObject({ updatedAt: offered.updatedAt });
+      for (const event of watch.events.slice(-2)) expect(event.actorUserId).toBeUndefined();
+      for (const row of [watch.events, await view(gm), store.state.auditLogs]) {
+        const payload = JSON.stringify(row);
+        for (const card of [first!, second!]) {
+          expect(payload).not.toContain(card.id);
+          expect(payload).not.toContain(card.face.name);
+        }
+        expect(payload).not.toContain(tradeId);
+      }
+      const swapped = await success(act(final, accept, player));
+      const swappedOther = (await view(other))[0]!;
+      expect(swapped.trades).toBeUndefined();
+      expect(swapped.handCounts).toEqual(before.handCounts);
+      expect(swapped.hand).toEqual([{ id: expect.any(String), face: second!.face }, spare]);
+      expect(swappedOther.hand).toEqual([{ id: expect.any(String), face: first!.face }, untouched]);
+      for (const id of [first!.id, second!.id]) {
+        expect(JSON.stringify([swapped, swappedOther])).not.toContain(id);
+      }
+      const replay = await answer();
+      expect(replay.headers["idempotency-replayed"]).toBe("true");
+      expect(replay.body).not.toContain(tradeId);
+      expect(replay.body).not.toContain(first!.face.name);
+      expect(store.state.chat).toHaveLength(baseline);
+      expect((await act(swapped, accept, player)).statusCode).toBe(404);
+      verifyCards(store.state.cardDecks[0]!.game!, deck.size);
+    } finally { watch.close(); receive.close(); await app.close(); }
+  });
+
+  it("cancels either way, retires trades on a moved card, role change, blind round or recall, and strips archive links", async () => {
+    const { app, store, create, act, view, success } = await harness();
+    try {
+      const deck = await success(create());
+      await success(act(deck, { type: "deal", count: 2, userIds: [player, other] }));
+      const mine = (await view(player))[0]!.hand;
+      const offer = async () => success(act((await view(player))[0]!, { type: "trade.offer", cardId: mine[0]!.id, userId: other }, player));
+      for (const side of [player, other]) {
+        const sent = await offer();
+        const end = await success(act(sent, { type: "trade.cancel", tradeId: sent.trades![0]!.id }, side));
+        expect(end.trades).toBeUndefined();
+        expect((await view(player))[0]!.hand).toEqual(mine);
+      }
+      const submitted = await offer();
+      const archived = makeArchive(store.state, deck.campaignId).data.cardDecks[0]!;
+      expect(archived.game).toBeUndefined();
+      expect(JSON.stringify(archived)).not.toContain(submitted.trades![0]!.id);
+      expect(restoreCardDeck(archived).game?.trades).toBeUndefined();
+      const member = store.state.members.find((item) => item.userId === other)!;
+      member.role = "observer";
+      store.save();
+      store.flush?.();
+      expect((await view(player))[0]!.trades).toBeUndefined();
+      expect((await view(other))[0]!.trades).toBeUndefined();
+      member.role = "player";
+      member.id = "replacement-seat";
+      store.save();
+      store.flush?.();
+      expect((await view(other))[0]!.trades).toBeUndefined();
+      const started = await success(act(await offer(), { type: "round.start", prompt: "A new hand?" }));
+      expect(store.state.cardDecks[0]!.game?.trades).toBeUndefined();
+      await success(act(started, { type: "round.close" }));
+      const give = await success(act(await offer(), { type: "give", cardId: mine[0]!.id, userId: other }, player));
+      expect(give.trades).toBeUndefined();
+      const sent = await success(act(give, { type: "trade.offer", userId: other, cardId: mine[1]!.id }, player));
+      await success(act(sent, { type: "recall", from: "hands" }));
+      expect(store.state.cardDecks[0]!.game?.trades).toBeUndefined();
+      verifyCards(store.state.cardDecks[0]!.game!, deck.size);
+    } finally { await app.close(); }
+  });
+
+  it("keeps consent across a SQLite restart and exchanges the exact pair only once", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "otte-trade-"));
+    const path = join(dir, "deck.sqlite");
+    let db = new SqliteStateStore(path, { seedDemo: true });
+    let h = await harness(db);
+    try {
+      const deck = await h.success(h.create());
+      const dealt = await h.success(h.act(deck, { type: "deal", count: 1, userIds: [gm, player] }));
+      const offered = await h.success(h.act(dealt, { type: "trade.offer", cardId: dealt.hand[0]!.id, userId: player }));
+      const tradeId = offered.trades![0]!.id;
+      const received = (await h.view(player))[0]!;
+      const ready = await h.success(h.act(received, { type: "trade.counter", tradeId, cardId: received.hand[0]!.id }, player));
+      await h.app.close();
+      db.close();
+      db = new SqliteStateStore(path, { seedDemo: false });
+      h = await harness(db);
+      expect((await h.view(player))[0]).toEqual(ready);
+      const current = (await h.view(gm))[0]!;
+      expect(current.trades![0]!.theirFace).toEqual(received.hand[0]!.face);
+      const accept = () => h.act(current, { type: "trade.accept", tradeId }, gm, "trade-once");
+      const [first, second] = await Promise.all([h.success(accept()), h.success(accept())]);
+      expect(second).toEqual(first);
+      expect(first.hand[0]!.face).toEqual(received.hand[0]!.face);
+      expect((await h.view(player))[0]!.hand[0]!.face).toEqual(dealt.hand[0]!.face);
+      expect(db.state.cardDecks[0]!.game?.trades).toBeUndefined();
+      verifyCards(db.state.cardDecks[0]!.game!, deck.size);
     } finally {
       await h.app.close();
       db.close();

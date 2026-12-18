@@ -2240,6 +2240,11 @@ export type CardDeckRound =
   | { phase: "choosing"; prompt: string; answerCount: number; choiceUpdatedAt?: string; selectedCardId?: ID }
   | { phase: "revealed"; prompt: string; answers: Array<{ id: ID; face: CardFace }>; winner?: { answerId: ID; userId: ID } };
 
+/** Only a participant can see the offered face. A partner's hand IDs stay private. */
+export type CardDeckTrade =
+  | { id: ID; role: "sender"; partnerUserId: ID; yourCardId: ID; theirFace?: CardFace }
+  | { id: ID; role: "recipient"; partnerUserId: ID; yourCardId?: ID; theirFace: CardFace };
+
 /** Seat-specific view. A hidden card has no face or link to its position in the definition. */
 export interface CardDeck extends CardDeckSettings, Timestamps {
   id: ID;
@@ -2255,6 +2260,7 @@ export interface CardDeck extends CardDeckSettings, Timestamps {
   table: Array<{ id: ID; userId: ID; face?: CardFace }>;
   discard: Array<{ id: ID; face?: CardFace }>;
   round?: CardDeckRound;
+  trades?: CardDeckTrade[];
   scores?: Array<{ userId: ID; points: number }>;
 }
 
@@ -2267,8 +2273,15 @@ export type CardDeckRoundAction =
   | { type: "round.close" }
   | { type: "round.resetScores" };
 
+export type CardDeckTradeAction =
+  | { type: "trade.offer"; cardId: ID; userId: ID }
+  | { type: "trade.counter"; tradeId: ID; cardId: ID }
+  | { type: "trade.accept"; tradeId: ID }
+  | { type: "trade.cancel"; tradeId: ID };
+
 export type CardDeckAction =
   | CardDeckRoundAction
+  | CardDeckTradeAction
   | { type: "edit"; input: CardDeckInput }
   | { type: "shuffle" }
   | { type: "recall"; from: "all" | "table" | "discard" | "hands" }
@@ -2292,6 +2305,11 @@ export interface StoredCardGame {
   hands: Array<{ userId: ID; cards: Array<{ id: ID; position: number }> }>;
   table: Array<{ id: ID; userId: ID; position: number; faceDown: boolean }>;
   discard: Array<{ id: ID; position: number; faceDown: boolean }>;
+  trades?: Array<{
+    id: ID;
+    sender: { userId: ID; seat: string; cardId: ID };
+    recipient: { userId: ID; seat: string; cardId?: ID };
+  }>;
   round?:
     | { phase: "choosing"; prompt: string; startedAt: string; choices: Array<{ userId: ID; updatedAt: string; cardId?: ID }> }
     | { phase: "revealed"; prompt: string; answers: Array<{ id: ID; position: number; userId: ID }>; winnerId?: ID };

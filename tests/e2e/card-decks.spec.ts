@@ -138,6 +138,77 @@ test("two seats deal, pass, play blind, reveal, discard and recover their privat
   }
 });
 
+test("a phone player and GM privately trade only the offered cards after a fresh review", async ({ page, browser, baseURL }, info) => {
+  test.setTimeout(120_000);
+  const phone = await browser.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL! },
+    viewport: { width: 390, height: 844 }, reducedMotion: "reduce", hasTouch: true });
+  const peer = await phone.newPage();
+  const gm = cards(page), player = cards(peer);
+  const name = "Market day " + randomUUID().slice(0, 6);
+  const headers = () => ({ "idempotency-key": randomUUID() });
+  try {
+    await page.setViewportSize({ width: 1366, height: 850 });
+    await tableSeat(page, "gm");
+    const created = await page.request.post(collection, { headers: headers(), data: {
+      name, visibility: "public", allowPlayerDraw: false, back: "jade", contents: { kind: "standard", jokers: false },
+    } });
+    expect(created.ok(), await created.text()).toBe(true);
+    const { id, updatedAt } = await created.json();
+    const deal = await page.request.post(collection + "/" + id + "/actions", { headers: headers(),
+      data: { expectedUpdatedAt: updatedAt, action: { type: "deal", count: 2, userIds: ["usr_demo_gm", "usr_demo_player"] } } });
+    expect(deal.ok(), await deal.text()).toBe(true);
+    const { hand } = await deal.json();
+    await tableSeat(peer, "player");
+    await selectInspectorPanel(page, "Chat");
+    await peer.getByRole("button", { name: "Chat · full screen" }).click();
+    await gm.open();
+    await gm.deck.selectOption(id);
+    await player.open();
+    await player.deck.selectOption(id);
+    await expect(player.hand).toHaveCount(2);
+    const offered = await player.hand.first().getAttribute("aria-label");
+    const retained = await player.hand.last().getAttribute("aria-label");
+    await player.hand.first().click();
+    await player.dialog.getByLabel("Give to").selectOption({ label: "Demo GM" });
+    await expect(player.button("Pass privately")).toBeEnabled();
+    await player.button("Offer trade").click();
+    await expect(player.dialog.getByRole("region", { name: "Offer a trade" })).toContainText(offered!);
+    await expect(gm.button("Private trades · 1")).toHaveCount(0);
+    await player.button("Send offer").click();
+    await player.button("Private trades · 1").click();
+    await expect(player.dialog).toContainText("Waiting for Demo GM");
+    await gm.button("Private trades · 1").click();
+    const review = gm.dialog.getByRole("region", { name: "Private trades" });
+    await expect(review).toContainText(offered!);
+    await expect(gm.dialog).not.toContainText(retained!);
+    await expect(gm.button("Offer return card")).toBeDisabled();
+    await review.getByRole("combobox", { name: "Return card" }).selectOption(hand[0].id);
+    await capture(page, info, "trade-response");
+    await gm.button("Offer return card").click();
+    await expect(player.button("Review current trade")).toBeVisible();
+    await expect(player.button("Accept trade")).toHaveCount(0);
+    await expect(player.hand.first()).toHaveAttribute("aria-label", offered!);
+    await player.button("Review current trade").click();
+    await expect(player.dialog).toContainText(hand[0].face.name);
+    await expect(player.dialog).not.toContainText(hand[1].face.name);
+    await expect(gm.hand.first()).toHaveAttribute("aria-label", hand[0].face.name);
+    await checkWidth(player.dialog);
+    await capture(peer, info, "trade-review-phone");
+    await player.button("Accept trade").click();
+    await expect(player.hand.first()).toHaveAttribute("aria-label", hand[0].face.name);
+    await expect(gm.hand.first()).toHaveAttribute("aria-label", offered!);
+    await expect(player.hand.last()).toHaveAttribute("aria-label", retained!);
+    await expect(gm.hand.last()).toHaveAttribute("aria-label", hand[1].face.name);
+    await expect(gm.button("Private trades · 1")).toHaveCount(0);
+    await gm.button("Recall").click();
+    await gm.button("Recall and shuffle").click();
+    await expect(gm.hand).toHaveCount(0);
+    await gm.remove();
+    await page.keyboard.press("Escape");
+    await expect(page.getByLabel("Chat messages")).not.toContainText(name);
+  } finally { await phone.close(); }
+});
+
 test("a blind story round keeps concurrent choices private and lets a phone player reconnect for the reveal", async ({ page, browser, baseURL }, info) => {
   test.setTimeout(110_000);
   const phone = await browser.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL! }, viewport: { width: 375, height: 770 }, reducedMotion: "reduce" });

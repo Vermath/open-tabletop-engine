@@ -275,6 +275,8 @@ export type {
   CardDeck,
   CardDeckRound,
   CardDeckRoundAction,
+  CardDeckTrade,
+  CardDeckTradeAction,
   CardDeckAction,
   CardDeckActionRequest,
   StoredCardGame,

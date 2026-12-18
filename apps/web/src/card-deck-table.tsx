@@ -1,10 +1,11 @@
 import type { CardDeck, CardFace } from "@open-tabletop/core";
-import { ArrowDownUp, Check, Eye, Feather, Layers, LockKeyhole, Spade } from "lucide-react";
+import { ArrowDownUp, ArrowLeftRight, Check, Eye, Feather, Layers, LockKeyhole, Spade } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { CardControls, CountPicker, DealerControls, DeckTools, playingSeats, type CardAction, type CardSelection, type DeckTool } from "./card-deck-controls.js";
 import type { CardDeckPanelProps } from "./card-deck-launcher.js";
 import { CardArt } from "./card-deck-art.js";
 import { BlindRound, RoundScores, RoundSetup } from "./card-deck-round.js";
+import { TradeReview } from "./card-deck-trade.js";
 
 type TableProps = Pick<CardDeckPanelProps, "members" | "canManage" | "canPlay"> & {
   deck: CardDeck;
@@ -23,20 +24,21 @@ export function CardTable({ deck, members, canManage, canPlay, busy, act, status
   const [count, setCount] = useState(1);
   const [sorted, sort] = useState(false);
   const [discard, showDiscard] = useState(false);
-  const [tray, open] = useState<CardSelection | DeckTool | "round">();
+  const [tray, open] = useState<CardSelection | DeckTool | "round" | "trades">();
   const [dragged, drag] = useState<string>();
   const area = useRef<HTMLDivElement>(null);
   const selection = typeof tray === "object" ? tray : undefined;
   useLayoutEffect(() => {
     if (selection) area.current?.querySelector(".deck-card[aria-pressed=true]")?.scrollIntoView({ block: "nearest" });
   }, [selection]);
-  const tool = typeof tray === "string" && tray !== "round" ? tray : undefined;
+  const tool = typeof tray === "string" && tray !== "round" && tray !== "trades" ? tray : undefined;
   const seats = playingSeats(deck, members);
   const hand = sorted ? [...deck.hand].sort((a, b) => sortKey(a.face).localeCompare(sortKey(b.face))) : deck.hand;
   const canDraw = canPlay && (canManage || deck.allowPlayerDraw);
   const place = discard && deck.discard.length ? "discard" : "table";
   const cards = place === "discard" ? [...deck.discard].reverse() : deck.table;
   const names = new Map(members.filter((member) => member.campaignId === deck.campaignId).map(({ user }) => [user.id, user.displayName]));
+  for (const seat of seats) names.set(seat.id, seat.name);
   const name = (id: string) => id === deck.viewerUserId ? "You" : names.get(id) ?? "Former player";
   const close = () => open(undefined);
   const controls = { deck, seats, act, busy, close };
@@ -68,6 +70,10 @@ export function CardTable({ deck, members, canManage, canPlay, busy, act, status
           <button type="button" className="ghost-button" disabled={busy} aria-expanded={tray === "round"}
             onClick={() => open(tray === "round" ? undefined : "round")}><Feather size={15} aria-hidden="true" /> Blind round</button>
         </div>}
+        {canPlay && Boolean(deck.trades?.length) && <button type="button" className="ghost-button" disabled={busy}
+          aria-expanded={tray === "trades"} onClick={() => open(tray === "trades" ? undefined : "trades")}>
+          <ArrowLeftRight size={15} aria-hidden="true" /> Private trades · {deck.trades?.length}
+        </button>}
         <span role="status">{busy ? "Saving…" : status ? <><Check size={14} /> {status}</> :
           deck.visibility === "public" ? "Plays and reveals go to chat" : "GM only · No chat messages"}</span>
       </div>
@@ -121,7 +127,7 @@ export function CardTable({ deck, members, canManage, canPlay, busy, act, status
       {canPlay && <section className="deck-hand" aria-label="Your hand">
         <div className="deck-line">
           <h3>Your hand <span aria-live="polite">{hand.length}</span></h3>
-          <span><LockKeyhole size={13} /> Only you</span>
+          <span><LockKeyhole size={13} /> {deck.trades?.some((trade) => trade.yourCardId) ? "Offers shared privately" : "Only you"}</span>
           {hand.length > 1 && <button type="button" className="ghost-button" aria-pressed={sorted} onClick={() => sort(!sorted)}>
             <ArrowDownUp size={14} /> {sorted ? "Draw order" : deck.kind === "custom" ? "Sort by name" : "Sort by suit"}
           </button>}
@@ -133,6 +139,7 @@ export function CardTable({ deck, members, canManage, canPlay, busy, act, status
     </div>
     {tool && canManage && <DealerControls key={tool} {...controls} tool={tool} />}
     {tray === "round" && canManage && <RoundSetup {...controls} />}
+    {tray === "trades" && canPlay && <TradeReview {...controls} name={name} />}
     {selection && <CardControls key={selection.id} {...controls} selection={selection} canManage={canManage} canPlay={canPlay} />}
   </div>;
 }

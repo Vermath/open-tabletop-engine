@@ -17,6 +17,7 @@ const messages: Record<CardDeckAction["type"], string> = {
   "round.start": "Blind round open", "round.choose": "Answer saved", "round.withdraw": "Answer withdrawn",
   "round.reveal": "Answers shuffled and revealed", "round.award": "Point awarded",
   "round.close": "Round closed", "round.resetScores": "Scores cleared",
+  "trade.offer": "Trade offered", "trade.counter": "Return card offered", "trade.accept": "Cards exchanged", "trade.cancel": "Trade closed",
 };
 
 export default function CardDeckDialog({ decks, members, canManage, canPlay, mutate, close, draftKey, choiceKey }: CardDeckPanelProps & { close(): void }) {
@@ -78,7 +79,10 @@ export default function CardDeckDialog({ decks, members, canManage, canPlay, mut
         if (next) { reset(); select(next); }
       }}>
         {!deck && <option value="" disabled>Choose a deck</option>}
-        {decks.map((item) => <option key={item.id} value={item.id}>{item.name}{item.round ? " · Blind round" : ""}{item.hand.length ? " · " + item.hand.length + " in hand" : ""}{item.visibility === "gm_only" ? " · GM" : ""}</option>)}
+        {decks.map((item) => <option key={item.id} value={item.id}>
+          {item.name}{item.round ? " · Blind round" : ""}{item.trades?.length ? " · Trade" : ""}
+          {item.hand.length ? " · " + item.hand.length + " in hand" : ""}{item.visibility === "gm_only" ? " · GM" : ""}
+        </option>)}
       </select>}
       {!editor && canManage && <div className="deck-line">
         {deck?.contents && !deck.round && <button className="ghost-button" type="button" disabled={busy} onClick={() => { reset(); edit(deck); }}><Pencil size={14} /> Edit deck</button>}

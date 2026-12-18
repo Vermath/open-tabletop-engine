@@ -16,7 +16,7 @@ export function RoundSetup({ deck, busy, act, close }: RoundProps & { close(): v
       <h3>Blind round</h3>
       <button type="button" className="icon-button" onClick={close} aria-label="Cancel round setup"><X size={18} /></button>
     </div>
-    <p>Ask a question for session zero or a break. Players can offer one card or sit out. Reveal the shuffled answers together and tell the story. Picking a favorite is optional.</p>
+    <p>Ask a question for session zero or a break. Players can offer one card or sit out. Reveal the shuffled answers together and tell the story. Starting closes any pending trades and leaves cards in hand.</p>
     <label>Prompt<input maxLength={180} value={prompt} onChange={(event) => setPrompt(event.target.value)} /></label>
     <div className="deck-line">
       {!deck.handCounts.length && <p>Deal cards first. Try three each.</p>}
