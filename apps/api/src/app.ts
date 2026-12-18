@@ -66,7 +66,7 @@ import { supportsCharacterFiles } from "@open-tabletop/core";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { dnd5eSrdMonsterCatalog } from "@open-tabletop/system-sdk";
 import { registerCompendiumPlacementRoutes } from "./compendium-placement-routes.js";
-import { isGridType, clampScenePoint, sceneGridSize, sceneGridOrigin, snapScenePointToGrid, snapTokenCenterToGrid, normalizeAnnotationRadius, templateTargets } from "@open-tabletop/core";
+import { isGridType, sceneGridSize, sceneGridOrigin, snapTokenCenterToGrid } from "@open-tabletop/core";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { basename, extname, resolve } from "node:path";
@@ -77,8 +77,6 @@ import { apiContractPolicy, apiVersion, apiVersionHeader, openApiSpec, type Pres
 import { CodexAppServerProvider, CodexAppServerWebSocketTransport, LoopbackCodexTransport, stopLocalCodexAppServers } from "@open-tabletop/codex-app-server-provider";
 import {
   aiMemoryFactStatus,
-  annotationTranslationDelta,
-  translatedAnnotationPoints,
   applyProposal,
   approveProposal,
   buildSmoothFogBrushPolygon,
@@ -190,7 +188,6 @@ import {
   type StoredSceneMemory,
   type SceneLevelCommand,
   type SceneEditableState,
-  type SceneTemplateShape,
   type ScimGroup,
   type ScimGroupRoleMapping,
   type Token,
@@ -432,7 +429,12 @@ import { doorManager, doorOffers, doorPrompts, hasDoorAccess, validDoorAccess, w
 import { interactWithDoor, parseDoorInteraction } from "./door-interaction.js";
 import { canEditLamp, canUseLamp, isLampPatch, lampFrames, lampPatch, visibleLamps, type LampPatch } from "./token-lamp.js";
 import { fitsLevelArea, levelOffers, seatFloors } from "./scene-levels.js";
-import { applyLevelCommand } from "./scene-level-mutations.js";
+import { applyLevelCommand, detachMapReferences } from "./scene-level-mutations.js";
+import {
+  annotationWithTargets, annotationsWithNewMark, appendSceneAnnotationHistory, ensureSceneAnnotations,
+  normalizeSceneAnnotationInput, normalizeSceneAnnotationKind, normalizeSceneAnnotationPatch, refreshTemplateTargets,
+  sceneAnnotationAuditSummary, type SceneAnnotationChange, type SceneAnnotationInput,
+} from "./scene-annotations.js";
 import { editMapPin, mapPinAccessMayChange, projectMapPins } from "./scene-map-pins.js";
 import { commitPreparedSceneDuplication, prepareSceneDuplication, sceneDuplicationPreview, SceneDuplicationError } from "./scene-duplication.js";
 import {
@@ -4298,7 +4300,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { aiEditSceneId: aiEditScene.id, targetSceneId: targetScene.id, backgroundAssetId: targetScene.backgroundAssetId, copiedTokenCount: copiedTokens.length, replacedTokenCount };
   });
 
-  app.post<{ Params: { sceneId: string }; Body: { kind?: SceneAnnotationKind; label?: string; visibility?: "public" | "gm"; color?: string; layer?: string; groupId?: string; groupLabel?: string; sortOrder?: number; snapToGrid?: boolean; points?: VisionPoint[]; radius?: number; expiresInSeconds?: number } }>("/api/v1/scenes/:sceneId/annotations", async (request, reply) => {
+  app.post<{ Params: { sceneId: string }; Body: SceneAnnotationInput }>("/api/v1/scenes/:sceneId/annotations", async (request, reply) => {
     const campaignId = campaignIdForScene(store, request.params.sceneId);
     if (!campaignId) return notFound(reply, "Scene not found");
     const userId = requireUser(store, reply, request.headers);
@@ -4314,11 +4316,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (body.visibility === "gm" && !canCampaign(store, userId, campaignId, "token.reveal")) return forbidden(reply, "GM annotations require token.reveal permission");
     const normalized = normalizeSceneAnnotationInput(scene, userId, body, kind);
     if ("error" in normalized) return badRequest(reply, normalized.error);
+    const annotations = annotationsWithNewMark(scene, normalized.annotation);
+    if (!annotations) return conflict(reply, "The annotation layer is full. Ask the GM to remove an unused mark.");
     refreshTemplateTargets(store, scene, normalized.annotation);
     if (requiredPermission === "scene.update") captureSceneEditSnapshot(scene, userId, "scene.annotation.create");
-    const annotations = ensureSceneAnnotations(scene);
-    annotations.push(normalized.annotation);
-    if (annotations.length > 100) annotations.splice(0, annotations.length - 100);
+    scene.annotations = annotations;
     appendSceneAnnotationHistory(scene, userId, "create", normalized.annotation);
     scene.updatedAt = nowIso();
     appendServerAuditLog(store, userId, { campaignId, action: `scene.annotation.${kind}`, targetType: "sceneAnnotation", targetId: normalized.annotation.id, after: sceneAnnotationAuditSummary(normalized.annotation) });
@@ -4327,7 +4329,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return scenePayloadForUser(store, userId, scene);
   });
 
-  app.patch<{ Params: { sceneId: string; annotationId: string }; Body: { label?: string; visibility?: "public" | "gm"; color?: string; layer?: string; groupId?: string; groupLabel?: string; sortOrder?: number; templateSaveAbility?: string; templateSaveDc?: number; templateDamageFormula?: string; templateDamageType?: string; snapToGrid?: boolean; points?: VisionPoint[]; radius?: number; expiresInSeconds?: number } }>("/api/v1/scenes/:sceneId/annotations/:annotationId", async (request, reply) => {
+  app.patch<{ Params: { sceneId: string; annotationId: string }; Body: SceneAnnotationChange }>("/api/v1/scenes/:sceneId/annotations/:annotationId", async (request, reply) => {
     const campaignId = campaignIdForScene(store, request.params.sceneId);
     if (!campaignId) return notFound(reply, "Scene not found");
     const userId = requireUser(store, reply, request.headers);
@@ -4994,12 +4996,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       scene.levels.arrivals = scene.levels.arrivals.filter((id) => id !== deleted.id);
       scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
     }
-    const coverOverrideReferences = scene?.coverOverrides?.filter((cover) => cover.sourceTokenId === deleted.id || cover.targetTokenId === deleted.id).length ?? 0;
-    if (scene && coverOverrideReferences > 0) {
-      scene.coverOverrides = (scene.coverOverrides ?? []).filter((cover) => cover.sourceTokenId !== deleted.id && cover.targetTokenId !== deleted.id);
-      scene.updatedAt = nowIso();
-    }
-    appendServerAuditLog(store, userId, { campaignId, action: "token.delete", targetType: "token", targetId: deleted.id, before: deleted, after: { deleted: true, detachedEncounters: encounterReferences, detachedCombatants: combatantReferences, removedEmptyCombats: removedCombats, detachedCoverOverrides: coverOverrideReferences } });
+    const detached = scene && detachMapReferences(scene, new Set([deleted.id]), nextRevisionTimestamp(scene.updatedAt));
+    appendServerAuditLog(store, userId, { campaignId, action: "token.delete", targetType: "token", targetId: deleted.id, before: deleted,
+      after: { deleted: true, detachedEncounters: encounterReferences, detachedCombatants: combatantReferences, removedEmptyCombats: removedCombats,
+        detachedCoverOverrides: detached?.removedCovers ?? 0, ...(detached?.removedTargets && { detachedTemplateTargets: detached.removedTargets }) } });
     store.save();
     if (scene) broadcast(createEvent({ campaignId: scene.campaignId, type: "token.deleted", targetId: deleted.id, payload: deleted }));
     return deleted;
@@ -17680,211 +17680,6 @@ function normalizeFogPresetName(name: string | undefined, scene: Scene): string 
   return normalized || `${scene.name} fog preset`;
 }
 
-function ensureSceneAnnotations(scene: Scene): SceneAnnotation[] {
-  if (!Array.isArray(scene.annotations)) scene.annotations = [];
-  return scene.annotations;
-}
-
-function ensureSceneAnnotationHistory(scene: Scene) {
-  if (!Array.isArray(scene.annotationHistory)) scene.annotationHistory = [];
-  return scene.annotationHistory;
-}
-
-function appendSceneAnnotationHistory(scene: Scene, actorUserId: string, action: "create" | "update" | "delete", annotation: SceneAnnotation) {
-  const history = ensureSceneAnnotationHistory(scene);
-  history.push(createTimestamped("annoh", { sceneId: scene.id, annotationId: annotation.id, visibility: annotation.visibility ?? "public", action, kind: annotation.kind, layer: annotation.layer, groupId: annotation.groupId, groupLabel: annotation.groupLabel, templateShape: annotation.templateShape, templateSaveAbility: annotation.templateSaveAbility, templateSaveDc: annotation.templateSaveDc, templateDamageFormula: annotation.templateDamageFormula, templateDamageType: annotation.templateDamageType, affectedTokenIds: annotation.affectedTokenIds, rulesSystemId: annotation.rulesSystemId, actorUserId }));
-  if (history.length > 100) history.splice(0, history.length - 100);
-}
-
-function normalizeSceneAnnotationKind(kind: unknown): SceneAnnotationKind | undefined {
-  if (kind === "ping" || kind === "ruler" || kind === "template" || kind === "drawing") return kind;
-  return undefined;
-}
-
-function normalizeSceneAnnotationLayer(layer: unknown, kind: SceneAnnotationKind): SceneAnnotationLayer {
-  if (layer === "measurement" || layer === "effects" || layer === "drawings" || layer === "notes") return layer;
-  if (kind === "template") return "effects";
-  if (kind === "drawing") return "drawings";
-  return "measurement";
-}
-
-function normalizeAnnotationGroupLabel(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const normalized = value.trim().replace(/\s+/g, " ").slice(0, 48);
-  return normalized || undefined;
-}
-
-function normalizeAnnotationGroupId(groupId: unknown, groupLabel: string | undefined): string | undefined {
-  if (typeof groupId === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(groupId.trim())) return groupId.trim();
-  if (!groupLabel) return undefined;
-  return (
-    groupLabel
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 64) || undefined
-  );
-}
-
-function normalizeSceneTemplateShape(value: unknown): SceneTemplateShape {
-  if (value === "line" || value === "cone") return value;
-  return "circle";
-}
-
-function normalizeTemplateSaveAbility(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const normalized = value.trim().toLowerCase().replace(/\s+/g, " ");
-  if (!normalized || normalized === "none") return undefined;
-  return normalized.slice(0, 24);
-}
-
-function normalizeTemplateSaveDc(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
-  return Math.min(40, Math.max(1, Math.round(value)));
-}
-
-function normalizeTemplateDamageFormula(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const normalized = value.trim().replace(/\s+/g, " ").slice(0, 48);
-  if (!normalized) return undefined;
-  return /^[0-9dD+\-*/ ()]+$/.test(normalized) ? normalized : undefined;
-}
-
-function normalizeTemplateDamageType(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const normalized = value
-    .trim()
-    .toLowerCase()
-    // Preserve separators so mixed damage still requires a manual ruling.
-    .replace(/[^a-z ,/+-]/g, "")
-    .replace(/\s+/g, " ")
-    .slice(0, 24);
-  return normalized || undefined;
-}
-
-function normalizeSceneAnnotationInput(scene: Scene, userId: string, body: { label?: string; visibility?: "public" | "gm"; color?: string; layer?: string; groupId?: string; groupLabel?: string; sortOrder?: number; templateShape?: string; templateSaveAbility?: string; templateSaveDc?: number; templateDamageFormula?: string; templateDamageType?: string; snapToGrid?: boolean; points?: VisionPoint[]; radius?: number; expiresInSeconds?: number }, kind: SceneAnnotationKind): { annotation: SceneAnnotation } | { error: string } {
-  if (body.visibility !== undefined && body.visibility !== "public" && body.visibility !== "gm") return { error: "Annotation visibility must be public or gm" };
-  const points = Array.isArray(body.points) ? body.points.map((point) => normalizeScenePoint(scene, point)).filter((point): point is VisionPoint => Boolean(point)) : [];
-  const minPoints = kind === "ping" ? 1 : 2;
-  if (points.length < minPoints) return { error: `${kind} annotation requires at least ${minPoints} valid point${minPoints === 1 ? "" : "s"}` };
-  const maxPoints = kind === "drawing" ? 80 : kind === "template" ? 16 : 2;
-  const snapToGrid = scene.gridType !== "gridless" && body.snapToGrid === true;
-  const normalizedPoints = points.slice(0, maxPoints).map((point) => (snapToGrid ? snapScenePointToGrid(scene, point) : point));
-  const templateShape = kind === "template" ? normalizeSceneTemplateShape(body.templateShape) : undefined;
-  const radius = kind === "template" ? normalizeAnnotationRadius(body.radius, scene, normalizedPoints, templateShape) : undefined;
-  if (kind === "template" && radius === undefined) return { error: "template annotation requires a non-negative radius" };
-  const layer = normalizeSceneAnnotationLayer(body.layer, kind);
-  const groupLabel = normalizeAnnotationGroupLabel(body.groupLabel);
-  const groupId = normalizeAnnotationGroupId(body.groupId, groupLabel);
-  const templateSaveAbility = kind === "template" ? normalizeTemplateSaveAbility(body.templateSaveAbility) : undefined;
-  const templateSaveDc = kind === "template" ? normalizeTemplateSaveDc(body.templateSaveDc) : undefined;
-  const templateDamageFormula = kind === "template" ? normalizeTemplateDamageFormula(body.templateDamageFormula) : undefined;
-  const templateDamageType = kind === "template" ? normalizeTemplateDamageType(body.templateDamageType) : undefined;
-  const annotation = createTimestamped("anno", { sceneId: scene.id, kind, createdByUserId: userId, visibility: body.visibility ?? "public", label: body.label?.trim().slice(0, 80) || undefined, layer, groupId, groupLabel, sortOrder: typeof body.sortOrder === "number" && Number.isFinite(body.sortOrder) ? Math.round(body.sortOrder) : undefined, templateShape, templateSaveAbility, templateSaveDc, templateDamageFormula, templateDamageType, snapToGrid, color: normalizeAnnotationColor(body.color), points: normalizedPoints, radius, expiresAt: normalizeAnnotationExpiry(body.expiresInSeconds) }) satisfies SceneAnnotation;
-  return { annotation };
-}
-
-function normalizeSceneAnnotationPatch(scene: Scene, annotation: SceneAnnotation, body: { label?: string; visibility?: "public" | "gm"; color?: string; layer?: string; groupId?: string; groupLabel?: string; sortOrder?: number; templateSaveAbility?: string; templateSaveDc?: number; templateDamageFormula?: string; templateDamageType?: string; snapToGrid?: boolean; points?: VisionPoint[]; radius?: number; expiresInSeconds?: number }): { patch: Partial<SceneAnnotation> } | { error: string } {
-  if (body.visibility !== undefined && body.visibility !== "public" && body.visibility !== "gm") return { error: "Annotation visibility must be public or gm" };
-  const patch: Partial<SceneAnnotation> = {};
-  if (body.visibility !== undefined) patch.visibility = body.visibility;
-  if (body.label !== undefined) patch.label = body.label.trim().slice(0, 80) || undefined;
-  if (body.color !== undefined) patch.color = normalizeAnnotationColor(body.color);
-  if (body.layer !== undefined) patch.layer = normalizeSceneAnnotationLayer(body.layer, annotation.kind);
-  if (body.groupLabel !== undefined || body.groupId !== undefined) {
-    const groupLabel = normalizeAnnotationGroupLabel(body.groupLabel);
-    patch.groupLabel = groupLabel;
-    patch.groupId = normalizeAnnotationGroupId(body.groupId, groupLabel);
-  }
-  if (body.sortOrder !== undefined) {
-    if (!Number.isFinite(body.sortOrder)) return { error: "Annotation sortOrder must be a finite number" };
-    patch.sortOrder = Math.round(body.sortOrder);
-  }
-  if (body.snapToGrid !== undefined) patch.snapToGrid = scene.gridType !== "gridless" && body.snapToGrid === true;
-  if (body.points !== undefined) {
-    if (!Array.isArray(body.points)) return { error: "Annotation points must be an array" };
-    const points = body.points.map((point) => normalizeScenePoint(scene, point)).filter((point): point is VisionPoint => Boolean(point));
-    const minPoints = annotation.kind === "ping" ? 1 : 2;
-    if (points.length < minPoints) return { error: `${annotation.kind} annotation requires at least ${minPoints} valid point${minPoints === 1 ? "" : "s"}` };
-    const maxPoints = annotation.kind === "drawing" ? 80 : annotation.kind === "template" ? 16 : 2;
-    const snapToGrid = scene.gridType !== "gridless" && (patch.snapToGrid ?? annotation.snapToGrid ?? false);
-    // Recognize rigid movement before normalization clamps or re-snaps each
-    // vertex. Snapping the shared delta preserves authored lengths and angles.
-    const translation = annotationTranslationDelta(annotation.points, body.points);
-    patch.points = translation
-      ? translatedAnnotationPoints(scene, annotation.points, translation, snapToGrid)
-      : points.slice(0, maxPoints).map((point) => (snapToGrid ? snapScenePointToGrid(scene, point) : point));
-  }
-  if (annotation.kind === "template") {
-    if (body.radius !== undefined) {
-      const points = patch.points ?? annotation.points;
-      const radius = normalizeAnnotationRadius(body.radius, scene, points, annotation.templateShape);
-      if (radius === undefined) return { error: "template annotation requires a non-negative radius" };
-      patch.radius = radius;
-    }
-    if (body.templateSaveAbility !== undefined) patch.templateSaveAbility = normalizeTemplateSaveAbility(body.templateSaveAbility);
-    if (body.templateSaveDc !== undefined) patch.templateSaveDc = normalizeTemplateSaveDc(body.templateSaveDc);
-    if (body.templateDamageFormula !== undefined) patch.templateDamageFormula = normalizeTemplateDamageFormula(body.templateDamageFormula);
-    if (body.templateDamageType !== undefined) patch.templateDamageType = normalizeTemplateDamageType(body.templateDamageType);
-  }
-  if (body.expiresInSeconds !== undefined) patch.expiresAt = normalizeAnnotationExpiry(body.expiresInSeconds);
-  if (Object.keys(patch).length === 0) return { error: "Annotation update must include at least one field" };
-  return { patch };
-}
-
-function normalizeScenePoint(scene: Scene, point: VisionPoint | undefined): VisionPoint | undefined {
-  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return undefined;
-  return clampScenePoint(scene, point);
-}
-
-function refreshTemplateTargets(store: StateStore, scene: Scene, annotation: SceneAnnotation) {
-  if (annotation.kind !== "template") return;
-  annotation.rulesSystemId = store.state.campaigns.find((item) => item.id === scene.campaignId)?.defaultSystemId;
-  annotation.affectedTokenIds = templateTargets(scene, annotation, store.state.tokens).map((token) => token.id);
-  annotation.effectHint = templateEffectHint(annotation.rulesSystemId, annotation);
-}
-
-function templateEffectHint(systemId: string | undefined, annotation: SceneAnnotation): string | undefined {
-  if (annotation.kind !== "template") return undefined;
-  const shape = titleCaseAnnotationShape(normalizeSceneTemplateShape(annotation.templateShape));
-  const resolution = templateResolutionHint(annotation);
-  if (systemId === DND_5E_SRD_SYSTEM_ID) return `${shape} template: ${annotation.affectedTokenIds?.length ?? 0} affected token${annotation.affectedTokenIds?.length === 1 ? "" : "s"}${resolution}; apply the spell or feature save, damage, or condition from the D&D action before consuming resources.`;
-  return `${shape} template: ${annotation.affectedTokenIds?.length ?? 0} affected token${annotation.affectedTokenIds?.length === 1 ? "" : "s"}${resolution} in this area template.`;
-}
-
-function titleCaseAnnotationShape(shape: SceneTemplateShape): string {
-  return shape.charAt(0).toUpperCase() + shape.slice(1);
-}
-
-function templateResolutionHint(annotation: SceneAnnotation): string {
-  const parts: string[] = [];
-  const ability = normalizeTemplateSaveAbility(annotation.templateSaveAbility);
-  const dc = normalizeTemplateSaveDc(annotation.templateSaveDc);
-  const formula = normalizeTemplateDamageFormula(annotation.templateDamageFormula);
-  const damage = normalizeTemplateDamageType(annotation.templateDamageType);
-  if (dc) parts.push(ability ? `${titleCaseAnnotationLabel(ability)} save DC ${dc}` : `Save DC ${dc}`);
-  if (formula) parts.push(`damage ${formula}${damage ? ` ${damage}` : ""}`);
-  return parts.length > 0 ? `; ${parts.join("; ")}` : "";
-}
-
-function titleCaseAnnotationLabel(value: string): string {
-  return value.replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function normalizeAnnotationExpiry(expiresInSeconds: unknown): string | undefined {
-  if (typeof expiresInSeconds !== "number" || !Number.isFinite(expiresInSeconds) || expiresInSeconds <= 0) return undefined;
-  const seconds = Math.min(Math.max(5, Math.round(expiresInSeconds)), 60 * 60 * 24);
-  return new Date(Date.now() + seconds * 1000).toISOString();
-}
-
-function normalizeAnnotationColor(color: unknown): string {
-  return typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color.trim()) ? color.trim() : "#38bdf8";
-}
-
-function sceneAnnotationAuditSummary(annotation: SceneAnnotation): Record<string, unknown> {
-  return { sceneId: annotation.sceneId, visibility: annotation.visibility ?? "public", kind: annotation.kind, pointCount: annotation.points.length, radius: annotation.radius, label: annotation.label, layer: annotation.layer, groupId: annotation.groupId, groupLabel: annotation.groupLabel, templateShape: annotation.templateShape, templateSaveAbility: annotation.templateSaveAbility, templateSaveDc: annotation.templateSaveDc, templateDamageFormula: annotation.templateDamageFormula, templateDamageType: annotation.templateDamageType, snapToGrid: annotation.snapToGrid, color: annotation.color, affectedTokenIds: annotation.affectedTokenIds, rulesSystemId: annotation.rulesSystemId, effectHint: annotation.effectHint, expiresAt: annotation.expiresAt };
-}
-
 function normalizeFogRegion(body: { x?: number; y?: number; radius?: number; brushRadius?: number; hidden?: boolean; shape?: FogShape | "brush"; mode?: FogMode; points?: VisionPoint[] }, scene: Scene): Omit<FogRegion, "id"> | undefined {
   const rawPoints = Array.isArray(body.points) ? body.points : undefined;
   const mode: FogMode = body.mode === "hide" ? "hide" : "reveal";
@@ -22771,7 +22566,7 @@ function undoSceneEdit(scene: Scene, tokens: Token[]): SceneEditSnapshot | undef
   // An older snapshot can predate a crossing, deletion or token replacement.
   const present = new Set(tokens.filter((token) => token.sceneId === scene.id).map((token) => token.id));
   scene.annotations = restored.annotations.map((annotation) => annotation.affectedTokenIds ?
-    { ...annotation, affectedTokenIds: annotation.affectedTokenIds.filter((id) => present.has(id)) } : annotation);
+    annotationWithTargets(annotation, annotation.affectedTokenIds.filter((id) => present.has(id))) : annotation);
   scene.foregroundTiles = restored.foregroundTiles;
   scene.difficultTerrain = restored.difficultTerrain ?? [];
   scene.coverOverrides = (restored.coverOverrides ?? []).filter((cover) => present.has(cover.sourceTokenId) && present.has(cover.targetTokenId));
@@ -22884,11 +22679,7 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
     ...(scene.coverOverrides ? { coverOverrides: scene.coverOverrides.filter((cover) => visibleTokenIds.has(cover.sourceTokenId) && visibleTokenIds.has(cover.targetTokenId)) } : {}),
     annotations: publicAnnotations.map((annotation) => {
       if (!annotation.affectedTokenIds && annotation.kind !== "template") return annotation;
-      const visible = { ...annotation, affectedTokenIds: annotation.affectedTokenIds?.filter((id) => visibleTokenIds.has(id)) };
-      // The generated description includes a count. Rebuild it from this
-      // seat's list even on a replay or after a target was removed.
-      if (visible.kind === "template") visible.effectHint = templateEffectHint(visible.rulesSystemId, visible);
-      return visible;
+      return annotationWithTargets(annotation, annotation.affectedTokenIds?.filter((id) => visibleTokenIds.has(id)));
     }),
     ...(history && { annotationHistory: history.map((entry) => entry.affectedTokenIds
       ? { ...entry, affectedTokenIds: entry.affectedTokenIds.filter((id) => visibleTokenIds.has(id)) } : entry) }),

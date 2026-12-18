@@ -407,6 +407,8 @@ The server and browser share `templateTargets` in `@open-tabletop/core`. A line 
 
 Scene responses filter target IDs and the count in `effectHint` for the receiving seat. Private templates require `token.reveal`. Placing a template requires `scene.update` and has no automatic dice, resource or hit-point changes.
 
+Deleting a token or moving it to another floor clears it from live templates on the old map. Undoing a scene edit restores only targets still present on that map. Each scene accepts up to 100 annotations. Creating a mark clears expired entries and can replace a ping at capacity. If every slot is in use by a saved mark, the request returns HTTP 409 without changing the scene.
+
 ### Terrain, distance and cover
 
 `POST /path-measurement` accepts 2–64 scene coordinates. It reports normal distance, distance inside the union of difficult regions, total distance and movement cost. Each difficult segment counts twice even if several regions overlap. Gridded scenes report feet at 5 feet per cell. Gridless scenes use map pixels. Measurement requires `scene.read` and leaves token positions unchanged. It cannot determine whether walls or collisions permit the move.

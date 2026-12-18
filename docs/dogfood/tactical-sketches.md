@@ -21,4 +21,6 @@ In **Prep** or **Live Table**, choose **Drawing**. **Save to map** is the defaul
 
 Players can send temporary marks with scene and chat access. Saved drawings require scene editing permission. GM-only marks also require hidden-token access.
 
+Each connected scene holds 100 annotations. When full, the table clears expired marks and replaces an old ping first. If all slots hold saved marks, erase an unused one before adding another. Temporary party sketches take no slots.
+
 To preview who a spell reaches, [aim an area template](area-templates.md). To double movement costs over a pool or rubble, [paint difficult ground](terrain-painting.md). For persistent line-of-sight barriers, use [Walls and lights](walls-and-lights.md).

@@ -3,6 +3,7 @@ import {
   type SceneLevelResult, type SceneLevelTransfer, type Token,
 } from "@open-tabletop/core";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
+import { annotationWithTargets } from "./scene-annotations.js";
 import { planLanding } from "./scene-level-landing.js";
 import { activeLocation, levelParty, maxLevelLinks, pairedLink, validLevelLink } from "./scene-levels.js";
 import { exceedsSceneVisionBudget } from "./scene-vision-budget.js";
@@ -36,17 +37,23 @@ function replaceEndpoint(scene: Scene, id: string, next?: SceneLevelLink): Scene
 
 /** Cover and template targets belong to a particular map. Keep a reversible
  * copy of just the affected lists, never stale references on the source. */
-function detachMapReferences(scene: Scene, ids: Set<string>, at: string, inverse?: SceneLevelTransfer): void {
+export function detachMapReferences(scene: Scene, ids: Set<string>, at: string, inverse?: SceneLevelTransfer) {
   const covers = scene.coverOverrides?.filter((cover) => !ids.has(cover.sourceTokenId) && !ids.has(cover.targetTokenId));
+  const removedCovers = (scene.coverOverrides?.length ?? 0) - (covers?.length ?? 0);
   if (covers && covers.length !== scene.coverOverrides?.length) {
     if (inverse) inverse.priorCoverOverrides = scene.coverOverrides;
     scene.coverOverrides = covers;
   }
+  let removedTargets = 0;
   scene.annotations = scene.annotations.map((annotation) => {
     if (!annotation.affectedTokenIds?.some((id) => ids.has(id))) return annotation;
     if (inverse) (inverse.priorTemplateTargets ??= []).push({ annotationId: annotation.id, tokenIds: annotation.affectedTokenIds });
-    return { ...annotation, affectedTokenIds: annotation.affectedTokenIds.filter((id) => !ids.has(id)), updatedAt: at };
+    const kept = annotation.affectedTokenIds.filter((id) => !ids.has(id));
+    removedTargets += annotation.affectedTokenIds.length - kept.length;
+    return annotationWithTargets({ ...annotation, updatedAt: at }, kept);
   });
+  if (removedCovers || removedTargets) scene.updatedAt = at;
+  return { removedCovers, removedTargets };
 }
 
 function restoreMapReferences(scene: Scene, tokens: Token[], at: string, inverse: SceneLevelTransfer): void {
@@ -54,13 +61,11 @@ function restoreMapReferences(scene: Scene, tokens: Token[], at: string, inverse
   const present = new Set(tokens.filter((token) => token.sceneId === scene.id).map((token) => token.id));
   if (inverse.priorCoverOverrides) scene.coverOverrides = inverse.priorCoverOverrides.filter((cover) =>
     present.has(cover.sourceTokenId) && present.has(cover.targetTokenId));
-  for (const previous of inverse.priorTemplateTargets ?? []) {
-    const annotation = scene.annotations.find((item) => item.id === previous.annotationId);
-    if (annotation) {
-      annotation.affectedTokenIds = previous.tokenIds.filter((id) => present.has(id));
-      annotation.updatedAt = at;
-    }
-  }
+  const prior = new Map(inverse.priorTemplateTargets?.map(({ annotationId, tokenIds }) => [annotationId, tokenIds]));
+  scene.annotations = scene.annotations.map((mark) => {
+    const ids = prior.get(mark.id);
+    return ids ? annotationWithTargets({ ...mark, updatedAt: at }, ids.filter((id) => present.has(id))) : mark;
+  });
 }
 
 function editPassage(context: LevelContext, command: Extract<SceneLevelCommand, { action: "connect" | "remove" }>): Change {
