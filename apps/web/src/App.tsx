@@ -4197,7 +4197,7 @@ export function App() {
         )}
         <CampaignCallControl key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} campaignId={campaignId} />
         {liveMember && hasPermission("chat.read") && hasPermission("chat.write") && (
-          <NativeCallControl key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} link={callLink} campaign={selectedCampaign?.name ?? "This table"} />
+          <NativeCallControl key={`native:${campaignId}:${currentUserId}:${sessionTransportEpoch}`} link={callLink} campaign={selectedCampaign?.name ?? "This table"} />
         )}
         {showTableWorkspace && <>
         <section className="party-rail" aria-label="Party">

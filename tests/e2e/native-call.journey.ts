@@ -97,6 +97,7 @@ async function showCall(page: Page, role: "gm" | "player") {
 type Seat = ReturnType<typeof seat>;
 
 async function proof(ui: Seat, info: TestInfo, name: string) {
+  await ui.page.bringToFront();
   expect(await ui.panel.evaluate((panel) => {
     const rect = panel.getBoundingClientRect();
     return rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight
@@ -130,7 +131,10 @@ test("two real peers join muted, share media, step aside privately and return wi
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const player = await mobile.newPage();
   const errors: string[] = [];
-  for (const p of [page, player]) p.on("pageerror", (error) => errors.push(error.message));
+  for (const p of [page, player]) {
+    p.on("pageerror", (error) => errors.push(error.message));
+    p.on("console", (line) => { if (line.type() === "error" && line.text().includes("same key")) errors.push(line.text()); });
+  }
   try {
     await page.setViewportSize({ width: 1366, height: 842 });
     const gm = await showCall(page, "gm");
@@ -158,6 +162,17 @@ test("two real peers join muted, share media, step aside privately and return wi
     await expect(guest.remote).toHaveAttribute("data-video", "screen");
     await expect.poll(() => guest.remote.locator("video").evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 20_000 }).toBe(768);
     expect(await gm.liveTracks()).toEqual(["audio", "video"]);
+    await player.bringToFront();
+    // The dimensions can update a frame before Chromium paints the captured
+    // surface. Confirm a decoded green chart, allowing for codec conversions.
+    await expect.poll(() => guest.remote.locator("video").evaluate((video: HTMLVideoElement) => {
+      if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.paused) return false;
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(video, 0, 0);
+      const [r, g, b] = ctx.getImageData(100, 100, 1, 1).data;
+      return g! > 42 && g! > r! && g! > b!;
+    }), { timeout: 15_000 }).toBe(true);
     await proof(guest, info, "table-call-shared-phone");
     await proof(gm, info, "table-call-share");
     await gm.button("Minimize table call").click();

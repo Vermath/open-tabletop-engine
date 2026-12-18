@@ -114,7 +114,16 @@
   overflow: hidden;
 }
 .call-tile[data-speaking] { border-color: var(--call-color); box-shadow: 0 0 0 1px var(--call-color); }
-.call-tile[data-video="screen"] { grid-column: 1 / -1; }
+.call-tile[data-video="screen"] { grid-column: 1 / -1; order: -1; }
+.call-people:has([data-video="screen"]) .call-tile[data-video="off"] {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.call-people:has([data-video="screen"]) .call-tile[data-video="off"] .call-feed { display: none; }
+.call-people:has([data-video="screen"]) .call-name { max-width: 145px; }
+.call-people:has([data-video="screen"]) .call-volume { padding-block: 0; }
 .call-tile > small { display: block; padding: 0 10px; }
 .call-feed {
   position: relative;
@@ -126,6 +135,7 @@
 }
 .call-feed .icon-button { position: absolute; top: 6px; right: 6px; background: var(--glass); }
 .call-feed video { width: 100%; display: block; aspect-ratio: 16/10; object-fit: contain; background: var(--color-black); }
+.call-tile[data-video="screen"] .call-feed video { aspect-ratio: 16/9; }
 .call-feed video.mirrored { transform: scaleX(-1); }
 .call-avatar {
   display: grid;
@@ -182,6 +192,7 @@
   border: 1px solid var(--line);
   color: var(--paper);
 }
+.call-buttons button:disabled { opacity: .58; cursor: default; }
 .call-buttons button:not(:disabled):hover { border-color: var(--call-color); }
 .call-capture :is([aria-pressed="true"], [aria-expanded="true"]) {
   color: var(--call-color);
