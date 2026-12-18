@@ -35,6 +35,7 @@ describe("campaign member management", () => {
     );
     expect(html).toContain("Campaign Members");
     expect(html).toContain("Campaign role for Mira Vale");
+    expect(html).toContain("Each role has a separate notebook");
     expect(html).toContain("Review removal");
     expect(html).toContain("Use campaign ownership transfer");
   });

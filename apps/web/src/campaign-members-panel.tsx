@@ -98,7 +98,8 @@ export function CampaignMembersPanel(props: {
       <div className="operator-heading">
         <div>
           <div className="section-title">Campaign Members</div>
-          <p>Roles control campaign, actor, scene, combat, and private-information access.</p>
+          <p>Roles control access to the campaign and its private information.</p>
+          {props.canManage && <p>Each role has a separate notebook. Before a planned role change, give the player time to export from My notes → Files.</p>}
         </div>
         <strong>{visibleMembers.length === props.members.length ? `${props.members.length} members` : `${visibleMembers.length} of ${props.members.length} members`}</strong>
       </div>

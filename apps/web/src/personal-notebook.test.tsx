@@ -48,6 +48,37 @@ function storageFixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("personal notes stay with the signed-in seat", () => {
+  it("explains expiring links and keeps a second publication separate until a backup is reviewed", async () => {
+    const { memory, saved } = storageFixture();
+    const context: NotebookContext = { session: memory, openActor: vi.fn(), openScene: vi.fn(), scenes: [] };
+    async function open(path: string) {
+      vi.stubGlobal("location", new URL(path, "https://relay.test"));
+      vi.resetModules();
+      const { default: Panel } = await import("./personal-notebook-panel.js");
+      const { notebookKey, allowOfflineNotebook } = await import("./offline-notebook.js");
+      const render = () => renderToStaticMarkup(<Panel seat={seat} context={context} journals={[journal]} actors={[]}
+        close={vi.fn()} onJournal={vi.fn()} />);
+      return { storage: notebookKey(seat), allowOfflineNotebook, render };
+    }
+    const first = await open("/t/tbl_synthetic_public_table_A/");
+    const current = saveNotebook(memory, loadNotebook(first.storage, memory), [entry], true, { text: "Unfinished", link: "", task: false });
+    expect(first.render()).toContain("This link can expire");
+    expect(first.render()).toContain(entry.text);
+    expect(first.allowOfflineNotebook(seat)).toBe(false);
+    const second = await open("/t/tbl_synthetic_public_table_B/");
+    expect(second.storage).not.toBe(first.storage);
+    expect(second.render()).not.toMatch(/ferryman|Unfinished/);
+    const backup = new File([encodeNotes(current.notes, true)], "private.json");
+    const { additions } = await reviewNotebook(backup, []);
+    expect(additions[0]?.link).toBeUndefined();
+    expect(saved.get(second.storage)).toBeUndefined();
+    saveNotebook(memory, loadNotebook(second.storage, memory), additions);
+    expect(second.render()).toContain(entry.text);
+    expect(second.render()).not.toMatch(/Unfinished/);
+    expect(saved.get(first.storage)).toBe(current.raw);
+    expect((await open("/")).render()).not.toContain("This link can expire");
+  });
+
   it("links just one existing notebook offline by consent, without copying personal content", () => {
     const { saved, memory } = storageFixture();
     saveNotebook(memory, loadNotebook(key, memory), [entry], true, { text: "Private thread", link: "", task: false });

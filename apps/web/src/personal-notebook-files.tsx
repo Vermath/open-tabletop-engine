@@ -4,6 +4,7 @@ import { errorMessage } from "./browser-output.js";
 import { downloadNotebook } from "./personal-notebook-download.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { OfflineNotebookSetting } from "./offline-notebook-setting.js";
+import { tableMount } from "./table-path.js";
 import { useFocusAfterRender } from "./use-focus-after-render.js";
 import type { Notebook } from "./personal-notebook-store.js";
 import { reviewNotebook, type PersonalNote } from "./personal-notebook.js";
@@ -116,7 +117,9 @@ export function NotebookFiles({ seat, book, save, clear, changed, unsaved, downl
     {error && <p role="alert">{error}</p>}
     <section>
       <h3>Downloads</h3>
-      <p>Save backup and Save text include finished entries without links or drafts. Only the JSON backup can be reopened.</p>
+      {tableMount && <p>This shared link won’t reopen offline. Save a copy before the host stops sharing.</p>}
+      <p>Use <strong>Save backup</strong> to move finished entries to another device, role or table link. The JSON backup and readable text omit links and drafts.
+        {downloadDraft && <> Choose <strong>Save draft file</strong> separately for unfinished text.</>}</p>
       {unsaved && <p>Review or save your changes in Notes before changing storage, erasing entries or adding a backup.</p>}
       <div className="notebook-actions">
         <button type="button" className="ghost-button" disabled={!notes.length} onClick={() => download(false)}>

@@ -135,6 +135,7 @@ test("a player's messages follow them to a second browser but private notes and 
     await page.getByRole("button", { name: "Send chat command", exact: true }).click();
     await expect(page.getByLabel("Chat messages", { exact: true })).toContainText(published);
     const first = await notes(page);
+    await expect(first.panel).toContainText("This sample opens a new notebook when the server restarts.");
     await first.input.fill(marker + " entry");
     await first.panel.getByRole("button", { name: "Add note" }).click();
     await first.input.fill(marker + " draft");

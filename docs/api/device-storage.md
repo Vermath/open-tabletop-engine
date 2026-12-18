@@ -6,6 +6,16 @@ To share something, create a journal entry, handout or message and choose its au
 
 The [desktop app](../deployment/desktop-hosting.md) reuses the same local web address when you reopen your profile. Keep your profile and its `desktop-web-port` file together. If you use an older version that changes addresses each launch, export your notes before upgrading. Browser and desktop copies are separate.
 
+## Before joining a new link or changing roles
+
+A new desktop share, membership or role opens a separate notebook, even if the campaign and account look the same. A desktop share can expire. Signing back in on a different link cannot reopen the earlier notebook.
+
+1. While you can still use the old notebook, choose **My notes → Files → Save backup**. Finish your draft first or choose **Save draft file** separately. If only a draft exists, only the draft download is available.
+2. Open **My notes → Files → Review backup** at the new table. Check the list and choose **Add reviewed notes** to import all listed entries, or **Cancel** to leave the notebook unchanged. The file contains readable text and omits record links. Keep it private.
+3. To resume an unfinished draft, paste the downloaded text into the editor. Reconnect any links by hand.
+
+If you host a table, let players know before a planned role change or before you stop sharing. You can stop immediately. Their private writing stays on their devices.
+
 ## Where to look
 
 | What you do | Where it lives | What happens next |

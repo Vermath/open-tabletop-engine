@@ -4,6 +4,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import type { CampaignMemberInfo } from "./api.js";
 import { useStableHandlers } from "./board-render-stability.js";
 import { readOfflineNotebook } from "./offline-notebook.js";
+import { tableMount } from "./table-path.js";
 import { downloadNotebook } from "./personal-notebook-download.js";
 import type { NotebookFiles } from "./personal-notebook-files.js";
 import { useFocusAfterRender } from "./use-focus-after-render.js";
@@ -346,6 +347,12 @@ export function NotebookEditor({ storageKey, online, close }: {
       </div>}
       <div className={notice?.visible && !changed && !error ? "notebook-result" : "sr-only"} role="status">{notice?.message}</div>
       {!online && <p className="notebook-status">Open the live table to follow links. Backups include finished entries only.</p>}
+      {online && !files && !review && (tableMount || import.meta.env.MODE === "table-sample") && (
+        <p className="notebook-status">
+          {tableMount ? "This link can expire. A new share opens a separate notebook." : "This sample opens a new notebook when the server restarts."}
+          {" "}Save a copy in <strong>Files</strong> before leaving.
+        </p>
+      )}
       {review ? <NotebookRecovery current={book} saved={review} draft={draft}
         cancel={cancelPrompt} load={loadReview} download={downloadDraft} />
         : online && files ? <online.Files seat={online.seat} book={book} save={save} changed={changed} unsaved={unsaved}
