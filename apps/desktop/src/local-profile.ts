@@ -45,5 +45,12 @@ export async function openLocalProfile(root: string) {
 /** A shell used for a deployment or demo must not redirect this private table. */
 export function setLocalEnvironment(env: NodeJS.ProcessEnv) {
   for (const key of Object.keys(env)) if (key.startsWith("OTTE_")) delete env[key];
-  Object.assign(env, { NODE_ENV: "production", OTTE_PUBLIC_REGISTRATION: "false" });
+  Object.assign(env, {
+    NODE_ENV: "production",
+    OTTE_PUBLIC_REGISTRATION: "false",
+    // Like local Compose, this launcher is HTTP, fixed to loopback, with no
+    // public listener or relay. WebKit rejects Secure cookies at http://127.0.0.1.
+    OTTE_SESSION_COOKIE_SECURE: "false",
+    OTTE_ALLOW_INSECURE_LOCAL_SESSION_COOKIE: "true",
+  });
 }

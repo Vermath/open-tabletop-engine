@@ -52,11 +52,11 @@ export async function invitePlayers(host: Page, emails: string[]) {
   return invitations;
 }
 
-export async function joinDesktopTable(player: Page, invitation: URL, campaign: string, email: string, name: string) {
+export async function joinDesktopTable(player: Page, invitation: URL, campaign: string, email: string, name: string, password: string = randomUUID()) {
   await player.goto(invitation.href);
   await player.getByRole("textbox", { name: "Join email" }).fill(email);
   await player.getByRole("textbox", { name: "Display name" }).fill(name);
-  await player.getByLabel("Join password").fill(randomUUID());
+  await player.getByLabel("Join password").fill(password);
   await player.getByRole("button", { name: "Accept Invite" }).click();
   await expectCurrentCampaign(player, campaign);
 }

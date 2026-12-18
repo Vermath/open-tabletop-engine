@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
-import { chromium, expect, test, type Page } from "@playwright/test";
-import { createOwner, sendChat, watchForNote } from "../e2e/desktop-fixtures.js";
+import { expect, test, type Page } from "@playwright/test";
+import { createOwner, invitePlayers, joinDesktopTable, sendChat, watchForNote } from "../e2e/desktop-fixtures.js";
 import { selectInspectorPanel } from "../e2e/inspector-navigation.js";
 import { expectCurrentCampaign } from "../e2e/table-seats.js";
 
@@ -42,12 +42,12 @@ async function withTable(profile: string, visit: (origin: string) => Promise<voi
   }
 }
 
-test("local table keeps public chat in SQLite and an unfinished note in Chromium across restarts", async ({ request }) => {
+test("local table keeps shared chat in SQLite and a player's draft in their browser across restarts", async ({ request, playwright, browserName, browser }) => {
   const root = await mkdtemp(resolve(tmpdir(), "otte-table-"));
   const profile = join(root, "table");
   const database = join(profile, "data", "opentabletop.sqlite");
   const campaign = "Winter watch";
-  const email = "host@example.test";
+  const email = "player@example.test";
   const password = randomUUID();
   const shared = "The party crossed the bridge " + randomUUID();
   const marker = randomUUID();
@@ -72,7 +72,7 @@ test("local table keeps public chat in SQLite and an unfinished note in Chromium
     const api = origin + "/api/v1";
     const setup = await request.get(api + "/auth/bootstrap");
     expect(await setup.json()).toMatchObject({
-      required: first, publicRegistration: false, userCount: first ? 0 : 1, campaignCount: first ? 0 : 1,
+      required: first, publicRegistration: false, userCount: first ? 0 : 2, campaignCount: first ? 0 : 1,
     });
     expect((await request.get(api + "/campaigns")).status()).toBe(401);
     if (first) {
@@ -86,23 +86,31 @@ test("local table keeps public chat in SQLite and an unfinished note in Chromium
       expect((await file.body()).equals(await shell.body())).toBe(true);
     } else expect([403, 404]).toContain(file.status());
 
-    const browser = await chromium.launchPersistentContext(join(root, "browser"), { reducedMotion: "reduce" });
-    const page = browser.pages()[0] ?? await browser.newPage();
+    const profile = await playwright[browserName].launchPersistentContext(join(root, "player"), { reducedMotion: "reduce" });
+    const page = profile.pages()[0] ?? await profile.newPage();
+    const owner = first ? await browser.newPage({ reducedMotion: "reduce" }) : undefined;
     const leaks = watchForNote(page, marker);
     try {
-      await browser.route(url => /^https?:$/.test(url.protocol) && url.origin !== origin, route => {
+      await profile.route(url => /^https?:$/.test(url.protocol) && url.origin !== origin, route => {
         leaks.push("External request");
         return route.abort();
       });
-      await browser.routeWebSocket(url => url.origin !== origin.replace("http:", "ws:"), socket => {
+      await profile.routeWebSocket(url => url.origin !== origin.replace("http:", "ws:"), socket => {
         leaks.push("External socket");
         return socket.close();
       });
-      await page.goto(origin);
-      if (first) {
-        await expect(page.getByRole("heading", { name: "Create Owner" })).toBeVisible();
-        await createOwner(page, campaign, email, password);
+      if (owner) {
+        await owner.goto(origin);
+        await expect(owner.getByRole("heading", { name: "Create Owner" })).toBeVisible();
+        await createOwner(owner, campaign, "host@example.test", randomUUID());
+        await expectCurrentCampaign(owner, campaign);
+        const [token] = await invitePlayers(owner, [email]);
+        await selectInspectorPanel(owner, "Chat");
+        const url = new URL("/join", origin);
+        url.searchParams.set("invite", token!);
+        await joinDesktopTable(page, url, campaign, email, "River", password);
       } else {
+        await page.goto(origin);
         const login = page.getByRole("textbox", { name: "Login email" });
         await expect(login.or(page.getByLabel("Current campaign", { exact: true }))).toBeVisible();
         if (await login.isVisible()) {
@@ -112,12 +120,14 @@ test("local table keeps public chat in SQLite and an unfinished note in Chromium
         }
       }
       await checkTable(page, first);
-      if (first) {
+      if (owner) {
+        await expect(owner.getByLabel("Chat messages", { exact: true })).toContainText(shared);
+        await expect(owner.locator("body")).not.toContainText(marker);
         await page.reload();
         await checkTable(page, false);
       }
     } finally {
-      await browser.close();
+      await Promise.all([profile.close(), owner?.close()]);
     }
     expect(leaks).toEqual([]);
   }

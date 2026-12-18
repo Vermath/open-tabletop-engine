@@ -30,7 +30,10 @@ it("keeps deployment and sample overrides out of the host process", () => {
   const env = { OTTE_WEB_ORIGIN: "https://example.com", OTTE_SQLITE_PATH: "other.sqlite", OTTE_DEMO_SEED: "true",
     OTTE_EMAIL_WEBHOOK_URL: "https://example.org", OTTE_PUBLIC_REGISTRATION: "true", NODE_ENV: "test", HOME: "home" };
   setLocalEnvironment(env);
-  expect(env).toEqual({ NODE_ENV: "production", OTTE_PUBLIC_REGISTRATION: "false", HOME: "home" });
+  expect(env).toEqual({
+    NODE_ENV: "production", OTTE_PUBLIC_REGISTRATION: "false", HOME: "home",
+    OTTE_SESSION_COOKIE_SECURE: "false", OTTE_ALLOW_INSECURE_LOCAL_SESSION_COOKIE: "true",
+  });
 });
 
 it("sets up a private folder and only resumes a complete profile", async () => {
