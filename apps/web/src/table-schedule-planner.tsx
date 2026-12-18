@@ -12,6 +12,7 @@ import "./table-tools.css";
 
 interface Props {
   tools: ReceivedTableTools;
+  draftKey?: string;
   session: CampaignSessionInfo;
   members: CampaignMemberInfo[];
   onUpdate(update: TableToolsUpdate): void;
@@ -92,7 +93,7 @@ function PlannerReview({ schedule, session, members, now, busy, onSend, onClose 
   </>;
 }
 
-export function TableSchedulePlanner({ session, tools, members, onUpdate, onSessionChange, onClose }: Props) {
+export function TableSchedulePlanner({ session, tools, members, draftKey, onUpdate, onSessionChange, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const action = useTableAction(tools.campaignId, onUpdate);
   const [fetching, setFetching] = useState(false);
@@ -150,9 +151,9 @@ export function TableSchedulePlanner({ session, tools, members, onUpdate, onSess
     </div>}
     {conflict && <div className="table-tools-error" role="alert">
       <span>Another GM shared dates. Your draft is still here.</span>
-      <button type="button" className="ghost-button" onClick={() => { setComposing(false); action.dismiss(); }}>Discard draft and review</button>
+      <button type="button" className="ghost-button" onClick={() => { setComposing(false); action.dismiss(); }}>Review shared dates</button>
     </div>}
-    {composing ? <ScheduleComposer {...controls} /> : schedule
+    {composing ? <ScheduleComposer {...controls} draftKey={draftKey} /> : schedule
       ? <PlannerReview {...controls} key={schedule.id} schedule={schedule} members={members} />
       : <div className="table-tools-content"><p role="status">These dates are no longer shared.</p></div>}
   </dialog>, document.body);

@@ -1,10 +1,12 @@
 import type { TableSchedule } from "@open-tabletop/api-contracts";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import type { CampaignSessionInfo } from "./api.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CampaignMemberInfo, CampaignSessionInfo } from "./api.js";
+import { writeLocalDraft } from "./local-draft-storage.js";
+import { localDraftKeyForSeat } from "./table-seat.js";
 import { sessionDraftFromSession, sessionDraftPayload } from "./session-desk-panel.js";
 import { sessionCalendar } from "./table-schedule-calendar.js";
-import { ScheduleComposer } from "./table-schedule-composer.js";
+import { ScheduleComposer, validDateDraft } from "./table-schedule-composer.js";
 import { TableDatesPanel } from "./table-schedule-panel.js";
 import { bestTimes, localMinute, matchingInstants, weekLater } from "./table-schedule-time.js";
 import { tableToolsStatus, type ReceivedTableTools } from "./table-tools-state.js";
@@ -73,6 +75,42 @@ describe("time zone aware session planning", () => {
 });
 
 describe("dates at the table", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("recovers a repeated hour and an incomplete seat reply without publishing either", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", { localStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+    } });
+    const draft = { label: "Autumn", zone: "America/New_York", duration: "120", revision: now,
+      options: [{ local: "2027-11-07T01:30", instant: later }] };
+    writeLocalDraft("session-dates", draft);
+    const send = vi.fn(async () => true);
+    const html = renderToStaticMarkup(<ScheduleComposer draftKey="session-dates" now={start} session={session} busy={false}
+      onSend={send} onClose={() => {}} />);
+    expect(html).toContain("Draft restored from this device");
+    expect(html).toMatch(/checked="" value="2027-11-07T06:30:00.000Z"/);
+    expect(validDateDraft({ ...draft, zone: "Nowhere/Here" })).toBe(false);
+    expect(validDateDraft({ ...draft, options: [null] })).toBe(false);
+    expect(validDateDraft({ ...draft, options: [] })).toBe(false);
+    const seat: CampaignMemberInfo = { id: "mem", userId: "person", campaignId: "camp", active: true, role: "player",
+      user: { id: "person", displayName: "Player" }, createdAt: now, updatedAt: now, permissions: ["campaign.read"] };
+    writeLocalDraft(localDraftKeyForSeat("session-reply", seat, plan.id)!, { answers: ["yes", null], revision: null });
+    const options = { canManage: false, seat, busy: false, send, now: start, tools };
+    const restored = renderToStaticMarkup(<TableDatesPanel {...options} />);
+    expect(restored).toContain("Draft restored from this device");
+    expect(restored).toMatch(/disabled="">Save availability/);
+    expect(restored).toContain('aria-pressed="true"');
+    const other = renderToStaticMarkup(<TableDatesPanel {...options} seat={{ ...seat, id: "fresh" }} />);
+    expect(other).not.toContain("Draft restored");
+    expect(other).not.toContain('aria-pressed="true"');
+    const updated = { ...plan, myReply: { updatedAt: now, answers: ["no", "no"] as ("no")[] } };
+    const stale = renderToStaticMarkup(<TableDatesPanel {...options} tools={{ ...tools, schedules: [updated] }} />);
+    expect(stale).toContain("You replied elsewhere");
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("starts with an independent public name and keeps a planner’s notes private", () => {
     const form = renderToStaticMarkup(<ScheduleComposer now={start} session={session} busy={false} onSend={async () => true} onClose={() => {}} />);
     expect(form).toContain("Session 4");

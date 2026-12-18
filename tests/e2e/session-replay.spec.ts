@@ -77,6 +77,16 @@ test("a GM reviews public highlights and a phone player replays the saved journa
     await end();
     await row(last).getByRole("button").click();
     await editor.getByLabel("Moment text").fill(caption);
+    await expect(editor).toContainText("Draft saved on this device");
+    await editor.press("Escape");
+    await button("Keep drafts and close").click();
+    await launch.click();
+    await expect(editor.getByLabel("Recap title")).toHaveValue(title);
+    await expect(editor).toContainText("Draft restored from this device");
+    await expect(editor).not.toContainText(privateTitle);
+    await end();
+    if (!(await row(caption).count())) await button("Previous highlights page").click();
+    await row(caption).getByRole("button").click();
     await editor.getByText("View original message").click();
     await expect(editor.getByText(last, { exact: true })).toBeVisible();
     await capture(page, "replay-editor");
@@ -107,6 +117,7 @@ test("a GM reviews public highlights and a phone player replays the saved journa
 
     await launch.click();
     await button("GM only").click();
+    await expect(editor.getByLabel("Recap title")).toHaveValue(privateTitle);
     await editor.getByLabel("Recap title").fill(privateTitle);
     if (await button("Clear").isEnabled()) await button("Clear").click();
     await button("Add moment").click();

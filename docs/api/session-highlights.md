@@ -4,13 +4,15 @@
 
 ## Make a recap
 
-1. Start with **For the table**. Check the time window, edit the title and add an opening note. Choose **GM only** to work in a separate private draft. Switching between them keeps both local drafts in memory.
+1. Start with **For the table**. Check the time window, edit the title and add an opening note. Choose **GM only** to work in a separate private draft.
 2. Review the suggested moments. They include the first and last public messages, the highest roll, kept natural 20s and 1s, and the first and last eligible combat events in GM mode. Up to 12 moments are suggested.
 3. Click a row to jump to it, or move the slider with the arrow keys, Home and End. **View original** shows the source for your current selection. Change the caption or use **Reset text** to restore it. **Add moment** lets you write a note at the current time on the timeline, even when there are no eligible sources.
 4. Check or uncheck rows to include up to 60 moments. **Undo** restores the previous selection after a bulk change. Clearing and restoring selections keeps your edits. Captions are single lines up to 280 characters. Edit long excerpts to capture what matters.
 5. Choose **Preview recap**. Check the audience and read every selected caption. Use **Edit** to go back, **Download HTML** for a portable copy or **Save public recap** / **Save GM recap** to add the entry to the journal. If the server response is lost, retry from the same preview. An unchanged submission reuses its original request key.
 
-Drafts are held in the open editor. Saving a recap closes it and discards any other draft. Download a draft first to keep both. Reloading the page discards unsaved edits.
+Edits save on this device separately for each audience, campaign, seat and session. **Keep drafts and close** lets you return later. **Discard** clears both drafts for this session. Saving a recap to the journal clears only the submitted draft. If storage is unavailable, keep the editor open and download your work before leaving.
+
+The device copy contains your title, opening text, custom moments, captions and selection references. It leaves the original chat, combat details and dice results on the server. Reopening a draft checks the references against the latest visible sources. Changed or missing moments stay out of the preview. Load earlier history again if needed. Device copies are unencrypted and can be read by anyone with access to this browser profile.
 
 ## What the editor reads
 

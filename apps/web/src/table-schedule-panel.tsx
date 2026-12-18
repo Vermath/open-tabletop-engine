@@ -5,6 +5,8 @@ import type { TableToolControls } from "./table-tools-common.js";
 import { downloadSessionCalendar } from "./table-schedule-calendar.js";
 import { deviceTimeZone, durationLabel, localDay, localTime } from "./table-schedule-time.js";
 import { nextSharedDate } from "./table-tools-state.js";
+import { localDraftKeyForSeat } from "./table-seat.js";
+import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import "./table-schedule.css";
 
 const choices: ScheduleAnswer[] = ["yes", "maybe", "no"];
@@ -37,17 +39,23 @@ export function DateOption({ schedule, index }: { schedule: TableSchedule; index
 }
 
 interface Draft {
-  answers: Array<ScheduleAnswer | undefined>;
+  answers: Array<ScheduleAnswer | null>;
   revision: string | null;
 }
 
-function MyReply({ schedule, busy, send, now }: Pick<TableToolControls, "busy" | "send"> & { schedule: TableSchedule; now: number }) {
-  const [draft, setDraft] = useState<Draft>();
+function MyReply({ schedule, busy, send, now, seat }: Pick<TableToolControls, "busy" | "send" | "seat"> & { schedule: TableSchedule; now: number }) {
   const { times, myReply } = schedule;
+  const [draft, setDraft, device] = useDeviceDraft<Draft | undefined>(
+    localDraftKeyForSeat("session-reply", seat, schedule.id), undefined, (value): value is Draft => {
+      const saved = value as Draft | null;
+      return !!saved && Array.isArray(saved.answers) && saved.answers.length === times.length
+        && saved.answers.every((item) => item === null || choices.includes(item))
+        && (saved.revision === null || typeof saved.revision === "string");
+    });
   const confirmed = times.length === 1;
   const revision = myReply?.updatedAt ?? null;
   const stale = !!draft && draft.revision !== revision;
-  const answers = draft?.answers ?? myReply?.answers ?? times.map(() => undefined);
+  const answers = draft?.answers ?? myReply?.answers ?? times.map(() => null);
   const closed = times.every((item) => Date.parse(item) <= now);
   const canSave = !busy && !closed && !stale && answers.every((answer) => !!answer)
     && answers.some((answer, index) => answer !== myReply?.answers[index]);
@@ -59,12 +67,13 @@ function MyReply({ schedule, busy, send, now }: Pick<TableToolControls, "busy" |
       action: "schedule.reply", id: schedule.id, expectedUpdatedAt: revision,
       answers: answers.filter((item): item is ScheduleAnswer => !!item),
     });
-    if (saved) setDraft(undefined);
+    if (saved) device.reset(undefined);
   }
 
   return <div className="table-tools-stack">
     <DateHeading schedule={schedule} />
     {!closed && <p>GMs see your name and reply. Other members see totals.</p>}
+    <DeviceDraftNotice status={device.status} />
     {!closed && !confirmed && <div className="table-tools-buttons">
       {(["yes", "no"] as const).map((choice) => <button key={choice} type="button" className="ghost-button" disabled={disabled}
         onClick={() => setDraft({ revision, answers: times.map(() => choice) })}>{titles[choice]} to all</button>)}
@@ -84,15 +93,17 @@ function MyReply({ schedule, busy, send, now }: Pick<TableToolControls, "busy" |
     </div>)}
     {closed ? <p role="status">These dates have passed.</p>
       : stale && !busy ? <div className="table-tools-stack"><p role="alert">You replied elsewhere. Load that reply before making changes.</p>
-        <button type="button" className="ghost-button" onClick={() => setDraft(undefined)}>Load saved reply</button></div>
+        <button type="button" className="ghost-button" onClick={() => device.reset(undefined)}>Load saved reply</button></div>
       : <button type="button" className="primary-button" disabled={!canSave} onClick={() => void submit()}>
         {confirmed ? "Save RSVP" : "Save availability"}
       </button>}
+    {draft && (!stale || closed) && <button type="button" className="ghost-button" disabled={busy}
+      onClick={() => device.reset(undefined)}>Discard draft</button>}
     {!closed && myReply && !draft && <p role="status">{confirmed ? "RSVP saved." : "Availability saved."} You can still change your reply.</p>}
   </div>;
 }
 
-export function TableDatesPanel({ tools, busy, send, now, canManage, selection }: TableToolControls & {
+export function TableDatesPanel({ tools, seat, busy, send, now, canManage, selection }: TableToolControls & {
   now: number;
   selection?: [string, (id: string) => void];
 }) {
@@ -112,7 +123,7 @@ export function TableDatesPanel({ tools, busy, send, now, canManage, selection }
       </option>)}
     </select></label>}
     <div onFocusCapture={() => setId(active.id)}>
-      <MyReply key={active.id} schedule={active} busy={busy} now={now} send={send} />
+      <MyReply key={active.id} schedule={active} seat={seat} busy={busy} now={now} send={send} />
     </div>
   </div>;
 }

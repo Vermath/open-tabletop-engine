@@ -3,10 +3,12 @@ import { BookOpen, Download, Eye, Film, Lock, PenLine, Plus, Sparkles, Undo2, Us
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { JournalCreateOptions } from "./journal-panel.js";
+import type { CampaignMemberInfo } from "./api.js";
+import { useReplayDraft } from "./session-replay-draft.js";
 import { sessionRecapScope, type SessionRecapSnapshot } from "./session-recap.js";
 import { partialRecapHistory } from "./session-recap-sources.js";
 import {
-  buildReplay, initialReplayDraft, INTRO_LIMIT, parseReplay, REPLAY_LIMIT, replayJournal, replayReady,
+  buildReplay, INTRO_LIMIT, parseReplay, REPLAY_LIMIT, replayJournal, replayReady,
   replaySources, selectedHighlights, type Replay, type ReplayAudience, type ReplayDraft, type ReplaySource,
 } from "./session-replay.js";
 import { downloadReplay } from "./session-replay-download.js";
@@ -18,6 +20,7 @@ import "./session-replay.css";
 
 interface EditorProps {
   campaignId: string;
+  seat?: CampaignMemberInfo;
   sessionId?: string;
   source: SessionRecapSnapshot;
   canReadPrivate: boolean;
@@ -91,7 +94,7 @@ function replayKey() {
   return "highlights:" + (globalThis.crypto?.randomUUID?.() ?? Date.now() + "-" + Math.random().toString(36).slice(2));
 }
 
-export function SessionReplayEditor({ source, campaignId, sessionId, canReadPrivate, onClose, onCreate }: EditorProps) {
+export function SessionReplayEditor({ source, campaignId, sessionId, seat, canReadPrivate, onClose, onCreate }: EditorProps) {
   // Freeze the end of a live session while allowing edits/deletions to existing sources to reach the editor.
   const [scopes] = useState(() => {
     const now = source.tableTools ? new Date(serverTime(source.tableTools)) : new Date();
@@ -103,11 +106,13 @@ export function SessionReplayEditor({ source, campaignId, sessionId, canReadPriv
   const [mode, setMode] = useState<ReplayAudience>("public");
   const audience = canReadPrivate ? mode : "public";
   const restricted = audience === "gm_only";
-  const scope = scopes[audience];
-  const [drafts, setDrafts] = useState(() => ({
-    public: initialReplayDraft(scopes.public, "public"), gm_only: initialReplayDraft(scopes.gm_only, "gm_only"),
-  }));
-  const draft = drafts[audience];
+  const editor = seat?.campaignId === campaignId && seat.permissions.includes("journal.create") ? seat : undefined;
+  const shared = useReplayDraft(editor, scopes.public, "public");
+  const privateCopy = useReplayDraft(canReadPrivate ? editor : undefined, scopes.gm_only, "gm_only");
+  const active = restricted ? privateCopy : shared;
+  const { draft, scope } = active;
+  const dirty = shared.edited || privateCopy.edited;
+  const recoverable = [shared, privateCopy].every((copy) => !copy.edited || copy.status === "restored" || copy.status === "saved");
   const [earlier, setEarlier] = useState(() => initialReplayHistory(source));
   const more = earlier.chat.more || earlier.rolls.more;
   const history = useMemo(() => withReplayHistory(source, earlier), [source, earlier]);
@@ -117,7 +122,6 @@ export function SessionReplayEditor({ source, campaignId, sessionId, canReadPriv
   const replay = buildReplay(draft, sources.filter((source) => picked.has(source.key)), partial);
   const ready = replayReady(replay);
   const [cursor, setCursor] = useState("");
-  const [dirty, setDirty] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [preview, setPreview] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -130,8 +134,7 @@ export function SessionReplayEditor({ source, campaignId, sessionId, canReadPriv
   useEffect(() => () => abort.current?.abort(), []);
 
   function update(patch: Partial<ReplayDraft>) {
-    setDrafts((current) => ({ ...current, [audience]: { ...current[audience], ...patch } }));
-    setDirty(true);
+    active.update({ ...draft, ...patch });
     setConfirmClose(false);
     setError("");
   }
@@ -181,6 +184,7 @@ export function SessionReplayEditor({ source, campaignId, sessionId, canReadPriv
     setError("");
     try {
       await onCreate(replayJournal(replay, audience, key));
+      active.clear();
       onClose();
     } catch (failure) {
       setError(errorMessage(failure));
@@ -206,6 +210,12 @@ export function SessionReplayEditor({ source, campaignId, sessionId, canReadPriv
         </div>
         <p>{restricted ? "Separate GM draft with private rolls and combat records. Whispers stay out."
           : "Public chat and rolls only. Whispers and GM edits stay out."}</p>
+        {active.status === "restored" && <small>Draft restored from this device.</small>}
+        {active.status === "saved" && <small>Draft saved on this device.</small>}
+        {(active.status === "failed" || active.status === "conflict") &&
+          <p role="alert">This device couldn’t save your draft. Keep this editor open.</p>}
+        {draft.picked && picked.size < draft.picked.size &&
+          <p>Some selected moments changed or are outside the loaded history. Review your picks before saving.</p>}
         <div className="replay-fields">
           <label><span>Recap title</span><input maxLength={120} value={draft.title} onChange={(event) => update({ title: event.target.value })} /></label>
           <label><span>Opening note</span><textarea rows={2} value={draft.intro} maxLength={INTRO_LIMIT}
@@ -235,9 +245,10 @@ export function SessionReplayEditor({ source, campaignId, sessionId, canReadPriv
       {stale ? "Sources changed while you were reading. Return to the editor and review your picks." : error}
     </p>}
     {confirmClose ? <footer>
-      <span>Discard both local drafts?</span>
+      <span>{recoverable ? "Keep your drafts on this device?" : "Closing will lose unsaved edits."}</span>
       <button type="button" className="ghost-button" onClick={() => setConfirmClose(false)}>Keep editing</button>
-      <button type="button" className="ghost-button" onClick={onClose}>Discard</button>
+      {recoverable && <button type="button" className="primary-button" onClick={onClose}>Keep drafts and close</button>}
+      <button type="button" className="ghost-button" onClick={() => { shared.clear(); privateCopy.clear(); onClose(); }}>Discard</button>
     </footer> : preview ? <footer>
       <button type="button" className="ghost-button" disabled={busy} onClick={() => { setPreview(undefined); setError(""); }}>
         <PenLine size={14} aria-hidden="true" /> Edit

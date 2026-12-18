@@ -286,7 +286,7 @@ export function JournalPanel(props: JournalPanelProps) {
       {recapError && <p className="creator-error" role="alert">Recap failed: {recapError}</p>}
       {props.canCreate && props.recapSource && reviewingRecap !== undefined && (!reviewingRecap || recapSessions.some((item) => item.id === reviewingRecap)) &&
         <DeferredPanel label="session highlights">
-          <LazySessionReplayEditor campaignId={props.campaignId} sessionId={reviewingRecap || undefined} source={props.recapSource}
+          <LazySessionReplayEditor campaignId={props.campaignId} seat={seat} sessionId={reviewingRecap || undefined} source={props.recapSource}
             canReadPrivate={props.canReadHistory} onCreate={props.onCreate} onClose={() => setReviewingRecap(undefined)} />
         </DeferredPanel>}
       <p className="panel-status-line" aria-label="Journal summary">

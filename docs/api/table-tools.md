@@ -40,6 +40,8 @@ You can link a journal entry, character or scene available to your seat. Select 
 
 ## Finding a session time
 
+Unsent session plans, date proposals and partial replies save on this device for the current campaign and seat. Reopen the same plan or question to continue. **Plan session** also reopens a new, unsaved plan. Use **Discard draft** to start over. Only an explicit save or submission changes campaign data. A newer saved revision or a change of time zone can require review before saving.
+
 1. In **Prep → Sessions**, save a planned session and choose **Plan with the table**. Give it a public name. The default uses the session number so private prep details stay in the desk.
 2. Set the planning time zone and duration. Add a date to start with the same local time one week later, including across daylight saving changes. Edit any option independently. If the clocks go back, select the first or second occurrence of a repeated hour. A skipped time must be changed.
 3. Share two to six options with **Ask availability**, or leave one time and choose **Open RSVPs**. Members answer in **Live Table → Table tools → Dates**. Each person sees their own reply and totals. Authorized session planners also see names.

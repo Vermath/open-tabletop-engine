@@ -34,6 +34,7 @@ vi.mock("react", async () => {
       return hooks.values[index];
     },
     useMemo: <T,>(factory: () => T) => factory(),
+    useSyncExternalStore: <T,>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
     useEffect: (effect: () => void, deps?: unknown[]) => {
       const index = hooks.cursor++;
       const previous = hooks.values[index] as unknown[] | undefined;
@@ -167,6 +168,54 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("session editor revision and activation safety", () => {
+  it("restores only the current plan and carries its retry key across reloads until explicit save", async () => {
+    const props = sessionProps();
+    props.draftKey = localDraftKey("session-plan", "campaign-1", "gm-1", "seat", "gm", oldRevision, "session-1");
+    change(render(() => SessionEditor(props)), "Session notes", "A device-only idea");
+    const saved = readLocalDraft<{ draft: { notes: string }; requestKey: string }>(props.draftKey)!;
+    expect(saved.draft.notes).toBe("A device-only idea");
+    expect(props.onSave).not.toHaveBeenCalled();
+    hooks.values = [];
+    const recovered = render(() => SessionEditor(props));
+    expect(field(recovered, "Session notes").props.value).toBe("A device-only idea");
+    expect(button(recovered, "Start session").props.disabled).toBe(true);
+    submit(recovered);
+    await Promise.resolve();
+    expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ notes: "A device-only idea" }),
+      expect.objectContaining({ key: "session-plan:" + saved.requestKey }));
+    expect(readLocalDraft(props.draftKey)).toEqual(saved);
+
+    props.canManage = false;
+    expect(field(render(() => SessionEditor(props)), "Session notes").props.value).toBe("Bring rope");
+    props.canManage = true;
+    props.session = { ...props.session!, notes: "Different saved notes", updatedAt: newRevision };
+    hooks.values = [];
+    const stale = render(() => SessionEditor(props));
+    expect(field(stale, "Session notes").props.value).toBe("A device-only idea");
+    expect(button(stale, "Save").props.disabled).toBe(true);
+    call(button(stale, "Discard draft and load latest"), "onClick");
+    expect(readLocalDraft(props.draftKey)).toBeUndefined();
+    expect(field(render(() => SessionEditor(props)), "Session notes").props.value).toBe("Different saved notes");
+  });
+
+  it("blocks a device time zone change and rejects a draft targeting another session", () => {
+    const props = sessionProps();
+    props.draftKey = "session-editor-key";
+    const plan = { draft: { ...sessionDraftFromSession(props.session), title: "Out of town", scheduledFor: "2030-07-14T09:00" },
+      timeZone: "Other/Place", requestKey: "a".repeat(36) };
+    writeLocalDraft(props.draftKey, plan);
+    const view = render(() => SessionEditor(props));
+    expect(button(view, "Save").props.disabled).toBe(true);
+    expect(text(view)).toContain("Other/Place");
+    submit(view);
+    expect(props.onSave).not.toHaveBeenCalled();
+    change(view, "Session scheduled time", "2030-07-14T12:00");
+    expect(button(render(() => SessionEditor(props)), "Save").props.disabled).toBe(false);
+    hooks.values = [];
+    writeLocalDraft(props.draftKey, { ...plan, draft: { ...plan.draft, id: "different" } });
+    expect(field(render(() => SessionEditor(props)), "Session title").props.value).toBe("Bridge session");
+  });
+
   it("hydrates untouched fields when a newer session arrives", () => {
     const props = sessionProps();
     render(() => SessionEditor(props));

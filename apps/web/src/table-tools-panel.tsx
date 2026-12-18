@@ -106,7 +106,9 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
     : status.tab === "timer" && tools.timer?.remainingMs ? Pause : tabs[status.tab].Icon;
   const active = { ready: !!tools.readyCheck && !tools.readyCheck.closedAt, poll: !!tools.poll,
     timer: !!tools.timer, clocks: !!tools.clocks.length, dates: !!tools.schedules.length, rules: !!waiting };
-  const controls = { tools, canManage, busy: operation.busy, send: operation.send };
+  const seat = members.find((member) => member.campaignId === tools.campaignId && member.userId === currentUserId
+    && member.active && member.permissions.includes("campaign.read"));
+  const controls = { tools, seat, canManage, busy: operation.busy, send: operation.send };
   const questions = { ...controls, playerId, players };
 
   useLayoutEffect(() => {

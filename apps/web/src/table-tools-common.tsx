@@ -1,8 +1,10 @@
 import type { TableClock, TableTools, TableToolsCommand } from "@open-tabletop/api-contracts";
 import type { ReactNode } from "react";
+import type { CampaignMemberInfo } from "./api.js";
 
 export interface TableToolControls {
   tools: TableTools;
+  seat?: CampaignMemberInfo;
   canManage: boolean;
   busy: boolean;
   send(command: TableToolsCommand): Promise<boolean>;
