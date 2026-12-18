@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { blockNextDraftRemoval } from "./device-drafts.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expectEmberTable, tableApi as api, tableSeat } from "./table-seats.js";
 
@@ -313,16 +314,7 @@ test("an unfinished table edit stays on this device and never replaces another G
     await result.fill("An old coin");
     await expect(button("Save table")).toBeDisabled();
     // A blocked local erase must not replace the writing in the open editor.
-    await page.evaluate(() => {
-      const remove = Storage.prototype.removeItem;
-      Storage.prototype.removeItem = function(key) {
-        if (key.includes("otte:draft:table:") && key.includes(":edit:")) {
-          Storage.prototype.removeItem = remove;
-          throw new DOMException("Blocked", "SecurityError");
-        }
-        return remove.call(this, key);
-      };
-    });
+    await blockNextDraftRemoval(page, "table", id);
     await button("Load latest table").click();
     await expect(panel.getByRole("alert")).toContainText("Could not update the draft on this device");
     await expect(result).toHaveValue("An old coin");

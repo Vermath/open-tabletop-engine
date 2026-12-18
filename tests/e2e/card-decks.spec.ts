@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { blockNextDraftRemoval } from "./device-drafts.js";
 import { expectReadablePrimaryHover, selectInspectorPanel } from "./inspector-navigation.js";
 import { expectEmberTable, tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
@@ -309,16 +310,7 @@ test("a GM resumes deck edits on reload and clears only confirmed saves or delet
       key.includes("otte:draft:deck:") && key.endsWith(":edit:" + encodeURIComponent(deckId)));
     return entry ? JSON.parse(entry[1]).value : null;
   }, id);
-  const blockNextClear = () => page.evaluate((deckId) => {
-    const remove = Storage.prototype.removeItem;
-    Storage.prototype.removeItem = function (key) {
-      if (this === localStorage && key.includes("otte:draft:deck:") && key.endsWith(":edit:" + encodeURIComponent(deckId))) {
-        Storage.prototype.removeItem = remove;
-        throw new DOMException("Removal blocked", "SecurityError");
-      }
-      remove.call(this, key);
-    };
-  }, id);
+  const blockNextClear = () => blockNextDraftRemoval(page, "deck", id);
   const title = gm.dialog.getByLabel("Deck name", { exact: true });
   const text = gm.dialog.getByRole("textbox", { name: "Card text", exact: true });
   async function edit() {

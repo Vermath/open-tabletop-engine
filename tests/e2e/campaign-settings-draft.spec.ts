@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { blockNextDraftRemoval } from "./device-drafts.js";
 import type { Campaign } from "../../packages/core/src/index.js";
 import { expectCurrentCampaign, prepareTableSeat, tableApi } from "./table-seats.js";
 
@@ -53,6 +54,11 @@ test("two browsers keep unpublished campaign text separate and review a remote c
     await expect(first.name).toHaveValue(name);
     await expect(first.description).toHaveValue(description);
     await expect(first.visibility).toHaveValue(campaign.visibility);
+    await expect(first.save).toBeDisabled();
+    await blockNextDraftRemoval(page, "campaign-settings");
+    await page.getByRole("button", { name: "Discard draft and load latest" }).click();
+    await expect(page.getByText(/Could not update the draft on this device/)).toBeVisible();
+    await expect(first.name).toHaveValue(name);
     await expect(first.save).toBeDisabled();
     await first.keep.click();
     await expect(first.save).toBeEnabled();

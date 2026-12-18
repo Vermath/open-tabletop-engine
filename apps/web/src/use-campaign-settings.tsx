@@ -216,7 +216,7 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
             Keep my text
           </button>}
         </>}
-        {pending && <button className="ghost-button small" type="button" onClick={() => device.reset(undefined)}>
+        {pending && <button className="ghost-button small" type="button" onClick={() => device.discard(undefined)}>
           {stale ? "Discard draft and load latest" : "Discard draft"}
         </button>}
         <button className="ghost-button wide" type="submit" disabled={!editable || stale || !campaignEditName.trim() || Boolean(demoAssets && !pending)}>

@@ -1,3 +1,4 @@
+import { blockNextDraftRemoval } from "./device-drafts.js";
 import { expectEmberTable } from "./table-seats.js";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -23,6 +24,10 @@ test("GM requests a party check and receives the player's result after a reload"
     const dialog = gm.getByRole("dialog", { name: "Party rolls" });
     await dialog.getByLabel("Skill check or save").selectOption("skill-perception");
     await dialog.getByRole("checkbox", { name: "Valen Ash", exact: true }).check();
+    await blockNextDraftRemoval(gm, "party-roll");
+    await dialog.getByRole("button", { name: "Discard draft" }).click();
+    await expect(dialog).toContainText("Could not update the draft on this device");
+    await expect(dialog.getByRole("checkbox", { name: "Valen Ash", exact: true })).toBeChecked();
     await dialog.getByRole("button", { name: "Request roll", exact: true }).click();
     const roster = dialog.getByRole("region", { name: "Perception Check", exact: true }).first();
     await expect(roster).toContainText("Pending");

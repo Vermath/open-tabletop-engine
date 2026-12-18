@@ -116,7 +116,7 @@ export function ScheduleComposer({ session, now, draftKey, busy, onSend, onClose
           <button type="button" className="ghost-button" onClick={() => setDraft({ ...draft, revision: session.updatedAt })}>Keep my options for the updated plan</button>
         </div>}
         {device.status !== "idle" && <button type="button" disabled={busy} className="ghost-button"
-          onClick={() => device.reset(initial())}>Discard draft</button>}
+          onClick={() => device.discard(initial())}>Discard draft</button>}
       </div>
     </form>
     <footer>

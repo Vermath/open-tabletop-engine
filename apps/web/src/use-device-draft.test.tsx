@@ -36,7 +36,7 @@ it("reads scoped drafts without auto-writing server defaults and supports memory
   expect(memory.snapshot()).toEqual({ value: "Temporary", status: "idle" });
   expect(values.size).toBe(1);
   unsubscribe();
-  first.reset("Saved", first.snapshot());
+  expect(first.reset("Saved", first.snapshot())).toBe(true);
   expect(notify).toHaveBeenCalledTimes(2);
   expect(values.size).toBe(0);
   expect(first.snapshot()).toEqual({ value: "Saved", status: "idle" });
@@ -70,7 +70,7 @@ it("does not overwrite another tab, clear a later edit, or erase a draft after s
   editor.setValue("First");
   const submitted = editor.snapshot();
   editor.setValue("Newer");
-  editor.reset("", submitted);
+  expect(editor.reset("", submitted)).toBe(false);
   expect(editor.snapshot().value).toBe("Newer");
   const other = createDeviceDraft(key, "", valid);
   other.setValue("Third");
@@ -80,7 +80,7 @@ it("does not overwrite another tab, clear a later edit, or erase a draft after s
   expect(readLocalDraft(key)).toBe("Third");
   const old = other.snapshot();
   writeLocalDraft(key, "Later copy");
-  other.reset("", old);
+  expect(other.reset("", old)).toBe(false);
   expect(readLocalDraft(key)).toBe("Later copy");
   expect(other.snapshot().status).toBe("conflict");
 });
@@ -115,6 +115,15 @@ it("shows a restored device value without publishing or writing on first render"
   expect(html).toContain("Pending");
   expect(html).toContain("Draft restored from this device");
   expect(values.get(key)).toBe(before);
+});
+
+it("retires an accepted submission even if local cleanup fails and reports the remaining copy", () => {
+  const editor = createDeviceDraft(key, "", valid);
+  editor.setValue("Published");
+  window.localStorage.removeItem = () => { throw new Error("Blocked"); };
+  expect(editor.reset("", editor.snapshot())).toBe(false);
+  expect(editor.snapshot()).toEqual({ value: "", status: "failed" });
+  expect(readLocalDraft(key)).toBe("Published");
 });
 
 it("leaves the writing visible when removal fails, and retries against only the reviewed copy", () => {

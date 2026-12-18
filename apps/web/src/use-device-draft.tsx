@@ -57,7 +57,10 @@ export function createDeviceDraft<T>(key: string | undefined, initial: Initial<T
     },
     reset(value: T, submitted: DraftSnapshot<T>) {
       // A late success must leave subsequent local edits intact.
-      if (submitted === current) publish(value, persist(undefined));
+      if (submitted !== current) return false;
+      const status = persist(undefined);
+      publish(value, status);
+      return status === "idle";
     },
     discard(value: T, submitted: DraftSnapshot<T>) {
       // Only close an editor after removing the reviewed copy. Leave the
@@ -72,8 +75,10 @@ export function createDeviceDraft<T>(key: string | undefined, initial: Initial<T
 
 /**
  * Pass a localDraftKey scoped to the signed-in seat, campaign and editor, or
- * undefined for memory only. Use setValue only for user edits. After discard
- * or a successful explicit submission, call device.reset(nextBaseline).
+ * undefined for memory only. Use setValue only for user edits. Honor a false
+ * result from device.discard(nextBaseline) before leaving a draft. Call
+ * device.reset(nextBaseline) after an accepted submission. Its return value
+ * reports whether the original copy was cleared, never whether to resubmit.
  * Optional forStorage is bound once per key. Return undefined to erase the
  * stored copy or keepSavedDraft to leave the stored copy untouched.
  */

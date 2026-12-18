@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { blockNextDraftRemoval } from "./device-drafts.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { tableApi, tableSeat } from "./table-seats.js";
 
@@ -58,6 +59,15 @@ test("repair preserves the original file and a missing draft cannot close a macr
   await expect(button(page, "Review Camp watch")).toBeVisible();
 
   await button(page, "New macro").click();
+  await title.fill("Retry discard");
+  await blockNextDraftRemoval(page, "macro");
+  await button(page, "Back to macros").click();
+  await button(page, "Discard").click();
+  await expect(title).toHaveValue("Retry discard");
+  await expect(form).toContainText("Could not update the draft on this device");
+  await button(page, "Discard").click();
+  await button(page, "New macro").click();
+  await expect(title).toHaveValue("");
   await title.fill("Do not lose");
   await button(page, "Close dice macros").click();
   await expect(button(page, "Keep draft")).toBeVisible();
@@ -68,6 +78,11 @@ test("repair preserves the original file and a missing draft cannot close a macr
   await button(page, "Keep draft").click();
   await expect(form).toContainText("The saved draft changed");
   await expect(title).toHaveValue("Do not lose");
+  await button(page, "Close dice macros").click();
+  await button(page, "Discard").click();
+  await expect(title).toHaveValue("Do not lose");
+  await button(page, "Leave without deleting").click();
+  await expect(form).not.toBeVisible();
 });
 
 test.describe("variable dice on a phone", () => {

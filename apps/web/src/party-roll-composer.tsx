@@ -92,7 +92,7 @@ export function PartyRollComposer({ draftKey, path, busy, onSend }: Props) {
     <div className="party-roll-actions">
       <button type="submit" className="primary-button" disabled={busy || !command}>Request roll</button>
       {draft.key && <button type="button" className="ghost-button small" disabled={busy}
-        onClick={() => device.reset(emptyPartyRoll())}>Discard draft</button>}
+        onClick={() => device.discard(emptyPartyRoll())}>Discard draft</button>}
     </div>
     <DeviceDraftNotice status={device.status} />
   </form>;

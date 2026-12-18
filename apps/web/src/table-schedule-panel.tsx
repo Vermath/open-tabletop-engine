@@ -93,12 +93,12 @@ function MyReply({ schedule, busy, send, now, seat }: Pick<TableToolControls, "b
     </div>)}
     {closed ? <p role="status">These dates have passed.</p>
       : stale && !busy ? <div className="table-tools-stack"><p role="alert">You replied elsewhere. Load that reply before making changes.</p>
-        <button type="button" className="ghost-button" onClick={() => device.reset(undefined)}>Load saved reply</button></div>
+        <button type="button" className="ghost-button" onClick={() => device.discard(undefined)}>Load saved reply</button></div>
       : <button type="button" className="primary-button" disabled={!canSave} onClick={() => void submit()}>
         {confirmed ? "Save RSVP" : "Save availability"}
       </button>}
     {draft && (!stale || closed) && <button type="button" className="ghost-button" disabled={busy}
-      onClick={() => device.reset(undefined)}>Discard draft</button>}
+      onClick={() => device.discard(undefined)}>Discard draft</button>}
     {!closed && myReply && !draft && <p role="status">{confirmed ? "RSVP saved." : "Availability saved."} You can still change your reply.</p>}
   </div>;
 }
