@@ -6,6 +6,7 @@ import type { ContentImportDraftEntity, ContentImportPreviewSource } from "./con
 import { convertFoundryActor, convertFoundryItem, convertFoundryJournal, convertFoundryTable } from "./foundry-world-documents.js";
 import { convertFoundryScene } from "./foundry-world-scene.js";
 import { resolveWorldArt, ReviewNotes, type WorldChoices, type WorldSource } from "./foundry-world-source.js";
+import { counted } from "./foundry-world-status.js";
 
 export type FoundryCandidate = {
   index: number;
@@ -132,10 +133,11 @@ export function foundryPreviewRequest(selected: FoundryDraft[], sourceName: stri
 
 export function foundrySummary(draft: FoundryDraft) {
   switch (draft.kind) {
-    case "actor": return `${draft.data.type === "character" ? "Character" : "NPC"} · ${draft.data.hp.current}/${draft.data.hp.max} HP · ${draft.data.items.length} items`;
+    case "actor": return `${draft.data.type === "character" ? "Character" : "NPC"} · ${draft.data.hp.current}/${draft.data.hp.max} HP · ${counted(draft.data.items.length, "item")}`;
     case "item": return `${draft.data.type} · quantity ${draft.data.quantity}`;
-    case "scene": return `${draft.data.width} × ${draft.data.height} · ${draft.data.walls.length} walls and doors · ${draft.data.lights.length} lights · ${draft.data.tokens.length} tokens`;
-    case "journal": return `${draft.data.body.length.toLocaleString()} characters · GM only`;
-    case "rollable_table": return `${draft.data.entries.length} weighted results · GM only`;
+    case "scene": return [`${draft.data.width} × ${draft.data.height}`, counted(draft.data.walls.length, "barrier"),
+      counted(draft.data.lights.length, "light"), counted(draft.data.tokens.length, "token")].join(" · ");
+    case "journal": return counted(draft.data.body.length, "character") + " · GM only";
+    case "rollable_table": return counted(draft.data.entries.length, "weighted result") + " · GM only";
   }
 }

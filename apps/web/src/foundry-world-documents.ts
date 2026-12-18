@@ -95,8 +95,9 @@ export function convertFoundryActor(record: Fields, name: string, notes: ReviewN
   if (actor.level && typeof hitDie === "string" && /^(?:d6|d8|d10|d12)$/.test(hitDie)) {
     actor.hitDice = { current: Math.max(0, actor.level - Math.max(0, Math.floor(number(main?.data.hitDiceUsed)))), max: actor.level, size: hitDie };
   }
-  if (actor.type === "character" && (!actor.level || !actor.class || !actor.hitDice)) {
-    notes.warn("Missing character fields use level 1, Adventurer and a d8 hit die. Review before play.");
+  if (actor.type === "character") {
+    const defaults = [!actor.level && "level 1", !actor.class && "Adventurer", !actor.hitDice && "d8 hit die"].filter(Boolean);
+    if (defaults.length) notes.warn("Review the defaults for missing fields (" + defaults.join(", ") + ") before play.");
   }
   const biography = fields(details.biography);
   notes.fields(biography, "system.details.biography.", ["value"]);

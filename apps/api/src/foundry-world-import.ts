@@ -225,7 +225,7 @@ export function prepareFoundryWorld(
         const token: Token = createTimestamped("tok", { ...piece, sceneId: scene.id, actorId, metadata: {}, ownerUserIds: [] });
         add("tokens", entityId, token);
       }
-      if (unlinked) notes.push(`${unlinked} tokens have no source actor in this selection and will be unlinked.`);
+      if (unlinked) notes.push(`${unlinked} ${unlinked === 1 ? "token has" : "tokens have"} no source actor in this selection and will be unlinked.`);
     }
     if (matched.length) notes.push(`Installed SRD rules for ${matched.slice(0, 10).join(", ")}${matched.length > 10 ? " and " + (matched.length - 10) + " others" : ""}.`);
   }

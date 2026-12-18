@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { apiMapImageBlob } from "./api.js";
 import { foundryDraftName, foundrySummary, type FoundryCandidate, type FoundryEdits } from "./foundry-world-review.js";
 import type { WorldChoices } from "./foundry-world-source.js";
+import { counted } from "./foundry-world-status.js";
 import { UniversalVttPreview } from "./universal-vtt-preview.js";
 
 export const documentLabels = { scene: "Scene", actor: "Actor", item: "Item", journal: "Journal", rollable_table: "Roll table" };
@@ -38,7 +39,7 @@ function SceneSketch({ scene, name, asset }: { scene: FoundryScene; name: string
         <title>{token.name}</title>
       </ellipse>)}
     </UniversalVttPreview>
-    <p>{scene.gridSize} px · {scene.gridType} · {scene.visibilityMode === "dynamic" ? "Dynamic lighting" : "Authored fog"} · {scene.tiles.length} tiles</p>
+    <p>{scene.gridSize} px · {scene.gridType} · {scene.visibilityMode === "dynamic" ? "Dynamic lighting" : "Authored fog"} · {counted(scene.tiles.length, "tile")}</p>
     <p>{picture ? "Map linked." : failed ? "Map preview unavailable. Check the image in Artwork." : asset ? "Loading map…" : "No background image."} Circles show tokens. Dashed boxes show image tiles.</p>
   </>;
 }
@@ -130,7 +131,11 @@ function ActorDetails({ draft, row, edits, setEdits }: Pick<InspectorProps, "row
       {["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"].map((key) =>
         <div key={key}><dt>{key.slice(0, 3).toUpperCase()}</dt><dd>{actor.attributes[key as keyof typeof actor.attributes] ?? 10}</dd></div>)}
     </dl>
-    {actor.skillProficiencies?.length && <p>Skills · {actor.skillProficiencies.join(", ")}</p>}
+    {actor.hitDice && <p>Hit dice · {actor.hitDice.current}/{actor.hitDice.max} {actor.hitDice.size}</p>}
+    {actor.saveProficiencies && <p>Saving throws · {actor.saveProficiencies.join(", ")}</p>}
+    {actor.skillProficiencies && <p>Skills · {actor.skillProficiencies.join(", ")}</p>}
+    {actor.skillExpertise && <p>Expertise · {actor.skillExpertise.join(", ")}</p>}
+    {actor.currency && <p>Coins · {Object.entries(actor.currency).map(([unit, amount]) => amount + " " + unit).join(" · ")}</p>}
     {actor.spellSlots && <p>Slots · {Object.entries(actor.spellSlots).map(([slot, pool]) => slot + " " + pool.current + "/" + pool.max).join(" · ")}</p>}
     {actor.items.length > 0 && <div className="foundry-embedded">
       <strong>Bring with actor ({actor.items.length - skipped.size})</strong>
