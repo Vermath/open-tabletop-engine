@@ -253,6 +253,8 @@ The engine retains up to 1,000 eligible idempotency responses across the server.
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/rest`
 - `GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/sheet`
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/roll`
+  - Tactical Mind requires `chat.read` and access to the failed check and its linked messages, in addition to the character permissions. Preparation and confirmation both check the current audience. An unavailable check returns the same error as an unknown check.
+  - A retry with the same idempotency key checks current access to the included private character data and stored rolls. An authorized retry returns the original result. If access has ended, the server refuses the receipt without rolling or spending again.
 - `GET /api/v1/campaigns/{campaignId}/export`; use `scope=world&scopeId={worldId}` for a dependency-closed world package or `scope=selected_collections&collections=actors,journals,...` for a portable collection subset. The manifest records the requested scope, selections, dependency warnings, and compatibility/redaction metadata.
 - `GET /api/v1/campaigns/{campaignId}/dogfood-report-bundle`
 - `POST /api/v1/import/campaign`

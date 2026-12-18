@@ -1,7 +1,7 @@
 import { dnd5eSrdAdvancementPath, dnd5eSrdNumber, dnd5eSrdServerRestHitDice } from "./actor-advancement.js";
 import { registerActorProgressionRoutes } from "./actor-progression-routes.js";
 import { registerSpellPreparationRoutes } from "./spell-preparation-routes.js";
-import { actorReviewReplayDenial, dndUndoPayloadForUser } from "./actor-review-access.js";
+import { actorReviewReplayDenial, dndUndoPayloadForUser, readableActorRoll } from "./actor-review-access.js";
 import {
   appendCombatantConditions,
   normalizeCombatantConditionList,
@@ -9495,7 +9495,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const dc = actionBody.tacticalMindCheck.dc;
       if (!failedCheckRollId) return badRequest(reply, "tacticalMindCheck.failedCheckRollId must be a non-empty string");
       if (typeof dc !== "number" || !Number.isInteger(dc) || dc < 1) return badRequest(reply, "tacticalMindCheck.dc must be a positive integer");
-      const failedCheckRoll = store.state.rolls.find((roll) => roll.id === failedCheckRollId && roll.campaignId === actor.campaignId && roll.actorId === actor.id);
+      const failedCheckRoll = readableActorRoll(store, userId, actor.campaignId, actor.id, failedCheckRollId);
       if (!failedCheckRoll) return badRequest(reply, "Tactical Mind failed ability check was not found for this actor");
       const checkLabels = quickRolls.filter((roll) => /^(?:ability|skill|tool)-/.test(roll.id)).map((roll) => roll.label);
       const isActorAbilityCheck = (roll: DiceRoll) => typeof roll.label === "string" && checkLabels.some((label) => roll.label === label || roll.label!.startsWith(`${label} [`));
@@ -17212,7 +17212,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     const replayBody = record.userId ? cardDeckReplayBody(store, request, record.userId, record.responseBody) : record.responseBody;
     if (replayBody === false) return false;
     if (record.userId && !calculationOverrideReplayAllowed(store, request, record.userId)) return false;
-    const reviewDenial = record.userId && actorReviewReplayDenial(store, request, record.userId);
+    const reviewDenial = record.userId && actorReviewReplayDenial(store, request, record.userId, record.responseBody);
     if (reviewDenial) {
       forbidden(reply, reviewDenial);
       return true;

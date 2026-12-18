@@ -126,6 +126,135 @@ describe("server-owned D&D standard Action ledger", () => {
     }
   });
 
+  it("checks an owned character's roll audience again before preparing or spending Tactical Mind", async () => {
+    const store = new MemoryStateStore();
+    const { actor } = fixtures(store);
+    const player = "usr_demo_player";
+    actor.ownerUserId = player;
+    const app = await buildApp({ store });
+    const route = `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${actor.id}/roll`;
+    const headers = (key: string) => ({ "x-user-id": player, "idempotency-key": key });
+    const review = (failedCheckRollId: string, key: string) => app.inject({
+      method: "POST", url: route, headers: headers(key), payload: {
+        rollId: "feature-tactical-mind-bonus", consumeResources: true, prepare: true,
+        tacticalMindCheck: { failedCheckRollId, dc: 100 },
+      },
+    });
+    try {
+      const hidden = await app.inject({ method: "POST", url: route, headers: gm, payload: { rollId: "ability-wisdom", visibility: "gm_only" } });
+      expect(hidden.statusCode, hidden.body).toBe(200);
+      const missing = await review("unknown-check", "missing-check");
+      const denied = await review(hidden.json().roll.id, "private-check");
+      expect(denied.statusCode, denied.body).toBe(400);
+      expect(denied.json()).toEqual(missing.json());
+      expect(denied.json().message).toContain("not found for this actor");
+
+      const shared = await app.inject({ method: "POST", url: route, headers: gm, payload: { rollId: "ability-wisdom", visibility: "public" } });
+      expect(shared.statusCode, shared.body).toBe(200);
+      const { id, total } = shared.json().roll;
+      const ready = await review(id, "visible-check");
+      expect(ready.statusCode, ready.body).toBe(200);
+      expect(ready.json().resolution.tacticalMind).toMatchObject({ failedCheckRollId: id, failedCheckTotal: total });
+
+      const retry = await review(id, "visible-check");
+      expect(retry.headers["idempotency-replayed"]).toBe("true");
+      expect(retry.json()).toEqual(ready.json());
+
+      // Stored legacy links can be more restrictive than the roll itself.
+      const link = store.state.chat.find((message) => message.rollId === id)!;
+      link.visibility = "gm_only";
+      store.save();
+      store.flush();
+      const revoked = await review(id, "visible-check");
+      expect(revoked.statusCode, revoked.body).toBe(403);
+      expect(revoked.headers["idempotency-replayed"]).toBeUndefined();
+      expect(revoked.body).not.toContain("failedCheckTotal");
+      const { preparation } = ready.json<PreparedActionBody>();
+      const stale = await app.inject({
+        method: "POST", url: route, headers: headers("no-longer-visible"),
+        payload: { preparedPreviewKey: preparation.preparedPreviewKey, expectedUpdatedAt: preparation.revisions.actorUpdatedAt[actor.id] },
+      });
+      expect(stale.statusCode, stale.body).toBe(400);
+      expect(stale.json()).toEqual(missing.json());
+      expect(store.state.rolls.map((roll) => roll.id)).toEqual([hidden.json().roll.id, id]);
+      expect(actor.data.resources.secondWind.current).toBe(2);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("replays the same public actor result only while the caller can read the included sheet and roll", async () => {
+    const store = new MemoryStateStore();
+    const { actor } = fixtures(store);
+    actor.ownerUserId = "usr_demo_player";
+    const app = await buildApp({ store });
+    const request = () => app.inject({
+      method: "POST", url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${actor.id}/roll`,
+      headers: { "x-user-id": "usr_demo_player", "idempotency-key": "shared-wisdom" },
+      payload: { rollId: "ability-wisdom", visibility: "public" },
+    });
+    try {
+      const initial = await request();
+      expect(initial.statusCode, initial.body).toBe(200);
+      const firstRetry = await request();
+      expect(firstRetry.headers["idempotency-replayed"]).toBe("true");
+      expect(firstRetry.json()).toEqual(initial.json());
+      const roll = store.state.rolls.find((row) => row.id === initial.json().roll.id)!;
+      roll.requiresChatModeration = true;
+      const guarded = await request();
+      expect(guarded.statusCode, guarded.body).toBe(403);
+      expect(guarded.body).not.toContain(roll.id);
+      delete roll.requiresChatModeration;
+      actor.ownerUserId = "usr_demo_gm";
+      const revoked = await request();
+      expect(revoked.statusCode).toBe(403);
+      expect(revoked.json().message).toContain("actor.readPrivate");
+      expect(revoked.body).not.toContain("Ledger Fighter");
+      expect(store.state.rolls).toHaveLength(1);
+      expect(store.state.chat).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("rechecks private target data on a damage retry without spending or rolling again", async () => {
+    const store = new MemoryStateStore();
+    const { actor, attackRollId } = fixtures(store);
+    actor.ownerUserId = "usr_demo_player";
+    const target = { ...structuredClone(actor), id: "actor_target", name: "Training partner" };
+    store.state.actors.push(target);
+    store.state.combats = [];
+    const app = await buildApp({ store });
+    const url = `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${actor.id}/roll`;
+    const headers = (key: string) => ({ "x-user-id": "usr_demo_player", "idempotency-key": key });
+    try {
+      const review = await app.inject({
+        method: "POST", url, headers: headers("target-review"),
+        payload: { rollId: attackRollId.replace(/-attack$/, "-damage"), prepare: true, applyEffect: true, targetActorId: target.id },
+      });
+      expect(review.statusCode, review.body).toBe(200);
+      expect(review.json().resolution.actorUpdates).toContainEqual(expect.objectContaining({ actorId: target.id }));
+      const { preparation } = review.json<PreparedActionBody>();
+      const apply = () => app.inject({
+        method: "POST", url, headers: headers("target-commit"),
+        payload: { preparedPreviewKey: preparation.preparedPreviewKey, expectedUpdatedAt: preparation.revisions.actorUpdatedAt[actor.id] },
+      });
+      const applied = await apply();
+      expect(applied.statusCode, applied.body).toBe(200);
+      expect((await apply()).headers["idempotency-replayed"]).toBe("true");
+      const count = store.state.rolls.length;
+      const hp = target.data.hp.current;
+      target.ownerUserId = "usr_demo_gm";
+      const revoked = await apply();
+      expect(revoked.statusCode, revoked.body).toBe(403);
+      expect(revoked.body).not.toContain(target.name);
+      expect(target.data.hp.current).toBe(hp);
+      expect(store.state.rolls).toHaveLength(count);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("refunds a failed Tactical Mind attempt, records it once, and spends only on a later success", async () => {
     const store = new MemoryStateStore();
     const { actor } = fixtures(store);
