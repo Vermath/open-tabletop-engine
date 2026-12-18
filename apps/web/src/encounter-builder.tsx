@@ -208,8 +208,6 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
   const [catalogReady, setCatalogReady] = useState(false);
   const [filter, setFilter] = useState("");
   const [threatCatalogPage, setThreatCatalogPage] = useState(0);
-  const [plan, setPlan] = useState<EncounterPlanInfo | undefined>();
-  const [planning, setPlanning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [spawning, setSpawning] = useState(false);
   const [launching, setLaunching] = useState(false);
@@ -255,19 +253,28 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
   const composition = useMemo(() => threats
     .map((threat) => ({ threat, count: counts[threat.id] ?? 0 }))
     .filter((item) => item.count > 0), [counts, threats]);
-  const compositionKey = useMemo(() => composition.map(({ threat, count }) => `${threat.id}:${count}`).join("|"), [composition]);
   const selectedPartyIds = useMemo(() => [...partyActorIds].filter((id) => eligiblePartyActors.some((actor) => actor.id === id)).sort(), [partyActorIds, partyActorKey]);
   const partyReadiness = useMemo(
     () => encounterPartyReadiness(eligiblePartyActors, selectedPartyIds, props.activeScene, props.sceneTokens),
     [eligiblePartyActors, props.activeScene, props.sceneTokens, selectedPartyIds]
   );
   const missingPartyActors = partyReadiness.filter((item) => item.status === "missing").map((item) => item.actor);
-  const partyKey = selectedPartyIds.join("|");
+  // Contributions can change when a selected character levels up in another tab.
+  const partyRevision = JSON.stringify(eligiblePartyActors.filter(actor => partyActorIds.has(actor.id)).map(actor => [actor.id, actor.updatedAt]));
+  const planInput = useMemo(() => ({
+    partyActorIds: selectedPartyIds,
+    threats: composition.map(({ threat, count }) => ({ id: threat.id, count })),
+  }), [composition, selectedPartyIds, partyRevision]);
+  const [preview, setPreview] = useState<{ input: typeof planInput; plan?: EncounterPlanInfo }>();
   const current = availableSavedEncounters.find((entry) => entry.id === savedEncounter?.id);
   const changed = !!savedEncounter && (!current || !sameEncounterContent(savedEncounter, current));
   const deletion = useDeleteConfirmation(changed || !props.canSave ? undefined : current);
   const canPlan = draft.ready && !draft.creating.pending && composition.length > 0;
-  const canSave = props.canSave && !changed && !busy && draft.ready && (draft.creating.pending || (canPlan && Boolean(plan) && !planning));
+  // Reject the previous summary and difficulty in the edit render itself,
+  // before the debounced request or even its effect has started.
+  const plan = canPlan && preview?.input === planInput ? preview.plan : undefined;
+  const planning = canPlan && preview?.input !== planInput;
+  const canSave = props.canSave && !changed && !busy && draft.ready && (draft.creating.pending || Boolean(plan));
   const savedCompositionIsCurrent = current && !changed && draft.ready && composition.length > 0 &&
     savedThreatFingerprint === encounterThreatFingerprint(current.threats) &&
     savedThreatFingerprint === encounterThreatFingerprint(composition.map(({ threat, count }) => ({ id: threat.id, count })));
@@ -341,38 +348,31 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
 
   useEffect(() => {
     if (!canPlan) {
-      setPlan(undefined);
+      setPreview(undefined);
       props.onPlan(undefined);
-      setPlanning(false);
       return;
     }
     const controller = new AbortController();
-    setPlanning(true);
     setError("");
     const timer = window.setTimeout(() => {
-      apiPost<{ plan: EncounterPlanInfo; encounter?: Encounter }>(`/api/v1/campaigns/${props.campaignId}/systems/${props.systemId}/encounter-plan`, {
-        partyActorIds: selectedPartyIds,
-        threats: composition.map(({ threat, count }) => ({ id: threat.id, count }))
-      }, { signal: controller.signal })
+      apiPost<{ plan: EncounterPlanInfo }>(`/api/v1/campaigns/${props.campaignId}/systems/${props.systemId}/encounter-plan`, planInput, { signal: controller.signal })
         .then((result) => {
           if (controller.signal.aborted || !mounted.current) return;
-          setPlan(result.plan);
+          setPreview({ input: planInput, plan: result.plan });
           props.onPlan(result.plan);
-          setPlanning(false);
         })
         .catch((planError) => {
           if (controller.signal.aborted) return;
           setError(errorMessage(planError));
-          setPlan(undefined);
+          setPreview({ input: planInput });
           props.onPlan(undefined);
-          setPlanning(false);
         });
     }, 300);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [canPlan, composition, compositionKey, partyKey, props.campaignId, props.systemId, props.onPlan, selectedPartyIds]);
+  }, [canPlan, planInput, props.campaignId, props.systemId, props.onPlan]);
 
   function setThreatCount(threatId: string, nextCount: number) {
     const count = Math.max(0, Math.min(99, Math.floor(nextCount)));
@@ -410,7 +410,7 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
     setSavedEncounter(undefined);
     deletion.cancel();
     draft.open();
-    setPlan(undefined);
+    setPreview(undefined);
     props.onPlan(undefined);
     setError("");
     setNotice("");
