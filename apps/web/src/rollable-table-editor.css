@@ -129,6 +129,43 @@
 }
 .rollable-entry .icon-button { margin-top: 22px; color: var(--muted); }
 .rollable-entry .icon-button:hover { color: var(--red); }
+.rollable-link { grid-column: 1 / -1; min-width: 0; }
+.rollable-link-bar { display: flex; gap: var(--space-1); align-items: center; }
+.rollable-link-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--accent-strong);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  font-size: var(--type-small);
+  text-align: left;
+}
+.rollable-link-bar button:first-child:not(:last-child) { background: var(--accent-soft); }
+.rollable-link-bar button + button { flex: none; min-width: 36px; color: var(--muted); }
+.rollable-link-bar svg { flex: none; }
+.rollable-link-bar button:hover, .rollable-link-bar [aria-expanded="true"] {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+.rollable-link-bar button + button:hover { color: var(--red); }
+.rollable-link-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--surface-2);
+  border-radius: var(--radius-s);
+}
+.rollable-link-bar button:focus-visible, .rollable-link-search :is(input, select) { scroll-margin-block-start: 52px; }
+@media (max-width: 720px), (pointer: coarse) {
+  .rollable-editor .rollable-link :is(button, input, select) { min-height: 44px; }
+  .rollable-link-bar button + button { min-width: 44px; }
+}
 .rollable-export {
   padding-top: var(--space-3);
   margin-top: var(--space-4);

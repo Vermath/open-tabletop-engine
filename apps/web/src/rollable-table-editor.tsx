@@ -4,6 +4,8 @@ import { Anchor, BookOpen, Download, Gem, MessageCircle, Plus, Sprout, Swords, U
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CreateRecovery, useCollectionDraft } from "./collection-create-draft.js";
 import type { CollectionCreation } from "./creation-receipt.js";
+import { ResultLinkPicker } from "./rollable-result-link.js";
+import { validResultLink, type TableLinks } from "./rollable-table-links.js";
 import { validTableEntry } from "./rollable-table-odds.js";
 import { exportTablePreset, parseTablePreset, type TableFormat } from "./rollable-table-preset.js";
 import { TablePreview } from "./rollable-table-preview.js";
@@ -16,6 +18,7 @@ import "./rollable-table-editor.css";
 interface EditorProps {
   active: boolean; readOnly: boolean; source?: RollableTable; busy: boolean; error: string; changed: boolean;
   draftKey?: string;
+  links?: TableLinks;
   loadLatest?(): void; close(): void; save(input: RollableTableInput, onSaved: () => void, creation?: CollectionCreation): void;
 }
 
@@ -25,12 +28,18 @@ const sceneIcons = [Anchor, Sprout, Wind];
 const icons = { loot: Gem, encounter: Swords, rumor: MessageCircle };
 const blank = () => ({ text: "", weight: 1 });
 
-function ResultRows({ entries, update }: { entries: RollableTableEntry[]; update(entries: RollableTableEntry[]): void }) {
+function ResultRows({ entries, links, update }: {
+  entries: RollableTableEntry[]; links?: TableLinks; update(entries: RollableTableEntry[]): void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
+  const [picker, pick] = useState<number>();
   function change(index: number, patch: Partial<RollableTableEntry>) {
-    update(entries.map((item, i) => i === index ? { ...item, ...patch } : item));
+    const next = { ...entries[index]!, ...patch };
+    if (!next.link) delete next.link;
+    update(entries.map((item, i) => i === index ? next : item));
   }
   function add() {
+    pick(undefined);
     update([...entries, blank()]);
     requestAnimationFrame(() => ref.current?.querySelectorAll("textarea")[entries.length]?.focus());
   }
@@ -42,7 +51,9 @@ function ResultRows({ entries, update }: { entries: RollableTableEntry[]; update
       <label>Weight {i + 1}<input type="number" min={1} max={limits.weight} step={1} required value={entry.weight || ""}
         onChange={(event) => change(i, { weight: Number(event.target.value) })} /></label>
       <button type="button" className="icon-button" aria-label={`Remove result ${i + 1}`} disabled={entries.length === 1}
-        onClick={() => update(entries.filter((_, n) => n !== i))}><X size={15} /></button>
+        onClick={() => { pick(undefined); update(entries.filter((_, n) => n !== i)); }}><X size={15} /></button>
+      {(links?.canManage || entry.link) && <ResultLinkPicker row={i + 1} link={entry.link} links={links}
+        expanded={picker === i} toggle={(open) => pick(open ? i : undefined)} choose={(link) => change(i, { link })} />}
     </div>)}
     <button type="button" className="ghost-button" disabled={entries.length >= limits.rows} onClick={add}><Plus size={15} /> Add result</button>
   </div>;
@@ -78,10 +89,11 @@ export function validTableDraft(value: unknown): value is RollableTableInput {
     (draft.visibility === "gm_only" || draft.visibility === "public") && ["loot", "encounter", "rumor"].includes(draft.category) &&
     Array.isArray(draft.entries) && draft.entries.length > 0 && draft.entries.length <= limits.rows &&
     draft.entries.every((row) => typeof row?.text === "string" && row.text.length <= limits.text &&
-      Number.isFinite(row.weight) && Object.keys(row).length === 2);
+      Number.isFinite(row.weight) && (row.link === undefined ? Object.keys(row).length === 2
+        : Object.keys(row).length === 3 && validResultLink(row.link)));
 }
 
-export default function TableEditor({ active, readOnly, draftKey, source, busy, error, changed, loadLatest, close, save }: EditorProps) {
+export default function TableEditor({ active, readOnly, draftKey, source, links, busy, error, changed, loadLatest, close, save }: EditorProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const device = useCollectionDraft(source || readOnly ? undefined : draftKey, () => initialDraft(source), validTableDraft);
@@ -101,10 +113,11 @@ export default function TableEditor({ active, readOnly, draftKey, source, busy, 
   const results = tab === "Results";
   const preset = tab === "Presets";
   const incoming = preset ? starter.entries : imported.entries;
-  const retained = draft.entries.length === 1 && !draft.entries[0]!.text.trim() ? [] : draft.entries;
+  const retained = draft.entries.length === 1 && !draft.entries[0]!.text.trim() && !draft.entries[0]!.link ? [] : draft.entries;
   const invalid = draft.entries.some((entry) => !validTableEntry(entry));
+  const unavailable = draft.entries.findIndex(({ link }) => link && !links?.get(link));
   const canSave = results && !invalid && draft.name.trim() && !changed && !busy && !readOnly &&
-    Boolean(source || (draftKey && device.status !== "conflict"));
+    (pending || unavailable < 0) && Boolean(source || (draftKey && device.status !== "conflict"));
   const tooMany = retained.length + incoming.length > limits.rows;
   const title = readOnly ? source?.name ?? "Table unavailable" : source ? "Edit rollable table" : "New rollable table";
 
@@ -190,13 +203,14 @@ export default function TableEditor({ active, readOnly, draftKey, source, busy, 
               {undo && <div className="rollable-hint" role="status">Draft updated<button type="button" className="ghost-button" onClick={() => {
                 setDraft(undo); setUndo(undefined);
               }}>Undo import</button></div>}
-              <ResultRows entries={draft.entries} update={(entries) => update({ entries })} />
+              <ResultRows entries={draft.entries} links={links} update={(entries) => update({ entries })} />
               <div className="rollable-export">
                 {(["csv", "tsv"] as const).map((type) => <button key={type} className="ghost-button" type="button" disabled={invalid}
                   onClick={() => downloadPreset(draft.name, "table", type, exportTablePreset(draft.entries, type))}>
                   <Download size={14} /> Export {type.toUpperCase()}
                 </button>)}
               </div>
+              {draft.entries.some(entry => entry.link) && <small>Exports contain result text and weights only.</small>}
             </> : preset ? <StarterPicker active={starter} choose={choose} /> : <div className="rollable-import">
               <label className="rollable-file">File up to 256 KiB
                 <span><Upload size={15} aria-hidden="true" />{fileName ? "Loaded " + fileName : "Choose a text, CSV or TSV file"}</span>
@@ -233,7 +247,8 @@ export default function TableEditor({ active, readOnly, draftKey, source, busy, 
           as a submit button could let its native click submit the new draft. */}
       <footer key={tab}>
         {pending && !busy ? <CreateRecovery conflict={device.status === "conflict"} editAsNew={device.editAsNew} /> :
-        <p role="status">{results ? draft.visibility === "public" ? "Players can see every result." : "Only campaign managers can see this table."
+        <p role="status">{results && unavailable >= 0 ? "Change or remove the unavailable link on result " + (unavailable + 1) + "."
+          : results ? draft.visibility === "public" ? "Players can see every result." : "Only campaign managers can see this table."
           : !incoming.length ? "Preview a list before adding it." : tooMany ? "Replace results to stay within 100 rows." :
           `${incoming.length} incoming · ${retained.length} in draft`}</p>}
         {results ? <>

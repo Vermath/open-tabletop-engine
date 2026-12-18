@@ -84,6 +84,7 @@
 .rollable-count select { width: 5rem; }
 .rollable-chat-result {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   padding: var(--space-2) var(--space-3);
   background: linear-gradient(105deg, var(--accent-soft), transparent);
@@ -101,6 +102,49 @@
   font-weight: 650;
 }
 .rollable-chat-result p.chat-body { overflow-wrap: anywhere; white-space: pre-wrap; margin: 0; line-height: 1.6; }
+.table-draw-details { min-width: 0; }
+.table-draw-details summary {
+  padding-block: var(--space-1);
+  min-height: 30px;
+  font-size: var(--type-small);
+  color: var(--accent-strong);
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.table-draw-details summary:hover { text-decoration: underline; }
+.table-draw-details ol { list-style: none; padding: 0; margin: 0; }
+.table-draw-details li {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-block: var(--space-1);
+}
+.table-draw-details li > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-1);
+  font-size: var(--type-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.table-draw-details strong { font-size: var(--type-body); color: var(--paper); }
+.table-draw-record summary { color: var(--teal); }
+.table-draw-record p {
+  color: var(--paper);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-s);
+  background: var(--surface-0);
+  line-height: 1.5;
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .table-draw-details summary { min-height: 44px; padding-block: var(--space-3); }
+}
 @media (max-width: 640px) {
   /* A phone shares its height with the map and composer. Keep the current
      draw bar and its result in view, with just one scrolling tools area. */

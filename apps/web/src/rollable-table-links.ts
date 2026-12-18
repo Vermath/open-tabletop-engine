@@ -68,7 +68,7 @@ export function tableLinkIndex(seat?: CampaignMemberInfo, actors: Snapshot["acto
     choices: () => ordered ??= [...records().values()].sort((a, b) => a.label.localeCompare(b.label)),
     get: (link) => records().get(linkKey(link)),
     table(id) {
-      if (!seat.permissions.includes("chat.read")) return;
+      if (!seat.permissions.includes("chat.read") || !(canManage || seat.permissions.includes("dice.roll"))) return;
       tables ??= new Map(rollableTables?.filter(t => t.campaignId === seat.campaignId &&
         (canManage || t.visibility === "public")).map(t => [t.id, t]));
       return tables.get(id);

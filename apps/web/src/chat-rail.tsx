@@ -18,6 +18,7 @@ import { campaignSearchAnchorId } from "./campaign-search-panel.js";
 import { addDieToFormula, adjustDiceModifier, diceQuickPresets, diceTraySides, rollHighlight, rollTermHighlight } from "./dice-insights.js";
 import { errorMessage, formatDateTime, formatNumber, formatRollTermDetail, formatRollTermName, rollTermTotal, safeProbabilityRange, titleCaseLabel } from "./sheet-format.js";
 import { RollableTablesPanel } from "./rollable-tables-panel.js";
+import { TableDrawDetails } from "./rollable-draw-details.js";
 import type { TableMutation } from "./rollable-table-actions.js";
 import type { TableLinks } from "./rollable-table-links.js";
 import type { MutateCardDeck } from "./card-deck-actions.js";
@@ -135,6 +136,8 @@ function CampaignChatRail(props: ChatRailProps) {
   const [tablesOpen, setTablesOpen] = useState(false);
   const canDrawTables = Boolean(props.canRollDice && props.canWrite);
   const tables = props.tables?.filter((table) => table.campaignId === props.campaignId && (props.canManageTables || table.visibility === "public"));
+  const tableLinks = props.tableLinks?.campaignId === props.campaignId && props.tableLinks.userId === props.currentUserId
+    ? props.tableLinks : undefined;
   // A second full-height tray would leave no space to read the draw. Keep
   // the seat's manual dice preference when they collapse the table tools.
   const tablesExpanded = Boolean(tablesOpen && tables && props.onTableMutation && (props.canManageTables || (canDrawTables && tables.length)));
@@ -261,6 +264,7 @@ function CampaignChatRail(props: ChatRailProps) {
               article?.scrollIntoView({ block: "center" });
             }} />}
           {tables && props.onTableMutation && <RollableTablesPanel key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables), controls])}
+            links={tableLinks}
             expanded={tablesExpanded} onExpand={setTablesOpen} tables={tables} draftKey={props.tableDraftKey} choiceKey={controls && controls + ":table"}
             canManage={Boolean(props.canManageTables)} canDraw={canDrawTables} mutate={props.onTableMutation} />}
           {props.cardDecks && props.onCardDeckMutation && <CardDeckLauncher key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables), props.canRollDice, props.canWrite, controls])}
@@ -347,6 +351,7 @@ function CampaignChatRail(props: ChatRailProps) {
         ) : (
           props.messages.map((message) => (
             <ChatMessageItem key={message.id} campaignId={props.campaignId} message={message} memberNames={memberNames}
+              tableLinks={message.tableDraws?.length ? tableLinks : undefined}
               replyMessage={message.replyToMessageId ? messageById.get(message.replyToMessageId) : undefined}
               roll={message.rollId ? rollById.get(message.rollId) : undefined}
               rollConcealed={message.rollId ? props.concealedRollIds.has(message.rollId) : false}
@@ -380,6 +385,7 @@ function CampaignChatRail(props: ChatRailProps) {
 // belongs to each row so appends and typing leave unrelated rows untouched.
 export const ChatMessageItem = memo(function ChatMessageItem(props: {
   campaignId: string; message: ChatMessage; roll?: DiceRoll; rollConcealed?: boolean;
+  tableLinks?: TableLinks;
   memberNames: Map<string, string>; replyMessage?: ChatMessage; canEdit?: boolean; canModerate?: boolean;
   macroTools?: Pick<MacroControls, "entries" | "reviewInvitation">;
   onDamageRoll?: ChatRailProps["onDamageRoll"]; currentUserId?: string; reviewFormula?: MacroControls["reviewFormula"];
@@ -479,6 +485,8 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
         <div className="rollable-chat-result">
           <small><Dices size={14} aria-hidden="true" /> Table draw</small>
           <p className="chat-body">{props.message.body}</p>
+          {props.message.campaignId === props.campaignId && !!props.message.tableDraws?.length &&
+            <TableDrawDetails message={props.message} links={props.tableLinks} />}
         </div>
       ) : messageKind === "emote" ? null : (
         <p className="chat-body">{props.message.body}</p>

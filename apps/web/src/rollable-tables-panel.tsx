@@ -5,6 +5,7 @@ import { ChartPie, Dices, LockKeyhole, Plus } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import { errorMessage } from "./sheet-format.js";
 import type { TableMutation } from "./rollable-table-actions.js";
+import type { TableLinks } from "./rollable-table-links.js";
 import { useDevicePreference } from "./device-preference.js";
 import { choice, matchingChoice, validTableChoice, type CollectionChoice, type DrawSetup, type TableChoice } from "./table-collection-preferences.js";
 import "./rollable-tables.css";
@@ -12,6 +13,7 @@ import "./rollable-tables.css";
 const TableEditor = lazy(() => import("./rollable-table-editor.js"));
 type Drawer = { mode: "new" } | { mode: "edit" | "odds"; saved: RollableTable };
 export interface RollableTablesPanelProps {
+  links?: TableLinks;
   draftKey?: string;
   choiceKey?: string;
   tables: RollableTable[];
@@ -85,7 +87,7 @@ function TableDrawBar({ table, tables, canManage, submit, setup, configure }: {
   </>;
 }
 
-export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage, canDraw, mutate, draftKey, choiceKey }: RollableTablesPanelProps) {
+export function RollableTablesPanel({ tables: all, links, expanded, onExpand, canManage, canDraw, mutate, draftKey, choiceKey }: RollableTablesPanelProps) {
   const tables = canManage ? all : all.filter((item) => item.visibility === "public");
   const [selected, select, resetVersion] = useDevicePreference<TableChoice | null>(choiceKey, null, validTableChoice);
   const [drawer, open] = useState<Drawer>();
@@ -183,6 +185,7 @@ export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage
       {!drawer && error && <p role="alert">{error}</p>}
       {drawer && <Suspense fallback={<p role="status">Opening table…</p>}>
         <TableEditor key={reviewed?.updatedAt ?? "new"} active={expanded} readOnly={drawer.mode === "odds"}
+          links={canManage ? links : undefined}
           source={drawer.mode === "odds" ? latest : reviewed} busy={busy} error={error} changed={changed}
           loadLatest={latest ? () => show({ mode: "edit", saved: latest }) : undefined}
           draftKey={drawer.mode === "new" && canManage ? draftKey : undefined}
