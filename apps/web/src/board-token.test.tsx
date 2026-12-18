@@ -38,6 +38,14 @@ describe("board token", () => {
     expect(markup).not.toContain("tabindex");
   });
 
+  it("can put the active upper name under its token without covering conditions or affecting projections", () => {
+    const selected = { selected: true, primarySelected: true };
+    expect(render(selected)).toContain('data-name-below="true"');
+    for (const overrides of [{ top: 51 }, { conditions: '["Prone"]' }, { readOnly: true }, { primarySelected: false }]) {
+      expect(render({ ...selected, ...overrides })).not.toContain("data-name-below");
+    }
+  });
+
   it("keeps acting selection but presents eligible tokens as choices without movement shortcuts", () => {
     const choice = render({ selected: true, actionTarget: true });
     expect(choice).toContain('aria-label="Target Valen Ash"');

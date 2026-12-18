@@ -15,6 +15,21 @@ async function expectScale(page: Page, multiplier: number) {
   expect(ratio).toBeCloseTo(14 / 16 * multiplier, 3);
 }
 
+async function expectWholeRollLabels(page: Page) {
+  const buttons = page.locator(".ability-roll-actions button:not([data-roll-mode])");
+  await expect(buttons.first()).toBeVisible();
+  // Label and modifier can stack on a phone, but neither should split in two.
+  expect(await buttons.evaluateAll(rows => rows.flatMap(button => {
+    const range = document.createRange();
+    for (const label of [button.firstChild, button.querySelector("strong")?.firstChild]) {
+      if (!label) continue;
+      range.selectNodeContents(label);
+      if (range.getClientRects().length > 1) return [button.getAttribute("aria-label")];
+    }
+    return [];
+  }))).toEqual([]);
+}
+
 async function boardCoordinates(page: Page) {
   const tokens = page.locator(".scene-board button[data-token-id]");
   await expect(tokens.first()).toBeVisible();
@@ -22,6 +37,18 @@ async function boardCoordinates(page: Page) {
     const { left, top, width, height } = (element as HTMLElement).style;
     return [element.getAttribute("data-token-id"), left, top, width, height];
   }));
+}
+
+async function expectReadablePhoneName(page: Page) {
+  const label = page.locator(".scene-board .token.primary-selected .token-nameplate");
+  await expect(label).toBeVisible();
+  await expect.poll(() => label.evaluate(element => {
+    const name = element.getBoundingClientRect();
+    return Array.from(document.querySelectorAll(".map-layer-dock, .scene-canvas-tools")).every(control => {
+      const box = control.getBoundingClientRect();
+      return box.right <= name.left || box.left >= name.right || box.bottom <= name.top || box.top >= name.bottom;
+    });
+  })).toBe(true);
 }
 
 test("a GM can resize text by keyboard without changing the browser default or board coordinates", async ({ page }, info) => {
@@ -54,14 +81,22 @@ test("a GM can resize text by keyboard without changing the browser default or b
   await expect(size).toHaveValue("largest");
   await expectScale(page, 1.3);
   await expect(page.locator("html")).toHaveCSS("font-size", rootSize);
+  const campaign = page.getByRole("navigation", { name: "Manage sections" }).getByText("Campaign", { exact: true });
+  await expect(campaign).toBeVisible();
+  expect(await campaign.evaluate(title => {
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    return range.getClientRects().length;
+  })).toBe(1);
   await capture(page, info, "manage-largest");
   // Respect a larger browser text baseline as well as the in-table choice.
   const browserSize = await page.addStyleTag({ content: "html { font-size: 20px }" });
   await expectScale(page, 1.3);
-  await browserSize.evaluate(style => style.remove());
+  await browserSize.evaluate(style => { style.parentNode?.removeChild(style); });
   await closeAccount(page);
   expect(await boardCoordinates(page)).toEqual(original);
   await expect(page.locator(".map-zoom-value")).toHaveText(zoom!);
+  await expectWholeRollLabels(page);
   await capture(page, info, "live-largest");
   await prep.press("Enter");
   await expect(page.locator(".workspace-prep")).toBeVisible();
@@ -73,6 +108,7 @@ test("a player keeps larger type local with sync enabled and can reach the contr
   test.setTimeout(75_000);
   await page.setViewportSize({ width: 320, height: 740 });
   await tableSeat(page, "player");
+  await expectReadablePhoneName(page);
   await capture(page, info, "phone-system");
   const profileWrites: string[] = [];
   page.on("request", request => {
@@ -112,7 +148,9 @@ test("a player keeps larger type local with sync enabled and can reach the contr
       || control.scrollWidth > control.clientWidth + 1 || control.scrollHeight > control.clientHeight + 1
       ? [control.getAttribute("aria-label") || control.textContent] : [];
   }))).toEqual([]);
+  await expectReadablePhoneName(page);
   await capture(page, info, "phone-largest");
+  await expectWholeRollLabels(page);
   const tabs = page.getByRole("tablist", { name: "Inspector panels" });
   await tabs.getByRole("tab", { name: "Actors", exact: true }).press("End");
   await expect(tabs.getByRole("tab", { name: "Combat", exact: true })).toBeFocused();

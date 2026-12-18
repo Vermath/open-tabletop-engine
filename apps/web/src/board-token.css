@@ -27,6 +27,12 @@
 }
 .scene-board .token-selection-frame { border: 0; }
 .scene-board .token:has(.token-resize-corner) .token-nameplate { bottom: calc(100% + 13px); }
+/* The phone zoom dock sits above the map. Place the active upper token's
+   name toward the middle, unless condition chips already need that space. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .scene-board .token[data-name-below] .token-nameplate { bottom: auto; top: calc(100% + 5px); }
+  .scene-board .token[data-name-below]:has(.token-resize-corner) .token-nameplate { top: calc(100% + 13px); }
+}
 .scene-board .token:not(.has-image) .token-visual {
   border-radius: inherit;
   container-type: inline-size;

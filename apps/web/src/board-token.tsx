@@ -111,6 +111,7 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
       data-turn-state={props.turnState}
       data-token-id={id}
       data-action-target={props.actionTarget}
+      data-name-below={props.primarySelected && !props.readOnly && !conditionEntries.length && position.top + position.height <= 50 || undefined}
       aria-haspopup={picking || props.readOnly ? undefined : "menu"}
       style={{
         left: `${position.left}%`,

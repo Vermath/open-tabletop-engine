@@ -254,9 +254,12 @@
   color: var(--accent-strong);
   font-variant-numeric: tabular-nums;
 }
-.actor-core-statistics .ability-roll-actions button[data-roll-mode] {
+.actor-core-statistics .ability-roll-actions .ghost-button {
   flex-wrap: wrap;
+  gap: 2px 4px;
   padding-inline: 4px;
+}
+.actor-core-statistics .ability-roll-actions button[data-roll-mode] {
   border-color: var(--accent-border);
 }
 .ability-roll-actions button[data-roll-mode] strong { flex-basis: 100%; font-size: var(--type-small); }

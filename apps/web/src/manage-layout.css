@@ -12,7 +12,7 @@
   inset: 0 0 0 var(--sidebar-width, 0);
   z-index: 35;
   display: grid;
-  grid-template-columns: 184px minmax(0, 1fr);
+  grid-template-columns: max(184px, 12.5em) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   background: var(--surface-0);
   overflow: hidden;
@@ -95,6 +95,8 @@
 .text-size-preference label { font-size: var(--type-title); font-weight: 600; }
 .text-size-preference .account-summary { margin: var(--space-1) 0 0; font-size: var(--type-body); }
 .text-size-preference select { flex: 1 1 13rem; min-width: 0; max-width: 16rem; min-height: 44px; }
+.profile-preferences .operator-heading > div { flex: 1; }
+.profile-preferences .operator-heading h2 { margin: var(--space-1) 0 0; text-wrap: balance; }
 @media (max-width: 1040px) {
   .rail-manage > :not(.rail-admin) { display: none; }
   .manage-drawer-heading { padding: 10px 14px; }
