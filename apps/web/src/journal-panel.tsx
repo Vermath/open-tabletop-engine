@@ -12,8 +12,8 @@ import type {
   Visibility,
 } from "@open-tabletop/core";
 import { writePinDrag } from "./scene-pin-drag.js";
-import { BookOpenCheck, Film, Folder, History, Link2, PencilLine, Plus, Save, ScrollText, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { BookOpenCheck, Film, Folder, History, Link2, NotebookPen, PencilLine, Plus, Save, ScrollText, Trash2, X } from "lucide-react";
+import { lazy, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, type CampaignSessionInfo, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
@@ -23,6 +23,9 @@ import { localDraftKey, readLocalDraft, removeLocalDraft, writeLocalDraft } from
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 import type { SessionRecapSnapshot } from "./session-recap.js";
 import { DeferredPanel, LazySessionReplayEditor, LazySessionReplayViewer } from "./deferred-panels.js";
+import type { NotebookContext } from "./personal-notebook.js";
+
+const PersonalNotebook = lazy(() => import("./personal-notebook-panel.js"));
 
 type JournalCreateDraft = Omit<JournalDraft, "expectedUpdatedAt">;
 
@@ -102,6 +105,7 @@ function toggleTarget(values: string[], value: string, checked: boolean): string
 
 interface JournalPanelProps {
   campaignId: string;
+  notebook?: NotebookContext;
   activeJournalId?: string;
   onOpenJournal?(id: string): void;
   currentUserId: string;
@@ -124,6 +128,10 @@ interface JournalPanelProps {
 }
 
 export function JournalPanel(props: JournalPanelProps) {
+  const [openSession, setOpenSession] = useState<Map<string, string>>();
+  const seat = props.notebook && props.members.find((row) => row.active && row.campaignId === props.campaignId
+    && row.userId === props.currentUserId && row.user.id === props.currentUserId
+    && row.permissions.includes("campaign.read") && row.permissions.includes("journal.read"));
   const publicCount = props.journals.filter((journal) => journal.visibility === "public").length;
   const gmOnlyCount = props.journals.filter((journal) => journal.visibility === "gm_only").length;
   const folderCount = props.journals.filter((journal) => (journal.kind ?? "entry") === "folder").length;
@@ -257,7 +265,14 @@ export function JournalPanel(props: JournalPanelProps) {
     <div className="panel-stack">
       <header className="panel-hero">
         <div><div className="section-title">Journal</div><h2>Campaign Knowledge</h2></div>
+        {seat && props.notebook && props.onOpenJournal && <button type="button" className="ghost-button" aria-haspopup="dialog"
+          onClick={() => setOpenSession(props.notebook?.session)}><NotebookPen size={15} aria-hidden="true" /> My notes</button>}
       </header>
+      {seat && props.notebook && props.onOpenJournal && props.notebook.session === openSession &&
+        <DeferredPanel label="personal notebook">
+          <PersonalNotebook key={JSON.stringify([seat.id, seat.role, seat.createdAt])} seat={seat} context={props.notebook}
+            actors={props.actors} journals={props.journals} onJournal={props.onOpenJournal} close={() => setOpenSession(undefined)} />
+        </DeferredPanel>}
       {props.canCreate && (
         <div className="button-row wrap">
           <label><span>Recap scope</span><select aria-label="Recap scope" value={recapSessionId} disabled={recapBusy} onChange={(event) => setRecapSessionId(event.target.value)}><option value="">Campaign activity</option>{recapSessions.map((session) => <option key={session.id} value={session.id}>Session {session.number}: {session.title}</option>)}</select></label>

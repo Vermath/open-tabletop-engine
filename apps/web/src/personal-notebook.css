@@ -1,0 +1,94 @@
+.personal-notebook {
+  --pad: var(--space-4);
+  box-sizing: border-box;
+  width: min(32rem, calc(100vw - 20px));
+  height: min(43rem, calc(100dvh - 20px));
+  max-width: 100vw;
+  max-height: 100dvh;
+  padding: 0;
+  color: var(--paper);
+  background: var(--surface-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-3);
+  font: var(--type-control)/1.45 var(--font-sans);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.personal-notebook[open] { display: flex; flex-direction: column; }
+.personal-notebook::backdrop { background: color-mix(in srgb, var(--color-black) 56%, transparent); }
+.personal-notebook :is(h2, h3, p, ul) { margin: 0; }
+.personal-notebook :is(ul, li) { list-style: none; padding: 0; }
+.personal-notebook :is(header, label), .notebook-actions, .notebook-search [role="group"], .notebook-confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.personal-notebook header {
+  flex: none;
+  padding: 10px var(--pad);
+  border-bottom: 1px solid var(--line);
+  color: var(--accent-strong);
+}
+.personal-notebook header button:last-child { margin-right: -5px; }
+.personal-notebook h2 { margin-right: auto; font: 600 var(--type-heading)/1.15 var(--font-display); color: var(--paper); }
+.personal-notebook h3 { font-size: var(--type-title); }
+.personal-notebook :is(.ghost-button, .primary-button, .icon-button) { min-height: 38px; }
+.personal-notebook .icon-button { width: 38px; }
+.personal-notebook button { touch-action: manipulation; }
+.personal-notebook button svg { flex: none; }
+.personal-notebook [aria-pressed="true"] {
+  color: var(--accent-strong);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.personal-notebook :is(textarea, select, input[type="search"]) {
+  min-width: 0;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-0);
+  color: var(--paper);
+  font: inherit;
+}
+.personal-notebook textarea { resize: vertical; }
+.personal-notebook label:has(input[type="checkbox"]) { gap: 4px; min-height: 38px; }
+.personal-notebook input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent); }
+.notebook-body, .notebook-files, .notebook-files > section, .notebook-compose, .notebook-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 10px;
+}
+.notebook-body { padding: var(--pad); overflow-y: auto; overscroll-behavior: contain; }
+.notebook-body :is(small, time), .notebook-status, .notebook-files > section > p {
+  color: var(--muted);
+  font-size: var(--type-body);
+}
+.notebook-body [role="alert"] { color: color-mix(in srgb, var(--red) 68%, var(--paper)); }
+.notebook-actions, .notebook-confirm { flex-wrap: wrap; }
+.notebook-actions > time, .notebook-compose .notebook-actions > label { flex: 1; }
+.notebook-compose { padding: var(--space-3); background: var(--surface-2); border-radius: var(--radius-m); }
+.notebook-search [role="group"] > button, .notebook-files .notebook-actions > button { flex: 1 1 auto; }
+.notebook-files > section, .notebook-body li { padding-block: 10px; border-top: 1px solid var(--line); }
+.notebook-body li[data-pinned] { padding-inline-start: 8px; border-inline-start: 2px solid var(--accent-border); }
+.notebook-body li[data-done] > p { color: var(--muted); text-decoration: line-through; }
+.notebook-body li .notebook-actions { gap: 4px; }
+.notebook-body li p { margin-block: 4px 8px; white-space: pre-wrap; }
+.notebook-body .notebook-link { white-space: normal; max-width: 100%; text-align: left; }
+.notebook-confirm {
+  padding: var(--space-3);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-m);
+  background: var(--accent-soft);
+}
+.notebook-confirm :is(strong, p, ul) { flex-basis: 100%; }
+.notebook-confirm ul { overflow-y: auto; max-height: 30dvh; }
+@media (max-width: 560px) {
+  .personal-notebook { --pad: var(--space-3); }
+  .personal-notebook :is(.ghost-button, .primary-button, .icon-button) { min-height: 44px; padding-inline: 8px; }
+  .personal-notebook .icon-button { width: 44px; }
+  .personal-notebook :is(textarea, select, input[type="search"]) { font-size: var(--type-title); min-height: 44px; }
+}

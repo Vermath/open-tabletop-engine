@@ -505,6 +505,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const roster = useMemo(() => actorRoster(snapshot.actors, snapshot.tokens, selectedScene?.id, snapshot.assets),
     [snapshot.actors, snapshot.tokens, selectedScene?.id, snapshot.assets]);
   const { partyActors, adversaryActors } = roster;
+  const personalNotes = useMemo(() => new Map<string, string>(), [currentUserId, sessionTransportEpoch]);
   const {
     journalLinkTargets, applyJournalToSnapshot, createJournal, updateJournal, deleteJournal, reviewJournalCanon, generateSessionRecap
   } = useJournalActions({
@@ -4034,6 +4035,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             }} key={`handouts:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} currentUserId={currentUserId} handouts={handouts} worlds={worlds} members={snapshot.members} actors={partyActors} assets={snapshot.assets} canPresent={hasPermission("campaign.update") && hasPermission("handout.update")} canCreate={hasPermission("handout.create")} canUpdate={hasPermission("handout.update")} canDelete={hasPermission("handout.delete")} loadState={handoutsLoadState} loadError={handoutsLoadError} onRetryLoad={() => setLoreReloadVersion((version) => version + 1)} onHandoutsChange={(update) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setHandouts(update); }} onRefreshSharedState={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); if (workspaceRequestIsCurrent(campaignId, currentUserId)) setLoreReloadVersion((version) => version + 1); }} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
             {tab === "journal" && (
               <JournalPanel
+                notebook={liveMember && snapshot.membershipScope?.sessionEpoch === sessionTransportEpoch ? {
+                  session: personalNotes, scenes: accessibleScenes,
+                  openScene: (id) => { if (selectScene(id) && sceneWorkspaceHidden) toggleInspector(); },
+                  openActor: (id) => { selectActor(id); selectInspectorTab("actors"); }
+                } : undefined}
                 recapSource={snapshot}
                 key={`journal:${campaignId}:${currentUserId}`}
                 campaignId={campaignId}
