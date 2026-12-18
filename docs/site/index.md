@@ -21,6 +21,7 @@ This page is the Markdown source for the public documentation site. `pnpm docs:s
 - [Floors, stairs and portals](../dogfood/scene-levels.md)
 - [Plan movement through doors and difficult terrain](../dogfood/movement-planner.md)
 - [Explore a map with individual or shared memory](../dogfood/map-memory.md)
+- [Carry a torch or aim a bullseye lantern](../dogfood/carried-light.md)
 - [Supported browsers](../dogfood/supported-browsers.md)
 - [Run your first session checklist](../dogfood/run-your-first-session-checklist.md)
 - [Troubleshooting](../dogfood/troubleshooting.md)
