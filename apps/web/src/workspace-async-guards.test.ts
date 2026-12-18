@@ -161,7 +161,11 @@ describe("workspace-bound async operations", () => {
     expect(appSource).toContain("if (loreIsCurrent()) setWorlds(nextWorlds);");
     expect(appSource).toContain("if (loreIsCurrent()) setHandouts(update);");
     expect(appSource).toContain("if (loreIsCurrent()) selectHandout(id);");
-    expect(appSource.match(/\{\.\.\.loreCallbacks\}/g)).toHaveLength(2);
+    for (const panel of ["SessionDeskPanel", "WorldAtlasPanel", "HandoutLibraryPanel"]) {
+      const start = appSource.indexOf(`<${panel} `);
+      expect(start, panel).toBeGreaterThanOrEqual(0);
+      expect(appSource.slice(start, appSource.indexOf("/>", start)), panel).toContain("{...loreCallbacks}");
+    }
   });
 
   it("coalesces world updates and applies revision-aware handout changes to the active seat", () => {
