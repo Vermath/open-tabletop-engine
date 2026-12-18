@@ -3409,7 +3409,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       onDismiss={campaignAction.clearAction}
       className="global-action-failure"
     />
-    <main className="shell" aria-label="OpenTabletop workspace" aria-busy={realtimeUiState === "syncing"} inert={realtimeUiState === "syncing" ? true : undefined} data-table-focus={tableFocusMode ? "true" : undefined}>
+    <main className="shell" aria-label="OpenTabletop workspace" aria-busy={realtimeUiState === "syncing"} inert={realtimeUiState === "syncing" ? true : undefined} data-table-focus={tableFocusMode ? "true" : undefined}
+      data-vault-guide={adventure ? adventure.collapsed ? "collapsed" : "expanded" : undefined}
+      data-vault-hidden={adventure && sceneWorkspaceHidden ? "true" : undefined}>
       {showTableWorkspace && inspectorVisible && <TableSkipLink targetId={inspectorTabId}>Skip to inspector</TableSkipLink>}
       {canJumpToMap && <TableSkipLink targetId="table-battle-map">Skip to map</TableSkipLink>}
       <aside className={`rail rail-${workspaceMode}${workspaceMode === "manage" ? "" : " rail-play"}`}>

@@ -1,7 +1,8 @@
 .table-area:has(.vault-guide) { --guide-height: 108px; }
-/* The guide already displays the last total. Keep the route and roll history clear. */
-.shell:has(.vault-guide[data-collapsed="false"]) > .dice-table-stage .dice-cast-static,
-.shell:has(.scene-workspace[hidden] .vault-guide) > .dice-table-stage { visibility: hidden; }
+/* Use the guide state from React for the outer layout. Looking for a guide
+   across the whole table also invalidates thousands of unrelated chat styles. */
+.shell[data-vault-guide="expanded"] > .dice-table-stage .dice-cast-static,
+.shell[data-vault-hidden] > .dice-table-stage { visibility: hidden; }
 .table-area:has(.vault-guide[data-collapsed="true"]) { --guide-height: 46px; }
 .map-play-surface:has(> .vault-guide) { grid-template-rows: minmax(0, 1fr) auto; }
 .map-play-surface:has(> .vault-guide[data-collapsed="false"]) > .scene-viewport {
@@ -56,7 +57,7 @@
 
 @media (min-width: 901px) {
   .table-area:has(.vault-guide) > .map-layer-dock[data-collapsed="true"] { bottom: calc(var(--guide-height) + 14px); }
-  body:has(.vault-guide) .toast-stack { bottom: 172px; }
+  .shell[data-vault-guide] > .toast-stack { bottom: 172px; }
 }
 @media (max-width: 1220px) {
   .table-area:has(.vault-guide) { --guide-height: 152px; }
@@ -68,8 +69,8 @@
   .vault-guide-message strong { font-size: var(--type-title); }
 }
 @media (max-width: 900px) {
-  .workspace:has(.vault-guide[data-collapsed="false"]) > .topbar .quick-create-toggle { display: none; }
-  .workspace:has(.vault-guide[data-collapsed="false"]) > .topbar:not(:has(.scene-tabs, .quick-create-form:not([hidden]))) {
+  .shell[data-vault-guide="expanded"] > .workspace > .topbar .quick-create-toggle { display: none; }
+  .shell[data-vault-guide="expanded"] > .workspace > .topbar:not(:has(.scene-tabs, .quick-create-form:not([hidden]))) {
     grid-template-areas: "title actions";
   }
   .table-area:has(.vault-guide[data-collapsed="true"]) > .toolbar { bottom: calc(var(--guide-height) + 12px); }
@@ -97,8 +98,8 @@
 
 /* In landscape the action card sits beside the map, leaving both playable. */
 @media (min-width: 520px) and (max-height: 490px) {
-  .workspace:has(.vault-guide) > .topbar { padding-block: 5px; align-items: center; }
-  .workspace:has(.vault-guide) .workspace-heading .eyebrow { display: none; }
+  [data-vault-guide] > .workspace > .topbar { padding-block: 5px; align-items: center; }
+  [data-vault-guide] > .workspace .workspace-heading .eyebrow { display: none; }
   .map-play-surface:has(> .vault-guide[data-collapsed="false"]) {
     grid-template-columns: minmax(0, 1fr) clamp(234px, 39vw, 332px);
     grid-template-rows: minmax(0, 1fr);
@@ -123,8 +124,8 @@
   .vault-guide .vault-guide-toggle { padding-inline: 4px; }
 }
 @media (min-width: 520px) and (max-height: 350px) {
-  .workspace:has(.vault-guide) > .topbar { padding-block: 2px; }
-  .workspace:has(.vault-guide) .workspace-heading h1 { font-size: var(--type-title); }
+  [data-vault-guide] > .workspace > .topbar { padding-block: 2px; }
+  [data-vault-guide] > .workspace .workspace-heading h1 { font-size: var(--type-title); }
   .vault-guide .vault-guide-eyebrow span { padding-left: 0; margin-left: 0; border: 0; }
   .vault-guide .vault-guide-message { line-height: 1.15; }
 }
