@@ -292,7 +292,7 @@ test("lights blend against the board background on mapless and letterboxed board
   await expectBlendedGlows(letterboxed);
 });
 
-test("keyboard steps keep a centered token in view and follow it near the edge", async ({ page }) => {
+async function selectZoomedScout(page: Page) {
   await login(page);
   const { scene } = await createMapScene(page);
   const board = await openScene(page, scene);
@@ -302,6 +302,54 @@ test("keyboard steps keep a centered token in view and follow it near the edge",
   for (let step = 0; step < 4; step += 1) await zoomIn.click();
   await piece.click();
   await expect(piece).toHaveAttribute("aria-pressed", "true");
+  return { board, piece, scene };
+}
+
+test("move feedback stays in reach without displacing a zoomed map", async ({ page }) => {
+  const { board, piece, scene } = await selectZoomedScout(page);
+  await piece.evaluate(node => node.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }));
+  const camera = () => board.evaluate(node => {
+    const viewport = node.closest(".scene-viewport")!;
+    return { scroll: viewport.scrollTop, top: node.getBoundingClientRect().top };
+  });
+  const start = await camera();
+  expect(start.scroll).toBeGreaterThan(100);
+  const path = `/api/v1/scenes/${scene.id}/tokens/move`;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**${path}`, async route => {
+    await pending;
+    await route.abort("failed");
+  }, { times: 1 });
+
+  const notice = page.locator(".scene-action-failure");
+  try {
+    await piece.press("ArrowRight");
+    await expect(notice).toHaveAttribute("role", "status");
+    // Check both the scroll offset and the picture. Some browsers compensate
+    // for inserted rows by scrolling and others move the picture instead.
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    expect(await camera()).toEqual(start);
+  } finally {
+    release();
+  }
+  await expect(notice).toHaveAttribute("role", "alert");
+  expect(await camera()).toEqual(start);
+  await board.evaluate(node => {
+    const view = node.closest(".scene-viewport")!;
+    view.scrollTo({ left: view.scrollWidth, top: view.scrollHeight, behavior: "instant" });
+  });
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  const moved = page.waitForResponse(response => response.request().method() === "POST"
+    && new URL(response.url()).pathname === path);
+  await notice.getByRole("button", { name: "Retry" }).click();
+  expect((await moved).ok()).toBe(true);
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: /^Canvas scout moved$/ }).first()).toBeAttached();
+});
+
+test("keyboard steps keep a centered token in view and follow it near the edge", async ({ page }) => {
+  const { board, piece, scene } = await selectZoomedScout(page);
   const place = (fraction: number) => piece.evaluate((element, position) => {
     const view = element.closest(".scene-viewport")!;
     const rect = element.getBoundingClientRect();
