@@ -468,7 +468,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const liveTable = snapshotReady && !blankCanvasDemoOpen && !playerPreview.open;
   const librarySeat = snapshotReady && !blankCanvasDemoOpen ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined;
   const deviceSeat = liveTable ? librarySeat : undefined;
-  const handouts = useMemo(() => handoutsForSeat(snapshot, librarySeat), [snapshot.handouts, librarySeat]);
+  const handouts = useMemo(() => handoutsForSeat(snapshot, librarySeat), [snapshot.handouts, snapshot.actors, librarySeat]);
   const setHandouts = (update: HandoutLibraryUpdate) => setSnapshot((current) => updateHandoutsForSeat(current, librarySeat, sessionTransportEpoch, update));
   const { sceneEditDirty, clearSceneDeleteConfirm, renderSceneEditor } = useSceneEditor({
     editingSeat: workspaceMode === "manage" && manageCategory === "scenes" ? deviceSeat : undefined,

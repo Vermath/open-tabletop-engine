@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { synchronizePosition } from "./table-catch-up-position.js";
 import {
   advanceCursor, boardPosition, catchUpProjection, changesSince, loadPosition, savePosition,
   type CatchUpContext, type CatchUpCursor,
@@ -22,15 +23,14 @@ export function useTableCatchUp(context: CatchUpContext | undefined, serverNow: 
 
   useEffect(() => {
     if (!view || !position) return;
-    function synchronize(event: StorageEvent) {
-      if (!view || !position || (event.key && event.key !== view.key)) return;
+    const synchronize = (event: StorageEvent) => {
+      if (event.key && event.key !== view.key) return;
       const mark = loadPosition(view.key);
-      if (mark?.bookmarked) setCursor({ key: view.key, mode: "bookmark", mark });
-      else if (current?.mode === "bookmark") setCursor({ key: view.key, mode: "away", mark: mark ?? position });
-    }
+      setCursor((cursor) => cursor?.key === view.key ? synchronizePosition(cursor, position, mark) : cursor);
+    };
     window.addEventListener("storage", synchronize);
     return () => window.removeEventListener("storage", synchronize);
-  }, [view, position, current?.mode]);
+  }, [view, position]);
 
   useEffect(() => {
     const hide = () => setVisible(false);

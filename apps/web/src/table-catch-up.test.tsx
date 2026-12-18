@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CampaignMemberInfo } from "./api.js";
 import { TableCatchUpPanel } from "./table-catch-up-panel.js";
+import { synchronizePosition } from "./table-catch-up-position.js";
 import {
   advanceCursor, boardPosition, catchUpProjection, changesSince, loadPosition, pendingChecks, pendingHandouts,
   savePosition, type CatchUpContext, type CatchUpCursor,
@@ -141,6 +142,11 @@ describe("returning to a live table", () => {
     const next = { ...mark, round: 4 };
     expect(savePosition(view.key, next)).toBe(true);
     expect(loadPosition(view.key)).toEqual({ ...mark, bookmarked: true });
+    const held = synchronizePosition({ key: view.key, mode: "live", mark: next }, next, loadPosition(view.key));
+    expect(held.mode).toBe("bookmark");
+    const cleared = synchronizePosition(held, next, undefined);
+    expect(cleared.mode).toBe("live");
+    expect(advanceCursor(cleared, next, true, false)).toBe(cleared);
     expect(savePosition(view.key, next, "live")).toBe(true);
     expect(loadPosition(view.key)).toEqual(next);
     expect(loadPosition(project({ ...context, member: { ...seat, id: "rejoined" } }).key)).toBeUndefined();

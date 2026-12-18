@@ -182,6 +182,11 @@ describe("handout collection updates", () => {
     const letter = { ...limited, visibility: "specific_characters" as const, visibleToActorIds: ["hero"] };
     const actors = [{ id: "hero", campaignId: entry.campaignId, ownerUserId: reader.userId }] as Snapshot["actors"];
     expect(handoutAudience(letter, players, actors)).toEqual({ count: 1, opened: [reader] });
+    const staleLibrary = { actors, handouts: [letter, limited, { ...entry, visibility: "gm_only" as const }] };
+    expect(handoutsForSeat(staleLibrary, reader)).toEqual([letter]);
+    expect(handoutsForSeat(staleLibrary, other)).toEqual([limited]);
+    expect(handoutsForSeat({ ...staleLibrary, actors: [] }, reader)).toEqual([]);
+    expect(handoutsForSeat(staleLibrary, { ...reader, permissions: [] })).toEqual([]);
     expect(handoutAudience({ ...letter, visibility: "gm_only" }, players, actors)).toEqual({ count: 0, opened: [] });
     const manager: CampaignMemberInfo = { ...reader, id: "gm-seat", user: { id: "gm", displayName: "Alex" }, userId: "gm",
       role: "gm", permissions: ["campaign.read", "handout.read", "handout.update"] };

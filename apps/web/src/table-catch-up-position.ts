@@ -1,5 +1,5 @@
 import type { CampaignMemberInfo } from "./api.js";
-import type { BoardPosition } from "./table-catch-up.js";
+import type { BoardPosition, CatchUpCursor } from "./table-catch-up.js";
 import { tableStorageKey } from "./table-path.js";
 
 export function catchUpKey({ campaignId, userId, id, createdAt, role }: CampaignMemberInfo) {
@@ -7,6 +7,13 @@ export function catchUpKey({ campaignId, userId, id, createdAt, role }: Campaign
 }
 
 type Saved = BoardPosition & { bookmarked?: true };
+
+export function synchronizePosition(cursor: CatchUpCursor, position: BoardPosition, stored?: Saved): CatchUpCursor {
+  // Clearing settings releases a hold without immediately creating another copy on disk.
+  if (!stored) return { key: cursor.key, mode: "live", mark: position };
+  if (stored.bookmarked) return { key: cursor.key, mode: "bookmark", mark: stored };
+  return cursor.mode === "bookmark" ? { key: cursor.key, mode: "away", mark: stored } : cursor;
+}
 
 export function loadPosition(key: string): Saved | undefined {
   try {
