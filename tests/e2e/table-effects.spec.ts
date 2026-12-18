@@ -130,6 +130,8 @@ test("a private view stays local and a player can visit and leave a spotlight wi
     await target.press("Enter");
     const mark = board(player).locator(".map-spotlight");
     await expect(mark).toHaveAttribute("data-still", "true");
+    // Dismissing the GM's marker must leave the player's invitation intact.
+    await button(page, "Dismiss spotlight").click();
     await expect(button(player, "Show me")).toBeVisible();
     expect(await position(player)).toEqual(start);
     await button(player, "Show me").tap();
@@ -140,7 +142,6 @@ test("a private view stays local and a player can visit and leave a spotlight wi
     await expect(mark).toHaveCount(0);
     await expect.poll(() => position(player)).toEqual(start);
 
-    await button(page, "Dismiss spotlight").click();
     await page.reload();
     await expect(board(page)).toBeVisible({ timeout: 20_000 });
     await page.locator(".scene-tab").filter({ hasText: activeTestScene.name }).click();
