@@ -1,7 +1,11 @@
 import { expectEmberTable, tableSeat } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { randomUUID } from "node:crypto";
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+async function afterLayout(page: Page) {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+}
 
 async function expectUnclippedLabels(controls: Locator) {
   const clipped = await controls.evaluateAll((elements) => elements.flatMap((element) => {
@@ -261,6 +265,14 @@ test("desktop workspaces emphasize the scene and give preparation its own readin
     await current.press("End");
     await expect(tabs.last()).toBeFocused();
     await expect(tabs.last()).toBeInViewport();
+    // A late first measurement or a resize must not scroll keyboard focus
+    // back to the selected scene. Wait until ResizeObserver has run.
+    for (const width of [1180, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await afterLayout(page);
+      await expect(tabs.last()).toBeFocused();
+      await expect(tabs.last()).toBeInViewport({ ratio: 1 });
+    }
     await expect(current).toContainText("Vault Entry");
     await tabs.last().press("Home");
     await expect(tabs.first()).toBeFocused();
@@ -495,10 +507,17 @@ test("a hidden chat inspector reports new messages and clears unread only when r
   await manage.locator(".manage-category-button", { hasText: "Account" }).click();
   const preference = manage.getByRole("combobox", { name: "Chat notification preference", exact: true });
   const originalPreference = await preference.inputValue();
+  async function savePreferences() {
+    await manage.getByRole("button", { name: "Save profile & preferences", exact: true }).click();
+    const saved = manage.locator(".profile-preferences").getByRole("status");
+    await expect(saved).toHaveText("Profile preferences synced");
+    await afterLayout(page);
+    await expect(saved).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Profile preferences synced" })).toHaveCount(1);
+  }
   await manage.getByRole("checkbox", { name: "Sync play preferences across devices" }).check();
   await preference.selectOption("all");
-  await manage.getByRole("button", { name: "Save profile & preferences", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Profile preferences synced" })).toBeVisible();
+  await savePreferences();
   await manage.getByRole("button", { name: "Close", exact: true }).click();
   const chatTab = page.locator("#inspector-tab-chat");
   await selectInspectorPanel(page, "Chat");
@@ -529,7 +548,6 @@ test("a hidden chat inspector reports new messages and clears unread only when r
     await page.getByRole("button", { name: "Manage", exact: true }).click();
     await manage.locator(".manage-category-button", { hasText: "Account" }).click();
     await preference.selectOption(originalPreference);
-    await manage.getByRole("button", { name: "Save profile & preferences", exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Profile preferences synced" })).toBeVisible();
+    await savePreferences();
   }
 });
