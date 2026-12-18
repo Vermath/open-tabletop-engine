@@ -1479,7 +1479,14 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(statusMessage(page, "Applied template damage to 1 token")).toBeVisible();
   const damagedTarget = await getSceneTokenById(page, aoeTarget.id);
   expect(damagedTarget.conditions?.map((condition) => condition.name)).toContain("Damaged 3 fire (resisted; concentration DC 10)");
-  await annotationPanel.getByRole("button", { name: "Resolve saves" }).click();
+  // Damage and saving throws each roll on the server before the token
+  // receives its condition. Wait for that write, then check the UI feedback.
+  const [appliedSave] = await Promise.all([
+    page.waitForResponse((response) => response.request().method() === "PATCH"
+      && new URL(response.url()).pathname === "/api/v1/tokens/" + encodeURIComponent(aoeTarget.id)),
+    annotationPanel.getByRole("button", { name: "Resolve saves" }).click(),
+  ]);
+  expect(appliedSave.ok(), await appliedSave.text()).toBe(true);
   await expect(statusMessage(page, "Resolved saves for 1 token")).toBeVisible();
   const resolvedTarget = await getSceneTokenById(page, aoeTarget.id);
   expect(resolvedTarget.conditions?.some((condition) => /^(Saved|Failed) Dexterity \d+ vs DC 15 - Damaged (1|3) fire \(resisted; concentration DC 10\)$/.test(condition.name))).toBeTruthy();
