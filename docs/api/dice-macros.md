@@ -15,6 +15,12 @@ Pin a macro to a numbered slot on the current [personal hotbar page](../dogfood/
 
 A character or macro edit during review requires checking the current version. Removed characters, lost control and missing numeric fields prevent the roll. **Roll again** in your own chat breakdown reviews the recorded numbers. Use the original macro to fetch current sheet values. **Replay recorded roll** checks the existing result without rolling again.
 
+### Move your personal library
+
+In **Chat → Macros → Personal macro backups**, choose **Save macro backup** to download an unencrypted JSON file. It includes personal names, formulas and roll audiences. It omits campaign macros, character values, IDs and hotbar bindings.
+
+On another device or in another campaign, choose **Review macro backup**. Check the formulas and audiences and choose which to add. Exact duplicates are skipped. If two formulas have the same name, the library keeps both. Existing pins still use the original macro. A personal library holds up to 48 macros. Adding them only changes this browser. Roll or share one separately when ready.
+
 ### Invite the table
 
 In **Chat → Macros**, choose **Invite table** beside a public campaign macro. Write a prompt of up to 240 characters, check the public chat preview, then choose **Post invitation**. Keep character details and secrets out of the prompt. Commands and inline rolls are blocked. Publishing requires an online connection and never rolls dice.

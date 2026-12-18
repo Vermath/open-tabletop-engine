@@ -161,7 +161,7 @@ export function normalizeMacro(fields: MacroFields): MacroFields {
   return { name, formula, visibility };
 }
 
-function parsePersonalMacros(raw: string | null): MacroEntry[] {
+function parsePersonalMacros(raw: string | null, strict = false): MacroEntry[] {
   const items: unknown = JSON.parse(raw ?? "[]");
   if (!Array.isArray(items)) throw new Error("Unreadable macro library.");
   const records = new Map<string, MacroEntry>();
@@ -171,11 +171,30 @@ function parsePersonalMacros(raw: string | null): MacroEntry[] {
       records.set(item.id, { ...normalizeMacro(item), id: item.id, scope: "device", updatedAt: item.updatedAt });
     } catch { /* One damaged shortcut must not hide the rest. */ }
   }
+  if (strict && items.length !== records.size) throw new Error("Your local library contains unreadable entries. Resolve them before importing.");
   return [...records.values()];
 }
 
 export function readPersonalMacros(key: string) {
   try { return parsePersonalMacros(localStorage.getItem(key)); } catch { return []; }
+}
+
+// A backup never supplies document IDs, timestamps, links to the hotbar or campaign entries.
+export function addPersonalMacros(key: string, reviewed: MacroEntry[], additions: MacroFields[]) {
+  const raw = localStorage.getItem(key);
+  const current = parsePersonalMacros(raw, true);
+  if (JSON.stringify(current) !== JSON.stringify(reviewed)) {
+    throw new Error("Your library changed. Reopen the backup to review the current copy.");
+  }
+  if (!additions.length || current.length + additions.length > personalLimit) {
+    throw new Error("Choose at least one macro and stay within the personal limit.");
+  }
+  const updatedAt = new Date().toISOString();
+  const next = additions.map((fields): MacroEntry => ({
+    ...normalizeMacro(fields), id: crypto.randomUUID(), scope: "device", updatedAt,
+  }));
+  if (localStorage.getItem(key) !== raw) throw new Error("Your library changed. Review the backup again.");
+  localStorage.setItem(key, JSON.stringify([...next, ...current]));
 }
 
 export function currentPersonalMacro(key: string, source: MacroReference) {

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { DiceMacroEditor } from "./dice-macro-editor.js";
 import { DiceMacroInvite } from "./dice-macro-invite.js";
 import { DiceMacroReview } from "./dice-macro-review.js";
+import { PersonalMacroFiles, type RestoreMacros } from "./personal-macro-files.js";
 import {
   findMacro, invitedMacro, macroKey, macroPin, macroReference, macroVisibility, privateMacro, publicCampaignMacro, validMacroDraft,
   type MacroDraft, type MacroEntry, type MacroReference, type MacroRoll, type MacroScreen, type MacroUpdate,
@@ -29,6 +30,7 @@ interface PanelProps {
   hotbarPrefix: string;
   busy: boolean;
   onSave(update: MacroUpdate): Promise<void>;
+  onRestore: RestoreMacros;
   onRoll(data: MacroRoll, source?: MacroReference): Promise<void>;
   onClose(): void;
 }
@@ -49,8 +51,8 @@ function PinPicker({ prefix, onChoose }: { prefix: string; onChoose(index: numbe
   </div>;
 }
 
-function Library({ entries, hotbarPrefix, canManage, onInvite, diceVisibility, diceFormula, navigate, notify, initialQuery }: Pick<PanelProps,
-  "entries" | "hotbarPrefix" | "canManage" | "onInvite" | "diceVisibility" | "diceFormula"> & {
+function Library({ entries, onRestore, hotbarPrefix, canManage, onInvite, diceVisibility, diceFormula, navigate, notify, initialQuery }: Pick<PanelProps,
+  "entries" | "onRestore" | "hotbarPrefix" | "canManage" | "onInvite" | "diceVisibility" | "diceFormula"> & {
   navigate(screen: MacroScreen): void;
   notify(message: string): void;
   initialQuery?: string;
@@ -72,6 +74,7 @@ function Library({ entries, hotbarPrefix, canManage, onInvite, diceVisibility, d
       <button type="button" className="primary-button" onClick={() => edit()}><Plus size={15} aria-hidden="true" /> New macro</button>
     </div>
     <p>Review a roll here or pin it for quick use. Hotbar rolls ask for any missing inputs.</p>
+    <PersonalMacroFiles entries={entries} restore={onRestore} done={() => setQuery("")} />
     {!matches.length && <p>{entries.length ? "No matching macros." : "Save your favorite dice formula or add a character field and a prompt."}</p>}
     {(["device", "campaign"] as const).map((scope) => {
       const items = matches.filter((entry) => entry.scope === scope);

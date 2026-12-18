@@ -5,7 +5,7 @@ import { apiDelete, apiPatch, apiPost, baseUrl, getSessionTransportEpoch, type S
 import { DeferredPanel, LazyDiceMacroPanel } from "./deferred-panels.js";
 import { tableDraftKey } from "./table-device.js";
 import {
-  currentPersonalMacro, findMacro, invitedMacro, macroKey, macroPalette, macroReference, macroSeat, macroVisibility, normalizeMacro, personalMacroKey, privateMacro, publicCampaignMacro,
+  addPersonalMacros, currentPersonalMacro, findMacro, invitedMacro, macroKey, macroPalette, macroReference, macroSeat, macroVisibility, normalizeMacro, personalMacroKey, privateMacro, publicCampaignMacro,
   prepareMacroRoll, readPersonalMacros, updatePersonalMacros, type MacroControls, type MacroEntry,
   type MacroRoll, type MacroScreen, type MacroUpdate,
 } from "./dice-macro-state.js";
@@ -224,6 +224,11 @@ export function useDiceMacros(options: MacroOptions) {
         hotbarPrefix={hotbarStoragePrefix(baseUrl, userId, campaignId)}
         selectedActorId={options.selectedActorId} entries={entries} canManage={seat.canManage}
         diceFormula={diceFormula} diceVisibility={diceVisibility} busy={pending === identity}
+        onRestore={(reviewed, additions) => {
+          assertCurrent();
+          addPersonalMacros(key, reviewed, additions);
+          setVersion((value) => value + 1);
+        }}
         onSave={saveCurrentDiceFormula} onClose={() => setLaunch(undefined)}
         onRoll={async (data, source) => {
           if (source?.scope === "device") currentPersonalMacro(key, source);

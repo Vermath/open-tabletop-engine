@@ -28,6 +28,41 @@ async function removeMacro(page: Page, name: string) {
 test.describe("variable dice on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
 
+  test("a player can carry a personal macro backup to a phone without sending or rolling anything", async ({ page }, info) => {
+    test.slow();
+    await tableSeat(page, "player");
+    await page.getByRole("button", { name: "Chat · full screen" }).tap();
+    await launch(page);
+    const form = dialog(page);
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "GET" && /\/(?:dice-macros|dice\/roll|chat)(?:\?|\/|$)/.test(request.url())) writes.push(request.method());
+    });
+    const macro = { name: "Quiet watch", formula: "/gmroll 1d20+@ask.bonus", visibility: "gm_only" };
+    const backup = { format: "open-tabletop/personal-macros", version: 1,
+      macros: [macro, { name: "Leave this one", formula: "2d6", visibility: "public" }] };
+    await form.getByText("Personal macro backups", { exact: true }).tap();
+    const file = form.getByLabel("Review macro backup");
+    await file.setInputFiles({ name: "macros.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+    await expect(form.getByRole("checkbox", { name: /Quiet watch.*GM only/ })).toBeChecked();
+    await expect(button(page, "Review Quiet watch")).toHaveCount(0);
+    await form.getByRole("checkbox", { name: /Leave this one/ }).uncheck();
+    expect(await form.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await capture(page, info, "personal-macros-phone");
+    await button(page, "Add selected (1)").tap();
+    await expect(button(page, "Review Quiet watch")).toBeVisible();
+    await expect(button(page, "Review Leave this one")).toHaveCount(0);
+    const download = page.waitForEvent("download");
+    await button(page, "Save macro backup").tap();
+    const saved = await (await download).path();
+    await file.setInputFiles(saved);
+    await expect(form.getByText("All macros in this backup are already on this device.")).toBeVisible();
+    await button(page, "Review Quiet watch").tap();
+    await expect(button(page, "Roll for GM")).toBeVisible();
+    await expect(button(page, "Roll for everyone")).toHaveCount(0);
+    expect(writes).toEqual([]);
+  });
+
   test("a player builds a pool, reviews both variable limits and sends only the chosen roll", async ({ page }, info) => {
     const name = "Scouting " + randomUUID().slice(0, 6);
     const template = "{@ask.Focus_dice}d10>={@ask.Goal} + @ask.Bonus";
