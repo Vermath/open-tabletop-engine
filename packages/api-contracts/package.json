@@ -6,6 +6,12 @@
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./audio-cue": { "types": "./dist/audio-cue.d.ts", "default": "./dist/audio-cue.js" },
+    "./page-clip": { "types": "./dist/page-clip.d.ts", "default": "./dist/page-clip.js" },
+    "./*": "./*"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "lint": "tsc -p tsconfig.json --noEmit",
@@ -16,6 +22,10 @@
   "files": [
     "dist/index.js",
     "dist/index.d.ts",
+    "dist/audio-cue.js",
+    "dist/audio-cue.d.ts",
+    "dist/scene-level-schemas.js",
+    "dist/scene-level-schemas.d.ts",
     "dist/character-portability.js",
     "dist/character-portability.d.ts",
     "dist/domain-types.js",
