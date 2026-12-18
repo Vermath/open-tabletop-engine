@@ -168,6 +168,7 @@ import type {
   LibraryCopyRequest,
   LibraryCopyReceipt,
   ScenePathMeasurement,
+  SessionWorkspaceResources,
   SystemCapability,
   SystemManifestData,
   SystemManifestIdentity,
@@ -195,6 +196,7 @@ import type {
 
 export { campaignArchiveStreamContentType };
 export type { SceneAnnotationGroupRequest };
+export type { SessionWorkspaceResources };
 export type { TableDisplayBoard, TableDisplayResponse } from "@open-tabletop/api-contracts";
 export type { PageClipInput, PageClipResult };
 export type { LibraryCatalog, LibraryCopyDraft, LibraryCopyPreview, LibraryCopyRequest, LibraryCopyReceipt };
@@ -1060,13 +1062,17 @@ export interface SystemActivationResult {
 
 export interface PublicSession extends Pick<
   UserSession,
-  "id" | "userId" | "expiresAt" | "lastSeenAt" | "createdAt" | "updatedAt"
+  "id" | "userId" | "activeOrganizationId" | "expiresAt" | "lastSeenAt" | "createdAt" | "updatedAt"
 > {}
 
 export interface SessionInfo {
   user: Omit<User, "passwordHash" | "mfa" | "scim">;
   session?: PublicSession;
   memberships: CampaignMember[];
+  organization?: OrganizationWorkspace;
+  organizations?: OrganizationWorkspaceInfo[];
+  /** Older hosts can omit these resources even when requested. */
+  workspaceResources?: SessionWorkspaceResources;
   serverAdmin?: boolean;
   serverAdmins?: {
     configured: boolean;
@@ -2500,8 +2506,8 @@ export class OpenTabletopClient {
     return this.post(routes.logout, {});
   }
 
-  async session(): Promise<SessionInfo> {
-    return this.get(routes.session);
+  async session(options?: { include?: "workspace" }): Promise<SessionInfo> {
+    return this.get(options?.include === "workspace" ? `${routes.session}?include=workspace` : routes.session);
   }
 
   async upgradeSessionCookie(expectedUserId: string): Promise<SessionCookieUpgradeInfo> {
