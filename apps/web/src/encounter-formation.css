@@ -94,7 +94,12 @@
 .formation-shapes button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); }
 .formation-shapes button:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; }
 @media (max-width: 880px) {
-  .modal-dialog.encounter-builder .encounter-builder-layout { grid-template-columns: minmax(0, 1fr); }
+  .modal-dialog.encounter-builder .encounter-builder-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    align-content: start;
+  }
+  .encounter-builder-layout > section { min-width: 0; }
   .encounter-builder .encounter-live-plan { overflow-y: visible; }
   .encounter-builder .encounter-live-plan[data-staging="true"] { order: -1; }
   .encounter-builder .encounter-plan-threats { max-height: 190px; }
