@@ -1,7 +1,7 @@
 import type {
   DeclarativeScalarSchema, DeclarativeSystemField, DeclarativeSystemManifest, DeclarativeSystemRoll,
 } from "@open-tabletop/core";
-import { parseDeclarativeScalar } from "./declarative-system-client.js";
+import { parseDeclarativeScalar } from "./declarative-scalar.js";
 
 export const sheetLimits = { bytes: 65_536, fields: 32, rolls: 32, choices: 16, modifiers: 4, count: 20, text: 1_000 } as const;
 export const sheetDice = [4, 6, 8, 10, 12, 20, 100] as const satisfies readonly DeclarativeSystemRoll["dice"]["sides"][];

@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { SystemRuntimeInfo } from "./api.js";
+import type { CampaignMemberInfo, SystemRuntimeInfo } from "./api.js";
 import { DeclarativeSystemControls, type SystemManagementContext } from "./sdk-panel.js";
 
 const currentIdentity = { systemId: "custom-fantasy", version: "1.0.0", checksum: "a".repeat(64) };
@@ -88,5 +88,51 @@ describe("declarative system management controls", () => {
     expect(html).not.toContain("<textarea");
     expect(html).not.toContain('aria-label="Actor type"');
     expect(html).not.toContain(">Activate</button>");
+  });
+
+  it("requires registration permission for builder drafts and leaves the separate manifest importer untouched", () => {
+    const reviewed = { identity: nextIdentity, json: "{}" };
+    const builder = render({ reviewed });
+    expect(buttonAttributes(builder, "Register version")).not.toContain("disabled");
+    expect(builder).not.toContain("Rules manifest JSON");
+    expect(builder).not.toContain("Refresh rules catalog");
+    expect(render({ reviewed, context: { ...context, canRegisterSystem: false } })).not.toContain("Register version");
+    expect(render()).toContain("Rules manifest JSON");
+  });
+
+  it("pins the reviewed version through binding and never falls back to another campaign version", () => {
+    const reviewed = { identity: nextIdentity, json: "{}" };
+    const next = render({ reviewed, system: system() });
+    expect(next).not.toContain("installed version");
+    expect(buttonAttributes(next, "Change rules version")).not.toContain("disabled");
+    expect(buttonAttributes(next, "Activate")).toContain("disabled");
+    expect(next).toMatch(/aria-label="Custom fantasy character name"[^>]*disabled/);
+    const mismatch = render({ reviewed, system: system({ installedVersions: [currentIdentity, { ...nextIdentity, systemId: "other" }] }) });
+    expect(buttonAttributes(mismatch, "Change rules version")).toContain("disabled");
+    expect(buttonAttributes(mismatch, "Activate")).toContain("disabled");
+    const bound = render({ reviewed, system: system({ binding: nextIdentity }) });
+    expect(bound).not.toContain("Change rules version");
+    expect(buttonAttributes(bound, "Activate")).not.toContain("disabled");
+    expect(bound).not.toMatch(/aria-label="Custom fantasy character name"[^>]*disabled/);
+  });
+
+  it("only offers active, editable seats in this campaign to managers who can create actors", () => {
+    function seat(id: string, patch?: Partial<CampaignMemberInfo>): CampaignMemberInfo {
+      return {
+        id: "seat-" + id, userId: id, campaignId: context.campaign.id, createdAt: "r1", updatedAt: "r1",
+        user: { id, displayName: "Seat " + id }, role: "player", active: true,
+        permissions: ["actor.read", "actor.updateOwned"], ...patch,
+      };
+    }
+    const members = [seat("player"), seat("absent", { active: false }), seat("visitor", { role: "observer" }),
+      seat("other", { campaignId: "elsewhere" }), seat("locked", { permissions: ["actor.read"] }),
+      seat("stale", { userId: "different" }), seat(context.currentUserId)];
+    const props = { system: system(), context: { ...context, members } };
+    const html = render(props);
+    expect(html).toContain('aria-label="Sheet owner"');
+    expect(html).toContain("Seat player");
+    for (const member of members.slice(1)) expect(html).not.toContain(member.user.displayName);
+    expect(render({ ...props, canManage: false })).not.toContain("Sheet owner");
+    expect(render({ ...props, canCreate: false })).not.toContain("Sheet owner");
   });
 });

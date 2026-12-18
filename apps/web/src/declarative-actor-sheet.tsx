@@ -6,6 +6,11 @@ import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js
 
 interface SheetDraft { actor: Actor; sheet: Sheet; inputs: DeclarativeFieldInputs }
 
+function resourceLabel(sheet: Sheet, path: string[]) {
+  const key = declarativeFieldKey(path);
+  return sheet.fields.find((field) => declarativeFieldKey(field.path) === key)?.label ?? path.join(".");
+}
+
 export function DeclarativeActorSheet(props: {
   campaignId: string;
   currentUserId: string;
@@ -82,7 +87,9 @@ export function DeclarativeActorSheet(props: {
     if (!props.canRoll || !fresh || pending || draft) return;
     const request = prepareDeclarativeRoll(props.campaignId, props.sheet, rollId, globalThis.crypto.randomUUID());
     void action.runAction("Roll character action", () => runScoped((signal) => rollDeclarativeActor(request, signal), (result) => {
-      setStatus(`${result.quickRoll.label}: ${result.roll.total}${result.cost ? `; ${result.cost.path.join(".")} ${result.cost.before} → ${result.cost.after}` : ""}.`);
+      const cost = result.cost;
+      const spent = cost ? ` · ${resourceLabel(result.sheet, cost.path)} ${cost.before} → ${cost.after}` : "";
+      setStatus(`${result.quickRoll.label} · ${result.roll.total}${spent}`);
       props.onUpdated(result.actor, result.sheet);
     }));
   }
@@ -125,7 +132,8 @@ export function DeclarativeActorSheet(props: {
       {props.sheet.quickRolls.length === 0 && <div className="empty-state compact">No quick rolls are defined.</div>}
       {props.sheet.quickRolls.map((quickRoll) => <article className="operator-item" key={quickRoll.id}>
         <div className="metric-row"><span>{quickRoll.label}</span><strong>{quickRoll.formula ?? "Formula unavailable"}</strong></div>
-        {quickRoll.cost && <p>Cost: {quickRoll.cost.amount} {quickRoll.cost.path.join(".")} ({quickRoll.cost.before} → {quickRoll.cost.after})</p>}
+        {quickRoll.cost && <p>Costs {quickRoll.cost.amount} {resourceLabel(props.sheet, quickRoll.cost.path)} · {quickRoll.available
+          ? quickRoll.cost.before + " → " + quickRoll.cost.after : quickRoll.cost.before + " remaining"}</p>}
         {quickRoll.issues.map((issue, index) => <p className="admin-status" key={`${issue.code}:${index}`}>{issue.message}</p>)}
         {!quickRoll.available && quickRoll.issues.length === 0 && <p className="admin-status">This roll is currently unavailable.</p>}
         <button className="ghost-button small" type="button" aria-label={`Roll ${quickRoll.label}`} disabled={!props.canRoll || !quickRoll.available || !fresh || pending || Boolean(draft)} onClick={() => roll(quickRoll.id)}><Dices size={14} /> Roll</button>

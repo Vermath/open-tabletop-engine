@@ -53,12 +53,14 @@ export function DeclarativeSystemControls(props: DeclarativeControlsProps) {
     report?.(busy);
     return () => report?.(false);
   }, [busy, report]);
-  const versions = system?.installedVersions ?? [];
+  const versions = (system?.installedVersions ?? []).filter((version) => version.systemId === system?.id);
   const identityKey = (identity: SystemManifestIdentity) => `${identity.version}:${identity.checksum}`;
   const selectedVersion = props.reviewed
     ? versions.find((version) => identityKey(version) === identityKey(props.reviewed!.identity) && version.systemId === props.reviewed!.identity.systemId)
     : versions.find((version) => identityKey(version) === versionKey) ?? versions.find((version) => system?.binding && identityKey(version) === identityKey(system.binding)) ?? versions[0];
-  const alreadyBound = Boolean(selectedVersion && system?.binding && identityKey(selectedVersion) === identityKey(system.binding));
+  const alreadyBound = Boolean(selectedVersion && system?.binding && selectedVersion.systemId === system.binding.systemId &&
+    identityKey(selectedVersion) === identityKey(system.binding));
+  const showBinding = !props.reviewed || !alreadyBound;
 
   function run(label: string, prepare: () => { path: string; payload: unknown; idempotencyKey: string }, createsActor = false) {
     let request: ReturnType<typeof prepare> | undefined;
@@ -101,15 +103,18 @@ export function DeclarativeSystemControls(props: DeclarativeControlsProps) {
       </form>
     </details>) : <>
       <div className="metric-row"><span>Campaign rules version</span><strong title={system.binding?.checksum}>{system.binding ? `${system.binding.version} · ${system.binding.checksum.slice(0, 12)}` : "Not bound"}</strong></div>
-      <label className="sheet-row"><span>Installed version</span><select aria-label={`${system.name} installed version`} value={selectedVersion ? identityKey(selectedVersion) : ""} disabled={busy || !props.canManage || !!props.reviewed} onChange={(event) => setVersionKey(event.currentTarget.value)}>
+      {!props.reviewed && <label className="sheet-row"><span>Installed version</span><select aria-label={`${system.name} installed version`} value={selectedVersion ? identityKey(selectedVersion) : ""} disabled={busy || !props.canManage} onChange={(event) => setVersionKey(event.currentTarget.value)}>
         {versions.length === 0 && <option value="">No installed versions</option>}
         {versions.map((version) => <option key={identityKey(version)} value={identityKey(version)} title={version.checksum}>{version.version} · {version.checksum.slice(0, 12)}</option>)}
-      </select></label>
-      <p>Choose the exact version for this campaign. Existing characters and items must pass its rules before the version can change.</p>
-      <div className="button-row">
-        <button className="ghost-button" type="button" disabled={busy || !props.canManage || !selectedVersion || alreadyBound} onClick={() => { if (selectedVersion) run(system.binding ? "Change rules version" : "Bind rules version", () => prepareSystemBinding(context.campaign, system, selectedVersion)); }}>{system.binding ? "Change rules version" : "Bind rules version"}</button>
+      </select></label>}
+      {showBinding && <p>{!props.reviewed && "Choose the exact version for this campaign. "}Existing characters and items must pass its rules before the version can change.</p>}
+      {(showBinding || !system.active) && <div className="button-row">
+        {showBinding && <button className="ghost-button" type="button" disabled={busy || !props.canManage || !selectedVersion || alreadyBound}
+          onClick={() => { if (selectedVersion) run(system.binding ? "Change rules version" : "Bind rules version", () => prepareSystemBinding(context.campaign, system, selectedVersion)); }}>
+          {system.binding ? "Change rules version" : "Bind rules version"}
+        </button>}
         {!system.active && <button className="ghost-button" type="button" disabled={busy || !props.canManage || !alreadyBound} onClick={() => run("Activate rules system", () => prepareSystemActivation(context.campaign, system))}>Activate</button>}
-      </div>
+      </div>}
       {props.canCreate && <form onSubmit={(event) => {
         event.preventDefault();
         if (!alreadyBound || !ownerAvailable || !name.trim() || busy) return;

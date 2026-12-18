@@ -165,6 +165,8 @@ test("a GM designs, tests and publishes a sheet, then a player edits and rolls w
     expect(await response.json()).toMatchObject({ actor: { data: { spark: 1 } }, cost: { before: 3, after: 1, amount: 2 } });
     await expect(spark).toHaveValue("1");
     await expect(roll).toBeDisabled();
+    await expect(sheet).toContainText("Costs 2 Spark · 1 remaining");
+    await expect(sheet).not.toContainText("→ -1");
     await expect(inspectorSheet(page).getByRole("spinbutton", { name: "Spark" })).toHaveValue("1");
     await capture(player, info, "builder-live-player");
   } finally {

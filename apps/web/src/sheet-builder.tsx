@@ -110,6 +110,7 @@ export function SheetBuilder({ open, close, ...access }: SheetBuilderProps) {
   }
 
   function choose(initial: SheetDraft) {
+    if (busy) return;
     if (design) { setReplacement(initial); setError(""); }
     else start(initial);
   }

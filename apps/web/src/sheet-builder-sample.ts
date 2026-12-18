@@ -1,6 +1,6 @@
 import { rollFormula } from "@open-tabletop/dice-engine";
 import type { DeclarativeSystemRoll } from "@open-tabletop/core";
-import { parseDeclarativeScalar, type DeclarativeFieldInput } from "./declarative-system-client.js";
+import { parseDeclarativeScalar, type DeclarativeFieldInput } from "./declarative-scalar.js";
 import { checkSheet, type SheetDraft } from "./sheet-builder-model.js";
 
 export type SampleInputs = Record<string, DeclarativeFieldInput>;
