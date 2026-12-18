@@ -47,21 +47,41 @@
   .live-table-actions .table-tools-control .table-tools-launcher { max-width: 82px; }
 }
 @media (max-width: 470px) {
-  .rail-live + .workspace .topbar:has(> .live-table-actions) { padding: 8px; }
-  .rail-live + .workspace .workspace-heading { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; }
-  .rail-live + .workspace .workspace-heading :is(.eyebrow, h1) { min-width: 0; flex-basis: 100%; margin: 0; }
-  .rail-live + .workspace .workspace-heading .session-pulse {
+  .rail-live + .workspace .topbar:has(> .live-table-actions),
+  .rail-prep + .workspace .topbar { padding: 8px; }
+  .rail-prep + .workspace .workspace-view-actions > .inspector-toggle:only-child:not(:has(.inspector-unread-badge)) {
+    min-height: 44px;
+    max-width: 86px;
+    gap: 4px;
+  }
+  :is(.rail-live, .rail-prep) + .workspace .workspace-heading { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; }
+  :is(.rail-live, .rail-prep) + .workspace .workspace-heading :is(.eyebrow, h1) { min-width: 0; flex-basis: 100%; margin: 0; }
+  :is(.rail-live, .rail-prep) + .workspace .workspace-heading .session-pulse {
     margin: 0;
     gap: 4px;
     white-space: normal;
     font-size: var(--type-label);
     overflow-wrap: anywhere;
   }
-  .rail-live + .workspace .workspace-heading .session-pulse > span { flex: none; }
-  .rail-live + .workspace .scene-visibility-badge { margin: 0; padding: 0; max-width: 100%; }
+  :is(.rail-live, .rail-prep) + .workspace .workspace-heading .session-pulse > span { flex: none; }
+  :is(.rail-live, .rail-prep) + .workspace .scene-visibility-badge { margin: 0; padding: 0; max-width: 100%; }
   .rail-live + .workspace .topbar .live-table-actions { gap: 4px; }
   .rail-live + .workspace .topbar .inspector-toggle .inspector-unread-badge { position: absolute; inset: auto 2px -6px; }
   .rail-live + .workspace .topbar .inspector-toggle { position: relative; }
+}
+/* Weather, zoom and layers fit one row even on a 320px touch screen.
+   Keep the map between this dock and the bottom tools free for gestures. */
+@media (max-width: 380px) {
+  .table-area > .map-layer-dock[data-collapsed="true"] > .map-layer-dock-toggle {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: 44px;
+    width: 50px;
+    padding: 2px;
+  }
+  .map-layer-dock[data-collapsed="true"] > .map-layer-dock-toggle span { flex: none; }
+  .map-layer-dock[data-collapsed="true"] > .map-layer-dock-toggle > svg:last-child { display: none; }
 }
 @media (min-width: 1100px) {
   .shell:not([data-table-focus]) .rail-live + .workspace .topbar:has(> .live-table-actions) {
