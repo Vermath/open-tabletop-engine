@@ -1,6 +1,6 @@
 import type { Actor, Item } from "@open-tabletop/api-contracts";
 import { describe, expect, it } from "vitest";
-import { dnd5eSrdActionRolls, startDnd5eSrdRage } from "./index.js";
+import { dnd5eSrdActionFormula, dnd5eSrdActionRolls, startDnd5eSrdRage } from "./index.js";
 
 const updatedAt = "2026-11-17T00:00:00.000Z";
 
@@ -55,6 +55,26 @@ describe("D&D 5e SRD action roll scaling", () => {
 });
 
 describe("D&D 5e SRD action roll isolation", () => {
+  it("resolves exact hyphenated IDs while retaining eligible bonuses from other items", () => {
+    const wizard = actor("Wizard");
+    const inventory = [
+      item("wand", { category: "weapon", ability: "strength", damage: "1d4", attackBonus: 4 }),
+      item("wand-attack", { category: "weapon", weaponCategory: "martial", ability: "strength", damage: "1d6" }),
+      item("wand-attack-effect", { concentration: true }),
+      { ...item("ray-1", { spellAttack: true, spellcastingAbility: "intelligence" }), type: "spell" },
+      item("manual", { weaponProficiencies: ["martial"], spellAttackBonus: 2 }),
+      item("sealed", { requiresAttunement: true, spellAttackBonus: 9, concentration: true }),
+    ];
+    const formula = (id: string) => dnd5eSrdActionFormula(wizard, inventory, id);
+    expect(formula("item-wand-attack")).toBe("1d20+10");
+    expect(formula("item-wand-attack-attack")).toBe("1d20+6");
+    expect(formula("spell-ray-1-attack")).toBe("1d20+5");
+    const effect = dnd5eSrdActionRolls(wizard, inventory).find((roll) => roll.id === "item-wand-attack-effect-effect");
+    expect(formula("item-wand-attack-effect-effect")).toBe(effect!.formula);
+    expect(formula("spell-wand-attack-attack")).toBeUndefined();
+    expect(formula("item-sealed-effect")).toBeUndefined();
+  });
+
   it("preserves attack, effect and damage order while isolating each roll's source lists", () => {
     const fighter = actor("Fighter", { level: 15, subclass: "Champion", conditions: [{ id: "poisoned" }] });
     const spell = { ...item("spark", { spellAttack: true, spellcastingAbility: "intelligence", damageFormula: "1d6" }), type: "spell" };

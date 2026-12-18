@@ -2082,15 +2082,18 @@ function dnd5eSrdActionContext(actor: Actor, items: Item[]) {
 type Dnd5eSrdActionContext = ReturnType<typeof dnd5eSrdActionContext>;
 
 export function dnd5eSrdActionRolls(actor: Actor, items: Item[] = []): QuickRoll[] {
-  const actionItems = dnd5eSrdActionAvailableItems(actor, items);
-  if (!actionItems.length) return [];
+  return dnd5eSrdItemActionRolls(actor, dnd5eSrdActionAvailableItems(actor, items));
+}
+
+function dnd5eSrdItemActionRolls(actor: Actor, actionItems: Item[], sources = actionItems): QuickRoll[] {
+  if (!sources.length) return [];
   const context = dnd5eSrdActionContext(actor, actionItems);
   let spellAttackBonus: ReturnType<typeof dnd5eSrdEquippedItemNumericBonus> | undefined;
   // Preserve sheet order across all items: attacks, then effects, then damage and healing.
   const attacks: QuickRoll[] = [];
   const effects: QuickRoll[] = [];
   const actions: QuickRoll[] = [];
-  for (const item of actionItems) {
+  for (const item of sources) {
     const data = recordValue(item.data);
     const spell = item.type === "spell";
     const weapon = !spell && dnd5eSrdIsWeaponData(data);
@@ -9936,7 +9939,13 @@ export function dnd5eSrdActionFormula(actor: Actor, items: Item[] = [], rollId: 
   if (dnd5eSrdSpeciesResourceAction(rollId)) return "0";
   if (rollId.startsWith("monster-")) return dnd5eSrdMonsterActionRolls(actor).find((roll) => roll.id === rollId)?.formula;
   const actionItems = dnd5eSrdActionAvailableItems(actor, items);
-  if (rollId.endsWith("-attack") || rollId.endsWith("-effect")) return dnd5eSrdActionRolls(actor, actionItems).find((roll) => roll.id === rollId)?.formula;
+  if (rollId.endsWith("-attack") || rollId.endsWith("-effect")) {
+    // Match the full item ID, including any embedded dashes. Equipped bonuses and
+    // proficiency grants still come from the entire eligible inventory.
+    const family = rollId.slice(0, rollId.lastIndexOf("-"));
+    const sources = actionItems.filter((item) => family === `${item.type === "spell" ? "spell" : "item"}-${item.id}`);
+    return dnd5eSrdItemActionRolls(actor, actionItems, sources).find((roll) => roll.id === rollId)?.formula;
+  }
   const slotLevel = dnd5eSrdSpellActionSlotLevel(actor, actionItems, rollId, options);
   const formula = genericFantasyActionFormula(actor, actionItems, rollId, slotLevel ? { ...options, spellSlotLevel: slotLevel } : options);
   const rageDamageBonus = dnd5eSrdRageDamageBonusForRoll(actor, actionItems, rollId);
