@@ -17,6 +17,7 @@ To share something, create a journal entry, handout or message and choose its au
 | Type an import in **Prep → Assets → Content import** | This browser, for the current editor’s seat | Pasted text and queued records return on this device. Re-enter the source URL or choose any required file again. **Preview Batch** sends the selected content to the host. |
 | Prepare a scene, edit a wall or light, place a sound, or sketch a passage | Browser storage for eligible editors | The editor checks the current scene before applying saved work. Recovering an edit never activates the map for players. |
 | Pan, zoom, save a view, pin tools, set up a hotbar or write personal macros | This browser, scoped to a table, account or seat | Different players can arrange the same table differently. Rolling a macro submits the roll to the server. |
+| Choose a character sheet tab or inventory filter | This browser, for your seat and that character | Return from chat or reload to continue on the same tab. Searches, targets and pending purchases stay in the current editor. |
 | Change theme, 3D dice, sound or chat notifications | This browser by default | **Manage → Account → Sync play preferences across devices** opts these settings into profile sync. A display name always goes to the host because other people see it. |
 | Set push to talk, mute a speaker or adjust their volume in a [table call](../deployment/audio-video-integrations.md#built-in-table-calls) | This seat in this browser, with a separate mix per speaker | Join muted each time. Adjusting someone’s volume affects only what you hear. Clear these choices under **Audio cues and listening settings**. |
 | Draft a plain message | This browser | Replies, whispers, GM messages and slash commands stay in the open editor. Sending is a separate action. |
@@ -25,6 +26,12 @@ To share something, create a journal entry, handout or message and choose its au
 | Change a map, token, character, inventory, combat, playlist or campaign | Host database and, for uploaded media, host file or object storage | Connected clients receive the allowed change. Reopening the campaign loads the current state. |
 
 Private and shared refer to the intended audience. A GM-only handout, a face-down card and a delegated character sheet still need server-enforced permissions. A personal shortcut can point to a shared record without copying the record or granting access to it. Live pointers, temporary gestures and call media do not become campaign records.
+
+### Check a creation after a lost connection
+
+If you lose the reply after creating a character, return to the creator, choose **Resume saved draft**, then **Check original submission**. The host checks for the same character, including any changes since the first save. A check cannot add another character or grant extra gear.
+
+A new [card deck](card-decks.md) or [rollable table](rollable-tables.md) has the same protection. **Retry save** checks the current collection. If the original no longer exists or never arrived, look through the party or collection before choosing **Edit as new**. This gives the draft a fresh submission the next time you create it. When browser storage is unavailable, keep the editor open to check the result.
 
 ### Reopen a campaign draft
 
@@ -63,5 +70,7 @@ Open **Chat → Outbox** in the tab that sent it. Up to 50 actions wait in order
 ## For developers
 
 Use the active seat from the authenticated snapshot. Use `localDraftKeyForSeat` and `useDeviceDraft` for unfinished work, and `devicePreferenceKeyForSeat` and `useDevicePreference` for replaceable settings. Other account-wide choices use an explicit account scope. Table publication paths separate independent relay addresses. Keep data small and versioned. Validate every recovered value, scope and source revision. If access changes, the old draft must never become a way to reopen a record without permission.
+
+The character, deck and table creation APIs accept `X-OTTE-Replay-Only: 1` with the same POST body and original `Idempotency-Key`. This check runs the current permission checks and returns the live record with `Idempotency-Replayed: true` on success. A mismatched or missing creation returns a conflict. Use a new random key only for a deliberate new creation. Keep the key and the pending input together on the device until acknowledgment. Never store a copy of a hidden hand in a draft.
 
 The host owns shared state. Submit a typed command through the API, check permissions, audience and observed revisions there, and use a stable request key for retries. Broadcast the permitted projection after the write. Test with two seats and a restarted store. The default host uses SQLite. See [host architecture](../architecture/overview.md), [deployment](../deployment/self-hosting.md), [chat privacy](chat-replies.md) and [notebook recovery](table-tools.md) for details.

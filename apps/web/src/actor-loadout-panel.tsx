@@ -7,7 +7,9 @@ import { errorMessage, formatNumber, numericValue, recordValue, stringArrayValue
 import { hasItemDropData, readItemDropData, writeItemDropData } from "./token-drag.js";
 import { DndSpellPreparationPanel } from "./dnd-spell-preparation-panel.js";
 
-export type ActorLoadoutFilter = "all" | "equipped" | "consumable" | "magic";
+import { loadoutFilters, type ActorLoadoutFilter } from "./actor-sheet-preferences.js";
+
+export type { ActorLoadoutFilter } from "./actor-sheet-preferences.js";
 export interface ActorAttunementChangeOptions { breakCurse?: boolean; overrideReason?: string }
 
 interface LoadoutOperation {
@@ -252,10 +254,7 @@ export function ActorLoadoutPanel({
           <label>
             <span>Filter</span>
             <select aria-label="Inventory filter" value={filter} onChange={(event) => onFilterChange(event.target.value as ActorLoadoutFilter)}>
-              <option value="all">All loadout</option>
-              <option value="equipped">Equipped gear</option>
-              <option value="consumable">Consumables</option>
-              <option value="magic">Spells and talents</option>
+              {Object.entries(loadoutFilters).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
         </div>
