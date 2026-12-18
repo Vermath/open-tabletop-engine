@@ -2132,12 +2132,7 @@ export function upsertUsers(target: User[], incoming: User[]): number {
   });
 }
 
-export function upsertRecords<T extends { id: string }>(
-  target: T[],
-  incoming: T[],
-  merge?: (record: T, existing: T | undefined) => T,
-): number {
-  if (!incoming.length) return 0;
+function archivePositions<T extends { id: string }>(target: T[], incoming: T[]) {
   // Index only the requested IDs. Preserve the first matching slot even on
   // older stores with duplicates, and append new rows in archive order.
   const positions = new Map<string, number>();
@@ -2149,13 +2144,23 @@ export function upsertRecords<T extends { id: string }>(
     positions.set(id, i);
     missing--;
   }
+  return positions;
+}
+
+export function upsertRecords<T extends { id: string }>(
+  target: T[],
+  incoming: T[],
+  merge?: (record: T, existing: T | undefined) => T,
+): number {
+  // A single row needs at most one scan and never reuses an index.
+  const positions = incoming.length > 1 ? archivePositions(target, incoming) : undefined;
   for (const record of incoming) {
-    const index = positions.get(record.id)!;
+    const index = positions?.get(record.id) ?? target.findIndex((item) => item.id === record.id);
     const row = merge ? merge(record, index >= 0 ? target[index] : undefined) : record;
     if (index >= 0) {
       target[index] = row;
     } else {
-      positions.set(record.id, target.length);
+      positions?.set(record.id, target.length);
       target.push(row);
     }
   }

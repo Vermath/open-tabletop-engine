@@ -26,6 +26,11 @@ describe("reviewed campaign imports", () => {
     expect(target[0]).toBe(incoming[4]);
     expect(target[2]).toBe(unchanged);
     expect(target[3]).toBe(incoming[3]);
+    // A one-row patch follows the same first-match and append rules.
+    expect(upsertRecords(target, [first])).toBe(1);
+    const extra = { id: "fresh", value: 9 };
+    expect(upsertRecords(target, [extra])).toBe(1);
+    expect(target).toEqual([first, duplicate, unchanged, incoming[3], incoming[2], extra]);
   });
 
   it("scans the host collection once when merging a long session", () => {
