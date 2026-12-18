@@ -14,6 +14,17 @@
   outline-offset: 2px;
 }
 
+/* Keep transparent props and full image edges intact on the map layer. */
+.scene-board .token.layer-map.has-image {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.scene-board .token.layer-map .token-image {
+  object-fit: contain;
+  border-radius: 0;
+}
 .scene-board .token-selection-frame { border: 0; }
 .scene-board .token:not(.has-image) .token-visual {
   border-radius: inherit;

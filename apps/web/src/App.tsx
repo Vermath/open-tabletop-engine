@@ -44,6 +44,7 @@ import { LazyUniversalVttImportPanel } from "./deferred-panels.js";
 import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
 import { actorForSelection, actorRoster, campaignParty } from "./actor-rails.js";
 import { ActorRailList } from "./actor-rail-list.js";
+import { boardArtPlacement } from "./board-art.js";
 import { CanvasAssetDock, useAssetPicker } from "./canvas-asset-dock.js";
 import { useTableAssets } from "./use-table-assets.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
@@ -423,7 +424,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [newTokenActorId, setNewTokenActorId] = useState("");
   const [newTokenDisposition, setNewTokenDisposition] = useState<Token["disposition"]>("neutral");
   const [newTokenFootprintCells, setNewTokenFootprintCells] = useState(1);
-  const tokenDropHandledRef = useRef(false);
   const blankCanvasDemoIdRef = useRef(0);
   const realtimeSelectionRef = useRef({ campaignId, sceneId, userId: currentUserId });
   const realtimeSequenceRef = useRef(snapshot.eventSequence);
@@ -1822,7 +1822,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   async function createToken(options: Partial<TokenDropPayload> & { x?: number; y?: number; width?: number; height?: number; idempotencyKey?: string; targetSceneRevision?: Scene; onSceneRevision?(scene: Scene): void } = {}, existingRequest?: WorkspaceBoundRequest): Promise<Token | undefined> {
     if (!selectedScene && !options.targetSceneRevision) return;
     const targetScene = options.targetSceneRevision ?? snapshotRef.current.scenes.find((scene) => scene.id === selectedScene?.id) ?? selectedScene!;
-    const actorId = (options.actorId ?? newTokenActorId) || undefined;
+    const actorId = (options.actorId ?? (options.imageAssetId ? undefined : newTokenActorId)) || undefined;
     const actor = actorId ? snapshot.actors.find((item) => item.id === actorId) : undefined;
     const imageAssetId = options.imageAssetId;
     const footprintCells = Math.max(1, newTokenFootprintCells || 1);
@@ -1933,13 +1933,17 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   });
 
   async function createTokenFromDrop(payload: TokenDropPayload, point: VisionPoint) {
-    tokenDropHandledRef.current = true;
+    if (payload.type === "asset") {
+      const asset = snapshotRef.current.assets.find((item) => item.id === payload.id && isUsableImageAsset(item));
+      if (!asset) throw new Error("This image is no longer available in Assets.");
+      return placeCanvasAssetTokens(asset, 1, { center: point });
+    }
     if (payload.type === "monster" && payload.attemptId) return monsterPlacement.place(payload.id, payload.attemptId, point);
     await createToken({
       actorId: payload.actorId,
       imageAssetId: payload.imageAssetId,
       name: payload.name,
-      layer: payload.layer ?? (payload.type === "asset" ? "map" : activeTokenLayer),
+      layer: payload.layer ?? activeTokenLayer,
       disposition: payload.disposition,
       x: point.x,
       y: point.y
@@ -1968,25 +1972,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       idempotencyKey: `actor-place:${selectedScene.id}:${actor.id}:${placementAttemptId}`
     });
     if (!token) throw new Error(`${actor.name} could not be placed on the selected scene.`);
-  }
-
-  async function createTokenFromAssetDragEnd(asset: MapAsset, clientX: number, clientY: number) {
-    if (!selectedScene || tokenDropHandledRef.current) return;
-    const board = document.querySelector(".scene-board");
-    const rect = board?.getBoundingClientRect();
-    if (!rect || clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return;
-    await createToken({
-      imageAssetId: asset.id,
-      name: asset.name,
-      layer: "map",
-      disposition: "neutral",
-      x: Math.round(((clientX - rect.left) / rect.width) * selectedScene.width),
-      y: Math.round(((clientY - rect.top) / rect.height) * selectedScene.height)
-    });
-  }
-
-  async function createTokenFromAsset(asset: MapAsset) {
-    await placeCanvasAssetTokens(asset, 1);
   }
 
   function handleBoardCaptureRealtimeEvent(data: unknown): boolean {
@@ -2044,48 +2029,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     );
   }
 
-  async function placeCanvasAssetTokens(asset: MapAsset, requestedCount: number) {
-    if (!selectedScene) return;
-    const targetScene = selectedScene;
-    const count = Math.max(1, Math.min(6, Math.round(requestedCount) || 1));
-    const footprintCells = Math.max(1, newTokenFootprintCells || 1);
-    const width = targetScene.gridSize * footprintCells;
-    const height = targetScene.gridSize * footprintCells;
-    const spacing = width + 12;
-    await runWorkspaceBoundAction(
-      async (request) => {
-        let lastToken: Token | undefined;
-        let sceneRevision = await apiGet<Scene>(`/api/v1/scenes/${targetScene.id}`, { signal: request.controller.signal });
-        for (let index = 0; index < count; index += 1) {
-          const offset = (index - (count - 1) / 2) * spacing;
-          const centerX = targetScene.width / 2 + offset;
-          const centerY = targetScene.height / 2;
-          const position = tokenCoordinatesFromCenter(targetScene, width, height, centerX, centerY);
-          const payload = {
-            imageAssetId: asset.id,
-            name: asset.name,
-            x: position.x,
-            y: position.y,
-            width,
-            height,
-            layer: "map",
-            disposition: "neutral",
-            expectedUpdatedAt: sceneRevision.updatedAt
-          };
-          lastToken = await apiPost<Token>(`/api/v1/scenes/${targetScene.id}/tokens`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:create:asset:${targetScene.id}:${index}`, sceneRevision.updatedAt, payload) });
-          sceneRevision = await apiGet<Scene>(`/api/v1/scenes/${targetScene.id}`, { signal: request.controller.signal });
-        }
-        return lastToken;
-      },
-      async (lastToken, request) => {
-        await refresh(request.campaignId, targetScene.id, { syncStatus: false });
-        if (!workspaceBoundRequestIsCurrent(request)) return;
-        if (lastToken) selectSingleToken(lastToken.id);
-        setStatus(count === 1 ? `${asset.name} placed on scene` : `Placed ${count} ${asset.name} tokens`);
-      }
-    );
-  }
-
+  const placeCanvasAssetTokens = boardArtPlacement({
+    scene: selectedScene, canPlace: !playerPreview.open && hasPermission("token.create"),
+    footprint: newTokenFootprintCells, requests, currentSceneForMutation,
+    activeSceneId: () => realtimeSelectionRef.current.sceneId,
+    localId: blankCanvasDemoOpen ? () => nextBlankCanvasDemoId("tok_demo") : undefined,
+    applySceneToSnapshot, applyTokensToSnapshot, pushBoardHistoryAction, setActiveTokenLayer, selectCanvasTokens, setStatus
+  });
 
   function finishSceneBackgroundChange(scene: Scene, assetName: string, options: { navigateToPrep?: boolean; selected?: boolean } = {}) {
     applySceneToSnapshot(scene);
@@ -3983,7 +3933,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {renderAnnotationPanel({ selectedOverlay, setTokenTargets, rollTemplateDamage, applyTemplateDamage, resolveTemplateSaves })}
             {workspaceMode === "prep" && !fogBrushMode && tab === "content" && (
               <CanvasAssetDock picker={assetPicker} selectedScene={selectedScene} hasPermission={hasPermission}
-                onDragStart={() => { tokenDropHandledRef.current = false; }} onDragEnd={createTokenFromAssetDragEnd}
                 runAction={campaignAction.runAction} onPlace={placeCanvasAssetTokens} onBackground={tableAssets.setSceneBackgroundFromAsset} />
             )}
           </section>
@@ -4109,7 +4058,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {tab === "search" && <CampaignSearchPanel key={`search:${campaignId}:${currentUserId}`} campaignId={campaignId} worlds={worlds} revision={snapshot.eventSequence} storageKey={`otte:campaign-search:${campaignId}:${currentUserId}`} onOpenResult={openCampaignSearchResult} />}
             {tab === "chat" && chatElement}
             {tab === "combat" && <CombatPanel campaignId={campaignId} currentUserId={currentUserId} sceneId={selectedScene?.id} combat={activeCombat} recentCombats={recentEndedCombats} auditLogs={snapshot.combatAudit} actors={snapshot.actors} tokens={selectedSceneTokens} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onStart={openCombatSetup} onPlanEncounter={planSystemEncounter} onNext={(combat) => advanceCombatTurn(combat, 1)} onPrevious={(combat) => advanceCombatTurn(combat, -1)} onEnd={endCombat} onAwardPartyXp={awardPartyXp} onAwardPartyGold={awardPartyGold} onRecordLoot={recordCombatLoot} canAwardRewards={hasPermission("combat.manage") && hasPermission("actor.update")} onUpdateCombatant={updateCombatant} onConfirmAction={confirmCombatAction} onRejectAction={rejectCombatAction} onCombatUpdated={(combat) => setSnapshot((current) => ({ ...current, combats: current.combats.map((candidate) => candidate.id === combat.id ? combat : candidate) }))} onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} onStatus={setStatus} onRulesMutationApplied={setLastDndRulesUndo} onTypedDamageApplied={applyTypedDamageResult} onEndConcentration={endConcentration} onAdjustVitals={adjustCombatVitals} onAddCombatant={addCombatantToActiveCombat} onRemoveCombatant={removeCombatantFromActiveCombat} onSpendLegendaryAction={spendLegendaryAction} canManage={hasPermission("combat.manage")} canManageEffects={hasPermission("combat.manage") && hasPermission("actor.update")} canPreviewEffects={hasPermission("actor.readPrivate")} canAdjustVitals={hasPermission("combat.manage") && hasPermission("actor.update")} vitalsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} canManageRoster={hasPermission("combat.manage")} rosterDisabledReason="Requires combat.manage permission" canManageLegendaryActions={hasPermission("combat.manage") && hasPermission("actor.update")} legendaryActionsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} />}
-            {tab === "content" && <LazyContentImportPanel worldImportContext={{ campaignId, snapshot }} assets={snapshot.assets} assetStorage={snapshot.assetStorage} selectedScene={selectedScene} {...tableAssets.library} onPlaceAssetToken={createTokenFromAsset} imports={snapshot.contentImports} kind={contentImportKind} setKind={setContentImportKind} name={contentImportName} setName={setContentImportName} body={contentImportBody} setBody={setContentImportBody} status={contentImportStatus} onPreview={previewContentImport} onAnalyzePdf={analyzePdfContentImport} onApply={applyContentImport} onRollback={rollbackContentImport} onDelete={deleteContentImport} canManage={hasPermission("campaign.update")} canProposeAiChanges={hasPermission("ai.proposeChanges")} canCreateAsset={hasPermission("scene.create")} canUpdateScene={hasPermission("scene.update")} canCreateToken={hasPermission("token.create")} />}
+            {tab === "content" && <LazyContentImportPanel worldImportContext={{ campaignId, snapshot }} assets={snapshot.assets} assetStorage={snapshot.assetStorage} selectedScene={selectedScene} {...tableAssets.library} onPlaceAssetToken={placeCanvasAssetTokens} imports={snapshot.contentImports} kind={contentImportKind} setKind={setContentImportKind} name={contentImportName} setName={setContentImportName} body={contentImportBody} setBody={setContentImportBody} status={contentImportStatus} onPreview={previewContentImport} onAnalyzePdf={analyzePdfContentImport} onApply={applyContentImport} onRollback={rollbackContentImport} onDelete={deleteContentImport} canManage={hasPermission("campaign.update")} canProposeAiChanges={hasPermission("ai.proposeChanges")} canCreateAsset={hasPermission("scene.create")} canUpdateScene={hasPermission("scene.update")} canCreateToken={hasPermission("token.create")} />}
             {tab === "plugins" && <LazySdkPanel systemManagement={selectedCampaign ? { campaign: selectedCampaign, currentUserId, members: snapshot.members, canRegisterSystem: Boolean(snapshot.session?.serverAdmin) && hasPermission("campaign.update"), onChanged: async (actor) => { if (actor) applyActorToSnapshot(actor); await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }, onOpenActorSheet: (actor) => selectActor(actor.id) } : undefined} plugins={snapshot.plugins} systems={snapshot.systems} characterTemplates={snapshot.characterTemplates} actor={selectedActor} {...advancementFields} importedActor={importedActor} createdMonster={createdMonster} onSyncPluginRegistries={syncPluginRegistries} onInstallPlugin={installPlugin} onInstallSystem={installSystem} onCreateCharacter={createCharacterFromTemplate} onOpenCharacterCreator={() => void openCharacterCreator()} onImportCharacter={() => setCharacterImportOpen(true)} onCreateMonster={createSystemMonster} onPreviewActor={previewSelectedActorAdvancement} onAdvanceActor={advanceSelectedActor} onCancelPendingAdvancement={cancelSelectedActorPendingAdvancement} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onRunCommand={runPluginCommand} onSystemRoll={rollSystemCheck} canInstall={hasPermission("plugin.install")} canSyncRegistries={Boolean(snapshot.session?.serverAdmin) && hasPermission("plugin.install")} canInstallSystem={hasPermission("campaign.update")} canCreateActor={hasPermission("actor.create")} canImportActor={!blankCanvasDemoOpen && supportsCharacterFiles(activeSystemId) && hasPermission("actor.read")} canAdvanceActor={canUpdateSelectedActor} canRestActor={canUpdateSelectedActor} canRollSystem={hasPermission("dice.roll")} />}
             </DeferredPanel>
             </InspectorPanelContent>

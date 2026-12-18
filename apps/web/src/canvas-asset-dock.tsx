@@ -33,14 +33,12 @@ interface DockProps {
   picker: ReturnType<typeof useAssetPicker>;
   selectedScene?: Scene;
   hasPermission(permission: PermissionName): boolean;
-  onDragStart(): void;
-  onDragEnd(asset: MapAsset, clientX: number, clientY: number): Promise<void>;
   runAction(label: string, action: () => Promise<void>): Promise<void>;
   onPlace(asset: MapAsset, count: number): Promise<void>;
   onBackground(asset: MapAsset): Promise<void>;
 }
 
-export function CanvasAssetDock({ picker, selectedScene, hasPermission, onDragStart, onDragEnd, runAction, onPlace, onBackground }: DockProps) {
+export function CanvasAssetDock({ picker, selectedScene, hasPermission, runAction, onPlace, onBackground }: DockProps) {
   const {
     selectedCanvasAsset, setCanvasAssetId, setCanvasAssetDragging, canvasAssetFolder, setCanvasAssetFolder,
     canvasAssetFolderOptions, visibleCanvasImageAssets, canvasAssetSearch, setCanvasAssetSearch,
@@ -88,14 +86,12 @@ export function CanvasAssetDock({ picker, selectedScene, hasPermission, onDragSt
                     const imageUrl = assetThumbnailUrl(asset);
                     event.currentTarget.closest(".table-area")?.classList.add("canvas-asset-dragging");
                     setCanvasAssetDragging(true);
-                    onDragStart();
                     writeTokenDropData(event.dataTransfer, { type: "asset", id: asset.id, imageAssetId: asset.id, name: asset.name, layer: "map", disposition: "neutral" });
                     setTokenDropPreview(event.dataTransfer, asset.name, imageUrl);
                   }}
                   onDragEnd={(event) => {
                     event.currentTarget.closest(".table-area")?.classList.remove("canvas-asset-dragging");
                     setCanvasAssetDragging(false);
-                    void runAction(`Place ${asset.name}`, () => onDragEnd(asset, event.clientX, event.clientY));
                   }}
                 >
                   <img src={assetThumbnailUrl(asset)} alt="" />
@@ -118,7 +114,7 @@ export function CanvasAssetDock({ picker, selectedScene, hasPermission, onDragSt
           )}
           <label className="compact-field">
             <span>Count</span>
-            <input aria-label="Canvas asset placement count" type="number" min={1} max={6} value={canvasAssetPlacementCount} onChange={(event) => setCanvasAssetPlacementCount(Math.max(1, Math.min(6, Number(event.target.value) || 1)))} />
+            <input aria-label="Canvas asset placement count" type="number" min={1} max={6} value={canvasAssetPlacementCount} onChange={(event) => setCanvasAssetPlacementCount(Math.max(1, Math.min(6, Math.round(Number(event.target.value)) || 1)))} />
           </label>
           <button className="ghost-button" type="button" disabled={!selectedCanvasAsset || !selectedScene || !hasPermission("token.create")} onClick={() => selectedCanvasAsset && void runAction(`Place ${selectedCanvasAsset.name}`, () => onPlace(selectedCanvasAsset, canvasAssetPlacementCount))}>
             <MapPin size={16} /> Place selected canvas asset
