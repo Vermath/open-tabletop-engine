@@ -74,6 +74,13 @@
 }
 
 .live-table-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.live-table-actions > .deferred-panel-fallback {
+  display: grid;
+  flex: 0 0 36px;
+  min-height: 36px;
+  place-items: center;
+  color: var(--muted);
+}
 .live-table-actions > .party-roll-control { min-width: 0; }
 .live-table-actions:has(.signal-launcher) .party-roll-control > .ghost-button { min-width: 36px; min-height: 36px; padding-inline: 8px; }
 .live-table-actions:has(.signal-launcher) .party-roll-control > .ghost-button svg { flex: none; }
@@ -81,6 +88,7 @@
 .live-table-actions:empty { display: none; }
 @media (max-width: 1099px) {
   .workspace .topbar > .live-table-actions { grid-column: 1 / -1; justify-content: flex-end; }
+  .live-table-actions > .deferred-panel-fallback { flex-basis: 44px; min-height: 44px; }
   .rail-live + .workspace .topbar:has(> .live-table-actions):not(:has(.party-roll-control > .primary-button)) {
     grid-template-columns: minmax(0, 1fr) auto auto;
     grid-template-areas: "title rolls actions" "scenes scenes create" "filters filters filters";

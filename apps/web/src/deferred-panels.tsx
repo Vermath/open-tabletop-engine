@@ -140,10 +140,14 @@ export const LazyDndCustomContentPanel = lazy(async () => ({ default: (await def
 export const LazyDndInventoryCommercePanel = lazy(async () => ({ default: (await deferredPanelImporters.dndInventoryCommerce()).DndInventoryCommercePanel }));
 export const LazySdkPanel = lazy(async () => ({ default: (await deferredPanelImporters.sdk()).SdkPanel }));
 
-export function DeferredPanel({ label, children }: DeferredPanelBoundaryProps) {
+export function DeferredPanel({ label, children, compact }: DeferredPanelBoundaryProps & { compact?: boolean }) {
   return (
     <DeferredPanelErrorBoundary label={label}>
-      <Suspense fallback={<div className="deferred-panel-fallback" role="status" aria-live="polite"><RefreshCw className="spin" size={16} aria-hidden="true" /> Loading {label}...</div>}>
+      <Suspense fallback={
+        <div className="deferred-panel-fallback" role="status" aria-live="polite">
+          <RefreshCw className="spin" size={16} aria-hidden="true" /> <span className={compact ? "sr-only" : undefined}>Loading {label}...</span>
+        </div>
+      }>
         {children}
       </Suspense>
     </DeferredPanelErrorBoundary>
