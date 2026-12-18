@@ -9,6 +9,8 @@ In **Prep → Import map** or **Manage → Scenes → Import map**, choose or dr
 
 Review the result in Prep before activating. For dynamic lighting, give each player a token with vision and add light or darkvision as needed. For authored fog, cover hidden areas before activation. An empty fog layer reveals the whole map. Campaign archives preserve the imported scene and referenced image.
 
+Open doors allow sight and [planned movement](../dogfood/movement-planner.md). Closing or locking one blocks both. If a closed door on an older import still allows passage, open and close it once in Prep to restore its blocking behavior.
+
 ## Limits and recovery
 
 - Classic JSON `.uvtt`, `.dd2vtt` and `.df2vtt` versions 0.2 and 0.3 are supported. Use UTF-8 up to 8 MiB with one embedded, static base64 PNG or WebP up to 6 MiB. Remote URLs, animated images and ZIP bundles are rejected.

@@ -30,7 +30,7 @@ function wallProperties(wall: Fields, notes: ReviewNotes) {
   }
   if (door === 1) {
     const open = wall.ds === 1;
-    return { kind: "door" as const, locked: wall.ds === 2, open, blocksMovement: !open, blocksVision: !open };
+    return { kind: "door" as const, locked: wall.ds === 2, open, blocksMovement: true, blocksVision: true };
   }
   const blocksVision = (wall.sight ?? wall.sense) !== 0;
   const blocksMovement = wall.move !== 0;

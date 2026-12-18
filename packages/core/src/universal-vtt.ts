@@ -133,7 +133,8 @@ export function parseUniversalVtt(input: unknown): UniversalVttPlan {
     if (portal.rotation !== undefined) number(portal.rotation, path + ".rotation", -1_000_000, 1_000_000);
     if (portal.freestanding !== undefined) boolean(portal.freestanding, path + ".freestanding");
     if (!closed) warnings.add(openPortalWarning);
-    addSegment(toPixels(bounds[0], path + ".bounds[0]"), toPixels(bounds[1], path + ".bounds[1]"), path, { kind: "door", open: !closed, blocksVision: closed, blocksMovement: closed });
+    // These flags describe the closed door. The open state bypasses both.
+    addSegment(toPixels(bounds[0], path + ".bounds[0]"), toPixels(bounds[1], path + ".bounds[1]"), path, { kind: "door", open: !closed, blocksVision: true, blocksMovement: true });
   });
   const lights: UniversalVttPlan["lights"] = [];
   array(document.lights, "lights", UNIVERSAL_VTT_LIMITS.lights).forEach((value, index) => {

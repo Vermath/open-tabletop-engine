@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createTimestamped, roomKeyPermissions, type PermissionName, type UniversalVttImportResult } from "@open-tabletop/core";
+import { createTimestamped, roomKeyPermissions, wallBlocksMovement, wallBlocksVision, type PermissionName, type Scene, type UniversalVttImportResult, type Wall } from "@open-tabletop/core";
 import sharp from "sharp";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
@@ -36,6 +36,40 @@ async function fixture(store = new MemoryStateStore()) {
 }
 
 describe("registered Universal VTT import", () => {
+  it("closes and locks imported openings for both sight and travel, including legacy UVTT maps", async () => {
+    const { app, store, payload, url } = await fixture();
+    const document = JSON.stringify({ ...JSON.parse(payload.document),
+      portals: [{ bounds: [{ x: 0.25, y: 0.5 }, { x: 0.75, y: 0.5 }], closed: false }]
+    });
+    const headers = { "x-user-id": "usr_demo_gm", "idempotency-key": "open-door-import" };
+    const imported = await app.inject({ method: "POST", url, headers, payload: { ...payload, document } });
+    expect(imported.statusCode, imported.body).toBe(201);
+    const { scene } = imported.json<UniversalVttImportResult>();
+    const live = store.state.scenes.find((row) => row.id === scene.id)!;
+    const door = live.walls.find((wall) => wall.kind === "door")!;
+    const blocked = (wall: Wall) => [wallBlocksMovement(wall), wallBlocksVision(wall)];
+    const edit = async (key: string, patch: Partial<Wall>) => {
+      const response = await app.inject({
+        method: "PATCH", url: "/api/v1/scenes/" + scene.id + "/walls/" + door.id,
+        headers: { ...headers, "idempotency-key": key },
+        payload: { expectedUpdatedAt: live.updatedAt, ...patch }
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return blocked(response.json<Scene>().walls.find((row) => row.id === door.id)!);
+    };
+    expect(blocked(door)).toEqual([false, false]);
+    expect(await edit("close-imported-door", { open: false })).toEqual([true, true]);
+    expect(await edit("reopen-imported-door", { open: true })).toEqual([false, false]);
+    // Simulate a scene made before the import settings were persisted.
+    live.metadata.universalVtt = { format: 0.3, sourceFileName: payload.sourceFileName };
+    door.blocksVision = door.blocksMovement = false;
+    expect(await edit("lock-legacy-door", { locked: true })).toEqual([true, true]);
+    expect(door).toMatchObject({ open: false, locked: true });
+    expect(await edit("open-legacy-door", { locked: false, open: true })).toEqual([false, false]);
+    door.blocksVision = door.blocksMovement = false;
+    expect(await edit("close-glass-door", { open: false, blocksVision: false })).toEqual([true, false]);
+  });
+
   it("creates one private room key, binds reviewed pins to it, and keeps notes out of the public scene", async () => {
     const { app, store, payload, url } = await fixture();
     const gm = { "x-user-id": "usr_demo_gm" };

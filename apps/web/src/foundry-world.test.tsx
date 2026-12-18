@@ -1,4 +1,4 @@
-import { foundryAdapterId, foundryLimits, foundryNameKey, type MapAsset } from "@open-tabletop/core";
+import { foundryAdapterId, foundryLimits, foundryNameKey, wallBlocksMovement, wallBlocksVision, type MapAsset } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { FoundryRecordInspector } from "./foundry-world-inspector.js";
@@ -109,7 +109,7 @@ describe("map preview and image choices", () => {
       walls: [
         { kind: "wall", x1: 0, y1: 100, x2: 600, y2: 100 },
         { kind: "door", locked: true, open: false, blocksVision: true },
-        { kind: "door", locked: false, open: true, blocksMovement: false },
+        { kind: "door", locked: false, open: true, blocksMovement: true, blocksVision: true },
         { kind: "window", blocksVision: false, blocksMovement: true },
         { kind: "wall", blocksVision: true, blocksMovement: true }
       ],
@@ -120,6 +120,11 @@ describe("map preview and image choices", () => {
       tokens: [{ x: 100, y: 250, width: 100, height: 50, rotation: 270, actorSourceId: "a1",
         hidden: true, visionEnabled: true, visionRadius: 150, disposition: "hostile" }]
     });
+    if (row.document?.kind !== "scene") throw new Error("Expected a scene");
+    const door = { ...row.document.data.walls[2]!, id: "door" };
+    expect([wallBlocksMovement(door), wallBlocksVision(door)]).toEqual([false, false]);
+    const shut = { ...door, open: false };
+    expect([wallBlocksMovement(shut), wallBlocksVision(shut)]).toEqual([true, true]);
     expect(row.notes.unsupported).toContain("tokens.ownership");
     const html = inspect(row);
     expect(html).toContain('aria-label="Map preview from Marsh"');

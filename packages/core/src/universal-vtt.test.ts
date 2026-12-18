@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { wallBlocksMovement } from "./movement-geometry.js";
 import { layoutUniversalVtt, parseUniversalVtt, UNIVERSAL_VTT_LIMITS, UniversalVttError } from "./universal-vtt.js";
+import { wallBlocksVision } from "./vision.js";
 
 // Original solid-blue pixels generated for these tests; no third-party map art.
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQCKj4DwADhAHwaWoWWwAAAABJRU5ErkJggg==";
@@ -68,7 +70,11 @@ describe("classic Universal VTT import plan", () => {
   it("preserves closed and open portals without silently converting openings into blocking windows", () => {
     const result = parseUniversalVtt({ ...fixture(), portals: [portal(true), portal(false)] });
     expect(result.walls[0]).toMatchObject({ kind: "door", open: false, blocksVision: true, blocksMovement: true });
-    expect(result.walls[1]).toMatchObject({ kind: "door", open: true, blocksVision: false, blocksMovement: false });
+    expect(result.walls[1]).toMatchObject({ kind: "door", open: true, blocksVision: true, blocksMovement: true });
+    const door = { ...result.walls[1]!, id: "opening" };
+    expect([wallBlocksVision(door), wallBlocksMovement(door)]).toEqual([false, false]);
+    const shut = { ...door, open: false };
+    expect([wallBlocksVision(shut), wallBlocksMovement(shut)]).toEqual([true, true]);
     expect(result.warnings).toContain("Open portals are imported as open doors. Some exporters also use these for windows; review their movement blocking after import.");
   });
 

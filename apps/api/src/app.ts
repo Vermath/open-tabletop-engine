@@ -5242,6 +5242,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       store.save();
       return badRequest(reply, normalized.error);
     }
+    // Older UVTT imports recorded the open state in both closed-door flags.
+    // Repair those on a GM close or lock, before checking the vision budget.
+    const uvtt = scene.metadata?.universalVtt;
+    if (isRecord(uvtt) && !("settings" in uvtt) && wall.kind === "door" && wall.open &&
+        wall.blocksVision === false && wall.blocksMovement === false && normalized.patch.open === false) {
+      normalized.patch.blocksVision ??= true;
+      normalized.patch.blocksMovement ??= true;
+    }
     const candidate = { ...wall, ...normalized.patch };
     if (Math.hypot(candidate.x2 - candidate.x1, candidate.y2 - candidate.y1) < 0.001) {
       appendRenderingAuthoringFailureAudit(store, userId, { campaignId, sceneId: scene.id, attemptedAction: "scene.wall.update", targetType: "wall", targetId: wall.id, reason: "invalid_wall_update", message: "Wall endpoints must not be identical" });
