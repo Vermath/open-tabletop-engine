@@ -320,6 +320,45 @@ test("two tabs protect local drafts and report quota failures without losing the
   expect(await saved(page)).toContain("The clue to keep");
 });
 
+test("Back protects a conflicting notebook draft and still works after discard or autosave", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await tableSeat(page, "player");
+  await selectInspectorPanel(page, "Chat");
+  await expect(page).toHaveURL(/\/panel\/chat$/);
+  await openNotes(page);
+  await expect(page).toHaveURL(/\/panel\/journal$/);
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await expectEmberTable(other);
+  await openNotes(other);
+  const input = (tab: Page) => notebook(tab).getByRole("textbox", { name: "Personal note", exact: true });
+  const button = (name: string) => notebook(page).getByRole("button", { name, exact: true });
+  await input(other).fill("The saved clue");
+  await expect(notebook(page)).toContainText("changed in another tab");
+  await input(page).fill("Only in this tab");
+  await expect(notebook(page)).toContainText("Draft not saved");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/panel\/journal$/);
+  await expect(input(page)).toHaveValue("Only in this tab");
+  await button("Review saved copy").click();
+  await expect(notebook(page)).toContainText("The saved clue");
+  await button("Keep editing").click();
+  await button("Close my notes").click();
+  await button("Discard and close").click();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/panel\/chat$/);
+  await openNotes(page);
+  await expect(input(page)).toHaveValue("The saved clue");
+  await input(page).fill("Now on this device");
+  await expect(notebook(page)).toContainText("Draft saved on this device");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/panel\/chat$/);
+  await openNotes(page);
+  await expect(input(page)).toHaveValue("Now on this device");
+  await button("Close my notes").click();
+  await expect(notebook(page)).toHaveCount(0);
+});
+
 test("a player can compare and keep two drafts without overriding a later edit or device opt-out", async ({ page, context }, info) => {
   test.setTimeout(90_000);
   await tableSeat(page, "player");
