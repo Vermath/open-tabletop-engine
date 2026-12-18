@@ -57,7 +57,7 @@ describe("workspace-bound async operations", () => {
     expect(audioBody).toContain("expectedUpdatedAt: latest.updatedAt");
     expect(audioBody).toContain("signal: request.controller.signal");
     expect(audioBody).toContain("idempotencyKey:");
-    expect(pluginSource).toContain("`/api/v1/campaigns/${request.campaignId}/plugins/${plugin.id}/install`");
+    expect(pluginSource).toContain("return append(request, scope,");
     expect(pluginSource).toContain("syncCampaignPluginRegistry(request.campaignId, expectedRegistryRevision, request.controller.signal)");
     expect(pluginSource).toContain("idempotencyKey: attempt.idempotencyKey");
     expect(pluginSource).toContain("signal: request.controller.signal");

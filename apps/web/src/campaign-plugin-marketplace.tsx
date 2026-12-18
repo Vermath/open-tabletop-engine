@@ -1,12 +1,15 @@
-import { Plus, RefreshCw, RotateCcw, Shield, WandSparkles, X } from "lucide-react";
-import { useState } from "react";
+import { PackageCheck, Plus, RefreshCw, RotateCcw, Shield, WandSparkles, X } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
 import type { PluginRuntimeInfo } from "./api.js";
 import type { SystemManagementContext } from "./declarative-system-controls.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 
+const LazyManager = lazy(() => import("./campaign-plugin-manager.js").then(({ CampaignPluginManager }) => ({ default: CampaignPluginManager })));
+
 interface PluginInstallReview {
   plugin: PluginRuntimeInfo;
+  campaignUpdatedAt?: string;
   version: string;
   requestedPermissions: string[];
   actionLabel: string;
@@ -31,6 +34,24 @@ export function pluginInstallActionLabel(plugin: PluginRuntimeInfo, version = pl
   return `Roll back to ${version}`;
 }
 
+function warnings(plugin: PluginRuntimeInfo) {
+  return [
+    !plugin.trust.installable ? "trust blocked" : undefined,
+    plugin.marketplaceReview?.installable === false ? "review blocked" : undefined,
+    plugin.compatibleCore?.satisfied === false ? "core blocked" : undefined,
+    !plugin.trust.signature?.verified ? "signature warning" : undefined,
+    ...plugin.trust.errors,
+  ].filter(Boolean);
+}
+
+export function canInstallVersion(plugin: PluginRuntimeInfo, version: string) {
+  const target = pluginVersionReview(plugin, version);
+  if (!target && version !== plugin.version) return false;
+  const info = target ?? plugin;
+  return info.trust.installable && info.marketplaceReview?.installable !== false &&
+    !info.compatibilityBlock && info.compatibleCore?.satisfied !== false;
+}
+
 export interface CampaignPluginMarketplaceProps {
   systemManagement?: SystemManagementContext;
   plugins: PluginRuntimeInfo[];
@@ -42,6 +63,7 @@ export interface CampaignPluginMarketplaceProps {
 }
 
 export function CampaignPluginMarketplace(props: CampaignPluginMarketplaceProps) {
+  const [manage, setManage] = useState(false);
   const [pluginSearch, setPluginSearch] = useState("");
   const [pluginSourceFilter, setPluginSourceFilter] = useState<"all" | "local" | "registry">("all");
   const [pluginStatusFilter, setPluginStatusFilter] = useState<"all" | "installed" | "available" | "upgrade">("all");
@@ -50,6 +72,9 @@ export function CampaignPluginMarketplace(props: CampaignPluginMarketplaceProps)
   const [selectedInstallPermissions, setSelectedInstallPermissions] = useState<string[]>([]);
   const [installBusy, setInstallBusy] = useState(false);
   const [installError, setInstallError] = useState("");
+  const changed = installReview && (installReview.campaignUpdatedAt !== props.systemManagement?.campaign.updatedAt ||
+    !props.canInstall || !props.plugins.some((plugin) => plugin.id === installReview.plugin.id &&
+      canInstallVersion(plugin, installReview.version) && JSON.stringify(pluginVersionReview(plugin, installReview.version)?.source ?? plugin.source) === JSON.stringify(installReview.source)));
   const closeInstallReview = () => {
     if (installBusy) return;
     setInstallReview(undefined);
@@ -62,16 +87,14 @@ export function CampaignPluginMarketplace(props: CampaignPluginMarketplaceProps)
   const trustBlockedPlugins = props.plugins.filter((plugin) => !plugin.trust.installable);
   const reviewBlockedPlugins = props.plugins.filter((plugin) => plugin.marketplaceReview?.installable === false);
   const signatureWarningPlugins = props.plugins.filter((plugin) => !plugin.trust.signature?.verified);
-  const marketplaceRiskSamples = props.plugins
-    .filter((plugin) => !plugin.trust.installable || plugin.marketplaceReview?.installable === false || plugin.compatibleCore?.satisfied === false || !plugin.trust.signature?.verified || plugin.trust.errors.length > 0)
-    .slice(0, 4);
+  const flagged = props.plugins.filter((plugin) => warnings(plugin).length);
   const registryHistory = registryPlugins.length > 0
     ? [{
         sourceKey: "registry-catalog",
         sourceLabel: "Registry catalog",
         packageCount: registryPlugins.length,
         installedCount: registryPlugins.filter((plugin) => plugin.installed).length,
-        warningCount: registryPlugins.filter((plugin) => !plugin.trust.installable || plugin.marketplaceReview?.installable === false || plugin.compatibleCore?.satisfied === false || !plugin.trust.signature?.verified || plugin.trust.errors.length > 0).length,
+        warningCount: flagged.filter((plugin) => plugin.source?.type === "registry").length,
         latestSyncedAt: registryPlugins.map((plugin) => plugin.source?.syncedAt).filter((syncedAt): syncedAt is string => Boolean(syncedAt)).sort((left, right) => Date.parse(right) - Date.parse(left))[0]
       }]
     : [];
@@ -104,9 +127,10 @@ export function CampaignPluginMarketplace(props: CampaignPluginMarketplaceProps)
     const requestedPermissions = [...(target?.permissionReview.requestedPermissions ?? target?.permissions ?? plugin.permissionReview?.requestedPermissions ?? plugin.permissions)];
     setInstallReview({
       plugin,
+      campaignUpdatedAt: props.systemManagement?.campaign.updatedAt,
       version: requestedVersion,
       requestedPermissions,
-      actionLabel: pluginInstallActionLabel(plugin, requestedVersion),
+      actionLabel: plugin.installedVersion === requestedVersion ? "Reinstall " + requestedVersion : pluginInstallActionLabel(plugin, requestedVersion),
       trust: target?.trust ?? plugin.trust,
       source: target?.source ?? plugin.source
     });
@@ -121,7 +145,7 @@ export function CampaignPluginMarketplace(props: CampaignPluginMarketplaceProps)
   }
 
   async function confirmPluginInstall() {
-    if (!installReview || installBusy) return;
+    if (!installReview || installBusy || changed) return;
     setInstallBusy(true);
     setInstallError("");
     try {
@@ -141,6 +165,14 @@ export function CampaignPluginMarketplace(props: CampaignPluginMarketplaceProps)
         <span>Plugin Marketplace</span>
         <strong>{formatNumber(props.plugins.length)} packages</strong>
       </div>
+      {props.canInstall && props.systemManagement && <>
+        <button className="ghost-button wide" type="button" aria-haspopup="dialog" onClick={() => setManage(true)}>
+          <PackageCheck size={16} aria-hidden="true" />Manage installations
+        </button>
+        {manage && <Suspense fallback={<p role="status">Opening installations…</p>}>
+          <LazyManager context={props.systemManagement} close={() => setManage(false)} />
+        </Suspense>}
+      </>}
       <div className="metric-row">
         <span>Registry Browser</span>
         <strong>{formatNumber(registryPlugins.length)} registry packages</strong>
@@ -155,27 +187,21 @@ export function CampaignPluginMarketplace(props: CampaignPluginMarketplaceProps)
         <RefreshCw size={16} /> Sync marketplace registries
       </button>
       <details className="create-drawer diagnostics-drawer" aria-label="Plugin marketplace risk review">
-        <summary><Shield size={15} /> Marketplace risk review <strong>{formatNumber(marketplaceRiskSamples.length)} flagged</strong></summary>
+        <summary><Shield size={15} /> Marketplace risk review <strong>{formatNumber(flagged.length)} flagged</strong></summary>
         <p className="panel-status-line">
           <span>{formatNumber(trustBlockedPlugins.length)} trust blocked</span>
           <span>{formatNumber(reviewBlockedPlugins.length)} review blocked</span>
           <span>{formatNumber(incompatiblePlugins.length)} core blocked</span>
           <span>{formatNumber(signatureWarningPlugins.length)} signature warnings</span>
         </p>
-        {marketplaceRiskSamples.length === 0 ? (
+        {flagged.length === 0 ? (
           <div className="empty-state compact">No marketplace trust, review, core, or signature warnings in the current catalog.</div>
         ) : (
           <div className="asset-pressure-list">
-            {marketplaceRiskSamples.map((plugin) => (
+            {flagged.slice(0, 4).map((plugin) => (
               <div className="operator-row tool-call-row" key={`marketplace-risk-${plugin.id}`}>
                 <span>{plugin.name}</span>
-                <strong>{[
-                  !plugin.trust.installable ? "trust blocked" : undefined,
-                  plugin.marketplaceReview?.installable === false ? "review blocked" : undefined,
-                  plugin.compatibleCore?.satisfied === false ? "core blocked" : undefined,
-                  !plugin.trust.signature?.verified ? "signature warning" : undefined,
-                  ...plugin.trust.errors
-                ].filter(Boolean).join(", ")}</strong>
+                <strong>{warnings(plugin).join(", ")}</strong>
               </div>
             ))}
           </div>
@@ -237,63 +263,57 @@ export function CampaignPluginMarketplace(props: CampaignPluginMarketplaceProps)
       </section>
       {filteredPlugins.map((plugin) => {
         const compatibilityBlock = plugin.compatibilityBlock ?? (plugin.compatibleCore?.satisfied === false ? `Plugin requires core ${plugin.compatibleCore.range}; server core is ${plugin.compatibleCore.coreVersion}` : undefined);
-        const pluginCommandBlock = !plugin.trust.installable || plugin.marketplaceReview?.installable === false || Boolean(compatibilityBlock);
+        const pluginCommandBlock = !plugin.installedVersion || !canInstallVersion(plugin, plugin.installedVersion) || !plugin.grantedPermissions.includes("chat.write");
         const versionCompatibility = plugin.versionCompatibility ?? [];
         const compatibleVersionCount = versionCompatibility.length > 0 ? versionCompatibility.filter((version) => version.compatibleCore.satisfied).length : plugin.distribution.availableVersions.length;
         const blockedVersionCount = versionCompatibility.filter((version) => !version.compatibleCore.satisfied).length;
-        const targetVersionBlock = (version: string): string | undefined => {
-          const versionInfo = versionCompatibility.find((candidate) => candidate.version === version);
-          if (!versionInfo) return undefined;
-          return versionInfo.compatibilityBlock ?? (versionInfo.compatibleCore.satisfied ? undefined : `Plugin requires core ${versionInfo.compatibleCore.range}; server core is ${versionInfo.compatibleCore.coreVersion}`);
-        };
-        const canInstallVersion = (version: string) => {
-          const versionInfo = versionCompatibility.find((candidate) => candidate.version === version);
-          const targetTrust = versionInfo?.trust ?? plugin.trust;
-          const targetReview = versionInfo?.marketplaceReview ?? plugin.marketplaceReview;
-          return props.canInstall && targetTrust.installable && targetReview?.installable !== false && !targetVersionBlock(version);
-        };
+        const editable = (version: string) => props.canInstall && canInstallVersion(plugin, version);
+        const installedVersion = plugin.installedVersion;
+        const rollbacks = plugin.rollbackVersions.filter((version) => version !== plugin.distribution.latestVersion);
         return (
           <article className="proposal" key={plugin.id}>
             <span>{plugin.installed ? "installed plugin" : "available plugin"}</span>
             <h3>{plugin.name}</h3>
-            <p>{plugin.source ? `${plugin.source.packageId} - ${plugin.source.sandbox} sandbox - v${plugin.version}` : `local package - v${plugin.version}`}</p>
-            <div className="admin-meta">
-              <span>Source: {plugin.source?.type ?? "local"}</span>
-              <span>Package: {plugin.source?.packageId ?? plugin.id}</span>
-              <span>Synced: {plugin.source?.syncedAt ? formatDateTime(plugin.source.syncedAt) : "bundled"}</span>
-            </div>
             <div className="admin-meta">
               <span>Trust: {plugin.trust.status}</span>
               <span>Policy: {plugin.trust.policy}</span>
               <span>Review: {plugin.marketplaceReview?.review.status ?? "not required"}</span>
             </div>
-            <div className="admin-meta">
-              <span>Signature: {plugin.trust.signature ? `${plugin.trust.signature.verified ? "verified" : "unverified"}${plugin.trust.signature.keyId ? ` ${plugin.trust.signature.keyId}` : ""}` : "not signed"}</span>
-              <span>Checksum: {plugin.source?.checksum?.slice(0, 12) ?? plugin.source?.manifestChecksum?.slice(0, 12) ?? "unavailable"}</span>
-              <span>Sandbox: {plugin.source?.sandbox ?? "manifest"}</span>
-            </div>
             <p>Permission review: {(plugin.permissionReview?.requestedPermissions ?? plugin.permissions).join(", ") || "none requested"}</p>
-            <div className="admin-meta">
-              <span>{formatNumber(plugin.grantedPermissions.length)} granted</span>
-              <span>{formatNumber(plugin.missingPermissions.length)} missing</span>
-              <span>{plugin.permissionReview?.grantRequired ? "grant required" : "grant current"}</span>
-            </div>
-            <p>Audit history: {formatNumber(plugin.audit?.installCount ?? 0)} plugin.install rows{plugin.audit?.lastInstallAt ? `; latest ${formatDateTime(plugin.audit.lastInstallAt)}` : ""}{plugin.audit?.versions.length ? `; versions ${plugin.audit.versions.join(", ")}` : ""}</p>
-            <p>Compatibility: latest {plugin.distribution.latestVersion}; {plugin.updateAvailable ? "upgrade available" : "current version"}; rollback {plugin.rollbackVersions.length > 0 ? plugin.rollbackVersions.join(", ") : "none"}</p>
-            <div className="admin-meta">
-              <span>Core: {plugin.compatibleCore?.range ?? "unspecified"} on {plugin.compatibleCore?.coreVersion ?? "current"}</span>
-              <span className={`status-pill ${plugin.compatibleCore?.satisfied === false ? "failed" : "completed"}`}>{plugin.compatibleCore?.satisfied === false ? "core incompatible" : "core compatible"}</span>
-              <span>Versions: {formatNumber(compatibleVersionCount)} compatible, {formatNumber(blockedVersionCount)} blocked</span>
-            </div>
+            <details className="create-drawer diagnostics-drawer">
+              <summary>Package and compatibility</summary>
+              <div className="admin-meta">
+                <span>Source: {plugin.source?.type ?? "local"}</span>
+                <span>Package: {plugin.source?.packageId ?? plugin.id}</span>
+                <span>Synced: {plugin.source?.syncedAt ? formatDateTime(plugin.source.syncedAt) : "bundled"}</span>
+              </div>
+              <div className="admin-meta">
+                <span>Signature: {plugin.trust.signature ? `${plugin.trust.signature.verified ? "verified" : "unverified"}${plugin.trust.signature.keyId ? ` ${plugin.trust.signature.keyId}` : ""}` : "not signed"}</span>
+                <span>Checksum: {plugin.source?.checksum?.slice(0, 12) ?? plugin.source?.manifestChecksum?.slice(0, 12) ?? "unavailable"}</span>
+                <span>Sandbox: {plugin.source?.sandbox ?? "manifest"}</span>
+              </div>
+              <div className="admin-meta">
+                <span>{formatNumber(plugin.grantedPermissions.length)} granted</span>
+                <span>{formatNumber(plugin.missingPermissions.length)} missing</span>
+                <span>{plugin.permissionReview?.grantRequired ? "grant required" : "grant current"}</span>
+              </div>
+              <p>Audit history: {formatNumber(plugin.audit?.installCount ?? 0)} plugin.install rows{plugin.audit?.lastInstallAt ? `; latest ${formatDateTime(plugin.audit.lastInstallAt)}` : ""}{plugin.audit?.versions.length ? `; versions ${plugin.audit.versions.join(", ")}` : ""}</p>
+              <p>Compatibility: latest {plugin.distribution.latestVersion}; {plugin.updateAvailable ? "upgrade available" : "current version"}; rollback {plugin.rollbackVersions.length > 0 ? plugin.rollbackVersions.join(", ") : "none"}</p>
+              <div className="admin-meta">
+                <span>Core: {plugin.compatibleCore?.range ?? "unspecified"} on {plugin.compatibleCore?.coreVersion ?? "current"}</span>
+                <span className={`status-pill ${plugin.compatibleCore?.satisfied === false ? "failed" : "completed"}`}>{plugin.compatibleCore?.satisfied === false ? "core incompatible" : "core compatible"}</span>
+                <span>Versions: {formatNumber(compatibleVersionCount)} compatible, {formatNumber(blockedVersionCount)} blocked</span>
+              </div>
+            </details>
             {compatibilityBlock && <p>{compatibilityBlock}</p>}
             {plugin.trust.errors.length > 0 && <p>{plugin.trust.errors.join(", ")}</p>}
             {!plugin.installed ? (
               <div className="admin-actions">
-                <button className="ghost-button" onClick={() => beginInstallReview(plugin)} disabled={!canInstallVersion(plugin.distribution.latestVersion)}>
+                <button className="ghost-button" onClick={() => beginInstallReview(plugin)} disabled={!editable(plugin.distribution.latestVersion)}>
                   <Plus size={15} /> Review and install
                 </button>
                 {plugin.distribution.availableVersions.filter((version) => version !== plugin.distribution.latestVersion).map((version) => (
-                  <button className="ghost-button" type="button" key={`${plugin.id}-install-${version}`} onClick={() => beginInstallReview(plugin, version)} disabled={!canInstallVersion(version)}>
+                  <button className="ghost-button" type="button" key={`${plugin.id}-install-${version}`} onClick={() => beginInstallReview(plugin, version)} disabled={!editable(version)}>
                     <Plus size={15} /> Install {version}
                   </button>
                 ))}
@@ -303,18 +323,23 @@ export function CampaignPluginMarketplace(props: CampaignPluginMarketplaceProps)
                 <div className="admin-meta">
                   <span>Installed v{plugin.installedVersion ?? plugin.version}</span>
                   <span>{plugin.updateAvailable ? "upgrade ready" : "no upgrade"}</span>
-                  <span>{plugin.rollbackVersions.length > 0 ? "rollback ready" : "no rollback"}</span>
+                  {rollbacks.length > 0 && <span>rollback ready</span>}
                 </div>
                 <div className="admin-actions">
-                  <button className="ghost-button" type="button" onClick={() => beginInstallReview(plugin, plugin.distribution.latestVersion)} disabled={!canInstallVersion(plugin.distribution.latestVersion) || !plugin.updateAvailable}>
+                  {props.canInstall && installedVersion && <button type="button" className="ghost-button"
+                    onClick={() => beginInstallReview(plugin, installedVersion)} disabled={!editable(installedVersion)}>
+                    <Shield size={15} aria-hidden="true" /> Review permissions
+                  </button>}
+                  {plugin.updateAvailable && <button className="ghost-button" type="button" onClick={() => beginInstallReview(plugin)} disabled={!editable(plugin.distribution.latestVersion)}>
                     <RefreshCw size={15} /> Upgrade to {plugin.distribution.latestVersion}
-                  </button>
-                  {plugin.rollbackVersions.map((version) => (
-                    <button className="ghost-button" type="button" key={`${plugin.id}-rollback-${version}`} onClick={() => beginInstallReview(plugin, version)} disabled={!canInstallVersion(version)}>
+                  </button>}
+                  {rollbacks.map((version) => (
+                    <button className="ghost-button" type="button" key={`${plugin.id}-rollback-${version}`} onClick={() => beginInstallReview(plugin, version)} disabled={!editable(version)}>
                       <RotateCcw size={15} /> Roll back to {version}
                     </button>
                   ))}
                 </div>
+                {pluginCommandBlock && Boolean(plugin.chatCommands?.length) && <p>Commands require an available package and the chat.write grant.</p>}
                 {plugin.chatCommands?.map((command) => (
                   <button className="ghost-button" key={command.command} onClick={() => props.onRunCommand(plugin, command.command)} disabled={pluginCommandBlock}>
                     <WandSparkles size={15} /> {command.command}
@@ -361,10 +386,12 @@ export function CampaignPluginMarketplace(props: CampaignPluginMarketplaceProps)
               ))}
             </div>
             <p className="panel-subtitle">Grant only what the plugin needs. Missing permissions cause the corresponding command or event handler to fail closed.</p>
+            {installReview.plugin.installed && <p className="panel-subtitle">This replaces the current grant. Pending commands will need a fresh review.</p>}
+            {changed && <p role="alert" className="lore-load-state error">The campaign or package changed. Close and reopen the review before continuing.</p>}
             {installError && <div className="lore-load-state error" role="alert">{installError}</div>}
             <div className="button-row">
               <button className="ghost-button" type="button" onClick={closeInstallReview} disabled={installBusy}>Cancel</button>
-              <button className="primary-button" type="button" onClick={() => void confirmPluginInstall()} disabled={installBusy}>
+              <button className="primary-button" type="button" onClick={() => void confirmPluginInstall()} disabled={installBusy || changed}>
                 <Shield size={15} /> {installBusy ? "Applying..." : `${installReview.actionLabel} with ${selectedInstallPermissions.length} permission${selectedInstallPermissions.length === 1 ? "" : "s"}`}
               </button>
             </div>

@@ -5,7 +5,7 @@ import { errorMessage } from "./sheet-format.js";
 import type { RefObject } from "react";
 import type { RefreshWorkspace, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
-type InstallablePlugin = Pick<PluginRuntimeInfo, "id" | "name" | "installed"> & {
+type InstallablePlugin = Pick<PluginRuntimeInfo, "id" | "name" | "installed" | "installedVersion"> & {
   distribution: Pick<PluginRuntimeInfo["distribution"], "latestVersion">;
 };
 
@@ -32,13 +32,14 @@ export function campaignPluginActions(options: PluginActionOptions) {
   }
 
   async function installPlugin(plugin: InstallablePlugin, version: string, permissions: string[]) {
-    const action = plugin.installed ? (version === plugin.distribution.latestVersion ? "upgraded" : "rolled back") : "installed";
+    const action = !plugin.installed ? "installed" : version === plugin.installedVersion ? "reinstalled" :
+      version === plugin.distribution.latestVersion ? "upgraded" : "rolled back";
     await runWorkspaceBoundAction(
       (request) => {
         if (!request.campaignUpdatedAt) throw new Error("Reload the campaign before installing a plugin.");
         const payload = { permissions, version, expectedUpdatedAt: request.campaignUpdatedAt };
         const scope = `plugin:install:${request.campaignId}:${plugin.id}`;
-        return append(request, scope, `/api/v1/campaigns/${request.campaignId}/plugins/${plugin.id}/install`, payload);
+        return append(request, scope, `/api/v1/campaigns/${encodeURIComponent(request.campaignId)}/plugins/${encodeURIComponent(plugin.id)}/install`, payload);
       },
       async (_result, request) => {
         const successStatus = `${plugin.name} ${action}`;
@@ -92,7 +93,7 @@ export function campaignPluginActions(options: PluginActionOptions) {
       (request) => {
         const payload = { command, args: "from the browser tabletop" };
         const scope = `plugin-command:${request.campaignId}:${plugin.id}`;
-        return append<{ approvalRequired: boolean }>(request, scope, `/api/v1/campaigns/${request.campaignId}/plugins/${plugin.id}/chat-command`, payload);
+        return append<{ approvalRequired: boolean }>(request, scope, `/api/v1/campaigns/${encodeURIComponent(request.campaignId)}/plugins/${encodeURIComponent(plugin.id)}/chat-command`, payload);
       },
       async (result, request) => {
         setStatus(result.approvalRequired ? `${plugin.name} command awaiting approval` : `${plugin.name} command ran`);

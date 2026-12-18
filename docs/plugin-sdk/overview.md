@@ -6,6 +6,7 @@ See:
 
 - `packages/plugin-sdk`
 - `plugins/example-macro-plugin`
+- [Manage campaign plugins](./campaign-installations.md) covers permissions, uninstall, recovery and the typed client.
 - [Extension package CI](../extension-ci.md)
 
 ## Packaged Plugins

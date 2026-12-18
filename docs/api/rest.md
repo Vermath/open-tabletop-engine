@@ -207,6 +207,8 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `POST /api/v1/plugins/registry/sync`
 - `GET /api/v1/campaigns/{campaignId}/plugins`
 - `POST /api/v1/campaigns/{campaignId}/plugins/{pluginId}/install`
+- `GET /api/v1/campaigns/{campaignId}/plugins/manage` for a [campaign installation review](../plugin-sdk/campaign-installations.md)
+- `POST /api/v1/campaigns/{campaignId}/plugins/{pluginId}/manage` to confirm uninstall, restore or discard
 - `GET /api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage`
 - `GET|PUT|DELETE /api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage/{key}`
 - `POST /api/v1/campaigns/{campaignId}/plugins/{pluginId}/chat-command`
