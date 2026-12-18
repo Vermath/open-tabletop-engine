@@ -228,7 +228,10 @@ for (const viewport of viewportCases) {
       await expect(page.getByRole("button", { name: `Token ${tokenName}`, exact: true })).toHaveCount(0);
 
       await page.getByRole("button", { name: "Manage", exact: true }).click();
-      const sessionUser = page.getByLabel("Session user");
+      const manage = page.getByRole("region", { name: "Manage workspace panel" });
+      await manage.getByRole("navigation", { name: "Manage sections" }).getByRole("button", { name: /^Account\b/ }).click();
+      const sessionUser = manage.getByRole("combobox", { name: "Session user", exact: true });
+      await expect(sessionUser).toBeVisible();
       await expect(sessionUser).toHaveValue("usr_demo_gm");
       const [login] = await Promise.all([
         page.waitForResponse((response) => response.request().method() === "POST" &&
