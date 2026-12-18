@@ -2,7 +2,7 @@ import type { Token, VisionPoint } from "@open-tabletop/core";
 import { describe, expect, it, vi } from "vitest";
 import { scenePointFromClient } from "./board-geometry.js";
 import type { TokenFrame, TokenFrameOverrides } from "./board-token-geometry.js";
-import { scheduleTokenRecentre, tokenInteractions } from "./board-token-input.js";
+import { scheduleTokenRecentre, tokenInteractions, type KeyboardMoveFrame } from "./board-token-input.js";
 import { createTokenPointer, previewFrame, tokenPosition, type TokenMotion } from "./board-token-motion.js";
 
 function token(id: string, x = 208.5, y = 206.5): Token {
@@ -31,8 +31,9 @@ function harness(tokens = [token("hero")], selectedTokenIds: string[] = []) {
     movementLocks: new Set<string>(), setKeyboardStatus: vi.fn(),
     tokenPointer, onMotion, pointerSelectedTokenRef, skipTokenRecentreRef, tokenFrameOverrides: {} as TokenFrameOverrides,
     setTokenFrameOverrides(update: (current: TokenFrameOverrides) => TokenFrameOverrides): void { scope.tokenFrameOverrides = update(scope.tokenFrameOverrides); },
-    boardRef: { current: { getBoundingClientRect: () => ({ ...rect }), clientWidth: rect.width, clientHeight: rect.height } },
-    viewportRef: { current: { clientWidth: 400, clientHeight: 300, scrollWidth: 1000, scrollHeight: 800, scrollTo } },
+    boardRef: { current: { getBoundingClientRect: () => ({ ...rect }), clientWidth: rect.width, clientHeight: rect.height,
+      offsetLeft: 12, offsetTop: 12, clientLeft: 1, clientTop: 1 } },
+    viewportRef: { current: { clientWidth: 400, clientHeight: 300, scrollWidth: 1000, scrollHeight: 800, scrollLeft: 0, scrollTop: 0, scrollTo } },
     selectedViewportToken: tokens[0],
     currentKeyboardToken(): Token | undefined { return scope.selectedViewportToken; },
     keyboardCursor: { x: 0, y: 0 } as VisionPoint,
@@ -40,6 +41,7 @@ function harness(tokens = [token("hero")], selectedTokenIds: string[] = []) {
       scope.keyboardCursor = typeof point === "function" ? point(scope.keyboardCursor) : point;
     },
     keyboardMovePendingRef: { current: false },
+    keyboardMoveFrameRef: { current: undefined as KeyboardMoveFrame | undefined },
     runAction(_label: string, action: () => Promise<void>) { pending.push(action()); },
     clock: { requestAnimationFrame(callback: () => void) { frames.push(callback); return frames.length; }, cancelAnimationFrame: vi.fn() },
     boardPoint(x: number, y: number, options?: { clamp?: boolean }) {
@@ -48,7 +50,7 @@ function harness(tokens = [token("hero")], selectedTokenIds: string[] = []) {
   };
   const handlers = tokenInteractions(scope);
   function scheduleRecenter() {
-    return scheduleTokenRecentre({ ...scope, scene, renderedTokenFrame: handlers.renderedTokenFrame });
+    return scheduleTokenRecentre({ ...scope, scene, zoom: scope.props.zoom, renderedTokenFrame: handlers.renderedTokenFrame });
   }
   function pointer(x: number, y: number, modifiers: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean } = {}) {
     return {
@@ -132,6 +134,7 @@ describe("pointer selection and viewport layout", () => {
     ]);
     await expect(board.flush()).rejects.toThrow("offline");
     expect(board.scope.keyboardMovePendingRef.current).toBe(false);
+    expect(board.scope.keyboardMoveFrameRef.current).toBeUndefined();
     expect(board.scope.tokenFrameOverrides).toEqual({});
     expect(board.scope.keyboardCursor).toEqual({ x: 35, y: 35 });
     expect(board.scope.setKeyboardStatus).toHaveBeenLastCalledWith(expect.stringContaining("Use Retry"));
@@ -314,6 +317,41 @@ describe("pointer selection and viewport layout", () => {
     board.frames[1]!();
     expect(board.scrollTo).toHaveBeenCalledExactlyOnceWith({ left: 280, top: 172.5, behavior: "auto" });
   });
+
+  it("keeps the camera still for repeated confirmed nudges in the middle of the view", async () => {
+    const board = harness([token("hero", 200, 150)], ["hero"]);
+    for (const dx of [50, -50, 50]) {
+      const hero = board.scope.selectedViewportToken!;
+      board.nudgeToken(hero, { x: dx, y: 0 });
+      await board.flush();
+      board.scope.selectedViewportToken = { ...hero, x: hero.x + dx };
+      board.scheduleRecenter();
+      board.frames.at(-1)!();
+    }
+    expect(board.onTokenMovePersist).toHaveBeenCalledTimes(3);
+    expect(board.scrollTo).not.toHaveBeenCalled();
+    board.scheduleRecenter(); // Each nudge applies to just one confirmation.
+    board.frames.at(-1)!();
+    expect(board.scrollTo).toHaveBeenCalledOnce();
+  });
+
+  it.each(["selection", "edge", "pan", "resize", "zoom", "compact"] as const)(
+    "still centers a nudged token after a change to %s", async (change) => {
+      const hero = token("hero", change === "edge" ? 290 : 200, 150);
+      const board = harness([hero, token("second")], ["hero"]);
+      if (change === "selection") board.scope.selectedViewportToken = board.tokens[1];
+      board.nudgeToken(hero, { x: 50, y: 0 });
+      await board.flush();
+      board.scope.selectedViewportToken = { ...hero, x: hero.x + 50, width: change === "resize" ? 60 : hero.width };
+      if (change === "zoom") board.scope.props.zoom = 1;
+      if (change === "compact") board.scope.viewportRef.current.clientWidth = 340;
+      board.scheduleRecenter();
+      // The centre remains in the middle half but the piece now crosses its left boundary.
+      if (change === "pan") board.scope.viewportRef.current.scrollLeft = 115;
+      board.frames[0]!();
+      expect(board.scrollTo).toHaveBeenCalledOnce();
+    }
+  );
 
   it("places selections clear of compact screen controls and clamps to the map", () => {
     const board = harness([token("hero", 600, 400)]);

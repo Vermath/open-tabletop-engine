@@ -12,6 +12,7 @@ import { touchTapTolerancePx } from "./map-viewport-gestures.js";
 
 type TokenPointer = ReturnType<typeof createTokenPointer>;
 type KeyboardNudge = { token: Token; target: VisionPoint };
+export type KeyboardMoveFrame = { frame: TokenFrame; zoom: number };
 type Press = Pick<PointerEvent, "button" | "pointerId" | "clientX" | "clientY" | "shiftKey" | "metaKey" | "ctrlKey" | "stopPropagation" | "preventDefault"> & {
   pointerType?: string;
   currentTarget: Pick<Element, "setPointerCapture">;
@@ -19,7 +20,7 @@ type Press = Pick<PointerEvent, "button" | "pointerId" | "clientX" | "clientY" |
 
 interface TokenInput {
   props: Pick<ComponentProps<typeof SceneCanvas>,
-    "readOnly" | "canMoveToken" | "canResizeToken" | "fogBrushMode" | "annotationTool" |
+    "readOnly" | "canMoveToken" | "canResizeToken" | "fogBrushMode" | "annotationTool" | "zoom" |
     "onSelect" | "onMoved" | "onTokenMovePersist" | "onTokenResizePersist" | "onTokenResizeCommit"
   > & { scene: TokenGridScene };
   tokenPointer: TokenPointer;
@@ -30,6 +31,7 @@ interface TokenInput {
   selectedTokenIdSet: ReadonlySet<string>;
   pointerSelectedTokenRef: RefObject<string | null>;
   keyboardMovePendingRef: RefObject<boolean>;
+  keyboardMoveFrameRef: RefObject<KeyboardMoveFrame | undefined>;
   tokenFrameOverrides: TokenFrameOverrides;
   setTokenFrameOverrides(update: (overrides: TokenFrameOverrides) => TokenFrameOverrides): void;
   setKeyboardStatus(message: string): void;
@@ -70,6 +72,9 @@ export function tokenInteractions(input: TokenInput) {
       if (keyboard) {
         keyboardMovePendingRef.current = true;
         setKeyboardStatus(label);
+        const frame = frames[keyboard.token.id];
+        input.keyboardMoveFrameRef.current = frame && input.currentKeyboardToken()?.id === keyboard.token.id
+          ? { frame, zoom: props.zoom } : undefined;
       }
       setTokenFrameOverrides((overrides) => ({ ...overrides, ...frames }));
       try {
@@ -84,6 +89,7 @@ export function tokenInteractions(input: TokenInput) {
           return next;
         });
         if (keyboard) {
+          if (input.keyboardMoveFrameRef.current?.frame === frames[keyboard.token.id]) input.keyboardMoveFrameRef.current = undefined;
           const selected = input.currentKeyboardToken();
           if (selected?.id === keyboard.token.id && selected.sceneId === keyboard.token.sceneId) {
             // A later gesture can land on the same coordinates with its own cursor.
@@ -250,15 +256,19 @@ interface RecentreInput {
   selectedViewportToken: Token | undefined;
   tokenPointer: TokenPointer;
   scene: Pick<Scene, "width" | "height">;
+  zoom: number;
+  keyboardMoveFrameRef: RefObject<KeyboardMoveFrame | undefined>;
   skipTokenRecentreRef: RefObject<boolean>;
-  boardRef: RefObject<Pick<HTMLElement, "clientWidth" | "clientHeight"> | null>;
-  viewportRef: RefObject<Pick<HTMLElement, "clientWidth" | "clientHeight" | "scrollWidth" | "scrollHeight" | "scrollTo"> | null>;
+  boardRef: RefObject<Pick<HTMLElement, "clientWidth" | "clientHeight" | "offsetLeft" | "offsetTop" | "clientLeft" | "clientTop"> | null>;
+  viewportRef: RefObject<Pick<HTMLElement, "clientWidth" | "clientHeight" | "scrollWidth" | "scrollHeight" | "scrollLeft" | "scrollTop" | "scrollTo"> | null>;
   renderedTokenFrame(token: Token): TokenFrame;
   clock: { requestAnimationFrame(callback: () => void): number; cancelAnimationFrame(id: number): void };
 }
 
 export function scheduleTokenRecentre(input: RecentreInput) {
   const { selectedViewportToken: token, skipTokenRecentreRef, tokenPointer, viewportRef, boardRef, renderedTokenFrame, scene, clock } = input;
+  const keyboard = input.keyboardMoveFrameRef.current;
+  input.keyboardMoveFrameRef.current = undefined;
   // A wheel or pinch zoom keeps the point under the pointer fixed; do not pull the view back to the selection.
   const zoomedAtPointer = skipTokenRecentreRef.current;
   skipTokenRecentreRef.current = false;
@@ -271,9 +281,19 @@ export function scheduleTokenRecentre(input: RecentreInput) {
     const visibleFrame = renderedTokenFrame(token);
     const tokenCenterX = ((visibleFrame.x + visibleFrame.width / 2) / scene.width) * board.clientWidth;
     const tokenCenterY = ((visibleFrame.y + visibleFrame.height / 2) / scene.height) * board.clientHeight;
+    const compactViewport = viewport.clientWidth < 360 || viewport.clientHeight < 220;
+    // Keep the map still only for the exact nudge just confirmed. Check the
+    // whole piece against the middle half of the view after any manual pan.
+    if (!compactViewport && keyboard?.zoom === input.zoom && keyboard.frame === visibleFrame && !tokenFrameChanged(token, visibleFrame)) {
+      const x = board.offsetLeft + board.clientLeft + tokenCenterX - viewport.scrollLeft;
+      const y = board.offsetTop + board.clientTop + tokenCenterY - viewport.scrollTop;
+      const halfWidth = visibleFrame.width * board.clientWidth / scene.width / 2;
+      const halfHeight = visibleFrame.height * board.clientHeight / scene.height / 2;
+      if (Math.abs(x - viewport.clientWidth / 2) + halfWidth <= viewport.clientWidth / 4 &&
+          Math.abs(y - viewport.clientHeight / 2) + halfHeight <= viewport.clientHeight / 4) return;
+    }
     const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
     const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-    const compactViewport = viewport.clientWidth < 360 || viewport.clientHeight < 220;
     const targetViewportX = compactViewport ? viewport.clientWidth * 0.24 : viewport.clientWidth / 2;
     const targetViewportY = compactViewport ? Math.max(36, viewport.clientHeight * 0.22) : viewport.clientHeight / 2;
     viewport.scrollTo({

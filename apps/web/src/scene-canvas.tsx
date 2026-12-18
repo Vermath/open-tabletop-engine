@@ -75,7 +75,7 @@ import {
   type SelectionBoxDraft, type TokenFrame, type TokenFrameOverrides,
   type TokenMovePersistenceChange, type TokenResizeHandle, type TokenSelectionOptions,
 } from "./board-token-geometry.js";
-import { scheduleTokenRecentre, tokenInteractions } from "./board-token-input.js";
+import { scheduleTokenRecentre, tokenInteractions, type KeyboardMoveFrame } from "./board-token-input.js";
 export * from "./board-token-geometry.js";
 export { tokenVisualScale, largeTokenVisualScale, tokenVisualScaleFor } from "./board-token-motion.js";
 import { BoardAuras } from "./board-auras.js";
@@ -413,6 +413,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const [keyboardCursorVisible, setKeyboardCursorVisible] = useState(false);
   const [keyboardStatus, setKeyboardStatus] = useState("Board ready");
   const keyboardMovePendingRef = useRef(false);
+  const keyboardMoveFrameRef = useRef<KeyboardMoveFrame | undefined>(undefined);
   const keyboardInstructionsId = useId();
   const tokenImageAssets = useMemo(() => new Map(props.assets.filter(isUsableImageAsset).map((asset) => [asset.id, asset])), [props.assets]);
   const actorById = useMemo(() => new Map(props.actors.map((actor) => [actor.id, actor])), [props.actors]);
@@ -871,7 +872,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     startTokenResize, moveTokenResize, cancelTokenResize, finishTokenResize,
   } = tokenInteractions({
     props, tokens, tokenPointer, activeLayerTokenIds, selectedTokenIdSet, calibrationActive, movementLocks,
-    tokenFrameOverrides, setTokenFrameOverrides, pointerSelectedTokenRef, keyboardMovePendingRef,
+    tokenFrameOverrides, setTokenFrameOverrides, pointerSelectedTokenRef, keyboardMovePendingRef, keyboardMoveFrameRef,
     setKeyboardStatus, setKeyboardCursor, currentKeyboardToken, boardPoint, runAction: mutationAction.runAction,
   });
 
@@ -902,7 +903,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   useEffect(() => scheduleTokenRecentre({
     selectedViewportToken: frame || zoomAnchorRef.current ? undefined : selectedViewportToken, tokenPointer, skipTokenRecentreRef, boardRef, viewportRef,
-    scene: props.scene, renderedTokenFrame, clock: window,
+    scene: props.scene, zoom: props.zoom, keyboardMoveFrameRef, renderedTokenFrame, clock: window,
   }), [props.scene.height, props.scene.id, props.scene.width, props.zoom, selectedViewportToken?.id,
     selectedViewportToken?.x, selectedViewportToken?.y, selectedViewportToken?.width, selectedViewportToken?.height]);
 
