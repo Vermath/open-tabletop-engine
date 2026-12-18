@@ -46,9 +46,10 @@ async function boardCoordinates(page: Page) {
 async function expectReadablePhoneName(page: Page) {
   const label = page.locator(".scene-board .token.primary-selected .token-nameplate");
   await expect(label).toBeVisible();
+  await expect(label).toBeInViewport({ ratio: 1 });
   await expect.poll(() => label.evaluate(element => {
     const name = element.getBoundingClientRect();
-    return Array.from(document.querySelectorAll(".map-layer-dock, .scene-canvas-tools")).every(control => {
+    return Array.from(document.querySelectorAll(".map-layer-dock, .scene-canvas-tools, .scene-board .token.primary-selected")).every(control => {
       const box = control.getBoundingClientRect();
       return box.right <= name.left || box.left >= name.right || box.bottom <= name.top || box.top >= name.bottom;
     });

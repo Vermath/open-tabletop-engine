@@ -27,11 +27,18 @@
 }
 .scene-board .token-selection-frame { border: 0; }
 .scene-board .token:has(.token-resize-corner) .token-nameplate { bottom: calc(100% + 13px); }
-/* The phone zoom dock sits above the map. Place the active upper token's
-   name toward the middle, unless condition chips already need that space. */
+/* The zoom dock sits above the map and movement tools sit at bottom left.
+   Point the active name toward the middle, clear of the resize corners. */
 @media (max-width: 640px) and (orientation: portrait) {
-  .scene-board .token[data-name-below] .token-nameplate { bottom: auto; top: calc(100% + 5px); }
-  .scene-board .token[data-name-below]:has(.token-resize-corner) .token-nameplate { top: calc(100% + 13px); }
+  .scene-board .token[data-phone-name] .token-nameplate { bottom: auto; top: calc(100% + 5px); }
+  .scene-board .token[data-phone-name="below"]:has(.token-resize-corner) .token-nameplate { top: calc(100% + 13px); }
+  .scene-board .token[data-phone-name="right"] .token-nameplate {
+    top: 50%;
+    left: calc(100% + 13px);
+    transform: none;
+    width: max-content;
+    max-width: min(160px, 36vw);
+  }
 }
 .scene-board .token:not(.has-image) .token-visual {
   border-radius: inherit;

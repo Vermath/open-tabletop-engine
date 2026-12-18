@@ -38,11 +38,12 @@ describe("board token", () => {
     expect(markup).not.toContain("tabindex");
   });
 
-  it("can put the active upper name under its token without covering conditions or affecting projections", () => {
+  it("points the active upper name away from both phone toolbars without moving conditions or projections", () => {
     const selected = { selected: true, primarySelected: true };
-    expect(render(selected)).toContain('data-name-below="true"');
+    expect(render(selected)).toContain('data-phone-name="right"');
+    expect(render({ ...selected, left: 54 })).toContain('data-phone-name="below"');
     for (const overrides of [{ top: 51 }, { conditions: '["Prone"]' }, { readOnly: true }, { primarySelected: false }]) {
-      expect(render({ ...selected, ...overrides })).not.toContain("data-name-below");
+      expect(render({ ...selected, ...overrides })).not.toContain("data-phone-name");
     }
   });
 

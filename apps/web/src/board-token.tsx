@@ -103,6 +103,9 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
   ].filter(Boolean).join(". ");
   const conditionDescription = summary ? descriptionId : undefined;
   const picking = props.actionTarget !== undefined;
+  const phoneName = props.primarySelected && !props.readOnly && !conditionEntries.length && position.top + position.height <= 50
+    ? position.left + position.width <= 50 ? "right" : "below"
+    : undefined;
   const hint = picking ? (props.actionTarget ? "Choose as action target" : "Unavailable for this action") : props.readOnly ? props.name : props.movementLocked ? "Movement locked by the GM" : !props.canMove
     ? "Token movement requires token.move" : "Arrow keys move; Shift moves 1 px; right-click for token actions";
   return (
@@ -111,7 +114,7 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
       data-turn-state={props.turnState}
       data-token-id={id}
       data-action-target={props.actionTarget}
-      data-name-below={props.primarySelected && !props.readOnly && !conditionEntries.length && position.top + position.height <= 50 || undefined}
+      data-phone-name={phoneName}
       aria-haspopup={picking || props.readOnly ? undefined : "menu"}
       style={{
         left: `${position.left}%`,
