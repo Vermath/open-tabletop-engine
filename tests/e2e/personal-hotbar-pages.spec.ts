@@ -182,6 +182,12 @@ test("map tools and personal slots stay reachable as a signed-in GM rotates the 
       await checkTargets(".table-area > .toolbar .tool:visible, .hotbar-switch:visible");
       const dock = (await tools.boundingBox())!;
       if ([320, 641, 844].includes(width)) await capture(page, info, "hotbar-tools-" + width);
+      if (width === 641 || width === 900) {
+        const menu = tools.locator(".tool-more > summary");
+        await menu.click();
+        await expect(tools.getByRole("button", { name: "Measure circle" })).toBeInViewport({ ratio: 1 });
+        await menu.press("Escape");
+      }
       await slots.click();
       await expect(tools).toBeHidden();
       await expect(back).toBeVisible();

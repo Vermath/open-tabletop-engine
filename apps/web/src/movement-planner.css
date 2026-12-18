@@ -182,7 +182,8 @@
   .movement-plan { padding: var(--space-2); gap: var(--space-1); }
   .movement-plan button { min-height: 38px; }
   .movement-actions { gap: var(--space-1); }
-  .movement-receipt { bottom: 130px; }
+  /* Keep clear of Board on full maps, or fit above the single tools row in split view. */
+  .movement-receipt { bottom: clamp(62px, 100% - 120px, 130px); max-height: calc(100% - 62px); overflow-y: auto; }
 }
 @media (any-pointer: coarse) {
   .movement-plan button, .movement-plan input[type="number"], .movement-receipt button {

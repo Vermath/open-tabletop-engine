@@ -103,8 +103,8 @@
 }
 @container live-map-tools (width < 610px) {
   .toolbar:has(.tool-more) .toolbar-group > .tool-mobile-secondary { display: none; }
-  .tool-more-mobile-only { display: contents; }
-  .toolbar > .tool-more > summary { flex-direction: column; gap: 0; width: 44px; padding-inline: 0; }
+  .toolbar .tool-more-mobile-only { display: contents; }
+  .table-area .toolbar > .tool-more > summary { flex-direction: column; gap: 0; width: 44px; padding-inline: 0; }
 }
 /* Preserve the tablet's stacked portrait layout. Let the map and inspector
    share a row in landscape without squeezing the tools below phone width. */
