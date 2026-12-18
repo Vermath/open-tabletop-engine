@@ -97,7 +97,7 @@ test("manual sheet changes protect a newer copy and report a blocked offline rem
     localStorage.setItem(key, raw);
     return raw;
   }, key);
-  const control = page.locator(".actor-offline-sheet");
+  const control = page.locator("details").filter({ has: page.locator("summary").filter({ hasText: "Offline sheet" }) });
   await control.getByRole("button", { name: "Update offline sheet" }).press("Enter");
   await expect(control.getByRole("alert")).toBeFocused();
   await expect(control.getByRole("alert")).toContainText("copy changed");
