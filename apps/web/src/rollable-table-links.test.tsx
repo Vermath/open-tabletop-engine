@@ -5,7 +5,7 @@ import type { CampaignMemberInfo } from "./api.js";
 import { ChatMessageItem } from "./chat-rail.js";
 import { localDraftKey, writeLocalDraft } from "./local-draft-storage.js";
 import { drawDetails } from "./rollable-draw-details.js";
-import { ResultLinkPicker } from "./rollable-result-link.js";
+import { filterTableTargets, ResultLinkPicker } from "./rollable-result-link.js";
 import Editor, { validTableDraft } from "./rollable-table-editor.js";
 import { tableLinkIndex, validResultLink } from "./rollable-table-links.js";
 import { exportTablePreset, parseTablePreset } from "./rollable-table-preset.js";
@@ -111,6 +111,17 @@ it("offers a compact searchable selector for one result without putting record b
   expect(picker).toContain("Record for result 2");
   for (const label of ["Journal · The road", "Item · Brass key", "Character · Rose"]) expect(picker).toContain(label);
   expect(picker).not.toMatch(/Opens a gate|Look to the east|Blackmail/);
+});
+
+it("finds composed and decomposed names while preserving the original label, link and preview", () => {
+  const title = "Le cafe\u0301";
+  const body = "تحت الجسر";
+  const links = tableLinkIndex(player, [], { ...source, journals: [{ ...journal, title, body }] })!;
+  expect(filterTableTargets(links.choices(), " CAFÉ ")).toEqual([
+    { label: "Journal · " + title, link: { kind: "journal", id: journal.id }, description: body },
+  ]);
+  expect(filterTableTargets(links.choices(), "cafe")).toEqual([]);
+  expect(filterTableTargets(links.choices(), "   ")).toBe(links.choices());
 });
 
 it("resolves only authorized references from the exact revision and hides stale names", () => {

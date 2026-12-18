@@ -1,6 +1,7 @@
 import { Link2, Unlink } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
-import { linkKey, type ResultLink, type TableLinks } from "./rollable-table-links.js";
+import { composingKey, searchKey } from "./player-text.js";
+import { linkKey, type ResultLink, type TableLinks, type TableTarget } from "./rollable-table-links.js";
 import { useFocusAfterRender } from "./use-focus-after-render.js";
 
 interface Props {
@@ -12,6 +13,11 @@ interface Props {
   choose(link?: ResultLink): void;
 }
 
+export function filterTableTargets(choices: readonly TableTarget[], search: string) {
+  const term = searchKey(search.trim());
+  return term ? choices.filter(choice => searchKey(choice.label).includes(term)) : choices;
+}
+
 export function ResultLinkPicker({ row, link, links, expanded, toggle, choose }: Props) {
   const [search, setSearch] = useState("");
   const button = useRef<HTMLButtonElement>(null);
@@ -20,12 +26,7 @@ export function ResultLinkPicker({ row, link, links, expanded, toggle, choose }:
   const focusNext = useFocusAfterRender();
   const name = useId();
   const target = link && links?.get(link);
-  const matches = useMemo(() => {
-    if (!expanded || !links) return [];
-    const term = search.trim().toLowerCase();
-    const choices = links.choices();
-    return term ? choices.filter(choice => choice.label.toLowerCase().includes(term)) : choices;
-  }, [links, expanded, search]);
+  const matches = useMemo(() => expanded && links ? filterTableTargets(links.choices(), search) : [], [links, expanded, search]);
 
   function display(open: boolean) {
     setSearch("");
@@ -56,10 +57,12 @@ export function ResultLinkPicker({ row, link, links, expanded, toggle, choose }:
         onClick={() => change()}><Unlink size={15} aria-hidden="true" /></button>}
     </div>
     {expanded && <div className="rollable-link-search">
-      <input ref={filter} type="search" aria-label={"Find a record for result " + row} autoComplete="off"
+      <input ref={filter} type="search" dir="auto" aria-label={"Find a record for result " + row} autoComplete="off"
         placeholder="Filter by name or type" value={search} onChange={(event) => setSearch(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          // Let the IME own Enter and Escape, including the editor's shortcuts.
+          if (composingKey(event.nativeEvent)) { event.stopPropagation(); return; }
+          if (event.key !== "Enter") return;
           event.preventDefault();
           event.stopPropagation();
           records.current?.focus();

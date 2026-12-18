@@ -51,7 +51,7 @@ function LinkedRecord({ record }: { record: TableTarget }) {
   const [open, setOpen] = useState(false);
   return <details className="table-draw-record" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>{record.label}</summary>
-    {open && <p>{record.description}</p>}
+    {open && <p dir="auto">{record.description}</p>}
   </details>;
 }
 
