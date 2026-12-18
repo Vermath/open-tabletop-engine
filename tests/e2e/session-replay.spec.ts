@@ -23,12 +23,12 @@ test("a GM reviews public highlights and a phone player replays the saved journa
   const whisper = "I hid the key · " + id;
   const secret = "Invisible guardian · " + id;
   const privateTitle = "A submerged trap · " + id;
-  const messages: string[] = [];
+  const messages: { id: string; updatedAt: string }[] = [];
   const entries: { id: string; updatedAt: string }[] = [];
   const post = async (seat: Page, path: string, data: object) => {
     const response = await seat.request.post(tableApi + path, { headers: mutation(), data: { campaignId: "camp_demo", ...data } });
     expect(response.ok(), await response.text()).toBe(true);
-    if (path === "/chat/messages") messages.push((await response.json()).id);
+    if (path === "/chat/messages") messages.push(await response.json());
   };
   try {
     await page.setViewportSize({ width: 1366, height: 850 });
@@ -152,7 +152,12 @@ test("a GM reviews public highlights and a phone player replays the saved journa
     for (const entry of new Map(entries.map((item) => [item.id, item])).values()) {
       await page.request.delete(tableApi + "/journal/" + entry.id + "?expectedUpdatedAt=" + encodeURIComponent(entry.updatedAt), { headers: mutation() });
     }
-    for (const message of messages) await page.request.delete(tableApi + "/chat/messages/" + message, { headers: mutation() });
+    for (const message of messages) {
+      const result = await page.request.delete(tableApi + "/chat/messages/" + message.id, {
+        headers: mutation(), params: { expectedUpdatedAt: message.updatedAt },
+      });
+      expect(result.ok(), await result.text()).toBe(true);
+    }
   }
 });
 
@@ -205,7 +210,7 @@ test("the Session Desk loads older evidence for one completed session and flags 
     await expect(editor.getByRole("status")).toContainText("3 selected");
     await button("Preview recap").click();
     const update = await page.request.patch(tableApi + "/chat/messages/" + closing.id, {
-      headers: mutation(), data: { body: "A third blossom opens." },
+      headers: mutation(), data: { body: "A third blossom opens.", expectedUpdatedAt: closing.updatedAt },
     });
     expect(update.ok(), await update.text()).toBe(true);
     await expect(editor.getByRole("alert")).toContainText("Sources changed");
