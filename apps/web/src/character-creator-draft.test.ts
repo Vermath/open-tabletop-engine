@@ -152,10 +152,10 @@ describe("character creator draft recovery", () => {
     expect(storage.getItem(old)).toBe("newer");
   });
 
-  it("renders a safe-discard decision without deleting a schema-invalid saved draft", () => {
+  function recoveryWithoutOrigins(value: unknown) {
     const storage = memoryStorage();
     const key = characterDraftKey(member)!;
-    const rawValue = JSON.stringify({ version: 1, savedAt: "2026-07-17T00:00:00.000Z", value: { ...validDraft, input: { ...validDraft.input, name: 4 } } });
+    const rawValue = JSON.stringify({ version: 1, savedAt: "2026-07-17T00:00:00.000Z", value });
     storage.setItem(key, rawValue);
     const priorWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
     Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: storage } });
@@ -169,14 +169,35 @@ describe("character creator draft recovery", () => {
         onClose: () => undefined,
         onCreate: async () => undefined
       }));
-      expect(html).toContain("did not pass safety validation");
-      expect(html).toContain("remains stored unchanged");
-      expect(html).toContain("Discard draft");
-      expect(html).not.toContain("Resume saved draft");
       expect(storage.getItem(key)).toBe(rawValue);
+      return html;
     } finally {
       if (priorWindow) Object.defineProperty(globalThis, "window", priorWindow);
       else Reflect.deleteProperty(globalThis, "window");
     }
+  }
+
+  it("keeps detailed choices out of the template-only editor when origin options fail to load", () => {
+    const { name, ownerUserId } = validDraft.input;
+    const basic = { ...validDraft, input: { name, ownerUserId }, stepIndex: 1 };
+    for (const draft of [validDraft, { ...basic, input: { name, ownerUserId, classSkillProficiencies: ["athletics"] } }]) {
+      const html = recoveryWithoutOrigins(draft);
+      expect(html).toContain("Character origin options could not load");
+      expect(html).toContain("Keep and close");
+      expect(html).not.toContain("Resume saved draft");
+    }
+    expect(recoveryWithoutOrigins(basic)).toContain("Resume saved draft");
+    const pending = { systemId: fighterTemplate.systemId, idempotencyKey: "create:dfb7a503-96ad-4b82-9c76-a8cf6d5e8d5c" };
+    const check = recoveryWithoutOrigins({ ...validDraft, pending });
+    expect(check).toContain("Resume to check the original submission");
+    expect(check).toContain("Resume saved draft");
+  });
+
+  it("renders a safe-discard decision without deleting a schema-invalid saved draft", () => {
+    const html = recoveryWithoutOrigins({ ...validDraft, input: { ...validDraft.input, name: 4 } });
+    expect(html).toContain("did not pass safety validation");
+    expect(html).toContain("remains stored unchanged");
+    expect(html).toContain("Discard draft");
+    expect(html).not.toContain("Resume saved draft");
   });
 });

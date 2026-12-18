@@ -323,6 +323,14 @@ export function recoverableCharacterCreatorDraft(
     (!draft.pending || template.systemId === draft.pending.systemId)) ? draft : undefined;
 }
 
+// Without the origin catalog the template form can only preserve these two
+// fields. Opening a detailed draft there would autosave a truncated character.
+function needsOriginCatalog(draft: StoredCharacterCreatorDraft) {
+  return Object.keys(draft.input).some((field) => field !== "name" && field !== "ownerUserId");
+}
+
+const originRecoveryNotice = "Character origin options could not load. Your saved choices are unchanged. Close and reopen the creator to try again.";
+
 export function validateCharacterCreatorInput(input: {
   template?: CharacterTemplateInfo;
   origins?: CharacterOriginsInfo;
@@ -578,10 +586,11 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
   const storedDraft = storedDraftState.status === "ready" ? storedDraftState.draft : undefined;
   const hasStoredDraft = storedDraftState.status !== "missing";
   const recoverableDraft = recoverableCharacterCreatorDraft(storedDraft, props.templates);
+  const needsCatalog = recoverableDraft && !recoverableDraft.pending && !props.origins && needsOriginCatalog(recoverableDraft);
   const [recoveryDecision, setRecoveryDecision] = useState<"pending" | "resume" | "fresh">(hasStoredDraft ? "pending" : "fresh");
   const recoveryDialogRef = useModalAccessibility<HTMLDivElement>(props.onClose);
 
-  if (recoveryDecision === "pending" && hasStoredDraft) {
+  if (hasStoredDraft && (recoveryDecision === "pending" || (recoveryDecision === "resume" && needsCatalog))) {
     return (
       <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose(); }}>
         <div
@@ -598,6 +607,7 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
               <h2 id="character-draft-recovery-title">Recover character draft?</h2>
               <p id="character-draft-recovery-description">
                 {recoverableDraft?.pending ? "This character may already be in the party. Resume to check the original submission."
+                  : needsCatalog ? originRecoveryNotice
                   : recoverableDraft ? "A saved character is waiting in this browser. Resume it or discard it and start over."
                   : storedDraftState.status === "invalid" ? "This saved character did not pass safety validation. It remains stored unchanged until you explicitly discard it."
                     : storedDraftState.status === "unsupported" ? "This character draft was saved by an unsupported app version. It remains stored unchanged until you open it with a compatible version or explicitly discard it."
@@ -609,7 +619,7 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
           </header>
           <div className="creator-body">
             {recoveryError && <p role="alert">{recoveryError}</p>}
-            {store.legacy && <p className="creator-note">This older draft belongs to your account and campaign. Resume to move it to your current seat.</p>}
+            {store.legacy && !needsCatalog && <p className="creator-note">This older draft belongs to your account and campaign. Resume to move it to your current seat.</p>}
             {recoverableDraft && !store.legacy && (
               <p className="creator-note">
                 {props.templates.find((template) => template.id === recoverableDraft.templateId)?.name ?? recoverableDraft.templateId}
@@ -628,7 +638,8 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
             >
               Discard draft
             </button>
-            {recoverableDraft && (
+            {needsCatalog && <button type="button" className="ghost-button wide" onClick={props.onClose}>Keep and close</button>}
+            {recoverableDraft && !needsCatalog && (
               <button className="ghost-button wide" type="button" onClick={() => {
                 if (store.resume(recoverableDraft)) setRecoveryDecision("resume");
                 else setRecoveryError("This copy changed or device storage is unavailable. Close and reopen the creator to try again.");
@@ -653,7 +664,7 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
 }
 
 function CheckCharacterCreation({ name, busy, saved, error, close, check, edit }: {
-  name: string; busy: boolean; saved: boolean; error: string; close(): void; check(): void; edit(): void;
+  name: string; busy: boolean; saved: boolean; error: string; close(): void; check(): void; edit?(): void;
 }) {
   const ref = useModalAccessibility<HTMLDivElement>(close, { closeOnEscape: !busy && saved });
   return <div className="modal-backdrop" role="presentation">
@@ -667,11 +678,11 @@ function CheckCharacterCreation({ name, busy, saved, error, close, check, edit }
         <button type="button" className="primary-button wide" disabled={busy} onClick={check}>
           {busy ? "Checking…" : "Check original submission"}
         </button>
-        <p className="creator-note">If the character is missing, choose Edit as new to review the draft before creating a separate character.</p>
+        <p className="creator-note">{edit ? "If the character is missing, choose Edit as new to review the draft before creating a separate character." : originRecoveryNotice}</p>
       </div>
       <footer className="creator-footer">
         <button type="button" className="ghost-button" disabled={busy} onClick={close}>{saved ? "Keep and close" : "Close without saving"}</button>
-        <button type="button" className="ghost-button" disabled={busy} onClick={edit}>Edit as new</button>
+        {edit && <button type="button" className="ghost-button" disabled={busy} onClick={edit}>Edit as new</button>}
       </footer>
     </div>
   </div>;
@@ -1090,7 +1101,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
 
   if (unconfirmed) {
     return <CheckCharacterCreation name={unconfirmed.input.name} busy={creating} error={error}
-      saved={draftSaveStatus === "saved"} close={props.onClose} check={() => void submit()} edit={() => {
+      saved={draftSaveStatus === "saved"} close={props.onClose} check={() => void submit()}
+      edit={!origins && needsOriginCatalog(unconfirmed) ? undefined : () => {
         setError("");
         setUnconfirmed(undefined);
         setDraftTouched(true);
