@@ -4416,17 +4416,17 @@ input {
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   height: 100%;
-  overflow: hidden;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--surface-0) 80%, transparent), color-mix(in srgb, var(--color-black) 95%, transparent)),
-    var(--surface-0);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: var(--surface-1);
 }
 
 .chat-presence-summary {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 12px;
+  gap: 3px 8px;
   padding: 8px 10px 0;
   color: var(--muted);
   font-size: var(--type-small);
@@ -4439,25 +4439,25 @@ input {
   gap: 5px;
 }
 
-.chat-presence-disclosure {
-  position: relative;
-}
-
 .chat-presence-disclosure > summary {
   cursor: pointer;
   color: var(--paper);
+  min-height: 28px;
 }
 
-.chat-presence-disclosure > span,
-.chat-presence-list {
+.chat-presence-disclosure[open] > summary svg { transform: rotate(180deg); }
+.chat-presence-popup {
   display: grid;
+  gap: 6px;
   position: absolute;
   z-index: 8;
   top: calc(100% + 5px);
-  left: 0;
-  width: min(270px, calc(100vw - 32px));
-  margin: 0;
-  padding: 8px;
+  left: 8px;
+  width: min(290px, calc(100% - 16px));
+  max-height: min(240px, 32svh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-s);
   background: var(--surface-1);
@@ -4465,7 +4465,10 @@ input {
 }
 
 .chat-presence-list {
+  display: grid;
   gap: 6px;
+  padding: 0;
+  margin: 0;
   list-style: none;
 }
 
@@ -4488,6 +4491,10 @@ input {
 .chat-dice-box {
   grid-area: auto;
   margin: 10px 10px 0;
+  min-height: 0;
+  max-height: min(316px, 45svh);
+  overflow: auto;
+  scrollbar-width: thin;
 }
 
 .chat-rail-stream {
@@ -4499,6 +4506,8 @@ input {
   overflow: auto;
   scrollbar-width: thin;
 }
+.chat-rail-stream:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.chat-jump-latest { margin: 0 8px 6px; color: var(--accent-strong); }
 
 .chat-message {
   display: grid;
@@ -4507,8 +4516,9 @@ input {
   padding: 9px 10px;
   border: 1px solid color-mix(in srgb, var(--muted) 14%, transparent);
   border-left: 2px solid color-mix(in srgb, var(--muted) 28%, transparent);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
   background: color-mix(in srgb, var(--surface-0) 72%, transparent);
+  transition: border-color var(--motion-fast) ease, background var(--motion-fast) ease;
 }
 
 .chat-message-roll {
@@ -4517,12 +4527,12 @@ input {
   background: color-mix(in srgb, var(--surface-0) 82%, transparent);
 }
 
-.chat-message-gm {
+.chat-message[data-visibility="gm_only"] {
   border-left-color: color-mix(in srgb, var(--accent) 78%, transparent);
   background: color-mix(in srgb, var(--surface-0) 58%, transparent);
 }
 
-.chat-message-whisper {
+.chat-message[data-visibility="whisper"] {
   border-left-color: color-mix(in srgb, var(--turn-next) 78%, transparent);
   background: color-mix(in srgb, var(--surface-0) 68%, transparent);
 }
@@ -4540,24 +4550,41 @@ input {
 
 .chat-message-header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
+.chat-byline {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.chat-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+}
 .chat-author {
   min-width: 0;
   overflow: hidden;
   color: var(--paper);
-  font-size: var(--type-body);
+  font-family: var(--font-display);
+  font-size: var(--type-control);
+  letter-spacing: 0.01em;
   font-weight: 800;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.chat-message-emote .chat-author {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .chat-time {
-  color: color-mix(in srgb, var(--arcane) 85%, transparent);
+  color: var(--muted);
   font-size: var(--type-small);
   white-space: nowrap;
 }
@@ -5795,6 +5822,9 @@ body {
 
 .dice-box button[aria-label="Roll dice"] {
   grid-area: roll;
+  background: var(--accent-strong);
+  color: var(--accent-ink);
+  border-color: transparent;
 }
 
 .dice-box select[aria-label="Dice roll visibility"] {
@@ -8585,25 +8615,8 @@ a:focus-visible {
 
 /* --- Chat and dice -------------------------------------------------------- */
 
-.chat-rail {
-  background: var(--surface-1);
-}
-
-.chat-message {
-  border: 1px solid transparent;
-  border-radius: var(--radius-m);
-  transition: border-color var(--motion-fast) ease, background var(--motion-fast) ease;
-}
-
 .chat-message:hover {
-  border-color: var(--line);
   background: var(--surface-2);
-}
-
-.chat-author {
-  font-family: var(--font-display);
-  font-size: var(--type-control);
-  letter-spacing: 0.01em;
 }
 
 .chat-composer-dock {
@@ -8640,10 +8653,10 @@ a:focus-visible {
 }
 
 .dice-tray {
-  display: flex;
+  display: grid;
   grid-column: 1 / -1;
-  flex-wrap: wrap;
-  gap: 5px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
   margin-top: 2px;
 }
 
@@ -8663,13 +8676,12 @@ a:focus-visible {
 .dice-formula-guidance code { color: var(--accent-strong); }
 
 .dice-chip {
-  flex: 1 1 auto;
-  min-width: 36px;
-  min-height: 26px;
-  padding: 2px 7px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
+  border-radius: var(--radius-s);
+  color: var(--paper);
   background: var(--surface-1);
   font-family: var(--font-mono);
   font-size: var(--type-small);
@@ -12633,9 +12645,9 @@ a:focus-visible {
 
 .chat-message-action {
   display: inline-grid;
-  width: 26px;
-  height: 26px;
-  margin-left: auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   place-items: center;
   border: 1px solid transparent;
   border-radius: var(--radius-s);
@@ -12652,7 +12664,6 @@ a:focus-visible {
 
 .chat-message-actions {
   display: inline-flex;
-  grid-column: 1 / -1;
   align-items: center;
   justify-content: flex-end;
   justify-self: end;
@@ -12705,19 +12716,6 @@ a:focus-visible {
 
 .chat-edit-form textarea { width: 100%; resize: vertical; }
 .chat-edit-form [role="status"] { color: var(--muted); font-size: var(--type-small); }
-
-.dice-tray-divider {
-  width: 1px;
-  height: 22px;
-  margin-inline: 2px;
-  background: var(--line);
-}
-
-.dice-preset-chip,
-.dice-modifier-chip {
-  min-width: 34px;
-  color: var(--paper);
-}
 
 .dice-preset-chip {
   border-color: color-mix(in srgb, var(--accent-strong) 32%, transparent);
@@ -12774,11 +12772,6 @@ a:focus-visible {
     flex-direction: column;
   }
 
-  .dice-tray {
-    overflow-x: auto;
-    flex-wrap: nowrap;
-    padding-bottom: 3px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

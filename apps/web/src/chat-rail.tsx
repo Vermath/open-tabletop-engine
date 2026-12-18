@@ -1,11 +1,12 @@
 import { shortLandscape, useMedia } from "./use-media.js";
+import { interfaceMotionReduced } from "./interface-presence.js";
 import { DiceOddsLauncher } from "./dice-odds-launcher.js";
 import { publicDamageRoll } from "./damage-prefill.js";
 import { TableOutboxStatus } from "./table-outbox-status.js";
 import type { TableOutbox } from "./table-outbox.js";
 import { EmptyState } from "./workspace-states.js";
 import type { CardDeck, ChatMessage, DiceRoll, RollableTable } from "@open-tabletop/core";
-import { Activity, Check, ChevronDown, Dices, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, Dices, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Sigma, Trash2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { verifyDiceRoll, type DiceRollVerification, type Snapshot } from "./api.js";
 import { ActionMenu } from "./action-menu.js";
@@ -98,6 +99,19 @@ function CampaignChatRail(props: ChatRailProps) {
   const streamRef = useRef<HTMLDivElement>(null);
   const previousMessagesRef = useRef(props.messages);
   const compact = useMedia(shortLandscape);
+  const phone = useMedia("(max-width: 640px)");
+  const [shortPane, setShortPane] = useState(false);
+  // The same phone can show chat by itself or beneath a map. Measure the whole
+  // pane, not the message list, so collapsing the tray cannot cause a resize loop.
+  useEffect(() => {
+    const pane = streamRef.current?.parentElement;
+    if (!phone || props.docked || !pane || typeof ResizeObserver === "undefined") return;
+    const measure = () => setShortPane(pane.clientHeight < 490);
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    measure();
+    return () => observer.disconnect();
+  }, [phone, props.docked]);
   const [diceHidden, setDiceHidden] = useState<boolean>();
   const [tablesOpen, setTablesOpen] = useState(false);
   const canDrawTables = Boolean(props.canRollDice && props.canWrite);
@@ -105,7 +119,10 @@ function CampaignChatRail(props: ChatRailProps) {
   // A second full-height tray would leave no space to read the draw. Keep
   // the seat's manual dice preference when they collapse the table tools.
   const tablesExpanded = Boolean(tablesOpen && tables && props.onTableMutation && (props.canManageTables || (canDrawTables && tables.length)));
-  const trayHidden = (diceHidden ?? compact) || tablesExpanded;
+  const shortRail = compact || (phone && shortPane);
+  const replying = Boolean(props.replyTarget || props.replyAudience);
+  const autoHide = shortRail || (phone && (replying || Boolean(props.inlinePreview)));
+  const trayHidden = (diceHidden ?? autoHide) || tablesExpanded;
   const [diceActionStatus, setDiceActionStatus] = useState("");
   const [followingLatest, setFollowingLatest] = useState(true);
   const [unseenMessageCount, setUnseenMessageCount] = useState(0);
@@ -140,11 +157,11 @@ function CampaignChatRail(props: ChatRailProps) {
     } else if (added > 0) {
       setUnseenMessageCount((count) => count + added);
     }
-  }, [followingLatest, props.messages, trayHidden, tablesExpanded, props.concealedRollIds.size, Boolean(props.inlinePreview)]);
+  }, [followingLatest, props.messages, trayHidden, tablesExpanded, props.concealedRollIds.size, replying, Boolean(props.inlinePreview)]);
 
   const jumpToLatest = () => {
     const stream = streamRef.current;
-    if (stream) stream.scrollTo({ top: stream.scrollHeight, behavior: "smooth" });
+    if (stream) stream.scrollTo({ top: stream.scrollHeight, behavior: interfaceMotionReduced() ? "instant" : "smooth" });
     setFollowingLatest(true);
     setUnseenMessageCount(0);
   };
@@ -160,23 +177,32 @@ function CampaignChatRail(props: ChatRailProps) {
   };
 
   return (
-    <section className="chat-rail" aria-label="Chat" data-compact={props.docked || trayHidden || undefined}>
+    <section className="chat-rail" aria-label="Chat" data-compact={props.docked || trayHidden || undefined}
+      data-short-rail={shortRail || props.docked || undefined}>
       <div className="chat-presence-summary" aria-label="Campaign chat status">
         {props.localDemo ? <span>Local demo</span> : <>
-          <span><span className={`presence-dot presence-${props.connectionState}`} aria-hidden="true" /> {props.connectionState === "connected" ? "Table connected" : props.connectionState === "syncing" ? "Syncing table" : props.connectionState === "reconnecting" || props.connectionState === "connecting" ? "Reconnecting table" : "Table offline"}</span>
+          <span><span className={`presence-dot presence-${props.connectionState}`} aria-hidden="true" /> {props.connectionState === "connected" ? "Connected" : props.connectionState === "syncing" ? "Syncing table" : props.connectionState === "reconnecting" || props.connectionState === "connecting" ? "Reconnecting table" : "Table offline"}</span>
           {props.outbox && <TableOutboxStatus outbox={props.outbox} />}
-          <details className="chat-presence-disclosure">
-            <summary>{formatNumber(props.presences.length)} online</summary>
-            {props.presences.length === 0 ? <span>No participants are connected.</span> : (
-              <ul className="chat-presence-list" aria-label="Online campaign participants">
-                {props.presences.map((presence) => (
-                  <li key={presence.userId}>
-                    <strong>{presence.displayName}</strong>
-                    <span>{presence.activeSceneIds.map((id) => sceneNames.get(id) ?? "Visible scene").join(", ") || "Campaign lobby"}{presence.connectionCount > 1 ? ` · ${presence.connectionCount} connections` : ""}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+          <details className="chat-presence-disclosure" onKeyDown={(event) => {
+            if (event.key !== "Escape" || !event.currentTarget.open) return;
+            event.stopPropagation();
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector("summary")?.focus();
+          }}>
+            <summary>{formatNumber(props.presences.length)} online <ChevronDown size={13} aria-hidden="true" /></summary>
+            <div className="chat-presence-popup">
+              <span>{props.notificationPreference === "all" ? "All message alerts" : props.notificationPreference === "mentions" ? "Mention & whisper alerts" : "Alerts muted"}</span>
+              {props.presences.length === 0 ? <span>No participants are connected.</span> : (
+                <ul className="chat-presence-list" aria-label="Online campaign participants">
+                  {props.presences.map((presence) => (
+                    <li key={presence.userId}>
+                      <strong>{presence.displayName}</strong>
+                      <span>{presence.activeSceneIds.map((id) => sceneNames.get(id) ?? "Visible scene").join(", ") || "Campaign lobby"}{presence.connectionCount > 1 ? ` · ${presence.connectionCount} connections` : ""}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </details>
         </>}
         <div className="chat-layout-controls">
@@ -192,7 +218,6 @@ function CampaignChatRail(props: ChatRailProps) {
             {props.docked ? "Unpin chat" : "Pin chat"}
           </button>}
         </div>
-        {!props.docked && <span>{props.notificationPreference === "all" ? "All message alerts" : props.notificationPreference === "mentions" ? "Mention & whisper alerts" : "Alerts muted"}</span>}
         {!props.docked && <div className="chat-collections">
           {macros && <button type="button" className="card-deck-launcher" aria-haspopup="dialog" onClick={macros.open}>
             <Dices size={15} aria-hidden="true" /> Macros
@@ -221,10 +246,10 @@ function CampaignChatRail(props: ChatRailProps) {
           void runDiceAction("Rolling...", props.onRollDice);
         }}
       >
-        <Activity size={16} />
+        <Sigma size={16} aria-hidden="true" />
         <input aria-label="Dice formula" value={props.diceFormula} placeholder="1d20+5" onChange={(event) => props.setDiceFormula(event.target.value)} />
         <button className="icon-button" type="submit" title="Roll dice" aria-label="Roll dice" disabled={!props.canRollDice || !props.diceFormula.trim()}>
-          <Activity size={15} />
+          <Dices size={17} aria-hidden="true" />
         </button>
         <select aria-label="Dice roll visibility" value={props.diceVisibility} onChange={(event) => props.setDiceVisibility(event.target.value as DiceRoll["visibility"])}>
           <option value="public">Public</option>
@@ -253,7 +278,6 @@ function CampaignChatRail(props: ChatRailProps) {
               d{sides}
             </button>
           ))}
-          <span className="dice-tray-divider" aria-hidden="true" />
           {diceQuickPresets.map((preset) => (
             <button className="dice-chip dice-preset-chip" key={preset.id} type="button" title={preset.title} aria-label={preset.title} onClick={() => props.setDiceFormula(preset.formula)}>
               {preset.label}
@@ -262,7 +286,7 @@ function CampaignChatRail(props: ChatRailProps) {
           <button className="dice-chip dice-modifier-chip" type="button" title="Reduce the roll modifier by 1" aria-label="Reduce dice modifier by 1" onClick={() => props.setDiceFormula(adjustDiceModifier(props.diceFormula, -1))}>−1</button>
           <button className="dice-chip dice-modifier-chip" type="button" title="Increase the roll modifier by 1" aria-label="Increase dice modifier by 1" onClick={() => props.setDiceFormula(adjustDiceModifier(props.diceFormula, 1))}>+1</button>
           <button className={props.dice3dEnabled ? "dice-chip dice-3d-toggle active" : "dice-chip dice-3d-toggle"} type="button" title={props.dice3dEnabled ? "3D dice on; click for text-only rolling" : "Text-only rolling; click to enable 3D dice"} aria-label={props.dice3dEnabled ? "Use text-only dice" : "Enable 3D dice"} aria-pressed={props.dice3dEnabled} onClick={props.onToggleDice3d}>
-            <Dices size={13} aria-hidden="true" /> 3D
+            3D
           </button>
         </div>
         <div className="dice-formula-guidance">
@@ -276,7 +300,7 @@ function CampaignChatRail(props: ChatRailProps) {
         </div>
         {diceActionStatus && <p className="chat-action-status chat-dice-status" role="alert">{diceActionStatus}</p>}
       </form>
-      <div className="chat-rail-stream" aria-label="Chat messages" ref={streamRef} onScroll={(event) => {
+      <div className="chat-rail-stream" aria-label="Chat messages" role="region" tabIndex={0} ref={streamRef} onScroll={(event) => {
         const follows = chatStreamIsNearBottom(event.currentTarget);
         setFollowingLatest(follows);
         if (follows) setUnseenMessageCount(0);
@@ -315,44 +339,49 @@ export function ChatMessageItem(props: { campaignId: string; onDamageRoll?: Chat
   const recipientLabel = props.message.visibility === "whisper" ? props.message.recipientUserIds.map((recipientId) => props.memberNames.get(recipientId) ?? recipientId).join(", ") : "";
 
   return (
-    <article id={campaignSearchAnchorId("chat", props.message.id)} className={`chat-message chat-message-${messageKind}`} aria-label={`${titleCaseLabel(messageKind)} message`} tabIndex={-1}>
+    <article id={campaignSearchAnchorId("chat", props.message.id)} className={`chat-message chat-message-${messageKind}`}
+      data-visibility={props.message.visibility} aria-label={`${titleCaseLabel(messageKind)} message`} tabIndex={-1}>
       <header className="chat-message-header">
-        <span className="chat-author">{messageKind === "emote" ? `${author} ${props.message.body}` : author}</span>
-        <span className="chat-time">{formatDateTime(props.message.createdAt)}</span>
-        <span className={`chat-visibility chat-visibility-${props.message.visibility}`}>{chatVisibilityLabel(props.message.visibility)}</span>
-        {props.message.editedAt && <span className="chat-edited-label" title={`Edited ${formatDateTime(props.message.editedAt)}`}>edited</span>}
-        {props.message.moderationStatus && props.message.moderationStatus !== "open" && <span className="chat-visibility"><ShieldCheck size={12} aria-hidden="true" /> {props.message.moderationStatus === "follow_up" ? "Follow up" : "Reviewed"}</span>}
+        <div className="chat-byline">
+          <span className="chat-author" title={author}>{messageKind === "emote" ? `${author} ${props.message.body}` : author}</span>
+          <div className="chat-metadata">
+            <span className="chat-time">{formatDateTime(props.message.createdAt)}</span>
+            <span className={`chat-visibility chat-visibility-${props.message.visibility}`}>{chatVisibilityLabel(props.message.visibility)}</span>
+            {props.message.editedAt && <span className="chat-edited-label" title={`Edited ${formatDateTime(props.message.editedAt)}`}>edited</span>}
+            {props.message.moderationStatus && props.message.moderationStatus !== "open" && <span className="chat-visibility"><ShieldCheck size={12} aria-hidden="true" /> {props.message.moderationStatus === "follow_up" ? "Follow up" : "Reviewed"}</span>}
+          </div>
+        </div>
         <span className="chat-message-actions">
-          {props.onReplyToMessage && !props.rollConcealed && <button className="chat-message-action" type="button" aria-label={`Reply to message from ${author}`} title="Reply" onClick={() => props.onReplyToMessage?.(props.message)}><Reply size={12} /></button>}
-          {props.canEdit && !props.message.cardDeckId && !editing && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={() => { setEditBody(props.message.body); setEditing(true); }}><PencilLine size={12} /></button>}
-        </span>
-        {props.canModerate && (props.onDeleteMessage || props.onModerateMessage) && (
-          <ActionMenu label={"More actions for message from " + author} className="chat-message-action" onDismiss={() => setDeleteConfirmation(false)} trigger={<MoreHorizontal size={14} aria-hidden="true" />}>
-            {(close) => <>
-              {props.canModerate && props.onDeleteMessage && <button className="ghost-button small danger" type="button" role="menuitem" onClick={() => {
-                if (!deleteConfirmation) {
-                  setDeleteConfirmation(true);
-                  setModerationStatus("Select delete again to confirm.");
-                  return;
-                }
-                close();
-                setDeleteConfirmation(false);
-                setModerationStatus("Deleting...");
-                props.onDeleteMessage?.(props.message).catch((error) => setModerationStatus("Delete failed: " + errorMessage(error)));
-              }}><Trash2 size={12} /> {deleteConfirmation ? "Confirm delete" : "Delete"}</button>}
-              {props.canModerate && props.onModerateMessage && <>
-                <div role="separator" aria-label={"Moderation status for message from " + author} />
-                {(["open", "follow_up", "reviewed"] as const).map((status) => (
-                  <button className="ghost-button small" type="button" role="menuitemradio" key={status} aria-checked={(props.message.moderationStatus ?? "open") === status} onClick={() => {
-                    close();
-                    setModerationStatus("Saving moderation...");
-                    props.onModerateMessage?.(props.message, status).then(() => setModerationStatus("Moderation saved.")).catch((error) => setModerationStatus("Moderation failed: " + errorMessage(error)));
-                  }}>{status === "follow_up" ? "Follow up" : titleCaseLabel(status)}</button>
-                ))}
+          {props.onReplyToMessage && !props.rollConcealed && <button className="chat-message-action" type="button" aria-label={`Reply to message from ${author}`} title="Reply" onClick={() => props.onReplyToMessage?.(props.message)}><Reply size={15} /></button>}
+          {props.canEdit && !props.message.cardDeckId && !editing && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={() => { setEditBody(props.message.body); setEditing(true); }}><PencilLine size={15} /></button>}
+          {props.canModerate && (props.onDeleteMessage || props.onModerateMessage) && (
+            <ActionMenu label={"More actions for message from " + author} className="chat-message-action" onDismiss={() => setDeleteConfirmation(false)} trigger={<MoreHorizontal size={14} aria-hidden="true" />}>
+              {(close) => <>
+                {props.canModerate && props.onDeleteMessage && <button className="ghost-button small danger" type="button" role="menuitem" onClick={() => {
+                  if (!deleteConfirmation) {
+                    setDeleteConfirmation(true);
+                    setModerationStatus("Select delete again to confirm.");
+                    return;
+                  }
+                  close();
+                  setDeleteConfirmation(false);
+                  setModerationStatus("Deleting...");
+                  props.onDeleteMessage?.(props.message).catch((error) => setModerationStatus("Delete failed: " + errorMessage(error)));
+                }}><Trash2 size={12} /> {deleteConfirmation ? "Confirm delete" : "Delete"}</button>}
+                {props.canModerate && props.onModerateMessage && <>
+                  <div role="separator" aria-label={"Moderation status for message from " + author} />
+                  {(["open", "follow_up", "reviewed"] as const).map((status) => (
+                    <button className="ghost-button small" type="button" role="menuitemradio" key={status} aria-checked={(props.message.moderationStatus ?? "open") === status} onClick={() => {
+                      close();
+                      setModerationStatus("Saving moderation...");
+                      props.onModerateMessage?.(props.message, status).then(() => setModerationStatus("Moderation saved.")).catch((error) => setModerationStatus("Moderation failed: " + errorMessage(error)));
+                    }}>{status === "follow_up" ? "Follow up" : titleCaseLabel(status)}</button>
+                  ))}
+                </>}
               </>}
-            </>}
-          </ActionMenu>
-        )}
+            </ActionMenu>
+          )}
+        </span>
       </header>
       {replyMessage && (
         <div className="chat-reply-context" aria-label="Chat reply context">

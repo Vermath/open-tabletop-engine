@@ -58,7 +58,15 @@ test("a GM replies to a player privately and the phone keeps that audience throu
     await expect(draft(player)).toContainText("could make your draft public");
     await draft(player).getByRole("button", { name: "Keep reply" }).tap();
     await expect(composer(player)).toHaveValue(secret);
+    const showDice = player.getByRole("button", { name: "Show dice", exact: true });
+    await expect(showDice).toBeVisible();
+    expect(await player.getByLabel("Chat messages").evaluate((node) => node.clientHeight)).toBeGreaterThan(230);
     await capture(player, info, "phone-private-reply");
+    await showDice.tap();
+    await expect(draft(player)).toContainText("Whisper to Demo GM");
+    await expect(composer(player)).toHaveValue(secret);
+    await expect(player.getByRole("textbox", { name: "Dice formula" })).toBeInViewport();
+    await player.getByRole("button", { name: "Hide dice", exact: true }).tap();
     await phone.setOffline(true);
     await expect(player.getByRole("button", { name: "Outbox · Offline" })).toBeVisible();
     await composer(player).press("Enter");
