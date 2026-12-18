@@ -8,6 +8,13 @@ import { useDeviceDraft } from "./use-device-draft.js";
 
 type DraftKind = "chat" | "dice" | "deck" | "table" | "macro";
 
+export function tableControlsKey(seat?: CampaignMemberInfo) {
+  if (!seat?.permissions.includes("chat.read")) return;
+  const manage = seat.permissions.includes("campaign.update");
+  const play = seat.permissions.includes("dice.roll") && seat.permissions.includes("chat.write");
+  return devicePreferenceKeyForSeat("chat-controls", seat, manage ? "manage" : "read", play ? "play" : "watch");
+}
+
 export function tableDraftKey(kind: DraftKind, seat?: CampaignMemberInfo, ...parts: string[]) {
   if (!seat) return;
   const permissions = seat.permissions;

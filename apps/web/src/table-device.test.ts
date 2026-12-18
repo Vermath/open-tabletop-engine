@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { validDeckDraft } from "./card-deck-editor.js";
 import { validMacroDraft } from "./dice-macro-state.js";
 import { validTableDraft } from "./rollable-table-editor.js";
-import { plainDraft, storedDiceTray, tableDraftKey, validChatDraft, validDiceTray, validRecentDice } from "./table-device.js";
+import { plainDraft, storedDiceTray, tableControlsKey, tableDraftKey, validChatDraft, validDiceTray, validRecentDice } from "./table-device.js";
 import { activeTableSeat, devicePreferenceKeyForSeat, localDraftKeyForSeat, seatStorageScope } from "./table-seat.js";
 
 const timestamp = "2026-03-09T11:10:10.000Z";
@@ -24,6 +24,12 @@ describe("this seat's drafts", () => {
     expect(devicePreferenceKeyForSeat("dice-formulas", member)).toContain("otte:preference:dice-formulas:");
     expect(devicePreferenceKeyForSeat("dice-formulas", { ...member, active: false })).toBeUndefined();
     expect(devicePreferenceKeyForSeat("dice-formulas", { ...member, userId: "q" })).toBeUndefined();
+    const controls = tableControlsKey(member);
+    expect(controls).toContain("otte:preference:chat-controls:");
+    expect(tableControlsKey({ ...member, active: false })).toBeUndefined();
+    expect(tableControlsKey({ ...member, permissions: ["campaign.update"] })).toBeUndefined();
+    expect(tableControlsKey({ ...member, permissions: ["chat.read", "chat.write", "dice.roll"] })).not.toBe(controls);
+    expect(tableControlsKey({ ...member, createdAt: "new" })).not.toBe(controls);
     for (const kind of ["chat", "deck", "table", "macro", "dice"] as const) {
       const key = tableDraftKey(kind, member);
       expect(key).toBe(localDraftKeyForSeat(kind, member));

@@ -5,7 +5,9 @@ import type { CardDeckMutation } from "./card-deck-actions.js";
 import { CardDeckEditor } from "./card-deck-editor.js";
 import type { CardDeckPanelProps } from "./card-deck-launcher.js";
 import { CardTable } from "./card-deck-table.js";
+import { useDevicePreference } from "./device-preference.js";
 import { errorMessage } from "./sheet-format.js";
+import { choice, matchingChoice, openingDeck, validDeckChoice, type CollectionChoice } from "./table-collection-preferences.js";
 import "./card-deck.css";
 
 const messages: Record<CardDeckAction["type"], string> = {
@@ -17,15 +19,22 @@ const messages: Record<CardDeckAction["type"], string> = {
   "round.close": "Round closed", "round.resetScores": "Scores cleared",
 };
 
-export default function CardDeckDialog({ decks, members, canManage, canPlay, mutate, close, draftKey }: CardDeckPanelProps & { close(): void }) {
+export default function CardDeckDialog({ decks, members, canManage, canPlay, mutate, close, draftKey, choiceKey }: CardDeckPanelProps & { close(): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef(false);
-  const [selected, select] = useState(decks.find((deck) => deck.round)?.id ?? decks.find((deck) => deck.hand.length)?.id);
+  const [saved, remember, resetVersion] = useDevicePreference<CollectionChoice | null>(choiceKey, null, validDeckChoice);
+  const [opening, leaveOpening] = useState(() => openingDeck(decks, saved));
   const [editor, edit] = useState<CardDeck | "create" | undefined>(decks.length ? undefined : "create");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const deck = decks.find((item) => item.id === selected) ?? decks[0];
+  const selected = resetVersion ? saved : opening ?? saved ?? openingDeck(decks, null);
+  const deck = matchingChoice(decks, selected);
+
+  function select(value: CollectionChoice | null) {
+    leaveOpening(undefined);
+    remember(value && choice(value));
+  }
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -49,7 +58,9 @@ export default function CardDeckDialog({ decks, members, canManage, canPlay, mut
     try {
       await mutate(mutation, (deckId) => {
         applied = true;
-        select(mutation.kind === "delete" ? undefined : deckId);
+        if (mutation.kind === "delete") select(null);
+        else if (mutation.kind === "create") select({ id: deckId, visibility: mutation.input.visibility });
+        else if (mutation.action.type === "edit") select({ id: deckId, visibility: mutation.action.input.visibility });
         edit(undefined);
         setStatus(mutation.kind === "create" ? "Deck shuffled and ready" : mutation.kind === "delete" ? "Deck deleted" : messages[mutation.action.type]);
       });
@@ -62,7 +73,11 @@ export default function CardDeckDialog({ decks, members, canManage, canPlay, mut
     onCancel={(event) => { event.preventDefault(); close(); }}>
     <header className="deck-header">
       <h2><Spade size={20} fill="currentColor" aria-hidden="true" /> {editor === "create" ? "New deck" : editor ? "Edit deck" : "Card decks"}</h2>
-      {!editor && deck && <select aria-label="Campaign deck" value={deck.id} disabled={busy} onChange={(event) => { reset(); select(event.target.value); }}>
+      {!editor && decks.length > 0 && <select aria-label="Campaign deck" value={deck?.id ?? ""} disabled={busy} onChange={(event) => {
+        const next = decks.find((row) => row.id === event.target.value);
+        if (next) { reset(); select(next); }
+      }}>
+        {!deck && <option value="" disabled>Choose a deck</option>}
         {decks.map((item) => <option key={item.id} value={item.id}>{item.name}{item.round ? " · Blind round" : ""}{item.hand.length ? " · " + item.hand.length + " in hand" : ""}{item.visibility === "gm_only" ? " · GM" : ""}</option>)}
       </select>}
       {!editor && canManage && <div className="deck-line">
@@ -77,6 +92,6 @@ export default function CardDeckDialog({ decks, members, canManage, canPlay, mut
       cancel={() => decks.length ? reset() : close()} busy={busy} submit={submit} />
       : deck ? <CardTable key={deck.id + ":" + (deck.round?.phase ?? "table")} deck={deck} members={members} canManage={canManage} canPlay={canPlay} busy={busy} status={status}
           act={(action, expectedUpdatedAt = deck.updatedAt) => submit({ kind: "action", action, deckId: deck.id, expectedUpdatedAt })} />
-      : <p className="deck-empty" role="status">No decks in this campaign.</p>}
+      : <p className="deck-empty" role="status">{decks.length ? "Choose a deck to continue." : "No decks in this campaign."}</p>}
   </dialog>;
 }

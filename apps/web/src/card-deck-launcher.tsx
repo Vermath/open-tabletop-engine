@@ -10,6 +10,7 @@ const CardDeckDialog = lazy(() => import("./card-deck-dialog.js"));
 
 export type CardDeckPanelProps = {
   draftKey?: string;
+  choiceKey?: string;
   decks: CardDeck[];
   members: CampaignMemberInfo[];
   canManage: boolean;

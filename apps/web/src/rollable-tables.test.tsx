@@ -7,6 +7,7 @@ import { exportTablePreset, parseTablePreset } from "./rollable-table-preset.js"
 import { TablePreview } from "./rollable-table-preview.js";
 import { tableStarters } from "./rollable-table-starters.js";
 import { RollableTablesPanel } from "./rollable-tables-panel.js";
+import { choice, validTableChoice } from "./table-collection-preferences.js";
 import { maxPresetBytes, readPresetFile } from "./tabular-preset.js";
 
 const entry = (text: string, weight = 1) => ({ text, weight });
@@ -98,6 +99,43 @@ describe("weighted table preparation", () => {
 });
 
 describe("table views", () => {
+  it("restores a reviewed mix without auto-posting and blocks missing or reclassified tables", () => {
+    const primary = choice(publicTable), second = choice(secret);
+    const mix = { primary, setup: { mode: "Mix", second } };
+    expect(validTableChoice(mix)).toBe(true);
+    for (const setup of [
+      { mode: "Mix", second: secret }, { mode: "Mix", second, third: second }, { mode: "Mix", second: primary },
+      { mode: "Mix", third: second }, { mode: "Unique", count: 8 }, { mode: "One", second },
+      { mode: "Unique", count: 2, entries: [] }, { mode: "One", audience: "public" },
+    ]) expect(validTableChoice({ primary, setup })).toBe(false);
+    const mutate = vi.fn(), setItem = vi.fn();
+    const panel = (tables: RollableTable[], canManage = true) => renderToStaticMarkup(
+      <RollableTablesPanel choiceKey="picker" tables={tables} expanded onExpand={vi.fn()} canDraw canManage={canManage} mutate={mutate} />,
+    );
+    let saved = JSON.stringify(mix);
+    vi.stubGlobal("localStorage", { getItem: () => saved, setItem });
+    try {
+      const ready = panel([secret, publicTable]);
+      expect(ready).toContain("Draw GM only");
+      expect(ready).not.toContain("Draw to chat");
+      expect(ready).toContain("Second table");
+      for (const blocked of [
+        panel([publicTable]), panel([secret, publicTable], false), panel([publicTable, { ...secret, visibility: "public" }]),
+      ]) {
+        expect(blocked).toContain("Choose again before drawing");
+        expect(blocked).not.toContain("Draw to chat");
+      }
+      expect(panel([secret, publicTable], false)).not.toMatch(/Hidden|Never show|priv/);
+      const changed = panel([{ ...publicTable, visibility: "gm_only" }, secret]);
+      expect(changed).toContain("Choose a table to continue");
+      expect(changed).not.toMatch(/Draw to chat|Draw GM only/);
+      saved = JSON.stringify({ primary, setup: { mode: "Unique", count: 2 } });
+      expect(panel([secret, publicTable])).toContain("Different results");
+      expect(mutate).not.toHaveBeenCalled();
+      expect(setItem).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("omits private options and manager actions from a player's draw panel", () => {
     const panel = (canManage: boolean, canDraw: boolean) => renderToStaticMarkup(
       <RollableTablesPanel tables={[secret, publicTable]} expanded onExpand={vi.fn()} canDraw={canDraw} canManage={canManage} mutate={async () => undefined} />,

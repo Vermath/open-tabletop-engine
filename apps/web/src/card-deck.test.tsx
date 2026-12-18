@@ -9,6 +9,7 @@ import { CardDeckLauncher } from "./card-deck-launcher.js";
 import { exportCardPreset, maxPresetBytes, parseCardPreset, validCard } from "./card-deck-preset.js";
 import { storyCards, storyPrompts } from "./card-deck-stories.js";
 import { CardTable } from "./card-deck-table.js";
+import { choice, matchingChoice, openingDeck, validDeckChoice } from "./table-collection-preferences.js";
 
 const deck: CardDeck = {
   name: "Oracles", visibility: "public", allowPlayerDraw: false, back: "jade", id: "deck",
@@ -23,6 +24,23 @@ const player = {
 } as CampaignMemberInfo;
 
 describe("card art, seats and editor", () => {
+  it("remembers only the chosen deck reference, prefers live blind rounds and requires reselecting a reclassified deck", () => {
+    const alternative = { ...deck, id: "next", hand: [] };
+    const saved = choice(alternative);
+    expect(saved).toEqual({ id: "next", visibility: "public" });
+    expect(validDeckChoice(saved)).toBe(true);
+    expect(validDeckChoice(alternative)).toBe(false);
+    expect(validDeckChoice({ ...saved, hand: [] })).toBe(false);
+    expect(validDeckChoice({ ...saved, id: "A card name" })).toBe(false);
+    expect(openingDeck([alternative, deck], null)).toEqual(choice(deck));
+    expect(openingDeck([deck, alternative], saved)).toEqual(saved);
+    const active = { ...deck, round: { phase: "choosing" as const, prompt: "Where?", answerCount: 0 } };
+    expect(openingDeck([alternative, active], saved)).toEqual(choice(deck));
+    expect(matchingChoice([deck], saved)).toBeUndefined();
+    expect(matchingChoice([{ ...alternative, visibility: "gm_only" }], saved)).toBeUndefined();
+    expect(matchingChoice([deck, alternative], saved)).toBe(alternative);
+  });
+
   it("renders only eligible blind round controls, private choices and the one named favorite", () => {
     const render = (round: CardDeck["round"], canManage = false, canPlay = true) => renderToStaticMarkup(
       <CardTable deck={{ ...deck, round }} members={[player]} busy={false} canManage={canManage} canPlay={canPlay} status="" act={vi.fn()} />

@@ -17,6 +17,8 @@ If someone removes the original message or a recipient loses access, chat keeps 
 
 ## Recover a draft
 
+**Show dice** and **Hide dice** remember your choice separately for short chat panes, full phone chat and wide layouts. Opening rollable tables or making room for a phone reply temporarily hides the tray. In **Account → On this device**, clear **View and play settings** to reset the tray layout, recent public formulas and your deck and table selections.
+
 Unsent plain public text returns after a reload on the same device, account, campaign and seat. Check the restored text before sending. Opening chat never posts a draft or rolls bracketed dice. Clearing the text or sending it removes the saved draft.
 
 Replies, slash commands, whispers and GM notes stay in the open editor until you send or clear them. Adding a reply or command removes the public draft from device storage. Even if you then remove a private command prefix, the text stays in memory until you clear or send it. Confirm the named recipients again before sending. The outbox separately protects explicit sends during a connection loss.

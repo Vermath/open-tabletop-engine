@@ -5,6 +5,7 @@ import { publicDamageRoll } from "./damage-prefill.js";
 import { TableOutboxStatus } from "./table-outbox-status.js";
 import type { TableOutbox } from "./table-outbox.js";
 import type { DeviceDraftStatus } from "./use-device-draft.js";
+import { useDevicePreference } from "./device-preference.js";
 import { EmptyState } from "./workspace-states.js";
 import type { CardDeck, ChatMessage, DiceRoll, RollableTable } from "@open-tabletop/core";
 import { Check, ChevronDown, Dices, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Sigma, Trash2, X } from "lucide-react";
@@ -34,6 +35,7 @@ export type ChatRailProps = {
   onPin?(): void;
   onExportHistory?(format: ChatExportFormat): Promise<void>;
   tables?: RollableTable[];
+  tableControlsKey?: string;
   tableDraftKey?: string;
   cardDecks?: CardDeck[];
   deckDraftKey?: string;
@@ -118,7 +120,6 @@ function CampaignChatRail(props: ChatRailProps) {
     measure();
     return () => observer.disconnect();
   }, [phone, props.docked]);
-  const [diceHidden, setDiceHidden] = useState<boolean>();
   const [tablesOpen, setTablesOpen] = useState(false);
   const canDrawTables = Boolean(props.canRollDice && props.canWrite);
   const tables = props.tables?.filter((table) => table.campaignId === props.campaignId && (props.canManageTables || table.visibility === "public"));
@@ -127,8 +128,15 @@ function CampaignChatRail(props: ChatRailProps) {
   const tablesExpanded = Boolean(tablesOpen && tables && props.onTableMutation && (props.canManageTables || (canDrawTables && tables.length)));
   const shortRail = compact || (phone && shortPane);
   const replying = Boolean(props.replyTarget || props.replyAudience);
-  const autoHide = shortRail || (phone && (replying || Boolean(props.inlinePreview)));
-  const trayHidden = (diceHidden ?? autoHide) || tablesExpanded;
+  const controls = props.tableControlsKey;
+  const trayKey = !props.docked && controls ? controls + ":tray:" + (shortRail ? "short" : phone ? "phone" : "wide") : undefined;
+  const [diceHidden, setDiceHidden, trayReset] = useDevicePreference<boolean | undefined>(trayKey, undefined,
+    (value): value is boolean => typeof value === "boolean");
+  const composing = phone && (replying || Boolean(props.inlinePreview));
+  const [revealDice, setRevealDice] = useState(false);
+  // Opening odds or making room for a phone reply never rewrites a layout preference.
+  useEffect(() => setRevealDice(false), [composing, trayKey, trayReset]);
+  const trayHidden = tablesExpanded || (!revealDice && (composing || (diceHidden ?? shortRail)));
   const [diceActionStatus, setDiceActionStatus] = useState("");
   const [followingLatest, setFollowingLatest] = useState(true);
   const [unseenMessageCount, setUnseenMessageCount] = useState(0);
@@ -216,7 +224,8 @@ function CampaignChatRail(props: ChatRailProps) {
             onClick={macros.open}><Dices size={14} aria-hidden="true" /> Macros</button>}
           {!props.docked && <button className="ghost-button small" type="button" aria-expanded={!trayHidden} onClick={() => {
             setTablesOpen(false);
-            setDiceHidden(!trayHidden);
+            setRevealDice(trayHidden && composing);
+            if (!composing) setDiceHidden(!trayHidden);
           }}>
             <Dices size={14} aria-hidden="true" />{trayHidden ? "Show dice" : "Hide dice"}
           </button>}
@@ -236,12 +245,13 @@ function CampaignChatRail(props: ChatRailProps) {
               article?.focus({ preventScroll: true });
               article?.scrollIntoView({ block: "center" });
             }} />}
-          {tables && props.onTableMutation && <RollableTablesPanel key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables)])}
-            expanded={tablesExpanded} onExpand={setTablesOpen} tables={tables} draftKey={props.tableDraftKey}
+          {tables && props.onTableMutation && <RollableTablesPanel key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables), controls])}
+            expanded={tablesExpanded} onExpand={setTablesOpen} tables={tables} draftKey={props.tableDraftKey} choiceKey={controls && controls + ":table"}
             canManage={Boolean(props.canManageTables)} canDraw={canDrawTables} mutate={props.onTableMutation} />}
-          {props.cardDecks && props.onCardDeckMutation && <CardDeckLauncher key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables), props.canRollDice, props.canWrite])}
+          {props.cardDecks && props.onCardDeckMutation && <CardDeckLauncher key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables), props.canRollDice, props.canWrite, controls])}
             decks={props.cardDecks.filter((deck) => deck.campaignId === props.campaignId && deck.viewerUserId === props.currentUserId && (props.canManageTables || deck.visibility === "public"))}
-            draftKey={props.deckDraftKey} members={props.members} canManage={Boolean(props.canManageTables)} canPlay={Boolean(props.canRollDice && props.canWrite)} mutate={props.onCardDeckMutation} />}
+            draftKey={props.deckDraftKey} choiceKey={controls && controls + ":deck"} members={props.members}
+            canManage={Boolean(props.canManageTables)} canPlay={Boolean(props.canRollDice && props.canWrite)} mutate={props.onCardDeckMutation} />}
         </div>}
       </div>
       <form
@@ -303,7 +313,7 @@ function CampaignChatRail(props: ChatRailProps) {
         <div className="dice-formula-guidance">
           <p role="status" aria-live="polite">{diceFormulaRangeLabel(props.diceFormula)}</p>
           {!props.docked && <DiceOddsLauncher key={JSON.stringify([props.campaignId, props.currentUserId])}
-            formula={props.diceFormula} onApply={props.setDiceFormula} onReveal={() => { setTablesOpen(false); setDiceHidden(false); }} />}
+            formula={props.diceFormula} onApply={props.setDiceFormula} onReveal={() => { setTablesOpen(false); setRevealDice(true); }} />}
           <details>
             <summary>Dice notation</summary>
             <p><code>6d10&gt;=8</code> counts kept dice showing 8 or higher. <code>3d6&lt;=2</code> counts 2 or lower. <code>4dF</code> rolls four Fate dice (−1, 0, +1).</p>

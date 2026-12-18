@@ -10,7 +10,7 @@ import type { MacroControls } from "./dice-macro-state.js";
 import { submitTableMutation } from "./rollable-table-actions.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { downloadBlob, titleCaseLabel } from "./sheet-format.js";
-import { plainDraft, tableDraftKey, useDiceFormulas, validChatDraft, type ChatDraft } from "./table-device.js";
+import { plainDraft, tableControlsKey, tableDraftKey, useDiceFormulas, validChatDraft, type ChatDraft } from "./table-device.js";
 import type { TableOutbox } from "./table-outbox.js";
 import type { OutboundAction } from "./table-outbox-store.js";
 import { useDeviceDraft } from "./use-device-draft.js";
@@ -233,7 +233,8 @@ export function useTableChat(options: TableChatOptions) {
 
   const rail = {
     command, replyTarget, replyAudience, commandAudience, inlinePreview, savedDiceFormulas, recentDiceCount,
-    chatDraftStatus: device.status, deckDraftKey: tableDraftKey("deck", seat), tableDraftKey: tableDraftKey("table", seat),
+    chatDraftStatus: device.status, tableControlsKey: tableControlsKey(seat),
+    deckDraftKey: tableDraftKey("deck", seat), tableDraftKey: tableDraftKey("table", seat),
     setCommand: (text) => updateComposer({ command: text }),
     onReplyToMessage: (message) => {
       if (command.trim() && replyAudience && message.id !== replyId) return setStatus("Finish or clear your private reply first.");
