@@ -46,7 +46,7 @@ import { combatTurnCombatant } from "./combat-panel.js";
 import { DeclarativeActorSheet } from "./declarative-actor-sheet.js";
 import type { ActorActionCommitOptions } from "./workspace-types.js";
 
-type ActorSheetResponse = DeclarativeSheet | { kind?: undefined; quickRolls?: ActorSheetQuickRoll[]; data?: Record<string, unknown> };
+type ActorSheetResponse = DeclarativeSheet | { kind?: undefined; actorUpdatedAt?: string; quickRolls?: ActorSheetQuickRoll[]; data?: Record<string, unknown> };
 const bundledActorSheetSystems = new Set(["dnd-5e-srd", "generic-fantasy", "stellar-frontiers", "mystic-noir"]);
 
 type RulesSaveOutcome = "success" | "failure";
@@ -226,25 +226,29 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
   const [damagePending, setDamagePending] = useState(false);
   useEffect(() => { setHpReduction(undefined); }, [props.currentUserId, props.campaignId, props.scene?.id, props.actor?.id]);
   const [purchaseQuantities, setPurchaseQuantities] = useState<Record<string, number>>({});
-  const [serverStatistics, setCoreStatistics] = useState<{ actorId: string; stats: ActorCoreStatistics } | undefined>();
   const demoActor = props.onDemoCheck && isVaultDemoActor(props.actor) ? props.actor : undefined;
   const demoChecks = demoActor && vaultDemoChecks(demoActor);
-  const coreStatistics = demoActor
-    ? { actorId: demoActor.id, stats: actorCoreStatistics({ data: demoActor.data, quickRolls: demoChecks }, { actorType: demoActor.type }) }
-    : serverStatistics;
   function rollStatistic(rollId: string) {
     if (!demoActor) return props.useActorAction(rollId, { consumeResources: false });
     const check = demoChecks?.find((item) => item.id === rollId);
     if (check) void tokenAction.runAction(check.label, () => props.onDemoCheck!(check.formula, demoActor.name + " · " + check.label));
   }
   const [coreStatisticsLoading, setCoreStatisticsLoading] = useState(false);
-  const [runtimeSheet, setRuntimeSheet] = useState<{ scope: string; sheet: ActorSheetResponse }>();
+  const [runtimeSheet, setRuntimeSheet] = useState<{
+    scope: string; sheet: ActorSheetResponse; statistics?: { actorId: string; stats: ActorCoreStatistics };
+  }>();
   const [sheetError, setSheetError] = useState("");
   const [sheetRefresh, setSheetRefresh] = useState(0);
   const actorSheetScope = JSON.stringify([props.campaignId, props.currentUserId, props.actor?.id, props.actor?.systemId]);
   const actorSheetScopeRef = useRef(actorSheetScope);
   actorSheetScopeRef.current = actorSheetScope;
-  const currentSheet = runtimeSheet?.scope === actorSheetScope ? runtimeSheet.sheet : undefined;
+  const boundSheet = runtimeSheet?.scope === actorSheetScope &&
+    (runtimeSheet.sheet.kind === "declarative-v1" || !runtimeSheet.sheet.actorUpdatedAt || runtimeSheet.sheet.actorUpdatedAt === props.actor?.updatedAt)
+    ? runtimeSheet : undefined;
+  const currentSheet = boundSheet?.sheet;
+  const coreStatistics = demoActor
+    ? { actorId: demoActor.id, stats: actorCoreStatistics({ data: demoActor.data, quickRolls: demoChecks }, { actorType: demoActor.type }) }
+    : boundSheet?.statistics;
   const standardSheet = Boolean(props.actor && bundledActorSheetSystems.has(props.actor.systemId) && currentSheet?.kind !== "declarative-v1");
   const actionDraftScopeKey = actorActionDraftScopeKey({ campaignId: props.campaignId, actorId: props.actor?.id ?? "", sceneId: props.scene?.id, combatId: props.combat?.id });
   const [storedActionDraft, setStoredActionDraft] = useState(() => initialActorActionDraft(actionDraftScopeKey, props.actor?.id ?? ""));
@@ -322,7 +326,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
   const actionContinuationSelectionRequired = availableActionContinuations.length > 1 && !selectedActionContinuation;
   const resourceScope = JSON.stringify([props.currentUserId, actionDraftScopeKey, selectedPreviewAction?.rollId, selectedActionContinuationId]);
   const resourcePlan = actorActionResourcePlan(props.actor, previewActorItems, selectedPreviewAction?.rollId, actionConsumeResources,
-    resourceDraft?.scope === resourceScope ? resourceDraft.value : undefined, selectedActionContinuation);
+    resourceDraft?.scope === resourceScope ? resourceDraft.value : undefined, selectedActionContinuation,
+    actorQuickRolls?.find((roll) => roll.id === selectedPreviewAction?.rollId));
   const actionPreviewFingerprint = props.actor && selectedPreviewAction && !actionContinuationSelectionRequired && !resourcePlan.problem
     ? createActionPreviewFingerprint({
         campaignId: props.campaignId,
@@ -488,7 +493,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
     .join("|");
   useEffect(() => {
     if (demoActor || !coreStatisticsActorId || !coreStatisticsSystemId) {
-      setCoreStatistics(undefined);
+      setRuntimeSheet(undefined);
       setCoreStatisticsLoading(false);
       return;
     }
@@ -501,20 +506,23 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
       { signal: controller.signal }
     )
       .then(async (sheet) => {
-        if (sheet.kind === "declarative-v1" && sheet.actorUpdatedAt !== coreStatisticsActorRevision) {
+        // A condition or an Undo may have landed between the realtime event and this read.
+        // Pair quick rolls with the actor revision the server actually used.
+        if (sheet.actorUpdatedAt && sheet.actorUpdatedAt !== coreStatisticsActorRevision) {
           const actor = await apiGet<Actor>(`/api/v1/actors/${encodeURIComponent(coreStatisticsActorId)}`, { signal: controller.signal });
           if (cancelled || actorSheetScopeRef.current !== actorSheetScope) return;
           props.onActorUpdated?.(actor);
         }
         if (cancelled || actorSheetScopeRef.current !== actorSheetScope) return;
-        setRuntimeSheet({ scope: actorSheetScope, sheet });
-        setCoreStatistics(sheet.kind === "declarative-v1" || !bundledActorSheetSystems.has(coreStatisticsSystemId) ? undefined : { actorId: coreStatisticsActorId, stats: actorCoreStatistics(sheet, { actorType: coreStatisticsActorType }) });
+        const statistics = sheet.kind === "declarative-v1" || !bundledActorSheetSystems.has(coreStatisticsSystemId)
+          ? undefined : { actorId: coreStatisticsActorId, stats: actorCoreStatistics(sheet, { actorType: coreStatisticsActorType }) };
+        setRuntimeSheet({ scope: actorSheetScope, sheet, statistics });
         setCoreStatisticsLoading(false);
       })
       .catch((error) => {
         if (cancelled || actorSheetScopeRef.current !== actorSheetScope) return;
         setSheetError(error instanceof Error ? error.message : String(error));
-        setCoreStatistics(undefined);
+        setRuntimeSheet((state) => state?.sheet.kind === "declarative-v1" ? state : undefined);
         setCoreStatisticsLoading(false);
       });
     return () => {
@@ -1251,6 +1259,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
       {standardSheet && sheetView === "stats" && (
         <section className="operator-section" aria-label="Actor stats sheet">
           {coreStatisticsLoading && !coreStatistics && <div className="empty-state compact">Loading core statistics...</div>}
+          {sheetError && <div className="admin-status" role="alert">{sheetError} <button className="ghost-button small" type="button" onClick={() => setSheetRefresh((value) => value + 1)}>Retry sheet</button></div>}
           {coreStatistics?.actorId === props.actor.id && (
             <CoreStatisticsSection
               stats={coreStatistics.stats}

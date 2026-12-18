@@ -2,6 +2,7 @@ import type { Actor, DiceRoll, DndControlledCreatureActionHandoff, DndRulesMutat
 import type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
 import { useRef, useState, type RefObject } from "react";
 import { apiPost } from "./api.js";
+import { mergeActorChanges } from "./realtime-snapshot-delta.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { systemRollId } from "./system-actions.js";
 import type { TypedDamageApplyResult } from "./typed-damage-card.js";
@@ -137,8 +138,7 @@ export function useActorActions(options: ActorActionOptions) {
           }
           const updatedActors = used.updatedActors && used.updatedActors.length > 0 ? used.updatedActors : used.actor ? [used.actor] : [];
           if (updatedActors.length > 0) {
-            const updates = new Map(updatedActors.map((updatedActor) => [updatedActor.id, updatedActor]));
-            setSnapshot((current) => ({ ...current, actors: current.actors.map((currentActor) => updates.get(currentActor.id) ?? currentActor) }));
+            setSnapshot((current) => mergeActorChanges(current, { actors: updatedActors }));
           }
           const undo = used.undo;
           if (undo) setLastDndRulesUndo(undo);
@@ -164,14 +164,7 @@ export function useActorActions(options: ActorActionOptions) {
       }, { idempotencyKey: `dnd-rules-undo:${undo.mutationId}` });
       if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
       dismissToastAction(undo.mutationId);
-      const actors = new Map(result.actors.map((actor) => [actor.id, actor]));
-      const items = new Map(result.items.map((item) => [item.id, item]));
-      setSnapshot((current) => ({
-        ...current,
-        actors: current.actors.map((actor) => actors.get(actor.id) ?? actor),
-        items: current.items.map((item) => items.get(item.id) ?? item),
-        combats: result.combat ? current.combats.map((combat) => combat.id === result.combat!.id ? result.combat! : combat) : current.combats
-      }));
+      setSnapshot((current) => mergeActorChanges(current, result));
       setLastDndRulesUndo((current) => current?.mutationId === undo.mutationId ? undefined : current);
       setStatus("Last D&D rules change undone");
     } catch (error) {

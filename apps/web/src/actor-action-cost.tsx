@@ -41,7 +41,9 @@ export function ActorActionCost({ plan, consume, disabled, onChange }: {
           onChange={(event) => onChange(event.currentTarget.value)} />
       </label>
     )}
-    {control.kind !== "fixed" && (
+    {plan.input.ritualCast ? (
+      <div id={hint} className="actor-cost-hint" role="status">Allow 10 extra minutes. Check material costs with the GM.</div>
+    ) : control.kind !== "fixed" && (
       <div id={hint} className="actor-cost-hint" role="status">
         {problem ? <span className="actor-cost-warning">{problem}</span>
           : !consume ? <span>Resource use is off. No points or slots will be spent.</span>

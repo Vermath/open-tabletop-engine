@@ -1073,7 +1073,7 @@ export interface CampaignSystemBindingResult {
   binding: SystemManifestIdentity;
 }
 
-export type SystemActorSheet = (Record<string, unknown> & { kind?: undefined }) | DeclarativeActorSheet;
+export type SystemActorSheet = (Record<string, unknown> & { kind?: undefined; actorUpdatedAt?: string }) | DeclarativeActorSheet;
 
 export interface DeclarativeActionResult {
   roll: DiceRoll;
@@ -2178,7 +2178,11 @@ export interface SystemActorRollResult {
   chat?: ChatMessage;
   chatMessages?: ChatMessage[];
   quickRoll?: Record<string, unknown>;
-  usage?: Record<string, unknown>;
+  usage?: Record<string, unknown> & {
+    slotLevel?: number;
+    slotPool?: "spellSlots" | "pactSlots";
+    ritualCast?: boolean;
+  };
   effect?: Record<string, unknown>;
   effects?: Array<Record<string, unknown>>;
   resolution?: Record<string, unknown>;

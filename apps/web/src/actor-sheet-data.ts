@@ -677,12 +677,13 @@ export function dnd5eSrdActionOptions(actor: Actor, items: Item[], quickRolls?: 
   // Some utility spells have no dice formula. Use the SDK's effect rolls
   // instead of mirroring its lengthy list of supported effect properties.
   if (quickRolls) {
-    const available = new Set(items.filter((item) => item.type === "spell" && dnd5eSrdItemActionIsAvailable(actor, item))
-      .map((item) => item.id));
+    const available = new Map(items.filter((item) => item.type === "spell").map((item) => [item.id, item]));
     for (const roll of quickRolls) {
       const metadata = recordValue(roll.metadata);
       const source = stringValue(metadata.sourceItemId);
-      if (!source || !available.has(source) || options.has(roll.id) || roll.id !== "spell-" + source + "-effect" || metadata.sourceItemType !== "spell") continue;
+      const item = source ? available.get(source) : undefined;
+      if (!item || !dnd5eSrdItemActionIsAvailable(actor, item, metadata.ritualCastable === true) || options.has(roll.id) ||
+          roll.id !== "spell-" + source + "-effect" || metadata.sourceItemType !== "spell") continue;
       const details = [roll.formula === "0" ? undefined : roll.formula, stringValue(metadata.range), stringValue(metadata.duration)];
       options.set(roll.id, { rollId: roll.id, label: roll.label, description: details.filter(Boolean).join(" · ") || "Spell effect" });
     }
@@ -1986,11 +1987,11 @@ export function actorActionDescriptionWithBonus(description: string, bonus: numb
 }
 
 
-export function dnd5eSrdItemActionIsAvailable(actor: Actor, item: Item): boolean {
+export function dnd5eSrdItemActionIsAvailable(actor: Actor, item: Item, ritualAvailable = false): boolean {
   if (item.actorId !== actor.id || item.campaignId !== actor.campaignId || item.systemId !== actor.systemId) return false;
   const data = recordValue(item.data);
   if (numericValue(data.minimumCharacterLevel, 0) > dnd5eSrdCharacterLevel(actor)) return false;
-  if (item.type === "spell" && data.prepared === false) return false;
+  if (item.type === "spell" && data.prepared === false && !ritualAvailable) return false;
   const requiresAttunement = data.requiresAttunement === true || Boolean(stringValue(data.attunementRequirement));
   if (!requiresAttunement) return true;
   const attunement = recordValue(actor.data.attunement);

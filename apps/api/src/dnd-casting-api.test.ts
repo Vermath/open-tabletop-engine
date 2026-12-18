@@ -44,6 +44,7 @@ describe("reviewed D&D spellcasting choices", () => {
       expect(alarm.data).toMatchObject({ prepared: false, inSpellbook: true, ritual: true });
       const rollId = "spell-" + alarm.id + "-effect";
       const sheet = await api.sheet();
+      expect(sheet.json().actorUpdatedAt).toBe(actor.updatedAt);
       expect(sheet.json().quickRolls).toContainEqual(expect.objectContaining({ id: rollId, metadata: expect.objectContaining({ ritualCastable: true }) }));
       const unavailable = await api.preview({ rollId });
       expect(unavailable.json().resolution.blocked).toMatchObject({ code: "spell_not_prepared" });

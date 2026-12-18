@@ -1,5 +1,6 @@
 import type { Actor, Item } from "@open-tabletop/core";
 import type { ActionPreviewContinuationTicket } from "./action-preview-state.js";
+import type { ActorSheetQuickRoll } from "./actor-sheet-data.js";
 import { dnd5eSrdActorClassLevels } from "./dnd-class-levels.js";
 import { numericValue, recordValue, stringValue } from "./sheet-format.js";
 
@@ -9,6 +10,8 @@ export interface ActorActionResourceInput {
   spellSlotLevel?: number;
   useFreeResource?: boolean;
   resourceAmount?: number;
+  ritualCast?: boolean;
+  usePactSlot?: boolean;
 }
 
 export interface ActorResourceDraft {
@@ -56,16 +59,16 @@ function pool(value: unknown): Pool | undefined {
 
 /** Only the selected spell's own controls are eligible. Item IDs can contain
  * hyphens and share prefixes with other IDs. Match the entire action suffix. */
-function actionSpell(actor: Actor, items: Item[], rollId: string): Item | undefined {
+function actionSpell(actor: Actor, items: Item[], rollId: string, ritual: boolean): Item | undefined {
   if (!rollId.startsWith("spell-")) return;
   return items.find((item) => item.type === "spell" && item.systemId === actor.systemId &&
-    item.actorId === actor.id && item.campaignId === actor.campaignId && item.data.prepared !== false &&
+    item.actorId === actor.id && item.campaignId === actor.campaignId && (item.data.prepared !== false || ritual) &&
     ["attack", "damage", "healing", "effect", "secondary-damage"].some((suffix) => rollId === "spell-" + item.id + "-" + suffix));
 }
 
 export function actorActionResourcePlan(
   actor: Actor | undefined, items: Item[], rollId: string | undefined, consume: boolean, value?: string,
-  continuation?: ActionPreviewContinuationTicket
+  continuation?: ActionPreviewContinuationTicket, quickRoll?: ActorSheetQuickRoll
 ): ActorResourcePlan {
   const empty = { input: {} };
   if (!actor || actor.systemId !== "dnd-5e-srd" || !rollId) return empty;
@@ -82,7 +85,9 @@ export function actorActionResourcePlan(
       ...(!valid ? { problem: "Choose a whole number of points from 1 to " + max + "." } : {})
     };
   }
-  const spell = actionSpell(actor, items, rollId);
+  const metadata = quickRoll?.id === rollId ? quickRoll.metadata : undefined;
+  const ritual = metadata?.ritualCastable === true;
+  const spell = actionSpell(actor, items, rollId, ritual);
   const feature = featureCosts.get(rollId);
   if (!spell && !feature) return empty;
   const data = recordValue(spell?.data);
@@ -101,12 +106,16 @@ export function actorActionResourcePlan(
   if (data.noSpellSlotRequired === true || data.atWill === true) {
     return { input: {}, concentration, control: { kind: "fixed", label: "Level " + base + " · no slot" } };
   }
+  if (spell && ritual && data.prepared === false) return {
+    input: { ritualCast: true }, concentration,
+    control: { kind: "fixed", label: "Spellbook ritual · no slot" }
+  };
   const choices: Cost[] = [];
   const slots = recordValue(actor.data.spellSlots);
   const classes = dnd5eSrdActorClassLevels(actor);
-  const pact = spell && classes.some((entry) => entry.className === "Warlock") &&
-    (classes.length === 1 || Object.keys(slots).length === 0);
-  if (pact) {
+  const warlock = spell && classes.some((entry) => entry.className === "Warlock");
+  const pactOnly = warlock && (classes.length === 1 || Object.keys(slots).length === 0);
+  if (pactOnly) {
     // Do not invent a slot-level choice for fixed Pact Magic casting.
     const pactSlots = classes.length === 1 ? slots : recordValue(actor.data.pactSlots);
     const levels = Object.keys(pactSlots).filter((key) => /^level[1-9]$/.test(key) && pool(pactSlots[key]));
@@ -126,6 +135,16 @@ export function actorActionResourcePlan(
         pool: available, input: { spellSlotLevel: level }
       });
     }
+  }
+  const pactLevel = metadata?.pactSlotLevel;
+  if (warlock && !pactOnly && typeof pactLevel === "number" && Number.isInteger(pactLevel) && pactLevel >= base && pactLevel <= 5) {
+    choices.push({
+      value: "pact", label: "Pact Magic · Level " + pactLevel,
+      pool: pool(recordValue(actor.data.pactSlots)["level" + pactLevel]), input: { usePactSlot: true }
+    });
+  }
+  if (spell && ritual) {
+    choices.push({ value: "ritual", label: "Spellbook ritual · no slot", input: { ritualCast: true } });
   }
   const free = feature?.key ?? stringValue(data.freeCastResource) ?? stringValue(data.speciesSpellResource);
   if (free) {

@@ -10210,7 +10210,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!actor) return notFound(reply, "System actor not found");
     if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
     const sheet = systemSheetForStore(store, actor, actorItems(store, actor));
-    return "kind" in sheet && sheet.kind === "declarative-v1" ? sheet : { systemId: request.params.systemId, ...sheet };
+    return "kind" in sheet && sheet.kind === "declarative-v1" ? sheet : { systemId: request.params.systemId, ...sheet, actorUpdatedAt: actor.updatedAt };
   });
 
   app.post<{ Params: { campaignId: string; systemId: string; actorId: string }; Body: SystemActorRollBody }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/roll", async (request, reply) => {

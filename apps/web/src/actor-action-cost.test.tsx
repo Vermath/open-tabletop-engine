@@ -86,6 +86,50 @@ describe("actor sheet casting costs", () => {
     expect(actorActionResourcePlan({ ...actor, systemId: "generic-fantasy" }, [healing], action, true).control).toBeUndefined();
   });
 
+  it("offers the exact multiclass Pact Magic level on attack and damage rolls only when the sheet authorizes it", () => {
+    const caster = { ...actor, data: { ...actor.data,
+      classes: [{ className: "Wizard", level: 2 }, { className: "Warlock", level: 3 }],
+      spellSlots: { level1: { current: 2, max: 3 } }, pactSlots: { level2: { current: 1, max: 2 } }
+    } };
+    const orb = spell("chromatic-orb");
+    const rolls = dnd5eSrdSheet(caster, [orb]).quickRolls;
+    for (const suffix of ["attack", "damage"]) {
+      const id = "spell-chromatic-orb-" + suffix;
+      const roll = rolls.find((candidate) => candidate.id === id);
+      expect(roll?.metadata?.pactSlotLevel).toBe(2);
+      const pact = actorActionResourcePlan(caster, [orb], id, true, "pact", undefined, roll);
+      expect(render(pact)).toContain("Pact Magic · Level 2 · 1/2 left");
+      expect(pact.input).toEqual({ usePactSlot: true });
+      expect(actorActionRequest(id, timestamp, { consumeResources: true, ...pact.input }, "public")).toMatchObject({ usePactSlot: true });
+      const stale = actorActionResourcePlan(caster, [orb], id, true, "pact");
+      expect(stale.problem).toContain("changed");
+      expect(stale.input).toEqual({});
+    }
+  });
+
+  it("allows a spellbook ritual without preparing it and keeps a prepared spell's normal casting option", () => {
+    const wizard = { ...actor, data: { ...actor.data, class: "Wizard", spellcasting: { spellbookSpells: ["alarm", "detect-magic"] } } };
+    const book = { inSpellbook: true, spellSources: [{ kind: "class", className: "Wizard" }] };
+    const alarm = spell("alarm", { ...book, prepared: false, compendiumId: "alarm" });
+    const detect = spell("detect-magic", { ...book, compendiumId: "detect-magic" });
+    const items = [alarm, detect];
+    const rolls = dnd5eSrdSheet(wizard, items).quickRolls;
+    const options = actorActionOptions(wizard, items, rolls);
+    const id = "spell-alarm-effect";
+    const preparedId = "spell-detect-magic-effect";
+    expect(options.map((option) => option.rollId)).toContain(id);
+    expect(actorActionOptions(wizard, items).map((option) => option.rollId)).not.toContain(id);
+    const ritual = actorActionResourcePlan(wizard, items, id, true, undefined, undefined, rolls.find((roll) => roll.id === id));
+    expect(ritual.input).toEqual({ ritualCast: true });
+    expect(render(ritual)).toContain("Spellbook ritual · no slot");
+    expect(render(ritual)).not.toContain("<select");
+    const quick = rolls.find((roll) => roll.id === preparedId);
+    expect(actorActionResourcePlan(wizard, items, preparedId, true, undefined, undefined, quick).input).toEqual({ spellSlotLevel: 1 });
+    const selected = actorActionResourcePlan(wizard, items, preparedId, true, "ritual", undefined, quick);
+    expect(selected.input).toEqual({ ritualCast: true });
+    expect(actorActionRequest(id, timestamp, { consumeResources: true, ...selected.input }, "public")).toMatchObject({ ritualCast: true });
+  });
+
   it("uses only the chosen follow-up allowance, binding the committed level even if that slot is now empty", () => {
     const orb = spell("chromatic-orb");
     const damageId = "spell-chromatic-orb-damage";

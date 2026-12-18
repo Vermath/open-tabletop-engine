@@ -10472,7 +10472,7 @@ const componentSchemas = {
   },
   SystemActorSheet: {
     anyOf: [
-      { type: "object", additionalProperties: true, properties: { kind: { not: { enum: ["declarative-v1"] } } } },
+      { type: "object", additionalProperties: true, properties: { kind: { not: { enum: ["declarative-v1"] } }, actorUpdatedAt: dateTimeSchema } },
       schemaRef("DeclarativeActorSheet"),
     ],
   },

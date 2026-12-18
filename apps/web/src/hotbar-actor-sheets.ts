@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { apiGet } from "./api.js";
 import type { ActorSheetQuickRoll } from "./actor-sheet-data.js";
 
-export type HotbarSheet = DeclarativeActorSheet | { kind?: undefined; quickRolls: ActorSheetQuickRoll[] };
+export type HotbarSheet = DeclarativeActorSheet | {
+  kind?: undefined; actorId?: string; actorUpdatedAt?: string; systemId?: string; quickRolls: ActorSheetQuickRoll[];
+};
 type SheetResult = { revision: string; sheet?: HotbarSheet; error?: string };
 
 export function hotbarRolls(actor: Actor, sheet: HotbarSheet | undefined, canWriteChat: boolean) {
@@ -11,7 +13,9 @@ export function hotbarRolls(actor: Actor, sheet: HotbarSheet | undefined, canWri
     return canWriteChat && sheet.actorUpdatedAt === actor.updatedAt && sheet.system.systemId === actor.systemId && sheet.actorId === actor.id
       ? sheet.quickRolls.filter((roll) => roll.available) : [];
   }
-  return sheet?.quickRolls ?? [];
+  if (!sheet || (sheet.actorUpdatedAt && sheet.actorUpdatedAt !== actor.updatedAt) ||
+      (sheet.actorId && sheet.actorId !== actor.id) || (sheet.systemId && sheet.systemId !== actor.systemId)) return [];
+  return sheet.quickRolls ?? [];
 }
 
 /** Only request the actors needed for assigned slots and the open picker. */

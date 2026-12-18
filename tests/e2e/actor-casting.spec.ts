@@ -18,7 +18,7 @@ async function photo(page: Page, info: TestInfo, name: string) {
   if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" });
 }
 
-async function withCaster(page: Page, request: APIRequestContext, scene: Scene, templateId: "cleric" | "paladin",
+async function withCaster(page: Page, request: APIRequestContext, scene: Scene, templateId: "cleric" | "paladin" | "wizard",
   run: (read: () => Promise<Actor>, route: string) => Promise<void>) {
   const post = async (path: string, data: Record<string, unknown>) => {
     const response = await request.post(path, { headers: auth(), data });
@@ -27,8 +27,20 @@ async function withCaster(page: Page, request: APIRequestContext, scene: Scene, 
   };
   const cleric = templateId === "cleric";
   const { actor }: { actor: Actor } = await post(system + "/characters", {
-    templateId, name: cleric ? "Vela Fern" : "Hale Rivers", ownerUserId: "usr_demo_player",
-    ...(cleric ? { speciesId: "gnome", gnomeLineage: "forest", speciesSpellcastingAbility: "wisdom" } : {})
+    templateId, name: cleric ? "Vela Fern" : templateId === "wizard" ? "Edda Starling" : "Hale Rivers", ownerUserId: "usr_demo_player",
+    ...(cleric ? { speciesId: "gnome", gnomeLineage: "forest", speciesSpellcastingAbility: "wisdom" } : {}),
+    ...(templateId === "wizard" ? {
+      creationMode: "level-one-srd", backgroundId: "sage", speciesId: "elf",
+      abilityScoreIncreases: { intelligence: 2, constitution: 1 }, classSkillProficiencies: ["insight", "investigation"],
+      originLanguageChoices: ["common-sign-language", "dwarvish"], classLanguageChoices: [], elfLineage: "high-elf",
+      elfCantrip: "prestidigitation", speciesSpellcastingAbility: "intelligence",
+      classEquipmentPackageId: "equipment-a", backgroundEquipmentPackageId: "equipment-a", weaponMasteryChoices: [],
+      classCantripChoices: ["fire-bolt", "light", "mage-hand"],
+      wizardSpellbookChoices: ["alarm", "burning-hands", "charm-person", "detect-magic", "magic-missile", "shield"],
+      classPreparedSpellChoices: ["burning-hands", "detect-magic", "magic-missile", "shield"],
+      backgroundMagicInitiateCantrips: ["ray-of-frost", "shocking-grasp"],
+      backgroundMagicInitiateSpell: "chromatic-orb", backgroundMagicInitiateAbility: "intelligence"
+    } : {})
   });
   const url = tableApi + "/actors/" + actor.id;
   const route = system + "/actors/" + actor.id;
@@ -124,6 +136,35 @@ test("a player upcasts from the action sheet, can cancel without spending, then 
   });
 });
 
+test("a wizard can review an unprepared spellbook ritual and distinguish it from a prepared cast", async ({ page, activeTestScene, request }, info) => {
+  test.setTimeout(120_000);
+  await withCaster(page, request, activeTestScene, "wizard", async (read, route) => {
+    const initial = await read();
+    const slots = remaining(initial, "spellSlots", "level1");
+    await choose(page).selectOption({ label: "Detect Magic Effect" });
+    const resource = preview(page).getByLabel("Spell slot or feature");
+    await expect(resource).toHaveValue("1");
+    await resource.selectOption("ritual");
+    await expect(preview(page)).toContainText("Ritual casting takes 10 extra minutes");
+    await choose(page).selectOption({ label: "Alarm Effect" });
+    await expect(resource).toHaveCount(0);
+    await expect(preview(page)).toContainText("Spellbook ritual · no slot");
+    await preview(page).getByRole("button", { name: "Use previewed action now" }).click();
+    await expect(review(page)).toContainText("Ritual Adept");
+    await expect(review(page)).toContainText("10 extra minutes");
+    await photo(page, info, "spellbook-ritual");
+    const committed = page.waitForResponse((response) => response.request().method() === "POST" &&
+      response.url().endsWith(route.slice(tableApi.length) + "/roll") && Boolean(response.request().postDataJSON().preparedPreviewKey));
+    await review(page).getByRole("button", { name: "Commit exact action" }).click();
+    const result = await committed;
+    expect(result.ok(), await result.text()).toBe(true);
+    expect(await result.json()).toMatchObject({ usage: { ritualCast: true, consumed: [] } });
+    expect(remaining(await read(), "spellSlots", "level1")).toBe(slots);
+    await choose(page).selectOption({ label: "Detect Magic Effect" });
+    await expect(resource).toHaveValue("1");
+  });
+});
+
 test("the phone sheet bounds Lay on Hands, spends the chosen amount and explains an automatic save failure", async ({ page, activeTestScene, request }, info) => {
   test.setTimeout(120_000);
   await withCaster(page, request, activeTestScene, "paladin", async (read, route) => {
@@ -153,6 +194,7 @@ test("the phone sheet bounds Lay on Hands, spends the chosen amount and explains
     await expect(undo).toBeInViewport();
     await undo.click();
     await expect.poll(async () => remaining(await read(), "resources", "layOnHands")).toBe(points);
+    await expect(preview(page)).toContainText(points + "/" + points + " now", { timeout: 15_000 });
 
     const current = await read();
     const changed = await request.post(route + "/conditions", { headers: auth(), data: { conditionId: "paralyzed", expectedUpdatedAt: current.updatedAt } });
@@ -165,11 +207,12 @@ test("the phone sheet bounds Lay on Hands, spends the chosen amount and explains
     const receipt = page.waitForResponse((r) => {
       if (r.request().method() !== "POST" || !r.url().endsWith(route.slice(tableApi.length) + "/roll")) return false;
       const body = r.request().postDataJSON();
-      return body.rollId === "save-dexterity" && body.commit !== false;
+      return body.rollId === "save-dexterity" && (!r.ok() || body.commit !== false);
     });
     await save.click();
     const result = await receipt;
     expect(result.ok(), await result.text()).toBe(true);
+    expect(result.request().postDataJSON().expectedUpdatedAt).toBe((await changed.json()).actor.updatedAt);
     expect(await result.json()).toMatchObject({ quickRoll: { metadata: { automaticFailure: true } }, roll: { total: 0 } });
   });
 });

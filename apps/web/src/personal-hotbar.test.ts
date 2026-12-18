@@ -1,5 +1,6 @@
 import type { Actor, Item, PermissionName, Token } from "@open-tabletop/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { hotbarRolls } from "./hotbar-actor-sheets.js";
 import {
   activeHotbarPage, canOpenHotbarActor, canUseHotbarActor, hotbarAttackTarget, hotbarItems, hotbarPagePrefix, hotbarShortcut,
   hotbarStoragePrefix, hotbarTokens, readHotbar, saveHotbarPage, validHotbarFormula, writeHotbar,
@@ -8,6 +9,17 @@ import {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("personal hotbar", () => {
+  it("waits for matching actor and condition revisions before using a bundled quick roll", () => {
+    const actor = { id: "hero", systemId: "dnd-5e-srd", updatedAt: "2026-07-17T12:00:00.000Z" } as Actor;
+    const quickRolls = [{ id: "save-dexterity", label: "Dexterity", formula: "0", metadata: { automaticFailure: true } }];
+    const sheet = { actorId: actor.id, systemId: actor.systemId, actorUpdatedAt: actor.updatedAt, quickRolls };
+    expect(hotbarRolls(actor, sheet, true)).toEqual(quickRolls);
+    expect(hotbarRolls(actor, { ...sheet, actorUpdatedAt: "2026-07-17T12:00:01.000Z" }, true)).toEqual([]);
+    expect(hotbarRolls({ ...actor, updatedAt: "2026-07-17T12:00:02.000Z" }, sheet, true)).toEqual([]);
+    expect(hotbarRolls(actor, { ...sheet, actorId: "other" }, true)).toEqual([]);
+    expect(hotbarRolls(actor, { ...sheet, systemId: "generic-fantasy" }, true)).toEqual([]);
+  });
+
   it("preserves legacy slots on Play, isolates other pages and persists only references", () => {
     const values = new Map<string, string>();
     const tabs = new Map<string, string>();

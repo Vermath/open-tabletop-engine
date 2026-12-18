@@ -98,6 +98,8 @@ export function actorActionRequest(
     ...(options.spellSlotLevel !== undefined ? { spellSlotLevel: options.spellSlotLevel } : {}),
     ...(options.useFreeResource !== undefined ? { useFreeResource: options.useFreeResource } : {}),
     ...(options.resourceAmount !== undefined ? { resourceAmount: options.resourceAmount } : {}),
+    ...(options.ritualCast !== undefined ? { ritualCast: options.ritualCast } : {}),
+    ...(options.usePactSlot !== undefined ? { usePactSlot: options.usePactSlot } : {}),
     applyEffect: options.applyEffect,
     targetActorId: options.targetActorId,
     visibility,
@@ -181,6 +183,8 @@ export function actorActionConsequenceReview(
   const actionItems: ConsequenceReviewItem[] = resolution.action ? [
     { label: "Action", value: resolution.action.label },
     { label: "Economy", value: resolution.action.kind },
+    ...(resolution.action.metadata?.ritualCast === true ? [{ label: "Ritual Adept", value: "Spellbook ritual · no slot" }] : []),
+    ...(resolution.action.metadata?.usePactSlot === true ? [{ label: "Casting resource", value: "Pact Magic" }] : []),
     ...(resolution.action.ledger ? [{ label: "Turn ledger", value: `${resolution.action.ledger.actionsUsed} used; ${resolution.action.ledger.actionSurgeGrants} Action Surge grant${resolution.action.ledger.actionSurgeGrants === 1 ? "" : "s"}` }] : [])
   ] : [];
   const rollItems = (prepared.rolls ?? []).map((roll, index) => ({
