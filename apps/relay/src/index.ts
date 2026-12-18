@@ -1,5 +1,5 @@
 import { shareUnavailable } from "./share-unavailable.js";
-import { isTableDocumentPath, normalizeWebSocketCloseCode, parseTunnelFrameText, serializeTunnelFrame, validateTunnelPath, type TunnelFrame, type TunnelHeaders } from "@open-tabletop/tunnel-protocol";
+import { InvalidWebSocketMessageError, isTableDocumentPath, normalizeWebSocketCloseCode, parseTunnelFrameText, serializeTunnelFrame, validateTunnelPath, type TunnelFrame, type TunnelHeaders } from "@open-tabletop/tunnel-protocol";
 import { createRelayTable, hostTokenHash, MemoryRateLimiter, relayLimits, relayTableStatus, requestIp, verifyHostTokenHash, type RelayTableRecord } from "./relay-core.js";
 
 export interface RelayEnv {
@@ -203,6 +203,7 @@ export class TableTunnel {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     const socketId = crypto.randomUUID();
+    server.binaryType = "arraybuffer";
     server.accept();
     try {
       this.sendHost({ type: "ws.open", socketId, path: tunnelPath, headers: requestHeaders(request.headers) });
@@ -215,13 +216,10 @@ export class TableTunnel {
       this.handlePlayerWebSocketMessage(socketId, server, event.data as string | ArrayBuffer);
     });
     server.addEventListener("close", (event) => {
-      this.playerSockets.delete(socketId);
+      if (!this.playerSockets.delete(socketId)) return;
       this.trySendHost({ type: "ws.close", socketId, code: normalizeWebSocketCloseCode(event.code), reason: event.reason });
     });
-    server.addEventListener("error", () => {
-      this.playerSockets.delete(socketId);
-      this.trySendHost({ type: "ws.close", socketId, code: 1011, reason: "Relay client socket error" });
-    });
+    server.addEventListener("error", () => this.closePlayer(socketId, 1011, "Relay client socket error"));
     return new Response(null, {
       status: 101,
       webSocket: client,
@@ -230,7 +228,15 @@ export class TableTunnel {
   }
 
   private async handleHostMessage(text: string): Promise<void> {
-    const frame = parseTunnelFrameText(text);
+    let frame: TunnelFrame;
+    try {
+      frame = parseTunnelFrameText(text);
+    } catch (error) {
+      if (error instanceof InvalidWebSocketMessageError) {
+        return this.closePlayer(error.socketId, 1002, "Invalid WebSocket message frame");
+      }
+      throw error;
+    }
     if (frame.type === "host.hello" || frame.type === "control.ping") {
       const table = await this.table();
       if (table) await this.renewTable(table);
@@ -288,17 +294,27 @@ export class TableTunnel {
       if (!socket) return;
       const body = base64ToBytes(frame.bodyBase64);
       if (body.byteLength > relayLimits.maxClientWebSocketMessageBytes) {
-        this.playerSockets.delete(frame.socketId);
-        socket.close(1009, "Desktop host message is too large");
-        return;
+        return this.closePlayer(frame.socketId, 1009, "Desktop host message is too large");
       }
-      socket.send(body);
+      // A text WebSocket frame must reach the browser as a string, including
+      // when the payload is empty. Older senders omit the flag for binary.
+      let payload: string | Uint8Array = body;
+      if (frame.text) {
+        try {
+          payload = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
+        } catch {
+          return this.closePlayer(frame.socketId, 1007, "Invalid WebSocket text");
+        }
+      }
+      try {
+        socket.send(payload);
+      } catch {
+        this.closePlayer(frame.socketId, 1011, "Relay client send failed");
+      }
       return;
     }
     if (frame.type === "ws.close") {
-      const socket = this.playerSockets.get(frame.socketId);
-      socket?.close(normalizeWebSocketCloseCode(frame.code, 1000), frame.reason);
-      this.playerSockets.delete(frame.socketId);
+      this.closePlayer(frame.socketId, normalizeWebSocketCloseCode(frame.code, 1000), frame.reason ?? "", false);
     }
   }
 
@@ -394,16 +410,25 @@ export class TableTunnel {
     }
   }
 
+  private closePlayer(socketId: string, code: number, reason: string, notifyHost = true): void {
+    const socket = this.playerSockets.get(socketId);
+    if (!socket) return;
+    this.playerSockets.delete(socketId);
+    try {
+      socket.close(code, reason);
+    } catch {
+      // A departing player must not interrupt the host or other sockets.
+    }
+    if (notifyHost) this.trySendHost({ type: "ws.close", socketId, code, reason });
+  }
+
   private handlePlayerWebSocketMessage(socketId: string, socket: WebSocket, data: string | ArrayBuffer): void {
     if (this.playerSockets.get(socketId) !== socket) return;
     const body = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
     if (body.byteLength > relayLimits.maxClientWebSocketMessageBytes) {
-      this.playerSockets.delete(socketId);
-      socket.close(1009, "Relay client message is too large");
-      this.trySendHost({ type: "ws.close", socketId, code: 1009, reason: "Relay client message is too large" });
-      return;
+      return this.closePlayer(socketId, 1009, "Relay client message is too large");
     }
-    this.trySendHost({ type: "ws.message", socketId, bodyBase64: bytesToBase64(body) });
+    this.trySendHost({ type: "ws.message", socketId, bodyBase64: bytesToBase64(body), ...(typeof data === "string" && { text: true }) });
   }
 
   private async table(): Promise<StoredTable | undefined> {

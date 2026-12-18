@@ -618,26 +618,72 @@ describe("relay core", () => {
     await expect(response.json()).resolves.toEqual({ error: "invalid_host_response" });
   });
 
-  it("closes only the oversized player websocket before forwarding its frame to the host", () => {
-    const sentFrames: Array<Record<string, unknown>> = [];
-    const tunnel = new TableTunnel({} as DurableObjectState, {} as RelayEnv);
-    (tunnel as unknown as { hostSocket: WebSocket }).hostSocket = {
+  function relaySockets() {
+    const frames: Array<Record<string, unknown>> = [];
+    const tunnel = new TableTunnel({} as DurableObjectState, {} as RelayEnv) as unknown as {
+      hostSocket: WebSocket;
+      playerSockets: Map<string, WebSocket>;
+      handleHostMessage(text: string): Promise<void>;
+      handlePlayerWebSocketMessage(id: string, socket: WebSocket, data: string | ArrayBuffer): void;
+    };
+    tunnel.hostSocket = {
       readyState: 1,
-      send: (text: string) => sentFrames.push(JSON.parse(text) as Record<string, unknown>)
+      send: (text: string) => frames.push(JSON.parse(text))
     } as unknown as WebSocket;
-    const playerSocket = { close: vi.fn() } as unknown as WebSocket;
-    const playerSockets = (tunnel as unknown as { playerSockets: Map<string, WebSocket> }).playerSockets;
-    playerSockets.set("socket-1", playerSocket);
+    const player = { send: vi.fn(), close: vi.fn() } as unknown as WebSocket;
+    tunnel.playerSockets.set("player", player);
+    return { tunnel, player, frames };
+  }
 
-    const handlePlayerMessage = (
-      tunnel as unknown as { handlePlayerWebSocketMessage(socketId: string, socket: WebSocket, data: string | ArrayBuffer): void }
-    ).handlePlayerWebSocketMessage.bind(tunnel);
-    handlePlayerMessage("socket-1", playerSocket, new Uint8Array(relayLimits.maxClientWebSocketMessageBytes + 1).buffer);
+  it("preserves Unicode chat, empty text and legacy binary frames in both directions", async () => {
+    const { tunnel, player, frames } = relaySockets();
+    const text = '{"type":"chat.message.created","content":"🎲 Élan"}';
+    const bytes = new Uint8Array([0xff, 0x00, 0x80]);
+    for (const data of [text, "", bytes.buffer]) tunnel.handlePlayerWebSocketMessage("player", player, data);
+    expect(frames).toHaveLength(3);
+    expect(frames[0]).toMatchObject({ type: "ws.message", socketId: "player", text: true });
+    expect(frames[1]).toMatchObject({ type: "ws.message", text: true, bodyBase64: "" });
+    expect(frames[2]).not.toHaveProperty("text");
+    for (const frame of frames) await tunnel.handleHostMessage(JSON.stringify(frame));
+    expect(player.send).toHaveBeenNthCalledWith(1, text);
+    expect(player.send).toHaveBeenNthCalledWith(2, "");
+    expect(player.send).toHaveBeenNthCalledWith(3, bytes);
+  });
 
-    expect(playerSocket.close).toHaveBeenCalledWith(1009, "Relay client message is too large");
-    expect(playerSockets.has("socket-1")).toBe(false);
-    expect(sentFrames).toEqual([
-      { type: "ws.close", socketId: "socket-1", code: 1009, reason: "Relay client message is too large" }
+  it("reports a malformed WebSocket flag only to the affected connection", async () => {
+    const { tunnel, player, frames } = relaySockets();
+    await tunnel.handleHostMessage(JSON.stringify({ type: "ws.message", text: "true", socketId: "player", bodyBase64: "" }));
+    expect(player.close).toHaveBeenCalledWith(1002, "Invalid WebSocket message frame");
+    expect(frames).toEqual([expect.objectContaining({ type: "ws.close", socketId: "player", code: 1002 })]);
+    await expect(tunnel.handleHostMessage("{")).rejects.toThrow();
+  });
+
+  it("isolates malformed text and failed writes to a single player", async () => {
+    const { tunnel, player, frames } = relaySockets();
+    const other = { send: vi.fn(), close: vi.fn() } as unknown as WebSocket;
+    tunnel.playerSockets.set("other", other);
+    const bad = { type: "ws.message", text: true, socketId: "player", bodyBase64: "/w==" };
+    await tunnel.handleHostMessage(JSON.stringify(bad));
+    expect(player.send).not.toHaveBeenCalled();
+    expect(player.close).toHaveBeenCalledWith(1007, "Invalid WebSocket text");
+    expect(frames).toEqual([expect.objectContaining({ type: "ws.close", socketId: "player", code: 1007 })]);
+    expect([...tunnel.playerSockets.keys()]).toEqual(["other"]);
+    const valid = JSON.stringify({ ...bad, socketId: "other", bodyBase64: btoa("hello") });
+    await tunnel.handleHostMessage(valid);
+    expect(other.send).toHaveBeenCalledWith("hello");
+    vi.mocked(other.send).mockImplementationOnce(() => { throw new Error("left"); });
+    await tunnel.handleHostMessage(valid);
+    expect(frames[1]).toMatchObject({ type: "ws.close", socketId: "other", code: 1011 });
+    expect(tunnel.playerSockets.size).toBe(0);
+  });
+
+  it("closes only the oversized player websocket before forwarding its frame to the host", () => {
+    const { tunnel, player, frames } = relaySockets();
+    tunnel.handlePlayerWebSocketMessage("player", player, new Uint8Array(relayLimits.maxClientWebSocketMessageBytes + 1).buffer);
+    expect(player.close).toHaveBeenCalledWith(1009, "Relay client message is too large");
+    expect(tunnel.playerSockets.has("player")).toBe(false);
+    expect(frames).toEqual([
+      { type: "ws.close", socketId: "player", code: 1009, reason: "Relay client message is too large" }
     ]);
   });
 });

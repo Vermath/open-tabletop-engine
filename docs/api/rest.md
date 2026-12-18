@@ -936,6 +936,8 @@ socket.addEventListener("message", (message) => {
 
 Use `client.connectRealtime(campaignId)` to send the bearer token through the `otte.auth.<token>` websocket subprotocol when a framework or custom WebSocket implementation owns socket construction.
 
+The desktop relay preserves WebSocket text and binary frames. Older hosts and relays may carry JSON in binary frames. `connectRealtime` requests `arraybuffer` when supported. If you create a browser socket yourself, set `socket.binaryType = "arraybuffer"` before reading messages. `parseRealtimeMessage` accepts text and UTF-8 ArrayBuffers in arrival order and throws on invalid UTF-8 or invalid JSON.
+
 ### Map spotlights
 
 A GM can invite the table to look at a location using the campaign socket.
