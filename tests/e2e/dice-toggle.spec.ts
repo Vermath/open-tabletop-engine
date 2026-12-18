@@ -51,8 +51,8 @@ test("demo GM can turn 3D dice off for text-only rolling", async ({ page }) => {
     localStorage.setItem("otte:dice3d", "on");
   });
   await loginSeededDemo(page);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expectEmberTable(page);
+  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   await openInspectorPanel(page, "Chat");
   const textOnlyToggle = await ensure3dDiceEnabled(page);
@@ -76,8 +76,8 @@ test("3D dice preloads the physics stage when enabled", async ({ page }) => {
     localStorage.setItem("otte:dice3d", "on");
   });
   await loginSeededDemo(page);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expectEmberTable(page);
+  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   await openInspectorPanel(page, "Chat");
   await expect(await ensure3dDiceEnabled(page)).toHaveAttribute("aria-pressed", "true");
@@ -96,8 +96,8 @@ test("the layered dice cast reveals one result without progress or fallback toas
     } as typeof getContext;
   });
   await loginSeededDemo(page);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expectEmberTable(page);
+  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   await openInspectorPanel(page, "Chat");
   await expect(await ensure3dDiceEnabled(page)).toHaveAttribute("aria-pressed", "true");

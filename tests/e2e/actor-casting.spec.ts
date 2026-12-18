@@ -89,7 +89,8 @@ async function withCaster(page: Page, info: TestInfo, request: APIRequestContext
       await expect(header).toContainText("Cleric");
       await expect(header.locator(".actor-portrait")).toBeVisible();
       const stats = panel(page).getByRole("group", { name: "Core statistics and rolls" });
-      await expect(stats.getByRole("button", { name: /Roll Wisdom saving throw/ })).toContainText(/Save[+-]\d/);
+      await expect(stats.getByRole("button", { name: /Roll Wisdom saving throw.*Advantage from Gnomish Cunning/ })).toContainText(/Save · Advantage\s*2d20kh1\+\d/);
+      await expect(stats.getByRole("button", { name: /Roll Strength saving throw/ })).toContainText(/Save[+-]\d/);
       await expect(stats.getByRole("button", { name: /Roll Wisdom check/ })).toContainText(/Check[+-]\d/);
       await photo(page, info, "caster-stats");
       await header.getByRole("button", { name: "Sheet", exact: true }).click();
