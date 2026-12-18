@@ -480,7 +480,7 @@ import {
 import { PLUGIN_STORAGE_MAX_VALUE_BYTES, pluginStorageProposalChanges, pluginStorageSnapshot, pluginStorageValueSize } from "./plugin-storage.js";
 import { registerCampaignPluginRoutes } from "./campaign-plugin-routes.js";
 import {
-  installationIsCurrent, installationRevision, pluginEventRecipients, pluginProposalProblem, pluginProposalStamp,
+  installationIsCurrent, installationRevision, pluginEventRecipients, pluginProposalDataProblem, pluginProposalProblem, pluginProposalStamp,
   pluginReceiptRevision, pluginStorageChangeProblem, stalePluginReceipt,
 } from "./plugin-installation-guards.js";
 import { registerTableRulesRoutes } from "./table-rules-routes.js";
@@ -11556,7 +11556,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
     const importWarnings = archiveImportDependencyWarnings(scope, selectedCollections.value, archive);
     const selectedArchive = regenerateIds ? archiveWithRegeneratedIds(archiveForImportScope(archive, scope, selectedCollections.value), { userId, organizationId: workspace.id }) : archiveForImportScope(archive, scope, selectedCollections.value);
-    const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id });
+    const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id, warnings: importWarnings });
     const conflicts = findArchiveConflicts(store.state, scopedArchive);
     const referenceProtection = archiveReferenceProtection(store.state, scopedArchive, { requireResolvedReferences: scope === "all", hasSystemRuntimeCapability, normalizedEncounterThreatSelections });
     if (!referenceProtection.ok) return badRequest(reply, referenceProtection.error);
@@ -11694,7 +11694,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
       const importWarnings = archiveImportDependencyWarnings(scope, selectedCollections.value, archive);
       const selectedArchive = regenerateIds ? archiveWithRegeneratedIds(archiveForImportScope(archive, scope, selectedCollections.value), { userId, organizationId: workspace.id }) : archiveForImportScope(archive, scope, selectedCollections.value);
-      const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id });
+      const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id, warnings: importWarnings });
       const conflicts = findArchiveConflicts(store.state, scopedArchive);
       const referenceProtection = archiveReferenceProtection(store.state, scopedArchive, { requireResolvedReferences: scope === "all", hasSystemRuntimeCapability, normalizedEncounterThreatSelections });
       if (!referenceProtection.ok) return badRequest(reply, referenceProtection.error);
@@ -16076,6 +16076,11 @@ function prepareProposalChanges(store: StateStore, campaignId: string, userId: s
     changes.push(change);
   }
   const normalizedChanges = normalizeProposalChanges(changes, campaignId, userId, store.state);
+  if (options.currentProposalId) {
+    const current = store.state.proposals.find((row) => row.id === options.currentProposalId && row.campaignId === campaignId);
+    const problem = current && pluginProposalDataProblem(store, current, normalizedChanges);
+    if (problem) return { error: "invalid_proposal_scope", message: problem };
+  }
   const createdSceneIds = new Set(
     normalizedChanges
       .filter((change) => change.entity === "scene" && change.action === "create")

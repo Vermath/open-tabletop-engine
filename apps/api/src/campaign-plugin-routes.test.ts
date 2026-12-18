@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { createTimestamped, makeArchive, type CampaignPluginCommand, type CampaignPluginReview, type PermissionGrant, type Proposal } from "@open-tabletop/core";
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
+import { secureArchiveIdentityForImport } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
-import { installationIsCurrent, pluginEventRecipients, pluginStorageChangeProblem } from "./plugin-installation-guards.js";
+import { installationIsCurrent, pluginEventRecipients, pluginProposalDataProblem, pluginStorageChangeProblem } from "./plugin-installation-guards.js";
 import { loadPluginRegistry } from "./plugin-runtime.js";
 import { SqliteStateStore } from "./sqlite-store.js";
 import { MemoryStateStore, type StateStore } from "./store.js";
@@ -143,7 +144,9 @@ describe("campaign plugin management", () => {
       const first = entry();
       const firstGrant = grant();
       const approved = await propose("command");
-      expect((await proposalAction(approved.id, "approve")).statusCode).toBe(200);
+      const approve = () => send("/api/v1/proposals/" + approved.id + "/approve", { expectedUpdatedAt: approved.updatedAt }, gm, "approval");
+      expect((await approve()).statusCode).toBe(200);
+      expect((await approve()).statusCode).toBe(200);
       const pending = await propose();
       const recipients = pluginEventRecipients(store, campaignId, new Set());
       expect(recipients.has(pluginId)).toBe(true);
@@ -177,6 +180,7 @@ describe("campaign plugin management", () => {
       }
       expect((await send(keyPath, write, gm, "stored", "PUT")).statusCode).toBe(409);
       expect((await send(path + "/chat-command", command, gm, "command")).statusCode).toBe(409);
+      expect((await approve()).statusCode).toBe(409);
       expect((await act("restore")).statusCode).toBe(409);
       policy.missing = false;
       expect((await install()).statusCode).toBe(409);
@@ -200,6 +204,7 @@ describe("campaign plugin management", () => {
       expect(entry().value).toBe(secret);
       expect(installationIsCurrent(store, campaignId, pluginId, recipients.get(pluginId)!)).toBe(false);
       expect((await proposalAction(pending.id, "approve")).statusCode).toBe(409);
+      expect((await approve()).statusCode).toBe(409);
       expect((await proposalAction(approved.id, "apply")).statusCode).toBe(409);
       expect((await send(keyPath, write, gm, "stored", "PUT")).statusCode).toBe(409);
       expect((await send(keyPath, { expectedUpdatedAt: first.updatedAt, value: "stale" }, gm, randomUUID(), "PUT")).statusCode).toBe(409);
@@ -226,10 +231,13 @@ describe("campaign plugin management", () => {
         entity: "pluginStorage", action: "delete", id: "unknown", data: {},
       }])).toContain("owned");
       const stale = await propose();
+      expect(pluginProposalDataProblem(store, stale, stale.changesJson)).toBeUndefined();
       expect((await put("newer")).statusCode).toBe(200);
+      expect(pluginProposalDataProblem(store, stale, stale.changesJson)).toContain("stored data changed");
       expect((await proposalAction(stale.id, "approve")).statusCode).toBe(409);
       const old = await propose();
       expect((await install()).statusCode).toBe(200);
+      expect(pluginProposalDataProblem(store, old, old.changesJson)).toContain("earlier plugin installation");
       expect((await proposalAction(old.id, "approve")).statusCode).toBe(409);
       expect((await act()).statusCode).toBe(200);
       expect((await act("restore")).statusCode).toBe(200);
@@ -296,6 +304,40 @@ describe("campaign plugin management", () => {
         { expectedUpdatedAt: current().updatedAt }, gm, randomUUID(), "DELETE");
       expect(removed.statusCode, removed.body).toBe(200);
       expect(store.state.pluginRecoveries).toEqual([]);
+    } finally { await app.close(); }
+  });
+
+  it("fences stale plugin rows in an existing campaign import and preserves its original recovery", async () => {
+    const { app, store, put, act, send, grant, entry, propose, current } = await harness();
+    try {
+      await put();
+      const proposal = await propose();
+      const archive = structuredClone(makeArchive(store.state, campaignId));
+      const secure = (userId: string) => secureArchiveIdentityForImport(store.state, archive, { userId, organizationId: "org_demo" });
+      const same = secure(gm);
+      expect(same.data.pluginStorage).toHaveLength(1);
+      expect(same.data.pluginStorage[0]?.updatedAt).not.toBe(entry().updatedAt);
+      expect(same.data.permissionGrants.some(installed)).toBe(false);
+      expect(same.data.proposals.some((row) => row.id === proposal.id)).toBe(true);
+      expect(secure(player).data.pluginStorage).toEqual([]);
+      expect(secure(player).data.proposals.some((row) => row.id === proposal.id)).toBe(false);
+      const original = current().createdAt;
+      expect((await act()).statusCode).toBe(200);
+      archive.data.campaigns[0]!.createdAt = "2020-01-01T00:00:00.000Z";
+      const old = secure(gm);
+      expect(old.data.pluginStorage).toHaveLength(0);
+      expect(old.data.campaigns[0]?.createdAt).toBe(original);
+      expect(old.data.proposals.some((row) => row.id === proposal.id)).toBe(false);
+      const dry = await send("/api/v1/import/campaign", { archive, mode: "dry_run" });
+      expect(dry.statusCode, dry.body.slice(0, 160)).toBe(200);
+      expect(dry.json()).toMatchObject({
+        counts: { pluginStorage: 0, pluginRecoveries: 0 }, importWarnings: [expect.stringContaining("Skipped plugin data")],
+      });
+      expect(grant()).toBeUndefined();
+      expect((await act("restore")).statusCode).toBe(200);
+      expect(entry().value).toBe(secret);
+      expect(secure(gm).data.pluginStorage).toHaveLength(0);
+      expect(store.state.proposals.find((row) => row.id === proposal.id)?.status).toBe("rejected");
     } finally { await app.close(); }
   });
 

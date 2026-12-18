@@ -34,6 +34,8 @@ A missing package can be recovered once the same package ID, version and checksu
 
 After **7 days** recovery is unavailable. Expired rows are pruned on the campaign’s next successful plugin install or management command. Discard deletes a saved copy immediately. Deleting a campaign removes its recovery records. Campaign exports and duplicates exclude recovery data. Server backups retain their own snapshots according to storage policy. A normal SQLite restore preserves the live grant and recovery decisions and restores stored values from backup only for the same installation.
 
+When importing an archive into an existing campaign, the live grants stay authoritative. Plugin data and open proposals from a different grant are skipped. Storage still requires `plugin.configure` on both sides and open proposals require `ai.applyChanges`. The import preview reports skipped plugin records. An older archive cannot reopen the proposals that uninstall closed.
+
 ## Typed client
 
 An authenticated human operator can use `OpenTabletopClient` from `@open-tabletop/api-client`. This example separates review from confirmation so no request is sent while the operator is deciding.

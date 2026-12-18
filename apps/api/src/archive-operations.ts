@@ -12,6 +12,7 @@ import { type ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js"
 import { campaignArchiveEmbeddedAssetMaxBytes } from "./archive-validation.js";
 import { findRegisteredSystem } from "./registries.js";
 import { type StateStore } from "./store.js";
+import { preserveCampaignPluginGrants } from "./plugin-archive.js";
 
 const ALL_PERMISSIONS: PermissionName[] = [
   "campaign.read", "campaign.update", "campaign.delete", "world.read", "world.create", "world.update", "world.delete",
@@ -1343,7 +1344,7 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: { u
 export function secureArchiveIdentityForImport(
   state: EngineState,
   archive: CampaignArchive,
-  options: { userId: string; organizationId: string }
+  options: { userId: string; organizationId: string; warnings?: string[] }
 ): CampaignArchive {
   const data = clonePlain(archive.data);
   const existingUserIds = new Set(state.users.map((user) => user.id));
@@ -1373,6 +1374,7 @@ export function secureArchiveIdentityForImport(
     if (existing) {
       campaign.ownerUserId = existing.ownerUserId;
       campaign.organizationId = existing.organizationId;
+      if (state.pluginRecoveries.some((row) => row.campaignId === existing.id)) campaign.createdAt = existing.createdAt;
       continue;
     }
     newCampaignIds.add(campaign.id);
@@ -1402,6 +1404,7 @@ export function secureArchiveIdentityForImport(
   }
   data.members = [...memberByCampaignAndUser.values()];
 
+  preserveCampaignPluginGrants(state, data, newCampaignIds, options.userId, options.warnings);
   data.permissionGrants = data.permissionGrants
     .filter((grant) => newCampaignIds.has(grant.campaignId))
     .filter((grant) => grant.subjectType !== "user" || knownUserIds.has(grant.subjectId))

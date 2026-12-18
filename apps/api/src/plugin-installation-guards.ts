@@ -27,15 +27,21 @@ export function pluginEventRecipients(store: StateStore, campaignId: string, exc
   return recipients;
 }
 
-function pluginReceiptScope(request: FastifyRequest) {
+function pluginReceiptScope(store: StateStore, request: FastifyRequest) {
   const route = request.routeOptions.url;
+  if (route === "/api/v1/proposals/:proposalId/approve" || route === "/api/v1/proposals/:proposalId/apply") {
+    const { proposalId } = request.params as { proposalId: string };
+    const proposal = store.state.proposals.find((row) => row.id === proposalId);
+    return proposal?.createdByType === "plugin" && proposal.sourceId
+      ? { campaignId: proposal.campaignId, pluginId: proposal.sourceId } : undefined;
+  }
   if (route !== "/api/v1/campaigns/:campaignId/plugins/:pluginId/chat-command" &&
     route !== "/api/v1/campaigns/:campaignId/plugins/:pluginId/storage/:key") return;
   return request.params as { campaignId: string; pluginId: string };
 }
 
 export function pluginReceiptRevision(store: StateStore, request: FastifyRequest): string | undefined {
-  const scope = pluginReceiptScope(request);
+  const scope = pluginReceiptScope(store, request);
   if (!scope) return;
   const { campaignId, pluginId } = scope;
   const grant = findPluginGrant(store, campaignId, pluginId);
@@ -43,8 +49,8 @@ export function pluginReceiptRevision(store: StateStore, request: FastifyRequest
 }
 
 export function stalePluginReceipt(store: StateStore, request: FastifyRequest, record: IdempotencyRecord) {
-  const scope = pluginReceiptScope(request);
-  if (!scope) return false;
+  const scope = pluginReceiptScope(store, request);
+  if (!scope) return record.pluginInstallationRevision !== undefined;
   const grant = findPluginGrant(store, scope.campaignId, scope.pluginId);
   if (!grant) return true;
   return record.pluginInstallationRevision !== undefined
@@ -94,13 +100,22 @@ export function pluginStorageChangeProblem(store: StateStore, campaignId: string
 export function pluginProposalProblem(store: StateStore, registry: PluginRuntimeRegistry, proposal: Proposal, reverting = false) {
   if (proposal.createdByType !== "plugin") return;
   if (reverting && !proposal.inverseChangesJson?.some((row) => row.entity === "pluginStorage")) return;
-  const { campaignId, sourceId, diffJson } = proposal;
+  const { campaignId, sourceId } = proposal;
   const grant = sourceId && findPluginGrant(store, campaignId, sourceId);
   const plugin = grant && registry.find(grant.subjectId, pluginVersionFromGrant(grant));
   if (!sourceId || !grant || !plugin || !plugin.trust.installable ||
     pluginReviewInstallBlockForReview(plugin, pluginReviewForDisplay(store, plugin)) ||
     pluginCoreCompatibilityBlock(plugin) || pluginGrantIdentityBlock(grant, plugin) ||
     !reviewedPluginPermissions(plugin, grant.permissions)) return "This plugin installation is no longer available.";
+  return pluginProposalDataProblem(store, proposal, proposal.changesJson, reverting);
+}
+
+/** Every path that prepares plugin-authored changes must still own the grant and the reviewed storage. */
+export function pluginProposalDataProblem(store: StateStore, proposal: Proposal, changes: ProposalChange[], reverting = false) {
+  if (proposal.createdByType !== "plugin") return;
+  const { campaignId, sourceId, diffJson } = proposal;
+  const grant = sourceId && findPluginGrant(store, campaignId, sourceId);
+  if (!sourceId || !grant) return "This plugin installation is no longer available.";
   if (diffJson.installationRevision !== undefined ? diffJson.installationRevision !== installationRevision(grant)
     : grant.updatedAt > proposal.createdAt || diffJson.checksum !== grant.metadata?.checksum) {
     return "This proposal belongs to an earlier plugin installation.";
@@ -109,5 +124,5 @@ export function pluginProposalProblem(store: StateStore, registry: PluginRuntime
   if (diffJson.storageRevision !== undefined && diffJson.storageRevision !== storageRevision(store, campaignId, sourceId)) {
     return "The plugin’s stored data changed. Run the command again to review a fresh proposal.";
   }
-  return pluginStorageChangeProblem(store, campaignId, sourceId, proposal.changesJson);
+  return pluginStorageChangeProblem(store, campaignId, sourceId, changes);
 }
