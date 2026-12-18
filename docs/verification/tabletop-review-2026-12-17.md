@@ -55,6 +55,19 @@ The [Ember Vault walkthrough](../dogfood/ember-vault-tour.md) uses a GM and a pl
 - A submitted whisper and a private hand need server permissions even when their audiences are small. Pending deliveries stay in the sending tab until the server acknowledges them or the sender removes them. Presence, transient pointers and live call media do not become saved campaign records.
 - The personal offline notebook shortcut and an owned character’s read-only offline sheet are separate choices. The offline client excludes authenticated API responses from its cache. Leaving a notebook shortcut enabled on a shared profile would let another person open it offline.
 
+## A table carried over from the previous build
+
+A local upgrade rehearsal used the built API and web client from `0c6c667`, then reopened the same fictional SQLite database, upload directory and two Chromium profiles with `78d8a2f`. Only the original server seeded the table. The browser profiles kept their login cookies and storage between versions.
+
+| Starting state | Result after upgrade and a second restart |
+| --- | --- |
+| A player sent a message and rolled dice. The GM also sent a GM-only message. | Both profiles received the public message once. The player did not receive the restricted text. Retrying returned the original message ID, roll ID and total. |
+| A player edited a character. The GM created a public journal entry and uploaded a PNG. | The edited character and journal were in both views. The GM retrieved the original image bytes. A new message sent after the upgrade also survived the restart. |
+| A GM left a public journal draft unfinished in the previous client. | The new client asked for review. The text returned with the audience reset to GM-only. Reopening the editor preserved that safer choice. |
+| A player started a private note in the new client, then closed the tab. | The unfinished text returned in My notes. Neither private text marker appeared in host state, outgoing page requests or sent WebSocket frames. Each profile had only its own writing. |
+
+SQLite integrity checks passed after all three shutdowns. This covered a normal upgrade on the same origin with a fresh fixture. For real campaigns, [back up the database and its assets together](../deployment/backup-restore.md) before upgrading. If the browser keeps an older interface, reload the page without clearing site storage. Clearing storage can erase personal notes and drafts.
+
 ## What changed under load
 
 These are local development measurements with fictional records. Each pair compares the same input before and after an individual change. CPU time excludes network latency. Shared machines, different hardware and production data can change both the absolute times and the ratios.
