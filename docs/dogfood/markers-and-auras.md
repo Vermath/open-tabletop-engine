@@ -12,6 +12,15 @@ Map markers help people recognize a token. They leave character rules and rolls 
 
 At small map scales, a count below the piece replaces the individual status badges. Select the token for the full list. Its nameplate shows the number of auras in a dashed circle.
 
+## Add a clue to a token
+
+In **Token settings → Shared token notes**, type a clue such as “The lock bears a silver crest.” Anyone who can see the token can read its saved notes. Use [Journal → My notes](../api/table-tools.md#taking-personal-notes) for your own reminders.
+
+- An editor’s unfinished text stays in the browser. Changing focus or reloading does not publish it. **Save token notes** writes up to 2,000 characters to the host. A longer paste remains editable, with local draft storage for up to 20,000 characters. Watch for a warning if the browser cannot save it.
+- If someone else edited the token, compare the current notes with your draft. **Use current notes** discards your changes. **Keep my draft** leaves your text in the editor for a further review. Save separately to share it.
+- Erase all the text and choose **Clear token notes** to remove the saved notes. **Discard draft** only removes your unfinished changes.
+- To remove a character link, select **Actor → Unlinked**. To clear custom art, select **Image → Default marker**. This leaves the character and the original image in the campaign.
+
 ## Draw a measured aura
 
 1. Choose **Add aura** and name it, for example **Beacon**.

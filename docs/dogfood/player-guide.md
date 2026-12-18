@@ -21,6 +21,12 @@ Before joining, check the [supported browser statement](./supported-browsers.md)
 - Use chat for table-visible messages.
 - Check Journal for public handouts and recap entries.
 
+## Keep private notes
+
+Open **Journal → My notes**, or press Ctrl+K or Command+K and enter **private notes**. Type a clue or turn it into a task. Your current draft saves on this device as you type. **Token settings → Shared token notes** has a different audience. Anyone who can see the token can read the saved notes there.
+
+On a trusted browser, **My notes → Files** lets you make a backup or choose **Open My notes offline**. Browser storage is unencrypted. Notes saved there survive signing out. On a shared computer, choose **Use session only** before writing. See [what stays on this device](../api/device-storage.md) for recovery, backups and browser limits.
+
 ## Expected Limits
 
 - GM-only notes, hidden tokens, private actor data, and pending AI proposals should not appear to player accounts.

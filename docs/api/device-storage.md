@@ -9,6 +9,8 @@ To share something, create a journal entry, handout or message and choose its au
 | What you do | Where it lives | What happens next |
 | --- | --- | --- |
 | Write in My notes | Browser storage for this campaign seat | Reopen on this device. Follow links only while the linked records are visible to you. |
+| Edit **Token settings → Shared token notes** | Browser draft, scoped to the seat and token | **Save token notes** writes to the host. People who can see that token can read its saved notes. Leaving the field only keeps the draft. |
+| Prepare session highlights | This browser, separately for public and GM drafts | Saving one recap to the journal leaves the other draft alone. [Review the other draft](session-highlights.md#make-a-recap) if storage fails. |
 | Start a campaign | This browser, for your account, organization and starting campaign | Resume within seven days. After creation, matching progress can also be resumed in the new campaign. One-time invite links are excluded. |
 | Choose Step away | This browser, for your current seat | Catch up uses the saved position on your return. It only shows activity you can still access. |
 | Draft a character, journal, handout or session plan | Browser storage for this seat | Review it on return. The table changes only when you submit. |
@@ -21,6 +23,7 @@ To share something, create a journal entry, handout or message and choose its au
 | Change theme, 3D dice, sound or chat notifications | This browser by default | **Manage → Account → Sync play preferences across devices** opts these settings into profile sync. A display name always goes to the host because other people see it. |
 | Set push to talk, mute a speaker or adjust their volume in a [table call](../deployment/audio-video-integrations.md#built-in-table-calls) | This seat in this browser, with a separate mix per speaker | Join muted each time. Adjusting someone’s volume affects only what you hear. Clear these choices under **Audio cues and listening settings**. |
 | Draft a plain message | This browser | Replies, whispers, GM messages and slash commands stay in the open editor. Sending is a separate action. |
+| Edit a sent message | The open chat row | **Save** updates that message for its original audience. If you keep typing during a save, the new text stays in the editor. **Keep my text** after a conflict requires another **Save**. |
 | Send while disconnected | The sending tab's outbox, for supported messages and rolls | Keep the tab open. The server checks the action when it arrives and rolls the dice there. A lost response can leave a completed action in the outbox. |
 | Send a message, whisper, roll, vote, card action or party check | Host database | Authorized participants can recover the shared result on another device. A private audience still requires server storage. |
 | Change a map, token, character, inventory, combat, playlist or campaign | Host database and, for uploaded media, host file or object storage | Connected clients receive the allowed change. Reopening the campaign loads the current state. |
