@@ -13,6 +13,7 @@ export const deferredPanelImporters = {
   worlds: () => import("./world-atlas-panel.js"),
   handouts: () => import("./handout-library-panel.js"),
   sessions: () => import("./session-desk-panel.js"),
+  deviceStorage: () => import("./device-storage-panel.js"),
   transfers: () => import("./character-transfer-panel.js"),
   archives: () => import("./archive-wizards.js"),
   partyRolls: () => import("./party-roll-panel.js"),
@@ -47,6 +48,7 @@ export const deferredPanelImporters = {
 /** Backward-compatible name for direct-navigation tests and consumers. */
 export const nonAiPanelImporters = deferredPanelImporters;
 
+export const LazyDeviceStoragePanel = lazy(async () => ({ default: (await deferredPanelImporters.deviceStorage()).DeviceStoragePanel }));
 export const LazyEncounterBuilderDialog = lazy(async () => ({ default: (await deferredPanelImporters.encounters()).EncounterBuilderDialog }));
 export const LazyCombatPanel = lazy(async () => ({ default: (await deferredPanelImporters.combat()).CombatPanel }));
 export const LazyJournalPanel = lazy(async () => ({ default: (await deferredPanelImporters.journal()).JournalPanel }));

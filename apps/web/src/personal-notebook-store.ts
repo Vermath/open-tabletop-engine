@@ -10,14 +10,14 @@ export interface Notebook {
 }
 
 // An explicit opt-out must survive reloads, even when there are no entries. It contains no writing.
-const temporary = "session-only";
+export const sessionOnlyMarker = "session-only";
 
 export function loadNotebook(key: string, session: Map<string, string>): Notebook {
   const memory = session.get(key);
   const blank = { key, ...(memory ? decodeNotebook(memory) : { notes: [] }), device: false, raw: null };
   let raw;
   try { raw = localStorage.getItem(key); } catch { return { ...blank, problem: "unavailable" }; }
-  if (raw === temporary) return { ...blank, raw };
+  if (raw === sessionOnlyMarker) return { ...blank, raw };
   if (raw === null) return { ...blank, device: !memory };
   try {
     const saved = decodeNotebook(raw);
@@ -37,8 +37,8 @@ function checkDeviceCopy(book: Notebook) {
 export function discardDamagedCopy(book: Notebook): Notebook {
   if (book.problem !== "damaged") throw new Error("There is no damaged copy to remove.");
   checkDeviceCopy(book);
-  localStorage.setItem(book.key, temporary);
-  return { ...book, raw: temporary, problem: undefined };
+  localStorage.setItem(book.key, sessionOnlyMarker);
+  return { ...book, raw: sessionOnlyMarker, problem: undefined };
 }
 
 /** Check the exact bytes we opened. Never overwrite a different tab's edits or silently change storage. */
@@ -51,9 +51,10 @@ export function saveNotebook(
   if (device || book.device) {
     if (book.problem) throw new Error("Device storage is unavailable. Keep working in this session.");
     checkDeviceCopy(book);
-    raw = device ? encoded : temporary;
+    raw = !device ? sessionOnlyMarker : notes.length || draft ? encoded : null;
     try {
-      localStorage.setItem(key, raw);
+      if (raw === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, raw);
     } catch {
       throw new Error("The browser couldn’t update its saved copy. Your saved notes are unchanged. Check available storage.");
     }

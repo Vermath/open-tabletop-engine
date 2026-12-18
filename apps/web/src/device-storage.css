@@ -1,0 +1,40 @@
+.device-storage.account-box {
+  display: block;
+  align-self: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.device-storage summary {
+  cursor: pointer;
+  padding-block: var(--space-2);
+  font: 600 var(--type-title)/1.35 var(--font-display);
+  color: var(--accent-strong);
+}
+.device-storage summary svg { vertical-align: middle; margin-inline: var(--space-1); }
+.device-storage p, .device-storage small {
+  display: block;
+  margin: var(--space-2) 0;
+  color: var(--muted);
+  font-size: var(--type-control);
+  line-height: 1.45;
+}
+.device-storage small { margin: 0; }
+.device-storage .device-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+.device-storage .device-row button { min-height: 38px; }
+.device-storage .device-confirm {
+  padding: var(--space-3);
+  margin-top: var(--space-2);
+  border-radius: var(--radius-m);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-1);
+}
+.device-storage .device-confirm .device-row { border: 0; padding-bottom: 0; }
+.device-storage p[role="alert"] { color: var(--color-danger); }

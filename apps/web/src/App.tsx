@@ -42,7 +42,7 @@ import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Fl
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PhotoMapLauncher } from "./photo-map/control.js";
-import { LazyUniversalVttImportPanel } from "./deferred-panels.js";
+import { LazyDeviceStoragePanel, LazyUniversalVttImportPanel } from "./deferred-panels.js";
 import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
 import { actorForSelection, actorRoster, campaignParty } from "./actor-rails.js";
 import { ActorRailList } from "./actor-rail-list.js";
@@ -3637,6 +3637,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {activeManageCategory === "account" && (
               <div className="manage-card-grid">
                 {snapshot.session?.user && <ProfilePreferences user={snapshot.session.user} localDemo={blankCanvasDemoOpen} onSave={saveProfilePreferences} />}
+                {deviceSeat && <DeferredPanel label="device storage">
+                  <LazyDeviceStoragePanel key={JSON.stringify([campaignId, currentUserId, deviceSeat.id, deviceSeat.role, deviceSeat.createdAt])}
+                    seat={deviceSeat} apiBase={apiBase} campaignName={selectedCampaign?.name ?? "this campaign"} />
+                </DeferredPanel>
                 {!blankCanvasDemoOpen && characterTransferPanel}
                 {!blankCanvasDemoOpen && ssoEnabled && (
                   <button className="ghost-button" onClick={() => startSso().catch((error) => reportError(error))}>
