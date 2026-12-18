@@ -1,6 +1,17 @@
 import { createHash } from "node:crypto";
 import { hashStableJson } from "./stable-json.js";
 
+export const idempotencyContextSymbol = Symbol("otte.idempotencyContext");
+
+export interface IdempotencyContext {
+  key: string;
+  method: string;
+  path: string;
+  userId?: string;
+  requestHash: string;
+  authorizationHash: string;
+}
+
 /** A raw upload is one binary value. Enumerating its keys as JSON can turn
  * a single map into millions of objects and block all active tables. */
 export function requestBodyHash(body: unknown): string {

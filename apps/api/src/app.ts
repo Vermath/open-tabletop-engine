@@ -135,7 +135,8 @@ import { validSoundZones } from "@open-tabletop/core";
 import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
 import { stringArrayValue, isStringRecord, clampNumber, numberFromRecord, booleanFromRecord, stringFromRecord, isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
 import { cloneJsonValue, cloneRecord, stableJson, hashStableJson } from "./stable-json.js";
-import { matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
+import { idempotencyContextSymbol, matchesStoredBody, requestBodyHash, type IdempotencyContext } from "./request-body-identity.js";
+import { replayCachedTablePost } from "./table-post.js";
 import { supportsCreationCheck } from "./creation-identity.js";
 import { badRequest, unauthorized, forbidden, notFound, conflict, errorMessage, storageRecoveryBusy } from "./route-errors.js";
 import { matchesCampaignRevisions, ownedItemRevisionMismatch, requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
@@ -801,7 +802,6 @@ const DEFAULT_WORKSPACE_SCENE_HEIGHT = 800;
 const DEFAULT_WORKSPACE_GRID_SIZE = 50;
 
 const readPreparedPreview = createPreparedPreviewReader(idempotencyAuthorizationHash);
-const idempotencyContextSymbol = Symbol("otte.idempotencyContext");
 const idempotencyReplaySymbol = Symbol("otte.idempotencyReplay");
 const idempotencySaveScopeSymbol = Symbol("otte.idempotencySaveScope");
 const idempotencyFlightSymbol = Symbol("otte.idempotencyFlight");
@@ -822,15 +822,6 @@ const operationsRequestStartedAtSymbol = Symbol("otte.operationsRequestStartedAt
 const legacyUserHeaderAuditScopes = new AsyncLocalStorage<Set<string>>();
 
 const campaignPermissionTemplates: Record<CampaignPermissionTemplateId, CampaignPermissionTemplate> = { standard: { id: "standard", grants: [] }, player_authoring: { id: "player_authoring", grants: [{ role: "player", permissions: ["actor.create", "journal.create", "token.create"] }] }, ai_assisted: { id: "ai_assisted", grants: [{ role: "player", permissions: ["ai.use", "ai.proposeChanges"] }] }, assistant_ops: { id: "assistant_ops", grants: [{ role: "assistant_gm", permissions: ["chat.moderate", "plugin.install", "plugin.configure"] }] } };
-
-interface IdempotencyContext {
-  key: string;
-  method: string;
-  path: string;
-  userId?: string;
-  requestHash: string;
-  authorizationHash: string;
-}
 
 interface IdempotencyIdentity {
   userId: string;
@@ -17050,6 +17041,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     }
     if (record.userId && !sceneReplayAllowed(store, request, record.userId)) return false;
     Reflect.set(request, idempotencyReplaySymbol, true);
+    if (replayCachedTablePost(store, request, reply, record)) return true;
     const replayHeaders = scimReplayResponseHeaders(record.path, record.responseBody, record.statusCode);
     for (const [name, value] of Object.entries(replayHeaders)) reply.header(name, value);
     // A seat's permissions may be unchanged while a GM has since hidden

@@ -9,6 +9,7 @@ import { prepareTableDiceRoll, validateMacroTemplate, type TableDiceRoll } from 
 import type { FastifyInstance } from "fastify";
 import { verifyDiceRollRecord as verifyFairDiceRollRecord } from "./fair-dice.js";
 import { makeTableRoll, saveTableMessage } from "./table-roll.js";
+import { beginTablePost } from "./table-post.js";
 import type { CampaignRouteDependencies, CurrentUserId, RequireUser } from "./campaign-route-types.js";
 
 interface DiceRoutes extends CampaignRouteDependencies {
@@ -25,18 +26,20 @@ export function registerDiceRoutes(app: FastifyInstance, dependencies: DiceRoute
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Dice rolls require an Idempotency-Key header");
     const userId = currentUserId(store, request.headers)!;
     if (request.body.expectedUserId !== undefined && request.body.expectedUserId !== userId) return forbidden(reply, "The signed-in player changed. Reopen the table to roll.");
+    const post = beginTablePost(store, request, reply, request.body, userId);
+    if ("reply" in post) return post.reply;
     const reviewed = prepareTableDiceRoll(store, reply, userId, request.body);
     if (!reviewed.ok) return reviewed.reply;
     let roll: DiceRoll;
     try {
       roll = makeTableRoll({
-        campaignId: request.body.campaignId, userId, formula: request.body.formula, label: reviewed.label, visibility: reviewed.visibility,
+        id: post.rollId, campaignId: request.body.campaignId, userId, formula: request.body.formula, label: reviewed.label, visibility: reviewed.visibility,
       }, request.body.clientSeed);
     } catch (error) {
       return badRequest(reply, error instanceof Error ? error.message : "Invalid dice formula");
     }
     const message = createTimestamped("msg", {
-      campaignId: request.body.campaignId, userId, type: "roll" as const,
+      id: post.id, campaignId: request.body.campaignId, userId, type: "roll" as const,
       body: `${roll.label ? `${roll.label}: ` : ""}${roll.formula} = ${roll.total}`,
       visibility: roll.visibility, recipientUserIds: [], rollId: roll.id, replyToMessageId: request.body.macro?.inviteMessageId,
     });

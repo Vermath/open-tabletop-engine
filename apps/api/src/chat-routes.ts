@@ -16,6 +16,7 @@ import {
 } from "@open-tabletop/core";
 import { parseInlineRoll, renderInlineRoll } from "@open-tabletop/dice-engine";
 import { makeTableRoll, saveTableMessage } from "./table-roll.js";
+import { beginTablePost } from "./table-post.js";
 import { validateMacroTemplate } from "./dice-macro-roll.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
@@ -82,6 +83,8 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     if (body.expectedUserId !== undefined && body.expectedUserId !== userId) return forbidden(reply, "The signed-in player changed. Reopen the table to send this message.");
+    const post = beginTablePost(store, request, reply, body, userId);
+    if ("reply" in post) return post.reply;
     const visibility = body.type === "whisper" ? "whisper" : (body.visibility ?? "public");
     const recipientUserIds = normalizeChatRecipients(store, body.campaignId, userId, visibility, body.recipientUserIds, reply);
     if (!Array.isArray(recipientUserIds)) return recipientUserIds;
@@ -111,7 +114,7 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
       if (canRoll !== true) return canRoll;
       try {
         const expression = parseInlineRoll(body.body);
-        roll = makeTableRoll({ campaignId: body.campaignId, userId, formula: expression.formula, label: "Inline roll", visibility });
+        roll = makeTableRoll({ id: post.rollId, campaignId: body.campaignId, userId, formula: expression.formula, label: "Inline roll", visibility });
         text = renderInlineRoll(expression, roll.total);
         if (!isChatText(text.body)) return badRequest(reply, CHAT_MESSAGE_BODY_VALIDATION_MESSAGE);
       } catch (error) {
@@ -119,7 +122,7 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
       }
     }
     const message = createTimestamped("msg", {
-      campaignId: body.campaignId, sceneId: body.sceneId, userId, type, ...text, visibility, recipientUserIds,
+      id: post.id, campaignId: body.campaignId, sceneId: body.sceneId, userId, type, ...text, visibility, recipientUserIds,
       ...(speakerName && { speakerName }),
       rollId: roll?.id ?? rollLink.rollId, replyToMessageId, macroInvite: body.macroInvite,
     }) satisfies ChatMessage;
