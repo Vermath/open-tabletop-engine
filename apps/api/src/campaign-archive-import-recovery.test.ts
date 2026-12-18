@@ -145,21 +145,84 @@ describe("campaign archive import recovery", () => {
     expect(preview.conflicts).toContainEqual({ collection: "actors", id: added.id, reason: "reference_conflict" });
   });
 
-  it("persists exact pre-import bytes through the inverse reference", async () => {
+  async function importedMap() {
     const storage = new FakeAssetStorage();
     const before = seedState();
     const at = "2026-07-15T12:00:00.000Z";
-    const asset: MapAsset = { id: "asset_map", campaignId: "camp_demo", name: "Map", url: "/api/v1/assets/asset_map/blob", mimeType: "image/png", sizeBytes: 3, checksum: "sha256:old", createdAt: at, updatedAt: at };
+    const digest = (body: string) => "sha256:" + createHash("sha256").update(body).digest("hex");
+    const asset: MapAsset = { id: "asset_map", campaignId: "camp_demo", name: "Map", url: "/api/v1/assets/asset_map/blob", mimeType: "image/png", sizeBytes: 3, checksum: digest("old"), createdAt: at, updatedAt: at };
+    asset.storage = await storage.put(asset, Buffer.from("old"));
     before.assets.push(asset);
-    storage.bodies.set(asset.id, Buffer.from("old"));
-    const incoming = { ...asset, sizeBytes: 3, checksum: "sha256:11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437", updatedAt: "2026-07-15T12:01:00.000Z" };
+    const incoming = { ...asset, checksum: digest("new"), updatedAt: "2026-07-15T12:01:00.000Z" };
     const archive = {
       ...archiveWithActors(),
       data: { ...emptyState(), assets: [incoming] },
       files: [{ assetId: asset.id, name: asset.name, mimeType: asset.mimeType, sizeBytes: 3, checksum: incoming.checksum!, encoding: "base64" as const, data: Buffer.from("new").toString("base64") }],
     };
-    const steps = await prepareCampaignArchiveImportAssetSteps(storage, before, archive, "arcimp_asset");
-    expect(steps[0]?.inverseAsset && await storage.read(steps[0].inverseAsset)).toEqual(Buffer.from("old"));
+    const assetSteps = await prepareCampaignArchiveImportAssetSteps(storage, before, archive, "arcimp_asset");
+    const after = structuredClone(before);
+    after.assets = [incoming];
+    await storage.put(incoming, Buffer.from("new"));
+    const operation = createCampaignArchiveImportOperation({
+      id: "arcimp_asset", stateBefore: before, stateAfter: after, archive, assetSteps,
+      campaignIds: ["camp_demo"], createdByUserId: "usr_demo_gm", mode: "upsert", scope: "all", collections: ["assets"],
+    });
+    after.campaignArchiveImportOperations.push(operation);
+    const store = new MemoryStateStore(after);
+    const rollback = () => rollbackCampaignArchiveImportOperation({
+      store, assetStorage: storage, operationId: operation.id, campaignId: "camp_demo", userId: "usr_demo_gm",
+    });
+    return { store, storage, incoming, inverse: assetSteps[0]!.inverseAsset!, operation, archive, rollback };
+  }
+
+  it("persists exact pre-import bytes through the inverse reference", async () => {
+    const { storage, inverse } = await importedMap();
+    expect(await storage.read(inverse)).toEqual(Buffer.from("old"));
+  });
+
+  it("cleans up a recovery object written before the provider reported failure", async () => {
+    const { store, storage, incoming, archive, rollback } = await importedMap();
+    await rollback();
+    const put = storage.put.bind(storage);
+    storage.put = async (target, body) => {
+      await put(target, body);
+      throw new Error("Lost snapshot acknowledgement");
+    };
+    await expect(prepareCampaignArchiveImportAssetSteps(storage, store.state, archive, "arcimp_failed"))
+      .rejects.toThrow("Lost snapshot acknowledgement");
+    expect([...storage.bodies.keys()]).toEqual([incoming.id]);
+  });
+
+  it.each(["missing", "corrupt"])("leaves current map bytes and metadata intact when the inverse is %s", async (damage) => {
+    const { store, storage, incoming, inverse, operation, rollback } = await importedMap();
+    if (damage === "missing") await storage.delete(inverse);
+    else await storage.put(inverse, Buffer.from("bad"));
+
+    const preview = await previewCampaignArchiveImportRollback(store.state, storage, operation);
+    expect(preview.impact).toMatchObject({ restoreAssetFiles: 0, restoreRecords: 0 });
+    expect(preview.conflicts).toContainEqual({ collection: "assetFiles", id: incoming.id, reason: "asset_bytes_changed" });
+    const result = await rollback();
+    expect(result).toMatchObject({ conflicts: preview.conflicts, rolledBackAssetFiles: 0, rolledBackRecords: 0 });
+    expect(store.state.assets).toEqual([incoming]);
+    expect(await storage.read(incoming)).toEqual(Buffer.from("new"));
+
+    await storage.put(inverse, Buffer.from("old"));
+    expect(await rollback()).toMatchObject({ conflicts: [], rolledBackAssetFiles: 1, rolledBackRecords: 1 });
+    expect(await storage.read(incoming)).toEqual(Buffer.from("old"));
+  });
+
+  it("compensates a provider write that completed before its acknowledgement failed", async () => {
+    const { store, storage, incoming, inverse, rollback } = await importedMap();
+    const put = storage.put.bind(storage);
+    storage.put = async (target, body) => {
+      const ref = await put(target, body);
+      if (body.toString() === "old") throw new Error("Lost write acknowledgement");
+      return ref;
+    };
+    await expect(rollback()).rejects.toThrow("Lost write acknowledgement");
+    expect(store.state.assets).toEqual([incoming]);
+    expect(await storage.read(incoming)).toEqual(Buffer.from("new"));
+    expect(await storage.read(inverse)).toEqual(Buffer.from("old"));
   });
 
   it("compensates state and object writes when persistence fails", async () => {

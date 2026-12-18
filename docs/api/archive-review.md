@@ -32,6 +32,8 @@ The server checks current permissions and the reviewed state again. Edits to a r
 
 A retry stays in memory for the current account, organization and table. Closing the Archives panel keeps it available. Changing workspace, signing out or reloading clears it. After losing a reply, check the destination and its **Import rollback history** before starting a new import. Review rollback impact before confirming with the operation ID. Recovery preserves conflicting later edits and can remove a campaign created by the import.
 
+Rollback requires `campaign.update` for every affected campaign. A conflict marked `asset_bytes_changed` means the live file changed or the saved original is missing or failed its checksum. The server keeps the current file and its metadata together and can still roll back unrelated records. Have the operator verify the original against a [paired backup](../deployment/backup-restore.md), then preview the remaining changes again before confirming.
+
 ## HTTP and SDK clients
 
 JSON clients send a wrapped request to `POST /api/v1/import/campaign`. Stream clients send the file as `application/vnd.open-tabletop.ottx-stream` to `POST /api/v1/import/campaign/stream` and put the same options in the query. Use comma-separated `collections` for streams. The typed client exposes these options through `importCampaign` and `importCampaignStream`.

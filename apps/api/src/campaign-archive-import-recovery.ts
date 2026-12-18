@@ -18,6 +18,7 @@ import type { AssetStorage } from "./asset-storage.js";
 import type { StateStore } from "./store.js";
 import { assertDeclarativeSystemRecord, assertDeclarativeSystemStateCandidate, DeclarativeSystemStateError } from "./declarative-system-state.js";
 import { advanceImportedDeclarativeBindingRevisions } from "./declarative-system-host.js";
+import { nextRevisionTimestamp } from "./revision-timestamp.js";
 
 export interface CampaignArchiveImportOperationSummary {
   id: string;
@@ -111,7 +112,6 @@ export async function prepareCampaignArchiveImportAssetSteps(
           createdAt: at,
           updatedAt: at,
         };
-        inverseAsset.storage = await assetStorage.put(inverseAsset, previousBody, { operationId });
       }
       steps.push({
         assetId: incoming.id,
@@ -120,6 +120,9 @@ export async function prepareCampaignArchiveImportAssetSteps(
         expectedChecksum: file.checksum,
         ...(inverseAsset ? { inverseAsset } : {}),
       });
+      // A provider may durably store the object before rejecting the write.
+      // Register its cleanup target before attempting the upload.
+      if (previousBody && inverseAsset) inverseAsset.storage = await assetStorage.put(inverseAsset, previousBody, { operationId });
     }
     return steps;
   } catch (error) {
@@ -263,16 +266,16 @@ export async function rollbackCampaignArchiveImportOperation(input: {
   const appliedAt = nowIso();
   const nextState = stateForCampaignArchiveImportRollback(stateBeforeRollback, operation, plan, appliedAt, input.userId);
   const assetWrites = plan.assets.filter((decision) => decision.outcome === "apply");
-  const appliedAssetWrites: AssetDecision[] = [];
+  const attemptedAssetWrites: AssetDecision[] = [];
   try {
     for (const decision of assetWrites) {
+      attemptedAssetWrites.push(decision);
       if (decision.step.action === "restore") {
         if (!decision.inverseBody) throw new Error(`Archive import inverse bytes are missing for ${decision.step.assetId}`);
         await input.assetStorage.put(decision.step.targetAsset, decision.inverseBody, { operationId: operation.id });
       } else {
         await input.assetStorage.delete(decision.step.targetAsset);
       }
-      appliedAssetWrites.push(decision);
     }
     input.store.replace(nextState);
     input.store.flush?.();
@@ -288,7 +291,7 @@ export async function rollbackCampaignArchiveImportOperation(input: {
       input.store.state = stateBeforeRollback;
       failures.push(rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError)));
     }
-    for (const decision of [...appliedAssetWrites].reverse()) {
+    for (const decision of attemptedAssetWrites.reverse()) {
       try {
         if (decision.currentBody) await input.assetStorage.put(decision.step.targetAsset, decision.currentBody, { operationId: operation.id });
         else await input.assetStorage.delete(decision.step.targetAsset);
@@ -317,6 +320,35 @@ export class CampaignArchiveImportRecoveryError extends Error {
   }
 }
 
+async function planAssetRollback(
+  storage: AssetStorage,
+  step: CampaignArchiveImportAssetInverseStep,
+  record: RecordDecision | undefined,
+): Promise<AssetDecision> {
+  if (record?.outcome === "conflict") return { step, outcome: "conflict", reason: "record_changed" };
+  const currentBody = await storage.read(step.targetAsset);
+  if (step.action === "delete" && !currentBody) return { step, outcome: "satisfied" };
+  const currentChecksum = currentBody && checksum(currentBody);
+  const inverse = step.inverseAsset;
+  if (step.action === "restore" && inverse && currentBody?.length === inverse.sizeBytes && currentChecksum === inverse.checksum) {
+    return { step, outcome: "satisfied" };
+  }
+  if (currentBody && currentChecksum === step.expectedChecksum) {
+    if (step.action === "delete") return { step, outcome: "apply", currentBody };
+    // Check the original copy independently. A damaged backup must not
+    // overwrite the valid live file or leave a stale metadata checksum.
+    const inverseBody = inverse && await storage.read(inverse);
+    if (inverse && inverseBody && inverseBody.length === inverse.sizeBytes && checksum(inverseBody) === inverse.checksum) {
+      return { step, outcome: "apply", currentBody, inverseBody };
+    }
+  }
+  if (record) {
+    record.outcome = "conflict";
+    record.reason = "asset_bytes_changed";
+  }
+  return { step, outcome: "conflict", reason: "asset_bytes_changed" };
+}
+
 async function campaignArchiveImportRollbackPlan(
   state: EngineState,
   assetStorage: AssetStorage,
@@ -331,36 +363,14 @@ async function campaignArchiveImportRollbackPlan(
   });
 
   const assets: AssetDecision[] = [];
-  for (const step of operation.assetSteps.filter((candidate) => !candidate.rolledBackAt)) {
-    const recordDecision = records.find((decision) => decision.step.collection === "assets" && decision.step.id === step.assetId);
-    const currentBody = await assetStorage.read(step.targetAsset);
-    const currentChecksum = currentBody ? checksum(currentBody) : undefined;
-    const inverseBody = step.inverseAsset ? await assetStorage.read(step.inverseAsset) : undefined;
-    let outcome: AssetDecision["outcome"];
-    let reason: AssetDecision["reason"];
-    if (recordDecision?.outcome === "conflict") {
-      outcome = "conflict";
-      reason = "record_changed";
-    } else if (step.action === "delete" && currentBody === undefined) {
-      outcome = "satisfied";
-    } else if (step.action === "restore" && inverseBody && currentChecksum === checksum(inverseBody)) {
-      outcome = "satisfied";
-    } else if (currentChecksum === step.expectedChecksum) {
-      outcome = "apply";
-    } else {
-      outcome = "conflict";
-      reason = "asset_bytes_changed";
-      if (recordDecision) {
-        recordDecision.outcome = "conflict";
-        recordDecision.reason = reason;
-      }
-    }
-    assets.push({ step, outcome, reason, currentBody, inverseBody });
+  const assetRecords = new Map(records.filter(({ step }) => step.collection === "assets").map((record) => [record.step.id, record]));
+  for (const step of operation.assetSteps) {
+    if (!step.rolledBackAt) assets.push(await planAssetRollback(assetStorage, step, assetRecords.get(step.assetId)));
   }
 
   addReferenceConflicts(state, records);
   for (const decision of assets) {
-    const recordDecision = records.find((candidate) => candidate.step.collection === "assets" && candidate.step.id === decision.step.assetId);
+    const recordDecision = assetRecords.get(decision.step.assetId);
     if (recordDecision?.outcome === "conflict" && decision.outcome !== "conflict") {
       decision.outcome = "conflict";
       decision.reason = recordDecision.reason ?? "record_changed";
@@ -585,10 +595,4 @@ function uniqueConflicts(conflicts: CampaignArchiveImportRollbackConflict[]): Ca
 
 function checksum(body: Buffer): string {
   return `sha256:${createHash("sha256").update(body).digest("hex")}`;
-}
-
-function nextRevisionTimestamp(current: string): string {
-  const now = Date.now();
-  const previous = Date.parse(current);
-  return new Date(Number.isFinite(previous) ? Math.max(now, previous + 1) : now).toISOString();
 }
