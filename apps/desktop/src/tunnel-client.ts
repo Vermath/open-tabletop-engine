@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import WebSocket, { type ClientOptions } from "ws";
 import { isRelayAppShell, mountedAppShell, mountedRequestHeaders, mountedResponseHeaders, verifiedRelayMount, type RelayMount } from "./relay-mount.js";
-import { normalizeWebSocketCloseCode, parseTunnelFrameText, serializeTunnelFrame, tunnelFrameSchemaVersion, type TunnelFrame, type TunnelHeaders } from "@open-tabletop/tunnel-protocol";
+import { InvalidWebSocketMessageError, normalizeWebSocketCloseCode, parseTunnelFrameText, serializeTunnelFrame, tunnelFrameSchemaVersion, type TunnelFrame, type TunnelHeaders } from "@open-tabletop/tunnel-protocol";
 
 export interface RelayTunnelSessionOptions {
   relayBaseUrl: string;
@@ -37,8 +37,7 @@ interface PendingHttpRequest {
 
 interface LocalWebSocketTunnel {
   socket: WebSocket;
-  opened: boolean;
-  queuedMessages: Buffer[];
+  queuedMessages: Array<Buffer | string>;
   queuedBytes: number;
 }
 
@@ -52,6 +51,7 @@ const relayPendingHttpRequestMax = 64;
 const relayStartTimeoutMs = 15_000;
 const localWebSocketOpenQueueMaxMessages = 64;
 const localWebSocketOpenQueueMaxBytes = 1024 * 1024;
+const webSocketText = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export class RelayTunnelSession {
   private relaySocket: WebSocket | null = null;
@@ -231,7 +231,15 @@ export class RelayTunnelSession {
   }
 
   private async handleRelayMessage(data: WebSocket.RawData): Promise<void> {
-    const frame = parseTunnelFrameText(rawDataToBuffer(data).toString("utf8"));
+    let frame: TunnelFrame;
+    try {
+      frame = parseTunnelFrameText(rawDataToBuffer(data).toString("utf8"));
+    } catch (error) {
+      if (error instanceof InvalidWebSocketMessageError) {
+        return this.closeLocalWebSocket(error.socketId, 1002, "Invalid WebSocket message frame");
+      }
+      throw error;
+    }
     switch (frame.type) {
       case "http.request":
         if (this.pendingHttpRequests.has(frame.requestId)) return;
@@ -267,7 +275,7 @@ export class RelayTunnelSession {
         this.openLocalWebSocket(frame);
         return;
       case "ws.message":
-        this.sendLocalWebSocketMessage(frame.socketId, Buffer.from(frame.bodyBase64, "base64"));
+        this.sendLocalWebSocketMessage(frame);
         return;
       case "ws.close":
         this.localSockets.get(frame.socketId)?.socket.close(frame.code ?? 1000, frame.reason);
@@ -351,11 +359,10 @@ export class RelayTunnelSession {
     const headers = localRequestHeaders(incoming);
     const localSocketOptions = localWebSocketClientOptions(headers);
     const localSocket = protocols.length > 0 ? new WebSocket(target, protocols, localSocketOptions) : new WebSocket(target, localSocketOptions);
-    const local: LocalWebSocketTunnel = { socket: localSocket, opened: false, queuedMessages: [], queuedBytes: 0 };
+    const local: LocalWebSocketTunnel = { socket: localSocket, queuedMessages: [], queuedBytes: 0 };
     this.localSockets.set(frame.socketId, local);
     localSocket.on("open", () => {
       if (this.localSockets.get(frame.socketId)?.socket !== localSocket) return;
-      local.opened = true;
       const queued = local.queuedMessages.splice(0);
       local.queuedBytes = 0;
       try {
@@ -367,7 +374,7 @@ export class RelayTunnelSession {
         this.closeLocalWebSocket(frame.socketId, 1011, boundedWebSocketCloseReason(errorMessage(error)));
       }
     });
-    localSocket.on("message", (data) => {
+    localSocket.on("message", (data, isBinary) => {
       if (this.localSockets.get(frame.socketId)?.socket !== localSocket) return;
       let body: Buffer;
       try {
@@ -376,7 +383,8 @@ export class RelayTunnelSession {
         this.closeLocalWebSocket(frame.socketId, 1009, "Desktop backend WebSocket message is too large");
         return;
       }
-      this.sendFrame({ type: "ws.message", socketId: frame.socketId, bodyBase64: body.toString("base64") });
+      // ws delivers text as buffers too. An absent hint keeps the legacy binary envelope.
+      this.sendFrame({ type: "ws.message", socketId: frame.socketId, bodyBase64: body.toString("base64"), ...(isBinary === false && { text: true }) });
     });
     localSocket.on("close", (code, reason) => {
       if (this.localSockets.get(frame.socketId)?.socket !== localSocket) return;
@@ -389,12 +397,27 @@ export class RelayTunnelSession {
     });
   }
 
-  private sendLocalWebSocketMessage(socketId: string, body: Buffer): void {
+  private sendLocalWebSocketMessage({ socketId, bodyBase64, text }: Extract<TunnelFrame, { type: "ws.message" }>): void {
     const local = this.localSockets.get(socketId);
     if (!local) return;
+    const body = Buffer.from(bodyBase64, "base64");
+    if (body.byteLength > relayWebSocketMessageMaxBytes) {
+      return this.closeLocalWebSocket(socketId, 1009, "Relay client message is too large");
+    }
+    let payload: string | Buffer = body;
+    if (text) {
+      try {
+        payload = webSocketText.decode(body);
+      } catch {
+        return this.closeLocalWebSocket(socketId, 1007, "Invalid WebSocket text");
+      }
+    }
     if (local.socket.readyState === WebSocket.OPEN) {
-      local.opened = true;
-      local.socket.send(body);
+      try {
+        local.socket.send(payload);
+      } catch (error) {
+        this.closeLocalWebSocket(socketId, 1011, boundedWebSocketCloseReason(errorMessage(error)));
+      }
       return;
     }
     if (local.socket.readyState !== WebSocket.CONNECTING) {
@@ -405,7 +428,7 @@ export class RelayTunnelSession {
       this.closeLocalWebSocket(socketId, 1013, "Desktop backend WebSocket opened too slowly");
       return;
     }
-    local.queuedMessages.push(body);
+    local.queuedMessages.push(payload);
     local.queuedBytes += body.byteLength;
   }
 

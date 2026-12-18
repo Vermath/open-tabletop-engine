@@ -4,6 +4,17 @@ const reservedWebSocketCloseCodes = new Set([1004, 1005, 1006, 1015]);
 
 export type TunnelHeaders = Record<string, string>;
 
+/** Identifies a malformed message whose socket alone can be closed with code 1002. */
+export class InvalidWebSocketMessageError extends Error {
+  readonly socketId: string;
+
+  constructor(socketId: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : "Invalid WebSocket message frame", { cause });
+    this.name = "InvalidWebSocketMessageError";
+    this.socketId = socketId;
+  }
+}
+
 export type TunnelFrame =
   | {
       type: "host.hello";
@@ -28,7 +39,8 @@ export type TunnelFrame =
     }
   | { type: "http.error"; requestId: string; status: number; code: string; message: string }
   | { type: "ws.open"; socketId: string; path: string; headers: TunnelHeaders }
-  | { type: "ws.message"; socketId: string; bodyBase64: string }
+  /** Only text frames set text to true. Legacy frames without a marker are binary. */
+  | { type: "ws.message"; socketId: string; bodyBase64: string; text?: boolean }
   | { type: "ws.close"; socketId: string; code?: number; reason?: string }
   | { type: "control.ping"; sentAt: string };
 
@@ -99,12 +111,21 @@ export function parseTunnelFrame(value: unknown): TunnelFrame {
         path: safePath(record),
         headers: headersField(record, "headers"),
       };
-    case "ws.message":
-      return {
-        type,
-        socketId: stringField(record, "socketId"),
-        bodyBase64: base64Field(record, "bodyBase64"),
-      };
+    case "ws.message": {
+      const socketId = stringField(record, "socketId");
+      try {
+        if ("text" in record && typeof record.text !== "boolean")
+          throw new Error("text must be a boolean");
+        return {
+          type,
+          socketId,
+          bodyBase64: record.bodyBase64 === "" ? "" : base64Field(record, "bodyBase64"),
+          ...(typeof record.text === "boolean" && { text: record.text }),
+        };
+      } catch (error) {
+        throw new InvalidWebSocketMessageError(socketId, error);
+      }
+    }
     case "ws.close":
       return {
         type,
