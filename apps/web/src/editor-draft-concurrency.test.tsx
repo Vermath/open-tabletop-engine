@@ -52,8 +52,10 @@ vi.mock("./api.js", async () => ({
   apiGet: hooks.apiGet
 }));
 
-import { ApiError, type CampaignSessionInfo } from "./api.js";
+import { ApiError, type CampaignMemberInfo, type CampaignSessionInfo } from "./api.js";
+import { localDraftKeyForSeat } from "./table-seat.js";
 import { HandoutEditor, type HandoutDraft, type HandoutLibraryItem } from "./handout-library-panel.js";
+import { JournalEntryEditor, type JournalDraft } from "./journal-panel.js";
 import { localDraftKey, readLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import { SessionDeskPanel, SessionEditor, sessionDraftFromSession } from "./session-desk-panel.js";
 import { MarkdownDocument } from "./markdown-document.js";
@@ -103,6 +105,11 @@ function render(renderEditor: () => ReactNode): ReactNode {
 
 const oldRevision = "2026-09-05T12:00:00.000Z";
 const newRevision = "2026-09-05T12:01:00.000Z";
+const member: CampaignMemberInfo = {
+  id: "seat", userId: "gm-1", user: { id: "gm-1", displayName: "GM" }, campaignId: "campaign-1", role: "gm", active: true,
+  permissions: ["campaign.read", "handout.update", "handout.create", "handout.readSecret", "journal.update", "journal.readSecret"],
+  createdAt: oldRevision, updatedAt: oldRevision,
+};
 const noop = () => undefined;
 const asyncNoop = async () => undefined;
 
@@ -133,7 +140,7 @@ function handout(): HandoutLibraryItem {
 
 function handoutProps(): ComponentProps<typeof HandoutEditor> {
   return {
-    campaignId: "campaign-1", currentUserId: "gm-1", item: handout(), worlds: [], members: [], actors: [], assets: [],
+    campaignId: "campaign-1", currentUserId: "gm-1", item: handout(), worlds: [], members: [member], actors: [], assets: [],
     canManage: true, busy: false, onSave: vi.fn(async () => false), onCancel: noop
   };
 }
@@ -282,6 +289,91 @@ describe("session editor revision and activation safety", () => {
   });
 });
 
+describe("legacy device drafts", () => {
+  it("requires a deliberate handout recovery and starts it with a private audience", () => {
+    const props = handoutProps();
+    const key = localDraftKey("handout", "campaign-1", "gm-1", "handout-1");
+    const target = localDraftKeyForSeat("handout", member, "handout-1")!;
+    const value: HandoutDraft = {
+      id: "handout-1", expectedUpdatedAt: oldRevision, title: "Unsent", body: "Review me", worldId: "", visibility: "specific_players",
+      visibleToUserIds: ["other"], visibleToActorIds: [], assetIds: [], tags: "clue",
+    };
+    window.localStorage.setItem(key, JSON.stringify({ version: 1, savedAt: newRevision, value }));
+    const original = render(() => HandoutEditor(props));
+    expect(field(original, "Handout title").props.value).toBe("Bridge clue");
+    expect(readLocalDraft(target)).toBeUndefined();
+    call(button(original, "Recover for review"), "onClick");
+    const recovered = render(() => HandoutEditor(props));
+    expect(field(recovered, "Handout title").props.value).toBe("Unsent");
+    expect(readLocalDraft(target)).toEqual({ ...value, visibility: "gm_only", visibleToUserIds: [] });
+    expect(readLocalDraft(key)).toBeUndefined();
+    expect(props.onSave).not.toHaveBeenCalled();
+    for (const revised of [{ ...member, id: "new-seat" }, { ...member, permissions: member.permissions.filter((right) => right !== "handout.readSecret") }]) {
+      props.members = [revised];
+      expect(field(render(() => HandoutEditor(props)), "Handout title").props.value).toBe("Bridge clue");
+    }
+  });
+
+  it("does not disclose a legacy copy to a newer seat or an account lacking private read permission", () => {
+    const props = handoutProps();
+    const key = localDraftKey("handout", "campaign-1", "gm-1", "handout-1");
+    const value = { id: "handout-1", expectedUpdatedAt: oldRevision, title: "Sensitive", body: "GM only", visibility: "gm_only",
+      worldId: "", visibleToUserIds: [], visibleToActorIds: [], assetIds: [], tags: "" };
+    window.localStorage.setItem(key, JSON.stringify({ version: 1, savedAt: oldRevision, value }));
+    for (const revised of [{ ...member, createdAt: newRevision }, { ...member, updatedAt: newRevision },
+      { ...member, permissions: member.permissions.filter((right) => right !== "handout.readSecret") }, { ...member, active: false }]) {
+      props.members = [revised];
+      const view = render(() => HandoutEditor(props));
+      expect(text(view)).not.toContain("Recover for review");
+      expect(field(view, "Handout title").props.value).toBe("Bridge clue");
+    }
+    expect(readLocalDraft(key)).toEqual(value);
+  });
+
+  it("keeps the old copy if the browser cannot store the migration", () => {
+    const props = handoutProps();
+    const key = localDraftKey("handout", "campaign-1", "gm-1", "handout-1");
+    const value = { id: "handout-1", expectedUpdatedAt: oldRevision, title: "Keep this", body: "Draft", visibility: "public",
+      worldId: "", visibleToUserIds: [], visibleToActorIds: [], assetIds: [], tags: "" };
+    window.localStorage.setItem(key, JSON.stringify({ version: 1, savedAt: newRevision, value }));
+    window.localStorage.setItem = () => { throw new Error("Storage full"); };
+    call(button(render(() => HandoutEditor(props)), "Recover for review"), "onClick");
+    expect(field(render(() => HandoutEditor(props)), "Handout title").props.value).toBe("Keep this");
+    expect(readLocalDraft(key)).toEqual(value);
+    expect(props.onSave).not.toHaveBeenCalled();
+  });
+
+  it("preserves a journal edit's source revision and never silently rebases after a reload", () => {
+    const props: ComponentProps<typeof JournalEntryEditor> = {
+      campaignId: member.campaignId, currentUserId: member.userId, folders: [], members: [member], actors: [], linkTargets: [], busy: false,
+      onCancel: noop, onSaved: noop, onSave: vi.fn(async () => true),
+      journal: { id: "entry", campaignId: member.campaignId, kind: "entry", title: "Original", body: "Current entry",
+        visibility: "gm_only", visibleToUserIds: [], visibleToActorIds: [], tags: [], revision: 2, canonStatus: "draft",
+        createdBy: member.userId, updatedBy: member.userId, createdAt: oldRevision, updatedAt: newRevision },
+    };
+    const key = localDraftKey("journal-edit", member.campaignId, member.userId, props.journal.id);
+    const target = localDraftKeyForSeat("journal-edit", member, props.journal.id)!;
+    const value: JournalDraft = { expectedUpdatedAt: oldRevision, kind: "entry", title: "Unsent", body: "An older edit",
+      visibility: "public", visibleToUserIds: [], visibleToActorIds: [], tags: "clue", links: [] };
+    window.localStorage.setItem(key, JSON.stringify({ version: 1, savedAt: newRevision, value }));
+    const first = render(() => JournalEntryEditor(props));
+    expect(field(first, "Edit journal body").props.value).toBe("Current entry");
+    call(button(first, "Recover for review"), "onClick");
+    expect(readLocalDraft(target)).toEqual({ ...value, visibility: "gm_only" });
+    hooks.values = [];
+    const stale = render(() => JournalEntryEditor(props));
+    expect(field(stale, "Edit journal body").props.value).toBe("An older edit");
+    expect(button(stale, "Save changes").props.disabled).toBe(true);
+    submit(stale);
+    expect(props.onSave).not.toHaveBeenCalled();
+    call(button(stale, "Discard draft and load latest"), "onClick");
+    const current = render(() => JournalEntryEditor(props));
+    expect(field(current, "Edit journal body").props.value).toBe("Current entry");
+    submit(current);
+    expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ expectedUpdatedAt: newRevision }));
+  });
+});
+
 describe("handout editor revision safety", () => {
   it("refreshes a clean editor with authoritative fields and their matching revision", async () => {
     const props = handoutProps();
@@ -301,7 +393,7 @@ describe("handout editor revision safety", () => {
     props.item = { ...props.item!, body: "Another GM's clue", updatedAt: newRevision };
     const view = render(() => HandoutEditor(props));
     expect(field(view, "Handout body").props.value).toBe("My local clue");
-    const stored = readLocalDraft<HandoutDraft>(localDraftKey("handout", "campaign-1", "gm-1", "handout-1"));
+    const stored = readLocalDraft<HandoutDraft>(localDraftKeyForSeat("handout", member, "handout-1")!);
     expect(stored).toMatchObject({ body: "My local clue", expectedUpdatedAt: oldRevision });
     expect(button(view, "Save handout").props.disabled).toBe(true);
     submit(view);
@@ -310,7 +402,7 @@ describe("handout editor revision safety", () => {
 
   it("recovers the original baseline and requires review before replacing an older browser draft", () => {
     const props = handoutProps();
-    const draftKey = localDraftKey("handout", "campaign-1", "gm-1", "handout-1");
+    const draftKey = localDraftKeyForSeat("handout", member, "handout-1")!;
     writeLocalDraft<HandoutDraft>(draftKey, {
       id: "handout-1", expectedUpdatedAt: oldRevision, worldId: "", title: "Recovered title", body: "Recovered unsaved body",
       visibility: "public", visibleToUserIds: [], visibleToActorIds: [], assetIds: [], tags: "clue"

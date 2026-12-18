@@ -5,7 +5,15 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { clearJournalDraftAfterConfirmedSave, JournalEntryEditor, JournalPanel, journalDraftPayload, journalHierarchyRows, journalLinkDisplay, journalRevisionStateKey, journalUpdateIdempotencyKey, journalVisibilityHasTargets, storedJournalDraft, type JournalDraft } from "./journal-panel.js";
-import { localDraftKey, removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
+import { removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
+import type { CampaignMemberInfo } from "./api.js";
+import { localDraftKeyForSeat } from "./table-seat.js";
+
+const draftMember: CampaignMemberInfo = {
+  id: "seat-a", campaignId: "campaign-a", userId: "user-a", role: "gm", active: true, user: { id: "user-a", displayName: "GM" },
+  createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z",
+  permissions: ["campaign.read", "journal.read", "journal.readSecret", "journal.create", "journal.update"],
+};
 
 describe("journal visibility targeting", () => {
   it("requires a matching target for scoped visibility", () => {
@@ -88,7 +96,7 @@ describe("journal visibility targeting", () => {
     expect(panelSource).toContain("setHistory(null)");
     expect(panelSource).toContain("deleteKeyRef.current = null");
     expect(panelSource).toContain("reviewAttemptRef.current = null");
-    expect(panelSource).toContain("<JournalEntryEditor key={revisionStateKey}");
+    expect(panelSource).toContain("<JournalEntryEditor key={props.journal.id}");
   });
 
   it("shows journal lifecycle controls only to seats with matching permissions", () => {
@@ -251,12 +259,12 @@ describe("journal visibility targeting", () => {
         tags: "clue",
         links: [],
       };
-      writeLocalDraft(localDraftKey("journal-create", "campaign-a", "user-a"), draft, storage);
-      const renderPanel = (campaignId: string, currentUserId: string) => renderToStaticMarkup(createElement(JournalPanel, {
+      writeLocalDraft(localDraftKeyForSeat("journal-create", draftMember)!, draft, storage);
+      const renderPanel = (campaignId: string, currentUserId: string, member: CampaignMemberInfo = draftMember) => renderToStaticMarkup(createElement(JournalPanel, {
         campaignId,
         currentUserId,
         journals: [],
-        members: [],
+        members: [member],
         actors: [],
         linkTargets: [],
         onCreate: async () => undefined,
@@ -279,6 +287,10 @@ describe("journal visibility targeting", () => {
       expect(campaignAUserA).toContain("Journal draft saved in this browser");
       expect(campaignBUserA).not.toContain("Campaign A clue");
       expect(campaignAUserB).not.toContain("Campaign A clue");
+      for (const member of [{ ...draftMember, id: "fresh" }, { ...draftMember, role: "player" as const },
+        { ...draftMember, active: false }, { ...draftMember, permissions: [] }]) {
+        expect(renderPanel("campaign-a", "user-a", member)).not.toContain("Campaign A clue");
+      }
     } finally {
       if (priorWindow === undefined) Reflect.deleteProperty(globalThis, "window");
       else Object.defineProperty(globalThis, "window", { configurable: true, value: priorWindow });
@@ -363,14 +375,14 @@ describe("journal visibility targeting", () => {
         tags: "prep",
         links: [],
       };
-      const key = localDraftKey("journal-edit", "campaign-a", "user-a", journal.id);
+      const key = localDraftKeyForSeat("journal-edit", draftMember, journal.id)!;
       writeLocalDraft(key, draft, storage);
       const renderEditor = () => renderToStaticMarkup(createElement(JournalEntryEditor, {
         campaignId: "campaign-a",
         currentUserId: "user-a",
         journal,
         folders: [],
-        members: [],
+        members: [draftMember],
         actors: [],
         linkTargets: [],
         busy: false,

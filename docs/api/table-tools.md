@@ -38,6 +38,14 @@ You can link a journal entry, character or scene available to your seat. Select 
 - If the browser blocks storage you can keep working in this session. If storage fills up or another tab changes your copy, save the draft as a text file before leaving the editor.
 - **Review backup** shows new entries before adding anything. Matching text of the same type keeps its local state. Each notebook can hold up to 200 entries of 4,000 characters each, with a total limit of 512 KiB. If another tab changes the saved notebook, download your current copy before reopening and merging.
 
+## Recovering journal and handout drafts
+
+Unfinished **Journal** and **Handouts** edits save automatically in this browser for your campaign, seat and role. Reopen the same editor to continue. You need the current editing and private reading permissions. Anyone with access to the browser profile can read its unencrypted storage.
+
+If this browser has an older draft for your account, **Review an older device draft** offers recovery only when the copy was saved during your current membership and since its last change. **Recover for review** resets the audience to GM only and clears earlier recipient choices. Check the audience and links before creating or saving a record. The app removes the old copy only after it verifies the new one.
+
+The server receives a record when you submit the form. If the saved version has changed, compare it with your draft and copy anything you want to keep before choosing **Discard draft and load latest**. A successful save or explicit discard clears the matching device copy. If another tab has edited it, the other copy stays intact.
+
 ## Finding a session time
 
 Unsent session plans, date proposals and partial replies save on this device for the current campaign and seat. Reopen the same plan or question to continue. **Plan session** also reopens a new, unsaved plan. Use **Discard draft** to start over. Only an explicit save or submission changes campaign data. A newer saved revision or a change of time zone can require review before saving.
