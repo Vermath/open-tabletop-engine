@@ -41,9 +41,15 @@ for (const viewport of [
     await page.getByRole("button", { name: "Explore demo", exact: true }).click();
     const tabs = page.getByRole("tablist", { name: "Inspector panels" });
     await expect(tabs.getByRole("tab", { name: "Actors" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "More inspector panels" })).toBeVisible();
+    const more = page.getByRole("button", { name: "More inspector panels" });
+    // The portrait tablet's inspector spans the entire workspace.
+    if (viewport.width === 820) {
+      await expect(tabs.getByRole("tab")).toHaveCount(7);
+      await expect(more).toHaveCount(0);
+    } else await expect(more).toBeVisible();
     await expect.poll(() => tabs.getByRole("tab").evaluateAll((items) => new Set(items.map((item) => item.getBoundingClientRect().top)).size)).toBe(1);
     await expectUnclippedLabels(tabs.getByRole("tab"));
+    expect(await tabs.evaluate((list) => list.scrollWidth <= list.clientWidth + 1)).toBe(true);
     if (viewport.width <= 1040) {
       const railControls = page.locator(".workspace-mode-switcher button:visible, .rail-tools-toggle, .rail > .rail-utility");
       await expect(railControls).toHaveCount(6);
