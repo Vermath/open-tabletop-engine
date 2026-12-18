@@ -6,7 +6,7 @@ export function useAppendMutations() {
   const appendMutationAttemptsRef = useRef(new Map<string, AppendMutationAttempt>());
 
   function beginAppendMutation(scope: string, intent: unknown): AppendMutationAttempt {
-    const attempt = appendMutationAttemptForIntent(appendMutationAttemptsRef.current.get(scope), scope, appendMutationFingerprint(intent), () => window.crypto.randomUUID());
+    const attempt = appendMutationAttemptForIntent(appendMutationAttemptsRef.current.get(scope), appendMutationFingerprint(intent), () => window.crypto.randomUUID());
     appendMutationAttemptsRef.current.set(scope, attempt);
     return attempt;
   }

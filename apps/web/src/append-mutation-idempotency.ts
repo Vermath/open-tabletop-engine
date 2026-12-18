@@ -9,10 +9,11 @@ export function appendMutationFingerprint(value: unknown): string {
 
 export function appendMutationAttemptForIntent(
   current: AppendMutationAttempt | undefined,
-  scope: string,
   fingerprint: string,
   createKey: () => string,
 ): AppendMutationAttempt {
   if (current?.fingerprint === fingerprint) return current;
-  return { fingerprint, idempotencyKey: `append:${scope}:${createKey()}` };
+  // The registry keeps the scope locally. Resource paths can exceed the API's
+  // header limit, and account IDs and file names don't belong in retry keys.
+  return { fingerprint, idempotencyKey: "append:" + createKey() };
 }

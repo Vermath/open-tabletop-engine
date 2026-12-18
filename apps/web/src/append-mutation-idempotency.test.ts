@@ -4,12 +4,12 @@ import { appendMutationAttemptForIntent, appendMutationFingerprint } from "./app
 describe("append mutation idempotency", () => {
   it("reuses a key only while retrying the same submit intent", () => {
     let created = 0;
-    const first = appendMutationAttemptForIntent(undefined, "chat", appendMutationFingerprint({ body: "Hello" }), () => String(++created));
-    const retry = appendMutationAttemptForIntent(first, "chat", appendMutationFingerprint({ body: "Hello" }), () => String(++created));
-    const corrected = appendMutationAttemptForIntent(first, "chat", appendMutationFingerprint({ body: "Hello!" }), () => String(++created));
+    const first = appendMutationAttemptForIntent(undefined, appendMutationFingerprint({ body: "Hello" }), () => String(++created));
+    const retry = appendMutationAttemptForIntent(first, appendMutationFingerprint({ body: "Hello" }), () => String(++created));
+    const corrected = appendMutationAttemptForIntent(first, appendMutationFingerprint({ body: "Hello!" }), () => String(++created));
 
     expect(retry).toBe(first);
-    expect(retry.idempotencyKey).toBe("append:chat:1");
-    expect(corrected.idempotencyKey).toBe("append:chat:2");
+    expect(retry.idempotencyKey).toBe("append:1");
+    expect(corrected.idempotencyKey).toBe("append:2");
   });
 });

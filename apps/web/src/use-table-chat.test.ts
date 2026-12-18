@@ -500,7 +500,7 @@ describe("table chat actions", () => {
     expect(t.render().rail.replyTarget).toBe(t.first);
     await t.render().rail.onSubmitCommand();
     const attempt = t.post.mock.calls[0]![1].idempotencyKey;
-    expect(attempt).toMatch(/^append:dice-roll:chat-command:/);
+    expect(attempt).toMatch(/^append:[a-f0-9-]{36}$/);
     expect(t.post).toHaveBeenLastCalledWith({
       kind: "roll", data: { campaignId: t.campaignId, visibility: "public", label: "Table roll", formula: "1d20" }
     }, { signal: expect.any(AbortSignal), idempotencyKey: attempt });
@@ -514,7 +514,8 @@ describe("table chat actions", () => {
     await t.render().rollDice("  2d6  ", "Local label only");
     expect(t.post).toHaveBeenLastCalledWith({
       kind: "roll", data: { campaignId: t.campaignId, visibility: "gm_only", formula: "2d6", label: "Table roll" }
-    }, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^append:dice-roll:table:/) }));
+    }, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^append:[a-f0-9-]{36}$/) }));
+    expect(t.post.mock.calls.at(-1)![1].idempotencyKey).not.toBe(attempt);
     expect(t.render().rail).toMatchObject({ command: "Keep my text", replyTarget: t.second });
     expect(t.refreshTable).toHaveBeenCalledOnce();
   });
@@ -531,7 +532,7 @@ describe("table chat actions", () => {
     expect(t.post).toHaveBeenCalledExactlyOnceWith({
       kind: "chat", data: { campaignId: t.campaignId, type: "whisper", visibility: "whisper", body: "secret",
         recipientUserIds: ["owl"], replyToMessageId: t.first.id }
-    }, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^append:chat:create:/) }));
+    }, expect.objectContaining({ idempotencyKey: expect.stringMatching(/^append:[a-f0-9-]{36}$/) }));
     expect(t.render().rail).toMatchObject({ command: "New subject", replyTarget: t.second });
     expect(t.status).toHaveBeenLastCalledWith("Message queued for reconnection");
     t.post.mockResolvedValueOnce(t.first);
