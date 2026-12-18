@@ -172,8 +172,14 @@ test("pinching with Ping armed places nothing and the next tap places exactly on
   await expect(page.locator(".map-zoom-value")).toHaveText("300%");
   await expect(board.locator(".scene-annotation.ping")).toHaveCount(0);
   expect(pings).toEqual([]);
+  const saved = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/annotations"));
   await page.touchscreen.tap(x, y);
+  const scene = await (await saved).json();
+  const [point] = scene.annotations.find((entry: { kind: string }) => entry.kind === "ping").points;
   await expect(board.locator(".scene-annotation.ping")).toHaveCount(1);
+  const pulse = board.locator(".scene-annotation.ping circle").first();
+  await expect(pulse).toHaveAttribute("cx", String(point.x));
+  await expect(pulse).toHaveAttribute("cy", String(point.y));
   await expect.poll(() => pings.length).toBe(1);
 });
 

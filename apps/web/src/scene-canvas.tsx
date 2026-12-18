@@ -3,7 +3,7 @@ import { ProjectedGridOverlay, templateSpan } from "./projected-grid.js";
 import { gridMetrics, gridPathLength, isHexGrid, isProjectedGrid, sceneGridOverlayVisible, annotationTranslationDelta, clampScenePoint, normalizeAnnotationRadius, sceneGridOrigin, sceneGridSize } from "@open-tabletop/core";
 import type { Actor, FogMode, MapAsset, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneTemplateShape, Token, TokenLayer, VisionPoint, VisionPolygon, VisionSnapshot } from "@open-tabletop/core";
 import { assetBlobUrl } from "./api.js";
-import { isMapVideoMimeType, isSceneWeather } from "@open-tabletop/core";
+import { isMapVideoMimeType, isSceneWeather, snapScenePointToGrid } from "@open-tabletop/core";
 import { MapEffects } from "./map-effects.js";
 import { PartySketches } from "./sketch/marks.js";
 import { drawingUnderPoint, type DrawingStyle } from "./sketch/stroke.js";
@@ -387,8 +387,10 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     [visibleAnnotations, annotationMoveDraft, annotationOverrides, props.scene]
   );
   const renderedAnnotations = useMemo(
-    () => displayAnnotations.filter((annotation) => !(annotation.kind === "ping" && annotation.points[0] && localPings.some((ping) => Math.hypot(ping.x - annotation.points[0]!.x, ping.y - annotation.points[0]!.y) < 12))),
-    [displayAnnotations, localPings]
+    () => displayAnnotations.filter(({ kind, createdByUserId, points: [point] }) =>
+      kind !== "ping" || createdByUserId !== props.boardCurrentUserId || !point ||
+      !localPings.some((ping) => ping.x === point.x && ping.y === point.y)),
+    [displayAnnotations, localPings, props.boardCurrentUserId]
   );
   // A reconciled snapshot arrives as new objects even when nothing changed; keep the old references then, so the memoised layers below skip.
   const vision = useStructurallyStable(props.vision?.sceneId === props.scene.id ? props.vision : undefined);
@@ -1065,7 +1067,10 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   function showLocalPing(point: VisionPoint): void {
     localPingSeqRef.current += 1;
-    const localPing = { id: localPingSeqRef.current, x: point.x, y: point.y };
+    // Match the server echo, even if a large grid snaps far from the tap.
+    const { x, y } = props.templateBrush?.snap && props.scene.gridType !== "gridless"
+      ? snapScenePointToGrid(props.scene, point) : clampScenePoint(props.scene, point);
+    const localPing = { id: localPingSeqRef.current, x, y };
     setLocalPings((current) => [...current.slice(-7), localPing]);
     window.setTimeout(() => setLocalPings((current) => current.filter((ping) => ping.id !== localPing.id)), pingAnnotationTtlSeconds * 1000);
   }
