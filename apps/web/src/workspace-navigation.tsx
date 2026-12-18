@@ -127,8 +127,9 @@ function SceneTabs({
       const selected = button.getBoundingClientRect();
       const link = strip.querySelector(".workspace-link")?.getBoundingClientRect();
       const end = link && link.right - selected.left <= viewport.width ? link.right : selected.right;
-      if (selected.left < viewport.left) strip.scrollLeft += selected.left - viewport.left;
-      else if (end > viewport.right) strip.scrollLeft += end - viewport.right;
+      // Scroll offsets are rounded to device pixels. Round outward so a fractional edge isn't left clipped.
+      if (selected.left < viewport.left) strip.scrollLeft += Math.floor(selected.left - viewport.left);
+      else if (end > viewport.right) strip.scrollLeft += Math.ceil(end - viewport.right);
     };
     reveal();
     if (typeof ResizeObserver === "undefined") return;
