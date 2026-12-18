@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect } from "react";
 import { getSessionToken } from "./api.js";
-import { DeferredPanelErrorBoundary } from "./deferred-panels.js";
+import { DeferredPanelErrorBoundary } from "./deferred-panel-boundary.js";
 import { initialResetMode } from "./startup-state.js";
 import { useSessionEntry } from "./use-session-entry.js";
 import { WorkspaceLoading } from "./workspace-states.js";

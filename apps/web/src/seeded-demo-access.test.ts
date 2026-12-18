@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./blank-canvas-demo.js";
+import { seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./seeded-demo-access.js";
 
 const sessionEntrySource = readFileSync(new URL("./use-session-entry.tsx", import.meta.url), "utf8");
 

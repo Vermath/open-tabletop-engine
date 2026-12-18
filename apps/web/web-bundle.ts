@@ -7,6 +7,7 @@ export interface BuildChunkBudgetInput {
   fileName: string;
   type: string;
   isEntry?: boolean;
+  facadeModuleId?: string | null;
   code?: string;
   imports?: readonly string[];
 }

@@ -1,7 +1,7 @@
 import { Check, ChevronLeft, ChevronRight, Dices, KeyRound, LockKeyhole, Mail, Map as MapIcon, Send, Shield, UserPlus, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { acceptInviteSession, ApiError, bootstrapOwnerSession, confirmPasswordResetSession, consumeSsoRedirect, getSessionToken, loadBootstrapStatus, loadOidcConfig, loginSession, loginPasswordSession, registerSession, requestPasswordReset, startOidcLogin } from "./api.js";
-import { seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./blank-canvas-demo.js";
+import { seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./seeded-demo-access.js";
 import { InvitePreview } from "./invite-preview.js";
 import { clearJoinUrl, clearResetUrl, initialInviteToken, initialResetMode, initialResetToken, mfaCredential } from "./startup-state.js";
 import { baseUrl as apiBase } from "./api.js";

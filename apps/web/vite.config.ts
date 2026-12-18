@@ -168,17 +168,24 @@ function copyDiceBoxAssets(): Plugin {
   };
 }
 
-// Minified, uncompressed JS across the entry and every eager static import.
-// The final emitted production graph is 1,048,365 bytes after keeping the 3D
-// physics vendor behind its existing dynamic import. Keep the ceiling fixed so
-// eager dependency growth fails loudly.
-export const ENTRY_CHUNK_BUDGET_BYTES = 1_600_000;
+// Count the boot code once, then count the complete tabletop with that same
+// entry and shared dependencies. Moving a static import into App must not let
+// the authenticated graph escape its existing limit.
+export const ENTRY_CHUNK_BUDGET_BYTES = 390_000;
+export const TABLE_CHUNK_BUDGET_BYTES = 1_600_000;
 
-export function entryChunkBudgetFailures(chunks: BuildChunkBudgetInput[], budgetBytes = ENTRY_CHUNK_BUDGET_BYTES): string[] {
-  return chunks.filter((chunk) => chunk.type === "chunk" && chunk.isEntry).flatMap((entry) => {
-    const size = staticImports(chunks, [entry.fileName]).reduce((sum, file) => sum + new TextEncoder().encode(file.code ?? "").byteLength, 0);
-    return size > budgetBytes ? [`${entry.fileName} initial static graph is ${size} bytes (budget ${budgetBytes})`] : [];
-  });
+export function entryChunkBudgetFailures(chunks: BuildChunkBudgetInput[], budgetBytes = ENTRY_CHUNK_BUDGET_BYTES, tableBudget = TABLE_CHUNK_BUDGET_BYTES): string[] {
+  const encoder = new TextEncoder();
+  function check(files: string[], limit: number) {
+    const size = staticImports(chunks, files).reduce((sum, file) => sum + encoder.encode(file.code ?? "").byteLength, 0);
+    return size > limit ? [`${files.join(" + ")} initial static graph is ${size} bytes (budget ${limit})`] : [];
+  }
+  const entries = chunks.filter(chunk => chunk.type === "chunk" && chunk.isEntry);
+  const failures = entries.flatMap(entry => check([entry.fileName], budgetBytes));
+  const main = entries.find(chunk => /(?:^|[/\\])index\.html$/.test(chunk.facadeModuleId ?? ""));
+  const app = chunks.find(chunk => /[/\\]src[/\\]App\.tsx$/.test(chunk.facadeModuleId ?? ""));
+  if (main && app) failures.push(...check([main.fileName, app.fileName], tableBudget));
+  return failures;
 }
 
 function enforceEntryChunkBudget(): Plugin {
@@ -191,9 +198,15 @@ function enforceEntryChunkBudget(): Plugin {
   };
 }
 
+// Avoid a network request per shared icon while keeping board-only icons
+// out of the sign-in and offline clients.
+const entryIcons = new Set(["check", "chevron-left", "chevron-right", "dices", "key-round", "lock-keyhole", "mail", "map", "send", "shield", "user-plus", "users", "refresh-cw"]);
+
 export function webManualChunk(id: string): string | undefined {
   const normalized = id.replaceAll("\\", "/");
   if (normalized.includes("/node_modules/react/") || normalized.includes("/node_modules/react-dom/")) return "react-vendor";
+  const icon = /\/node_modules\/lucide-react\/dist\/esm\/icons\/([\w-]+)\.js$/.exec(normalized);
+  if (icon) return entryIcons.has(icon[1]!) ? "entry-icons" : "table-icons";
   if (normalized.includes("/node_modules/@3d-dice/")) return "dice-runtime";
   if (normalized.includes("/node_modules/html-to-image/")) return "image-export";
   return undefined;
