@@ -62,6 +62,8 @@ The server chooses a uniform integer ticket using `crypto.randomInt`. Matching i
 
 **Draw GM only** uses the campaign's existing GM chat audience. With chat access, the author and seats with `chat.moderate`, `journal.readSecret` or `ai.readGmMemory` can read those results. The table definition itself still requires `campaign.update` when private.
 
+The live chat history determines which results are visible. If a delayed reply confirms a draw that the GM has already removed, the result stays out of chat. If the table confirms a draw but cannot refresh, save any unfinished work, reload the page and check chat before drawing again.
+
 ## REST and SDK
 
 Paths below are relative to `/api/v1/campaigns/{campaignId}/rollable-tables`. Send an `Idempotency-Key` with each write. Reuse the same key only for the same request after an uncertain response.

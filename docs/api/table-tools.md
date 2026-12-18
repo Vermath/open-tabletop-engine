@@ -48,6 +48,8 @@ Choose **Discard draft** and confirm **Discard** to remove unfinished changes. C
 
 If storage fills up, your current text stays in the editor. Use **Save draft file** before leaving the page. After freeing space, choose **Retry autosave**. To go back to the previous draft, choose **Review saved copy** and compare it with your text before restoring it. If your browser blocks storage altogether, you can still write temporary notes in this session.
 
+While **Draft not saved** is showing in My notes, browser Back and Forward stay on the current table panel. Resolve the draft or close the notebook before navigating. If you choose **Discard and close**, the browser keeps the last saved copy and drops your unsaved changes.
+
 When another tab changes the notebook, autosave pauses. **Review saved copy** shows both drafts. **Keep editing** returns to your text. **Load saved copy** replaces this tab’s version with the saved one. When available, **Keep both** adds your text as a separate note or task without its link and keeps the newer draft intact. If another tab changes the copy again, review it again before choosing. Erasing the saved copy or switching to session-only storage removes the option to append to it.
 
 ## Recovering journal and handout drafts

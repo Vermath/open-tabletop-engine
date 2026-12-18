@@ -12,7 +12,8 @@ Before joining, check the [supported browser statement](./supported-browsers.md)
 ## At The Table
 
 - Use the scene tabs for the current scene.
-- Move only your owned token.
+- Focus a token you control and press the arrow keys to move it. On a larger map the view stays still for small steps near the center and follows your piece as it approaches the edge.
+- If a move fails, **Retry** checks the pieces again. If someone moved or resized one, choose **Dismiss**, check the current board and start a new move.
 - Open **Actors → Stats** to review [conditions](./markers-and-auras.md) or check nearby targets in **Token settings** when a token has an aura.
 - In D&D, choose **Review damage** beside your HP to [check defenses and temporary HP](./review-damage.md) before taking a hit.
 - Roll from the dice bar or open **Actors → Actions** to [cast a spell, choose a slot or spend a class resource](./actor-actions.md).
