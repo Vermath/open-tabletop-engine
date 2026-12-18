@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const apiBaseUrl = `http://127.0.0.1:${Number(process.env.OTTE_E2E_API_PORT ?? 4100)}`;
@@ -18,7 +19,7 @@ async function loginDemoGm(page: Page): Promise<void> {
   }, apiBaseUrl);
   await page.goto("/");
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 }
 
 async function openPeople(page: Page): Promise<Locator> {
@@ -48,7 +49,7 @@ test("owner changes an invited member role and removal revokes that live session
   await playerPage.getByLabel("Join password").fill("correct horse");
   await playerPage.getByRole("button", { name: "Accept Invite" }).click();
   await expect(playerPage.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(playerPage.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(playerPage);
 
   await page.reload();
   people = await openPeople(page);

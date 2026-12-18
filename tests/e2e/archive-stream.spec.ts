@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import type { Route } from "@playwright/test";
@@ -53,7 +54,7 @@ test("GM streams an above-fixture archive, cancels import, retries, and restores
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 
   const originalScene = await apiJson<{ id: string; name: string; backgroundAssetId?: string; updatedAt: string }>(
     await page.request.get(`${apiBaseUrl}/api/v1/scenes/scn_vault_entry`, { headers: gmHeaders }),
@@ -77,7 +78,7 @@ test("GM streams an above-fixture archive, cancels import, retries, and restores
 
   await page.reload();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await openArchives(page);
   const exportWizard = page.getByRole("region", { name: "Archive export wizard" });
   await exportWizard.getByRole("button", { name: "Export Large Archive (.ottx)" }).click();
@@ -104,7 +105,7 @@ test("GM streams an above-fixture archive, cancels import, retries, and restores
   }));
   await page.reload();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await openArchives(page);
 
   let releaseInterceptedImport: (() => void) | undefined;

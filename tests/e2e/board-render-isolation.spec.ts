@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { boardRenderCounts } from "../../apps/web/src/board-render-counts.js";
 import type { Campaign, Scene, Token } from "../../packages/core/src/types.js";
@@ -31,7 +32,7 @@ async function login(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo", exact: true }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 }
 
 /** A scene of its own with enough tokens and walls that re-rendering all of them would be unmistakable. */
@@ -60,7 +61,7 @@ async function createBusyScene(page: Page): Promise<{ scene: Scene; tokens: Toke
 
 async function openScene(page: Page, scene: Scene): Promise<Locator> {
   await page.reload();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await page.getByRole("button", { name: "Prep", exact: true }).click();
   const tab = page.locator(".scene-tab").filter({ hasText: scene.name });
   await expect(tab).toBeVisible();

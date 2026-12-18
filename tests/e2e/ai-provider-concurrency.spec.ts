@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -52,7 +53,7 @@ async function loginAsDemoGm(page: Page): Promise<void> {
   await page.goto(webBaseUrl);
   await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 }
 
 async function browserApi<T>(
@@ -195,7 +196,7 @@ test("a blocked AI provider does not block combat and reconnect restores both du
       assistantMessage: "The controlled E2E provider turn completed after the table mutation.",
     }));
     await expect(tablePage.getByLabel("Current campaign", { exact: true })).toBeVisible();
-    await expect(tablePage.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+    await expectEmberTable(tablePage);
   } finally {
     await request.post(`${apiControlBaseUrl}/ai/release`).catch(() => undefined);
     await aiResponsePromise?.catch(() => undefined);

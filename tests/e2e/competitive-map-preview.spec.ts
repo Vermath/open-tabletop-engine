@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -41,14 +42,14 @@ async function login(page: Page, role: "Demo GM" | "Demo Player") {
     await userSelector.selectOption(playerId);
     await expect(userSelector).toHaveValue(playerId);
   }
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   const cookies = await page.context().cookies(apiBaseUrl);
   expect(cookies.some((cookie) => cookie.name === "otte_session" || cookie.name === "__Host-otte_session")).toBe(true);
   await expect.poll(async () => (await tableSnapshot(page, "scn_vault_entry")).user.id).toBe(role === "Demo GM" ? gmId : playerId);
 }
 async function openScene(page: Page, scene: Scene, prep = false) {
   await page.reload();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await page.getByRole("button", { name: prep ? "Prep" : "Live Table", exact: true }).click();
   const tab = page.locator(".scene-tab").filter({ hasText: scene.name });
   await expect(tab).toBeVisible();

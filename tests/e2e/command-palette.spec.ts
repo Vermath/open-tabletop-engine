@@ -1,5 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableSeat } from "./table-seats.js";
 
 async function openPalette(page: Page) {
   await page.keyboard.press("Control+k");
@@ -40,7 +40,7 @@ test("a GM pins tools per campaign, searches by purpose and opens the dungeon pr
   await search.press("Escape");
   await expect(dialog).toBeHidden();
   await page.reload();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await openPalette(page);
   await expect(list.getByRole("option").first()).toContainText("Session desk");
   await search.fill("connected rooms");

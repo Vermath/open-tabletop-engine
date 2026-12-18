@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator } from "@playwright/test";
@@ -166,7 +167,7 @@ test.describe("320px touch navigation", () => {
   test("Soundboard stays in the fixed rail and opens on tap", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("button", { name: "Explore demo", exact: true }).click();
-    await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+    await expectEmberTable(page);
     await page.evaluate(() => document.fonts.ready);
     const soundboard = page.getByRole("button", { name: "Soundboard", exact: true });
     await expect(soundboard).toBeInViewport({ ratio: 1 });
@@ -183,7 +184,7 @@ test("desktop workspaces emphasize the scene and give preparation its own readin
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo", exact: true }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
   await expect(page.getByRole("heading", { level: 1, name: "Vault Entry", exact: true })).toBeVisible();
 
   const apiBaseUrl = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}`;

@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
@@ -51,7 +52,7 @@ test("demo GM can turn 3D dice off for text-only rolling", async ({ page }) => {
   });
   await loginSeededDemo(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 
   await openInspectorPanel(page, "Chat");
   const textOnlyToggle = await ensure3dDiceEnabled(page);
@@ -76,7 +77,7 @@ test("3D dice preloads the physics stage when enabled", async ({ page }) => {
   });
   await loginSeededDemo(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 
   await openInspectorPanel(page, "Chat");
   await expect(await ensure3dDiceEnabled(page)).toHaveAttribute("aria-pressed", "true");
@@ -96,7 +97,7 @@ test("the layered dice cast reveals one result without progress or fallback toas
   });
   await loginSeededDemo(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("The Ember Vault");
+  await expectEmberTable(page);
 
   await openInspectorPanel(page, "Chat");
   await expect(await ensure3dDiceEnabled(page)).toHaveAttribute("aria-pressed", "true");
