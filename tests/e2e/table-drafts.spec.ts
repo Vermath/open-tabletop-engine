@@ -64,6 +64,7 @@ test("a GM recovers local drafts and dice settings without publishing or retaini
   const decks = page.getByRole("dialog", { name: "Card decks", exact: true });
   const tables = page.locator("details.rollable-tables");
   const macros = page.getByRole("dialog", { name: "Dice macros", exact: true });
+  const macroFormula = macros.getByRole("textbox", { name: "Formula", exact: true });
   const button = (dialog: Locator, name: string) => dialog.getByRole("button", { name, exact: true });
   const drafts = () => page.evaluate(() => Object.entries(localStorage)
     .filter(([key]) => /^otte:draft:(?:chat|macro|deck|table|dice):/.test(key))
@@ -106,7 +107,7 @@ test("a GM recovers local drafts and dice settings without publishing or retaini
   await newMacro();
   await macros.getByLabel("Macro name", { exact: true }).fill(macro);
   await button(macros, "Campaign").click();
-  await macros.getByLabel("Formula", { exact: true }).fill("{@ask.dice}d6");
+  await macroFormula.fill("{@ask.dice}d6");
   await button(macros, "Close dice macros").click();
   await button(macros, "Keep draft").click();
   const saved = await drafts();
@@ -130,7 +131,7 @@ test("a GM recovers local drafts and dice settings without publishing or retaini
   await tables.locator("summary").click();
   await newMacro();
   await expect(macros.getByLabel("Macro name", { exact: true })).toHaveValue(macro);
-  await expect(macros.getByLabel("Formula", { exact: true })).toHaveValue("{@ask.dice}d6");
+  await expect(macroFormula).toHaveValue("{@ask.dice}d6");
   await expect(button(macros, "Campaign")).toHaveAttribute("aria-pressed", "true");
   await expect(button(macros, "GM only")).toHaveAttribute("aria-pressed", "true");
   await button(macros, "Close dice macros").click();
