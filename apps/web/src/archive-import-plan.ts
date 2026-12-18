@@ -13,6 +13,8 @@ export interface ArchiveSource {
   exportedAt?: string;
   fullCampaign: boolean;
   demo: boolean;
+  dnd: boolean;
+  hasInstallations: boolean;
 }
 
 export type ReviewedArchive = {
@@ -32,7 +34,7 @@ export function describeArchive(input: unknown): ArchiveSource {
   const manifest = recordValue(archive.manifest);
   const campaignId = campaignArchiveTargetId(archive);
   if (archive.format !== "ottx" || !campaignId) throw new Error("Choose an OTTX campaign archive.");
-  const rows = recordValue(archive.data).campaigns;
+  const { campaigns: rows, actors, permissionGrants, pluginStorage, proposals } = recordValue(archive.data);
   const first = recordValue(Array.isArray(rows) ? rows[0] : undefined);
   if (manifest.campaignId && manifest.campaignId !== campaignId) {
     throw new Error("The campaign ID does not match the archive manifest. Check the source before importing.");
@@ -45,6 +47,11 @@ export function describeArchive(input: unknown): ArchiveSource {
     systemId: stringValue(first.defaultSystemId),
     fullCampaign: Array.isArray(rows) && rows.length === 1 && (!manifest.exportScope || manifest.exportScope === "campaign"),
     demo: campaignId === blankCanvasDemoCampaignId,
+    dnd: first.defaultSystemId === "dnd-5e-srd" || (Array.isArray(actors) && actors.some((actor) => recordValue(actor).systemId === "dnd-5e-srd")),
+    hasInstallations: Boolean(Array.isArray(pluginStorage) && pluginStorage.length) ||
+      (Array.isArray(permissionGrants) && permissionGrants.some((grant) => recordValue(grant).subjectType === "plugin")) ||
+      (Array.isArray(proposals) && proposals.some((row) => recordValue(row).createdByType === "plugin" &&
+        ["draft", "pending", "approved"].includes(String(recordValue(row).status)))),
   };
 }
 

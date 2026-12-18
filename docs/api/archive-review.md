@@ -20,6 +20,10 @@ If the file points to another campaign, check its name and ID carefully. Existin
 
 With no existing campaigns, open **Manage → Campaign → Bring an existing campaign** to start from a file. A downloaded Blank Canvas or Ember Vault local campaign always opens as a new independent campaign. Repeated imports of those downloads create separate tables. The demo itself never uploads a file.
 
+Copies with fresh IDs, including **Duplicate campaign**, carry over current sheets, items and the campaign's character review policy. D&D undo records, pending level-ups and character approvals belong to the original actors. Start a new level-up preview or submit a fresh character review in the copy. A full restore using original IDs retains the archived records.
+
+An independent named import also resets delegated map and sheet controls. Install any plugins you want in the new table through the usual local review. Their grants, storage and outstanding proposals stay at the source. Completed proposal history, role grants and game content remain portable. This restriction is specific to named independent imports through `copyName`.
+
 ## Confirm and recover
 
 **Apply reviewed import** sends the same file and options again. For a large streamed archive, allow time and bandwidth for both passes. The browser reads only the bounded metadata frame and streams the original file. The JSON compatibility path reads the complete file. The browser rejects JSON above 256 MiB, and the server can enforce a lower limit.

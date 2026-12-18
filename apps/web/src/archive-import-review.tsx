@@ -110,6 +110,8 @@ export function ArchiveImportReview({ plan, selectedId, selectedName, busy, onCo
             : result.conflicts.length > 0 ? "Replace conflicting records with their archived versions. Other records stay in place."
             : "Add the selected records to the destination."}
           {target && " Existing membership, permissions and plugin grants are preserved."}
+          {independent && source.dnd && " Current sheets and inventories carry over. D&D undo history, pending level-ups and character reviews stay with the source campaign."}
+          {independent && source.hasInstallations && " Install plugins again in the new table. Their grants, stored data and pending work stay with the source."}
           {!target && !independent && " This uses original record IDs and can restore archived members. Choose an independent copy to start with only yourself."}
         </div>}
       <ArchiveImportReport report={result} />

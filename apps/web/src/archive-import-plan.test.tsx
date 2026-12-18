@@ -21,6 +21,21 @@ const report: CampaignImportResult = {
 };
 
 describe("campaign archive decisions", () => {
+  it("shows the migration note for D&D sheets in mixed-system campaigns", () => {
+    const source = archive();
+    expect(describeArchive(source).dnd).toBe(false);
+    expect(describeArchive({ ...source, data: { ...source.data, actors: [{ systemId: "dnd-5e-srd" }] } }).dnd).toBe(true);
+  });
+
+  it("calls out installations, storage and unsettled plugin work only when present", () => {
+    const source = archive();
+    const inspect = (data: object) => describeArchive({ ...source, data: { ...source.data, ...data } }).hasInstallations;
+    expect(inspect({ permissionGrants: [{ subjectType: "plugin" }] })).toBe(true);
+    expect(inspect({ pluginStorage: [{ key: "map" }] })).toBe(true);
+    expect(inspect({ proposals: [{ createdByType: "plugin", status: "approved" }] })).toBe(true);
+    expect(inspect({ proposals: [{ createdByType: "plugin", status: "applied" }, { createdByType: "ai", status: "pending" }] })).toBe(false);
+  });
+
   it.each(["upsert", "reject_conflicts", "skip_conflicts", "dry_run", "copy"] as const)("starts %s as a dry run on both transports", (mode) => {
     const request = { ...attempt, mode };
     const expected = mode === "copy" ? "reject_conflicts" : mode === "dry_run" ? undefined : mode;

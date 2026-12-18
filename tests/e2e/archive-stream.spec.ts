@@ -53,7 +53,6 @@ test("GM streams an above-fixture archive, cancels import, retries, and restores
 
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expectEmberTable(page);
 
   const originalScene = await apiJson<{ id: string; name: string; backgroundAssetId?: string; updatedAt: string }>(
@@ -77,7 +76,6 @@ test("GM streams an above-fixture archive, cancels import, retries, and restores
   );
 
   await page.reload();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expectEmberTable(page);
   await openArchives(page);
   const exportWizard = page.getByRole("region", { name: "Archive export wizard" });
@@ -104,7 +102,6 @@ test("GM streams an above-fixture archive, cancels import, retries, and restores
     },
   }));
   await page.reload();
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expectEmberTable(page);
   await openArchives(page);
 

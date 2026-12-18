@@ -1,4 +1,5 @@
 import { campaignCharacterClaimRoster } from "./character-claims.js";
+import { DND_CHARACTER_REVIEW_DATA_KEY } from "./dnd-character-review.js";
 import { configureMemory, memoryForScene } from "./scene-memory.js";
 import { restoreCardDeck } from "./card-deck.js";
 import { remapRuleReferences } from "./table-rules-validation.js";
@@ -1222,7 +1223,32 @@ export const archiveIdPrefixes: Record<(typeof regeneratableArchiveCollections)[
 export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
   userId: string; organizationId: string; authorizedSourceOffers?: ReadonlySet<string>; independent?: boolean;
 }): CampaignArchive {
-  const data = clonePlain(archive.data);
+  // Copies must opt in to each collection with an ID remapper. In particular
+  // undo roots and advancement approvals belong to the original actor IDs.
+  // Leaving their IDs unchanged could replace the source rows during merge.
+  const data = emptyState();
+  for (const collection of regeneratableArchiveCollections) {
+    Object.assign(data, { [collection]: clonePlain(archive.data[collection] ?? []) });
+  }
+  if (!options.independent) data.users = clonePlain(archive.data.users ?? []);
+  else {
+    // A named copy is a fresh installation. Neither authority nor uncommitted
+    // work from an add-on can follow it into a different table or registry.
+    data.permissionGrants = data.permissionGrants.filter((grant) => grant.subjectType !== "plugin");
+    data.pluginStorage = [];
+    data.proposals = data.proposals.filter((row) => row.createdByType !== "plugin" ||
+      !["draft", "pending", "approved"].includes(row.status));
+  }
+  for (const actor of data.actors) {
+    if (actor.systemId === "dnd-5e-srd") delete actor.data[DND_CHARACTER_REVIEW_DATA_KEY];
+    if (options.independent) actor.permissions = {};
+  }
+  for (const scene of data.scenes) {
+    delete scene.sceneEditHistory;
+    delete scene.occupiedLevel;
+    if (scene.levels) delete scene.levels.undo;
+    if (options.independent) delete scene.permissions;
+  }
   if (options.authorizedSourceOffers) {
     for (const actor of data.actors) {
       if (!options.authorizedSourceOffers.has(actor.id)) {
@@ -1239,6 +1265,9 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
   }
 
   const remappedData = remapArchiveReferences(data, idMap) as EngineState;
+  // Keep pack identities available for dependency checks. The import policy
+  // still strips server-global compendia before merging a campaign.
+  remappedData.compendia = clonePlain(archive.data.compendia ?? []);
   // A private label is prose even when it happens to match an asset ID.
   for (const [index, set] of data.tokenFaceSets.entries()) {
     set.faces.forEach((face, i) => { remappedData.tokenFaceSets[index]!.faces[i]!.label = face.label; });
@@ -1271,14 +1300,13 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
     remapped.defaultSystemId = campaign.defaultSystemId;
     if (campaign.systemBindings !== undefined) remapped.systemBindings = campaign.systemBindings;
   }
-  for (const collection of ["actors", "items", "compendia", "pendingAdvancements"] as const) {
+  for (const collection of ["actors", "items"] as const) {
     for (const [index, record] of (data[collection] ?? []).entries()) remappedData[collection][index]!.systemId = record.systemId;
   }
   const copiedCampaignIds = new Set(remappedData.campaigns.map((campaign) => campaign.id));
   if (options.independent) {
     // Named copies start as private tables. Importing content from a different
     // server must never create its user accounts or restore their controls.
-    remappedData.users = [];
     for (const token of remappedData.tokens) if (token.ownerUserIds?.length) token.ownerUserIds = [options.userId];
   }
   for (const campaign of remappedData.campaigns) {
