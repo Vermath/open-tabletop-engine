@@ -2136,6 +2136,8 @@ export interface ChatMessage extends Timestamps {
   /** Immutable reference only. Access to the named public revision is checked for each roller. */
   macroInvite?: { macroId: ID; expectedMacroUpdatedAt: string };
   rollableTableId?: ID;
+  /** Server-selected tickets in result order. Absent on legacy draws. */
+  tableDraws?: TableDrawReceipt[];
   cardDeckId?: ID;
   replyToMessageId?: ID;
   moderationStatus?: ChatModerationStatus;
@@ -2247,9 +2249,20 @@ export interface DiceRollFairness {
   clientSeed?: string;
 }
 
+export interface TableDrawReceipt {
+  tableId: ID;
+  tableUpdatedAt: string;
+  /** Zero-based position in the original table revision. */
+  entryIndex: number;
+  /** One-based ticket within the pool remaining for this pick. */
+  ticket: number;
+  ticketCount: number;
+}
+
 export interface RollableTableEntry {
   text: string;
   weight: number;
+  link?: { kind: "journal" | "actor" | "item"; id: ID };
 }
 
 export interface RollableTableInput {
