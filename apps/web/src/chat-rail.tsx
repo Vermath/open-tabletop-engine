@@ -604,6 +604,7 @@ export function ChatComposer(props: ComposerProps) {
   const audienceHint = useId();
   const inlineHint = useId();
   const speakerHint = useId();
+  const commandHint = useId();
   const messageInput = useRef<HTMLTextAreaElement>(null);
   const { speaker, speakerOptions, onSpeakAs } = props;
   const canChoose = Boolean(onSpeakAs && speakerOptions?.length);
@@ -635,7 +636,11 @@ export function ChatComposer(props: ComposerProps) {
   const voiceAudience = replyAudience ?? commandAudience;
   const audienceVisible = (speaker && !speaker.error && !picking) || (preview && !("error" in preview));
   const showAudience = commandAudience && ("error" in commandAudience || !audienceVisible);
-  const hint = [replyTarget || notice ? replyHint : "", preview ? inlineHint : "", speaker && !picking ? speakerHint : "", showAudience ? audienceHint : ""].filter(Boolean).join(" ");
+  const commandHelp = whisper?.selected
+    ? "Include [[1d20+2]] to preview a roll for these recipients. Ctrl+Enter rolls and sends."
+    : "Include [[1d20+2]] to preview a roll. Ctrl+Enter rolls and sends. Use /gm secret for the GMs or /w player message to whisper.";
+  const hint = [replyTarget || notice ? replyHint : "", preview ? inlineHint : "", speaker && !picking ? speakerHint : "",
+    showAudience ? audienceHint : "", props.command ? "" : commandHint].filter(Boolean).join(" ");
   const sending = submitStatus === "Sending...";
   const submit = async (mode?: "inline") => {
     if (blocked || sending || (mode && (!preview || "error" in preview))) return;
@@ -693,13 +698,15 @@ export function ChatComposer(props: ComposerProps) {
             <LockKeyhole size={16} aria-hidden="true" />
           </button>}
         </div> : <MessageSquare size={16} />}
+        <span hidden id={commandHint}>{commandHelp}</span>
         <textarea
           ref={messageInput}
           id={props.inputId}
           aria-label="Chat message"
           aria-describedby={hint || undefined}
           value={props.command}
-          placeholder={whisper?.selected ? "Whisper, or [[1d20+2]] to roll here" : "Message, [[1d20+2]] to roll, /gm secret, /w player message"}
+          placeholder={whisper?.selected ? "Whisper…" : "Message…"}
+          title={props.command ? undefined : commandHelp}
           rows={2}
           onChange={(event) => { setClearing(false); props.setCommand(event.target.value); }}
           onKeyDown={(event) => {
