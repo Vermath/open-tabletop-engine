@@ -9,6 +9,7 @@ import { useJournalActions } from "./use-journal-actions.js";
 import { useSoundboard } from "./use-soundboard.js";
 import { useTokenMutations } from "./use-token-mutations.js";
 import { useSceneTools } from "./use-scene-tools.js";
+import { mapPreferenceKey } from "./map-tool-preferences.js";
 import { useActorCompendium } from "./use-actor-compendium.js";
 import { supportsCharacterFiles } from "@open-tabletop/core";
 import { useCharacterCreation } from "./use-character-creation.js";
@@ -465,8 +466,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     visibleScenes, selectedPrepScenes, selectedPrepSceneIds, togglePrepSceneSelection,
     resetSceneFilters, renderSceneFilters
   } = sceneLibrary;
+  const canPreviewPlayer = hasPermission("campaign.update") && hasPermission("actor.readPrivate") && (hasPermission("scene.update") || selectedScene?.permissions?.[currentUserId]?.includes("scene.update") === true);
+  const playerPreview = usePlayerPreview({ campaignId, sceneId: selectedScene?.id, viewerId: currentUserId, canPreview: canPreviewPlayer, members: snapshot.members, revision: snapshot });
+  const liveTable = snapshotReady && !blankCanvasDemoOpen && !playerPreview.open;
+  const deviceSeat = liveTable ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined;
   const { sceneEditDirty, clearSceneDeleteConfirm, renderSceneEditor } = useSceneEditor({
-    editingSeat: workspaceMode === "manage" && manageCategory === "scenes" ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined,
+    editingSeat: workspaceMode === "manage" && manageCategory === "scenes" ? deviceSeat : undefined,
     selectedScene, campaignId, sceneId, orderedScenes, accessibleScenes, snapshotRef, requests, refresh,
     library: sceneLibrary, blankCanvasDemoOpen, sceneMapPreparation, createDemoScene, hasPermission,
     applySceneToSnapshot, finishSceneBackgroundChange, setSceneId, setStatus,
@@ -474,10 +479,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       setGridCalibrationOpen(false);
     }
   });
-  const canPreviewPlayer = hasPermission("campaign.update") && hasPermission("actor.readPrivate") && (hasPermission("scene.update") || selectedScene?.permissions?.[currentUserId]?.includes("scene.update") === true);
-  const playerPreview = usePlayerPreview({ campaignId, sceneId: selectedScene?.id, viewerId: currentUserId, canPreview: canPreviewPlayer, members: snapshot.members, revision: snapshot });
-  const liveTable = snapshotReady && !blankCanvasDemoOpen && !playerPreview.open;
-  const deviceSeat = liveTable ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined;
   const { diceFormula, setDiceFormula, diceVisibility, setDiceVisibility } = useDiceTray(deviceSeat);
   const gridAlignment = useGridAlignment(gridCalibrationOpen && workspaceMode === "prep" && !playerPreview.open && hasPermission("scene.update")
     ? selectedScene : undefined);
@@ -1362,6 +1363,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     disabled: playerPreview.open || blankCanvasDemoOpen,
   });
   const geometry = useSceneGeometry({
+    preferenceKey: mapPreferenceKey("geometry-tools", deviceSeat),
     canManageDoors: hasPermission("token.reveal") && !blankCanvasDemoOpen,
     scene: selectedScene, asset: selectedMapAsset, tokens: snapshot.tokens, userId: currentUserId, live: workspaceMode === "live",
     canEdit: hasPermission("scene.update") && !playerPreview.open, disabled: sceneEditDirty, local: blankCanvasDemoOpen,
@@ -1374,6 +1376,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     revealFog, hideFog, revealFogPolygon, undoFog, undoSceneEdit, showFogHistory, openMapMemory, sampleVisionPoint,
     saveFogPreset, applyFogPreset, deleteFogPreset, renderFogPanel, renderAnnotationPanel
   } = useSceneTools({
+    mapSeat: deviceSeat,
     selectedScene, selectedToken, selectedCurrentAnnotations, campaignId, sceneId, currentUserId,
     localGeometry: geometry.localGeometry,
     disableMapMemory: playerPreview.open || blankCanvasDemoOpen,

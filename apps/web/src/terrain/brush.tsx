@@ -1,6 +1,7 @@
 import { createTimestamped, type DifficultTerrainRegion, type Scene, type TerrainSurface, type VisionPoint } from "@open-tabletop/core";
 import { Circle, Eraser, PenLine, Square } from "lucide-react";
 import { useRef, useState } from "react";
+import { useDevicePreference } from "../device-preference.js";
 import type { LocalGeometry } from "../map-geometry/use-scene-geometry.js";
 import type { sceneEditCommands } from "../scene-edit-commands.js";
 import { sketchPath, type DrawingStyle } from "../sketch/stroke.js";
@@ -15,6 +16,17 @@ interface TerrainBrush extends DrawingStyle {
   redraw?: boolean;
 }
 const start: TerrainBrush = { shape: "ink", surface: "water", color: surfaces.water[1], label: "", temporary: false, snap: false };
+export function terrainPreferences({ color, shape, snap, surface }: TerrainBrush) {
+  return { color, shape, snap, surface };
+}
+
+export function validTerrainPreferences(value: unknown): value is ReturnType<typeof terrainPreferences> {
+  const saved = value as TerrainBrush;
+  return !!saved && Object.keys(saved).length === 4 && ["ink", "box", "ring"].includes(saved.shape) &&
+    typeof saved.snap === "boolean" && typeof saved.surface === "string" && Object.hasOwn(surfaces, saved.surface) &&
+    typeof saved.color === "string" && /^#[a-f\d]{6}$/i.test(saved.color);
+}
+
 const shapes = {
   ink: [PenLine, "Outline", "Trace around the edge. The outline closes automatically."],
   box: [Square, "Box", "Drag between opposite corners."],
@@ -23,6 +35,7 @@ const shapes = {
 } as const;
 
 interface Options {
+  preferenceKey?: string;
   scene?: Scene;
   local?: LocalGeometry;
   userId: string;
@@ -36,16 +49,25 @@ interface Options {
 
 /** Reuse scene revisions, history and per-region endpoints. An explicit
  * redraw applies once and never replaces a concurrent change. */
-export function useTerrainBrush({ scene, local, userId, canSave, objects, apply, status, report, showSettings }: Options) {
+export function useTerrainBrush({ scene, local, userId, canSave, objects, apply, status, report, showSettings, preferenceKey }: Options) {
+  const [saved, setSaved] = useDevicePreference(preferenceKey, terrainPreferences(start), validTerrainPreferences);
+  const fresh = { ...start, ...saved };
   const [brush, setBrush] = useState<TerrainBrush>();
   const working = useRef(false);
   const [busy, setBusy] = useState(false);
   const active = canSave && scene ? brush : undefined;
-  const edit = (changes: Partial<TerrainBrush>) => setBrush((current) => current && ({ ...current, ...changes }));
+  const edit = (changes: Partial<TerrainBrush>) => {
+    if (!active) return;
+    const next = { ...active, ...changes };
+    if (!next.target && next.shape !== "eraser" && ("shape" in changes || "surface" in changes || "color" in changes || "snap" in changes)) {
+      setSaved(terrainPreferences(next));
+    }
+    setBrush(next);
+  };
   const select = (target?: DifficultTerrainRegion) => setBrush(target ? {
     ...start, target: { id: target.id, updatedAt: target.updatedAt }, label: target.label,
     color: target.color ?? surfaces.plain[1], surface: target.surface ?? "plain",
-  } : start);
+  } : fresh);
   const stale = active?.target && !scene?.difficultTerrain?.some((item) =>
     item.id === active.target!.id && item.updatedAt === active.target!.updatedAt);
 
@@ -91,7 +113,7 @@ export function useTerrainBrush({ scene, local, userId, canSave, objects, apply,
             : objects.patchSceneChildMutation(latest, path, payload, key + "edit:" + target.id)));
         }
       }
-      if (active.target) setBrush((current) => current === active ? start : current);
+      if (active.target) setBrush((current) => current === active ? fresh : current);
       status(erase ? "Terrain erased" : label + (target ? " updated" : " painted"));
     } finally {
       working.current = false;

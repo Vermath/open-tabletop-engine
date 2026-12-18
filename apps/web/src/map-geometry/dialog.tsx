@@ -3,6 +3,7 @@ import {
   BrickWall, DoorOpen, Eye, Lightbulb, Moon, MousePointer2, Redo2, Square, Undo2, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useDevicePreference } from "../device-preference.js";
 import type { TracePatch } from "../map-trace/draft.js";
 import { errorMessage } from "../sheet-format.js";
 import { featureFor, problem, type Change, type Selection, type Tool } from "./edit.js";
@@ -24,7 +25,15 @@ const tools = {
 } as const;
 const extra = { terrain: "Terrain wall", window: "Window", darkness: "Darkness" } as const;
 
+const defaultGeometryTools = { grid: true, join: true, chain: true, illuminate: true, opening: 2 };
+export function validGeometryTools(value: unknown): value is typeof defaultGeometryTools {
+  const saved = value as typeof defaultGeometryTools;
+  return !!saved && Object.keys(saved).length === 5 && [1, 2, 3, 4].includes(saved.opening) &&
+    [saved.grid, saved.join, saved.chain, saved.illuminate].every((setting) => typeof setting === "boolean");
+}
+
 export interface EditorProps {
+  preferenceKey?: string;
   scene: Scene;
   asset?: MapAsset;
   tokens: Token[];
@@ -49,9 +58,8 @@ export default function GeometryDialog(props: EditorProps) {
   const [probe, setProbe] = useState<SightProbe>();
   const [tool, setTool] = useState<Tool>("select");
   const [zoom, setZoom] = useState(1);
-  const [settings, setSettings] = useState<StageOptions>({
-    grid: base.gridType !== "gridless", join: true, chain: true, illuminate: true, width: sceneGridSize(base) * 2,
-  });
+  const [preferences, setPreferences] = useDevicePreference(props.preferenceKey, defaultGeometryTools, validGeometryTools);
+  const settings: StageOptions = { ...preferences, grid: base.gridType !== "gridless" && preferences.grid, width: sceneGridSize(base) * preferences.opening };
   const [pending, setPending] = useState(false);
   const [confirm, setConfirm] = useState<"discard" | "reload">();
   const [error, setError] = useState("");
@@ -194,20 +202,20 @@ export default function GeometryDialog(props: EditorProps) {
       <section className="trace-inspector" aria-label="Feature details">
         <div className="geometry-options">
           {base.gridType !== "gridless" && <label className="trace-check">
-            <input type="checkbox" checked={settings.grid} onChange={(event) => setSettings({ ...settings, grid: event.target.checked })} />Snap to grid
+            <input type="checkbox" checked={settings.grid} onChange={(event) => setPreferences({ ...preferences, grid: event.target.checked })} />Snap to grid
           </label>}
           <label className="trace-check">
-            <input type="checkbox" checked={settings.join} onChange={(event) => setSettings({ ...settings, join: event.target.checked })} />Join corners
+            <input type="checkbox" checked={settings.join} onChange={(event) => setPreferences({ ...preferences, join: event.target.checked })} />Join corners
           </label>
           <label className="trace-check">
-            <input type="checkbox" checked={settings.illuminate} onChange={(event) => setSettings({ ...settings, illuminate: event.target.checked })} />Show light
+            <input type="checkbox" checked={settings.illuminate} onChange={(event) => setPreferences({ ...preferences, illuminate: event.target.checked })} />Show light
           </label>
           {(tool === "wall" || tool === "terrain") && <label className="trace-check">
-            <input type="checkbox" checked={settings.chain} onChange={(event) => { setSettings({ ...settings, chain: event.target.checked }); setAnchor(undefined); }} />Chain walls
+            <input type="checkbox" checked={settings.chain} onChange={(event) => { setPreferences({ ...preferences, chain: event.target.checked }); setAnchor(undefined); }} />Chain walls
           </label>}
         </div>
         {(tool === "door" || tool === "window" || feature && "x1" in feature && feature.kind !== "door" && feature.kind !== "window") &&
-          <label className="trace-detail">Opening<select value={settings.width / cell} onChange={(event) => setSettings({ ...settings, width: Number(event.target.value) * cell })}>
+          <label className="trace-detail">Opening<select value={settings.width / cell} onChange={(event) => setPreferences({ ...preferences, opening: Number(event.target.value) })}>
             {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n} {n === 1 ? "cell" : "cells"} · {Number((n * cell).toFixed(2))} px</option>)}
           </select></label>}
         <GeometryInspector scene={base} geometry={geometry} feature={feature} join={settings.join} width={settings.width}

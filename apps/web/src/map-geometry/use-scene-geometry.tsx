@@ -12,6 +12,7 @@ import type { Selection } from "./edit.js";
 const Editor = lazy(() => import("./dialog.js"));
 
 interface Options {
+  preferenceKey?: string;
   scene?: Scene;
   asset?: MapAsset;
   userId: string;
@@ -114,7 +115,7 @@ export function useSceneGeometry(options: Options) {
     </>,
     dialog: open && session?.scope === scope && scene && createPortal(<Suspense fallback={<span role="status">Opening walls and lights…</span>}>
       <Editor key={scope} scene={scene} asset={asset} tokens={tokens} selection={session.selection} launcher={session.launcher}
-        canManageDoors={options.canManageDoors}
+        canManageDoors={options.canManageDoors} preferenceKey={options.preferenceKey}
         onSave={(base, patch) => save(base, patch, "geometry")} onClose={() => setSession(undefined)} />
     </Suspense>, document.body),
   };

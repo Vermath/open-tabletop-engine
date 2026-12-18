@@ -1,6 +1,6 @@
 import { isGridType, sceneGridOverlayVisible, type Scene } from "@open-tabletop/core";
 import type { CampaignMemberInfo } from "./api.js";
-import { localDraftKey } from "./local-draft-storage.js";
+import { localDraftKeyForSeat } from "./table-seat.js";
 import { normalizeSceneGridType, normalizeSceneVisibilityMode } from "./scene-grid-fields.js";
 
 export function sceneSettings(scene?: Scene) {
@@ -27,9 +27,8 @@ export interface SceneSettingsDraft {
 }
 
 export function settingsDraftKey(scene?: Scene, seat?: CampaignMemberInfo) {
-  if (!scene || !seat || !seat.id || !seat.createdAt || !seat.role || scene.campaignId !== seat.campaignId || seat.user.id !== seat.userId ||
-      !seat.active || !seat.permissions.includes("scene.update")) return;
-  return localDraftKey("scene-settings", seat.campaignId, seat.userId, seat.id, seat.role, seat.createdAt, scene.id, scene.createdAt);
+  if (!scene || !seat || scene.campaignId !== seat.campaignId || !seat.permissions.includes("scene.update")) return;
+  return localDraftKeyForSeat("scene-settings", seat, scene.id, scene.createdAt);
 }
 
 const titles = {

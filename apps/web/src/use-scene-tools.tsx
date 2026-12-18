@@ -1,7 +1,8 @@
 import { annotationTranslationDelta, createTimestamped, normalizeAnnotationRadius, templateTargets, tokenCenter, translatedAnnotationPoints, type FogHistoryEntry, type FogMode, type Scene, type SceneAnnotation, type SceneAnnotationKind, type SceneAnnotationLayer, type VisionPoint, type VisionPointSample } from "@open-tabletop/core";
 import { Grip, Hand, X } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
-import { apiDelete, apiGet, apiPost, type Snapshot } from "./api.js";
+import { apiDelete, apiGet, apiPost, type CampaignMemberInfo, type Snapshot } from "./api.js";
+import { annotationLayers, mapPreferenceKey, useMapToolPreferences } from "./map-tool-preferences.js";
 import { annotationColor, annotationGroupKey, annotationToolLabel, annotationToolShowsSettings, defaultAnnotationLayer } from "./board-drawing.js";
 import { formatFogHistoryEntry, formatNumber, formatVisionPointSample, titleCaseLabel } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -12,21 +13,20 @@ import type { ActiveAnnotationTool, AnnotationTool } from "./workspace-types.js"
 import { sceneEditCommands, type SceneEditOptions } from "./scene-edit-commands.js";
 import { DrawingPalette } from "./sketch/palette.js";
 import { useTerrainBrush } from "./terrain/brush.js";
-import { aimArea, blankTemplate, brushFromArea, templateFields } from "./templates/aim.js";
+import { aimArea, brushFromArea, templateFields } from "./templates/aim.js";
 import { TemplatePalette } from "./templates/palette.js";
 import { TemplateReview, type TemplateActions } from "./templates/review.js";
 import type { Reviewer } from "./line-of-fire/control.js";
-import { sketchPath, type DrawingStyle } from "./sketch/stroke.js";
+import { sketchPath } from "./sketch/stroke.js";
 import type { TableSignals } from "./table-signals.js";
 import type { WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
 const pingAnnotationTtlSeconds = 5;
-const annotationLayers: SceneAnnotationLayer[] = ["measurement", "effects", "drawings", "notes"];
-const defaultDrawing: DrawingStyle = { shape: "ink", color: "#f97316", snap: false, label: "", temporary: false };
 
 export { hasUnmodeledMixedDamageType } from "./templates/aim.js";
 
 export interface SceneToolOptions extends Omit<SceneEditOptions, "runSharedMutation"> {
+  mapSeat?: CampaignMemberInfo;
   disableMapMemory?: boolean;
   reviewer?: Reviewer;
   sceneId: string;
@@ -61,16 +61,17 @@ export function useSceneTools(options: SceneToolOptions) {
   const [fogBrushMode, setFogBrushMode] = useState<FogMode | null>(null);
   const [annotationTool, setAnnotationTool] = useState<AnnotationTool>(null);
   const [annotationPanelOpen, setAnnotationPanelOpen] = useState(false);
-  const [layers, setLayers] = useState<Partial<Record<SceneAnnotationKind, SceneAnnotationLayer>>>({});
-  const layerKind = annotationTool === "drawing" ? "drawing" : "template";
-  const annotationLayer = layers[layerKind] ?? defaultAnnotationLayer(layerKind);
-  const [annotationVisibility, setAnnotationVisibility] = useState<"public" | "gm">("public");
-  const [visibleAnnotationLayers, setVisibleAnnotationLayers] = useState<Record<SceneAnnotationLayer, boolean>>({ measurement: true, effects: true, drawings: true, notes: true });
-  const [annotationGroupLabel, setAnnotationGroupLabel] = useState("Session prep");
-  const [drawingStyle, setDrawingStyle] = useState(defaultDrawing);
   const canSave = hasPermission("scene.update");
   const canSketch = Boolean(options.sketchTable);
+  const {
+    layers, setLayers, annotationVisibility, setAnnotationVisibility, visibleAnnotationLayers, setVisibleAnnotationLayers,
+    drawingStyle, changeBrush, templateBrush, setTemplateBrush
+  } = useMapToolPreferences(options.mapSeat, selectedScene, canSave, canSketch);
+  const layerKind = annotationTool === "drawing" ? "drawing" : "template";
+  const annotationLayer = layers[layerKind] ?? defaultAnnotationLayer(layerKind);
+  const [annotationGroupLabel, setAnnotationGroupLabel] = useState("Session prep");
   const terrain = useTerrainBrush({
+    preferenceKey: mapPreferenceKey("terrain-brush", options.mapSeat),
     scene: selectedScene, local: options.localGeometry, userId: currentUserId, canSave, objects,
     apply: applySceneToSnapshot, status: setStatus, report: reportError, showSettings: () => setAnnotationPanelOpen(true),
   });
@@ -78,21 +79,13 @@ export function useSceneTools(options: SceneToolOptions) {
   const drawing = terrain.active ?? ink;
   const painting = annotationTool === "drawing" && !!terrain.active;
   const temporary = annotationTool === "drawing" && drawing.temporary;
-  const [templateBrush, setTemplateBrush] = useState(blankTemplate);
   const annotationGroupColor = annotationTool === "template" ? templateBrush.color : drawing.color;
-  const changeBrush = (patch: Partial<DrawingStyle>) => setDrawingStyle((current) => ({ ...current, ...patch }));
   useEffect(() => {
     terrain.close();
-    setTemplateBrush(blankTemplate);
-    setDrawingStyle({ ...defaultDrawing, shape: canSave ? "ink" : "arrow" });
+    setAnnotationGroupLabel("Session prep");
     setAnnotationTool(null);
     setAnnotationPanelOpen(false);
   }, [campaignId, currentUserId, sceneId, canSave, canSketch]);
-  useEffect(() => {
-    setAnnotationVisibility("public");
-    setAnnotationGroupLabel("Session prep");
-    setLayers({});
-  }, [campaignId, currentUserId]);
   const [fogPresetName, setFogPresetName] = useState("");
   const [fogPresetMode, setFogPresetMode] = useState<"replace" | "append">("replace");
   const [visionSampleX, setVisionSampleX] = useState("");
