@@ -49,10 +49,13 @@ describe("realtime connection", () => {
     const stale = open.mock.calls[0]![0];
     expect(stale.sendSignal(signal)).toBe(true);
     expect(first.send).toHaveBeenLastCalledWith(JSON.stringify({ type: "table.signal", signal }));
+    expect(stale.sendCall({ action: "join" })).toBe(true);
+    expect(first.send).toHaveBeenLastCalledWith(JSON.stringify({ type: "table.call", command: { action: "join" } }));
     first.onclose!();
     vi.advanceTimersByTime(1000);
     second.onopen!();
     expect(stale.sendSignal(signal)).toBe(false);
+    expect(stale.sendCall({ action: "join" })).toBe(false);
     stale.dismissPresentation("stale");
     expect(second.send).toHaveBeenCalledTimes(1);
     second.send.mockImplementationOnce(() => { throw new Error("closed"); });

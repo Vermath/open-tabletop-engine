@@ -1,4 +1,4 @@
-import type { TableSignal } from "@open-tabletop/core";
+import type { CallCommand, TableSignal } from "@open-tabletop/core";
 
 export const realtimeReconnectInitialDelayMs = 1_000;
 export const realtimeReconnectMaxDelayMs = 30_000;
@@ -19,6 +19,7 @@ export interface RealtimeOpenContext {
   reconnected: boolean;
   dismissPresentation(id: string): void;
   sendSignal(signal: TableSignal): boolean;
+  sendCall(command: CallCommand): boolean;
 }
 
 export interface RealtimeConnectionIdentityInput {
@@ -157,6 +158,7 @@ export function startRealtimeConnection(options: StartRealtimeConnectionOptions)
         reconnected,
         dismissPresentation(id) { send({ type: "presentation.dismiss", id }); },
         sendSignal: (signal) => send({ type: "table.signal", signal }),
+        sendCall: (command) => send({ type: "table.call", command }),
       });
     };
     currentSocket.onmessage = (event) => {

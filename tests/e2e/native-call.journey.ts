@@ -1,0 +1,215 @@
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { tableSeat } from "./table-seats.js";
+
+declare global {
+  interface Window {
+    mediaProbe: {
+      peers: RTCPeerConnection[];
+      tracks: MediaStreamTrack[];
+      requests: number;
+      devices: number;
+      screens: number;
+    };
+  }
+}
+
+// Keep the real WebRTC transport, receivers, decoders and getUserMedia. The
+// browser gets only fake inputs and a hand-painted canvas instead of a desktop.
+async function observe(page: Page) {
+  await page.addInitScript(() => {
+    const probe: Window["mediaProbe"] = { peers: [], tracks: [], requests: 0, devices: 0, screens: 0 };
+    window.mediaProbe = probe;
+    window.RTCPeerConnection = class extends RTCPeerConnection {
+      constructor(options?: RTCConfiguration) {
+        super(options);
+        probe.peers.push(this);
+      }
+    };
+    const devices = navigator.mediaDevices;
+    const capture = devices.getUserMedia.bind(devices);
+    const enumerate = devices.enumerateDevices.bind(devices);
+    devices.enumerateDevices = async () => {
+      ++probe.devices;
+      return enumerate();
+    };
+    devices.getUserMedia = async (options) => {
+      ++probe.requests;
+      const stream = await capture(options);
+      probe.tracks.push(...stream.getTracks());
+      return stream;
+    };
+    devices.getDisplayMedia = async () => {
+      ++probe.screens;
+      const sheet = document.createElement("canvas");
+      sheet.width = 768;
+      sheet.height = 432;
+      const ctx = sheet.getContext("2d")!;
+      const stream = sheet.captureStream(10);
+      const [track] = stream.getVideoTracks();
+      probe.tracks.push(track!);
+      function draw() {
+        ctx.fillStyle = "#194133";
+        ctx.fillRect(0, 0, 768, 432);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#f2d3a6";
+        ctx.strokeRect(30, 30, 708, 372);
+        ctx.fillStyle = "#f2d3a6";
+        ctx.font = "bold 40px serif";
+        ctx.textAlign = "center";
+        ctx.fillText("The lost chart", 384, 172);
+        ctx.font = "25px serif";
+        ctx.fillText("~  Follow the tide  ~", 384, 225);
+        ctx.fillRect(254, 274, 130 + 100 * Math.sin(Date.now() / 1800), 2);
+        if (track?.readyState === "live") setTimeout(draw, 100);
+      }
+      draw();
+      return stream;
+    };
+  });
+}
+
+function seat(page: Page) {
+  const panel = page.getByRole("complementary", { name: "Table call", exact: true });
+  const button = (name: string) => panel.getByRole("button", { name, exact: true });
+  const liveTracks = () => page.evaluate(() => window.mediaProbe.tracks.filter((t) => t.readyState === "live").map((t) => t.kind));
+  const remote = panel.locator("article[data-connection]");
+  const ready = () => expect(remote).toHaveAttribute("data-connection", "connected", { timeout: 25_000 });
+  const zeroCapture = async () => expect(await page.evaluate(() => {
+    const { requests, screens, devices } = window.mediaProbe;
+    return { requests, screens, devices };
+  })).toEqual({ requests: 0, screens: 0, devices: 0 });
+  return { page, panel, button, remote, ready, liveTracks, zeroCapture };
+}
+
+async function showCall(page: Page, role: "gm" | "player") {
+  await observe(page);
+  await tableSeat(page, role);
+  const ui = seat(page);
+  const open = page.getByRole("button", { name: "Table call", exact: true });
+  await expect(open).toBeVisible({ timeout: 20_000 });
+  await open.click();
+  await expect(ui.panel).toContainText("network address");
+  await ui.zeroCapture();
+  expect(await page.evaluate(() => window.mediaProbe.peers.length)).toBe(0);
+  return ui;
+}
+
+type Seat = ReturnType<typeof seat>;
+
+async function proof(ui: Seat, info: TestInfo, name: string) {
+  expect(await ui.panel.evaluate((panel) => {
+    const rect = panel.getBoundingClientRect();
+    return rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight
+      && [panel, ...panel.querySelectorAll(".call-capture,.call-buttons,.call-scroll")].every((el) => el.scrollWidth <= el.clientWidth + 1);
+  })).toBe(true);
+  if (process.env.OTTE_E2E_EVIDENCE === "true") await ui.page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" });
+}
+
+async function receiving(page: Page) {
+  return page.evaluate(async () => {
+    const stats = await window.mediaProbe.peers.at(-1)?.getStats();
+    const result: string[] = [];
+    stats?.forEach((entry) => {
+      if (entry.type === "inbound-rtp" && entry.bytesReceived > 0) result.push(entry.kind);
+    });
+    return result.sort();
+  });
+}
+
+async function inviteAside(gm: Seat) {
+  await gm.button("Private conversation").click();
+  await gm.panel.getByRole("checkbox").check();
+  await gm.button("Invite and move").click();
+  await expect(gm.panel).toHaveAttribute("data-private", "true");
+  await expect(gm.remote).toHaveCount(0);
+}
+
+test("two real peers join muted, share media, step aside privately and return with capture stopped", async ({ page, browser, baseURL }, info) => {
+  test.setTimeout(175_000);
+  const mobile = await browser.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL! },
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const player = await mobile.newPage();
+  const errors: string[] = [];
+  for (const p of [page, player]) p.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await page.setViewportSize({ width: 1366, height: 842 });
+    const gm = await showCall(page, "gm");
+    await proof(gm, info, "table-call-lobby");
+    await gm.button("Join muted").click();
+    await expect(gm.panel).toContainText("Your seat is open");
+    const guest = await showCall(player, "player");
+    await expect(guest.panel).toContainText("1 at the table");
+    await guest.button("Join muted").click();
+    await Promise.all([guest.ready(), gm.ready()]);
+    await guest.zeroCapture();
+    await gm.zeroCapture();
+    await gm.button("Unmute microphone").click();
+    await expect(gm.button("Mute microphone")).toBeEnabled();
+    await gm.button("Start camera").click();
+    await expect.poll(gm.liveTracks).toEqual(["audio", "video"]);
+    await expect.poll(() => receiving(player), { timeout: 25_000 }).toEqual(["audio", "video"]);
+    await expect.poll(() => guest.remote.locator("video").evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 20_000 }).toBeGreaterThan(0);
+    await guest.remote.getByRole("slider").fill("40");
+    expect(await guest.remote.locator("audio").evaluate((a: HTMLAudioElement) => a.volume)).toBeCloseTo(.4);
+    await guest.remote.getByRole("button", { name: /^Silence .* on this device$/ }).click();
+    await expect(guest.remote.locator("audio")).toHaveJSProperty("muted", true);
+    await guest.remote.getByRole("button", { name: /^Hear .* on this device$/ }).click();
+    await gm.button("Share screen").click();
+    await expect(guest.remote).toHaveAttribute("data-video", "screen");
+    await expect.poll(() => guest.remote.locator("video").evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 20_000 }).toBe(768);
+    expect(await gm.liveTracks()).toEqual(["audio", "video"]);
+    await proof(guest, info, "table-call-shared-phone");
+    await proof(gm, info, "table-call-share");
+    await gm.button("Minimize table call").click();
+    await expect(gm.button("Leave table call")).toBeVisible();
+    await expect(gm.button("Silence your microphone")).toBeVisible();
+    await page.getByRole("button", { name: "Table call", exact: true }).click();
+    await gm.button("Stop sharing").click();
+    await expect.poll(gm.liveTracks).toEqual(["audio"]);
+    await guest.button("Minimize table call").click();
+    await inviteAside(gm);
+    await expect.poll(gm.liveTracks).toEqual([]);
+    await expect(guest.button("Join privately")).toBeVisible();
+    await guest.button("Decline").click();
+    await expect(gm.panel).toContainText("You’re alone");
+    await gm.button("Return muted to table").click();
+    await Promise.all([guest.ready(), gm.ready()]);
+    await guest.button("Unmute microphone").click();
+    await expect.poll(guest.liveTracks).toEqual(["audio"]);
+    await inviteAside(gm);
+    await guest.button("Join privately").click();
+    await Promise.all([guest.ready(), gm.ready()]);
+    await expect(guest.panel).toHaveAttribute("data-private", "true");
+    expect(await guest.liveTracks()).toEqual([]);
+    await gm.button("Device settings").click();
+    await gm.panel.getByLabel("Push to talk").check();
+    await gm.button("Device settings").click();
+    await gm.button("Enable push to talk").click();
+    const talk = gm.button("Hold to talk");
+    await expect(talk).toBeVisible();
+    await talk.focus();
+    await page.keyboard.down("Space");
+    await expect(guest.remote.getByRole("img", { name: /Mic on|Speaking/ })).toBeVisible();
+    await page.keyboard.up("Space");
+    await expect(guest.remote.getByRole("img", { name: "Muted" })).toBeVisible();
+    await proof(gm, info, "table-call-private");
+    await gm.button("Return muted to table").click();
+    await expect(guest.panel).toContainText("You’re alone");
+    expect(await gm.liveTracks()).toEqual([]);
+    await guest.button("Return muted to table").click();
+    await Promise.all([guest.ready(), gm.ready()]);
+    await guest.button("Start camera").click();
+    await expect.poll(guest.liveTracks).toEqual(["video"]);
+    await guest.button("Leave table call").click();
+    await expect(guest.panel).toHaveCount(0);
+    expect(await guest.liveTracks()).toEqual([]);
+    await expect(gm.remote).toHaveCount(0);
+    await gm.button("Leave table call").click();
+    for (const p of [page, player]) {
+      expect(await p.evaluate(() => window.mediaProbe.peers.every((pc) => pc.connectionState === "closed"))).toBe(true);
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await mobile.close();
+  }
+});

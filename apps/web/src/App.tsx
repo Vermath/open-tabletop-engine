@@ -138,6 +138,7 @@ import { cardDeckEventUpdate, submitCardDeckMutation, type CardDeckMutation } fr
 import { LiveTableActions } from "./live-table-actions.js";
 import { isTableToolsUpdate, withTableTools, type TableToolsUpdate } from "./table-tools-state.js";
 import { CampaignCallControl } from "./call-panel.js";
+import { NativeCallControl } from "./table-call/control.js";
 import { useStatusToasts } from "./status-toasts.js";
 import { mergeUniversalVttImportResult } from "./universal-vtt-import.js";
 import { assetTagsFromInput, compareScenesForDisplay, type ChatExportFormat, type ChatModerationResolution, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
@@ -1173,7 +1174,7 @@ export function App() {
     };
   }, [desktopAvailable]);
 
-  const { realtimeUiState, tableSignals } = useLiveConnection({
+  const { realtimeUiState, tableSignals, callLink } = useLiveConnection({
     connectionKey: realtimeConnectionKey, snapshotReady, apiBase, campaignId, userId: currentUserId, sessionToken,
     selection: realtimeSelectionRef, sequence: realtimeSequenceRef, presentation: playerPresentation,
     setSnapshot, setStatus, refresh: refreshLiveTable, reconcile: reconcileLiveTable,
@@ -3928,6 +3929,7 @@ export function App() {
       themeActionLabel, toggleTheme, dice3dActionLabel, toggleDice3d, focused: tableFocusMode,
       focus: workspaceMode === "live" && selectedScene && window.matchMedia("(min-width: 1041px)").matches ? toggleTableFocusMode : undefined,
       shortcuts: () => setShortcutOverlayOpen(true), soundboard: () => setAudioSoundboardOpen(true),
+      tableCall: !playerPreview.open && hasPermission("chat.read") && hasPermission("chat.write") && callLink.snapshot().available ? callLink.open : undefined,
       dungeon: dungeon.open, geometry: openMapTool(geometry.open), mapMemory: openMapTool(openMapMemory),
       createCharacter: () => void openCharacterCreator(),
       importCharacter: supportsCharacterFiles(activeSystemId) ? () => setCharacterImportOpen(true) : undefined,
@@ -4194,6 +4196,9 @@ export function App() {
           <TableDisplayControls campaignId={campaignId} viewerId={currentUserId} revision={snapshot} visible={showTableWorkspace && !playerPreview.open} />
         )}
         <CampaignCallControl key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} campaignId={campaignId} />
+        {liveMember && hasPermission("chat.read") && hasPermission("chat.write") && (
+          <NativeCallControl key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} link={callLink} campaign={selectedCampaign?.name ?? "This table"} />
+        )}
         {showTableWorkspace && <>
         <section className="party-rail" aria-label="Party">
           <div className="operator-heading">

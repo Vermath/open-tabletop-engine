@@ -5,6 +5,7 @@ import { realtimeReconnectDelayMs, startRealtimeConnection, type RealtimeUiState
 import { createRealtimeHandlers, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
 import { applyPresenceEnvelope, parseRealtimePayload, realtimeSequenceDecision } from "./realtime-sequence.js";
 import { errorMessage, formatDuration } from "./sheet-format.js";
+import { tableCallLink } from "./table-call/link.js";
 import { createTableSignals } from "./table-signals.js";
 
 interface LiveConnectionOptions {
@@ -29,6 +30,7 @@ interface LiveConnectionOptions {
 export function useLiveConnection(options: LiveConnectionOptions) {
   const { apiBase, campaignId, userId, sessionToken, connectionKey, selection, sequence, presentation, setSnapshot, setStatus } = options;
   const [realtimeUiState, setRealtimeUiState] = useState<RealtimeUiState>("idle");
+  const callLink = useMemo(() => tableCallLink(campaignId), [connectionKey, campaignId, userId]);
   const tableSignals = useMemo(() => createTableSignals(campaignId, userId, setStatus), [connectionKey, campaignId, userId, setStatus]);
   // Realtime can connect before the campaign loads, or keep retrying while
   // the host is down. Leave startup errors and offline recovery actions intact.
@@ -119,10 +121,11 @@ export function useLiveConnection(options: LiveConnectionOptions) {
     const stop = startRealtimeConnection({
       apiBase, origin: window.location.origin, campaignId, sessionToken,
       activeSceneId: () => selection.current.sceneId || undefined,
-      onOpen: ({ reconnected, dismissPresentation, sendSignal }) => {
+      onOpen: ({ reconnected, dismissPresentation, sendSignal, sendCall }) => {
         if (cancelled) return;
         presentation.connect(dismissPresentation);
         tableSignals.connect(sendSignal);
+        callLink.connect(sendCall);
         if (reconnected) return beginSync("Realtime reconnected - refreshing shared table state");
         setRealtimeUiState("connected");
         void realtimeHandlers.onOpen(false);
@@ -130,7 +133,7 @@ export function useLiveConnection(options: LiveConnectionOptions) {
       onMessage: (data) => {
         if (cancelled) return;
         const message = parseRealtimePayload(data);
-        if (tableSignals.receive(message, resyncing) || receivePresentation(message)) return;
+        if (callLink.receive(message) || tableSignals.receive(message, resyncing) || receivePresentation(message)) return;
         dispatch(message);
       },
       onUnavailable: () => {
@@ -138,6 +141,7 @@ export function useLiveConnection(options: LiveConnectionOptions) {
         setRealtimeUiState("reconnecting");
         presentation.disconnect();
         tableSignals.disconnect();
+        callLink.disconnect();
         invalidateSync();
         report("Realtime unavailable - reconnecting");
       },
@@ -147,9 +151,10 @@ export function useLiveConnection(options: LiveConnectionOptions) {
       invalidateSync();
       presentation.disconnect();
       tableSignals.disconnect();
+      callLink.disconnect();
       realtimeHandlers.dispose();
       stop();
     };
-  }, [connectionKey, tableSignals]);
-  return { realtimeUiState, tableSignals };
+  }, [connectionKey, tableSignals, callLink]);
+  return { realtimeUiState, tableSignals, callLink };
 }
