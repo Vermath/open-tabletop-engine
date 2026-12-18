@@ -15,7 +15,7 @@ Before joining, check the [supported browser statement](./supported-browsers.md)
 - Move only your owned token.
 - Open **Actors → Stats** to review [conditions](./markers-and-auras.md) or check nearby targets in **Token settings** when a token has an aura.
 - In D&D, choose **Review damage** beside your HP to [check defenses and temporary HP](./review-damage.md) before taking a hit.
-- Roll from the dice bar or from actor actions when available.
+- Roll from the dice bar or open **Actors → Actions** to [cast a spell, choose a slot or spend a class resource](./actor-actions.md).
 - Use **Chat → Odds** to [compare dice formulas](./dice-odds.md) privately before rolling.
 - Open **Table audio** to [control your volume and mute](./soundboard.md#control-what-you-hear) or turn off file playback to save data.
 - Use chat for table-visible messages.
