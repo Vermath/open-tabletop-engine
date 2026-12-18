@@ -339,7 +339,14 @@ export function nextTokenLayer(layer: TokenLayer): TokenLayer {
 }
 
 
-export function MapLayerStack(props: { scene?: Scene; tokens: Token[]; activeTokenLayer: TokenLayer; fogActive: boolean; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; onSelectTokenLayer(layer: TokenLayer): void; onToggleAnnotationLayer(layer: SceneAnnotationLayer, visible: boolean): void }) {
+// Dense artwork already outlines most walls. Keep every portal usable and
+// leave blank boards legible even if the only floor plan is the wall layer.
+function geometryShown(scene: Scene | undefined, preference?: boolean) {
+  return preference ?? (!scene?.backgroundAssetId || scene.walls.length + scene.lights.length < 24);
+}
+
+export function MapLayerStack(props: { scene?: Scene; showGeometry?: boolean; onToggleGeometry?(visible: boolean): void; tokens: Token[]; activeTokenLayer: TokenLayer; fogActive: boolean; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; onSelectTokenLayer(layer: TokenLayer): void; onToggleAnnotationLayer(layer: SceneAnnotationLayer, visible: boolean): void }) {
+  const showGeometry = geometryShown(props.scene, props.showGeometry);
   const sceneTokens = props.scene ? props.tokens.filter((token) => token.sceneId === props.scene!.id) : [];
   const layerCounts = tokenLayers.reduce<Record<TokenLayer, number>>((counts, layer) => {
     counts[layer.id] = sceneTokens.filter((token) => tokenLayer(token) === layer.id).length;
@@ -365,6 +372,12 @@ export function MapLayerStack(props: { scene?: Scene; tokens: Token[]; activeTok
         </button>
       ))}
       {Boolean(props.scene?.foregroundTiles?.length) && <div className="map-layer-row"><span>Foreground</span><strong>{props.scene?.foregroundTiles?.length}</strong></div>}
+      {props.onToggleGeometry && props.scene && (props.scene.walls.length > 0 || props.scene.lights.length > 0) && (
+        <button className="map-layer-row map-layer-button" type="button" aria-label="Wall and light handles" aria-pressed={showGeometry}
+          title="Show or hide editing handles. Doors and windows remain usable." onClick={() => props.onToggleGeometry?.(!showGeometry)}>
+          <span>Wall &amp; light handles</span><strong>{showGeometry ? "Shown" : "Hidden"}</strong>
+        </button>
+      )}
       <details className="map-layer-row map-layer-details">
         <summary>
           <span>Annotations</span>
@@ -538,7 +551,7 @@ export const tokenResizeHandles: Array<{ id: TokenResizeHandle; label: string }>
 export const tokenCornerResizeHandles = tokenResizeHandles.filter((handle) => handle.id.length === 2);
 
 
-export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & { tableSignals?: TableSignals; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibrationPoints?: VisionPoint[]; onCalibrationPoint?(point: VisionPoint): void; templateShape: SceneTemplateShape; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
+export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & { showGeometry?: boolean; tableSignals?: TableSignals; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibrationPoints?: VisionPoint[]; onCalibrationPoint?(point: VisionPoint): void; templateShape: SceneTemplateShape; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
   boardRenderCounts.scene += 1;
   const [showTokenNames, setShowTokenNames] = useState(false);
   useEffect(() => {
@@ -648,6 +661,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   // A reconciled snapshot arrives as new objects even when nothing changed; keep the old references then, so the memoised layers below skip.
   const vision = useStructurallyStable(props.vision?.sceneId === props.scene.id ? props.vision : undefined);
   const sceneWalls = useStructurallyStable(props.scene.walls);
+  const compactGeometry = !geometryShown(props.scene, props.showGeometry);
   const [pinSelection, selectPin] = useState<PinSelection>();
   useEffect(() => selectPin(undefined), [props.scene.id, props.boardCurrentUserId]);
   const sceneLights = useStructurallyStable(props.scene.lights);
@@ -1716,6 +1730,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         data-scene-id={props.scene.id}
         data-map-renderer={mapRenderer}
         data-show-token-names={showTokenNames || undefined}
+        data-compact-geometry={compactGeometry || undefined}
         className={`scene-board ${!calibrationActive && (props.fogBrushMode || props.annotationTool) ? "brush-mode" : ""} ${calibrationActive ? "grid-calibration-mode" : ""} ${tokenDrag && !tokenDrag.settling ? "token-drag-active" : ""} ${tokenResize ? "token-resize-active" : ""} ${selectionBox ? "token-selecting" : ""} ${dropActive ? "drop-active" : ""} ${mapPanning ? "map-panning" : ""}`}
         style={boardStyle}
         role="group"
@@ -1993,8 +2008,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
           )}
         </div>
       )}
-      {props.canUpdateAnnotations && !calibrationActive && !props.fogBrushMode && !props.annotationTool && (sceneWalls.length > 0 || sceneLights.length > 0) && (
+      {!props.readOnly && props.canUpdateAnnotations && !calibrationActive && !props.fogBrushMode && !props.annotationTool && (sceneWalls.length > 0 || sceneLights.length > 0) && (
         <BoardStructureHandles
+          compact={compactGeometry}
           width={props.scene.width}
           height={props.scene.height}
           walls={sceneWalls}

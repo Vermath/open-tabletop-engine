@@ -1,5 +1,5 @@
 import { permissionsForRole } from "@open-tabletop/core";
-import type { ChatMessage, DiceRoll, MapAsset } from "@open-tabletop/core";
+import type { ChatMessage, DiceRoll, MapAsset, Scene, SceneMapPin } from "@open-tabletop/core";
 import { rollFormula } from "@open-tabletop/dice-engine";
 import type { Snapshot } from "./api.js";
 
@@ -30,6 +30,26 @@ export function blankCanvasChatMessage(identity: Pick<ChatMessage, "id" | "campa
 }
 
 const blankCanvasDemoPermissions = permissionsForRole("gm");
+
+export function editBlankCanvasPin(current: Scene, base: Scene, command: SceneMapPin | { remove: string }): Scene {
+  if (current.campaignId !== blankCanvasDemoCampaignId || current.id !== base.id || current.updatedAt !== base.updatedAt) {
+    throw new Error("The scene changed while you edited the pin.");
+  }
+  const pins = current.mapPins ?? [];
+  let mapPins: SceneMapPin[];
+  if ("remove" in command) {
+    mapPins = pins.filter((pin) => pin.id !== command.remove);
+  } else {
+    if (!(command.x >= 0 && command.x <= current.width && command.y >= 0 && command.y <= current.height)) {
+      throw new Error("Place the pin inside the scene.");
+    }
+    mapPins = pins.some((pin) => pin.id === command.id)
+      ? pins.map((pin) => pin.id === command.id ? command : pin)
+      : [...pins, command];
+    if (mapPins.length > 500) throw new Error("This scene already has 500 map pins.");
+  }
+  return { ...current, mapPins, updatedAt: new Date().toISOString() };
+}
 
 export function createBlankCanvasDemoAsset(input: {
   id: string;

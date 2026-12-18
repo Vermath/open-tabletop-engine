@@ -9,11 +9,13 @@ Choose **Build dungeon** under **Prep → Manage scenes** or **Manage → Scenes
 
 ## Put the party on the map
 
-Keep **Save a private room key with GM pins** checked to create one editable GM journal article. Each numbered pin opens that key. The hook and seed are saved in the article. Only users with the required private journal and map pin permissions can create the key.
+Keep **Save a private room key with GM pins** checked to create one editable GM journal article. Open a numbered pin for that room’s note. Expand **Full room key** for the hook, seed and other rooms. Showing the article to players shares the entire key. Only users with the required private journal and map pin permissions can create the key.
 
 On a keyed map, **Place missing party** prefers the entrance pin and leaves existing tokens in place. Check each player’s token vision before activating. The new map uses dynamic lighting and the paving marks individual squares. Enable the grid overlay in scene settings if you prefer a stronger outline.
 
-Double-click a door handle to open or close the passage. A closed door blocks sight and movement. Walls and lights use the ordinary scene controls. Decoration, including water and stone caskets, is part of the background. Add difficult terrain or extra barriers if your encounter calls for them.
+Double-click a door handle to open or close the passage. A closed door blocks sight and movement. Choose **Layers → Wall & light handles** to edit the geometry. On illustrated maps with 24 or more walls and lights, editing handles start hidden so you can see the floor plan. Doors and windows remain usable. The toggle affects only your view.
+
+Decoration, including water and stone caskets, is part of the background. Add difficult terrain or extra barriers if your encounter calls for them.
 
 ## Save or retry
 

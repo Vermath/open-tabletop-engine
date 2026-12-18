@@ -1,7 +1,21 @@
-import type { UniversalVttImportInput } from "@open-tabletop/core";
+import type { Scene, SceneMapPin, UniversalVttImportInput } from "@open-tabletop/core";
 import type { DungeonPlan, Segment } from "./plan.js";
 
 export const dungeonSoftware = "OpenTabletop Dungeon Builder v1";
+
+export function dungeonRoomNumber(scene: Partial<Pick<Scene, "metadata">>, pin: SceneMapPin) {
+  const source = scene.metadata?.universalVtt;
+  if (pin.audience !== "gm" || pin.targetType !== "journal" || !source || typeof source !== "object" ||
+      !("software" in source) || source.software !== dungeonSoftware) return undefined;
+  return /^([1-9]\d?)\. /.exec(pin.label)?.[1];
+}
+
+/** A renamed pin or a restructured journal falls back to opening the full article. */
+export function dungeonRoomNote(body: string, label: string) {
+  const heading = label + "\n";
+  const parts = body.replace(/\r\n/g, "\n").split(/\n\n(?=[1-9]\d?\. )/);
+  return parts.find((part) => part.startsWith(heading))?.slice(heading.length).trim();
+}
 
 /** The portable file contains only public artwork and playable geometry.
  * A seed and its GM notes belong solely to the optional private room key. */

@@ -2,7 +2,7 @@ import { gridMetrics, isProjectedGrid, sceneGridSize, type Actor, type Scene, ty
 import { Users } from "lucide-react";
 import { useMemo } from "react";
 import { useStructurallyStable } from "./board-render-stability.js";
-import { dungeonSoftware } from "./dungeon/format.js";
+import { dungeonRoomNumber } from "./dungeon/format.js";
 
 type StagingMap = Pick<Scene, "width" | "height" | "gridSize" | "gridType" | "gridOrigin" | "mapPins"> & Partial<Pick<Scene, "metadata">>;
 
@@ -203,10 +203,7 @@ function stagingSpace(
   size: number
 ): TokenRectangle | undefined {
   const { center, repeat } = gridMetrics(scene);
-  const source = scene.metadata?.universalVtt;
-  const entrance = source && typeof source === "object" && "software" in source && source.software === dungeonSoftware
-    ? scene.mapPins?.find((pin) => pin.audience === "gm" && pin.targetType === "journal" && pin.label.startsWith("1. "))
-    : undefined;
+  const entrance = scene.mapPins?.find((pin) => dungeonRoomNumber(scene, pin) === "1");
   const target = { x: (entrance?.x ?? scene.width * .35) - size / 2, y: (entrance?.y ?? scene.height * .65) - size / 2 };
   let best: TokenRectangle | undefined;
   let distance = Infinity;

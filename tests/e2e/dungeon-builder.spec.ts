@@ -115,11 +115,32 @@ test("generate a keyed dungeon, export safe art, recover a lost confirmation and
     expect([403, 404]).toContain((await request.get(journalUrl, { headers: player })).status());
     const board = page.getByRole("group", { name: title + " interactive battle map" });
     await expect(board).toBeVisible();
+    const wallHandles = board.getByRole("button", { name: "Select wall", exact: true });
+    const lightHandles = board.getByRole("button", { name: "Select light", exact: true });
+    await expect(wallHandles).toHaveCount(0);
+    await expect(lightHandles).toHaveCount(0);
+    await expect(board.locator(".scene-lore-pin[data-room-number]")).toHaveCount(9);
+    await page.getByRole("button", { name: "Expand layer panel" }).click();
+    const geometry = page.getByRole("button", { name: "Wall and light handles" });
+    await expect(geometry).toHaveAttribute("aria-pressed", "false");
+    await geometry.click();
+    await expect(wallHandles).toHaveCount(walls - doors);
+    await expect(lightHandles).toHaveCount(lights);
+    await geometry.click();
+    await expect(wallHandles).toHaveCount(0);
+    await page.getByRole("button", { name: "Collapse layer panel" }).click();
+    await expect(board.locator("img.scene-map")).toBeVisible();
+    if (process.env.OTTE_E2E_EVIDENCE === "true") await page.screenshot({ path: info.outputPath("dungeon-board.png"), animations: "disabled" });
     const handles = board.getByRole("button", { name: "Select door", exact: true });
     await expect(handles).toHaveCount(doors);
     await handles.first().dblclick();
     await expect.poll(async () => (await read()).walls.filter((w) => w.kind === "door" && w.open).length).toBe(1);
     await page.getByRole("button", { name: "Open map pin 1. Coal steps" }).click();
+    const linked = page.getByRole("dialog", { name: "Linked entry" });
+    await expect(linked.getByText(/Fresh boot prints/).first()).toBeVisible();
+    await expect(linked.getByText(/ironwright/).first()).toBeHidden();
+    await linked.getByText("Full room key", { exact: true }).click();
+    await expect(linked.getByText(/ironwright/).first()).toBeVisible();
     await expect(page.getByRole("dialog")).toContainText("NIGHTJAR");
     await expect(page.getByRole("dialog")).toContainText("ironwright");
   } finally {
@@ -138,7 +159,9 @@ test("phone dungeon preview and Blank Canvas creation stay local to the tab", as
   const show = page.getByRole("button", { name: "Show scene", exact: true });
   if (await show.isVisible()) await show.click();
   const calls: string[] = [];
-  page.on("request", (event) => { if (event.method() === "POST" && event.url().includes("/api/v1/campaigns/")) calls.push(event.url()); });
+  page.on("request", (event) => {
+    if (["POST", "PATCH", "PUT", "DELETE"].includes(event.method()) && /\/api\/v1\/(campaigns|scenes)\//.test(event.url())) calls.push(event.url());
+  });
   const management = page.locator(".scene-management-disclosure");
   if (!await management.evaluate((element) => (element as HTMLDetailsElement).open)) await management.locator(":scope > summary").click();
   await management.getByRole("button", { name: "Build dungeon" }).click();
@@ -154,5 +177,14 @@ test("phone dungeon preview and Blank Canvas creation stay local to the tab", as
   const board = page.getByRole("group", { name: "Star sanctuary interactive battle map" });
   await expect(board).toBeVisible();
   await expect(board.locator("img.scene-map")).toHaveAttribute("src", /^blob:/);
+  const entrance = board.getByRole("button", { name: /Open map pin 1\./ });
+  await entrance.press("Enter");
+  const linked = page.getByRole("dialog", { name: "Linked entry" });
+  await linked.getByText("Full room key", { exact: true }).click();
+  await expect(linked.getByText("Show to players", { exact: true })).toHaveCount(0);
+  await linked.getByRole("button", { name: "Edit map pin" }).click();
+  await page.getByLabel("Pin label").fill("Moon gate");
+  await page.getByRole("button", { name: "Save pin" }).click();
+  await expect(board.getByRole("button", { name: "Open map pin Moon gate" })).toBeVisible();
   expect(calls).toEqual([]);
 });

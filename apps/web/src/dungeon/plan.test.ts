@@ -1,7 +1,7 @@
 import { exceedsSceneVisionBudget, movementHitsWall, wallBlocksVision, type Scene, type Wall } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { planMissingPartyTokenPlacements } from "../scene-party-placement.js";
-import { dungeonDocument, dungeonRoomKey, dungeonSoftware, usableSeed } from "./format.js";
+import { dungeonDocument, dungeonRoomKey, dungeonRoomNote, dungeonRoomNumber, dungeonSoftware, usableSeed } from "./format.js";
 import { floorAt, planDungeon, type DungeonPlan, type Segment } from "./plan.js";
 import { themes, type Theme } from "./themes.js";
 
@@ -105,6 +105,20 @@ describe("seeded dungeon", () => {
       expect(movementHitsWall(start, end, token, door)).toBe(true);
       expect([...walls, opened].some((edge) => movementHitsWall(start, end, token, edge))).toBe(false);
     }
+  });
+
+  it("opens the matching private room note and leaves ordinary or edited map pins alone", () => {
+    const scene = { metadata: { universalVtt: { software: dungeonSoftware } } };
+    const pin = { id: "1", x: 90, y: 50, audience: "gm", targetType: "journal", targetId: "key", label: "1. Coal steps" } as const;
+    expect(dungeonRoomNumber(scene, pin)).toBe("1");
+    expect(dungeonRoomNumber({}, pin)).toBeUndefined();
+    expect(dungeonRoomNumber(scene, { ...pin, audience: "readers" })).toBeUndefined();
+    expect(dungeonRoomNumber(scene, { ...pin, targetType: "handout" })).toBeUndefined();
+    expect(dungeonRoomNumber(scene, { ...pin, label: "Entry" })).toBeUndefined();
+    const body = "The last forge\n\n1. Coal steps\nTracks.\n\nA hidden passage.\n\n2. Mould library\nSlates.";
+    expect(dungeonRoomNote(body, pin.label)).toBe("Tracks.\n\nA hidden passage.");
+    expect(dungeonRoomNote(body.replaceAll("\n", "\r\n"), "2. Mould library")).toBe("Slates.");
+    expect(dungeonRoomNote(body, "1. Renamed")).toBeUndefined();
   });
 
   it("exports playable geometry without private material and stages a party in room one", () => {

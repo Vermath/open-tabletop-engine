@@ -149,6 +149,7 @@ export const BoardStructureHandles = memo(function BoardStructureHandles(props: 
   lights: readonly Light[];
   selectedWallId: string | undefined;
   selectedLightId: string | undefined;
+  compact?: boolean;
   canAnimateLight?: boolean;
   handlers: BoardStructureHandlers;
 }) {
@@ -156,9 +157,11 @@ export const BoardStructureHandles = memo(function BoardStructureHandles(props: 
   const door = props.walls.find((wall) => wall.kind === "door" && wall.id === props.selectedWallId);
   const lockLabel = door?.locked ? "Unlock door" : "Lock door";
   const light = props.canAnimateLight ? props.lights.find(({ id, kind }) => id === props.selectedLightId && kind !== "darkness") : undefined;
+  const walls = props.compact ? props.walls.filter(({ id, kind }) => kind === "door" || kind === "window" || id === props.selectedWallId) : props.walls;
+  const lights = props.compact ? props.lights.filter(({ id }) => id === props.selectedLightId) : props.lights;
   return (
     <div className="annotation-handles structure-handles" aria-label="Wall and light handles">
-      {props.walls.map((wall) => (
+      {walls.map((wall) => (
         <button
           key={`wall-${wall.id}`}
           className={`structure-handle ${wall.kind === "terrain" ? "terrain-handle" : wall.kind === "door" ? "door-handle" : wall.kind === "window" ? "window-handle" : "wall-handle"} ${wall.open ? "open" : "closed"} ${props.selectedWallId === wall.id ? "selected" : ""}`}
@@ -188,7 +191,7 @@ export const BoardStructureHandles = memo(function BoardStructureHandles(props: 
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => { event.stopPropagation(); props.handlers.togglePortal(door.id, true); }}
       >{lockLabel}</button>}
-      {props.lights.map((light) => (
+      {lights.map((light) => (
         <button
           key={`light-${light.id}`}
           className={`structure-handle light-handle ${props.selectedLightId === light.id ? "selected" : ""}`}

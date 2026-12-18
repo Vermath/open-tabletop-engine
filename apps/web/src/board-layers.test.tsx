@@ -99,6 +99,18 @@ describe("static board layers", () => {
     expect(lightSelected).toContain('class="structure-handle light-handle selected"');
   });
 
+  it("keeps doors, windows and the current selection interactive on a compact board", () => {
+    const markup = renderToStaticMarkup(<BoardStructureHandles compact width={1000} height={800}
+      walls={[wall("solid"), wall("d", { kind: "door" }), wall("w", { kind: "window" }), wall("t", { kind: "terrain" })]}
+      lights={[light("torch"), light("other")]} selectedWallId={undefined} selectedLightId="torch" handlers={handlers} />);
+    expect(markup).toContain('aria-label="Select door"');
+    expect(markup).toContain('aria-label="Select window"');
+    expect(markup).not.toContain('aria-label="Select wall"');
+    expect(markup).not.toContain('aria-label="Select terrain wall"');
+    expect(markup.match(/aria-label="Select light"/g)).toHaveLength(1);
+    expect(markup).toContain('class="structure-handle light-handle selected"');
+  });
+
   it("dims everything outside revealed areas and outlines revealed and hidden fog", () => {
     const markup = renderToStaticMarkup(<BoardVisionMaskLayer width={1200} height={800} maskId="vision-mask-scene" revealed={[polygon("r", { source: "token", lightLevel: "bright" })]} hidden={[polygon("h", { source: "fog" })]} />);
     expect(markup).toContain('<mask id="vision-mask-scene"><rect width="1200" height="800" fill="white"></rect><polygon points="0,0 10.5,0 10.5,20" fill="black"></polygon><polygon points="0,0 10.5,0 10.5,20" fill="white"></polygon></mask>');
