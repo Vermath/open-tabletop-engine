@@ -258,9 +258,11 @@ export function computeVisibilityPolygon(scene: Pick<Scene, "width" | "height" |
     const segment = { a: { x: wall.x1, y: wall.y1 }, b: { x: wall.x2, y: wall.y2 } };
     if (segmentWithinRadius(origin, radius, segment)) segments.push(segment);
   }
-  const angles = candidateAngles(origin, radius, segments);
-  const hits = angles.map((angle) => castRay(origin, radius, angle, segments)).sort((a, b) => a.angle - b.angle);
-  let points = compactPolygon(hits.map((hit) => clampPoint(hit.point, scene.width, scene.height)));
+  const angles = candidateAngles(origin, segments);
+  const lines = segments.map((segment) => prepareLine(origin, segment));
+  const bins = indexLines(lines, radius);
+  let points = compactPolygon(angles.map((angle) =>
+    clampPoint(castRay(origin, radius, angle, bins?.[directionBin(angle)] ?? lines), scene.width, scene.height)));
   for (const normal of boundaries) points = clipHalfPlane(points, origin, normal);
   return points;
 }
@@ -268,16 +270,16 @@ export function computeVisibilityPolygon(scene: Pick<Scene, "width" | "height" |
 export function isPointInsideVisionPolygon(point: VisionPoint, polygon: VisionPolygon | VisionPoint[]): boolean {
   const points = Array.isArray(polygon) ? polygon : polygon.points;
   if (points.length < 3) return false;
+  let inside = false;
   for (let index = 0; index < points.length; index += 1) {
     const a = points[index]!;
     const b = points[(index + 1) % points.length]!;
-    if (distanceToSegment(point, a, b) <= 0.5) return true;
-  }
-  let inside = false;
-  for (let index = 0, previous = points.length - 1; index < points.length; previous = index, index += 1) {
-    const currentPoint = points[index]!;
-    const previousPoint = points[previous]!;
-    const crosses = currentPoint.y > point.y !== previousPoint.y > point.y && point.x < ((previousPoint.x - currentPoint.x) * (point.y - currentPoint.y)) / (previousPoint.y - currentPoint.y) + currentPoint.x;
+    // Only nearby edges can be within the half-pixel tolerance. Check
+    // those and count horizontal ray crossings in the same pass.
+    if (point.y < Math.min(a.y, b.y) - 1 || point.y > Math.max(a.y, b.y) + 1) continue;
+    if (point.x >= Math.min(a.x, b.x) - 1 && point.x <= Math.max(a.x, b.x) + 1 &&
+        distanceToSegment(point, a, b) <= 0.5) return true;
+    const crosses = b.y > point.y !== a.y > point.y && point.x < ((a.x - b.x) * (point.y - b.y)) / (a.y - b.y) + b.x;
     if (crosses) inside = !inside;
   }
   return inside;
@@ -367,7 +369,7 @@ function computePolygonRegion(scene: Pick<Scene, "width" | "height">, points: Vi
   return compactPolygon(points.map((point) => clampPoint(point, scene.width, scene.height)));
 }
 
-function candidateAngles(origin: VisionPoint, radius: number, segments: Segment[]): number[] {
+function candidateAngles(origin: VisionPoint, segments: Segment[]): number[] {
   const angles = new Map<number, number>();
   for (let index = 0; index < DEFAULT_RAY_COUNT; index += 1) {
     addAngle(angles, (index / DEFAULT_RAY_COUNT) * FULL_CIRCLE);
@@ -393,39 +395,53 @@ function normalizeAngle(angle: number): number {
   return normalized < 0 ? normalized + FULL_CIRCLE : normalized;
 }
 
-function castRay(origin: VisionPoint, radius: number, angle: number, segments: Segment[]): { angle: number; point: VisionPoint } {
-  const rayEnd = {
-    x: origin.x + Math.cos(angle) * radius,
-    y: origin.y + Math.sin(angle) * radius
-  };
-  let closest = { t: 1, point: rayEnd };
-  for (const segment of segments) {
-    const hit = raySegmentIntersection(origin, rayEnd, segment.a, segment.b);
-    if (hit && hit.t >= -GEOMETRY_EPSILON && hit.t < closest.t) closest = hit;
-  }
-  return { angle, point: closest.point };
+/** The offset, direction and numerator for a wall are constant for
+ * every ray from this eye. Keep the inner loop allocation-free. */
+function prepareLine(origin: VisionPoint, { a, b }: Segment) {
+  const ax = a.x - origin.x, ay = a.y - origin.y;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  return { ax, ay, dx, dy, numerator: ax * dy - ay * dx };
 }
 
-function raySegmentIntersection(origin: VisionPoint, rayEnd: VisionPoint, a: VisionPoint, b: VisionPoint): { t: number; point: VisionPoint } | undefined {
-  const ray = { x: rayEnd.x - origin.x, y: rayEnd.y - origin.y };
-  const segment = { x: b.x - a.x, y: b.y - a.y };
-  const denominator = cross(ray, segment);
-  if (Math.abs(denominator) < GEOMETRY_EPSILON) return undefined;
-  const fromOriginToSegment = { x: a.x - origin.x, y: a.y - origin.y };
-  const t = cross(fromOriginToSegment, segment) / denominator;
-  const u = cross(fromOriginToSegment, ray) / denominator;
-  if (t < -GEOMETRY_EPSILON || t > 1 + GEOMETRY_EPSILON || u < -GEOMETRY_EPSILON || u > 1 + GEOMETRY_EPSILON) return undefined;
-  return {
-    t,
-    point: {
-      x: origin.x + ray.x * t,
-      y: origin.y + ray.y * t
+/** Bin long casts by direction. Enclose each segment in a circle extended
+ * by the accepted endpoint and ray tolerances. A ray hitting the segment
+ * has to pass through the circle. Keep all directions when the source is
+ * inside it, e.g. a lamp exactly on a shared corner. */
+const DIRECTION_BINS = 64;
+const directionBin = (angle: number) => Math.floor(angle * (DIRECTION_BINS / FULL_CIRCLE));
+function indexLines(lines: ReturnType<typeof prepareLine>[], radius: number) {
+  if (lines.length < 32) return;
+  const bins: (typeof lines)[] = Array.from({ length: DIRECTION_BINS }, () => []);
+  for (const line of lines) {
+    const cx = line.ax + line.dx / 2, cy = line.ay + line.dy / 2;
+    const distance = Math.hypot(cx, cy);
+    const reach = Math.hypot(line.dx, line.dy) * (.5 + GEOMETRY_EPSILON) + (radius + 1) * GEOMETRY_EPSILON;
+    if (distance <= reach) {
+      for (const bin of bins) bin.push(line);
+    } else {
+      const center = Math.atan2(cy, cx);
+      const half = Math.asin(reach / distance) + ANGLE_EPSILON;
+      const end = directionBin(center + half);
+      for (let i = directionBin(center - half); i <= end; i++) bins[(i + DIRECTION_BINS) % DIRECTION_BINS]!.push(line);
     }
-  };
+  }
+  return bins;
 }
 
-function cross(a: VisionPoint, b: VisionPoint): number {
-  return a.x * b.y - a.y * b.x;
+function castRay(origin: VisionPoint, radius: number, angle: number, lines: ReturnType<typeof prepareLine>[]): VisionPoint {
+  const endX = origin.x + Math.cos(angle) * radius;
+  const endY = origin.y + Math.sin(angle) * radius;
+  const rx = endX - origin.x, ry = endY - origin.y;
+  let closest = 1;
+  for (const line of lines) {
+    const denominator = rx * line.dy - ry * line.dx;
+    if (Math.abs(denominator) < GEOMETRY_EPSILON) continue;
+    const t = line.numerator / denominator;
+    if (t < -GEOMETRY_EPSILON || t >= closest) continue;
+    const u = (line.ax * ry - line.ay * rx) / denominator;
+    if (u >= -GEOMETRY_EPSILON && u <= 1 + GEOMETRY_EPSILON) closest = t;
+  }
+  return closest === 1 ? { x: endX, y: endY } : { x: origin.x + rx * closest, y: origin.y + ry * closest };
 }
 
 function sceneBounds(width: number, height: number): Segment[] {
