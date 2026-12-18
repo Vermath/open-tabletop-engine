@@ -1,9 +1,10 @@
-import type { LightSource, Scene, Wall, WallKind } from "@open-tabletop/core";
+import { wallBlocksMovement, type LightSource, type Scene, type Wall, type WallKind } from "@open-tabletop/core";
 import { ChevronLeft, ChevronRight, DoorOpen, Scissors, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { titleCaseWallKind } from "../board-layers.js";
 import { fitPortal, identify, remove, setBarrierKind, splitBarrier, update, type Change, type Feature, type Geometry, type Selection } from "./edit.js";
 import { midpoint } from "./placement.js";
+import { WallSightSettings, type SightProbe } from "./wall-sight.js";
 
 interface Props {
   scene: Scene;
@@ -12,6 +13,8 @@ interface Props {
   join: boolean;
   canManageDoors?: boolean;
   width: number;
+  probe?: SightProbe;
+  onProbe(probe?: SightProbe): void;
   onSelect(selection?: Selection): void;
   onChange(change: Change): void;
 }
@@ -39,7 +42,7 @@ function Check({ label, checked, onCheck, disabled }: { label: string; checked: 
     onChange={(event) => onCheck(event.target.checked)} />{label}</label>;
 }
 
-function BarrierSettings({ scene, geometry, feature: wall, width, onChange, join, canManageDoors }: Props & { feature: Wall }) {
+function BarrierSettings({ scene, geometry, feature: wall, width, onChange, join, canManageDoors, probe, onProbe }: Props & { feature: Wall }) {
   const kind = wall.kind ?? "wall";
   const patch = (changes: Partial<Wall>) => onChange(update(geometry, { ...wall, ...changes }, join));
   const door = kind === "door";
@@ -77,8 +80,9 @@ function BarrierSettings({ scene, geometry, feature: wall, width, onChange, join
     </div>}
     <div>
       {(door || kind === "window") && <p>When closed</p>}
-      <Check label="Blocks movement" checked={wall.blocksMovement !== false} onCheck={(blocksMovement) => patch({ blocksMovement })} />
-      <Check label="Blocks sight" checked={wall.blocksVision} onCheck={(blocksVision) => patch({ blocksVision })} />
+      <Check label="Blocks movement" checked={wallBlocksMovement({ ...wall, open: false })} onCheck={(blocksMovement) => patch({ blocksMovement })} />
+      <WallSightSettings scene={scene} wall={wall} probe={probe} onProbe={onProbe}
+        onChange={(next) => onChange(update(geometry, next, false))} />
     </div>
   </>;
 }

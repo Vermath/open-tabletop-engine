@@ -2,7 +2,7 @@ import { validTableEntries } from "./rollable-tables.js";
 import { validArchivedCardDeck } from "./card-deck-validation.js";
 import { validMapPinCollection } from "./scene-map-pins.js";
 import { terrainSurfaces } from "@open-tabletop/api-contracts";
-import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, isTokenLamp, isTokenVisionCone, mapVideoLimits } from "@open-tabletop/core";
+import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, isTokenLamp, isTokenVisionCone, mapVideoLimits, validWallSight } from "@open-tabletop/core";
 import { validArchivedTableRules } from "./table-rules-validation.js";
 import { validArchivedTableClock } from "./table-tools.js";
 import { validForegroundCollection } from "./scene-foreground.js";
@@ -483,6 +483,9 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
     for (const gridState of sceneStates(record)) {
       if (Array.isArray(gridState.walls) && (!gridState.walls.every(isRecord) || !validDoorAccess(gridState.walls as unknown as Scene["walls"]))) {
         return "walls must contain valid player door access settings";
+      }
+      if (Array.isArray(gridState.walls) && !(gridState.walls as Scene["walls"]).every(validWallSight)) {
+        return "walls must contain a valid sight direction for each one-way barrier";
       }
       if (gridState.weather !== undefined && !isSceneWeather(gridState.weather)) return "weather needs a supported effect and intensity from 1 to 100";
       if (gridState.difficultTerrain !== undefined) {

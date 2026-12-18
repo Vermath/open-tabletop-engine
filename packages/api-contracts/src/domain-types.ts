@@ -620,6 +620,9 @@ export interface Wall {
   x2: number;
   y2: number;
   blocksVision: boolean;
+  /** Block sources on this side looking from start to end. Defaults to both.
+   * Applies to sight and shadow-casting light. Movement stays bidirectional. */
+  blocksVisionFrom?: "both" | "left" | "right";
   blocksMovement?: boolean;
   kind?: WallKind;
   /** Open doors and windows do not block vision or movement. */

@@ -7,6 +7,7 @@ import { useDeferredValue, useId, useMemo } from "react";
 import { BoardLightingLayer, polygonPoints } from "./board-layers.js";
 import { DynamicVisibilityMask } from "./scene-visibility-mask.js";
 import { compassBearing } from "./token-lamp-presets.js";
+import { WallSightArrow } from "./wall-sight-arrow.js";
 
 export function sceneSightLayers(scene: Scene, tokens: Token[]) {
   if (exceedsSceneVisionBudget(scene.walls, scene.lights, tokens, scene.id)) return;
@@ -81,6 +82,8 @@ export function TokenSightPreview({ scene, token, tokens, art, aim }: {
       }}>
         {scene.walls.map((wall) => <line key={wall.id} className="sight-wall" x1={wall.x1} y1={wall.y1} x2={wall.x2} y2={wall.y2}
           strokeWidth={unit * .5} data-open={!!wall.open} data-kind={wall.kind} />)}
+        {scene.walls.map((wall) => wall.blocksVisionFrom &&
+          <WallSightArrow key={"sight-" + wall.id} wall={wall} unit={unit * .2} />)}
         {covered.map((roof) => <rect key={roof.id} x={roof.x} y={roof.y} width={roof.width} height={roof.height}
           rx={roof.shape === "ellipse" ? roof.width / 2 : undefined} ry={roof.shape === "ellipse" ? roof.height / 2 : undefined}
           className="sight-roof" />)}

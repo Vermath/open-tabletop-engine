@@ -1,16 +1,18 @@
 import type { LightSource, Wall } from "@open-tabletop/core";
 import { memo } from "react";
 import { safeLightCssColor } from "../light-color.js";
+import { WallSightArrow } from "../wall-sight-arrow.js";
 import type { Feature, Geometry, Tool } from "./edit.js";
 import { endOf, midpoint, startOf, type Point } from "./placement.js";
 
-function Line({ wall }: { wall: Wall }) {
+function Line({ wall, unit }: { wall: Wall; unit: number }) {
   const position = midpoint(wall);
   const line = { x1: wall.x1, y1: wall.y1, x2: wall.x2, y2: wall.y2 };
   return <>
     <line className="trace-under" {...line} />
     <line className="trace-line" {...line} />
     <line className="trace-hit" {...line} />
+    {wall.blocksVisionFrom && <WallSightArrow wall={wall} unit={unit} />}
     {(wall.kind === "door" || wall.kind === "window") &&
       <circle className="geometry-latch" cx={position.x} cy={position.y} r="var(--latch)" />}
   </>;
@@ -28,7 +30,7 @@ export const Drawing = memo(function Drawing({ geometry, selected, unit }: { geo
   return <>
     {geometry.walls.map((wall, index) => <g key={wall.id} data-wall={index} className="trace-proposal"
       data-active={selected === wall} data-open={wall.open} data-locked={wall.locked} data-kind={wall.kind ?? "wall"}>
-      <Line wall={wall} />
+      <Line wall={wall} unit={unit} />
     </g>)}
     {geometry.lights.map((light, index) => <g key={light.id} data-light={index} className="trace-proposal"
       data-active={selected === light} data-kind={light.kind ?? "light"}>
@@ -67,7 +69,7 @@ export function Guide({ tool, cursor, anchor, unit, moving, sight }: {
       <circle cx={sight.x} cy={sight.y} r={8 * unit} />
       <circle cx={sight.x} cy={sight.y} r={3 * unit} fill="var(--color-black)" />
     </>}
-    {moving && ("x1" in moving ? <Line wall={moving} /> : <Lamp light={moving} unit={unit} />)}
+    {moving && ("x1" in moving ? <Line wall={moving} unit={unit} /> : <Lamp light={moving} unit={unit} />)}
     {cursor && <>
       <circle cx={cursor.x} cy={cursor.y} r={4 * unit} />
       {anchor && (tool === "room"

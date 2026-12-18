@@ -48,9 +48,12 @@ export function isTokenVisionCone(value: unknown): value is TokenVisionCone {
 /** Keep the part of the already occluded polygon on one side of a beam
  * boundary. A sector up to 180° is the intersection of two half planes. */
 function cut(points: VisionPoint[], origin: VisionPoint, degrees: number, side: 1 | -1): VisionPoint[] {
-  if (!points.length) return [];
   const radians = degrees * Math.PI / 180;
-  const x = Math.cos(radians) * side, y = Math.sin(radians) * side;
+  return clipHalfPlane(points, origin, { x: Math.cos(radians) * side, y: Math.sin(radians) * side });
+}
+
+function clipHalfPlane(points: VisionPoint[], origin: VisionPoint, { x, y }: VisionPoint): VisionPoint[] {
+  if (!points.length) return [];
   const signed = (p: VisionPoint) => (p.x - origin.x) * x + (p.y - origin.y) * y;
   const kept: VisionPoint[] = [];
   let from = points.at(-1)!;
@@ -246,10 +249,20 @@ export function computeVisibilityPolygon(scene: Pick<Scene, "width" | "height" |
   if (radius <= 0) return [];
   // Walls wholly outside the radius can never stop a ray, so skip them; this keeps
   // large maps cheap because each source only pays for walls near it.
-  const segments = [...sceneBounds(scene.width, scene.height), ...visionBlockingWallSegments(scene.walls).filter((segment) => segmentWithinRadius(origin, radius, segment))];
+  const segments = sceneBounds(scene.width, scene.height);
+  const boundaries: VisionPoint[] = [];
+  for (const wall of scene.walls) {
+    const effect = sightBarrier(wall, origin);
+    if (effect === false) continue;
+    if (effect !== true) { boundaries.push(effect); continue; }
+    const segment = { a: { x: wall.x1, y: wall.y1 }, b: { x: wall.x2, y: wall.y2 } };
+    if (segmentWithinRadius(origin, radius, segment)) segments.push(segment);
+  }
   const angles = candidateAngles(origin, radius, segments);
   const hits = angles.map((angle) => castRay(origin, radius, angle, segments)).sort((a, b) => a.angle - b.angle);
-  return compactPolygon(hits.map((hit) => clampPoint(hit.point, scene.width, scene.height)));
+  let points = compactPolygon(hits.map((hit) => clampPoint(hit.point, scene.width, scene.height)));
+  for (const normal of boundaries) points = clipHalfPlane(points, origin, normal);
+  return points;
 }
 
 export function isPointInsideVisionPolygon(point: VisionPoint, polygon: VisionPolygon | VisionPoint[]): boolean {
@@ -432,15 +445,51 @@ function segmentWithinRadius(origin: VisionPoint, radius: number, segment: Segme
   return distance(origin, { x: segment.a.x + dx * t, y: segment.a.y + dy * t }) <= radius + 1;
 }
 
-function visionBlockingWallSegments(walls: Wall[]): Segment[] {
-  return walls
-    .filter((wall) => wallBlocksVision(wall) && distance({ x: wall.x1, y: wall.y1 }, { x: wall.x2, y: wall.y2 }) > 0.5)
-    .map((wall) => ({ a: { x: wall.x1, y: wall.y1 }, b: { x: wall.x2, y: wall.y2 } }));
-}
-
 export function wallBlocksVision(wall: Pick<Wall, "blocksVision" | "kind" | "open" | "locked">): boolean {
   if ((wall.kind === "door" && !wall.locked || wall.kind === "window") && wall.open) return false;
   return wall.blocksVision;
+}
+
+type WallLine = Pick<Wall, "x1" | "x2" | "y1" | "y2" | "blocksVisionFrom">;
+
+/** The arrow points in the direction a ray can travel, towards the side
+ * that cannot see back. Map Y increases downwards. */
+export function wallSightDirection(wall: WallLine): VisionPoint | undefined {
+  if (wall.blocksVisionFrom !== "left" && wall.blocksVisionFrom !== "right") return;
+  const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1;
+  const length = Math.hypot(dx, dy);
+  if (!Number.isFinite(length) || length <= .5) return;
+  const scale = (wall.blocksVisionFrom === "left" ? 1 : -1) / length;
+  return { x: dy * scale, y: -dx * scale };
+}
+
+export function validWallSight(wall: WallLine & Pick<Wall, "blocksVision">): boolean {
+  return wall.blocksVisionFrom === undefined || wall.blocksVisionFrom === "both" ||
+    (wall.blocksVision === true && [wall.x1, wall.y1, wall.x2, wall.y2].every(Number.isFinite) && !!wallSightDirection(wall));
+}
+
+/** Evaluate a wall once per source, before casting rays. An eye or lamp
+ * exactly on the span (including a shared endpoint) keeps only the forward
+ * half plane. Beyond either end a collinear source has no crossing. */
+function sightBarrier(wall: Wall, origin: VisionPoint): boolean | VisionPoint {
+  if (!wallBlocksVision(wall)) return false;
+  const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1;
+  const squared = dx * dx + dy * dy;
+  if (!(squared > .25)) return false;
+  const normal = wallSightDirection(wall);
+  if (!normal) return true;
+  const x = origin.x - wall.x1, y = origin.y - wall.y1;
+  const side = x * normal.x + y * normal.y;
+  if (Math.abs(side) > GEOMETRY_EPSILON) return side > 0;
+  const along = x * dx + y * dy;
+  return along >= -GEOMETRY_EPSILON && along <= squared + GEOMETRY_EPSILON ? normal : false;
+}
+
+/** Directional test for an existing segment intersection or handle trace. */
+export function wallBlocksSightFrom(wall: Wall, origin: VisionPoint, target: VisionPoint): boolean {
+  const effect = sightBarrier(wall, origin);
+  return typeof effect === "boolean" ? effect :
+    (target.x - origin.x) * effect.x + (target.y - origin.y) * effect.y < -GEOMETRY_EPSILON;
 }
 
 function clampPoint(point: VisionPoint, width: number, height: number): VisionPoint {

@@ -15,6 +15,7 @@ interface Props {
   tool: Tool;
   zoom: number;
   anchor?: Point;
+  probe?: Point;
   onAnchor(point?: Point): void;
   onChange(change: Change): boolean;
   onSelect(selection?: Selection): void;
@@ -36,7 +37,8 @@ export function GeometryStage(props: Props) {
   const description = useId();
   const [unit, setUnit] = useState(scene.width / 820);
   const [cursor, setCursor] = useState<Point>();
-  const [sight, setSight] = useState<Point>();
+  const [manualSight, setSight] = useState<Point>();
+  const sight = tool === "select" ? props.probe : manualSight;
   const [moving, setMoving] = useState<Feature>();
   const [from, setFrom] = useState<Point>();
   const light = tool === "light" || tool === "darkness";

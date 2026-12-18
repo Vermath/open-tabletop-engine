@@ -243,7 +243,7 @@ import {
 } from "@open-tabletop/core";
 import { comparePluginVersions, isPluginEventType, pluginEventPermission, type PluginEventEnvelope } from "@open-tabletop/plugin-sdk";
 import { rollFormula } from "@open-tabletop/dice-engine";
-import { revertProposal, wallBlocksVision } from "@open-tabletop/core";
+import { revertProposal, validWallSight, wallBlocksSightFrom, wallBlocksVision } from "@open-tabletop/core";
 import { CURRENT_CAMPAIGN_ARCHIVE_VERSION, SUPPORTED_CAMPAIGN_ARCHIVE_VERSIONS, WEB_API_COMPATIBILITY_VERSION, orderCampaignCompatibilityIssues, summarizeCampaignCompatibility } from "@open-tabletop/core";
 import type {
   ActorCalculationExplanation,
@@ -3334,6 +3334,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (allowed !== true) return allowed;
     if (request.body.walls !== undefined && (!Array.isArray(request.body.walls) || request.body.walls.length > MAX_SCENE_WALLS || request.body.walls.some((wall) => !isRecord(wall)))) return badRequest(reply, `Scene walls must be an array of at most ${MAX_SCENE_WALLS} objects`);
     if (request.body.lights !== undefined && (!Array.isArray(request.body.lights) || request.body.lights.length > MAX_SCENE_LIGHTS || request.body.lights.some((light) => !isRecord(light)))) return badRequest(reply, `Scene lights must be an array of at most ${MAX_SCENE_LIGHTS} objects`);
+    if (request.body.walls && !request.body.walls.every(validWallSight)) return badRequest(reply, wallSightError);
     if (exceedsSceneVisionBudget(request.body.walls ?? [], request.body.lights ?? [], [])) throw new SceneVisionBudgetError();
     if (request.body.weather !== undefined && !isSceneWeather(request.body.weather)) return badRequest(reply, "Scene weather needs a supported effect and intensity from 1 to 100");
     const gridFields = normalizeSceneGridFields(request.body);
@@ -4168,6 +4169,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalizedBody = normalizeScenePatch(request.body);
     if (!normalizedBody.ok) return badRequest(reply, normalizedBody.error);
     const body = normalizedBody.value;
+    if (body.walls && !body.walls.every(validWallSight)) return badRequest(reply, wallSightError);
     if (body.walls && (hasDoorAccess(body) || hasDoorAccess(scene))) {
       if (!doorManager(store, userId!, campaignId)) return forbidden(reply, "Only a GM can set door access.");
       if (!validDoorAccess(body.walls)) return badRequest(reply, "Invalid player door access.");
@@ -4573,7 +4575,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     const kind: WallKind = normalized.patch.kind ?? "wall";
     const defaults = wallDefaultsForKind(kind);
-    const wall = { id: createId("wall"), x1: normalized.patch.x1, y1: normalized.patch.y1, x2: normalized.patch.x2, y2: normalized.patch.y2, blocksVision: normalized.patch.blocksVision ?? defaults.blocksVision, blocksMovement: normalized.patch.blocksMovement ?? defaults.blocksMovement, kind, ...(kind === "door" || kind === "window" ? { open: normalized.patch.open ?? false } : {}), ...(normalized.patch.locked === undefined ? {} : { locked: normalized.patch.locked }), ...(normalized.patch.playerAccess ? { playerAccess: normalized.patch.playerAccess } : {}) };
+    const wall: Wall = {
+      id: createId("wall"), x1: normalized.patch.x1, y1: normalized.patch.y1, x2: normalized.patch.x2, y2: normalized.patch.y2,
+      blocksVision: normalized.patch.blocksVision ?? defaults.blocksVision,
+      ...(normalized.patch.blocksVisionFrom && { blocksVisionFrom: normalized.patch.blocksVisionFrom }),
+      blocksMovement: normalized.patch.blocksMovement ?? defaults.blocksMovement, kind,
+      ...(kind === "door" || kind === "window" ? { open: normalized.patch.open ?? false } : {}),
+      ...(normalized.patch.locked === undefined ? {} : { locked: normalized.patch.locked }),
+      ...(normalized.patch.playerAccess ? { playerAccess: normalized.patch.playerAccess } : {}),
+    };
+    if (!validWallSight(wall)) return badRequest(reply, wallSightError);
     if (!validDoorAccess([wall])) return badRequest(reply, "Invalid player door access.");
     if (exceedsSceneVisionBudget([...scene.walls, wall], scene.lights, store.state.tokens, scene.id)) throw new SceneVisionBudgetError();
     captureSceneEditSnapshot(scene, userId, "scene.wall.create");
@@ -4636,6 +4647,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       normalized.patch.blocksMovement ??= true;
     }
     const candidate = { ...wall, ...normalized.patch };
+    if (!validWallSight(candidate)) return badRequest(reply, wallSightError);
     if (!validDoorAccess([candidate])) return badRequest(reply, "Invalid player door access.");
     if (Math.hypot(candidate.x2 - candidate.x1, candidate.y2 - candidate.y1) < 0.001) {
       appendRenderingAuthoringFailureAudit(store, userId, { campaignId, sceneId: scene.id, attemptedAction: "scene.wall.update", targetType: "wall", targetId: wall.id, reason: "invalid_wall_update", message: "Wall endpoints must not be identical" });
@@ -17157,6 +17169,8 @@ function wallDefaultsForKind(kind: WallKind): Pick<Wall, "blocksVision" | "block
 
 type WallEditInput = Partial<Omit<Wall, "id">> & { interaction?: unknown; expectedUpdatedAt?: string };
 
+const wallSightError = "Choose both, left or right. A one-way barrier must block sight and be longer than half a map pixel.";
+
 function normalizeWallPatch(body: WallEditInput, current?: Wall): { patch: Partial<Wall> } | { error: string } {
   const patch: Partial<Wall> = {};
   for (const key of ["x1", "y1", "x2", "y2"] as const) {
@@ -17177,6 +17191,17 @@ function normalizeWallPatch(body: WallEditInput, current?: Wall): { patch: Parti
     if (current && body.kind !== current.kind) patch.playerAccess = undefined;
   }
   const kind = body.kind ?? current?.kind ?? "wall";
+  if (body.blocksVisionFrom !== undefined) {
+    if (body.blocksVisionFrom === "both") patch.blocksVisionFrom = undefined;
+    else {
+      if ((body.blocksVisionFrom !== "left" && body.blocksVisionFrom !== "right") ||
+          (body.blocksVision !== undefined && body.blocksVision !== true)) return { error: wallSightError };
+      patch.blocksVision = true;
+      patch.blocksVisionFrom = body.blocksVisionFrom;
+    }
+  } else if (patch.blocksVision === false || (current && body.kind !== undefined && body.kind !== current.kind)) {
+    patch.blocksVisionFrom = undefined;
+  }
   if (body.playerAccess !== undefined) {
     if (kind !== "door" && kind !== "window") return { error: "Only doors and windows accept player access." };
     if (!["operate", "ask", "gm"].includes(body.playerAccess)) return { error: "Choose a player door access setting." };
@@ -19303,12 +19328,18 @@ function visionPointSamplePolygon(polygon: VisionPolygon): VisionPointSamplePoly
 }
 
 function visionBlockersForPoint(store: StateStore, userId: string, scene: Scene, point: VisionPoint): VisionPointSample["blockedBy"] {
-  const origins = [...store.state.tokens.filter((token) => token.sceneId === scene.id && token.visionEnabled && tokenVisionOuterRadius(token) > 0 && isTokenOwnedByUser(store, userId, token)).map((token) => ({ source: "token" as const, sourceId: token.id, origin: centerOfToken(token), radius: tokenVisionOuterRadius(token) })), ...scene.lights.map((light) => ({ source: "light" as const, sourceId: light.id, origin: { x: light.x, y: light.y }, radius: light.dimRadius ?? light.radius }))];
+  const origins = [
+    ...store.state.tokens.filter((token) => token.sceneId === scene.id && !token.hidden && tokenLayer(token) === "player" &&
+      token.visionEnabled && tokenVisionOuterRadius(token) > 0 && isTokenOwnedByUser(store, userId, token))
+      .map((token) => ({ source: "token" as const, sourceId: token.id, origin: centerOfToken(token), radius: tokenVisionOuterRadius(token) })),
+    ...scene.lights.filter((light) => light.shadows !== false)
+      .map((light) => ({ source: "light" as const, sourceId: light.id, origin: { x: light.x, y: light.y }, radius: light.dimRadius ?? light.radius })),
+  ];
   const blockers = new Map<string, VisionPointSample["blockedBy"][number]>();
   for (const source of origins) {
     if (Math.hypot(point.x - source.origin.x, point.y - source.origin.y) > source.radius) continue;
     for (const wall of scene.walls) {
-      if (!wallBlocksVision(wall)) continue;
+      if (!wallBlocksSightFrom(wall, source.origin, point)) continue;
       const intersection = lineSegmentIntersection(source.origin, point, { x: wall.x1, y: wall.y1 }, { x: wall.x2, y: wall.y2 });
       if (intersection) {
         blockers.set(`${source.source}:${source.sourceId}:${wall.id}`, { wallId: wall.id, kind: wall.kind, blocksMovement: wall.blocksMovement, source: source.source, sourceId: source.sourceId, intersection: roundVisionPoint(intersection), distanceFromSource: roundDistance(Math.hypot(intersection.x - source.origin.x, intersection.y - source.origin.y)), distanceToPoint: roundDistance(Math.hypot(point.x - intersection.x, point.y - intersection.y)) });

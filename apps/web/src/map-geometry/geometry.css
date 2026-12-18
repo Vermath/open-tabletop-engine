@@ -69,6 +69,19 @@
 .geometry-hint output { padding-right: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .geometry-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
 .geometry-dialog .trace-inspector { min-width: 0; }
+.geometry-dialog .wall-sight, .geometry-dialog .wall-sight label {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2);
+}
+.geometry-dialog .wall-sight [role="group"] {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1);
+}
+.geometry-dialog .wall-sight button { white-space: normal; overflow-wrap: anywhere; }
+.geometry-dialog .wall-sight button[aria-pressed="true"] {
+  border-color: var(--accent-strong);
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent-strong) 13%, transparent);
+}
+.geometry-dialog .wall-sight [role="status"] { color: var(--paper); }
 .geometry-dialog .trace-focus { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .geometry-dialog footer > div:first-child { min-width: 0; }
 .geometry-dialog footer .trace-actions { flex: none; }

@@ -1,5 +1,5 @@
 import {
-  isPathVisibleInSceneVision, movementHitsWall, tokenCenter, wallBlocksMovement, wallBlocksVision,
+  isPathVisibleInSceneVision, movementHitsWall, tokenCenter, wallBlocksMovement, wallBlocksSightFrom,
   type DoorOffer, type DoorPrompt, type Scene, type SceneForegroundTile, type StoredDoorRequest,
   type Token, type VisionPoint, type VisionSnapshot, type Wall,
 } from "@open-tabletop/core";
@@ -65,7 +65,7 @@ export function doorHandle(scene: Scene, token: Token, wall: Wall): VisionPoint 
 function blocked(scene: Scene, start: VisionPoint, end: VisionPoint, wallId: string) {
   // A transparent window can stop a hand, and a non-solid screen can stop
   // sight. Ordinary fog maps still require a physical line to the handle.
-  return scene.walls.some((other) => other.id !== wallId && (wallBlocksMovement(other) || wallBlocksVision(other)) &&
+  return scene.walls.some((other) => other.id !== wallId && (wallBlocksMovement(other) || wallBlocksSightFrom(other, start, end)) &&
     movementHitsWall(start, end, { width: .1, height: .1 }, { ...other, blocksMovement: true }));
 }
 

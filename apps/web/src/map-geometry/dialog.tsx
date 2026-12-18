@@ -10,6 +10,7 @@ import { GeometryInspector } from "./inspector.js";
 import type { Point } from "./placement.js";
 import { reviewGeometry } from "./review.js";
 import { GeometryStage, type StageOptions } from "./stage.js";
+import { sightTestPoint, wallSightSetting, type SightProbe } from "./wall-sight.js";
 import "../map-trace/trace.css";
 import "./geometry.css";
 
@@ -45,6 +46,7 @@ export default function GeometryDialog(props: EditorProps) {
   const [redo, setRedo] = useState<Change[]>([]);
   const [selection, setSelection] = useState(props.selection);
   const [anchor, setAnchor] = useState<Point>();
+  const [probe, setProbe] = useState<SightProbe>();
   const [tool, setTool] = useState<Tool>("select");
   const [zoom, setZoom] = useState(1);
   const [settings, setSettings] = useState<StageOptions>({
@@ -55,6 +57,8 @@ export default function GeometryDialog(props: EditorProps) {
   const [error, setError] = useState("");
   const { geometry } = history.at(-1)!;
   const feature = featureFor(geometry, selection);
+  const probePoint = probe && feature && "x1" in feature && feature.id === probe.id &&
+    ["left", "right"].includes(wallSightSetting(feature)) ? sightTestPoint(base, feature, probe.side) : undefined;
   const review = useMemo(() => reviewGeometry(base, props.scene, geometry, props.tokens), [base, props.scene, geometry, props.tokens]);
   const stale = props.scene.updatedAt !== base.updatedAt;
   const cell = sceneGridSize(base);
@@ -72,11 +76,12 @@ export default function GeometryDialog(props: EditorProps) {
     setTool(next);
     setAnchor(undefined);
     setError("");
-    if (next !== "select") setSelection(undefined);
+    if (next !== "select") { setSelection(undefined); setProbe(undefined); }
   }
 
   function select(item?: Selection) {
     choose("select");
+    setProbe(undefined);
     setSelection(item);
   }
 
@@ -183,6 +188,7 @@ export default function GeometryDialog(props: EditorProps) {
           </div>
         </div>
         <GeometryStage scene={base} asset={props.asset} geometry={geometry} feature={feature} settings={settings} tool={tool}
+          probe={probePoint}
           zoom={zoom} anchor={anchor} onAnchor={setAnchor} onSelect={select} onChange={change} onEnd={() => choose("select")} />
       </section>
       <section className="trace-inspector" aria-label="Feature details">
@@ -205,6 +211,7 @@ export default function GeometryDialog(props: EditorProps) {
             {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n} {n === 1 ? "cell" : "cells"} · {Number((n * cell).toFixed(2))} px</option>)}
           </select></label>}
         <GeometryInspector scene={base} geometry={geometry} feature={feature} join={settings.join} width={settings.width}
+          probe={probePoint ? probe : undefined} onProbe={(next) => { choose("select"); setProbe(next); }}
           canManageDoors={props.canManageDoors}
           onSelect={select} onChange={(next) => { if (change(next)) choose("select"); }} />
         <p>Hold Alt for a free edit. Coordinates and light ranges use map pixels.</p>

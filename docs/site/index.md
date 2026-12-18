@@ -23,6 +23,7 @@ This page is the Markdown source for the public documentation site. `pnpm docs:s
 - [Explore a map with individual or shared memory](../dogfood/map-memory.md)
 - [Carry a torch or aim a bullseye lantern](../dogfood/carried-light.md)
 - [Rehearse a sentry’s view and use senses from the sheet](../dogfood/token-sight.md)
+- [Give a balcony a one-way view](../dogfood/walls-and-lights.md#give-a-balcony-a-one-way-view)
 - [Open nearby doors and ask the GM to unlock one](../dogfood/interactive-doors.md)
 - [Supported browsers](../dogfood/supported-browsers.md)
 - [Run your first session checklist](../dogfood/run-your-first-session-checklist.md)

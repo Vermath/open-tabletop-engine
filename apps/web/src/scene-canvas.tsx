@@ -1433,7 +1433,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         cell={props.scene.gridSize} originX={props.scene.gridOrigin?.x} originY={props.scene.gridOrigin?.y} />
       <BoardAuras scene={props.scene} tokens={auraTokens} frame={renderedTokenFrame} selectedId={props.selectedTokenId} pixel={drawingPixel}
         motion={tokenMotion && auraTokens.some((token) => tokenMotion.includes(token.id)) ? tokenMotion : undefined} />
-      <BoardWallLayer width={props.scene.width} height={props.scene.height} walls={sceneWalls} />
+      <BoardWallLayer width={props.scene.width} height={props.scene.height} walls={sceneWalls}
+        showSightDirections={props.canUpdateAnnotations && !props.readOnly && !props.visionPreviewLabel} />
       {(renderedAnnotations.length > 0 || localPings.length > 0) && (
         <svg className="annotation-layer" viewBox={`0 0 ${props.scene.width} ${props.scene.height}`} aria-label="Scene annotations">
           {renderedAnnotations.map((annotation) => (

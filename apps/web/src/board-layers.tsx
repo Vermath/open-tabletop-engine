@@ -4,6 +4,7 @@ import "./board-light-finish.css";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { safeLightCssColor } from "./light-color.js";
 import { TerrainArtwork } from "./terrain/art.js";
+import { WallSightArrow } from "./wall-sight-arrow.js";
 
 /**
  * The board's static layers as memoised components. Each draws only from its
@@ -135,7 +136,7 @@ export const BoardDifficultTerrainLayer = memo(function BoardDifficultTerrainLay
   );
 });
 
-export const BoardWallLayer = memo(function BoardWallLayer(props: { width: number; height: number; walls: readonly Wall[] }) {
+export const BoardWallLayer = memo(function BoardWallLayer(props: { width: number; height: number; walls: readonly Wall[]; showSightDirections?: boolean }) {
   boardRenderCounts.walls += 1;
   if (props.walls.length === 0) return null;
   return (
@@ -145,6 +146,7 @@ export const BoardWallLayer = memo(function BoardWallLayer(props: { width: numbe
         <line className={`${wall.kind ?? "wall"} ${wall.open ? "open" : "closed"}`} key={wall.id} x1={wall.x1} y1={wall.y1} x2={wall.x2} y2={wall.y2} />
       ))}
       {props.walls.filter((wall) => wall.kind === "door").map((wall) => <DoorGlyph key={"door-" + wall.id} wall={wall} />)}
+      {props.showSightDirections && props.walls.map((wall) => wall.blocksVisionFrom && <WallSightArrow key={"sight-" + wall.id} wall={wall} />)}
     </svg>
   );
 });
