@@ -1,0 +1,133 @@
+.actor-action-cost,
+.actor-action-controls,
+.actor-action-setup {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+.actor-action-setup {
+  scroll-margin-block: 18px;
+}
+
+.actor-action-cost {
+  padding: 9px;
+  border-radius: var(--radius-s);
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface-0));
+}
+
+.actor-action-setup :is(.actor-action-selector, .actor-target-field) {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.actor-action-setup :is(select, input[type="number"]) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--surface-1);
+  color: var(--paper);
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  text-overflow: ellipsis;
+}
+
+.actor-action-setup :is(button, select, input):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.actor-cost-heading,
+.actor-cost-hint,
+.actor-cost-points,
+.actor-action-setup .actor-action-controls .inline-check {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.actor-action-setup .actor-action-controls .inline-check {
+  min-height: 32px;
+  cursor: pointer;
+  flex-wrap: nowrap;
+}
+
+.actor-action-controls .inline-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+}
+
+.actor-action-controls .inline-check span,
+.actor-cost-points span {
+  flex: 1;
+}
+
+.actor-cost-points input[type="number"] { width: 5.5em; }
+.actor-cost-heading svg { color: var(--accent-strong); }
+.actor-cost-heading small { margin-left: auto; }
+.actor-cost-hint,
+.actor-cost-heading small,
+.actor-action-setup .actor-action-controls small,
+.actor-action-setup .actor-action-selector > span,
+.actor-action-setup .actor-target-field > span {
+  line-height: 1.45;
+  font-size: var(--type-small);
+  color: var(--muted);
+}
+
+.actor-cost-pips { display: flex; gap: 3px; }
+.actor-cost-pips i {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--muted);
+  border-radius: 2px;
+}
+.actor-cost-pips i[data-state="kept"] { border-color: var(--accent-strong); background: var(--accent-strong); }
+.actor-cost-pips i[data-state="spent"] {
+  border-color: var(--accent-strong);
+  background: linear-gradient(135deg, transparent 40%, var(--accent-strong) 41% 59%, transparent 60%);
+}
+.actor-cost-warning { color: var(--paper); font-weight: 650; }
+.actor-core-statistics .metric-row:has([data-roll-mode]) { flex-wrap: wrap; }
+.actor-core-statistics .metric-row .ability-roll-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+  gap: 5px;
+}
+.actor-core-statistics .metric-row button[data-roll-mode] {
+  min-height: 32px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 4px;
+}
+.actor-core-statistics .metric-row button[data-roll-mode="automatic"] {
+  border-style: dashed;
+  border-color: var(--accent-strong);
+}
+.actor-roll-reason {
+  flex-basis: 100%;
+  font-size: var(--type-small);
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+@media (pointer: coarse) {
+  .actor-action-setup :is(select, button, input[type="number"]),
+  .actor-action-setup .actor-action-controls .inline-check,
+  .actor-core-statistics .metric-row .ability-roll-actions button { min-height: 44px; }
+}

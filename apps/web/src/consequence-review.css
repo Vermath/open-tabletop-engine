@@ -29,12 +29,25 @@
   }
 }
 @media (max-width: 480px) {
+  .modal-dialog.consequence-review-dialog {
+    gap: 8px;
+    padding: 12px;
+  }
   .consequence-review-dialog .consequence-review-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
   .consequence-review-dialog .rest-choice-grid {
     grid-template-columns: 1fr;
+  }
+}
+@media (min-width: 360px) and (max-width: 480px) {
+  .consequence-review-dialog footer.rest-choice-grid {
+    grid-template-columns: minmax(78px, 1fr) minmax(0, 2fr);
+  }
+  .consequence-review-dialog footer.rest-choice-grid button {
+    min-width: 0;
+    padding-inline: 8px;
   }
 }
 

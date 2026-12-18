@@ -1,4 +1,6 @@
-export interface ActionPreviewFingerprintInput {
+import type { ActorActionResourceInput } from "./actor-action-resources.js";
+
+export interface ActionPreviewFingerprintInput extends ActorActionResourceInput {
   campaignId: string;
   actorId: string;
   actorUpdatedAt: string;
@@ -58,6 +60,7 @@ export interface ActionPreviewContinuationMetadata {
 
 export interface ActionPreviewContinuationTicket extends ActionPreviewContinuationMetadata {
   continuationId: string;
+  spellSlotLevel?: number;
   sourceRollId?: string;
   targetActorIds: string[];
   armedAt?: string;
@@ -252,11 +255,14 @@ export function actionPreviewContinuationTickets(
     const targetMatches = storedTargets.length === 0
       ? requestedTargets.length === 0
       : requestedTargets.length > 0 && requestedTargets.every((targetId) => storedTargets.includes(targetId));
-    if (!continuationId || !targetMatches || !allowances.some((allowance) => nonEmptyString(allowance.rollId) === rollId)) return [];
+    const allowance = allowances.find((entry) => nonEmptyString(entry.rollId) === rollId);
+    if (!continuationId || !targetMatches || !allowance) return [];
+    const level = finiteInteger(allowance.spellSlotLevel);
     const metadata = actionPreviewContinuationMetadata({ action: { metadata: ticket } });
     const requestedTargetSet = new Set(requestedTargets);
     return [{
       continuationId,
+      ...(level !== undefined && level >= 1 && level <= 9 ? { spellSlotLevel: level } : {}),
       ...(nonEmptyString(ticket.sourceRollId) ? { sourceRollId: nonEmptyString(ticket.sourceRollId) } : {}),
       targetActorIds: storedTargets,
       ...(nonEmptyString(ticket.armedAt) ? { armedAt: nonEmptyString(ticket.armedAt) } : {}),

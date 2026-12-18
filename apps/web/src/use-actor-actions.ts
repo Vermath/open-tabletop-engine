@@ -7,7 +7,7 @@ import { systemRollId } from "./system-actions.js";
 import type { TypedDamageApplyResult } from "./typed-damage-card.js";
 import { deathSaveStatusText } from "./actor-sheet-data.js";
 import { errorMessage, formatNumber } from "./sheet-format.js";
-import { actorActionConsequenceReview, actorActionRequest, committedActionStatus, preparedActionIsRoutine, typedDamageConsequenceReview, type CommittedActorActionResponse, type PreparedActorActionResponse, type PreparedTypedDamageResponse } from "./actor-action-review.js";
+import { actorActionConsequenceReview, actorActionRequest, committedActionStatus, preparedActionIsRoutine, typedDamageConsequenceReview, unspentRollRequiresPreparation, type ActorActionResolutionPreview, type CommittedActorActionResponse, type PreparedActorActionResponse, type PreparedTypedDamageResponse } from "./actor-action-review.js";
 import { useConsequenceReview } from "./consequence-review.js";
 import { concentrationEndReview, type EndConcentration } from "./concentration-review.js";
 import { assertTemplateCurrent, reviewTemplateConcentration, templateHitCurrent, type TemplateHit } from "./templates/damage.js";
@@ -76,7 +76,7 @@ export function useActorActions(options: ActorActionOptions) {
   async function commitActorAction(rollId: string, options: ActorActionCommitOptions = {}, actor = selectedActor) {
     if (!actor) return;
     const consumeResources = options.consumeResources ?? true;
-    const initiallyConsequentialDndAction = actor.systemId === "dnd-5e-srd" && Boolean(consumeResources || options.applyEffect || options.weaponMastery?.use);
+    const initiallyConsequentialDndAction = actor.systemId === "dnd-5e-srd" && Boolean(consumeResources || options.applyEffect || options.weaponMastery?.use || options.continuationId);
     const actionRequest = actorActionRequest(rollId, actor.updatedAt, { ...options, consumeResources }, diceVisibility);
     let committedWithoutReview = false;
     try {
@@ -85,8 +85,9 @@ export function useActorActions(options: ActorActionOptions) {
           const path = `/api/v1/campaigns/${request.campaignId}/systems/${actor.systemId}/actors/${actor.id}/roll`;
           let consequentialDndAction = initiallyConsequentialDndAction;
           if (actor.systemId === "dnd-5e-srd" && !consequentialDndAction) {
-            const preview = await apiPost<{ resolution?: { action?: { kind?: "action" | "bonusAction" | "reaction" | "free" } } }>(path, { ...actionRequest, commit: false }, { signal: request.controller.signal });
-            consequentialDndAction = preview.resolution?.action?.kind !== "free";
+            const preview = await apiPost<{ resolution?: ActorActionResolutionPreview; controlledCreatureHandoff?: unknown }>(path, { ...actionRequest, commit: false }, { signal: request.controller.signal });
+            const activeCombat = snapshotRef.current.combats.some((combat) => combat.campaignId === request.campaignId && combat.active);
+            consequentialDndAction = unspentRollRequiresPreparation(preview, activeCombat);
           }
           if (!consequentialDndAction) {
             return apiPost<CommittedActorActionResponse>(path, actionRequest, { signal: request.controller.signal });

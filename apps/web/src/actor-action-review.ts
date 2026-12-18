@@ -5,12 +5,14 @@ import { formatNumber } from "./sheet-format.js";
 import { damageChangeValue, damageImpact } from "./typed-damage-receipt.js";
 import { concentrationCheck } from "./typed-damage-plan.js";
 import type { TemplateHit } from "./templates/damage.js";
+import type { ActorActionResourceInput } from "./actor-action-resources.js";
 
 export interface ActorActionResolutionPreview {
   commitMode: "commit" | "preview";
   action?: {
     label: string;
     kind: "action" | "bonusAction" | "reaction" | "free";
+    metadata?: Record<string, unknown>;
     ledger?: { actionsUsed: number; actionSurgeGrants: number };
   };
   blocked?: { reason: string; code: string; supportStatus?: "automated" | "manual" | "unsupported" };
@@ -86,13 +88,16 @@ export function actorActionPreviewRequiresInput(
 export function actorActionRequest(
   rollId: string,
   expectedUpdatedAt: string,
-  options: { consumeResources: boolean; applyEffect?: boolean; targetActorId?: string; saveOutcomes?: Record<string, string>; effectChoice?: string; weaponMastery?: unknown; continuationId?: string },
+  options: ActorActionResourceInput & { consumeResources: boolean; applyEffect?: boolean; targetActorId?: string; saveOutcomes?: Record<string, string>; effectChoice?: string; weaponMastery?: unknown; continuationId?: string },
   visibility: string
 ) {
   return {
     rollId,
     expectedUpdatedAt,
     consumeResources: options.consumeResources,
+    ...(options.spellSlotLevel !== undefined ? { spellSlotLevel: options.spellSlotLevel } : {}),
+    ...(options.useFreeResource !== undefined ? { useFreeResource: options.useFreeResource } : {}),
+    ...(options.resourceAmount !== undefined ? { resourceAmount: options.resourceAmount } : {}),
     applyEffect: options.applyEffect,
     targetActorId: options.targetActorId,
     visibility,
@@ -101,6 +106,18 @@ export function actorActionRequest(
     weaponMastery: options.weaponMastery,
     continuationId: options.continuationId
   };
+}
+
+/** Even with resource tracking off, an active combat can spend an action
+ * or consume a committed attack. Outside combat the API rejects attempts to
+ * prepare a simple roll that changes nothing. */
+export function unspentRollRequiresPreparation(preview: {
+  resolution?: ActorActionResolutionPreview;
+  controlledCreatureHandoff?: unknown;
+}, activeCombat: boolean): boolean {
+  const action = preview.resolution?.action;
+  if (!action || preview.controlledCreatureHandoff || action.metadata?.continuationId) return true;
+  return activeCombat && action.kind !== "free";
 }
 
 /**

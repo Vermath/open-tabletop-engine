@@ -11,7 +11,7 @@ function tokenLayer(token?: Pick<Token, "layer">): Token["layer"] {
 export type RulesCompendiumEntry = CompendiumCatalogEntry;
 
 
-export const actorActionFormulaPattern = /\b\d{0,3}d\d{1,4}(?:\s*[+-]\s*(?:\d{0,3}d\d{1,4}|\d{1,5}))*\b/i;
+export const actorActionFormulaPattern = /\b\d{0,3}d\d{1,4}(?:k[hl]\d+)?(?:\s*[+-]\s*(?:\d{0,3}d\d{1,4}|\d{1,5}))*\b/i;
 
 
 export function actorActionDiceFormula(action: ActorActionOption): string | undefined {
@@ -171,6 +171,9 @@ export interface ActorCoreStatisticRoll {
   d20Mode?: "normal" | "advantage" | "disadvantage";
   advantageSources?: string[];
   disadvantageSources?: string[];
+  automaticFailure?: boolean;
+  conditionSources?: string[];
+  conditionPenalty?: number;
 }
 
 export interface ActorCoreAbilityRow {
@@ -208,7 +211,7 @@ export interface ActorCoreStatistics {
   armorClass?: ActorCoreArmorClass;
   speed?: number;
   passives: Array<{ id: string; label: string; value: number }>;
-  skills: Array<{ rollId: string; label: string; formula: string }>;
+  skills: Array<ActorCoreStatisticRoll & { label: string }>;
   /** Present only for a character at 0 Hit Points. */
   deathSave?: ActorCoreDeathSave;
 }
@@ -248,20 +251,25 @@ const passiveSkillIds = [
   { skillRollId: "skill-investigation", id: "passive-investigation", label: "Passive Investigation" }
 ];
 
-function actorCoreStatisticRoll(roll: ActorSheetQuickRoll): ActorCoreStatisticRoll {
+export function actorCoreStatisticRoll(roll: ActorSheetQuickRoll): ActorCoreStatisticRoll {
   const metadata = recordValue(roll.metadata);
   const d20Mode = metadata.d20Mode === "normal" || metadata.d20Mode === "advantage" || metadata.d20Mode === "disadvantage" ? metadata.d20Mode : undefined;
-  const sources = (key: "advantageSources" | "disadvantageSources") => Array.isArray(metadata[key])
+  const sources = (key: "advantageSources" | "disadvantageSources" | "conditionSources") => Array.isArray(metadata[key])
     ? metadata[key].filter((source): source is string => typeof source === "string" && source.trim().length > 0)
     : [];
   const advantageSources = sources("advantageSources");
   const disadvantageSources = sources("disadvantageSources");
+  const conditionSources = sources("conditionSources");
   return {
     rollId: roll.id,
     formula: roll.formula,
     ...(d20Mode ? { d20Mode } : {}),
     ...(advantageSources.length > 0 ? { advantageSources } : {}),
     ...(disadvantageSources.length > 0 ? { disadvantageSources } : {}),
+    ...(metadata.automaticFailure === true ? { automaticFailure: true } : {}),
+    ...(metadata.automaticFailure === true && conditionSources.length > 0 ? { conditionSources } : {}),
+    ...(typeof metadata.conditionPenalty === "number" && Number.isSafeInteger(metadata.conditionPenalty) && metadata.conditionPenalty < 0
+      ? { conditionPenalty: metadata.conditionPenalty } : {}),
   };
 }
 
@@ -321,7 +329,7 @@ export function actorCoreStatistics(sheet: { quickRolls?: ActorSheetQuickRoll[];
   const speed = numericValue(data.effectiveSpeed ?? data.speed, Number.NaN);
   const skills = quickRolls
     .filter((roll) => roll.id.startsWith("skill-"))
-    .map((roll) => ({ rollId: roll.id, label: roll.label.replace(/ Check$/i, ""), formula: roll.formula }));
+    .map((roll) => ({ ...actorCoreStatisticRoll(roll), label: roll.label.replace(/ Check$/i, "") }));
   const passives = passiveSkillIds.flatMap((passive) => {
     const skill = quickRolls.find((roll) => roll.id === passive.skillRollId);
     const modifier = skill ? rollFormulaModifier(skill.formula) : undefined;
@@ -655,17 +663,31 @@ export function actorActionSupportsEffect(action: ActorActionOption | undefined)
 }
 
 
-export function actorActionOptions(actor: Actor, items: Item[]): ActorActionOption[] {
+export function actorActionOptions(actor: Actor, items: Item[], quickRolls?: ActorSheetQuickRoll[]): ActorActionOption[] {
   if (actor.systemId === "stellar-frontiers") return stellarFrontiersActionOptions(actor, items);
   if (actor.systemId === "mystic-noir") return mysticNoirActionOptions(actor, items);
-  if (actor.systemId === "dnd-5e-srd") return dnd5eSrdActionOptions(actor, items);
+  if (actor.systemId === "dnd-5e-srd") return dnd5eSrdActionOptions(actor, items, quickRolls);
   return genericFantasyActionOptions(actor, items);
 }
 
 
-export function dnd5eSrdActionOptions(actor: Actor, items: Item[]): ActorActionOption[] {
-  return [...dnd5eSrdClassFeatureActionOptions(actor), ...dnd5eSrdSpeciesTraitActionOptions(actor), ...dnd5eSrdMonsterActionOptions(actor), ...dnd5eSrdItemActionOptions(actor, items)]
-    .map((option) => ({ ...option, actionKind: dnd5eSrdActionOptionKind(actor, items, option) }));
+export function dnd5eSrdActionOptions(actor: Actor, items: Item[], quickRolls?: ActorSheetQuickRoll[]): ActorActionOption[] {
+  const local = [...dnd5eSrdClassFeatureActionOptions(actor), ...dnd5eSrdSpeciesTraitActionOptions(actor), ...dnd5eSrdMonsterActionOptions(actor), ...dnd5eSrdItemActionOptions(actor, items)];
+  const options = new Map(local.map((option) => [option.rollId, option]));
+  // Some utility spells have no dice formula. Use the SDK's effect rolls
+  // instead of mirroring its lengthy list of supported effect properties.
+  if (quickRolls) {
+    const available = new Set(items.filter((item) => item.type === "spell" && dnd5eSrdItemActionIsAvailable(actor, item))
+      .map((item) => item.id));
+    for (const roll of quickRolls) {
+      const metadata = recordValue(roll.metadata);
+      const source = stringValue(metadata.sourceItemId);
+      if (!source || !available.has(source) || options.has(roll.id) || roll.id !== "spell-" + source + "-effect" || metadata.sourceItemType !== "spell") continue;
+      const details = [roll.formula === "0" ? undefined : roll.formula, stringValue(metadata.range), stringValue(metadata.duration)];
+      options.set(roll.id, { rollId: roll.id, label: roll.label, description: details.filter(Boolean).join(" · ") || "Spell effect" });
+    }
+  }
+  return [...options.values()].map((option) => ({ ...option, actionKind: dnd5eSrdActionOptionKind(actor, items, option) }));
 }
 
 
@@ -1748,10 +1770,9 @@ export function dnd5eSrdLayOnHandsMax(actor: Actor): number {
 }
 
 
-export function dnd5eSrdDivineSmiteFormula(actor: Actor): string {
-  const slots = recordValue(actor.data.spellSlots);
-  const slotLevel = Object.keys(slots).some((key) => key === "level2" && numericValue(recordValue(slots[key]).current, 0) > 0) ? 2 : 1;
-  return `${slotLevel + 1}d8`;
+export function dnd5eSrdDivineSmiteFormula(_actor: Actor): string {
+  // The SDK defaults to level one. Higher slots require an explicit selection.
+  return "2d8";
 }
 
 
@@ -1968,6 +1989,7 @@ export function actorActionDescriptionWithBonus(description: string, bonus: numb
 export function dnd5eSrdItemActionIsAvailable(actor: Actor, item: Item): boolean {
   if (item.actorId !== actor.id || item.campaignId !== actor.campaignId || item.systemId !== actor.systemId) return false;
   const data = recordValue(item.data);
+  if (numericValue(data.minimumCharacterLevel, 0) > dnd5eSrdCharacterLevel(actor)) return false;
   if (item.type === "spell" && data.prepared === false) return false;
   const requiresAttunement = data.requiresAttunement === true || Boolean(stringValue(data.attunementRequirement));
   if (!requiresAttunement) return true;
