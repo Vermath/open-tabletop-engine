@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const campaign = tableApi + "/campaigns/camp_demo";
 const headers = () => ({ "idempotency-key": "sheet-" + randomUUID() });
 const inspectorSheet = (page: Page) => page.locator("#workspace-inspector").getByRole("region", { name: "Custom character sheet" });
-const post = (page: Page, endpoint: string) => page.waitForResponse((response) =>
-  response.request().method() === "POST" && response.url() === endpoint);
+function post(page: Page, endpoint: string) {
+  const matches = tableRoute(endpoint);
+  return page.waitForResponse(response => response.request().method() === "POST" && matches(response.url()));
+}
 
 async function capture(page: Page, info: TestInfo, name: string) {
   if (process.env.OTTE_E2E_EVIDENCE !== "true") return;
