@@ -45,6 +45,7 @@ async function captureRollbackPoint(
     const { manifest } = verifyManagedAssetSnapshot(directory, identity);
     const { fileName } = store.createBackup({
       reason: `pre-restore rollback for ${request.backupFileName}`,
+      restoreTargetFileName: request.backupFileName,
       assetProvider: storage.provider, requireAssetSnapshot: true, assetSnapshot: identity
     });
     return { fileName, identity, inventory: manifest.assetInventory };

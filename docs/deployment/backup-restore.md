@@ -12,7 +12,7 @@
 
 ## SQLite Backup
 
-Stop API and worker processes before copying the SQLite file. On Windows PowerShell:
+For a manual file copy, stop API and worker processes and let SQLite close cleanly. If a `-wal` file remains, use the maintenance backup command below so the backup includes committed changes from the write-ahead log. On Windows PowerShell, copy a cleanly closed database with the following command.
 
 ```powershell
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
@@ -42,7 +42,7 @@ curl -X POST -H "Authorization: Bearer $OTTE_SESSION_TOKEN" -H "Idempotency-Key:
 OTTE_WORKER_LEASE_ONCE=true pnpm --filter @open-tabletop/worker exec tsx src/index.ts
 ```
 
-The online backup is stored under the SQLite storage directory's `backups` folder. Every new SQLite backup also writes a versioned `<backup>.recovery.json` sidecar. The sidecar records:
+Online and maintenance backups use SQLite's `VACUUM INTO` to capture a standalone database, including committed changes from the write-ahead log. The database appears in the SQLite storage directory's `backups` folder once its checksum and versioned `<backup>.recovery.json` sidecar have been written. The sidecar records the following details.
 
 - The SQLite filename, byte size, and SHA-256 checksum.
 - A deterministic inventory of asset metadata in SQLite: active provider, asset count, stored-object count, total recorded bytes, and SHA-256 digest.
@@ -80,7 +80,7 @@ OTTE_SQLITE_BACKUP_REASON=nightly
 OTTE_SQLITE_BACKUP_RETENTION_COUNT=30
 ```
 
-The SQLite store retains the 30 newest in-process backups by default and prunes older files after each successful backup. Set `OTTE_SQLITE_BACKUP_RETENTION_COUNT` to a value from 1–365 to change the window; keep independent off-volume or provider snapshots for disaster recovery.
+The SQLite store retains the 30 newest in-process backups by default and prunes older files after each successful backup. Set `OTTE_SQLITE_BACKUP_RETENTION_COUNT` to a value from 1–365 to change the window. Capturing a pre-restore rollback point always keeps the selected restore target available, even if this adds one extra recovery point until the next backup. Keep independent off-volume or provider snapshots for disaster recovery.
 
 Retention pruning removes each expired managed SQLite backup and its matching `.recovery.json` sidecar. The scheduler then removes only application-managed asset snapshots that are no longer referenced by a retained recovery sidecar. It never deletes provider-native asset snapshots; manage their retention with the provider.
 

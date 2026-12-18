@@ -195,6 +195,8 @@ export interface SqliteBackupOptions {
   assetProvider?: AssetSnapshotProvider;
   assetSnapshot?: AssetSnapshotIdentity;
   requireAssetSnapshot?: boolean;
+  /** Hold the selected restore target during the pre-restore rollback capture. */
+  restoreTargetFileName?: string;
 }
 
 export interface SqliteRestoreDrillOptions {
@@ -638,63 +640,90 @@ export class SqliteStateStore implements StateStore {
     assertAssetSnapshotOptions(options);
     const backupDir = this.backupDir();
     mkdirSync(backupDir, { recursive: true });
-    const createdAt = new Date().toISOString();
-    const fileName = `opentabletop-${createdAt.replace(/[:.]/g, "-")}.sqlite`;
-    const targetPath = join(backupDir, fileName);
-    copyFileSync(this.filePath, targetPath);
-    const stats = statSync(targetPath);
-    const recoveryPoint: SqliteRecoveryPointManifest = {
-      kind: "open-tabletop-recovery-point",
-      version: 1,
-      createdAt,
-      database: {
-        fileName,
-        sizeBytes: stats.size,
-        checksumAlgorithm: "sha256",
-        checksum: sha256File(targetPath),
-      },
-      assetInventory: assetMetadataInventory(
-        this.state,
-        options.assetProvider ?? configuredAssetProvider(),
-      ),
-      ...(options.assetSnapshot
-        ? { assetSnapshot: options.assetSnapshot }
-        : {}),
-    };
-    const envelope: SqliteRecoveryManifestEnvelope = {
-      schemaVersion: 1,
-      checksumAlgorithm: "sha256",
-      manifestChecksum: sha256Text(JSON.stringify(recoveryPoint)),
-      recoveryPoint,
-    };
-    const manifestPath = this.recoveryManifestPath(fileName);
-    const temporaryManifestPath = `${manifestPath}.tmp`;
-    try {
-      writeFileSync(
-        temporaryManifestPath,
-        `${JSON.stringify(envelope, null, 2)}\n`,
-        "utf8",
-      );
-      renameSync(temporaryManifestPath, manifestPath);
-    } catch (error) {
-      rmSync(temporaryManifestPath, { force: true });
-      rmSync(targetPath, { force: true });
-      throw error;
-    }
-    const prunedFileNames = this.pruneBackups();
-    const recoverySummary = recoveryPointSummary(fileName, {
-      status: "present",
-      envelope,
-    });
+    // Keep managed names sortable without overwriting a previous recovery point
+    // if two captures share the same clock tick.
+    let timestamp = Date.now();
+    let createdAt: string;
+    let fileName: string;
+    do {
+      createdAt = new Date(timestamp++).toISOString();
+      fileName = `opentabletop-${createdAt.replace(/[:.]/g, "-")}.sqlite`;
+    } while (
+      existsSync(join(backupDir, fileName)) ||
+      existsSync(this.recoveryManifestPath(fileName))
+    );
+    const envelope = this.publishBackup(fileName, createdAt, options);
+    const prunedFileNames = this.pruneBackups(fileName, options.restoreTargetFileName);
     return {
       status: "created",
       fileName,
-      sizeBytes: stats.size,
+      sizeBytes: envelope.recoveryPoint.database.sizeBytes,
       createdAt,
-      recoveryPoint: recoverySummary,
+      recoveryPoint: recoveryPointSummary(fileName, { status: "present", envelope }),
       ...(options.reason ? { reason: options.reason.slice(0, 160) } : {}),
       ...(prunedFileNames.length > 0 ? { prunedFileNames } : {}),
     };
+  }
+
+  private publishBackup(
+    fileName: string,
+    createdAt: string,
+    options: SqliteBackupOptions,
+  ): SqliteRecoveryManifestEnvelope {
+    const backupDir = this.backupDir();
+    const targetPath = join(backupDir, fileName);
+    const manifestPath = this.recoveryManifestPath(fileName);
+    const nonce = randomBytes(8).toString("hex");
+    const stagedPath = `${targetPath}.${nonce}.tmp`;
+    const stagedManifest = `${manifestPath}.${nonce}.tmp`;
+    // Create the empty SQLite destination with the same owner-only mode as
+    // managed asset snapshots. It also contains private sessions and journals.
+    closeSync(openSync(stagedPath, "wx", 0o600));
+    try {
+      // A raw copy of the live file misses transactions still in the WAL.
+      // VACUUM INTO produces a consistent, standalone SQLite database.
+      this.db.prepare("VACUUM main INTO ?").run(stagedPath);
+      fsyncFile(stagedPath);
+      const recoveryPoint: SqliteRecoveryPointManifest = {
+        kind: "open-tabletop-recovery-point",
+        version: 1,
+        createdAt,
+        database: {
+          fileName,
+          sizeBytes: statSync(stagedPath).size,
+          checksumAlgorithm: "sha256",
+          checksum: sha256File(stagedPath),
+        },
+        assetInventory: assetMetadataInventory(
+          this.state,
+          options.assetProvider ?? configuredAssetProvider(),
+        ),
+        ...(options.assetSnapshot ? { assetSnapshot: options.assetSnapshot } : {}),
+      };
+      const envelope: SqliteRecoveryManifestEnvelope = {
+        schemaVersion: 1,
+        checksumAlgorithm: "sha256",
+        manifestChecksum: sha256Text(JSON.stringify(recoveryPoint)),
+        recoveryPoint,
+      };
+      writeFileSync(
+        stagedManifest,
+        `${JSON.stringify(envelope, null, 2)}\n`,
+        { encoding: "utf8", flag: "wx", mode: 0o600 },
+      );
+      fsyncFile(stagedManifest);
+      // The database name makes the pair visible to the backup inventory.
+      renameSync(stagedManifest, manifestPath);
+      fsyncDirectory(backupDir);
+      renameSync(stagedPath, targetPath);
+      fsyncDirectory(backupDir);
+      return envelope;
+    } catch (error) {
+      rmSync(stagedPath, { force: true });
+      rmSync(stagedManifest, { force: true });
+      if (!existsSync(targetPath)) rmSync(manifestPath, { force: true });
+      throw error;
+    }
   }
 
   /** Root for SQLite backups and application-managed paired asset snapshots. */
@@ -1360,10 +1389,13 @@ export class SqliteStateStore implements StateStore {
     return Math.max(1, Math.min(365, Math.floor(configured)));
   }
 
-  private pruneBackups(): string[] {
-    const expired = this.managedBackupSummaries().slice(
-      this.backupRetentionCount(),
-    );
+  private pruneBackups(created: string, restoreTarget?: string): string[] {
+    // Keep the new pair even if the clock moved backwards. A restore may also
+    // need one temporary extra slot until the next normal retention pass.
+    const expired = this.managedBackupSummaries()
+      .filter((backup) => backup.fileName !== created)
+      .slice(this.backupRetentionCount() - 1)
+      .filter((backup) => backup.fileName !== restoreTarget);
     for (const backup of expired) {
       rmSync(join(this.backupDir(), backup.fileName), { force: true });
       rmSync(this.recoveryManifestPath(backup.fileName), { force: true });
