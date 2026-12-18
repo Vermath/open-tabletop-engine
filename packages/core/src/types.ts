@@ -41,6 +41,7 @@ export type {
   ZoneSound,
   AmbientLayer,
   SceneSoundZone,
+  SceneMixLayer,
   MapAmbience,
   SceneMapPin,
   SceneForegroundTile,

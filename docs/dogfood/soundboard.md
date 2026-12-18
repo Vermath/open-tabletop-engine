@@ -35,6 +35,16 @@ Each scene holds up to 12 sounds. The strongest version of a repeated sound wins
 
 Changing the weather with a cue edits the scene itself. Use the map’s undo control to reverse the weather edit or clear it with another cue. Reduced motion still applies on each display. If another GM changed the mix or destination, review the current state and play again. Edit a cue with a missing track or scene before using it.
 
+## Leave a mix ready for another GM
+
+Select a map and open **Soundboard → Map → Scene mix**. A GM or owner can prepare one mix per scene. Choose **Current playback**, one of your private cues or a quick cue. Check the sources and levels, then use the headphones for a private preview. For map ambience, place and save a sound first.
+
+**Save scene mix** stores only the layers and their volumes on the host. Other GMs can open the map on their own devices and see those choices. Your personal cue name, destination and weather stay private. Opening a map, restoring a saved game or saving a preset never starts the preset.
+
+Use **Play scene mix** to replace the live audio. On another map **Activate and play** also brings the table there. Players receive the live audio and keep their own listening preferences. **Replace scene mix**, **Remove saved mix** and map undo change the prepared mix independently of what people are hearing. Before deleting a track, remove it from any saved scene mixes.
+
+The campaign backup includes the prepared mixes. A world or scene export brings along any linked tracks and their uploaded files. Those additional tracks start stopped.
+
 ## Use your own tracks
 
 Choose **Tracks**, select the kind and upload an audio file you have permission to share. Enter a name first to replace the filename. Play a single track to change its layer without clearing the others. The effect button triggers a new one-shot each time.
@@ -43,7 +53,9 @@ Under **Playlists**, choose **New playlist**, give the list a name and add track
 
 Close **Soundboard** or reload to pause an edit. Reopen **Cues** or **Playlists** with the same seat to resume on this device. **Back** discards unfinished changes and a successful save clears the draft. If another tab changed or removed the original, save your edits as a copy. Drafts keep the private name, track references, levels, scene and weather choices or playlist order. Files, source links, private previews and playback commands stay out of drafts.
 
-Saved cues, playlists and the next position live in this browser for this account and campaign. Browser storage is shared by anyone with access to this browser profile. These settings are outside campaign backups. To use a second device, prepare its cues there. The active mix belongs to the campaign. The host stores the live tracks, levels and start times. Rejoining after a restart restores looping layers at the table's current position. A stopped mix stays stopped. Your master volume, mute, file permissions and private listening previews never change that shared state.
+Saved cues, playlists and the next position live in this browser for this account and campaign. Browser storage is shared by anyone with access to this browser profile. These settings are outside campaign backups. Save a scene mix to carry a sound selection across devices.
+
+The active mix belongs to the campaign. The host stores the live tracks, levels and start times. Rejoining after a restart restores looping layers at the table's current position. A stopped mix stays stopped. Your master volume, mute, file permissions and private listening previews never change that shared state.
 
 ## Control what you hear
 

@@ -1,4 +1,5 @@
-import type { AudioTrack, MapAsset, Scene, SceneSoundZone } from "@open-tabletop/core";
+import type { AudioTrack, MapAsset, Scene, SceneMixLayer, SceneSoundZone } from "@open-tabletop/core";
+import { canPreparePrivateMap } from "./private-map-draft-key.js";
 import type { AudioSeat } from "./map-audio.js";
 import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts/audio-cue";
 import { useState, type RefObject } from "react";
@@ -73,9 +74,11 @@ export function useSoundboard(options: SoundboardOptions) {
     return applied;
   }
 
-  async function saveSoundZones(scene: Scene, soundZones: SceneSoundZone[]) {
+  async function saveMapAudio(scene: Scene, update: { soundZones: SceneSoundZone[] } | { sceneMix: SceneMixLayer[] }) {
     if (options.sceneDraftDirty?.current) throw new Error("Save or discard pending scene edits first.");
-    const payload = { soundZones, expectedUpdatedAt: scene.updatedAt };
+    const payload = { ...update, expectedUpdatedAt: scene.updatedAt };
+    const kind = "sceneMix" in update ? "mix" : "sounds";
+    const status = "sceneMix" in update ? (update.sceneMix.length ? "Saved scene mix" : "Removed scene mix") : "Saved map sounds";
     try {
       await runWorkspaceBoundAction(
         (request) => {
@@ -86,12 +89,12 @@ export function useSoundboard(options: SoundboardOptions) {
             throw new Error("The scene changed. Reload its map sounds before saving.");
           }
           return apiPatch<Scene>(`/api/v1/scenes/${scene.id}`, payload, {
-            signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:sounds:${scene.id}`, scene.updatedAt, payload)
+            signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:${kind}:${scene.id}`, scene.updatedAt, payload)
           });
         },
         async (_scene, request) => {
           await refreshAudio(request.campaignId);
-          if (workspaceBoundRequestIsCurrent(request)) setStatus("Saved map sounds");
+          if (workspaceBoundRequestIsCurrent(request)) setStatus(status);
         }
       );
     } catch (error) {
@@ -184,7 +187,10 @@ export function useSoundboard(options: SoundboardOptions) {
       deskSeat,
       mapEditor: options.canManage && options.mapScene ? {
         deviceSeat: deskSeat,
-        scene: options.mapScene, asset: options.mapAsset, save: saveSoundZones,
+        scene: options.mapScene, asset: options.mapAsset,
+        save: (scene: Scene, soundZones: SceneSoundZone[]) => saveMapAudio(scene, { soundZones }),
+        saveMix: canPreparePrivateMap(options.mapScene, deskSeat)
+          ? (scene: Scene, sceneMix: SceneMixLayer[]) => saveMapAudio(scene, { sceneMix }) : undefined,
       } : undefined,
       ...listening, onCue: applyAudioCue,
       onToggleTrack: toggleAudioTrack,

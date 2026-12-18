@@ -1,6 +1,6 @@
 // Canonical public data contracts. See ../TYPE_CONTRACT_NOTICE.md.
 import type { StoredTableRules } from "./table-rules.js";
-import type { MapAmbience, SceneSoundZone } from "./audio-cue.js";
+import type { MapAmbience, SceneMixLayer, SceneSoundZone } from "./audio-cue.js";
 import type { StoredTableTools, TableClock } from "./table-tools.js";
 export type ID = string;
 
@@ -398,6 +398,8 @@ export interface Scene extends Timestamps {
   daylight?: SceneDaylight;
   /** Private placement. A listening player receives only audible layers in the seat's vision. */
   soundZones?: SceneSoundZone[];
+  /** Private GM prep. A scene change never starts audio by itself. */
+  sceneMix?: SceneMixLayer[];
   folder?: string;
   active: boolean;
   sortOrder: number;
@@ -504,6 +506,7 @@ export interface SceneEditableState {
   weather?: SceneWeather;
   daylight?: SceneDaylight;
   soundZones?: SceneSoundZone[];
+  sceneMix?: SceneMixLayer[];
   folder?: string;
   fog: FogRegion[];
   walls: Wall[];

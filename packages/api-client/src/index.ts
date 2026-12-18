@@ -14,7 +14,7 @@ import type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } fr
 export type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
 import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts";
 export type { AudioCueCommand, AudioCueResult, AudioCueScene, AudioCueLayer, TableSound } from "@open-tabletop/api-contracts";
-export type { AmbientLayer, MapAmbience, SceneSoundZone, ZoneSound } from "@open-tabletop/api-contracts";
+export type { AmbientLayer, MapAmbience, SceneMixLayer, SceneSoundZone, ZoneSound } from "@open-tabletop/api-contracts";
 import type { CharacterImportDraft, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
 export type { CharacterImportDraft, CharacterFile, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
 export type { PartyRollChallenge, PartyRollChoice, PartyRollClose, PartyRollCreate, PartyRollRequest } from "@open-tabletop/api-contracts";

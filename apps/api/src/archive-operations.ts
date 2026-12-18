@@ -1,6 +1,8 @@
 import { campaignCharacterClaimRoster } from "./character-claims.js";
 import { DND_CHARACTER_REVIEW_DATA_KEY } from "./dnd-character-review.js";
 import { configureMemory, memoryForScene } from "./scene-memory.js";
+import { audioAssetId } from "./audio-cue-plan.js";
+import { sceneMixTrackIds } from "./scene-mix.js";
 import { restoreCardDeck } from "./card-deck.js";
 import { remapRuleReferences } from "./table-rules-validation.js";
 import { TABLE_CLOCK_LIMIT } from "./table-tools.js";
@@ -201,6 +203,7 @@ export function addArchiveRecordsById(
  * the scene, actor, and image it needs to remain usable after import.
  */
 export function closeArchiveRecordDependencies(data: EngineState, source: EngineState): Set<ExportSelectableArchiveCollection> {
+  const explicitTracks = new Set(data.audioTracks.map((track) => track.id));
   const addedCollections = new Set<ExportSelectableArchiveCollection>();
   const add = (collection: ExportSelectableArchiveCollection, ids: Iterable<string>) => {
     const changed = addArchiveRecordsById(data, source, collection, ids);
@@ -257,6 +260,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
       ...data.campaignSessions.flatMap((record) => record.sceneIds)
     ].filter((id): id is string => Boolean(id));
     changed = add("scenes", sceneIds) || changed;
+    changed = add("audioTracks", data.scenes.flatMap(sceneMixTrackIds)) || changed;
 
     const tokenIds = [
       ...data.scenes.flatMap((scene) => scene.levels?.arrivals ?? []),
@@ -339,6 +343,7 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     }
 
     const assetIds = [
+      ...data.audioTracks.map((track) => audioAssetId(track.url)),
       ...data.scenes.map((record) => record.backgroundAssetId),
       ...data.scenes.flatMap((scene) => scene.foregroundTiles?.map((tile) => tile.imageAssetId) ?? []),
       ...data.tokens.map((record) => record.imageAssetId),
@@ -348,7 +353,13 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
     ].filter((id): id is string => Boolean(id));
     changed = add("assets", assetIds) || changed;
   }
+  // Selecting a map includes its audio files without starting the source table's mix on import.
+  data.audioTracks = data.audioTracks.map((track) => explicitTracks.has(track.id) ? track : quietTrack(track));
   return addedCollections;
+}
+
+function quietTrack(track: EngineState["audioTracks"][number]) {
+  return { ...track, playing: false, startedAt: undefined };
 }
 
 export function archiveForExportScope(
@@ -396,6 +407,8 @@ export function archiveForExportScope(
     (relation) => relation.worldId === worldId || (scopedWorldRecordIds.has(relation.sourceRecordId) && scopedWorldRecordIds.has(relation.targetRecordId)),
   );
   data.scenes = archive.data.scenes.filter((scene) => scene.worldId === worldId);
+  const mixTrackIds = new Set(data.scenes.flatMap(sceneMixTrackIds));
+  data.audioTracks = archive.data.audioTracks.filter((track) => mixTrackIds.has(track.id)).map(quietTrack);
   const sceneIds = new Set(data.scenes.map((scene) => scene.id));
   // A world-only export must not smuggle another world through a portal.
   data.scenes = data.scenes.map((scene) => {
@@ -478,6 +491,10 @@ export function archiveForExportScope(
   data.auditLogs = archive.data.auditLogs.filter((log) => log.targetId !== undefined && includedIds.has(log.targetId));
   closeArchiveRecordDependencies(data, archive.data);
   const assetIds = new Set<string>();
+  for (const track of data.audioTracks) {
+    const assetId = audioAssetId(track.url);
+    if (assetId) assetIds.add(assetId);
+  }
   for (const scene of data.scenes) {
     if (scene.backgroundAssetId) assetIds.add(scene.backgroundAssetId);
     for (const tile of scene.foregroundTiles ?? []) if (tile.imageAssetId) assetIds.add(tile.imageAssetId);
@@ -1285,7 +1302,16 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
   }
   // A card name or description can happen to equal a campaign record ID.
   for (const [index, deck] of data.cardDecks.entries()) remappedData.cardDecks[index]!.input = deck.input;
+  for (const [index, track] of data.audioTracks.entries()) {
+    const source = audioAssetId(track.url);
+    const copy = source && idMap.get(source);
+    Object.assign(remappedData.audioTracks[index]!, {
+      name: track.name, kind: track.kind, url: copy ? `/api/v1/assets/${copy}/blob` : track.url,
+    });
+  }
   for (const [index, scene] of data.scenes.entries()) {
+    if (scene.sceneMix) remappedData.scenes[index]!.sceneMix = scene.sceneMix.map((layer) =>
+      "trackId" in layer ? { ...layer, trackId: idMap.get(layer.trackId) ?? layer.trackId } : { ...layer });
     if (scene.levels) remappedData.scenes[index]!.levels = {
       links: scene.levels.links.map((link) => ({ ...link, destinationSceneId: idMap.get(link.destinationSceneId) ?? link.destinationSceneId })),
       arrivals: scene.levels.arrivals?.map((id) => idMap.get(id) ?? id),
@@ -1857,6 +1883,10 @@ export function archiveReferenceProtection(
   }
 
   for (const scene of archive.data.scenes) {
+    for (const id of sceneMixTrackIds(scene)) {
+      const error = validateReference(scene.campaignId, "audioTracks", id, "Scene mix", true);
+      if (error) return { ok: false, error };
+    }
     for (const link of scene.levels?.links ?? []) {
       const error = validateReference(scene.campaignId, "scenes", link.destinationSceneId, `Passage ${link.id}`, true);
       if (error) return { ok: false, error };

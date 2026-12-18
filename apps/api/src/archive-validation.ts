@@ -2,14 +2,15 @@ import { validTableEntries } from "./rollable-tables.js";
 import { validArchivedCardDeck } from "./card-deck-validation.js";
 import { isTokenFaceList, validSoundZones } from "@open-tabletop/core";
 import { validMapPinCollection } from "./scene-map-pins.js";
-import { terrainSurfaces } from "@open-tabletop/api-contracts";
+import { terrainSurfaces, validSceneMix } from "@open-tabletop/api-contracts";
+import { archivedMixSourcesMatch } from "./scene-mix.js";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneDaylight, isSceneWeather, isTokenLamp, isTokenVisionCone, mapVideoLimits, validWallSight } from "@open-tabletop/core";
 import { validArchivedTableRules } from "./table-rules-validation.js";
 import { validArchivedTableClock } from "./table-tools.js";
 import { validForegroundCollection } from "./scene-foreground.js";
 import { validDoorAccess } from "./door-offers.js";
 import { pairedLink, validArchivedLevels } from "./scene-levels.js";
-import type { Scene } from "@open-tabletop/core";
+import type { AudioTrack, MapAsset, Scene } from "@open-tabletop/core";
 import { createHash } from "node:crypto";
 import { sceneGridTypes, emptyState, matchesInlineRoll, validMacroInvitation, type Actor, type CampaignArchive, type EngineState, type Item } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID, validateDnd5eSrdActor, validateDnd5eSrdItem } from "@open-tabletop/system-sdk";
@@ -338,6 +339,14 @@ export function validateCampaignArchiveShape(
     }
   }
   const sceneRecords = Array.isArray(data.scenes) ? data.scenes.filter(isRecord) : [];
+  if (sceneRecords.some((scene) => scene.sceneMix !== undefined)) {
+    const sources = (Array.isArray(data.audioTracks) ? data.audioTracks.filter(isRecord) : []) as unknown as AudioTrack[];
+    const tracks = new Map(sources.map((track) => [track.id, track]));
+    const filesById = assetsById as unknown as ReadonlyMap<string, MapAsset>;
+    if ((sceneRecords as unknown as Scene[]).some((scene) => !archivedMixSourcesMatch(scene, tracks, filesById))) {
+      return { ok: false, error: "Archive scene mix must use matching campaign tracks and audio assets" };
+    }
+  }
   if (sceneRecords.some((scene) => scene.levels)) {
     const scenes = new Map((sceneRecords as unknown as Scene[]).map((scene) => [scene.id, scene]));
     const tokens = new Map((Array.isArray(data.tokens) ? data.tokens.filter(isRecord) : []).map((token) => [token.id, token.sceneId]));
@@ -512,6 +521,7 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
       }
       if (gridState.weather !== undefined && !isSceneWeather(gridState.weather)) return "weather needs a supported effect and intensity from 1 to 100";
       if (gridState.daylight !== undefined && !isSceneDaylight(gridState.daylight)) return "daylight must be day, dusk or night";
+      if (gridState.sceneMix !== undefined && !validSceneMix(gridState.sceneMix)) return "sceneMix must contain valid, distinct sound layers";
       if (gridState.soundZones !== undefined && (typeof gridState.width !== "number" || typeof gridState.height !== "number" ||
           !validSoundZones(gridState.soundZones, { width: gridState.width, height: gridState.height }))) return "soundZones must be valid map sounds inside the scene";
       if (gridState.difficultTerrain !== undefined) {

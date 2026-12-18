@@ -2,7 +2,8 @@ import { tableRuleSchemas } from "./table-rules.js";
 import { pluginLifecycleSchemas } from "./plugin-lifecycle.js";
 export type * from "./plugin-lifecycle.js";
 import { tableToolsSchemas } from "./table-tools.js";
-import { audioCueSchemas, soundZonesSchema } from "./audio-cue.js";
+import { audioCueSchemas, sceneMixSchema, soundZonesSchema } from "./audio-cue.js";
+export { validSceneMix, type SceneMixLayer } from "./audio-cue.js";
 export { zoneSounds, mapLayerLimit, soundZoneLimit, type ZoneSound, type AmbientLayer, type SceneSoundZone, type MapAmbience } from "./audio-cue.js";
 export { tableSounds, tableSoundUrl, tableSoundFromUrl, type TableSound, type AudioCueLayer, type AudioCueScene, type AudioCueCommand, type AudioCueResult } from "./audio-cue.js";
 import { characterPortabilitySchemas } from "./character-portability.js";
@@ -6212,6 +6213,7 @@ const componentSchemas = {
       weather: schemaRef("SceneWeather"),
       daylight: schemaRef("SceneDaylight"),
       soundZones: soundZonesSchema,
+      sceneMix: sceneMixSchema,
       folder: stringSchema,
       active: { type: "boolean" },
       sortOrder: { type: "number" },
@@ -6271,6 +6273,7 @@ const componentSchemas = {
       weather: schemaRef("SceneWeather"),
       daylight: schemaRef("SceneDaylight"),
       soundZones: soundZonesSchema,
+      sceneMix: sceneMixSchema,
       folder: stringSchema,
       active: { type: "boolean" },
       sortOrder: { type: "number" },
@@ -6415,6 +6418,7 @@ const componentSchemas = {
       weather: { description: "Pass null for clear weather.", anyOf: [schemaRef("SceneWeather"), { type: "null" }] },
       daylight: { description: "Pass null to restore the original lighting.", anyOf: [schemaRef("SceneDaylight"), { type: "null" }] },
       soundZones: soundZonesSchema,
+      sceneMix: sceneMixSchema,
       folder: { anyOf: [stringSchema, { type: "null" }] },
       active: { type: "boolean" },
       sortOrder: { type: "number" },

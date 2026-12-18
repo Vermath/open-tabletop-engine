@@ -21,13 +21,17 @@ export function normalizeAudioTrackUrl(value: unknown): string | undefined {
   }
 }
 
+export function audioAssetId(url: string): string | undefined {
+  return /^\/api\/v1\/assets\/([^/?#]+)\/blob$/.exec(url)?.[1];
+}
+
 /** A linked file must still belong to this campaign when a saved cue goes live. */
 export function soundSourceAvailable(url: string, campaignId: string, assets: readonly MapAsset[]): boolean {
   if (!normalizeAudioTrackUrl(url)) return false;
   if (!url.startsWith("/api/")) return true;
-  const match = /^\/api\/v1\/assets\/([^/?#]+)\/blob$/.exec(url);
-  return Boolean(match && assets.some((asset) =>
-    asset.campaignId === campaignId && asset.id === match[1] && /^audio\//i.test(asset.mimeType) && isAssetDeliverable(asset)));
+  const assetId = audioAssetId(url);
+  return Boolean(assetId && assets.some((asset) =>
+    asset.campaignId === campaignId && asset.id === assetId && /^audio\//i.test(asset.mimeType) && isAssetDeliverable(asset)));
 }
 
 /** No writes until the complete reviewed playlist step, sound mix and scene have passed validation. */

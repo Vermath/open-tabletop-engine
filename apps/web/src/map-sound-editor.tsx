@@ -4,7 +4,9 @@ import {
 } from "@open-tabletop/core";
 import { Headphones, MapPin, Play, Plus, Square, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { audioCommand } from "./audio-cues.js";
+import { audioCommand, type TableCue } from "./audio-cues.js";
+import type { SceneMixLayer } from "@open-tabletop/core";
+import { SceneMix } from "./scene-mix.js";
 import { describeMix, mapLayerUrl } from "./map-audio.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { privateMapDraftKey } from "./private-map-draft-key.js";
@@ -17,11 +19,15 @@ export interface SoundEditor {
   deviceSeat?: CampaignMemberInfo;
   asset?: MapAsset;
   save(scene: Scene, zones: SceneSoundZone[]): Promise<void>;
+  saveMix?(scene: Scene, layers: SceneMixLayer[]): Promise<void>;
 }
 
 interface Props {
   editor: SoundEditor;
   tracks: AudioTrack[];
+  cues?: TableCue[];
+  scenes?: Scene[];
+  canActivate?: boolean;
   active: boolean;
   busy: boolean;
   quiet: boolean;
@@ -102,6 +108,8 @@ export function MapSoundEditor(props: Props) {
         <Plus size={14} /> Add sound
       </button>
     </div>
+    {editor.saveMix && props.scenes && <SceneMix {...props} scene={scene} scenes={props.scenes} cues={props.cues ?? []}
+      canActivate={Boolean(props.canActivate)} saveMix={editor.saveMix} dirty={Boolean(draft)} />}
     {!zone && <p>Place a fire, a stream or another sound. Each player hears the nearest sounds through their own characters. You hear the party together.</p>}
     {zone && <div className="audio-row">
       <select aria-label="Selected map sound" value={selected} disabled={disabled}

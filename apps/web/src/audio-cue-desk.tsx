@@ -1,5 +1,5 @@
 import { tableSoundFromUrl, tableSounds, tableSoundUrl, type AudioCueCommand, type AudioCueLayer } from "@open-tabletop/api-contracts/audio-cue";
-import { mixMapAmbience, sceneWeatherKinds, type AudioTrack, type Scene, type SceneWeather } from "@open-tabletop/core";
+import { sceneWeatherKinds, type AudioTrack, type Scene, type SceneWeather } from "@open-tabletop/core";
 import { MapSoundEditor, type SoundEditor } from "./map-sound-editor.js";
 import { ArrowDown, ArrowLeft, ArrowUp, Castle, CloudLightning, Flame, Headphones, ListMusic, Pencil, Play, Plus, Snowflake, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -10,7 +10,7 @@ import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "./table-seat.j
 import { DeviceDraftNotice } from "./use-device-draft.js";
 import {
   allSounds, audioCommand, audioKinds, cueDetails, cueFromPlayback, isCue, isPlaylist, kindNames, maxLocalCues,
-  maxPlaylists, maxSteps, playTrackCommand, readAudioDesk, starterCues, type AudioDesk, type Playlist, type TableCue,
+  maxPlaylists, maxSteps, playTrackCommand, previewCue, readAudioDesk, starterCues, type AudioDesk, type Playlist, type TableCue,
 } from "./audio-cues.js";
 
 interface Props {
@@ -45,14 +45,7 @@ function CueActions({ controller, cue, edit }: { controller: Props; cue: TableCu
   const { tracks, scenes, canActivate, busy, quiet, play, preview } = controller;
   const { parts, layers, destination, scene, issue } = cueDetails(cue, tracks, scenes);
   const map = layers.some((layer) => "sound" in layer && layer.sound === "map");
-  const audition = () => {
-    if (!map) return preview(name, layers);
-    const target = scenes.find((row) => row.id === scene?.sceneId);
-    const first = target?.soundZones?.find((zone) => zone.volume > 0);
-    if (target && first) preview(name + " · at first sound", layers.flatMap<AudioCueLayer>((layer) =>
-      "sound" in layer && layer.sound === "map" ? mixMapAmbience(target, [first]).map((item) =>
-        ({ sound: item.sound, volume: item.volume * layer.volume })) : [layer]));
-  };
+  const audition = () => previewCue(preview, name, layers, scenes.find((row) => row.id === scene?.sceneId));
   const warning = destination && !canActivate ? "Scene activation is unavailable." : issue;
   const Icon = Object.hasOwn(cueIcons, cue.id) ? cueIcons[cue.id as keyof typeof cueIcons] : Sparkles;
   const name = cue.name.trim() || "Untitled cue";
@@ -272,7 +265,7 @@ export default function AudioCueDesk(props: Props) {
     {temporary && <p role="alert">Browser storage is unavailable. Changes will be lost when you close this panel.</p>}
     <div className="audio-library" hidden={tab !== "Tracks"}>{props.children}</div>
     {props.mapEditor && <div className="audio-library" hidden={tab !== "Map"}>
-      <MapSoundEditor key={props.mapEditor.scene.id} {...props} editor={props.mapEditor} active={tab === "Map"} />
+      <MapSoundEditor key={props.mapEditor.scene.id} {...props} cues={desk.cues} editor={props.mapEditor} active={tab === "Map"} />
     </div>}
     <div className="audio-library" hidden={tab !== "Cues"} key={editing ? "cue-editor" : "cues"}>
       {editing ? <CueEditor controller={props} editor={cueEditor} cue={editing}

@@ -57,7 +57,9 @@ it.each(["sqlite", "json"])("restores the table mix, seat-specific proximity, vi
       { sound: "stream", x: 275, y: 125, volume: .75, radius: 100, walls: "muffle" },
       { sound: "forge", x: 700, y: 450, volume: .9, radius: 80, walls: "block" },
     ];
-    const scene = await send<Scene>(map, gm, { expectedUpdatedAt: (await get<Scene>(map, gm)).updatedAt, soundZones: zones });
+    const sceneMix = [{ kind: "ambient", sound: "map", volume: .8 }, { kind: "music", sound: "harp", volume: .4 }];
+    const scene = await send<Scene>(map, gm, { expectedUpdatedAt: (await get<Scene>(map, gm)).updatedAt, soundZones: zones, sceneMix });
+    expect(await get<AudioTrack[]>(audio)).toHaveLength(0);
     const active = await send<Scene>(map, gm, { expectedUpdatedAt: scene.updatedAt, mapMemory: { mode: "individual" } });
     await send(audio + "/cue", gm, {
       mode: "mix", expectedPlaying: [], layers: [{ sound: "map", volume: .8 }, { sound: "harp", volume: .4 }],
@@ -82,6 +84,8 @@ it.each(["sqlite", "json"])("restores the table mix, seat-specific proximity, vi
     }
 
     await restart();
+    expect((await get<Scene>(map, gm)).sceneMix).toEqual(sceneMix);
+    expect((await get<Scene>(map)).sceneMix).toBeUndefined();
     expect((await get<Scene>(map, gm)).soundZones).toEqual(zones);
     expect((await get<Scene>(map)).soundZones).toBeUndefined();
     const restored = await snapshot();
@@ -96,6 +100,7 @@ it.each(["sqlite", "json"])("restores the table mix, seat-specific proximity, vi
     });
 
     await restart();
+    expect((await get<Scene>(map, gm)).sceneMix).toEqual(sceneMix);
     const stopped = await snapshot();
     expect(stopped.tokens).toMatchObject([{ id: hero.id, x: 100, y: 100 }]);
     expect(stopped.bundled.audioTracks).toEqual([]);

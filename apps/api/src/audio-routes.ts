@@ -9,6 +9,7 @@ import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, conflict, notFound } from "./route-errors.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { appendServerAuditLog } from "./server-audit.js";
+import { sceneMixUsesTrack } from "./scene-mix.js";
 
 interface AudioRoutes extends CampaignRouteDependencies {
   currentUserId: CurrentUserId;
@@ -137,6 +138,9 @@ export function registerAudioRoutes(app: FastifyInstance, dependencies: AudioRou
     if (tableSoundFromUrl(track.url) && ["name", "url", "kind", "loop"].some((key) => key in request.body)) {
       return badRequest(reply, "Built-in sounds have fixed sources and names.");
     }
+    if (request.body.kind !== undefined && normalizeAudioTrackKind(request.body.kind) !== track.kind && sceneMixUsesTrack(store, track)) {
+      return conflict(reply, "A GM must remove this track from prepared mixes before changing its layer.");
+    }
     const source = request.body.url === undefined ? track.url : normalizeAudioTrackUrl(request.body.url);
     if ((request.body.url !== undefined || request.body.playing) &&
         (!source || (!tableSoundFromUrl(source) && !soundSourceAvailable(source, track.campaignId, store.state.assets)))) {
@@ -179,6 +183,7 @@ export function registerAudioRoutes(app: FastifyInstance, dependencies: AudioRou
     const allowed = requireCampaignPermission(store, reply, request.headers, track.campaignId, "scene.update");
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
+    if (sceneMixUsesTrack(store, track)) return conflict(reply, "A GM must remove this track from prepared mixes before deleting it.");
     store.state.audioTracks = store.state.audioTracks.filter((item) => item.id !== track.id);
     store.save();
     broadcast(createEvent({ campaignId: track.campaignId, type: "audio.deleted", actorUserId: userId, targetId: track.id, payload: track }));

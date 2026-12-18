@@ -40,6 +40,30 @@ export const tableSounds = {
 
 export type TableSound = keyof typeof tableSounds;
 
+/** One layer of a GM-prepared scene mix. Track revisions are reviewed at
+ * play time. Scene data never contains an audio URL or a private cue name. */
+export type SceneMixLayer = { kind: AudioTrackKind; volume: number } & ({ sound: TableSound } | { trackId: string });
+
+const mixTrackPattern = "^[a-zA-Z0-9_.-]{1,200}$";
+const mixTrackId = new RegExp(mixTrackPattern);
+
+export function validSceneMix(value: unknown): value is SceneMixLayer[] {
+  if (!Array.isArray(value) || value.length > 3) return false;
+  const seen = new Set<AudioTrackKind>();
+  for (const source of value) {
+    if (!source || typeof source !== "object" || Array.isArray(source) || Object.keys(source).length !== 3) return false;
+    const { kind, volume } = source;
+    if ((kind !== "music" && kind !== "ambient" && kind !== "sfx") || seen.has(kind) ||
+        !Number.isFinite(volume) || volume < 0 || volume > 1) return false;
+    seen.add(kind);
+    if (Object.hasOwn(source, "sound")) {
+      if (typeof source.sound !== "string" || !Object.hasOwn(tableSounds, source.sound) ||
+          tableSounds[source.sound as TableSound].kind !== kind) return false;
+    } else if (typeof source.trackId !== "string" || !mixTrackId.test(source.trackId)) return false;
+  }
+  return true;
+}
+
 export function tableSoundUrl(sound: TableSound): string {
   return "otte:sound/" + sound;
 }
@@ -85,6 +109,11 @@ const id = { type: "string", minLength: 1, maxLength: 200 };
 const revision = { type: "string", format: "date-time" };
 const track = { trackId: id, expectedUpdatedAt: revision };
 const volume = { type: "number", minimum: 0, maximum: 1 };
+const mixKind = { type: "string", enum: ["music", "ambient", "sfx"] };
+export const sceneMixSchema = {
+  type: "array", maxItems: 3, items: { $ref: "#/components/schemas/SceneMixLayer" },
+  description: "GM-only preset. One source per kind. An empty array clears the preset without changing playback.",
+} as const;
 const layer = { sound: { type: "string", enum: Object.keys(zoneSounds) }, volume };
 const position = { type: "number", minimum: 0 };
 export const soundZoneLimit = 12;
@@ -95,6 +124,14 @@ export const soundZonesSchema = {
 } as const;
 
 export const audioCueSchemas = {
+  SceneMixLayer: {
+    oneOf: [
+      { type: "object", additionalProperties: false, required: ["kind", "sound", "volume"],
+        properties: { kind: mixKind, sound: { type: "string", enum: Object.keys(tableSounds) }, volume } },
+      { type: "object", additionalProperties: false, required: ["kind", "trackId", "volume"],
+        properties: { kind: mixKind, trackId: { ...id, pattern: mixTrackPattern }, volume } },
+    ] as const,
+  },
   SceneSoundZone: {
     type: "object", additionalProperties: false,
     required: ["x", "y", "sound", "volume", "radius", "walls"],

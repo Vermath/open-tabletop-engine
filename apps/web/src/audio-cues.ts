@@ -1,5 +1,5 @@
 import { tableSoundFromUrl, tableSounds, tableSoundUrl, type AudioCueCommand, type AudioCueLayer, type TableSound } from "@open-tabletop/api-contracts/audio-cue";
-import { isSceneWeather, type AudioTrack, type AudioTrackKind, type Scene, type SceneWeather } from "@open-tabletop/core";
+import { isSceneWeather, mixMapAmbience, type AudioTrack, type AudioTrackKind, type Scene, type SceneWeather } from "@open-tabletop/core";
 import { tableStorageKey } from "./table-path.js";
 
 export const audioKinds = ["music", "ambient", "sfx"] as const;
@@ -179,6 +179,18 @@ export function audioCommand(tracks: readonly AudioTrack[], change: Omit<AudioCu
 
 export function playTrackCommand(tracks: readonly AudioTrack[], track: AudioTrack) {
   return audioCommand(tracks, { mode: "play", layers: [{ trackId: track.id, expectedUpdatedAt: track.updatedAt, volume: track.volume }] });
+}
+
+/** Private auditions use the first audible source on the reviewed map.
+ * The table still receives its own per-seat server mix on explicit play. */
+export function previewCue(
+  preview: (label: string, layers: AudioCueLayer[]) => void, name: string, layers: AudioCueLayer[], target?: Scene,
+) {
+  if (!layers.some((layer) => "sound" in layer && layer.sound === "map")) return preview(name, layers);
+  const first = target?.soundZones?.find((zone) => zone.volume > 0);
+  if (target && first) preview(name + " · at first sound", layers.flatMap<AudioCueLayer>((layer) =>
+    "sound" in layer && layer.sound === "map" ? mixMapAmbience(target, [first]).map((item) =>
+      ({ sound: item.sound, volume: item.volume * layer.volume })) : [layer]));
 }
 
 export function previewTracks(layers: AudioCueLayer[], tracks: readonly AudioTrack[], at: string): AudioTrack[] {

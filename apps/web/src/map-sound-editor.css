@@ -6,6 +6,12 @@
 }
 .map-sound-editor .audio-tools strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-sound-editor .audio-tools button, .map-sound-check button { flex: none; }
+.scene-mix { min-width: 0; padding-block: 6px; border-block: 1px solid var(--line); }
+.scene-mix summary { color: var(--accent-strong); cursor: pointer; font-size: var(--type-small); font-weight: 600; }
+.scene-mix :is(small, p) { display: block; overflow-wrap: anywhere; }
+.scene-mix > * + *:not(:empty) { margin-top: 6px; }
+.scene-mix select { width: 100%; max-width: 100%; }
+.scene-mix .audio-row { flex-wrap: wrap; }
 .map-sound-stage {
   position: relative;
   width: 100%;
