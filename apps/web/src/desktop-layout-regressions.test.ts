@@ -516,7 +516,8 @@ describe("desktop layout regressions", () => {
     expect(appSource).not.toContain("newJournalTitle");
     expect(appSource).not.toContain("newJournalBody");
     expect(sceneCreationSource).toContain('device.reset({ ...input, name: "", backgroundAssetId: "" });');
-    expect(sceneCreationSource).toContain('options.source === "prep" && device.status !== "restored" && device.status !== "conflict"');
+    // The restored flag survives a failed discard even when status is "failed".
+    expect(sceneCreationSource).toContain('options.source === "prep" && !device.restored && device.status !== "conflict"');
     expect(readFileSync(resolve(__dirname, "fog-presets.tsx"), "utf8")).toContain('setFogPresetName((current) => current === submittedName ? "" : current);');
     const importBody = characterCreationSource.slice(characterCreationSource.indexOf("async function importSystemCharacter"), characterCreationSource.indexOf("async function createSystemMonster"));
     expect(importBody).toContain("const request = beginWorkspaceBoundRequest();");
