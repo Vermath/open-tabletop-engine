@@ -19,6 +19,7 @@ interface RealtimeSocketLike {
 }
 
 class FakeRealtimeSocket implements RealtimeSocketLike {
+  binaryType: BinaryType = "blob";
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onerror: (() => void) | null = null;
@@ -78,6 +79,29 @@ describe("realtime connection", () => {
     socket.onopen!();
     expect(onOpen).not.toHaveBeenCalled();
     expect(onUnavailable).toHaveBeenCalledOnce();
+    stop();
+  });
+
+  it("delivers legacy relay bytes and text in order, then resyncs on malformed UTF-8", () => {
+    const socket = new FakeRealtimeSocket();
+    const onMessage = vi.fn();
+    const onUnavailable = vi.fn();
+    const stop = startRealtimeConnection({
+      apiBase: "", origin: "https://table.example.test", campaignId: "game", sessionToken: "test",
+      socketFactory: () => socket, onMessage, onUnavailable
+    });
+    expect(socket.binaryType).toBe("arraybuffer");
+    socket.onopen!();
+    const messages = ['{"type":"presence.snapshot"}', '{"sequence":1,"text":"Mêlée 🎲"}', '{"sequence":2}'];
+    const bytes = new TextEncoder();
+    for (const [index, data] of messages.entries()) {
+      socket.onmessage!({ data: index === 2 ? data : bytes.encode(data).buffer });
+    }
+    socket.onmessage!({ data: new Uint8Array([0xff]).buffer });
+    socket.onmessage!({ data: '{"sequence":4}' });
+    expect(onMessage.mock.calls.flat()).toEqual(messages);
+    expect(onUnavailable).toHaveBeenCalledOnce();
+    expect(socket.close).toHaveBeenCalledOnce();
     stop();
   });
 
