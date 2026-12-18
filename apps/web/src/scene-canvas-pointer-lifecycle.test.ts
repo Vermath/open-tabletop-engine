@@ -49,6 +49,7 @@ function harness(tokens = [token("hero")], selectedTokenIds: string[] = []) {
       onTokenResizeCommit: vi.fn(), onMoved: vi.fn(async () => undefined),
     },
     calibrationActive: false, activeLayerTokenIds: new Set(tokens.map((item) => item.id)), selectedTokenIdSet: new Set(selectedTokenIds),
+    movementLocks: new Set<string>(), setKeyboardStatus: vi.fn(),
     tokenDragRef, tokenResizeRef, pointerSelectedTokenRef, skipTokenRecentreRef, tokenFrameOverrides: {} as TokenFrameOverrides,
     setTokenDrag: vi.fn(), setTokenResize: vi.fn(),
     setTokenFrameOverrides(update: (current: TokenFrameOverrides) => TokenFrameOverrides): void { scope.tokenFrameOverrides = update(scope.tokenFrameOverrides); },
@@ -83,6 +84,29 @@ function harness(tokens = [token("hero")], selectedTokenIds: string[] = []) {
 }
 
 describe("pointer selection and viewport layout", () => {
+  it("refuses a GM-locked piece or group before dragging, and rechecks a lock applied mid-drag", async () => {
+    const hero = token("hero");
+    const companion = token("companion", 300, 250);
+    const board = harness([hero, companion], [hero.id, companion.id]);
+    board.scope.props.canResizeToken = false;
+    board.scope.movementLocks.add(companion.id);
+    const down = board.pointer(hero.x + 25, hero.y + 25);
+    board.startTokenDrag(hero, down);
+    expect(board.tokenDragRef.current).toBeNull();
+    expect(down.currentTarget.setPointerCapture).not.toHaveBeenCalled();
+    expect(board.scope.setKeyboardStatus).toHaveBeenCalledWith(expect.stringContaining("locked"));
+    board.startTokenDrag(companion, board.pointer(companion.x + 25, companion.y + 25, { shiftKey: true }));
+    expect(board.tokenDragRef.current).toBeNull();
+    board.scope.movementLocks.clear();
+    board.startTokenDrag(hero, down);
+    board.moveTokenDrag(down.clientX + 45, down.clientY, 1);
+    board.scope.movementLocks.add(companion.id);
+    board.finishTokenDrag(1);
+    await board.flush();
+    expect(board.onTokenMovePersist).not.toHaveBeenCalled();
+    expect(board.tokenDragRef.current).toBeNull();
+  });
+
   it("saves the pointer delta before selection opens the inspector", async () => {
     const board = harness();
     const hero = board.tokens[0]!;
