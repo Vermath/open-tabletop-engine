@@ -40,7 +40,7 @@ async function openLibrary(page: Page) {
   });
   const [{ id: sceneId }] = await (await page.request.get(tableApi + path + "/scenes")).json();
   const log = await post(page, path + "/journal", {
-    title: "Harbormaster’s log", body: "Pull the chain at low tide.", visibility: "gm_only", expectedUpdatedAt: art.campaignUpdatedAt,
+    title: "Harbormaster’s log", body: "Pull the chain at low tide.", visibility: "gm_only",
     links: [{ targetType: "handout", targetId: art.handout.id }, { targetType: "scene", targetId: sceneId }],
   });
   await page.getByRole("button", { name: "Manage", exact: true }).click();
