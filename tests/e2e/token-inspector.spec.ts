@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { Token } from "../../packages/core/src/types.js";
 import { openTable, placeSceneToken, test } from "./active-scene-fixture.js";
-import { selectInspectorPanel } from "./inspector-navigation.js";
+import { retireTokenImage, tokenSettings, uploadTokenImage } from "./token-settings.js";
 import { tableApi, watchForSentText } from "./table-seats.js";
 
 const gm = { "x-user-id": "usr_demo_gm" };
@@ -22,13 +22,8 @@ async function editElsewhere(request: APIRequestContext, source: Token, fields: 
   expect(changed.ok(), await changed.text()).toBe(true);
 }
 
-async function inspect(page: Page, board: Locator, source: Token) {
-  await selectInspectorPanel(page, "Actors");
-  await board.locator('[data-token-id="' + source.id + '"]').click();
-  const section = page.locator(".inspector details.actor-token-editor");
-  await expect(section).toBeVisible();
-  if (!await section.evaluate(node => (node as HTMLDetailsElement).open)) await section.locator(":scope > summary").click();
-  return section;
+function inspect(page: Page, board: Locator, source: Token) {
+  return tokenSettings(page, board.locator('[data-token-id="' + source.id + '"]'));
 }
 
 test("shared token notes stay local through a reload until the author reviews and submits", async ({ page, request, activeTestScene }, info) => {
@@ -116,21 +111,20 @@ test("a move keeps a local rename, competing fields need review and blank dimens
 
 test("clearing linked art and an actor survives a fresh table read", async ({ page, request, activeTestScene }) => {
   test.setTimeout(90_000);
-  const token = await placeSceneToken(request, activeTestScene.id, { name: "Signal" });
+  const art = await uploadTokenImage(page, request, "Signal", true);
+  const token = await placeSceneToken(request, activeTestScene.id, { name: "Signal", imageAssetId: art.id });
   const board = await openTable(page, activeTestScene.name);
   const settings = await inspect(page, board, token);
   const image = settings.getByRole("combobox", { name: "Token image asset" });
   const actor = settings.getByRole("combobox", { name: "Token inspector actor" });
-  const artId = await image.locator("option").nth(1).getAttribute("value");
-  expect(artId).toBeTruthy();
-  await image.selectOption(artId!);
-  await expect(image).toHaveValue(artId!);
+  await expect(image).toHaveValue(art.id);
   await image.selectOption({ label: "Default marker" });
   await expect(image).toHaveValue("");
   expect((await stored(request, token)).imageAssetId).toBeUndefined();
+  await retireTokenImage(request, art);
   await actor.selectOption("act_valen");
   await expect.poll(async () => (await stored(request, token)).actorId).toBe("act_valen");
-  await expect(actor).toHaveValue("act_valen");
+  await expect(settings.locator("select[aria-label='Token inspector actor']")).toHaveValue("act_valen");
   if (!await settings.evaluate(node => (node as HTMLDetailsElement).open)) await settings.locator(":scope > summary").click();
   await actor.selectOption({ label: "Unlinked" });
   await expect(actor).toHaveValue("");
