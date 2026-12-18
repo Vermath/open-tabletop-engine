@@ -43,6 +43,17 @@ export function diceBoxStatus(): DiceBoxState {
   return state;
 }
 
+// The WebGL constructors can exist even when the browser has no graphics
+// driver. Check once before fetching the physics module, and free the probe.
+function canRenderDice() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
+  if (!context) return false;
+  context.getExtension("WEBGL_lose_context")?.loseContext();
+  return true;
+}
+
 /**
  * Lazily loads the WebGL dice box so the physics bundle never weighs down first paint.
  * A missing container (the app may still be on its loading screen) is NOT cached as a
@@ -54,6 +65,10 @@ export function prepareDiceBox(): Promise<DiceBoxLike | null> {
   state = "loading";
   boxPromise = (async () => {
     try {
+      if (!canRenderDice()) {
+        state = "unavailable";
+        return null;
+      }
       const mod = await import("@3d-dice/dice-box-threejs");
       const box = new mod.default(`#${diceBoxContainerId}`, physicsDiceBoxConfig);
       await box.initialize();
