@@ -1,6 +1,7 @@
 import { validMacroInvitation, type Actor, type ChatMessage, type DiceMacro, type DiceMacroReview, type DiceRoll } from "@open-tabletop/core";
 import { macroLimits, parseDiceMacro, resolveDiceMacro, type MacroD20, type MacroInput } from "@open-tabletop/dice-engine";
 import type { Snapshot } from "./api.js";
+import { openDeviceCopy } from "./local-draft-storage.js";
 import { canUseHotbarActor, type HotbarPin } from "./personal-hotbar-state.js";
 import { tableStorageKey } from "./table-path.js";
 import { activeTableSeat } from "./table-seat.js";
@@ -161,28 +162,68 @@ export function normalizeMacro(fields: MacroFields): MacroFields {
   return { name, formula, visibility };
 }
 
-function parsePersonalMacros(raw: string | null, strict = false): MacroEntry[] {
-  const items: unknown = JSON.parse(raw ?? "[]");
-  if (!Array.isArray(items)) throw new Error("Unreadable macro library.");
+export interface PersonalLibrary {
+  entries: MacroEntry[];
+  damaged?: string;
+  blocked?: true;
+}
+
+function parsePersonalMacros(raw: string | null): PersonalLibrary {
+  if (raw === null) return { entries: [] };
+  let items: unknown;
+  try { items = JSON.parse(raw); } catch { return { entries: [], damaged: raw }; }
+  if (!Array.isArray(items)) return { entries: [], damaged: raw };
   const records = new Map<string, MacroEntry>();
   for (const item of items.slice(0, personalLimit)) {
-    if (!item || item.scope !== "device" || typeof item.id !== "string" || !item.id || !Number.isFinite(Date.parse(item.updatedAt))) continue;
+    if (!item || item.scope !== "device" || typeof item.id !== "string" || !item.id ||
+      typeof item.updatedAt !== "string" || !Number.isFinite(Date.parse(item.updatedAt))) continue;
     try {
       records.set(item.id, { ...normalizeMacro(item), id: item.id, scope: "device", updatedAt: item.updatedAt });
     } catch { /* One damaged shortcut must not hide the rest. */ }
   }
-  if (strict && items.length !== records.size) throw new Error("Your local library contains unreadable entries. Resolve them before importing.");
-  return [...records.values()];
+  return { entries: [...records.values()], ...(items.length !== records.size && { damaged: raw }) };
+}
+
+export function personalLibrary(key: string): PersonalLibrary {
+  try { return parsePersonalMacros(localStorage.getItem(key)); }
+  catch { return { entries: [], blocked: true }; }
 }
 
 export function readPersonalMacros(key: string) {
-  try { return parsePersonalMacros(localStorage.getItem(key)); } catch { return []; }
+  return personalLibrary(key).entries;
+}
+
+const libraryChanged = "Your library changed. Reopen Macros to review the current copy.";
+const saveFailed = "This browser could not save your personal macros. Check available storage.";
+
+/** A repair is the only write allowed to omit unreadable records. Check the
+ * exact damaged copy the user downloaded, including any unreadable bytes. */
+function editLibrary(key: string, repair?: string) {
+  const copy = openDeviceCopy(key, localStorage);
+  if (copy.initial === undefined) throw new Error(saveFailed);
+  const { entries, damaged } = parsePersonalMacros(copy.initial);
+  if (damaged !== repair) {
+    if (repair !== undefined) throw new Error(libraryChanged);
+    throw new Error("Personal macros contain unreadable entries. Reopen Macros and repair the library first.");
+  }
+  return {
+    entries,
+    save(next: MacroEntry[]) {
+      const status = copy.change(JSON.stringify(next));
+      if (status === "conflict") throw new Error(libraryChanged);
+      if (status !== "saved") throw new Error(saveFailed);
+    },
+  };
+}
+
+export function repairPersonalLibrary(key: string, reviewed: string) {
+  const library = editLibrary(key, reviewed);
+  library.save(library.entries);
 }
 
 // A backup never supplies document IDs, timestamps, links to the hotbar or campaign entries.
 export function addPersonalMacros(key: string, reviewed: MacroEntry[], additions: MacroFields[]) {
-  const raw = localStorage.getItem(key);
-  const current = parsePersonalMacros(raw, true);
+  const { entries: current, save } = editLibrary(key);
   if (JSON.stringify(current) !== JSON.stringify(reviewed)) {
     throw new Error("Your library changed. Reopen the backup to review the current copy.");
   }
@@ -193,8 +234,7 @@ export function addPersonalMacros(key: string, reviewed: MacroEntry[], additions
   const next = additions.map((fields): MacroEntry => ({
     ...normalizeMacro(fields), id: crypto.randomUUID(), scope: "device", updatedAt,
   }));
-  if (localStorage.getItem(key) !== raw) throw new Error("Your library changed. Review the backup again.");
-  localStorage.setItem(key, JSON.stringify([...next, ...current]));
+  save([...next, ...current]);
 }
 
 export function currentPersonalMacro(key: string, source: MacroReference) {
@@ -206,7 +246,7 @@ export function currentPersonalMacro(key: string, source: MacroReference) {
 }
 
 export function updatePersonalMacros(key: string, source?: MacroReference, fields?: MacroFields): MacroEntry[] {
-  const stored = parsePersonalMacros(localStorage.getItem(key));
+  const { entries: stored, save } = editLibrary(key);
   const current = source && findMacro(stored, source);
   if (source && (!current || current.updatedAt !== source.updatedAt)) {
     throw new Error("This macro changed in another tab. Reopen it to review the latest version.");
@@ -217,6 +257,6 @@ export function updatePersonalMacros(key: string, source?: MacroReference, field
     const updatedAt = new Date(Math.max(Date.now(), current ? Date.parse(current.updatedAt) + 1 : 0)).toISOString();
     others.unshift({ scope: "device", id: current?.id ?? crypto.randomUUID(), ...normalizeMacro(fields), updatedAt });
   }
-  localStorage.setItem(key, JSON.stringify(others));
+  save(others);
   return others;
 }

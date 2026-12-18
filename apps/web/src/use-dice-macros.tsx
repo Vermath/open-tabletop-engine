@@ -6,7 +6,7 @@ import { DeferredPanel, LazyDiceMacroPanel } from "./deferred-panels.js";
 import { tableDraftKey } from "./table-device.js";
 import {
   addPersonalMacros, currentPersonalMacro, findMacro, invitedMacro, macroKey, macroPalette, macroReference, macroSeat, macroVisibility, normalizeMacro, personalMacroKey, privateMacro, publicCampaignMacro,
-  prepareMacroRoll, readPersonalMacros, updatePersonalMacros, type MacroControls, type MacroEntry,
+  personalLibrary, prepareMacroRoll, repairPersonalLibrary, updatePersonalMacros, type MacroControls, type MacroEntry,
   type MacroRoll, type MacroScreen, type MacroUpdate,
 } from "./dice-macro-state.js";
 import type { TableOutbox } from "./table-outbox.js";
@@ -41,8 +41,8 @@ export function useDiceMacros(options: MacroOptions) {
   const [launch, setLaunch] = useState<Launch>();
   const [pending, setPending] = useState("");
   const sending = useRef("");
-  const personal = useMemo(() => identity ? readPersonalMacros(key) : [], [key, identity, version]);
-  const entries = useMemo(() => seat ? [...personal, ...seat.entries] : [], [personal, seat]);
+  const library = useMemo(() => identity ? personalLibrary(key) : undefined, [key, identity, version]);
+  const entries = useMemo(() => seat && library ? [...library.entries, ...seat.entries] : [], [library, seat]);
   useEffect(() => {
     setLaunch((current) => current?.identity === identity ? current : undefined);
     if (!identity) return;
@@ -224,6 +224,14 @@ export function useDiceMacros(options: MacroOptions) {
         hotbarPrefix={hotbarStoragePrefix(baseUrl, userId, campaignId)}
         selectedActorId={options.selectedActorId} entries={entries} canManage={seat.canManage}
         diceFormula={diceFormula} diceVisibility={diceVisibility} busy={pending === identity}
+        recovery={library?.blocked ? "blocked" : library?.damaged !== undefined ? {
+          raw: library.damaged,
+          repair: (reviewed) => {
+            assertCurrent();
+            repairPersonalLibrary(key, reviewed);
+            setVersion((value) => value + 1);
+          },
+        } : undefined}
         onRestore={(reviewed, additions) => {
           assertCurrent();
           addPersonalMacros(key, reviewed, additions);

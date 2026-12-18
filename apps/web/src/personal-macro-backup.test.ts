@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addPersonalMacros, personalLimit, readPersonalMacros, updatePersonalMacros, type MacroEntry } from "./dice-macro-state.js";
+import { addPersonalMacros, personalLibrary, personalLimit, readPersonalMacros, repairPersonalLibrary, updatePersonalMacros, type MacroEntry } from "./dice-macro-state.js";
 import { personalMacroBackup, readMacroBackup, reviewMacroBackup } from "./personal-macro-backup.js";
 
 const entry: MacroEntry = {
@@ -67,5 +67,34 @@ describe("personal macro files", () => {
     storage.set("local", JSON.stringify([entry, null]));
     expect(() => addPersonalMacros("local", original, [entry])).toThrow("unreadable");
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("preserves unsupported or unreadable files and repairs only an exact reviewed copy", () => {
+    const { write, storage } = setup();
+    for (const damaged of ["", "{", "null", '{"version":99}', JSON.stringify([entry, entry])]) {
+      storage.set("local", damaged);
+      expect(personalLibrary("local").damaged).toBe(damaged);
+      expect(() => addPersonalMacros("local", [], [entry])).toThrow("repair");
+      expect(() => updatePersonalMacros("local", undefined, entry)).toThrow("repair");
+      storage.set("local", damaged + " ");
+      expect(() => repairPersonalLibrary("local", damaged)).toThrow("changed");
+    }
+    expect(write).not.toHaveBeenCalled();
+    storage.set("local", "{");
+    repairPersonalLibrary("local", "{");
+    expect(personalLibrary("local")).toEqual({ entries: [] });
+    expect(() => repairPersonalLibrary("local", "{")).toThrow("changed");
+  });
+
+  it("does not report success when storage drops a save, import or repair", () => {
+    const { write, storage } = setup();
+    write.mockImplementation(() => storage);
+    expect(() => updatePersonalMacros("local", undefined, entry)).toThrow("could not save");
+    expect(() => addPersonalMacros("local", [], [entry])).toThrow("could not save");
+    storage.set("local", "malformed");
+    expect(() => repairPersonalLibrary("local", "malformed")).toThrow("could not save");
+    expect(storage.get("local")).toBe("malformed");
+    vi.stubGlobal("localStorage", undefined);
+    expect(personalLibrary("local")).toEqual({ entries: [], blocked: true });
   });
 });

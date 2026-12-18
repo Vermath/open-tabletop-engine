@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { DiceMacroEditor } from "./dice-macro-editor.js";
 import { DiceMacroInvite } from "./dice-macro-invite.js";
 import { DiceMacroReview } from "./dice-macro-review.js";
-import { PersonalMacroFiles, type RestoreMacros } from "./personal-macro-files.js";
+import { PersonalMacroFiles, type MacroRecovery, type RestoreMacros } from "./personal-macro-files.js";
 import {
   findMacro, invitedMacro, macroKey, macroPin, macroReference, macroVisibility, privateMacro, publicCampaignMacro, validMacroDraft,
   type MacroDraft, type MacroEntry, type MacroReference, type MacroRoll, type MacroScreen, type MacroUpdate,
@@ -17,6 +17,7 @@ import "./dice-macro.css";
 
 interface PanelProps {
   draftKey?: string;
+  recovery?: MacroRecovery;
   invitation?: ChatMessage;
   onInvite?(entry: MacroEntry, prompt: string): Promise<void>;
   start: MacroScreen;
@@ -51,8 +52,8 @@ function PinPicker({ prefix, onChoose }: { prefix: string; onChoose(index: numbe
   </div>;
 }
 
-function Library({ entries, onRestore, hotbarPrefix, canManage, onInvite, diceVisibility, diceFormula, navigate, notify, initialQuery }: Pick<PanelProps,
-  "entries" | "onRestore" | "hotbarPrefix" | "canManage" | "onInvite" | "diceVisibility" | "diceFormula"> & {
+function Library({ entries, onRestore, recovery, hotbarPrefix, canManage, onInvite, diceVisibility, diceFormula, navigate, notify, initialQuery }: Pick<PanelProps,
+  "entries" | "onRestore" | "recovery" | "hotbarPrefix" | "canManage" | "onInvite" | "diceVisibility" | "diceFormula"> & {
   navigate(screen: MacroScreen): void;
   notify(message: string): void;
   initialQuery?: string;
@@ -74,7 +75,7 @@ function Library({ entries, onRestore, hotbarPrefix, canManage, onInvite, diceVi
       <button type="button" className="primary-button" onClick={() => edit()}><Plus size={15} aria-hidden="true" /> New macro</button>
     </div>
     <p>Review a roll here or pin it for quick use. Hotbar rolls ask for any missing inputs.</p>
-    <PersonalMacroFiles entries={entries} restore={onRestore} done={() => setQuery("")} />
+    <PersonalMacroFiles entries={entries} restore={onRestore} recovery={recovery} done={() => setQuery("")} />
     {!matches.length && <p>{entries.length ? "No matching macros." : "Save your favorite dice formula or add a character field and a prompt."}</p>}
     {(["device", "campaign"] as const).map((scope) => {
       const items = matches.filter((entry) => entry.scope === scope);
@@ -128,6 +129,7 @@ export function DiceMacroPanel(props: PanelProps) {
   const [edits, setEdits, device] = useDeviceDraft<MacroDraft | undefined>(draftKey, undefined, valid,
     (value) => valid(value) ? value : undefined);
   const [discard, setDiscard] = useState<"close" | "back">();
+  const [draftMissing, setDraftMissing] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const source = screen.kind !== "library" ? screen.source : undefined;
@@ -157,6 +159,7 @@ export function DiceMacroPanel(props: PanelProps) {
   function navigate(next: MacroScreen, message = "") {
     if (!draftKey) setEdits(undefined);
     setDiscard(undefined);
+    setDraftMissing(false);
     setError("");
     setStatus(message);
     setScreen(next);
@@ -164,6 +167,11 @@ export function DiceMacroPanel(props: PanelProps) {
   function leave(destination: "close" | "back", decision?: "keep" | "discard") {
     if (props.busy) return;
     if (edits && !decision && (!stale || current)) return setDiscard(destination);
+    if (decision === "keep" && !device.hasStoredCopy()) {
+      setDiscard(undefined);
+      setDraftMissing(true);
+      return setError("The saved draft changed or storage is unavailable. Keep editing or copy your work before closing.");
+    }
     if (decision === "discard") device.reset(undefined);
     if (destination === "close") props.onClose();
     else navigate({ kind: "library" });
@@ -211,8 +219,8 @@ export function DiceMacroPanel(props: PanelProps) {
             await props.onInvite!(current, prompt);
             props.onClose();
           })} />}
-        {screen.kind === "edit" && <DeviceDraftNotice status={device.status} />}
-        {screen.kind === "edit" && <DiceMacroEditor {...props} screen={screen} edits={edits} onChange={(values) => { setEdits(values); setDiscard(undefined); setError(""); }}
+        {screen.kind === "edit" && !draftMissing && <DeviceDraftNotice status={device.status} />}
+        {screen.kind === "edit" && <DiceMacroEditor {...props} screen={screen} edits={edits} onChange={(values) => { setEdits(values); setDraftMissing(false); setDiscard(undefined); setError(""); }}
           onSave={(update) => void act(async () => {
             await props.onSave(update);
             if (draftKey) device.reset(undefined);
@@ -228,7 +236,7 @@ export function DiceMacroPanel(props: PanelProps) {
     {discard && <div className="macro-discard" role="alert">
       <p>Discard unsaved changes?</p>
       <button className="ghost-button" type="button" onClick={() => setDiscard(undefined)}>Keep editing</button>
-      {(device.status === "saved" || device.status === "restored") &&
+      {!draftMissing && (device.status === "saved" || device.status === "restored") &&
         <button className="ghost-button" type="button" onClick={() => leave(discard, "keep")}>Keep draft</button>}
       <button className="ghost-button" type="button" onClick={() => leave(discard, "discard")}>Discard</button>
     </div>}

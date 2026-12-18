@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { tableApi, tableSeat } from "./table-seats.js";
@@ -24,6 +25,50 @@ async function removeMacro(page: Page, name: string) {
     expect(removed.ok(), await removed.text()).toBe(true);
   }
 }
+
+test("repair preserves the original file and a missing draft cannot close a macro editor", async ({ page }, info) => {
+  test.slow();
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await tableSeat(page, "player");
+  await selectInspectorPanel(page, "Chat");
+  await launch(page);
+  const form = dialog(page);
+  const title = form.getByRole("textbox", { name: "Macro name", exact: true });
+  await button(page, "New macro").click();
+  await title.fill("Camp watch");
+  await form.getByRole("textbox", { name: "Formula", exact: true }).fill("2d6");
+  await button(page, "Save macro").click();
+  await expect(button(page, "Review Camp watch")).toBeVisible();
+  const original = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => name.startsWith("otte:personalMacros:1:"))!;
+    const value = JSON.stringify([...JSON.parse(localStorage.getItem(key)!), { damaged: "not a formula" }]);
+    localStorage.setItem(key, value);
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue: value, storageArea: localStorage }));
+    return value;
+  });
+  await expect(form).toContainText("Repair keeps 1 readable macro");
+  const download = page.waitForEvent("download");
+  await button(page, "Save original macro data").click();
+  expect(await readFile(await (await download).path(), "utf8")).toBe(original);
+  await expect(button(page, "Repair personal macros")).toBeDisabled();
+  await form.getByRole("checkbox", { name: /I have the original file/ }).check();
+  await capture(page, info, "macro-repair");
+  await button(page, "Repair personal macros").click();
+  await expect(form.getByText("Personal macro backups")).toBeVisible();
+  await expect(button(page, "Review Camp watch")).toBeVisible();
+
+  await button(page, "New macro").click();
+  await title.fill("Do not lose");
+  await button(page, "Close dice macros").click();
+  await expect(button(page, "Keep draft")).toBeVisible();
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => name.startsWith("otte:draft:macro:"))!;
+    localStorage.removeItem(key);
+  });
+  await button(page, "Keep draft").click();
+  await expect(form).toContainText("The saved draft changed");
+  await expect(title).toHaveValue("Do not lose");
+});
 
 test.describe("variable dice on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });

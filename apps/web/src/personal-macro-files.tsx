@@ -1,14 +1,44 @@
 import { useRef, useState } from "react";
 import { personalLimit, type MacroEntry, type MacroFields } from "./dice-macro-state.js";
 import { personalMacroBackup, readMacroBackup, reviewMacroBackup } from "./personal-macro-backup.js";
-import { downloadJson, errorMessage } from "./sheet-format.js";
+import { downloadBlob, downloadJson, errorMessage } from "./sheet-format.js";
 
 type Review = { current: MacroEntry[]; additions: MacroFields[]; skipped: number };
 export type RestoreMacros = (reviewed: MacroEntry[], additions: MacroFields[]) => void;
+export type MacroRecovery = "blocked" | { raw: string; repair(reviewed: string): void };
 
-export function PersonalMacroFiles({ entries, restore, done }: {
+function RecoverLibrary({ recovery, count }: { recovery: Exclude<MacroRecovery, "blocked">; count: number }) {
+  const [download, setDownload] = useState<string>();
+  const [confirmed, setConfirmed] = useState(false);
+  const [error, setError] = useState("");
+  const saved = download === recovery.raw;
+  return <section className="macro-form" aria-label="Recover personal macros">
+    <p role="alert">This device has unreadable macros. Saving and importing are paused. Repair keeps {count} readable {count === 1 ? "macro" : "macros"} and removes all other entries.</p>
+    <p>Save the original data first. It may include private text. Keep the unencrypted file somewhere safe.</p>
+    <button type="button" className="ghost-button" onClick={() => {
+      try {
+        downloadBlob("personal-macros-original.txt", new Blob([recovery.raw], { type: "text/plain;charset=utf-8" }));
+        setConfirmed(false);
+        setDownload(recovery.raw);
+        setError("");
+      } catch { setError("Your browser could not save the original file."); }
+    }}>Save original macro data</button>
+    {saved && <>
+      <label className="macro-confirm"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
+        I have the original file and want to remove unreadable entries.</label>
+      <button type="button" className="ghost-button" disabled={!confirmed} onClick={() => {
+        try { recovery.repair(recovery.raw); }
+        catch (cause) { setError(errorMessage(cause)); }
+      }}>{count ? "Repair personal macros" : "Start empty library"}</button>
+    </>}
+    {error && <p role="alert">{error}</p>}
+  </section>;
+}
+
+export function PersonalMacroFiles({ entries, restore, recovery, done }: {
   entries: MacroEntry[];
   restore: RestoreMacros;
+  recovery?: MacroRecovery;
   done(): void;
 }) {
   const personal = entries.filter((entry) => entry.scope === "device");
@@ -20,6 +50,8 @@ export function PersonalMacroFiles({ entries, restore, done }: {
   const [error, setError] = useState("");
   const available = personalLimit - personal.length;
   const ready = selected.length > 0 && selected.length <= available;
+  if (recovery === "blocked") return <p role="alert">Personal macros are unavailable. Check storage access in this browser.</p>;
+  if (recovery) return <RecoverLibrary recovery={recovery} count={personal.length} />;
 
   async function open(file: File) {
     setReview(undefined);
