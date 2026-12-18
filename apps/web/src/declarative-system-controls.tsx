@@ -10,6 +10,7 @@ export interface SystemManagementContext {
   campaign: Pick<Campaign, "id" | "updatedAt">;
   currentUserId: string;
   members?: CampaignMemberInfo[];
+  seat?: CampaignMemberInfo;
   canRegisterSystem: boolean;
   onChanged(actor?: Actor): Promise<void>;
   onOpenActorSheet(actor: Actor): void;

@@ -30,9 +30,13 @@ Use the arrow controls to move fields and rolls. Renaming or moving a field pres
 
 ## Save a draft
 
-**Download draft** saves a complete `.sheet.json` file once the design passes validation. If a draft has a problem, select the message at the bottom to jump back to the field or roll. The draft stays in memory while the Plugins panel remains mounted. Download before changing panels, switching accounts or campaigns, or reloading the page.
+Campaign managers who start with an example or a blank design get one automatic device draft per campaign and seat. Reopen **Sheet builder** to continue, including after a reload. Undo history, practice results and setup actions stay in memory. Links, incomplete numeric inputs and drafts above 64 KiB pause autosave and leave the last saved design in place. The editor shows when saving is unavailable or another tab changed the draft.
 
-**Open draft** reads a local UTF-8 file up to 64 KiB. You can keep your current design or replace it after the new file passes validation. Replacement clears the old undo history. Files contain the design and starting values. Sample rolls, temporary field edits and live characters stay out of the file.
+**System → Discard draft** removes this local design after confirmation. You can also clear it with the other unsent drafts in device storage. Publishing a version leaves the draft available for future edits. Device drafts use this browser profile, so on a shared computer download and discard your work before leaving.
+
+**Download draft** saves a complete `.sheet.json` file once the design passes validation. If a draft has a problem, select the message at the bottom to jump back to the field or roll. Seats without campaign management and file-based designs use memory only. Download before changing panels, switching accounts or campaigns, or reloading the page.
+
+**Open draft** reads a local UTF-8 file up to 64 KiB. You can keep your current design or replace it after the new file passes validation. Replacement clears the old undo history. Edits made to opened files stay out of device storage. Use **Close opened file** to return to any separate device draft. Files contain the design and starting values. Sample rolls, temporary field edits and live characters stay out of the file.
 
 The editor uses flat character fields and an empty gear schema. It accepts only the supported builder format and rejects additional properties, scripts and unsupported schemas. For other supported declarative packages, including nested fields and custom item data, use **Install rules manifest** in Plugins.
 

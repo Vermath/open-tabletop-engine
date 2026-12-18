@@ -1,4 +1,5 @@
 import type { DeclarativeSystemManifest, DeclarativeSystemRoll, SystemManifestIdentity } from "@open-tabletop/core";
+import { plainBuilderText } from "./builder-device-draft.js";
 import { checkSheet, safeKey, sheetDice, sheetLimits, type SheetDraft, type SheetField } from "./sheet-builder-model.js";
 
 const tooLarge = "Choose a sheet file of 64 KiB or less.";
@@ -58,7 +59,7 @@ function readRoll(value: unknown): DeclarativeSystemRoll {
   if (input.cost !== undefined) {
     const cost = record(input.cost);
     roll.cost = { path: path(cost.path), amount: number(cost.amount) };
-  }
+  } else if (Object.hasOwn(input, "cost")) roll.cost = undefined; // Editor just removed a cost.
   return roll;
 }
 
@@ -71,6 +72,33 @@ function exactShape(expected: unknown, actual: unknown): boolean {
   const candidate = record(actual);
   return Object.keys(expected).length === Object.keys(candidate).length &&
     Object.entries(expected).every(([key, item]) => Object.hasOwn(candidate, key) && exactShape(item, candidate[key]));
+}
+
+/** Unfinished designs can have missing labels and inconsistent limits.
+ * Validate storage shape and keys here. The normal review still runs before
+ * practice rolls, downloads or registration. */
+export function recoverableSheet(value: unknown): value is SheetDraft {
+  try {
+    const input = record(value);
+    const draft: SheetDraft = {
+      id: text(input.id), name: text(input.name), version: text(input.version),
+      fields: list(input.fields, sheetLimits.fields).map((item) => {
+        const field = record(item);
+        const [key] = path(field.path);
+        return readField(field, { [key]: field.schema }, { [key]: field.value });
+      }),
+      rolls: list(input.rolls, sheetLimits.rolls).map(readRoll),
+    };
+    if (!plainBuilderText(draft.id, 64) || !plainBuilderText(draft.name, 120) || !plainBuilderText(draft.version, 64)
+      || new Set(draft.fields.map(({ path }) => path[0])).size !== draft.fields.length
+      || new Set(draft.rolls.map(({ id }) => id)).size !== draft.rolls.length
+      || draft.rolls.some((roll) => !safeKey(roll.id) || !plainBuilderText(roll.label, 128))
+      || draft.fields.some((field) => !plainBuilderText(field.label, 128)
+        || (typeof field.value === "string" && !plainBuilderText(field.value, sheetLimits.text))
+        || (field.schema.type === "string" && field.schema.enum?.some((entry) => !plainBuilderText(entry, sheetLimits.text))))
+    ) return false;
+    return exactShape(draft, value) && new TextEncoder().encode(JSON.stringify(draft)).length <= sheetLimits.bytes;
+  } catch { return false; }
 }
 
 export function reopenSheet(json: string): SheetDraft {
