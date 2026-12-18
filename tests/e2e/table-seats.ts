@@ -81,3 +81,38 @@ export function sceneTab(page: Page, sceneName: string) {
 export function expectEmberTable(page: Page) {
   return expectCurrentCampaign(page, "The Ember Vault");
 }
+
+/** Isolate new membership, character and token fixtures from other demo journeys. */
+export async function temporaryCampaign(page: Page, name: string, defaultSystemId: string) {
+  await prepareTableSeat(page, "gm");
+  const headers = () => ({ "idempotency-key": crypto.randomUUID() });
+  const created = await page.request.post(tableApi + "/campaigns", {
+    headers: headers(), data: { name, defaultSystemId, starterContent: true },
+  });
+  await expect(created).toBeOK();
+  const { id } = await created.json() as { id: string };
+  const url = tableApi + "/campaigns/" + id;
+  return {
+    url,
+    live: "/#/c/" + id + "/live",
+    async remove() {
+      const current = await page.request.get(url);
+      await expect(current).toBeOK();
+      const { updatedAt } = await current.json();
+      await expect(await page.request.delete(url, { headers: headers(), params: { expectedUpdatedAt: updatedAt } })).toBeOK();
+    },
+  };
+}
+
+/** Remove only tokens created by this test, using each token's current revision. */
+export async function deleteTokenById(page: Page, tokenId: string, sceneId = "scn_vault_entry") {
+  const current = await page.request.get(tableApi + "/scenes/" + sceneId + "/tokens");
+  await expect(current).toBeOK();
+  const tokens = await current.json() as { id: string; updatedAt: string }[];
+  const token = tokens.find(item => item.id === tokenId);
+  if (!token) return;
+  const deleted = await page.request.delete(tableApi + "/tokens/" + token.id, {
+    headers: { "idempotency-key": crypto.randomUUID() }, params: { expectedUpdatedAt: token.updatedAt },
+  });
+  if (deleted.status() !== 404) await expect(deleted).toBeOK();
+}

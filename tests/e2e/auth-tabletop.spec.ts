@@ -1,4 +1,4 @@
-import { expectEmberTable, sceneTab } from "./table-seats.js";
+import { deleteTokenById, expectEmberTable, sceneTab } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
@@ -785,26 +785,6 @@ async function createSceneToken(page: Page, input: { name: string; x: number; y:
   );
 }
 
-async function deleteTokenById(page: Page, tokenId: string) {
-  await page.evaluate(
-    async ({ apiBaseUrl, tokenId }) => {
-      const tokenResponse = await fetch(`${apiBaseUrl}/api/v1/scenes/scn_vault_entry/tokens`, {
-        credentials: "include"
-      });
-      if (!tokenResponse.ok) throw new Error(await tokenResponse.text());
-      const token = ((await tokenResponse.json()) as Array<{ id: string; updatedAt: string }>).find((item) => item.id === tokenId);
-      if (!token) return;
-      const response = await fetch(`${apiBaseUrl}/api/v1/tokens/${tokenId}?expectedUpdatedAt=${encodeURIComponent(token.updatedAt)}`, {
-        method: "DELETE",
-        credentials: "include",
-        headers: { "idempotency-key": `e2e-token-delete:${crypto.randomUUID()}` }
-      });
-      if (!response.ok && response.status !== 404) throw new Error(await response.text());
-    },
-    { apiBaseUrl, tokenId }
-  );
-}
-
 async function deleteActorById(page: Page, actorId: string) {
   await page.evaluate(
     async ({ apiBaseUrl, actorId }) => {
@@ -1292,7 +1272,10 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(sceneStateComparison).toContainText("Token roster");
   await expect(sceneStateComparison).toContainText("No token roster drift");
   await expect(sceneStateComparison).toContainText("Background asset");
-  await page.getByRole("textbox", { name: "Scene search" }).fill("");
+  // Only operate on this source scene and its duplicate. Other tests create maps too.
+  await page.getByRole("textbox", { name: "Scene search" }).fill("Vault Entry");
+  await expect(sceneTab(page, "Vault Entry")).toBeVisible();
+  await expect(sceneTab(page, "Vault Entry Reorder")).toBeVisible();
   await page.getByRole("button", { name: "Select visible scenes" }).click();
   await expect(page.getByRole("status", { name: "Scene selection summary" })).toContainText("2 selected");
   await page.getByRole("textbox", { name: "Bulk scene folder" }).fill("prep/selected");
@@ -1856,8 +1839,9 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
     await openInspectorPanel(page, "Worlds");
     const worldAtlas = page.getByRole("region", { name: "World Atlas" });
     await expect(worldAtlas.getByRole("heading", { name: "Your worlds & scenes" })).toBeVisible();
+    // On a populated atlas only the summary is accessible until opened.
     const addWorld = worldAtlas.locator("details.lore-create-drawer").filter({
-      has: page.getByRole("textbox", { name: "New world name" })
+      has: page.getByText("Add a world", { exact: true }),
     });
     await openDetails(addWorld);
     await addWorld.getByRole("textbox", { name: "New world name" }).fill(worldName);
