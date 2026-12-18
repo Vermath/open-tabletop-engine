@@ -1,6 +1,7 @@
 import type { CardBack, CardDeck, CardDeckInput, CustomCard } from "@open-tabletop/core";
 import { Check, LockKeyhole, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
+import { downloadBlob } from "./browser-output.js";
 import type { CardDeckMutation } from "./card-deck-actions.js";
 import { CardArt, cardSymbols } from "./card-deck-art.js";
 import { CardPresetExport, CardPresetImport } from "./card-deck-import.js";
@@ -20,10 +21,11 @@ const omens: CustomCard[] = [
   { symbol: "crown", name: "The Crown", text: "An old promise comes due. Who made it?", copies: 1 },
 ];
 
-function CustomCards({ back, cards, total, update }: {
+function CustomCards({ back, cards, total, readOnly, update }: {
   back: CardBack;
   cards: CustomCard[];
   total: number;
+  readOnly: boolean;
   update(cards: CustomCard[], presetName?: string): void;
 }) {
   const [index, choose] = useState(0);
@@ -46,40 +48,46 @@ function CustomCards({ back, cards, total, update }: {
       <select aria-label="Edit card" value={index} onChange={(event) => choose(Number(event.target.value))}>
         {cards.map((item, i) => <option key={i} value={i}>{i + 1}. {item.name || "Untitled"} × {item.copies}{validCard(item) ? "" : " · incomplete"}</option>)}
       </select>
-      <button className="ghost-button" type="button" disabled={!validCard(card) || total >= maxCards} onClick={() => add([emptyCard])}><Plus size={15} /> Add card</button>
+      <button className="ghost-button" type="button" disabled={readOnly || !validCard(card) || total >= maxCards} onClick={() => add([emptyCard])}><Plus size={15} /> Add card</button>
     </div>
     <div className="deck-face-editor">
       <CardArt back={back} face={{ ...card, name: card.name || "Your card" }} />
-      <label>Card name<input value={card.name} maxLength={80} onChange={(event) => change({ name: event.target.value })} placeholder="The Key" /></label>
+      <label>Card name<input readOnly={readOnly} value={card.name} maxLength={80} onChange={(event) => change({ name: event.target.value })} placeholder="The Key" /></label>
       <div className="deck-line">
-        <label>Symbol<select value={card.symbol} onChange={(event) => change({ symbol: event.target.value as CustomCard["symbol"] })}>
+        <label>Symbol<select disabled={readOnly} value={card.symbol} onChange={(event) => change({ symbol: event.target.value as CustomCard["symbol"] })}>
           {cardSymbols.map((symbol) => <option key={symbol} value={symbol}>{symbol[0]!.toUpperCase() + symbol.slice(1)}</option>)}
         </select></label>
-        <label>Copies<input type="number" min="1" step="1" max={maxCards} value={card.copies || ""} onChange={(event) => change({ copies: Number(event.target.value) })} /></label>
+        <label>Copies<input type="number" min="1" step="1" max={maxCards} readOnly={readOnly} value={card.copies || ""} onChange={(event) => change({ copies: Number(event.target.value) })} /></label>
       </div>
     </div>
-    <label>Card text<textarea rows={2} maxLength={240} value={card.text ?? ""} onChange={(event) => change({ text: event.target.value })} placeholder="Effect or prompt (optional)" /></label>
+    <label>Card text<textarea rows={2} maxLength={240} readOnly={readOnly} value={card.text ?? ""} onChange={(event) => change({ text: event.target.value })} placeholder="Effect or prompt (optional)" /></label>
     <div className="deck-line">
-      {placeholder ? <>
+      {readOnly ? null : placeholder ? <>
         <button className="ghost-button" type="button" onClick={() => add(omens)}><Sparkles size={15} /> Use six omens</button>
         <button className="ghost-button" type="button" onClick={() => add(storyCards, true, "Stories by Lanternlight")}>Use story deck · 24</button>
       </>
         : <button className="ghost-button danger" type="button" onClick={remove}><Trash2 size={15} /> Remove card</button>}
       <span>{total} / {maxCards} cards</span>
     </div>
-    <CardPresetImport retained={placeholder ? 0 : total} add={add} />
+    <fieldset className="deck-flow" disabled={readOnly}>
+      <CardPresetImport retained={placeholder ? 0 : total} add={add} />
+    </fieldset>
   </div>;
 }
 
-function initialDeck(source?: CardDeck): CardDeckInput {
+export function initialDeck(source?: CardDeck): CardDeckInput {
+  const contents = source?.contents;
   return {
     name: source?.name ?? "Playing cards", visibility: source?.visibility ?? "public",
     allowPlayerDraw: source?.allowPlayerDraw ?? true, back: source?.back ?? "indigo",
-    contents: source?.contents ?? { kind: "standard", jokers: true },
+    contents: contents?.kind === "custom" ? {
+      kind: "custom",
+      cards: contents.cards.map(({ name, symbol, copies, text }) => ({ name, symbol, copies, ...(text !== undefined && { text }) })),
+    } : { kind: "standard", jokers: contents?.jokers ?? true },
   };
 }
 
-/** Only a new design is recoverable. Reject any play state or hidden fields. */
+/** Keep unfinished designs. Reject play state and hidden fields at every level. */
 export function validDeckDraft(value: unknown): value is CardDeckInput {
   const deck = value as CardDeckInput;
   if (typeof deck?.name !== "string" || deck.name.length > 80 || Object.keys(deck).length !== 5 ||
@@ -103,14 +111,14 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
   cancel(): void;
   submit(mutation: CardDeckMutation): Promise<boolean>;
 }) {
-  const device = useCollectionDraft(source ? undefined : draftKey, () => initialDeck(source), validDeckDraft);
+  const device = useCollectionDraft(draftKey, () => initialDeck(source), validDeckDraft, source);
   const { draft, pending } = device;
   const { name, visibility, allowPlayerDraw, back, contents } = draft;
   const { kind } = contents;
   const cards = contents.kind === "custom" ? contents.cards : [];
   const jokers = contents.kind === "standard" && contents.jokers;
   const alternate = useRef({ cards: [emptyCard], jokers: true });
-  const [deleting, confirmDelete] = useState(false);
+  const [deleteRequested, confirmDelete] = useState(false);
   function update(patch: Partial<CardDeckInput>) {
     device.setDraft({ ...draft, ...patch });
   }
@@ -125,49 +133,64 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
   }
   const total = kind === "custom" ? cards.reduce((sum, item) => sum + item.copies, 0) : jokers ? 54 : 52;
   const locked = source && (source.drawCount < source.size || !!source.scores?.length);
-  const stale = source && source.updatedAt !== latest?.updatedAt;
-  const invalid = !name.trim() || (kind === "custom" && (total > maxCards || !cards.every(validCard))) ||
-    (!source && (!draftKey || device.status === "conflict"));
-  async function save() {
-    if (busy || stale || invalid) return;
+  const stale = !!source && (device.stale || !latest?.contents || source.id !== latest.id ||
+    source.updatedAt !== latest.updatedAt || source.visibility !== latest.visibility);
+  const conflict = device.status === "conflict";
+  const readOnly = stale || (!!source && conflict);
+  const deleting = deleteRequested && !readOnly;
+  const blocked = busy || stale || conflict || (!source && !draftKey);
+  const invalid = !name.trim() || (kind === "custom" && (total > maxCards || !cards.every(validCard)));
+  async function commit(operation: "save" | "delete") {
+    if (blocked) return;
+    if (operation === "delete" && (!source || !deleting)) return;
+    if (operation === "save" && (deleting || invalid)) return;
     const input = { ...draft, name: name.trim() };
-    if (source) return submit({ kind: "action", deckId: source.id, expectedUpdatedAt: source.updatedAt, action: { type: "edit", input } });
+    if (source) {
+      if (!device.prepareEdit()) return;
+      const target = { deckId: source.id, expectedUpdatedAt: source.updatedAt };
+      const applied = await submit(operation === "delete" ? { kind: "delete", ...target }
+        : { kind: "action", ...target, action: { type: "edit", input } });
+      if (applied) device.discard();
+      return;
+    }
     const attempt = device.prepare();
     if (attempt && await submit({ kind: "create", input, creation: attempt.creation })) attempt.confirm();
   }
-  return <form className="deck-editor" onSubmit={(event) => { event.preventDefault(); if (!deleting) void save(); }}>
+  return <form className="deck-editor" onSubmit={(event) => { event.preventDefault(); void commit("save"); }}>
     <div className="deck-editor-fields">
       <fieldset className="deck-flow" disabled={busy || deleting || pending}>
-        <label>Deck name<input type="text" value={name} onChange={(event) => update({ name: event.target.value })} maxLength={80} required /></label>
+        <label>Deck name<input type="text" readOnly={readOnly} value={name} onChange={(event) => update({ name: event.target.value })} maxLength={80} required /></label>
         {device.status !== "idle" && <div className="deck-line">
           <DeviceDraftNotice status={device.status} />
-          {!pending && <button className="ghost-button" type="button" onClick={() => { device.discard(); cancel(); }}>Discard draft</button>}
+          {source && (readOnly || device.status === "failed") && <button className="ghost-button" type="button"
+            onClick={() => downloadBlob("card-deck-draft.json", new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" }))}>Download draft JSON</button>}
+          {!pending && !(source && conflict) && <button className="ghost-button" type="button" onClick={() => { device.discard(); cancel(); }}>Discard draft</button>}
         </div>}
         <div>
           <div className="deck-label">Card back</div>
           <div className="deck-backs" role="group" aria-label="Card back">
-            {(Object.keys(backNames) as CardBack[]).map((item) => <button key={item} type="button" aria-pressed={back === item} onClick={() => update({ back: item })}>
+            {(Object.keys(backNames) as CardBack[]).map((item) => <button key={item} type="button" disabled={readOnly} aria-pressed={back === item} onClick={() => update({ back: item })}>
               <CardArt back={item} /> {backNames[item]}
             </button>)}
           </div>
         </div>
         <label>Deck visibility
-          <select value={visibility} disabled={locked} onChange={(event) => update({ visibility: event.target.value as CardDeck["visibility"] })}>
+          <select value={visibility} disabled={locked || readOnly} onChange={(event) => update({ visibility: event.target.value as CardDeck["visibility"] })}>
             <option value="public">Whole table</option>
             <option value="gm_only">GMs only</option>
           </select>
         </label>
-        {visibility === "public" && <label className="deck-check"><input type="checkbox" checked={allowPlayerDraw} onChange={(event) => update({ allowPlayerDraw: event.target.checked })} /> Players can draw their own cards</label>}
+        {visibility === "public" && <label className="deck-check"><input type="checkbox" disabled={readOnly} checked={allowPlayerDraw} onChange={(event) => update({ allowPlayerDraw: event.target.checked })} /> Players can draw their own cards</label>}
         <p>{visibility === "public" ? "Plays and reveals appear in campaign chat. Hands are private, even from the GM." : "Only campaign managers can see this deck. Plays stay out of chat."}</p>
         <p>Campaign archives save the deck design. Import starts a freshly shuffled deck with empty hands.</p>
         {kind === "custom" && <CardPresetExport name={name} cards={cards} disabled={invalid} />}
       </fieldset>
-      <fieldset className="deck-flow deck-design" disabled={busy || locked || deleting || pending}>
+      <fieldset className="deck-flow deck-design" disabled={busy || (locked && !readOnly) || deleting || pending}>
         <div className="deck-options" role="group" aria-label="Deck type">
-          <button type="button" aria-pressed={kind === "standard"} onClick={() => switchDesign("standard")}>Playing cards</button>
-          <button type="button" aria-pressed={kind === "custom"} onClick={() => switchDesign("custom")}>Custom deck</button>
+          <button type="button" disabled={readOnly} aria-pressed={kind === "standard"} onClick={() => switchDesign("standard")}>Playing cards</button>
+          <button type="button" disabled={readOnly} aria-pressed={kind === "custom"} onClick={() => switchDesign("custom")}>Custom deck</button>
         </div>
-        {kind === "custom" ? <CustomCards back={back} cards={cards} total={total} update={(next, presetName) => {
+        {kind === "custom" ? <CustomCards back={back} cards={cards} total={total} readOnly={readOnly} update={(next, presetName) => {
           update({ name: !source && name === "Custom deck" && presetName ? presetName : name, contents: { kind: "custom", cards: next } });
         }} /> :
           <>
@@ -176,23 +199,25 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
               <CardArt back={back} face={{ suit: "spades", rank: "A", name: "Ace of Spades" }} />
               <CardArt back={back} face={{ suit: "hearts", rank: "K", name: "King of Hearts" }} />
             </div>
-            <label className="deck-check"><input type="checkbox" checked={jokers} onChange={(event) => update({ contents: { kind: "standard", jokers: event.target.checked } })} /> Include red and black jokers</label>
+            <label className="deck-check"><input type="checkbox" disabled={readOnly} checked={jokers} onChange={(event) => update({ contents: { kind: "standard", jokers: event.target.checked } })} /> Include red and black jokers</label>
             <p>{total} cards · Four suits, ace through king</p>
           </>}
         {locked && <p className="deck-warning"><LockKeyhole size={14} /> Recall all cards{source.scores?.length ? " and clear scores" : ""} to change the faces or visibility.</p>}
       </fieldset>
     </div>
     <footer className="deck-footer">
-      {pending && !busy && <CreateRecovery conflict={device.status === "conflict"} editAsNew={device.editAsNew} />}
-      {stale && <p role="alert">This deck changed while you were editing. Reopen the editor to review it before saving.</p>}
+      {pending && !busy && <CreateRecovery conflict={conflict} editAsNew={device.editAsNew} />}
+      {source && conflict ? <p role="alert">Download your work before reopening to review the other copy.</p>
+        : stale && <p role="alert">This deck changed. {latest && (latest.visibility === "public" ? "The live deck is public." : "The live deck is for GMs only.")} {device.status === "idle"
+          ? "Reopen to review it." : "Download any work you need, then discard this draft and reopen."}</p>}
       {deleting && source ? <>
         <p role="alert">Delete “{source.name}” and every card in play? Past chat messages stay in the campaign.</p>
         <button type="button" className="ghost-button" disabled={busy} onClick={() => confirmDelete(false)}>Keep deck</button>
-        <button type="button" className="ghost-button danger" disabled={busy || stale} onClick={() => submit({ kind: "delete", deckId: source.id, expectedUpdatedAt: source.updatedAt })}>Confirm deletion</button>
+        <button type="button" className="ghost-button danger" disabled={blocked} onClick={() => void commit("delete")}>Confirm deletion</button>
       </> : <>
-        {source && <button type="button" className="ghost-button danger" disabled={busy || stale} onClick={() => confirmDelete(true)}><Trash2 size={15} /> Delete deck</button>}
+        {source && <button type="button" className="ghost-button danger" disabled={blocked} onClick={() => confirmDelete(true)}><Trash2 size={15} /> Delete deck</button>}
         <button type="button" className="ghost-button" disabled={busy} onClick={cancel}>Cancel</button>
-        <button type="submit" className="primary-button" disabled={busy || stale || invalid}><Check size={16} /> {source ? "Save deck" : pending ? "Retry save" : "Create deck"}</button>
+        <button type="submit" className="primary-button" disabled={blocked || invalid}><Check size={16} /> {source ? "Save deck" : pending ? "Retry save" : "Create deck"}</button>
       </>}
     </footer>
   </form>;

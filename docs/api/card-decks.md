@@ -4,9 +4,15 @@ Open **Live Table → Chat → Card decks**. The badge counts cards in your hand
 
 This seat remembers your deck choice on this device. An active blind round opens first, followed by a trade that needs your choice. A missing deck or a change between **Whole table** and **GMs only** asks you to choose again. The picker stores only the deck ID and its visibility. The campaign database keeps hands, trades, table, draw order and scores.
 
-While building a **New deck**, you can close the editor and reopen it on the same device and seat to resume. The [device draft](chat-replies.md#recover-a-draft) saves the current design, including imported cards once you apply them. Switching to playing cards removes custom faces from the saved draft. Choose **Discard draft** to start over. **Create deck** saves the design in the campaign database and clears the draft after confirmation. Edits to an existing deck, private hands, scores and draw order never enter device drafts.
+## Resume a design
 
-If the connection drops during creation, reopen **New deck** and choose **Retry save**. The editor checks the original request without shuffling again or restoring a deleted deck. If the save never arrived, check the deck list first. Choose **Edit as new** to reuse the design for a separate deck. Keep the editor open if the browser reports that it could not save the draft.
+**New deck** and each **Edit deck** keep separate [device drafts](chat-replies.md#recover-a-draft) for this campaign and seat. Closing the editor, choosing **Cancel** or reloading keeps a saved draft. Reopen the same editor to resume. Drafts contain the current design, including imported cards once you apply them, and the original revision for edits. Switching to playing cards removes custom faces from the saved draft. Private hands, scores, trades and draw order stay out of drafts.
+
+**Create deck** and **Save deck** write to the campaign database. A confirmed save or deletion clears that draft. **Discard draft** drops your local changes without changing the campaign. If the browser cannot save a draft, keep the editor open until the campaign confirms your save.
+
+A play, deal or another GM’s edit changes the deck revision. You can still inspect your older draft, but saving or deleting from it is blocked. **Download draft JSON** keeps a reference copy, including unfinished cards. For reusable custom cards, export CSV or TSV. Choose **Discard draft** and reopen **Edit deck** to review the live design and visibility before reapplying changes. If another tab changed the device copy, download the work in this editor before closing and reopening to see that copy.
+
+If the connection drops during creation, reopen **New deck** and choose **Retry save**. The editor checks the original request without shuffling again or restoring a deleted deck. If the save never arrived, check the deck list first. Choose **Edit as new** to reuse the design for a separate deck.
 
 ## Run a game
 
