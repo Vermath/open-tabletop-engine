@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { apiChatExport, apiDelete, apiPatch, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { blankCanvasPost } from "./blank-canvas-demo.js";
 import { submitCardDeckMutation } from "./card-deck-actions.js";
-import { parseChatCommand } from "./chat-command.js";
+import { chatBodyError, parseChatCommand } from "./chat-command.js";
 import { inlineRollPreview } from "./chat-inline-roll.js";
 import type { ChatRailProps } from "./chat-rail.js";
 import { chatAudience } from "./chat-recipient.js";
@@ -210,6 +210,8 @@ export function useTableChat(options: TableChatOptions) {
     if (parsed.kind === "roll") {
       return send("chat-command", { kind: "roll", data: { campaignId, formula: parsed.formula, visibility: parsed.visibility, label: "Table roll" } });
     }
+    const problem = chatBodyError(parsed.body);
+    if (problem) return setStatus(problem);
     const audience = whisperTo
       ? chatAudience(parsed, snapshotRef.current.members, campaignId, currentUserId, replyTarget, whisperTo)
       : previewAudience ?? chatAudience(parsed, snapshotRef.current.members, campaignId, currentUserId);

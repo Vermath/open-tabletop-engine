@@ -342,6 +342,49 @@ describe("table chat actions", () => {
     expect(t.render().rail.command).toBe("");
   });
 
+  it("restores an oversized paste verbatim and validates the parsed body before handing it to the outbox", async () => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    const body = "x".repeat(4096);
+    const pasted = body + "y";
+    expect(t.draft(pasted).chatDraftStatus).toBe("saved");
+    hooks.values.length = 0;
+    expect(t.render().rail).toMatchObject({ command: pasted, chatDraftStatus: "restored" });
+    await t.render().rail.onSubmitCommand();
+    expect(t.post).not.toHaveBeenCalled();
+    expect(t.status).toHaveBeenCalledWith(expect.stringContaining("4096"));
+    expect(t.render().rail.command).toBe(pasted);
+    t.draft(body + "\n");
+    hooks.values.length = 0;
+    expect(t.render().rail.command).toBe(body + "\n");
+    await t.render().rail.onSubmitCommand();
+    expect(t.post.mock.calls[0]?.[0].data).toMatchObject({ body });
+    expect(memory.size).toBe(0);
+    await t.draft("/me " + body).onSubmitCommand();
+    expect(t.post.mock.calls[1]?.[0].data).toMatchObject({ body, type: "emote" });
+    await t.draft("/gm " + pasted).onSubmitCommand();
+    expect(t.post).toHaveBeenCalledTimes(2);
+    expect(memory.size).toBe(0);
+  });
+
+  it("keeps edits over the device limit in memory, resumes saving and still clears the copy on a private command", () => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    const text = "p".repeat(20_001);
+    t.draft("Earlier draft");
+    const previous = [...memory.values()];
+    expect(t.draft(text)).toMatchObject({ command: text, chatDraftStatus: "failed" });
+    expect([...memory.values()]).toEqual(previous);
+    expect(t.draft(text.slice(1)).chatDraftStatus).toBe("saved");
+    hooks.values.length = 0;
+    expect(t.render().rail.command).toBe(text.slice(1));
+    t.draft(text);
+    t.draft("/gm " + text);
+    expect(memory.size).toBe(0);
+    t.draft("Sensitive");
+    expect(memory.size).toBe(0);
+  });
+
   it("never stores private text or restores replies as public after a reload", () => {
     const memory = deviceStorage();
     const t = table(false, true);

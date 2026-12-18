@@ -50,9 +50,11 @@ describe("this seat's drafts", () => {
     expect(plainDraft(plain)).toEqual(plain);
     expect(validChatDraft(plain, "c", "p")).toBe(true);
     expect(validChatDraft(plain, "c", "q")).toBe(false);
-    for (const command of ["/w Al secret", " /gm hidden", "text\n/gr 1d20", "/me watches", "/macro hello", "/r d6", " ", "a".repeat(4097)]) {
+    for (const command of ["/w Al secret", " /gm hidden", "text\n/gr 1d20", "/me watches", "/macro hello", "/r d6", " "]) {
       expect(plainDraft({ ...plain, command })).toBeUndefined();
     }
+    expect(validChatDraft({ ...plain, command: "a".repeat(20_000) }, "c", "p")).toBe(true);
+    expect(validChatDraft({ ...plain, command: "a".repeat(20_001) }, "c", "p")).toBe(false);
     for (const value of [null, 5, [], { ...plain, memoryOnly: true }, { ...plain, hidden: "Secret" }, { ...plain, replyId: "message" }]) {
       expect(validChatDraft(value, "c", "p")).toBe(false);
     }

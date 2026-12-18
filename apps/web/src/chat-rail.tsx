@@ -21,6 +21,7 @@ import { RollableTablesPanel } from "./rollable-tables-panel.js";
 import type { TableMutation } from "./rollable-table-actions.js";
 import type { MutateCardDeck } from "./card-deck-actions.js";
 import { ChatLogLauncher } from "./chat-log-launcher.js";
+import { chatBodyError, chatBodyLimit, chatDraftLimit, parseChatCommand } from "./chat-command.js";
 import { canReceiveWhisper, chatMemberNames, whisperNames, type ChatAudience } from "./chat-recipient.js";
 import type { WhisperSettings } from "./chat-whisper-dialog.js";
 import { ChatSpeakerPicker, type ChatVoiceProps } from "./chat-speaker.js";
@@ -607,6 +608,7 @@ export function ChatComposer(props: ComposerProps) {
   const inlineHint = useId();
   const speakerHint = useId();
   const commandHint = useId();
+  const lengthHint = useId();
   const messageInput = useRef<HTMLTextAreaElement>(null);
   const { speaker, speakerOptions, onSpeakAs } = props;
   const canChoose = Boolean(onSpeakAs && speakerOptions?.length);
@@ -620,7 +622,15 @@ export function ChatComposer(props: ComposerProps) {
   const choosing = Boolean(choosingWhisper && whisper);
   const privateDraft = Boolean(replyAudience && props.command.trim());
   const clearing = privateDraft && confirmClear;
-  const blocked = Boolean((replyAudience && "error" in replyAudience) || (commandAudience && "error" in commandAudience)) || clearing || picking || choosing || Boolean(speaker?.error);
+  const bodyProblem = useMemo(() => {
+    if (props.command.length <= chatBodyLimit) return;
+    const parsed = parseChatCommand(props.command);
+    return parsed?.kind === "chat" ? chatBodyError(parsed.body) : undefined;
+  }, [props.command]);
+  const tooLargeToSave = props.chatDraftStatus === "failed" && props.command.length > chatDraftLimit;
+  const lengthNotice = tooLargeToSave
+    ? `Over ${formatNumber(chatDraftLimit)} characters. Latest edits are only in this tab. ${bodyProblem ?? ""}` : bodyProblem;
+  const blocked = Boolean(bodyProblem || (replyAudience && "error" in replyAudience) || (commandAudience && "error" in commandAudience)) || clearing || picking || choosing || Boolean(speaker?.error);
   const audienceLabel = (audience: Exclude<ChatAudience, { error: string }>) => {
     if (audience.visibility === "public") return "Everyone";
     if (audience.visibility === "whisper") return "Whisper to " + whisperNames(audience.recipientUserIds, props.memberNames) + " · Moderators can read";
@@ -642,7 +652,7 @@ export function ChatComposer(props: ComposerProps) {
     ? "Include [[1d20+2]] to preview a roll for these recipients. Ctrl+Enter rolls and sends."
     : "Include [[1d20+2]] to preview a roll. Ctrl+Enter rolls and sends. Use /gm secret for the GMs or /w player message to whisper.";
   const hint = [replyTarget || notice ? replyHint : "", preview ? inlineHint : "", speaker && !picking ? speakerHint : "",
-    showAudience ? audienceHint : "", props.command ? "" : commandHint].filter(Boolean).join(" ");
+    showAudience ? audienceHint : "", lengthNotice ? lengthHint : "", props.command ? "" : commandHint].filter(Boolean).join(" ");
   const sending = submitStatus === "Sending...";
   const submit = async (mode?: "inline") => {
     if (blocked || sending || (mode && (!preview || "error" in preview))) return;
@@ -706,6 +716,7 @@ export function ChatComposer(props: ComposerProps) {
           id={props.inputId}
           aria-label="Chat message"
           aria-describedby={hint || undefined}
+          aria-invalid={bodyProblem ? true : undefined}
           value={props.command}
           placeholder={whisper?.selected ? "Whisper…" : "Message…"}
           title={props.command ? undefined : commandHelp}
@@ -722,6 +733,7 @@ export function ChatComposer(props: ComposerProps) {
         </button>
       </div>
       {submitStatus && <p className="chat-action-status" role="alert">{submitStatus}</p>}
+      {lengthNotice && <p className="chat-draft-status" role="status" id={lengthHint}>{lengthNotice}</p>}
       {showAudience && <p className="chat-draft-status" role="status" id={audienceHint}>{draftHint}</p>}
       {preview ? (
         <div className="chat-inline-preview">
@@ -732,7 +744,7 @@ export function ChatComposer(props: ComposerProps) {
           {!("error" in preview) && <button type="button" className="ghost-button small" aria-keyshortcuts="Control+Enter"
             disabled={sending} onClick={() => void submit("inline")}><Dices size={14} aria-hidden="true" /> Roll and send</button>}
         </div>
-      ) : speaker || picking || showAudience ? null
+      ) : speaker || picking || showAudience || tooLargeToSave ? null
         : draftHint && props.chatDraftStatus !== "saved" ? <p className="chat-draft-status" role="status">{draftHint}</p>
         : <p className="chat-command-reference">{draftHint || "/roll /r /gmroll /gm /w /me /ooc /macro"}</p>}
     </form>

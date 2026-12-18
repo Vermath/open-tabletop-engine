@@ -38,6 +38,26 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("table outbox", () => {
+  it("rejects an oversized chat body before offline queueing or online transmission and preserves old drafts", async () => {
+    const { instance, state, send } = harness();
+    const tab = instance();
+    const oversized: OutboundAction = { kind: "chat", data: {
+      campaignId: "c", body: "a".repeat(4097), type: "plain", recipientUserIds: [], visibility: "public",
+    } };
+    await expect(tab.post(oversized, options("offline"))).rejects.toThrow("4096");
+    state.online = true;
+    await expect(tab.post(oversized, options("online"))).rejects.toThrow("4096");
+    expect(tab.snapshot().items).toEqual([]);
+    expect(memory.size).toBe(0);
+    const old = { ...oversized, ...options("previous"), userId: "player", queuedAt: Date.now() };
+    expect(storeOutbox("c", "player", [old], binding)).toBe(true);
+    const restored = instance();
+    await restored.retry();
+    expect(restored.snapshot().error).toContain("Copy the text");
+    expect(loadOutbox("c", "player", binding)).toEqual([old]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("binds new posts to a live seat, including role and issue time, across reloads", async () => {
     const { instance, state, send } = harness();
     await instance().post(whisper, options("private"));

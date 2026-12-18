@@ -35,6 +35,22 @@ it("offers a distinct roll action, audience and keyboard hint only for valid bra
   expect(invalid).toContain("Enter sends text");
 });
 
+it("keeps oversized text editable, explains recovery and blocks literal and inline sends until shortened", () => {
+  const composer = (command: string, failed = false) => renderToStaticMarkup(<ChatComposer
+    command={command} setCommand={() => {}} currentUserId={seat.userId} onSubmitCommand={async () => {}} onClearReply={() => {}}
+    chatDraftStatus={failed ? "failed" : "saved"} memberNames={new Map()}
+    inlinePreview={command.includes("[[") ? inlineRollPreview(command, { visibility: "public", recipientUserIds: [] }) : undefined} />);
+  const body = "a".repeat(4096);
+  const oversized = composer(body + "[[d6]]");
+  expect(oversized).toContain("Shorten your message to 4096");
+  expect(oversized).toContain('aria-invalid="true"');
+  expect(oversized).toContain(body + "[[d6]]");
+  expect(oversized).not.toContain("Roll and send");
+  expect(oversized).toMatch(/aria-label="Send chat command"[^>]*disabled/);
+  expect(composer(body + "\n")).not.toContain("Shorten your message");
+  expect(composer("b".repeat(20_001), true)).toContain("Latest edits are only in this tab");
+});
+
 it("emphasizes only the recorded number in a correctly linked result", () => {
   const card = renderToStaticMarkup(<RollMessageCard campaignId={seat.campaignId} message={message} roll={roll} />);
   expect(card).toContain("Lights <strong>17</strong> candles.");

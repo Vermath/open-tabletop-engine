@@ -1,4 +1,5 @@
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
+import { chatBodyError } from "./chat-command.js";
 import { openOutbox, outboxLimit, outboxMaxAge, validOutboxSeatKey, type OutboundAction, type PendingPost } from "./table-outbox-store.js";
 
 export interface OutboxView {
@@ -94,6 +95,12 @@ export function createTableOutbox(campaignId: string, userId: string, seatKey: s
           update({ error: "This action is over a day old. Remove it and send a fresh one if it still applies." });
           break;
         }
+        // Preserve older queued text for copying even if the server can't accept it.
+        const problem = item.kind === "chat" && chatBodyError(item.data.body);
+        if (problem) {
+          update({ error: problem + " Copy the text before removing this action." });
+          break;
+        }
         if (!checkpoint(0)) {
           update({ error: "The saved outbox changed or storage is blocked. Nothing was sent. Check storage and reopen the table." });
           break;
@@ -138,6 +145,8 @@ export function createTableOutbox(campaignId: string, userId: string, seatKey: s
     if (action.data.campaignId !== campaignId || !current()) throw new Error("The table changed. Reopen chat and try again.");
     const item: PendingPost = { ...action, userId, idempotencyKey: options.idempotencyKey, queuedAt: Date.now() };
     if (!transport.allowed(item)) throw new Error("This seat no longer has permission for that action.");
+    const problem = item.kind === "chat" && chatBodyError(item.data.body);
+    if (problem) throw new Error(problem);
     const signal = controller.signal;
     if (transport.online() && !view.items.length) {
       try {

@@ -2,9 +2,10 @@ import type { ChatSpeaker, DiceRoll } from "@open-tabletop/core";
 import { parseFormula } from "@open-tabletop/dice-engine";
 import { useMemo } from "react";
 import type { CampaignMemberInfo } from "./api.js";
+import { chatDraftLimit } from "./chat-command.js";
 import { useDevicePreference } from "./device-preference.js";
 import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "./table-seat.js";
-import { useDeviceDraft } from "./use-device-draft.js";
+import { keepSavedDraft, useDeviceDraft } from "./use-device-draft.js";
 
 type DraftKind = "chat" | "dice" | "deck" | "table" | "macro";
 
@@ -35,15 +36,16 @@ export interface ChatDraft {
 }
 
 // Never restore a reply without its audience, or resolve an old whisper against a new roster.
-export function plainDraft(draft: ChatDraft) {
+export function plainDraft(draft: ChatDraft): ChatDraft | typeof keepSavedDraft | undefined {
   if (draft.memoryOnly || draft.speakAs || draft.whisperTo !== undefined || draft.replyId !== "" || typeof draft.command !== "string" || !draft.command.trim()
-    || draft.command.length > 4096 || /^\s*\//m.test(draft.command)) return;
+    || /^\s*\//m.test(draft.command)) return;
+  if (draft.command.length > chatDraftLimit) return keepSavedDraft;
   return { campaignId: draft.campaignId, currentUserId: draft.currentUserId, command: draft.command, replyId: "" };
 }
 
 export function validChatDraft(value: unknown, campaignId: string, userId: string): value is ChatDraft {
   const draft = value as ChatDraft;
-  return draft?.campaignId === campaignId && draft.currentUserId === userId && Object.keys(draft).length === 4 && Boolean(plainDraft(draft));
+  return draft?.campaignId === campaignId && draft.currentUserId === userId && Object.keys(draft).length === 4 && typeof plainDraft(draft) === "object";
 }
 
 interface DiceTray { formula: string; visibility: "public" | "gm_only" }

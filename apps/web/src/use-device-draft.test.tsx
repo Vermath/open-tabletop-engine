@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { localDraftKey, readLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
-import { createDeviceDraft, DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { createDeviceDraft, DeviceDraftNotice, keepSavedDraft, useDeviceDraft } from "./use-device-draft.js";
 
 const key = localDraftKey("test", "one", "campaign");
 const values = new Map<string, string>();
@@ -50,6 +50,19 @@ it("can project or erase persisted data without mutating the working copy", () =
   editor.setValue("/private");
   expect(values.size).toBe(0);
   expect(editor.snapshot()).toEqual({ value: "/private", status: "idle" });
+});
+
+it("retains the saved copy during oversized edits and checks for conflicts when saving resumes", () => {
+  const editor = createDeviceDraft<string>(key, "", valid, text => text.length > 100 ? keepSavedDraft : text);
+  editor.setValue("First");
+  const paste = "x".repeat(101);
+  editor.setValue(paste);
+  expect(editor.snapshot()).toEqual({ value: paste, status: "failed" });
+  expect(readLocalDraft(key)).toBe("First");
+  writeLocalDraft(key, "Other tab");
+  editor.setValue("Shortened");
+  expect(editor.snapshot().status).toBe("conflict");
+  expect(readLocalDraft(key)).toBe("Other tab");
 });
 
 it("does not overwrite another tab, clear a later edit, or erase a draft after stale success", () => {

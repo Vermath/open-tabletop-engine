@@ -42,6 +42,8 @@ Check the exact name and audience in the preview before sending. Everyone who ca
 
 Unsent plain public text returns after a reload on the same device, account, campaign and seat. Check the restored text before sending. Opening chat never posts a draft or rolls bracketed dice. Clearing the text or sending it removes the saved draft.
 
+Messages can contain up to 4,096 characters after chat commands and surrounding whitespace are removed. Plain public drafts save up to 20,000 characters, including whitespace. If you paste more, the editor keeps the full text in this tab and leaves the last device copy intact. Shorten it before closing the tab to resume autosave. Oversized messages stay out of the outbox.
+
 Replies, slash commands, whispers and GM notes stay in the open editor until you send or clear them. Adding a reply or command removes the public draft from device storage. Even if you then remove a private command prefix, the text stays in memory until you clear or send it. Confirm the named recipients again before sending. The outbox separately protects explicit sends during a connection loss.
 
 The dice tray remembers its selected audience and last valid numeric expression together. Commands, unresolved sheet references and invalid expressions reopen with an empty formula. Sent chat and recorded rolls are stored in the campaign database and filtered for each reader.
