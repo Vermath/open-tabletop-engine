@@ -24,7 +24,8 @@ async function studio(page: Page) {
   await selectInspectorPanel(page, "Plugins");
   await page.getByRole("button", { name: "Sheet builder", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Sheet builder", exact: true });
-  await expect(dialog).toBeVisible();
+  // The first launch fetches the editor separately from the Plugins panel.
+  await expect(dialog).toBeVisible({ timeout: 15_000 });
   return {
     dialog,
     button: (name: string) => dialog.getByRole("button", { name, exact: true }),
