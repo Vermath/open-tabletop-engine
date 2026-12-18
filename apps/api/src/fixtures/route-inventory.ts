@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 // One reviewed inventory for all source-based route contracts. Each pair gives
 // the expected non-AI GET and mutation counts, including zero-route modules.
 const inventory = {
-  "app.ts": [98, 210],
+  "app.ts": [92, 202],
+  "handout-routes.ts": [2, 4],
+  "journal-routes.ts": [4, 4],
   "campaign-world-routes.ts": [4, 10],
   "admin-asset-routes.ts": [2, 4],
   "admin-identity-routes.ts": [5, 9],

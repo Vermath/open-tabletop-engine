@@ -21,3 +21,10 @@ export type RequireActiveOrganization = (
 export type RequireCampaignPermissionForUser = (
   store: StateStore, reply: FastifyReply, headers: Headers, userId: string, campaignId: string, permission: PermissionName
 ) => true | FastifyReply;
+
+/** Shared reads and writes for campaign journals and handouts. */
+export interface ContentRouteDependencies extends CampaignRouteDependencies {
+  currentUserId: CurrentUserId;
+  requireUser: RequireUser;
+  requireCampaignActiveOrganization: RequireActiveOrganization;
+}

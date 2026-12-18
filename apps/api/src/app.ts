@@ -1,3 +1,5 @@
+import { registerJournalRoutes } from "./journal-routes.js";
+import { registerHandoutRoutes } from "./handout-routes.js";
 import {
   canCampaign,
   campaignMemberUserIds,
@@ -136,12 +138,7 @@ import {
   type JobProgress,
   type JobStatus,
   type JobType,
-  type JournalBacklink,
-  type JournalCanonStatus,
-  type JournalEntityLink,
-  type JournalEntityType,
   type JournalEntry,
-  type JournalEntryRevision,
   type LightSource,
   type MapAsset,
   type MessageType,
@@ -433,7 +430,7 @@ import { containsForegroundData, foregroundContains, foregroundFitsScene, prepar
 import { canManageMemory, configureMemory, memoryForScene, memorySeat, projectMemory, rememberSight, resetChangedSurface } from "./scene-memory.js";
 import { fitsLevelArea, levelOffers, seatFloors } from "./scene-levels.js";
 import { applyLevelCommand } from "./scene-level-mutations.js";
-import { detachMapPins, editMapPin, mapPinAccessMayChange, projectMapPins } from "./scene-map-pins.js";
+import { editMapPin, mapPinAccessMayChange, projectMapPins } from "./scene-map-pins.js";
 import { commitPreparedSceneDuplication, prepareSceneDuplication, sceneDuplicationPreview, SceneDuplicationError } from "./scene-duplication.js";
 import {
   commitPreparedTokenMoveBatchCommand,
@@ -725,14 +722,6 @@ type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregr
 type TokenPatchBody = Partial<Pick<Token, "actorId" | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked" | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "imageAssetId" | "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds" | "metadata">> & { brightVisionRadius?: number | null; dimVisionRadius?: number | null; expectedUpdatedAt?: unknown };
 type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type ItemPatchBody = Omit<Partial<Item>, "actorId" | "worldId"> & { actorId?: string | null; worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
-type JournalEntryCreateBody = Partial<Pick<JournalEntry, "kind" | "title" | "body" | "visibility" | "visibleToUserIds" | "visibleToActorIds" | "tags" | "links">> & { worldId?: string | null; parentId?: string | null; expectedCampaignUpdatedAt?: unknown };
-type JournalEntryPatchBody = Partial<Pick<JournalEntry, "kind" | "title" | "body" | "visibility" | "visibleToUserIds" | "visibleToActorIds" | "tags" | "links">> & { worldId?: string | null; parentId?: string | null; expectedUpdatedAt?: string };
-interface JournalCanonReviewBody {
-  status?: unknown;
-  note?: unknown;
-  expectedUpdatedAt?: unknown;
-}
-type HandoutPatchBody = Partial<Pick<Handout, "title" | "body" | "visibility" | "visibleToUserIds" | "visibleToActorIds" | "assetIds" | "tags" | "readByUserIds">> & { worldId?: string | null; expectedUpdatedAt?: string };
 type EncounterPatchBody = Partial<Pick<Encounter, "name" | "summary" | "tokenIds" | "difficulty" | "systemId" | "partyActorIds" | "threats">> & { worldId?: string | null };
 type AiMemoryPatchBody = Partial<Pick<AiMemoryFact, "text" | "type" | "visibility" | "sourceIds" | "source" | "createdBy">> & { worldId?: string | null; subject?: string | null; confidence?: number | null; status?: AiMemoryFactStatus; expectedUpdatedAt: string };
 interface StructuredSessionRecap {
@@ -921,7 +910,6 @@ const CHAT_MESSAGE_BODY_MAX_LENGTH = apiContractPolicy.chat.messageBodyMaxLength
 const CHAT_MESSAGE_BODY_VALIDATION_MESSAGE = `Chat message body must be a non-empty string up to ${CHAT_MESSAGE_BODY_MAX_LENGTH} characters`;
 const CHAT_MESSAGE_TYPES = ["plain", "emote", "whisper", "roll", "system", "gm", "ooc", "ai", "plugin"] as const satisfies readonly MessageType[];
 const CHAT_MESSAGE_VISIBILITIES = ["public", "gm_only", "whisper"] as const satisfies readonly ChatMessage["visibility"][];
-const VISIBILITIES = ["gm_only", "public", "specific_players", "specific_characters"] as const satisfies readonly Visibility[];
 const AI_MEMORY_TYPES = ["canon_fact", "rumor", "secret", "npc_profile", "location_profile", "faction_profile", "quest_hook", "unresolved_thread", "character_goal", "session_summary", "timeline_event", "retconned_fact", "ai_suggestion"] as const satisfies readonly AiMemoryFactType[];
 const AI_MEMORY_STATUSES = ["candidate", "approved", "rejected", "retconned"] as const satisfies readonly AiMemoryFactStatus[];
 const TRANSIENT_UNSEQUENCED_REALTIME_EVENTS = new Set<string>(apiContractPolicy.realtime.transientUnsequencedEventTypes);
@@ -6764,156 +6752,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { item, partyStash: stash, actor: actorPayloadForUser(store, userId, actor), loot: dnd5eLootData(item) };
   });
 
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/journal", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, request.params.campaignId, "journal.read");
-    if (allowed !== true) return allowed;
-    return store.state.journals.filter((item) => item.campaignId === request.params.campaignId && canReadJournalEntry(store, userId, item)).map((item) => journalPayloadForUser(store, userId, item));
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: JournalEntryCreateBody }>("/api/v1/campaigns/:campaignId/journal", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "journal.create");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Journal creation requires an Idempotency-Key header");
-    const normalized = normalizeJournalMutation(store, userId, request.params.campaignId, request.body ?? {}, { create: true });
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const value = normalized.value;
-    const entry = createTimestamped("jnl", { campaignId: request.params.campaignId, worldId: value.worldId ?? undefined, parentId: value.parentId ?? undefined, kind: value.kind ?? "entry", title: value.title ?? "New Journal Entry", body: value.body ?? "", visibility: value.visibility ?? "gm_only", visibleToUserIds: value.visibleToUserIds ?? [], visibleToActorIds: value.visibleToActorIds ?? [], tags: value.tags ?? [], links: value.links ?? [], revision: 1, revisions: [], canonStatus: value.kind === "folder" ? "draft" : "in_review", createdBy: userId, updatedBy: userId }) satisfies JournalEntry;
-    store.state.journals.push(entry);
-    appendServerAuditLog(store, userId, { campaignId: entry.campaignId, action: "journal.create", targetType: "journal", targetId: entry.id, after: journalAuditSnapshot(entry) });
-    store.save();
-    broadcast(createEvent({ campaignId: entry.campaignId, type: "journal.created", actorUserId: userId, targetId: entry.id, payload: entry }));
-    return journalPayloadForUser(store, userId, entry);
-  });
-
-  app.get<{ Params: { entryId: string } }>("/api/v1/journal/:entryId", async (request, reply) => {
-    const entry = store.state.journals.find((item) => item.id === request.params.entryId);
-    if (!entry) return notFound(reply, "Journal entry not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, entry.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canReadJournalEntry(store, userId, entry)) return notFound(reply, "Journal entry not found");
-    return journalPayloadForUser(store, userId, entry);
-  });
-
-  app.get<{ Params: { entryId: string } }>("/api/v1/journal/:entryId/backlinks", async (request, reply) => {
-    const entry = store.state.journals.find((item) => item.id === request.params.entryId);
-    if (!entry) return notFound(reply, "Journal entry not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, entry.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canReadJournalEntry(store, userId, entry)) return notFound(reply, "Journal entry not found");
-    const backlinks: JournalBacklink[] = store.state.journals.filter((source) => source.campaignId === entry.campaignId && source.id !== entry.id && canReadJournalEntry(store, userId, source)).flatMap((source) => (normalizeJournalEntry(source).links ?? []).filter((link) => link.targetType === "journal" && link.targetId === entry.id).map((link) => ({ sourceEntryId: source.id, sourceTitle: source.title, link })));
-    return { entryId: entry.id, backlinks };
-  });
-
-  app.get<{ Params: { entryId: string } }>("/api/v1/journal/:entryId/history", async (request, reply) => {
-    const entry = store.state.journals.find((item) => item.id === request.params.entryId);
-    if (!entry) return notFound(reply, "Journal entry not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, entry.campaignId, "journal.readSecret");
-    if (allowed !== true) return allowed;
-    const journal = normalizeJournalEntry(entry);
-    const current = journalRevisionSnapshot(journal, journal.updatedBy, journal.updatedAt);
-    return { entryId: journal.id, currentRevision: journal.revision ?? 1, revisions: [...(journal.revisions ?? []), current].sort((left, right) => right.revision - left.revision) };
-  });
-
-  app.patch<{ Params: { entryId: string }; Body: JournalEntryPatchBody }>("/api/v1/journal/:entryId", async (request, reply) => {
-    const entry = store.state.journals.find((item) => item.id === request.params.entryId);
-    if (!entry) return notFound(reply, "Journal entry not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, entry.campaignId, "journal.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Journal updates require an Idempotency-Key header");
-    const expectedUpdatedAt = normalizeNonEmptyString(request.body?.expectedUpdatedAt);
-    if (!expectedUpdatedAt || !Number.isFinite(Date.parse(expectedUpdatedAt))) {
-      return badRequest(reply, "expectedUpdatedAt must be a valid date-time");
-    }
-    if (expectedUpdatedAt !== entry.updatedAt) {
-      return staleWriteConflict(reply, { resourceType: "journal", resourceId: entry.id, expectedUpdatedAt, currentUpdatedAt: entry.updatedAt, current: journalPayloadForUser(store, userId, entry) });
-    }
-    const normalized = normalizeJournalMutation(store, userId, entry.campaignId, request.body ?? {}, { current: entry });
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const before = journalAuditSnapshot(entry);
-    const revision = journalRevisionSnapshot(entry, userId, entry.updatedAt);
-    const currentHistory = [...(normalizeJournalEntry(entry).revisions ?? [])];
-    Object.assign(entry, normalized.value, { updatedAt: nextRevisionTimestamp(entry.updatedAt), updatedBy: userId, revision: (entry.revision ?? 1) + 1, revisions: [...currentHistory, revision], ...(normalized.value.kind === "folder" || (normalized.value.kind === undefined && entry.kind === "folder") ? {} : { canonStatus: "in_review", canonReviewedBy: undefined, canonReviewedAt: undefined, canonReviewNote: undefined }) });
-    appendServerAuditLog(store, userId, { campaignId: entry.campaignId, action: "journal.update", targetType: "journal", targetId: entry.id, before, after: journalAuditSnapshot(entry) });
-    store.save();
-    broadcast(createEvent({ campaignId: entry.campaignId, type: "journal.updated", actorUserId: userId, targetId: entry.id, payload: entry }));
-    return journalPayloadForUser(store, userId, entry);
-  });
-
-  app.post<{ Params: { entryId: string }; Body: JournalCanonReviewBody }>("/api/v1/journal/:entryId/canon-review", async (request, reply) => {
-    const entry = store.state.journals.find((item) => item.id === request.params.entryId);
-    if (!entry) return notFound(reply, "Journal entry not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, entry.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Journal canon review requires an Idempotency-Key header");
-    const expectedUpdatedAt = normalizeNonEmptyString(request.body?.expectedUpdatedAt);
-    if (!expectedUpdatedAt || !Number.isFinite(Date.parse(expectedUpdatedAt))) return badRequest(reply, "expectedUpdatedAt must be a valid date-time");
-    if (expectedUpdatedAt !== entry.updatedAt) {
-      return staleWriteConflict(reply, { resourceType: "journal", resourceId: entry.id, expectedUpdatedAt, currentUpdatedAt: entry.updatedAt, current: journalPayloadForUser(store, userId, entry) });
-    }
-    if ((entry.kind ?? "entry") !== "entry") return badRequest(reply, "Only journal entries can be reviewed as campaign canon");
-    const status = normalizeJournalCanonStatus(request.body?.status);
-    if (!status) return badRequest(reply, "status must be draft, in_review, canonical, or rejected");
-    const note = request.body?.note;
-    if (note !== undefined && typeof note !== "string") return badRequest(reply, "note must be a string");
-    if (typeof note === "string" && note.length > 500) return badRequest(reply, "note must be 500 characters or fewer");
-    const before = journalAuditSnapshot(entry);
-    const revision = journalRevisionSnapshot(entry, userId, entry.updatedAt);
-    const reviewedAt = nextRevisionTimestamp(entry.updatedAt);
-    entry.revisions = [...(normalizeJournalEntry(entry).revisions ?? []), revision];
-    entry.revision = (entry.revision ?? 1) + 1;
-    entry.canonStatus = status;
-    entry.canonReviewedBy = userId;
-    entry.canonReviewedAt = reviewedAt;
-    entry.canonReviewNote = typeof note === "string" && note.trim() ? note.trim() : undefined;
-    entry.updatedBy = userId;
-    entry.updatedAt = reviewedAt;
-    appendServerAuditLog(store, userId, { campaignId: entry.campaignId, action: "journal.canonReview", targetType: "journal", targetId: entry.id, before, after: journalAuditSnapshot(entry) });
-    store.save();
-    broadcast(createEvent({ campaignId: entry.campaignId, type: "journal.updated", actorUserId: userId, targetId: entry.id, payload: entry }));
-    return journalPayloadForUser(store, userId, entry);
-  });
-
-  app.delete<{ Params: { entryId: string }; Querystring: { expectedUpdatedAt?: string } }>("/api/v1/journal/:entryId", async (request, reply) => {
-    const index = store.state.journals.findIndex((item) => item.id === request.params.entryId);
-    const entry = store.state.journals[index];
-    if (!entry) return notFound(reply, "Journal entry not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, entry.campaignId, "journal.delete");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Journal deletion requires an Idempotency-Key header");
-    const expectedUpdatedAt = normalizeNonEmptyString(request.query.expectedUpdatedAt);
-    if (!expectedUpdatedAt || !Number.isFinite(Date.parse(expectedUpdatedAt))) return badRequest(reply, "expectedUpdatedAt must be a valid date-time");
-    if (expectedUpdatedAt !== entry.updatedAt) {
-      return staleWriteConflict(reply, { resourceType: "journal", resourceId: entry.id, expectedUpdatedAt, currentUpdatedAt: entry.updatedAt, current: journalPayloadForUser(store, userId, entry) });
-    }
-    if (store.state.journals.some((child) => child.campaignId === entry.campaignId && child.parentId === entry.id)) {
-      return conflict(reply, "Move or delete this journal folder's children before deleting it");
-    }
-    if (store.state.journals.some((source) => source.campaignId === entry.campaignId && (source.links ?? []).some((link) => link.targetType === "journal" && link.targetId === entry.id))) {
-      return conflict(reply, "Remove journal backlinks before deleting this entry");
-    }
-    store.state.journals.splice(index, 1);
-    const pinScenes = detachMapPins(store.state, entry.campaignId, "journal", entry.id, nextRevisionTimestamp);
-    for (const session of store.state.campaignSessions) if (session.recapJournalId === entry.id) session.recapJournalId = undefined;
-    appendServerAuditLog(store, userId, { campaignId: entry.campaignId, action: "journal.delete", targetType: "journal", targetId: entry.id, before: journalAuditSnapshot(entry), after: { deleted: true } });
-    store.save();
-    for (const scene of pinScenes) broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", targetId: scene.id, payload: scene }));
-    broadcast(createEvent({ campaignId: entry.campaignId, type: "journal.deleted", actorUserId: userId, targetId: entry.id, payload: entry }));
-    return journalPayloadForUser(store, userId, entry);
+  registerJournalRoutes(app, {
+    store, broadcast, requireCampaignPermission, currentUserId, requireUser,
+    requireCampaignActiveOrganization, requireCampaignPermissionForUser
   });
 
   app.post<{ Params: { campaignId: string }; Body: PresentContentRequest }>("/api/v1/campaigns/:campaignId/presentations", async (request, reply) => {
@@ -6962,96 +6803,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { deliveredUserIds: [...delivered] };
   });
 
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/handouts", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "handout.read");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    return store.state.handouts.filter((handout) => handout.campaignId === request.params.campaignId && canReadHandout(store, userId, handout)).map((handout) => normalizeHandout(handout));
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: Partial<Handout> }>("/api/v1/campaigns/:campaignId/handouts", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "handout.create");
-    if (allowed !== true) return allowed;
-    const normalized = normalizeHandoutPatch(store, request.params.campaignId, request.body ?? {}, true);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const userId = currentUserId(store, request.headers)!;
-    const handout = normalizeHandout(createTimestamped("hnd", { campaignId: request.params.campaignId, title: normalized.value.title!, body: normalized.value.body!, visibility: normalized.value.visibility!, worldId: normalized.value.worldId, visibleToUserIds: normalized.value.visibleToUserIds ?? [], visibleToActorIds: normalized.value.visibleToActorIds ?? [], assetIds: normalized.value.assetIds ?? [], tags: normalized.value.tags ?? [], readByUserIds: normalized.value.readByUserIds ?? [], createdBy: userId, updatedBy: userId }) satisfies Handout);
-    store.state.handouts.push(handout);
-    const campaign = advanceCampaignAggregateRevision(store, handout.campaignId);
-    appendServerAuditLog(store, userId, { campaignId: handout.campaignId, action: "handout.create", targetType: "handout", targetId: handout.id, after: handout });
-    store.save();
-    broadcast(createEvent({ campaignId: handout.campaignId, type: "handout.created", actorUserId: userId, targetId: handout.id, payload: handout }));
-    if (campaign) broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    return handout;
-  });
-
-  app.get<{ Params: { handoutId: string } }>("/api/v1/handouts/:handoutId", async (request, reply) => {
-    const handout = store.state.handouts.find((item) => item.id === request.params.handoutId);
-    if (!handout) return notFound(reply, "Handout not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, handout.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canReadHandout(store, userId, handout)) return notFound(reply, "Handout not found");
-    return normalizeHandout(handout);
-  });
-
-  app.patch<{ Params: { handoutId: string }; Body: HandoutPatchBody }>("/api/v1/handouts/:handoutId", async (request, reply) => {
-    const index = store.state.handouts.findIndex((item) => item.id === request.params.handoutId);
-    const existing = store.state.handouts[index];
-    if (!existing) return notFound(reply, "Handout not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, existing.campaignId, "handout.update");
-    if (allowed !== true) return allowed;
-    if (request.body.expectedUpdatedAt !== undefined && request.body.expectedUpdatedAt !== existing.updatedAt) {
-      return conflict(reply, "Handout changed after this edit was opened. Reload it before saving.");
-    }
-    const normalized = normalizeHandoutPatch(store, existing.campaignId, request.body ?? {});
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const userId = currentUserId(store, request.headers)!;
-    const before = normalizeHandout(existing);
-    const updated = normalizeHandout({ ...existing, ...normalized.value, updatedBy: userId, updatedAt: nextRevisionTimestamp(existing.updatedAt) });
-    store.state.handouts[index] = updated;
-    appendServerAuditLog(store, userId, { campaignId: updated.campaignId, action: "handout.update", targetType: "handout", targetId: updated.id, before, after: updated });
-    store.save();
-    broadcast(createEvent({ campaignId: updated.campaignId, type: "handout.updated", actorUserId: userId, targetId: updated.id, payload: updated }));
-    return updated;
-  });
-
-  app.post<{ Params: { handoutId: string } }>("/api/v1/handouts/:handoutId/read", async (request, reply) => {
-    const index = store.state.handouts.findIndex((item) => item.id === request.params.handoutId);
-    const existing = store.state.handouts[index];
-    if (!existing) return notFound(reply, "Handout not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, existing.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canReadHandout(store, userId, existing)) return notFound(reply, "Handout not found");
-    const handout = normalizeHandout(existing);
-    handout.readByUserIds ??= [];
-    if (!handout.readByUserIds.includes(userId)) {
-      handout.readByUserIds.push(userId);
-      store.state.handouts[index] = handout;
-      store.save();
-      broadcast(createEvent({ campaignId: handout.campaignId, type: "handout.updated", actorUserId: userId, targetId: handout.id, payload: handout }));
-    }
-    return handout;
-  });
-
-  app.delete<{ Params: { handoutId: string } }>("/api/v1/handouts/:handoutId", async (request, reply) => {
-    const index = store.state.handouts.findIndex((item) => item.id === request.params.handoutId);
-    const existing = store.state.handouts[index];
-    if (!existing) return notFound(reply, "Handout not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, existing.campaignId, "handout.delete");
-    if (allowed !== true) return allowed;
-    const handout = normalizeHandout(existing);
-    const userId = currentUserId(store, request.headers)!;
-    store.state.handouts.splice(index, 1);
-    const pinScenes = detachMapPins(store.state, handout.campaignId, "handout", handout.id, nextRevisionTimestamp);
-    appendServerAuditLog(store, userId, { campaignId: handout.campaignId, action: "handout.delete", targetType: "handout", targetId: handout.id, before: handout, after: { deleted: true } });
-    store.save();
-    for (const scene of pinScenes) broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", targetId: scene.id, payload: scene }));
-    broadcast(createEvent({ campaignId: handout.campaignId, type: "handout.deleted", actorUserId: userId, targetId: handout.id, payload: handout }));
-    return handout;
+  registerHandoutRoutes(app, {
+    store, broadcast, requireCampaignPermission, currentUserId, requireUser, requireCampaignActiveOrganization
   });
 
   app.post<{ Body: TableDiceRoll }>("/api/v1/dice/roll", async (request, reply) => {
@@ -19697,203 +19450,6 @@ function rawPatchManualOverrideReason(value: unknown): { ok: true; value?: strin
   const normalized = value.trim();
   if (normalized.length > 500) return { ok: false, error: "manualOverrideReason must be a string of 500 characters or fewer" };
   return { ok: true, value: normalized || undefined };
-}
-
-const journalKinds = new Set<NonNullable<JournalEntry["kind"]>>(["folder", "entry"]);
-const journalCanonStatuses = new Set<JournalCanonStatus>(["draft", "in_review", "canonical", "rejected"]);
-const journalEntityTypes = new Set<JournalEntityType>(["actor", "scene", "item", "journal", "handout", "encounter"]);
-
-function normalizeJournalMutation(store: StateStore, userId: string, campaignId: string, rawBody: unknown, options: { create?: boolean; current?: JournalEntry } = {}): { ok: true; value: JournalEntryPatchBody } | { ok: false; error: string } {
-  if (!isRecord(rawBody)) return { ok: false, error: "Journal body must be a JSON object" };
-  const patch: JournalEntryPatchBody = {};
-  const create = options.create === true;
-
-  if (create || "worldId" in rawBody) {
-    if (rawBody.worldId !== null && rawBody.worldId !== undefined && typeof rawBody.worldId !== "string") {
-      return { ok: false, error: "Journal worldId must be a string or null" };
-    }
-    const worldId = rawBody.worldId === null ? undefined : (rawBody.worldId as string | undefined);
-    if (worldId && !store.state.worlds.some((world) => world.id === worldId && world.campaignId === campaignId)) {
-      return { ok: false, error: "Journal worldId must reference a world in the same campaign" };
-    }
-    patch.worldId = worldId;
-  }
-
-  if (create || "kind" in rawBody) {
-    const kind = rawBody.kind ?? "entry";
-    if (typeof kind !== "string" || !journalKinds.has(kind as NonNullable<JournalEntry["kind"]>)) {
-      return { ok: false, error: "Journal kind must be folder or entry" };
-    }
-    patch.kind = kind as NonNullable<JournalEntry["kind"]>;
-  }
-
-  if (create || "title" in rawBody) {
-    const title = normalizeBoundedText(rawBody.title ?? "New Journal Entry", 200);
-    if (!title) return { ok: false, error: "Journal title must be 1-200 characters" };
-    patch.title = title;
-  }
-  if (create || "body" in rawBody) {
-    const body = normalizeBoundedText(rawBody.body ?? "", 100_000);
-    if (body === undefined) return { ok: false, error: "Journal body must be 100000 characters or fewer" };
-    patch.body = body;
-  }
-
-  if (create || "visibility" in rawBody) {
-    const visibility = rawBody.visibility ?? "gm_only";
-    if (visibility !== "gm_only" && visibility !== "public" && visibility !== "specific_players" && visibility !== "specific_characters") {
-      return { ok: false, error: "Journal visibility is invalid" };
-    }
-    patch.visibility = visibility;
-  }
-
-  for (const field of ["visibleToUserIds", "visibleToActorIds", "tags"] as const) {
-    if (!create && !(field in rawBody)) continue;
-    const value = rawBody[field] ?? [];
-    if (!Array.isArray(value) || value.length > 100 || !value.every((item) => typeof item === "string" && item.trim().length > 0)) {
-      return { ok: false, error: `Journal ${field} must be an array of at most 100 non-empty strings` };
-    }
-    patch[field] = [...new Set(value.map((item) => item.trim()))];
-  }
-  if ((patch.tags ?? []).some((tag) => tag.length > 80)) return { ok: false, error: "Journal tags must be 80 characters or fewer" };
-  if ((patch.visibleToUserIds ?? []).some((targetUserId) => !store.state.members.some((member) => member.campaignId === campaignId && member.userId === targetUserId))) {
-    return { ok: false, error: "Journal visibleToUserIds must reference campaign members" };
-  }
-  if ((patch.visibleToActorIds ?? []).some((actorId) => !store.state.actors.some((actor) => actor.campaignId === campaignId && actor.id === actorId))) {
-    return { ok: false, error: "Journal visibleToActorIds must reference actors in the same campaign" };
-  }
-
-  if (create || "links" in rawBody) {
-    const rawLinks = rawBody.links ?? [];
-    if (!Array.isArray(rawLinks)) return { ok: false, error: "Journal links must be an array" };
-    if (rawLinks.length > 100) return { ok: false, error: "Journal links must contain at most 100 entries" };
-    const links: JournalEntityLink[] = [];
-    const seenTargets = new Set<string>();
-    for (const rawLink of rawLinks) {
-      if (!isRecord(rawLink) || typeof rawLink.targetType !== "string" || !journalEntityTypes.has(rawLink.targetType as JournalEntityType) || !normalizeNonEmptyString(rawLink.targetId)) {
-        return { ok: false, error: "Each journal link must include a supported targetType and targetId" };
-      }
-      const targetType = rawLink.targetType as JournalEntityType;
-      const targetId = normalizeNonEmptyString(rawLink.targetId)!;
-      if (targetType === "journal" && targetId === options.current?.id) return { ok: false, error: "A journal entry cannot link to itself" };
-      if (!journalLinkTargetVisibleToUser(store, userId, campaignId, targetType, targetId)) {
-        return { ok: false, error: "Journal link target was not found or is not visible" };
-      }
-      const targetKey = `${targetType}:${targetId}`;
-      if (seenTargets.has(targetKey)) continue;
-      seenTargets.add(targetKey);
-      if (rawLink.label !== undefined && (typeof rawLink.label !== "string" || rawLink.label.length > 120)) {
-        return { ok: false, error: "Journal link labels must be 120 characters or fewer" };
-      }
-      links.push({ id: normalizeNonEmptyString(rawLink.id) ?? createId("jlnk"), targetType, targetId, ...(typeof rawLink.label === "string" && rawLink.label.trim() ? { label: rawLink.label.trim() } : {}) });
-    }
-    patch.links = links;
-  }
-
-  if (create || "parentId" in rawBody) {
-    if (rawBody.parentId !== null && rawBody.parentId !== undefined && typeof rawBody.parentId !== "string") {
-      return { ok: false, error: "Journal parentId must be a string or null" };
-    }
-    const parentId = rawBody.parentId === null ? undefined : normalizeNonEmptyString(rawBody.parentId);
-    if (parentId) {
-      const parent = store.state.journals.find((candidate) => candidate.id === parentId && candidate.campaignId === campaignId);
-      if (!parent || (parent.kind ?? "entry") !== "folder" || !canReadJournalEntry(store, userId, parent)) {
-        return { ok: false, error: "Journal parent must reference a visible folder in the same campaign" };
-      }
-      if (parent.id === options.current?.id || journalParentChainContains(store, campaignId, parent, options.current?.id)) {
-        return { ok: false, error: "Journal folders cannot contain themselves or create a cycle" };
-      }
-    }
-    patch.parentId = parentId;
-  }
-
-  const nextVisibility = patch.visibility ?? options.current?.visibility ?? "gm_only";
-  const nextVisibleUsers = patch.visibleToUserIds ?? options.current?.visibleToUserIds ?? [];
-  const nextVisibleActors = patch.visibleToActorIds ?? options.current?.visibleToActorIds ?? [];
-  if (nextVisibility === "specific_players" && nextVisibleUsers.length === 0) return { ok: false, error: "Specific-player journal entries require at least one visible player" };
-  if (nextVisibility === "specific_characters" && nextVisibleActors.length === 0) return { ok: false, error: "Specific-character journal entries require at least one visible character" };
-  if (nextVisibility !== "specific_players" && (create || "visibility" in rawBody || "visibleToUserIds" in rawBody)) patch.visibleToUserIds = [];
-  if (nextVisibility !== "specific_characters" && (create || "visibility" in rawBody || "visibleToActorIds" in rawBody)) patch.visibleToActorIds = [];
-  const nextKind = patch.kind ?? options.current?.kind ?? "entry";
-  if (options.current && nextKind === "entry" && store.state.journals.some((child) => child.campaignId === campaignId && child.parentId === options.current?.id)) {
-    return { ok: false, error: "Move this folder's children before converting it to an entry" };
-  }
-
-  return { ok: true, value: patch };
-}
-
-function normalizeJournalCanonStatus(value: unknown): JournalCanonStatus | undefined {
-  return typeof value === "string" && journalCanonStatuses.has(value as JournalCanonStatus) ? (value as JournalCanonStatus) : undefined;
-}
-
-function journalParentChainContains(store: StateStore, campaignId: string, start: JournalEntry, targetId: string | undefined): boolean {
-  if (!targetId) return false;
-  const visited = new Set<string>();
-  let current: JournalEntry | undefined = start;
-  while (current?.parentId && !visited.has(current.id)) {
-    if (current.parentId === targetId) return true;
-    visited.add(current.id);
-    current = store.state.journals.find((candidate) => candidate.id === current?.parentId && candidate.campaignId === campaignId);
-  }
-  return false;
-}
-
-function journalRevisionSnapshot(entry: JournalEntry, changedBy: string, createdAt: string): JournalEntryRevision {
-  const journal = normalizeJournalEntry(entry);
-  return { id: `jrev_${journal.id}_${journal.revision ?? 1}`, revision: journal.revision ?? 1, kind: journal.kind ?? "entry", parentId: journal.parentId, title: journal.title, body: journal.body, visibility: journal.visibility, visibleToUserIds: [...journal.visibleToUserIds], visibleToActorIds: [...journal.visibleToActorIds], tags: [...journal.tags], links: (journal.links ?? []).map((link) => ({ ...link })), canonStatus: journal.canonStatus ?? "draft", changedBy, createdAt };
-}
-
-function journalAuditSnapshot(entry: JournalEntry): Omit<JournalEntry, "revisions"> {
-  const { revisions: _revisions, ...snapshot } = normalizeJournalEntry(entry);
-  return snapshot;
-}
-
-function normalizeHandoutPatch(store: StateStore, campaignId: string, rawBody: unknown, create = false): { ok: true; value: Partial<Handout> } | { ok: false; error: string } {
-  if (!isRecord(rawBody)) return { ok: false, error: "Handout body must be a JSON object" };
-  const patch: Partial<Handout> = {};
-  if (create || "title" in rawBody) {
-    const title = normalizeBoundedText(rawBody.title ?? "New Handout", 200);
-    if (!title) return { ok: false, error: "Handout title must be 1-200 characters" };
-    patch.title = title;
-  }
-  if (create || "body" in rawBody) {
-    const body = normalizeBoundedText(rawBody.body ?? "", 100_000);
-    if (body === undefined) return { ok: false, error: "Handout body must be no longer than 100000 characters" };
-    patch.body = body;
-  }
-  if (create || "visibility" in rawBody) {
-    const visibility = rawBody.visibility ?? "gm_only";
-    if (!VISIBILITIES.includes(visibility as Visibility)) return { ok: false, error: "Handout visibility is invalid" };
-    patch.visibility = visibility as Visibility;
-  }
-  if ("worldId" in rawBody) {
-    if (rawBody.worldId !== null && rawBody.worldId !== undefined && (typeof rawBody.worldId !== "string" || !store.state.worlds.some((world) => world.id === rawBody.worldId && world.campaignId === campaignId))) {
-      return { ok: false, error: "Handout worldId must reference a world in the same campaign" };
-    }
-    patch.worldId = typeof rawBody.worldId === "string" ? rawBody.worldId : undefined;
-  }
-  for (const [field, maxItems] of [
-    ["visibleToUserIds", 200],
-    ["visibleToActorIds", 200],
-    ["assetIds", 200],
-    ["tags", 100],
-    ["readByUserIds", 200],
-  ] as const) {
-    if (!create && !(field in rawBody)) continue;
-    const ids = normalizedStringIds(rawBody[field], maxItems);
-    if (!ids) return { ok: false, error: `${field} must be an array of non-empty strings` };
-    (patch[field] as string[] | undefined) = ids;
-  }
-  const campaignUsers = campaignMemberUserIds(store, campaignId);
-  if (patch.visibleToUserIds?.some((id) => !campaignUsers.has(id)) || patch.readByUserIds?.some((id) => !campaignUsers.has(id))) {
-    return { ok: false, error: "Handout user IDs must reference campaign members" };
-  }
-  if (patch.visibleToActorIds?.some((id) => !store.state.actors.some((actor) => actor.id === id && actor.campaignId === campaignId))) {
-    return { ok: false, error: "Handout actor IDs must reference actors in the same campaign" };
-  }
-  if (patch.assetIds?.some((id) => !store.state.assets.some((asset) => asset.id === id && asset.campaignId === campaignId))) {
-    return { ok: false, error: "Handout asset IDs must reference assets in the same campaign" };
-  }
-  return { ok: true, value: patch };
 }
 
 function normalizeEncounterPatch(store: StateStore, campaignId: string, rawBody: unknown, create = false, existing?: Encounter): { ok: true; value: NormalizedEncounterPatch } | { ok: false; error: string } {
