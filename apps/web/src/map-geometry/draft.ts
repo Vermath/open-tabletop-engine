@@ -1,5 +1,5 @@
 import { MAX_SCENE_LIGHTS, MAX_SCENE_WALLS, type LightSource, type Scene, type Wall } from "@open-tabletop/core";
-import { mapFrameKey } from "../map-trace/draft.js";
+import { mapFrameKey } from "../map-frame.js";
 import { problem, type Feature, type Geometry } from "./edit.js";
 import { sameFeature } from "./review.js";
 

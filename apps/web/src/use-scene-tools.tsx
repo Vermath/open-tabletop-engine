@@ -14,7 +14,8 @@ import type { ActiveAnnotationTool, AnnotationTool } from "./workspace-types.js"
 import { sceneEditCommands, type SceneEditOptions } from "./scene-edit-commands.js";
 import { DrawingPalette } from "./sketch/palette.js";
 import { useTerrainBrush } from "./terrain/brush.js";
-import { aimArea, brushFromArea, templateFields } from "./templates/aim.js";
+import { aimArea, brushFromArea, templateFields, type TemplateBrush } from "./templates/aim.js";
+import { useTemplateCopy } from "./templates/copy.js";
 import { TemplatePalette } from "./templates/palette.js";
 import { TemplateReview, type TemplateActions } from "./templates/review.js";
 import type { Reviewer } from "./line-of-fire/control.js";
@@ -35,7 +36,7 @@ export interface SceneToolOptions extends Omit<SceneEditOptions, "runSharedMutat
   currentUserId: string;
   sketchTable?: TableSignals;
   selectedCurrentAnnotations: SceneAnnotation[];
-  snapshot: Pick<Snapshot, "fogPresets" | "tokens">;
+  snapshot: Pick<Snapshot, "fogPresets" | "tokens" | "scenes">;
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   requests: Pick<WorkspaceRequests, "runSharedMutation" | "currentWorkspaceRequestIdentity" | "workspaceIdentityIsCurrent" | "beginAppendMutation" | "completeAppendMutation">;
   closeCalibration(): void;
@@ -65,10 +66,16 @@ export function useSceneTools(options: SceneToolOptions) {
   const [annotationPanelOpen, setAnnotationPanelOpen] = useState(false);
   const canSave = hasPermission("scene.update");
   const canSketch = Boolean(options.sketchTable);
+  const toolScope = JSON.stringify([campaignId, currentUserId, sceneId, canSave, canSketch, hasPermission("token.reveal"),
+    options.mapSeat?.id, options.mapSeat?.role, options.mapSeat?.createdAt, options.mapSeat?.updatedAt]);
   const {
     layers, setLayers, annotationVisibility, setAnnotationVisibility, visibleAnnotationLayers, setVisibleAnnotationLayers,
-    drawingStyle, changeBrush, templateBrush, setTemplateBrush
+    drawingStyle, changeBrush, templateBrush: personalTemplate, setTemplateBrush: rememberTemplate
   } = useMapToolPreferences(options.mapSeat, selectedScene, canSave, canSketch);
+  const copy = useTemplateCopy(options, annotationTool === "template" && canSave && !options.localGeometry && !options.disableMapMemory,
+    () => setAnnotationTool(null));
+  const templateBrush = copy.current?.brush ?? personalTemplate;
+  const setTemplateBrush = (brush: TemplateBrush) => copy.current ? copy.update({ brush }) : rememberTemplate(brush);
   const layerKind = annotationTool === "drawing" ? "drawing" : "template";
   const annotationLayer = layers[layerKind] ?? defaultAnnotationLayer(layerKind);
   const [annotationGroupLabel, setAnnotationGroupLabel] = useState("Session prep");
@@ -87,7 +94,7 @@ export function useSceneTools(options: SceneToolOptions) {
     setAnnotationGroupLabel("Session prep");
     setAnnotationTool(null);
     setAnnotationPanelOpen(false);
-  }, [campaignId, currentUserId, sceneId, canSave, canSketch, options.mapSeat?.id, options.mapSeat?.role, options.mapSeat?.createdAt]);
+  }, [toolScope]);
   const [presetDialog, setPresetDialog] = useState<string>();
   const presetScope = options.mapSeat && selectedScene && !options.localGeometry && !options.disableMapMemory && hasPermission("token.reveal")
     ? JSON.stringify([campaignId, currentUserId, options.mapSeat.id, options.mapSeat.role, options.mapSeat.createdAt, selectedScene.id])
@@ -209,8 +216,8 @@ export function useSceneTools(options: SceneToolOptions) {
       color: kind === "drawing" ? drawing.color : annotationColor(kind),
       label: kind === "drawing" ? drawing.label.trim() || undefined : annotationToolLabel(kind),
       layer: layers[kind] ?? defaultAnnotationLayer(kind),
-      visibility: hasPermission("token.reveal") ? annotationVisibility : "public" as const,
-      groupLabel: annotationGroupLabel.trim() || undefined,
+      visibility: area && copy.current ? copy.current.audience : hasPermission("token.reveal") ? annotationVisibility : "public" as const,
+      groupLabel: (area && copy.current ? copy.current.group : annotationGroupLabel).trim() || undefined,
       ...(area && templateFields(templateBrush)),
       snapToGrid: area?.snapToGrid ?? (selectedScene.gridType !== "gridless" && kind === "ping" && templateBrush.snap),
       expiresInSeconds: kind === "ping" ? pingAnnotationTtlSeconds : undefined
@@ -223,7 +230,9 @@ export function useSceneTools(options: SceneToolOptions) {
       setQuietStatus(`${annotationToolLabel(kind)} added`);
       return;
     }
-    const scene = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations`, payload, `scene:annotation:create:${kind}`);
+    const publish = () => postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations`, payload, `scene:annotation:create:${kind}`);
+    const scene = area && copy.current ? await copy.place(publish) : await publish();
+    if (!scene) return;
     // Pings render locally the instant they are placed.
     if (kind === "ping") {
       setQuietStatus("Ping sent");
@@ -256,7 +265,7 @@ export function useSceneTools(options: SceneToolOptions) {
   }
 
   async function editAnnotationGroup(group: string, action: "delete" | "nudge" | "recolor") {
-    if (!selectedScene || !canSave) return;
+    if (!selectedScene || !canSave || (action === "recolor" && copy.current)) return;
     const annotations = selectedCurrentAnnotations.filter((annotation) => annotationGroupKey(annotation) === group);
     if (annotations.length === 0) {
       setStatus("No annotations in " + group);
@@ -428,7 +437,7 @@ export function useSceneTools(options: SceneToolOptions) {
   function renderAnnotationPanel(actions: AnnotationPanelActions) {
     const { selectedOverlay } = actions;
     return (
-      <InterfaceSurface key={`annotations:${campaignId}:${currentUserId}:${sceneId}`} open={Boolean(annotationPanelOpen && !fogBrushMode && annotationTool && annotationToolShowsSettings(annotationTool))} render={(closing) => {
+      <InterfaceSurface key={toolScope} open={Boolean(annotationPanelOpen && !fogBrushMode && annotationTool && annotationToolShowsSettings(annotationTool))} render={(closing) => {
         const sceneAnnotationHistory = [...(selectedScene?.annotationHistory ?? [])].sort((left, right) => right.createdAt.localeCompare(left.createdAt));
         const annotationLayerCounts = selectedCurrentAnnotations.reduce<Record<string, number>>((counts, annotation) => {
           const layer = annotation.layer ?? defaultAnnotationLayer(annotation.kind);
@@ -457,7 +466,8 @@ export function useSceneTools(options: SceneToolOptions) {
             {annotationTool === "drawing" && <DrawingPalette style={ink} terrain={terrain} canSave={canSave} table={options.sketchTable}
               grid={selectedScene?.gridType !== "gridless"} onChange={changeBrush} />}
             {!temporary && !painting && <>
-            {annotationTool === "template" && selectedScene && <TemplatePalette scene={selectedScene} brush={templateBrush} change={setTemplateBrush} />}
+            {annotationTool === "template" && selectedScene && <TemplatePalette scene={selectedScene} brush={templateBrush}
+              picker={copy.picker} change={setTemplateBrush} replace={(next) => { copy.clear(); rememberTemplate(next); }} />}
             <div className="annotation-panel-grid">
               <select aria-label="Annotation layer" value={annotationLayer} onChange={(event) => setLayers({ ...layers, [layerKind]: event.target.value as SceneAnnotationLayer })}>
                 <option value="measurement">Measurement</option>
@@ -465,8 +475,10 @@ export function useSceneTools(options: SceneToolOptions) {
                 <option value="drawings">Drawings</option>
                 <option value="notes">Notes</option>
               </select>
-              {hasPermission("token.reveal") && <label>Visible to <select aria-label="Annotation visibility" value={annotationVisibility} onChange={(event) => setAnnotationVisibility(event.target.value as "public" | "gm")}><option value="public">Everyone at the table</option><option value="gm">GM only</option></select></label>}
-              <input aria-label="Annotation group label" value={annotationGroupLabel} placeholder="Group label" onChange={(event) => setAnnotationGroupLabel(event.target.value)} />
+              {hasPermission("token.reveal") && <label>Visible to <select aria-label="Annotation visibility" disabled={!!copy.current}
+                value={copy.current?.audience ?? annotationVisibility} onChange={(event) => setAnnotationVisibility(event.target.value as "public" | "gm")}><option value="public">Everyone at the table</option><option value="gm">GM only</option></select></label>}
+              <input aria-label="Annotation group label" value={copy.current?.group ?? annotationGroupLabel} placeholder="Group label"
+                onChange={(event) => copy.current ? copy.update({ group: event.target.value }) : setAnnotationGroupLabel(event.target.value)} />
               {annotationTool === "template" && <input aria-label="Annotation group color" type="color" value={templateBrush.color}
                 onChange={(event) => setTemplateBrush({ ...templateBrush, color: event.target.value })} />}
             </div>
@@ -511,7 +523,7 @@ export function useSceneTools(options: SceneToolOptions) {
                     <button className="ghost-button" type="button" aria-label={`Nudge annotation group ${group}`} disabled={!hasPermission("scene.update")} onClick={() => editAnnotationGroup(group, "nudge").catch((error) => reportError(error))}>
                       Nudge group
                     </button>
-                    <button className="ghost-button" type="button" aria-label={`Recolor annotation group ${group}`} disabled={!hasPermission("scene.update")} onClick={() => editAnnotationGroup(group, "recolor").catch((error) => reportError(error))}>
+                    <button className="ghost-button" type="button" aria-label={`Recolor annotation group ${group}`} disabled={!canSave || !!copy.current} onClick={() => editAnnotationGroup(group, "recolor").catch((error) => reportError(error))}>
                       Recolor group
                     </button>
                     <button className="ghost-button" type="button" aria-label={`Delete annotation group ${group}`} disabled={!hasPermission("scene.update")} onClick={() => editAnnotationGroup(group, "delete").catch((error) => reportError(error))}>
@@ -536,7 +548,7 @@ export function useSceneTools(options: SceneToolOptions) {
                 )}
               </div>
             </details>
-            {(annotationTool === "template" || area) && <details className="annotation-panel-section" open={annotationTool === "template" && Boolean(area)}>
+            {!copy.current && (annotationTool === "template" || area) && <details className="annotation-panel-section" open={annotationTool === "template" && Boolean(area)}>
               <summary>Area template</summary>
               <div role="region" aria-label="Area template automation">
                 {area && selectedScene ? <TemplateReview key={area.id + ":" + area.updatedAt} area={area} scene={selectedScene}

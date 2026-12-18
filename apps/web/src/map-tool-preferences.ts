@@ -65,7 +65,7 @@ export function useMapToolPreferences(seat: CampaignMemberInfo | undefined, scen
   useLayoutEffect(() => {
     changeInk({ ...settings.ink, temporary: false, label: "" });
     changeTemplate({ ...blankTemplate, ...settings.area });
-  }, [key, scene?.id, canSave, canSketch, resetVersion]);
+  }, [key, seat?.updatedAt, scene?.id, canSave, canSketch, resetVersion]);
 
   function changeBrush(patch: Partial<DrawingStyle>) {
     const next = { ...drawingStyle, ...patch };

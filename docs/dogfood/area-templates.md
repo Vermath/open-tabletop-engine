@@ -11,6 +11,12 @@ Use **Area template** to mark a circle, cone or line and check who would be affe
 5. Return to **Select**. Move a template by its centre handle, or drag its edge handle to resize. From the keyboard, Tab to the handle and use arrows to preview. Enter saves and Escape cancels. Hold Shift for one-pixel adjustments on an unsnapped template.
 6. Reopen **Area template** to review the selected template or the most recent one. Choose **Reuse** to load its visibility, shape, reach, colour, save and damage settings.
 
+## Copy an area from another map
+
+In **Area template**, expand **Copy from another map**. Choose a saved area on a map you can read. Review its shape, distance, save and damage details. Choose the audience for this placement and select **Aim this copy**. Public placement shares the save and damage details, including those from a GM-only template.
+
+Distances stay in feet between square and hex maps and in pixels between gridless maps. When moving between feet and pixels, set the distance on the destination map or drag to size. Source labels, group names, coordinates and targets stay behind. Aim once to place the copy. The table checks the source again before saving. **Cancel copy** returns to your own settings.
+
 ## Review before resolving
 
 Each seat receives only the target names and counts it is allowed to know. A GM’s list may include hidden figures. When figures move into or out of an area, **Refresh targets** updates the stored list. Review the new list before resolving. Untick anyone spared. Those exclusions apply to the current review.
