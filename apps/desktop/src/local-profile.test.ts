@@ -103,7 +103,7 @@ it("checks the original address and signing key on resume and leaves database re
   expect(await readFile(paths.sqlitePath, "utf8")).toBe("existing table");
 });
 
-it.each([".table-dist", ".sample-dist", "dist", "public"])("never writes profiles in %s, including through a directory alias", async name => {
+it.each([".table-dist", ".sample-dist", ".perf-dist", "dist", "public"])("never writes profiles in %s, including through a directory alias", async name => {
   const base = await folder();
   const webRoot = join(base, ".table-dist");
   const protectedDir = join(base, name);

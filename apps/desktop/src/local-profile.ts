@@ -49,7 +49,8 @@ function containsPath(directory: string, target: string): boolean {
 export async function checkTableLocation(root: string, webRoot: string) {
   const resolvedRoot = await resolveExistingParent(root);
   const web = dirname(resolve(webRoot));
-  for (const directory of [webRoot, join(web, "public"), join(web, ".sample-dist"), join(web, "dist")]) {
+  const webFolders = ["public", "dist", ".sample-dist", ".perf-dist"];
+  for (const directory of [webRoot, ...webFolders.map(name => join(web, name))]) {
     if (containsPath(directory, root) || containsPath(await resolveExistingParent(directory), resolvedRoot)) {
       throw new Error("Choose a private --data-dir outside the generated web and public assets folders.");
     }
