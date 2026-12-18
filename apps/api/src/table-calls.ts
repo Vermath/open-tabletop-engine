@@ -38,7 +38,8 @@ function signalFrom(input: unknown): CallSignal | undefined {
  */
 export class TableCalls {
   private readonly seats = new WeakMap<RealtimeClient, Seat>();
-  private readonly rate = new WeakMap<RealtimeClient, { until: number; actions: number; signals: number; bytes: number }>();
+  private readonly lobby = new WeakMap<RealtimeClient, number>();
+  private readonly rate = new WeakMap<RealtimeClient, { until: number; actions: number; signals: number; bytes: number; media: number }>();
 
   constructor(private hub: RealtimeHub, private config: TableCallConfig | undefined, private policy: Policy) {}
 
@@ -59,11 +60,10 @@ export class TableCalls {
     });
   }
 
-  private announce(client: RealtimeClient, members: Seat[]) {
-    if (this.config) this.send(client, {
-      type: "available", mode: this.config.mode, hosts: this.config.hosts, capacity,
-      publicCount: members.filter((member) => !member.room).length,
-    });
+  private announce(client: RealtimeClient, publicCount: number) {
+    if (!this.config) return;
+    this.lobby.set(client, publicCount);
+    this.send(client, { type: "available", mode: this.config.mode, hosts: this.config.hosts, capacity, publicCount });
   }
 
   private activeInvite(seat: Seat, members: Seat[]) {
@@ -75,10 +75,21 @@ export class TableCalls {
     }
   }
 
-  private publish(campaignId: string) {
+  private publish(campaignId: string, mediaChange?: Seat) {
     const members = this.members(campaignId);
-    for (const seat of members) this.activeInvite(seat, members);
+    if (!mediaChange) {
+      for (const seat of members) this.activeInvite(seat, members);
+      // A heartbeat subscribes to lobby occupancy. Only a change to the public
+      // count is observable outside a conversation. No names or device states.
+      const publicCount = members.filter((member) => !member.room).length;
+      for (const client of this.hub.clientsMatching({ campaignId })) {
+        if (this.lobby.has(client) && this.lobby.get(client) !== publicCount && this.allowed(client)) {
+          this.announce(client, publicCount);
+        }
+      }
+    }
     for (const seat of members) {
+      if (mediaChange && seat.room !== mediaChange.room) continue;
       // Sending to a disconnected socket can synchronously remove it. Re-read
       // the current seats before telling a different browser whom to call.
       if (this.seats.get(seat.client) !== seat) continue;
@@ -116,7 +127,7 @@ export class TableCalls {
     this.recheck(client);
     if (!this.allowed(client)) return;
     const members = this.members(client.campaignId);
-    this.announce(client, members);
+    this.announce(client, members.filter((member) => !member.room).length);
     const seat = this.seats.get(client);
     if (!seat) return;
     if (seat.renewAt <= Date.now()) this.welcome(seat);
@@ -147,7 +158,7 @@ export class TableCalls {
     const now = Date.now();
     let bucket = this.rate.get(client);
     if (!bucket || now >= bucket.until) {
-      bucket = { until: now + 10_000, actions: 0, signals: 0, bytes: 0 };
+      bucket = { until: now + 10_000, actions: 0, signals: 0, bytes: 0, media: 0 };
       this.rate.set(client, bucket);
     }
     const seat = this.seats.get(client);
@@ -163,6 +174,17 @@ export class TableCalls {
       }
       return;
     }
+    // Frequent press/release pairs must not take away a participant's
+    // ability to return to the table. Media never changes room membership.
+    if (input.action === "media") {
+      if (!seat || seat.peer.id !== input.id || !isRecord(input.media)) return;
+      if (++bucket.media > 100) return issue("wait");
+      const { mic, video } = input.media;
+      if (typeof mic !== "boolean" || (video !== "off" && video !== "screen" && video !== "camera")) return;
+      if (seat.peer.mic === mic && seat.peer.video === video) return;
+      seat.peer = { ...seat.peer, mic, video };
+      return this.publish(campaignId, seat);
+    }
     if (++bucket.actions > 32) return issue("wait");
     const members = this.members(campaignId);
     if (input.action === "join") {
@@ -175,13 +197,6 @@ export class TableCalls {
     }
     if (!seat || seat.peer.id !== input.id) return;
     switch (input.action) {
-      case "media": {
-        if (!isRecord(input.media)) return;
-        const { mic, video } = input.media;
-        if (typeof mic !== "boolean" || (video !== "off" && video !== "screen" && video !== "camera")) return;
-        seat.peer = { ...seat.peer, mic, video };
-        break;
-      }
       case "aside": {
         if (seat.room || !Array.isArray(input.invite) || !input.invite.length || input.invite.length >= capacity) return issue("unavailable");
         const ids = new Set(input.invite);

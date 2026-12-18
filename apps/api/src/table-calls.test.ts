@@ -150,6 +150,33 @@ describe("first-party table calls", () => {
     expect(invited.last("room").private).toBe(false);
   });
 
+  it("updates idle lobbies on public seat changes and isolates private microphone activity", () => {
+    const { connect, calls } = fixture();
+    const host = connect("host");
+    const guest = connect("guest");
+    const other = connect("other");
+    const waiting = connect("lobby");
+    calls.pulse(waiting.client);
+    host.join(); guest.join(); other.join();
+    expect(waiting.last("available").publicCount).toBe(3);
+    host.send("aside", { invite: [guest.id()] });
+    guest.send("answer", { invitation: guest.last("invitation").invitation, accept: true });
+    expect(waiting.last("available").publicCount).toBe(1);
+    const network = [waiting.events.length, other.events.length];
+    for (let i = 0; i < 40; i++) {
+      host.send("media", { media: { mic: i % 2 === 0, video: "off" } });
+      expect(guest.peers().find((member) => member.id === host.id())!.mic).toBe(i % 2 === 0);
+    }
+    expect([waiting.events.length, other.events.length]).toEqual(network);
+    expect(waiting.events.every((event) => event.type === "available")).toBe(true);
+    guest.send("return");
+    host.send("return");
+    expect(host.last("room").private).toBe(false);
+    expect(waiting.last("available").publicCount).toBe(3);
+    guest.send("leave");
+    expect(waiting.last("available").publicCount).toBe(2);
+  });
+
   it("withdraws expired invitations and tears down peers on leave, revocation or failed delivery", () => {
     const { connect, hub, calls, revoked } = fixture();
     const host = connect("host");
