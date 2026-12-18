@@ -1,11 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { expect, test as base, type Page } from "@playwright/test";
-import type { Scene } from "../../packages/core/src/types.js";
+import { expect, test as base, type APIRequestContext, type Page } from "@playwright/test";
+import type { Scene, Token } from "../../packages/core/src/types.js";
 import { expectEmberTable } from "./table-seats.js";
 
 const api = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}/api/v1`;
 const gm = { "x-user-id": "usr_demo_gm" };
 const mutation = () => ({ ...gm, "idempotency-key": randomUUID() });
+
+export async function placeSceneToken(request: APIRequestContext, sceneId: string, value: Partial<Token>): Promise<Token> {
+  const base = api + "/scenes/" + sceneId;
+  const scene = await request.get(base, { headers: gm });
+  expect(scene.ok()).toBe(true);
+  const placed = await request.post(base + "/tokens", { headers: mutation(), data: {
+    x: 350, y: 250, width: 50, height: 50, ...value, expectedUpdatedAt: (await scene.json()).updatedAt,
+  } });
+  expect(placed.ok(), await placed.text()).toBe(true);
+  return placed.json();
+}
 
 export async function openTable(page: Page, sceneName: string, player = false) {
   await page.setViewportSize({ width: 1600, height: 1000 });

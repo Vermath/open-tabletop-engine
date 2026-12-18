@@ -1,0 +1,39 @@
+.token-input,
+.token-notes {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.token-notes textarea {
+  min-width: 0;
+  resize: vertical;
+}
+
+.sheet-row.token-notes textarea {
+  padding: 8px;
+}
+
+.token-notes small:not(.creator-error) {
+  color: var(--muted);
+  font-size: var(--type-small);
+  line-height: 1.45;
+}
+
+.token-note-review {
+  border-left: 2px solid var(--line);
+  padding-left: 10px;
+}
+
+.token-note-review p {
+  max-height: 9rem;
+  margin: 6px 0;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.token-input .button-row,
+.token-notes .button-row {
+  flex-wrap: wrap;
+}

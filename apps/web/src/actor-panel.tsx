@@ -24,7 +24,7 @@ import { sheetViews, useActorSheetPreferences } from "./actor-sheet-preferences.
 import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween } from "./tactical-map-aids.js";
 import { CalculationExplanationPanel } from "./calculation-explanation-panel.js";
 import { LazyDndInventoryCommercePanel } from "./deferred-panels.js";
-import { TabButton, tokenCenter, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, tokenLayers } from "./scene-canvas.js";
+import { TabButton, tokenLayer, tokenLayerLabel, tokenLayers } from "./scene-canvas.js";
 import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConcentrationLabel, actorConditionLabels, actorCoreStatistics, actorRageStatus, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, actorSheetItems, formatActorConditions, isPointInsidePoints, itemDisplayLabel, parseActorConditions, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type ActorCoreStatistics, type ActorSheetQuickRoll, type RulesCompendiumEntry } from "./actor-sheet-data.js";
 import { formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { TokenSightEditor } from "./token-sight-editor.js";
@@ -42,6 +42,9 @@ import { ActorActionCost } from "./actor-action-cost.js";
 import { actionRollDisplay, sourcedD20Description, StatisticRollButton, StatisticRollReason } from "./actor-roll-mode.js";
 import { actionPreviewContinuationMetadata, actionPreviewContinuationSelection, actionPreviewContinuationTickets, actorActionDraftForScope, actorActionDraftScopeKey, actorActionTargets, actionPreviewForFingerprint, actionPreviewIsReady, actionPreviewStatusMessage, createActionPreviewFingerprint, initialActorActionDraft, initialActionPreviewState, reduceActionPreviewState, type ActionPreviewContinuationTicket } from "./action-preview-state.js";
 import { ActionPreviewCommitButton, ActionPreviewUseButton } from "./action-preview-binding.js";
+import { TokenInspectorField, tokenMeasurements, tokenSizePatch } from "./token-inspector-field.js";
+import type { UpdateInspector } from "./token-inspector-state.js";
+import { TokenNotesEditor } from "./token-notes-editor.js";
 import { TokenStatusEditor } from "./token-status-editor.js";
 import { lampAccess, type TokenLampProps } from "./token-lamp-access.js";
 import { TokenFaces, type TokenFacesProps } from "./token-faces.js";
@@ -208,17 +211,16 @@ export function actorActionPreviewRevisions(
   };
 }
 
-export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { deviceSeat?: Snapshot["members"][number]; onDemoCheck?(formula: string, label: string): Promise<void>; campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken(patch: Partial<Token>): void; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
+export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { deviceSeat?: Snapshot["members"][number]; onDemoCheck?(formula: string, label: string): Promise<void>; campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken: UpdateInspector; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
   const props = inputProps.token && inputProps.token.actorId !== inputProps.actor?.id
     ? { ...inputProps, actor: undefined }
     : inputProps;
   const viewer = props.members.find((member) => member.userId === props.currentUserId);
   const canManageActorRules = props.canManageActorRules ?? Boolean(viewer?.permissions.includes("actor.update"));
   const tokenAction = useRetryableAction(`${props.campaignId}:${props.actor?.id ?? "none"}:${props.token?.id ?? "none"}`);
-  const { sheetView, setSheetView, loadoutFilter, setLoadoutFilter } = useActorSheetPreferences(
-    props.deviceSeat?.userId === props.currentUserId && props.deviceSeat.campaignId === props.campaignId ? props.deviceSeat : undefined,
-    props.actor,
-  );
+  const deviceSeat = props.deviceSeat?.userId === props.currentUserId && props.deviceSeat.campaignId === props.campaignId
+    ? props.deviceSeat : undefined;
+  const { sheetView, setSheetView, loadoutFilter, setLoadoutFilter } = useActorSheetPreferences(deviceSeat, props.actor);
   const sheetPanelId = useId();
   const launch = useContext(PaletteLaunch);
   useEffect(() => {
@@ -548,21 +550,12 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { devi
   const tokenGridSize = Math.max(1, props.scene?.gridSize ?? 50);
   const tokenFootprintWidth = props.token ? Math.max(1, Math.round(props.token.width / tokenGridSize)) : 1;
   const tokenFootprintHeight = props.token ? Math.max(1, Math.round(props.token.height / tokenGridSize)) : 1;
-  const tokenFootprintLabel = tokenFootprintWidth === tokenFootprintHeight ? `${tokenFootprintWidth}x${tokenFootprintHeight}` : `${tokenFootprintWidth}x${tokenFootprintHeight}`;
-
-  function updateTokenSize(width: number, height: number) {
-    const safeWidth = Math.max(1, Math.round(width) || 1);
-    const safeHeight = Math.max(1, Math.round(height) || 1);
-    if (!props.token || !props.scene) {
-      props.updateToken({ width: safeWidth, height: safeHeight });
-      return;
-    }
-    const center = tokenCenter(props.token);
-    props.updateToken({ width: safeWidth, height: safeHeight, ...tokenCoordinatesFromCenter(props.scene, safeWidth, safeHeight, center.x, center.y) });
-  }
+  const tokenFootprintLabel = `${tokenFootprintWidth}x${tokenFootprintHeight}`;
 
   function setTokenFootprint(cells: number) {
-    updateTokenSize(tokenGridSize * cells, tokenGridSize * cells);
+    const size = Math.max(1, Math.round(tokenGridSize * cells));
+    if (!props.token || (props.token.width === size && props.token.height === size)) return;
+    void props.updateToken(tokenSizePatch(props.token, props.scene, size, size));
   }
   const sceneTargetTokens = props.scene
     ? props.tokens.filter((token) => token.sceneId === props.scene?.id)
@@ -617,14 +610,11 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { devi
           </div>
           <TokenStatusEditor key={props.token.id} scene={props.scene} token={props.token} tokens={sceneTargetTokens}
             currentUserId={props.currentUserId} canEdit={props.canUpdateToken} update={props.updateToken} target={props.targetTokens} />
-          <div className="inspector-grid" key={`${props.token.id}-${props.token.x}-${props.token.y}-${props.token.width}-${props.token.height}-${props.token.imageAssetId ?? "marker"}`}>
-            <label>
-              <span>Name</span>
-              <input aria-label="Token inspector name" defaultValue={props.token.name} disabled={!props.canUpdateToken} onBlur={(event) => props.updateToken({ name: event.currentTarget.value.trim() || props.token!.name })} />
-            </label>
+          <div className="inspector-grid" key={`${props.currentUserId}:${props.canUpdateToken}`}>
+            <TokenInspectorField field="name" token={props.token} canEdit={props.canUpdateToken} update={props.updateToken} />
             <label>
               <span>Actor</span>
-              <select aria-label="Token inspector actor" value={props.token.actorId ?? ""} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ actorId: event.target.value || undefined })}>
+              <select aria-label="Token inspector actor" value={props.token.actorId ?? ""} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ actorId: event.target.value || null })}>
                 <option value="">Unlinked</option>
                 {props.actors.map((actor) => (
                   <option key={actor.id} value={actor.id}>
@@ -672,7 +662,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { devi
             </label>
             <label>
               <span>Image</span>
-              <select aria-label="Token image asset" value={props.token.imageAssetId ?? ""} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ imageAssetId: event.target.value || undefined })}>
+              <select aria-label="Token image asset" value={props.token.imageAssetId ?? ""} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ imageAssetId: event.target.value || null })}>
                 <option value="">Default marker</option>
                 {tokenImageAssets.map((asset) => (
                   <option key={asset.id} value={asset.id}>
@@ -719,48 +709,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { devi
                 ))}
               </div>
             </div>
-            <label>
-              <span>X</span>
-              <input aria-label="Token x" type="number" defaultValue={props.token.x} disabled={!props.canUpdateToken} onBlur={(event) => props.updateToken({ x: Number(event.currentTarget.value) })} />
-            </label>
-            <label>
-              <span>Y</span>
-              <input aria-label="Token y" type="number" defaultValue={props.token.y} disabled={!props.canUpdateToken} onBlur={(event) => props.updateToken({ y: Number(event.currentTarget.value) })} />
-            </label>
-            <label>
-              <span>Width</span>
-              <input aria-label="Token width" type="number" min={1} defaultValue={props.token.width} disabled={!props.canUpdateToken} onBlur={(event) => updateTokenSize(Number(event.currentTarget.value), props.token!.height)} />
-            </label>
-            <label>
-              <span>Height</span>
-              <input aria-label="Token height" type="number" min={1} defaultValue={props.token.height} disabled={!props.canUpdateToken} onBlur={(event) => updateTokenSize(props.token!.width, Number(event.currentTarget.value))} />
-            </label>
-            <label>
-              <span>Rotation</span>
-              <input
-                key={`${props.token.id}:${props.token.rotation}:rotation`}
-                aria-label="Token rotation"
-                type="number"
-                min={0}
-                max={359}
-                step={1}
-                defaultValue={props.token.rotation}
-                disabled={!props.canUpdateToken}
-                onBlur={(event) => props.updateToken({ rotation: Number(event.currentTarget.value) })}
-              />
-            </label>
-            <label>
-              <span>Elevation (ft)</span>
-              <input
-                key={`${props.token.id}:${props.token.elevation ?? 0}:elevation`}
-                aria-label="Token elevation"
-                type="number"
-                step={1}
-                defaultValue={props.token.elevation ?? 0}
-                disabled={!props.canUpdateToken}
-                onBlur={(event) => props.updateToken({ elevation: Number(event.currentTarget.value) })}
-              />
-            </label>
+            {tokenMeasurements.map(field => <TokenInspectorField key={field} field={field} token={props.token!}
+              scene={props.scene} canEdit={props.canUpdateToken} update={props.updateToken} />)}
             <label className="inline-check">
               <input type="checkbox" checked={props.token.hidden} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ hidden: event.target.checked })} />
               <span>Hidden</span>
@@ -859,10 +809,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { devi
               })}
             </div>
           </section>
-          <label className="sheet-row">
-            <span>Notes</span>
-            <textarea aria-label="Token notes" defaultValue={props.token.notes ?? ""} disabled={!props.canUpdateToken} onBlur={(event) => props.updateToken({ notes: event.currentTarget.value })} />
-          </label>
+          <TokenNotesEditor key={props.currentUserId} token={props.token} canEdit={props.canUpdateToken}
+            seat={deviceSeat} demo={!!props.onDemoCheck} update={props.updateToken} />
           {lampAccess(props, props.token, props.currentUserId, props.actors) && <div className="sheet-row">
             <span>Carried light</span>
             <button className="ghost-button" aria-haspopup="dialog" type="button" onClick={() => props.onOpenLamp?.(props.token!)}>

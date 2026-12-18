@@ -1380,7 +1380,8 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await page.getByRole("textbox", { name: "Token auras" }).blur();
   await expect(page.getByText("Guardian Aura 15")).toBeVisible();
   await page.getByRole("textbox", { name: "Token notes" }).fill("Hold the vault doorway.");
-  await page.getByRole("textbox", { name: "Token notes" }).blur();
+  await page.getByRole("button", { name: "Save token notes" }).click();
+  await expect(page.getByRole("button", { name: "Save token notes" })).toHaveCount(0);
   await expect(statusMessage(page, "Token updated")).toBeVisible();
   const tokenOwners = page.locator('[aria-label="Token owners"]');
   await setCheckbox(tokenOwners.getByRole("checkbox", { name: "Demo Player" }), true);
