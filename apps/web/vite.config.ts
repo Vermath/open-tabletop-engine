@@ -218,6 +218,33 @@ export function webManualChunk(id: string): string | undefined {
   return undefined;
 }
 
+interface ChunkGraph {
+  getModuleInfo(id: string): { isEntry: boolean; importers: readonly string[] } | null;
+}
+
+const webSource = resolve(projectDir, "src").replaceAll("\\", "/") + "/";
+const tableEntry = webSource + "App.tsx";
+
+// Group shared modules already needed at the table. Follow static parents
+// only. A path to either HTML entry keeps the module available independently
+// at sign-in or offline. A lazy panel alone never qualifies.
+export function sharedTableChunk(id: string, graph: ChunkGraph): string | undefined {
+  const path = id.replaceAll("\\", "/");
+  if (!path.startsWith(webSource) || !/\.tsx?$/.test(path) || path === tableEntry) return;
+  const pending = new Set([id]);
+  let table = false;
+  for (const current of pending) {
+    if (current.replaceAll("\\", "/") === tableEntry) {
+      table = true;
+      continue;
+    }
+    const info = graph.getModuleInfo(current);
+    if (!info || info.isEntry) return;
+    for (const parent of info.importers) pending.add(parent);
+  }
+  return table ? "table-support" : undefined;
+}
+
 const allowedHosts = Array.from(
   new Set([
     "open-tabletopweb-production.up.railway.app",
@@ -379,7 +406,16 @@ export default defineConfig(({ mode, command }) => {
       chunkSizeWarningLimit: 650,
       rollupOptions: {
         input: { index: resolve(projectDir, "index.html"), offline: resolve(projectDir, "offline.html") },
-        output: { manualChunks: webManualChunk }
+        output: {
+          codeSplitting: {
+            groups: [
+              { debugName: "libraries", name: webManualChunk },
+              // Pulling in transitive dependencies would also load the board
+              // in the offline notebook, which shares some of those helpers.
+              { debugName: "table", name: sharedTableChunk, minShareCount: 2, includeDependenciesRecursively: false }
+            ]
+          }
+        }
       }
     },
     server: {
