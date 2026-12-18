@@ -4141,7 +4141,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 <PersonalHotbar key={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} storagePrefix={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} campaignId={campaignId} userId={currentUserId}
                   actors={snapshot.actors} selectedActorId={selectedActor?.id} sceneId={selectedScene.id} tokens={snapshot.tokens} selectedTokenId={selectedToken?.id} items={snapshot.items} permissions={currentMember.permissions} savedFormulas={savedDiceFormulas} tables={snapshot.rollableTables ?? []} onDrawTable={(tableId, visibility) => mutateRollableTable({ kind: "draw", tableId, visibility })}
                   macroTools={macroDesk.controls} onOpenActor={selectActor} onSelectToken={selectSingleToken}
-                  onDraftChat={(mode) => { if (!liveLayout.docked) selectInspectorTab("chat"); beginChatDraft(mode); }}
+                  onDraftChat={(mode) => { if (!chatPanelVisible) selectInspectorTab("chat"); beginChatDraft(mode); }}
                   onDiceRoll={rollDice} onActorRoll={commitActorAction} onError={reportError} onDeclarativeRoll={(sheet, rollId) => runWorkspaceBoundAction(
                     (request) => rollDeclarativeActor(prepareDeclarativeRoll(request.campaignId, sheet, rollId, crypto.randomUUID()), request.controller.signal),
                     (result) => { applyActorToSnapshot(result.actor); setStatus(`${result.quickRoll.label}: ${result.roll.total}`); })} />}
