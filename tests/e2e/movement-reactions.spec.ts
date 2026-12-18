@@ -7,7 +7,8 @@ import { tableApi } from "./table-seats.js";
 test("a player reviews the exact step at risk, finds an affordable detour and undoes it", async ({ page, request, activeTestScene }) => {
   test.setTimeout(75_000);
   const url = tableApi + "/scenes/" + activeTestScene.id;
-  const combats = tableApi + "/campaigns/" + activeTestScene.campaignId + "/combats";
+  const campaign = tableApi + "/campaigns/" + activeTestScene.campaignId;
+  const combats = campaign + "/combats";
   const gm = { "x-user-id": "usr_demo_gm" };
   const mutation = () => ({ ...gm, "idempotency-key": randomUUID() });
   async function add(data: Partial<Token>) {
@@ -26,7 +27,11 @@ test("a player reviews the exact step at risk, finds an affordable detour and un
   let created: Combat | undefined;
   if (!(await active.json() as Combat[]).some((combat) => combat.active)) {
     // No references to this disposable scene in campaign combat history.
-    const started = await request.post(combats, { headers: mutation(), data: { combatants: [] } });
+    const current = await request.get(campaign, { headers: gm });
+    expect(current.ok()).toBe(true);
+    const started = await request.post(combats, {
+      headers: mutation(), data: { combatants: [], expectedUpdatedAt: (await current.json()).updatedAt },
+    });
     expect(started.ok(), await started.text()).toBe(true);
     created = await started.json() as Combat;
   }
@@ -71,7 +76,9 @@ test("a player reviews the exact step at risk, finds an affordable detour and un
     expect((await (await reverting).json()).tokens).toMatchObject([{ id: scout.id, x: 100, y: 200 }]);
   } finally {
     if (created) {
-      const ended = await request.delete(tableApi + "/combats/" + created.id, { headers: mutation() });
+      const ended = await request.delete(tableApi + "/combats/" + created.id, {
+        headers: mutation(), params: { expectedUpdatedAt: created.updatedAt },
+      });
       expect(ended.ok(), await ended.text()).toBe(true);
     }
   }
