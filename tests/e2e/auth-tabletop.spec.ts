@@ -1441,11 +1441,11 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await annotationPanel.getByRole("button", { name: "Roll damage" }).click();
   await expect(statusMessage(page, "Template damage 6")).toBeVisible();
   await annotationPanel.getByRole("button", { name: "Apply damage" }).click();
-  await expect(statusMessage(page, "Applied template damage to 1 tokens")).toBeVisible();
+  await expect(statusMessage(page, "Applied template damage to 1 token")).toBeVisible();
   const damagedTarget = await getSceneTokenById(page, aoeTarget.id);
   expect(damagedTarget.conditions?.map((condition) => condition.name)).toContain("Damaged 3 fire (resisted; concentration DC 10)");
   await annotationPanel.getByRole("button", { name: "Resolve saves" }).click();
-  await expect(statusMessage(page, "Resolved saves for 1 tokens")).toBeVisible();
+  await expect(statusMessage(page, "Resolved saves for 1 token")).toBeVisible();
   const resolvedTarget = await getSceneTokenById(page, aoeTarget.id);
   expect(resolvedTarget.conditions?.some((condition) => /^(Saved|Failed) Dexterity \d+ vs DC 15 - Damaged (1|3) fire \(resisted; concentration DC 10\)$/.test(condition.name))).toBeTruthy();
   await page.evaluate(async ({ apiBaseUrl }) => {

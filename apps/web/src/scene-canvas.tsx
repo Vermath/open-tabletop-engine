@@ -1,4 +1,4 @@
-import { ProjectedArea, ProjectedGridOverlay, templateSpan } from "./projected-grid.js";
+import { ProjectedGridOverlay, templateSpan } from "./projected-grid.js";
 import { gridMetrics, gridPathLength, isHexGrid, isProjectedGrid, sceneGridOverlayVisible, snapTokenCenterToGrid, annotationTranslationDelta, clampScenePoint, sceneGridOrigin, sceneGridSize, snapScenePointToGrid, translatedAnnotationPoints } from "@open-tabletop/core";
 import type { Actor, FogMode, MapAsset, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneTemplateShape, Token, TokenLayer, VisionPoint, VisionPolygon, VisionSnapshot } from "@open-tabletop/core";
 import { assetBlobUrl } from "./api.js";
@@ -21,7 +21,9 @@ import { computeTokenMovements, formatGridDistance } from "./board-animation.js"
 import { scenePointFromClient } from "./board-geometry.js";
 import { activeSceneAnnotations, nextAnnotationExpiryMs } from "./annotation-expiry.js";
 import { actorConditionLabels, actorHitPoints } from "./actor-sheet-data.js";
-import { templateConePoints } from "./scene-annotations.js";
+import { templateTargets } from "@open-tabletop/core";
+import { TemplateArtwork } from "./templates/art.js";
+import { aimArea, type TemplateBrush } from "./templates/aim.js";
 import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { hasTokenDropData, readTokenDropData, type TokenDropPayload } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
@@ -560,7 +562,7 @@ export const tokenResizeHandles: Array<{ id: TokenResizeHandle; label: string }>
 export const tokenCornerResizeHandles = tokenResizeHandles.filter((handle) => handle.id.length === 2);
 
 
-export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & { showGeometry?: boolean; tableSignals?: TableSignals; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibrationPoints?: VisionPoint[]; onCalibrationPoint?(point: VisionPoint): void; templateShape: SceneTemplateShape; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
+export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & { showGeometry?: boolean; tableSignals?: TableSignals; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibrationPoints?: VisionPoint[]; onCalibrationPoint?(point: VisionPoint): void; templateShape: SceneTemplateShape; templateBrush?: TemplateBrush; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
   boardRenderCounts.scene += 1;
   const [showTokenNames, setShowTokenNames] = useState(false);
   useEffect(() => {
@@ -737,7 +739,16 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     setAnnotationDraft(null);
     setAnnotationMoveDraft(null);
   }, [calibrationActive, props.annotationTool, props.fogBrushMode, props.drawing?.shape, props.drawing?.temporary,
-    props.drawing?.surface, props.scene.id, props.boardCurrentUserId]);
+    props.drawing?.surface, props.templateShape, props.scene.id, props.boardCurrentUserId]);
+
+  useEffect(() => {
+    if (keyboardGesture?.kind !== "template" || !props.templateBrush || props.readOnly || props.visionPreviewLabel) return;
+    const area = aimArea(props.scene, props.templateBrush, keyboardGesture.points);
+    if (area.radius <= 0) return;
+    const targets = templateTargets(props.scene, { ...area, templateShape: props.templateShape }, tokens);
+    const names = targets.slice(0, 4).map((token) => token.name).join(", ");
+    setKeyboardStatus(`${targets.length} in area. ${names} Enter places the template. Escape cancels.`);
+  }, [keyboardGesture, props.scene, props.templateShape, props.templateBrush, props.readOnly, props.visionPreviewLabel, tokens]);
 
   useEffect(() => {
     if (!selectedViewportToken || keyboardGesture) return;
@@ -1402,7 +1413,12 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   function renderDraft(draft: AnnotationDraft) {
     const style = props.drawing;
     if (draft.kind !== "drawing" || !style) {
-      return <SceneAnnotationShape annotation={draftAnnotation(draft, props.templateShape, props.scene)} scene={props.scene} pixel={drawingPixel} />;
+      const mark = draftAnnotation(draft, props.templateShape, props.scene);
+      if (draft.kind === "template" && props.templateBrush) {
+        Object.assign(mark, aimArea(props.scene, props.templateBrush, draft.points), { color: props.templateBrush.color });
+      }
+      return <SceneAnnotationShape annotation={mark} scene={props.scene} pixel={drawingPixel}
+        preview={props.readOnly || props.visionPreviewLabel ? undefined : tokens} />;
     }
     if (style.surface) return <TerrainDraft scene={props.scene} brush={style} raw={draft.points} pixel={drawingPixel} />;
     if (style.shape === "eraser") {
@@ -1655,7 +1671,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       setKeyboardStatus(`${isKeyboardFogGestureKind(gestureKind) ? "Fog stroke" : annotationToolLabel(gestureKind)} started; use arrow keys, then Enter to finish`);
       return;
     }
-    if (current.points.length < 2) {
+    const tapCircle = gestureKind === "template" && props.templateShape === "circle" && Number(props.templateBrush?.distance) > 0;
+    if (current.points.length < 2 && !tapCircle) {
       setKeyboardStatus("Move the board cursor with an arrow key before finishing");
       return;
     }
@@ -1679,7 +1696,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     }
 
     const kind = current.kind;
-    const radius = kind === "template" ? templateSpan(props.scene, props.templateShape, current.points[0]!, current.points[1]!) : undefined;
+    const radius = kind === "template" && current.points.length > 1 ? templateSpan(props.scene, props.templateShape, current.points[0]!, current.points[1]!) : undefined;
     setKeyboardGesture(null);
     const label = `Create ${titleCaseLabel(kind)} with keyboard`;
     void mutationAction.runAction(label, () => runAnnouncedSceneCanvasMutation(
@@ -2018,7 +2035,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       {(renderedAnnotations.length > 0 || localPings.length > 0) && (
         <svg className="annotation-layer" viewBox={`0 0 ${props.scene.width} ${props.scene.height}`} aria-label="Scene annotations">
           {renderedAnnotations.map((annotation) => (
-            <SceneAnnotationShape key={annotation.id} annotation={annotation} scene={props.scene} pixel={drawingPixel} />
+            <SceneAnnotationShape key={annotation.id} annotation={annotation} scene={props.scene} pixel={drawingPixel}
+              preview={annotationMoveDraft?.annotationId === annotation.id && !props.visionPreviewLabel && !props.readOnly ? tokens : undefined} />
           ))}
           {localPings.map((ping) => (
             <SceneAnnotationShape
@@ -2274,7 +2292,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 }
 
 
-export function SceneAnnotationShape(props: { annotation: SceneAnnotation; scene: Scene; pixel?: number }) {
+export function SceneAnnotationShape(props: { annotation: SceneAnnotation; scene: Scene; pixel?: number; preview?: Token[] }) {
   const annotation = props.annotation;
   const [first, second] = annotation.points;
   if (!first) return null;
@@ -2291,40 +2309,8 @@ export function SceneAnnotationShape(props: { annotation: SceneAnnotation; scene
     );
   }
   if (annotation.kind === "template") {
-    const shape = annotation.templateShape ?? "circle";
-    const label = annotationLabel(annotation, props.scene);
-    if (shape === "line" && second) {
-      const width = Math.max(12, props.scene.gridSize);
-      return (
-        <g className="scene-annotation template line-template" style={{ color }}>
-          <line className="template-area" x1={first.x} y1={first.y} x2={second.x} y2={second.y} strokeWidth={width} />
-          <line x1={first.x} y1={first.y} x2={second.x} y2={second.y} />
-          <circle cx={first.x} cy={first.y} r={6} />
-          <circle cx={second.x} cy={second.y} r={6} />
-          <text x={(first.x + second.x) / 2 + 8} y={(first.y + second.y) / 2 - 8}>{label}</text>
-        </g>
-      );
-    }
-    if (shape === "cone" && second) {
-      const conePoints = templateConePoints(annotation);
-      return (
-        <g className="scene-annotation template cone-template" style={{ color }}>
-          {conePoints && <polygon points={conePoints} />}
-          <line x1={first.x} y1={first.y} x2={second.x} y2={second.y} />
-          <circle cx={first.x} cy={first.y} r={6} />
-          <text x={(first.x + second.x) / 2 + 8} y={(first.y + second.y) / 2 - 8}>{label}</text>
-        </g>
-      );
-    }
-    return (
-      <g className="scene-annotation template" style={{ color }}>
-        {isProjectedGrid(props.scene.gridType)
-          ? <ProjectedArea scene={props.scene} start={first} radius={annotation.radius ?? 0} />
-          : <circle cx={first.x} cy={first.y} r={annotation.radius ?? 0} />}
-        {second && <line x1={first.x} y1={first.y} x2={second.x} y2={second.y} />}
-        <text x={first.x + 8} y={first.y - 8}>{label}</text>
-      </g>
-    );
+    return <TemplateArtwork annotation={annotation} scene={props.scene} pixel={props.pixel ?? 1}
+      label={annotationLabel(annotation, props.scene)} preview={props.preview} />;
   }
   if (annotation.kind === "drawing") {
     return <DrawingStroke scene={props.scene} pixel={props.pixel ?? 1} color={color} points={annotation.points} label={annotation.label} />;
@@ -2449,7 +2435,10 @@ export function annotationLabel(annotation: SceneAnnotation, scene: Scene): stri
     return terrainCostLabel(scene, annotation.points[0]!, annotation.points[1]!) ??
       formatFeet(gridPathLength(scene, annotation.points[0]!, annotation.points[1]!), scene);
   }
-  if (annotation.kind === "template") return `${titleCaseLabel(annotation.templateShape ?? "circle")} ${formatFeet(annotation.radius ?? 0, scene)}`;
+  if (annotation.kind === "template") {
+    const distance = scene.gridType === "gridless" ? Math.round(annotation.radius ?? 0) + " px" : formatFeet(annotation.radius ?? 0, scene);
+    return titleCaseLabel(annotation.templateShape ?? "circle") + " " + distance;
+  }
   return annotation.label ?? annotationToolLabel(annotation.kind);
 }
 

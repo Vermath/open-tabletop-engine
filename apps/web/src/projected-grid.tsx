@@ -1,5 +1,5 @@
 import { useId, useMemo } from "react";
-import { gridCellAt, gridCellCenter, gridCellDistance, gridMetrics, gridPathLength, isHexGrid, isProjectedGrid, sceneGridOrigin, sceneGridSize, type Scene, type SceneAnnotation, type VisionPoint } from "@open-tabletop/core";
+import { gridCellAt, gridCellCenter, gridCellDistance, gridMetrics, isHexGrid, sceneGridOrigin, sceneGridSize, type Scene, type VisionPoint } from "@open-tabletop/core";
 
 type Grid = Pick<Scene, "gridType" | "gridSize" | "gridOrigin">;
 
@@ -35,11 +35,7 @@ export function ProjectedGridOverlay({ scene, preview = false }: {
   );
 }
 
-export function templateSpan(scene: Grid | undefined, shape: SceneAnnotation["templateShape"], start: VisionPoint, end: VisionPoint): number {
-  return scene && isProjectedGrid(scene.gridType) && (shape ?? "circle") === "circle"
-    ? gridPathLength(scene, start, end)
-    : Math.round(Math.hypot(end.x - start.x, end.y - start.y));
-}
+export { templateSpan } from "@open-tabletop/core";
 
 /** Match server center-cell targeting. At great ranges use the continuous
  * hull instead of enumerating an unbounded number of off-screen hexes. */

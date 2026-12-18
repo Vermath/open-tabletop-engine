@@ -504,7 +504,7 @@ function roundPoint(point: VisionPoint): VisionPoint {
   };
 }
 
-function distanceToSegment(point: VisionPoint, a: VisionPoint, b: VisionPoint): number {
+export function distanceToSegment(point: VisionPoint, a: VisionPoint, b: VisionPoint): number {
   const lengthSquared = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
   if (lengthSquared === 0) return Math.hypot(point.x - a.x, point.y - a.y);
   const t = Math.max(0, Math.min(1, ((point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)) / lengthSquared));

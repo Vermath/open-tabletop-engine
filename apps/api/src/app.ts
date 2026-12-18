@@ -51,7 +51,7 @@ import { supportsCharacterFiles } from "@open-tabletop/core";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { dnd5eSrdMonsterCatalog } from "@open-tabletop/system-sdk";
 import { registerCompendiumPlacementRoutes } from "./compendium-placement-routes.js";
-import { gridPathLength, isGridType, isProjectedGrid, clampScenePoint, sceneGridSize, sceneGridOrigin, snapScenePointToGrid, snapTokenCenterToGrid } from "@open-tabletop/core";
+import { isGridType, clampScenePoint, sceneGridSize, sceneGridOrigin, snapScenePointToGrid, snapTokenCenterToGrid, normalizeAnnotationRadius, templateTargets } from "@open-tabletop/core";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { basename, extname, resolve } from "node:path";
@@ -4349,12 +4349,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (body.visibility === "gm" && !canCampaign(store, userId, campaignId, "token.reveal")) return forbidden(reply, "GM annotations require token.reveal permission");
     const normalized = normalizeSceneAnnotationInput(scene, userId, body, kind);
     if ("error" in normalized) return badRequest(reply, normalized.error);
-    if (normalized.annotation.kind === "template") {
-      const campaign = store.state.campaigns.find((item) => item.id === campaignId);
-      normalized.annotation.rulesSystemId = campaign?.defaultSystemId;
-      normalized.annotation.affectedTokenIds = templateAffectedTokenIds(store, scene, normalized.annotation);
-      normalized.annotation.effectHint = templateEffectHint(normalized.annotation.rulesSystemId, normalized.annotation);
-    }
+    refreshTemplateTargets(store, scene, normalized.annotation);
     if (requiredPermission === "scene.update") captureSceneEditSnapshot(scene, userId, "scene.annotation.create");
     const annotations = ensureSceneAnnotations(scene);
     annotations.push(normalized.annotation);
@@ -4384,12 +4379,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const before = { ...annotation, points: annotation.points.map((point) => ({ ...point })) };
     captureSceneEditSnapshot(scene, userId, "scene.annotation.update");
     Object.assign(annotation, normalized.patch, { updatedAt: nowIso() });
-    if (annotation.kind === "template") {
-      const campaign = store.state.campaigns.find((item) => item.id === campaignId);
-      annotation.rulesSystemId = campaign?.defaultSystemId;
-      annotation.affectedTokenIds = templateAffectedTokenIds(store, scene, annotation);
-      annotation.effectHint = templateEffectHint(annotation.rulesSystemId, annotation);
-    }
+    refreshTemplateTargets(store, scene, annotation);
     appendSceneAnnotationHistory(scene, userId, "update", annotation);
     scene.updatedAt = nowIso();
     appendServerAuditLog(store, userId, { campaignId, action: "scene.annotation.update", targetType: "sceneAnnotation", targetId: annotation.id, before: sceneAnnotationAuditSummary(before), after: sceneAnnotationAuditSummary(annotation) });
@@ -17763,7 +17753,8 @@ function normalizeTemplateDamageType(value: unknown): string | undefined {
   const normalized = value
     .trim()
     .toLowerCase()
-    .replace(/[^a-z -]/g, "")
+    // Preserve separators so mixed damage still requires a manual ruling.
+    .replace(/[^a-z ,/+-]/g, "")
     .replace(/\s+/g, " ")
     .slice(0, 24);
   return normalized || undefined;
@@ -17844,91 +17835,16 @@ function normalizeScenePoint(scene: Scene, point: VisionPoint | undefined): Visi
   return clampScenePoint(scene, point);
 }
 
-function templateAffectedTokenIds(store: StateStore, scene: Scene, annotation: SceneAnnotation): string[] {
-  if (annotation.kind !== "template" || !annotation.points[0] || typeof annotation.radius !== "number") return [];
-  return store.state.tokens
-    .filter((token) => token.sceneId === scene.id)
-    .filter((token) => tokenIntersectsTemplate(scene, annotation, token))
-    .map((token) => token.id);
-}
-
-function tokenIntersectsTemplate(scene: Scene, annotation: SceneAnnotation, token: Token): boolean {
-  const [start, end] = annotation.points;
-  if (!start) return false;
-  const tokenCenter = centerOfToken(token);
-  const tokenRadius = Math.max(token.width, token.height) / 2;
-  const radius = annotation.radius ?? 0;
-  const shape = annotation.templateShape ?? "circle";
-  if (shape === "line") {
-    if (!end) return false;
-    const halfWidth = Math.max(scene.gridSize / 2, 1);
-    return pointDistanceToSegment(tokenCenter, start, end) <= halfWidth + tokenRadius;
-  }
-  if (shape === "cone") {
-    if (!end) return false;
-    return tokenIntersectsConeTemplate(tokenCenter, tokenRadius, start, end, radius);
-  }
-  if (isProjectedGrid(scene.gridType)) {
-    // On a projected board a one-cell token occupies its center cell. Larger
-    // figures extend the reach by their overhang, not by another full cell.
-    return gridPathLength(scene, start, tokenCenter) <= radius + Math.max(0, tokenRadius - scene.gridSize / 2) + 1e-7;
-  }
-  return distanceBetweenPoints(start, tokenCenter) <= radius + tokenRadius;
-}
-
-function distanceBetweenPoints(left: VisionPoint, right: VisionPoint): number {
-  return Math.hypot(left.x - right.x, left.y - right.y);
-}
-
-function pointDistanceToSegment(point: VisionPoint, start: VisionPoint, end: VisionPoint): number {
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const lengthSquared = dx * dx + dy * dy;
-  if (lengthSquared === 0) return distanceBetweenPoints(point, start);
-  const t = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared));
-  return distanceBetweenPoints(point, { x: start.x + t * dx, y: start.y + t * dy });
-}
-
-function tokenIntersectsConeTemplate(tokenCenter: VisionPoint, tokenRadius: number, origin: VisionPoint, edge: VisionPoint, radius: number): boolean {
-  const directionX = edge.x - origin.x;
-  const directionY = edge.y - origin.y;
-  const directionLength = Math.hypot(directionX, directionY);
-  if (directionLength === 0) return false;
-  const unitX = directionX / directionLength;
-  const unitY = directionY / directionLength;
-  const halfWidth = radius;
-  const left = { x: edge.x - unitY * halfWidth, y: edge.y + unitX * halfWidth };
-  const right = { x: edge.x + unitY * halfWidth, y: edge.y - unitX * halfWidth };
-  return pointInTriangle(tokenCenter, origin, left, right) || pointDistanceToSegment(tokenCenter, origin, left) <= tokenRadius || pointDistanceToSegment(tokenCenter, left, right) <= tokenRadius || pointDistanceToSegment(tokenCenter, right, origin) <= tokenRadius;
-}
-
-function pointInTriangle(point: VisionPoint, a: VisionPoint, b: VisionPoint, c: VisionPoint): boolean {
-  const area = (p1: VisionPoint, p2: VisionPoint, p3: VisionPoint) => (p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y);
-  const d1 = area(point, a, b);
-  const d2 = area(point, b, c);
-  const d3 = area(point, c, a);
-  const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
-  const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
-  return !(hasNeg && hasPos);
-}
-
-function pointInCone(point: VisionPoint, origin: VisionPoint, directionPoint: VisionPoint, radius: number, angleDegrees: number): boolean {
-  const directionX = directionPoint.x - origin.x;
-  const directionY = directionPoint.y - origin.y;
-  const directionLength = Math.hypot(directionX, directionY);
-  if (directionLength === 0) return false;
-  const pointX = point.x - origin.x;
-  const pointY = point.y - origin.y;
-  const pointDistance = Math.hypot(pointX, pointY);
-  if (pointDistance > radius) return false;
-  if (pointDistance === 0) return true;
-  const cosine = (pointX * directionX + pointY * directionY) / (pointDistance * directionLength);
-  return cosine >= Math.cos((angleDegrees / 2) * (Math.PI / 180));
+function refreshTemplateTargets(store: StateStore, scene: Scene, annotation: SceneAnnotation) {
+  if (annotation.kind !== "template") return;
+  annotation.rulesSystemId = store.state.campaigns.find((item) => item.id === scene.campaignId)?.defaultSystemId;
+  annotation.affectedTokenIds = templateTargets(scene, annotation, store.state.tokens).map((token) => token.id);
+  annotation.effectHint = templateEffectHint(annotation.rulesSystemId, annotation);
 }
 
 function templateEffectHint(systemId: string | undefined, annotation: SceneAnnotation): string | undefined {
   if (annotation.kind !== "template") return undefined;
-  const shape = titleCaseAnnotationShape(annotation.templateShape ?? "circle");
+  const shape = titleCaseAnnotationShape(normalizeSceneTemplateShape(annotation.templateShape));
   const resolution = templateResolutionHint(annotation);
   if (systemId === DND_5E_SRD_SYSTEM_ID) return `${shape} template: ${annotation.affectedTokenIds?.length ?? 0} affected token${annotation.affectedTokenIds?.length === 1 ? "" : "s"}${resolution}; apply the spell or feature save, damage, or condition from the D&D action before consuming resources.`;
   return `${shape} template: ${annotation.affectedTokenIds?.length ?? 0} affected token${annotation.affectedTokenIds?.length === 1 ? "" : "s"}${resolution} in this area template.`;
@@ -17940,26 +17856,17 @@ function titleCaseAnnotationShape(shape: SceneTemplateShape): string {
 
 function templateResolutionHint(annotation: SceneAnnotation): string {
   const parts: string[] = [];
-  if (annotation.templateSaveAbility && annotation.templateSaveDc) parts.push(`${titleCaseAnnotationLabel(annotation.templateSaveAbility)} save DC ${annotation.templateSaveDc}`);
-  else if (annotation.templateSaveDc) parts.push(`Save DC ${annotation.templateSaveDc}`);
-  if (annotation.templateDamageFormula) parts.push(`damage ${annotation.templateDamageFormula}${annotation.templateDamageType ? ` ${annotation.templateDamageType}` : ""}`);
+  const ability = normalizeTemplateSaveAbility(annotation.templateSaveAbility);
+  const dc = normalizeTemplateSaveDc(annotation.templateSaveDc);
+  const formula = normalizeTemplateDamageFormula(annotation.templateDamageFormula);
+  const damage = normalizeTemplateDamageType(annotation.templateDamageType);
+  if (dc) parts.push(ability ? `${titleCaseAnnotationLabel(ability)} save DC ${dc}` : `Save DC ${dc}`);
+  if (formula) parts.push(`damage ${formula}${damage ? ` ${damage}` : ""}`);
   return parts.length > 0 ? `; ${parts.join("; ")}` : "";
 }
 
 function titleCaseAnnotationLabel(value: string): string {
   return value.replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function normalizeAnnotationRadius(radius: unknown, scene: Scene, points: VisionPoint[], shape: SceneAnnotation["templateShape"]): number | undefined {
-  const [start, end] = points;
-  const projected = isProjectedGrid(scene.gridType) && (shape ?? "circle") === "circle";
-  // The longest projected path can exceed either screen dimension. Rounding
-  // a fractional radius down could also exclude the target cell itself.
-  const max = projected ? 4 * Math.max(scene.width, scene.height, scene.gridSize) : Math.max(scene.width, scene.height);
-  const value = typeof radius === "number" && Number.isFinite(radius) && radius >= 0
-    ? radius
-    : start && end ? projected ? gridPathLength(scene, start, end) : distanceBetweenPoints(start, end) : undefined;
-  return value === undefined ? undefined : Math.min(max, projected ? value : Math.round(value));
 }
 
 function normalizeAnnotationExpiry(expiresInSeconds: unknown): string | undefined {
@@ -23030,7 +22937,14 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
   return {
     ...playerScene,
     ...(scene.coverOverrides ? { coverOverrides: scene.coverOverrides.filter((cover) => visibleTokenIds.has(cover.sourceTokenId) && visibleTokenIds.has(cover.targetTokenId)) } : {}),
-    annotations: publicAnnotations.map((annotation) => annotation.affectedTokenIds ? { ...annotation, affectedTokenIds: annotation.affectedTokenIds.filter((id) => visibleTokenIds.has(id)) } : annotation),
+    annotations: publicAnnotations.map((annotation) => {
+      if (!annotation.affectedTokenIds && annotation.kind !== "template") return annotation;
+      const visible = { ...annotation, affectedTokenIds: annotation.affectedTokenIds?.filter((id) => visibleTokenIds.has(id)) };
+      // The generated description includes a count. Rebuild it from this
+      // seat's list even on a replay or after a target was removed.
+      if (visible.kind === "template") visible.effectHint = templateEffectHint(visible.rulesSystemId, visible);
+      return visible;
+    }),
     ...(scene.annotationHistory ? { annotationHistory: scene.annotationHistory.filter((entry) => sceneAnnotationIsPublic(entry) && !privateIds.has(entry.annotationId)).map((entry) => entry.affectedTokenIds ? { ...entry, affectedTokenIds: entry.affectedTokenIds.filter((id) => visibleTokenIds.has(id)) } : entry) } : {}),
   };
 }

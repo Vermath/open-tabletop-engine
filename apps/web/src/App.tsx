@@ -1332,7 +1332,7 @@ export function App() {
   });
   const {
     objects: sceneObjects, fogBrushMode, setFogBrushMode, annotationTool, setAnnotationTool, setAnnotationPanelOpen, drawing, canSketch, openTerrain,
-    visibleAnnotationLayers, templateShape, setAnnotationLayerVisible, toggleAnnotationTool, createSceneAnnotation,
+    visibleAnnotationLayers, templateShape, templateBrush, setAnnotationLayerVisible, toggleAnnotationTool, createSceneAnnotation,
     deleteLatestAnnotation, deleteSceneAnnotation, moveSceneAnnotation, toggleFogBrush, paintFogStroke,
     revealFog, hideFog, revealFogPolygon, undoFog, undoSceneEdit, showFogHistory, openMapMemory, sampleVisionPoint,
     saveFogPreset, applyFogPreset, deleteFogPreset, renderFogPanel, renderAnnotationPanel
@@ -2442,7 +2442,7 @@ export function App() {
     const roll = await postDiceRoll(`template:${annotation.id}`, {
       campaignId,
       formula: annotation.templateDamageFormula,
-      visibility: diceVisibility,
+      visibility: annotation.visibility === "gm" ? "gm_only" : diceVisibility,
       label: `${titleCaseLabel(annotation.templateShape ?? "circle")} template${saveLabel} damage`
     });
     setRollStatusAfterDiceReveal(roll, `Template damage ${roll.total}`);
@@ -2516,7 +2516,7 @@ export function App() {
         const roll = await postDiceRoll(`template-damage:${annotation.id}`, {
           campaignId: request.campaignId,
           formula: damageFormula,
-          visibility: diceVisibility,
+          visibility: annotation.visibility === "gm" ? "gm_only" : diceVisibility,
           label: `${titleCaseLabel(annotation.templateShape ?? "circle")} template${saveLabel} damage`
         }, request.controller.signal);
         let appliedCount = 0;
@@ -2538,7 +2538,7 @@ export function App() {
         return appliedCount;
       },
       (appliedCount, request) => {
-        setStatus(`Applied template damage to ${appliedCount} tokens`);
+        setStatus(`Applied template damage to ${appliedCount} token${appliedCount === 1 ? "" : "s"}`);
         void refresh(request.campaignId, targetSceneId, { syncStatus: false });
       }
     );
@@ -2571,7 +2571,7 @@ export function App() {
         const damageRoll = await postDiceRoll(`template-save-damage:${annotation.id}`, {
           campaignId: request.campaignId,
           formula: damageFormula,
-          visibility: diceVisibility,
+          visibility: annotation.visibility === "gm" ? "gm_only" : diceVisibility,
           label: `${titleCaseLabel(annotation.templateShape ?? "circle")} template save damage`
         }, request.controller.signal);
         const resolvedTokens: Array<{ token: Token; actor?: Actor; damage: number; outcomeLabel: string }> = [];
@@ -2581,7 +2581,8 @@ export function App() {
           const saveRoll = await postDiceRoll(`template-save:${annotation.id}:${token.id}`, {
             campaignId: request.campaignId,
             formula: actorSaveFormula(actor, saveAbility),
-            visibility: diceVisibility,
+            // A named save can identify a figure hidden by fog or a roof.
+            visibility: "gm_only",
             label: `${token.name} ${titleCaseLabel(saveAbility)} save`
           }, request.controller.signal);
           const success = saveRoll.total >= saveDc;
@@ -2617,7 +2618,7 @@ export function App() {
         return appliedCount;
       },
       (appliedCount, request) => {
-        setStatus(`Resolved saves for ${appliedCount} tokens`);
+        setStatus(`Resolved saves for ${appliedCount} token${appliedCount === 1 ? "" : "s"}`);
         void refresh(request.campaignId, targetSceneId, { syncStatus: false });
       }
     );
@@ -4503,6 +4504,7 @@ export function App() {
                   const result = await runSharedMutation(() => saveScenePin(scene, mapPin), scene.campaignId, scene.id);
                   if (workspaceIdentityIsCurrent(request)) applySceneToSnapshot(result);
                 } : undefined}
+                templateBrush={templateBrush}
                 visionStore={visionStore} scene={selectedScene} zoom={battleMapZoom} backgroundAsset={selectedMapAsset} selectedAssetId={selectedBoardAssetId} assets={snapshot.assets} tokens={snapshot.tokens} actors={snapshot.actors} boardCurrentUserId={currentUserId} canSeeAllVitals={hasPermission("combat.manage")} currentTurnTokenIds={currentTurnTokenIds} nextTurnTokenIds={nextTurnTokenIds} vision={snapshot.vision} selectedTokenId={selectedTokenId} selectedTokenIds={selectedTokenIds} activeTokenLayer={activeTokenLayer} fogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} annotationTool={annotationTool} calibrationPoints={gridCalibrationOpen && selectedScene.gridType !== "gridless" ? gridCalibrationPoints : undefined} onCalibrationPoint={gridCalibrationOpen && selectedScene.gridType !== "gridless" ? (point) => setGridCalibrationPoints((current) => appendGridCalibrationPoint(current, point)) : undefined} templateShape={templateShape} visibleAnnotationLayers={visibleAnnotationLayers} canDropToken={hasPermission("token.create")} canMoveToken={hasPermission("token.move")} canUpdateAnnotations={hasPermission("scene.update")} canResizeToken={hasPermission("token.update")} canUpdateTokenLayer={hasPermission("token.update")} onSelect={selectCanvasToken} onInspectToken={(tokenId) => { selectCanvasToken(tokenId); selectInspectorTab("actors"); }} onSelectMany={selectCanvasTokens} onSelectBackgroundAsset={selectBoardBackgroundAsset} onClearSelection={clearTokenSelection} onMoved={async () => undefined} onTokenMovePersist={persistSceneCanvasTokenMove} onTokenResizePersist={persistSceneCanvasTokenResize} onTokenResizeCommit={recordTokenResizeAction} onTokenLayerCycle={cycleTokenLayer} onTokenDrop={createTokenFromDrop} onFogStroke={paintFogStroke} onAnnotationCreate={createSceneAnnotation} onAnnotationMove={moveSceneAnnotation} onTogglePortal={toggleScenePortal} onSetLightAnimation={setSceneLightAnimation} selectedOverlay={selectedOverlay} onSelectOverlay={setSelectedOverlay} onZoomBy={zoomBattleMap} onTokenTarget={setTokenTarget} /> : (
                 <div className="empty-state empty-state-action">
                   {!selectedCampaign ? <>

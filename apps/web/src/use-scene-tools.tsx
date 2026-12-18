@@ -1,4 +1,4 @@
-import { annotationTranslationDelta, createTimestamped, translatedAnnotationPoints, type FogHistoryEntry, type FogMode, type SceneAnnotation, type SceneAnnotationKind, type SceneAnnotationLayer, type SceneTemplateShape, type VisionPoint, type VisionPointSample } from "@open-tabletop/core";
+import { annotationTranslationDelta, createTimestamped, templateTargets, translatedAnnotationPoints, type FogHistoryEntry, type FogMode, type SceneAnnotation, type SceneAnnotationKind, type SceneAnnotationLayer, type VisionPoint, type VisionPointSample } from "@open-tabletop/core";
 import { Grip, Hand, X } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
 import { apiDelete, apiGet, apiPost, type Snapshot } from "./api.js";
@@ -13,6 +13,9 @@ import type { ActiveAnnotationTool, AnnotationTool } from "./workspace-types.js"
 import { sceneEditCommands, type SceneEditOptions } from "./scene-edit-commands.js";
 import { DrawingPalette } from "./sketch/palette.js";
 import { useTerrainBrush } from "./terrain/brush.js";
+import { aimArea, blankTemplate, brushFromArea, templateFields } from "./templates/aim.js";
+import { TemplatePalette } from "./templates/palette.js";
+import { TemplateReview, type TemplateActions } from "./templates/review.js";
 import { sketchPath, type DrawingStyle } from "./sketch/stroke.js";
 import type { TableSignals } from "./table-signals.js";
 import type { WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
@@ -21,9 +24,7 @@ const pingAnnotationTtlSeconds = 5;
 const annotationLayers: SceneAnnotationLayer[] = ["measurement", "effects", "drawings", "notes"];
 const defaultDrawing: DrawingStyle = { shape: "ink", color: "#f97316", snap: false, label: "", temporary: false };
 
-export function hasUnmodeledMixedDamageType(value: string | undefined): boolean {
-  return (value ?? "").split(/[\/,]/).map((part) => part.trim()).filter(Boolean).length > 1;
-}
+export { hasUnmodeledMixedDamageType } from "./templates/aim.js";
 
 export interface SceneToolOptions extends Omit<SceneEditOptions, "runSharedMutation"> {
   disableMapMemory?: boolean;
@@ -31,18 +32,14 @@ export interface SceneToolOptions extends Omit<SceneEditOptions, "runSharedMutat
   currentUserId: string;
   sketchTable?: TableSignals;
   selectedCurrentAnnotations: SceneAnnotation[];
-  snapshot: Pick<Snapshot, "fogPresets">;
+  snapshot: Pick<Snapshot, "fogPresets" | "tokens">;
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   requests: Pick<WorkspaceRequests, "runSharedMutation" | "currentWorkspaceRequestIdentity" | "workspaceIdentityIsCurrent" | "beginAppendMutation" | "completeAppendMutation">;
   closeCalibration(): void;
 }
 
-interface AnnotationPanelActions {
+interface AnnotationPanelActions extends TemplateActions {
   selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null;
-  setTokenTargets(tokenIds: string[], targeted: boolean): void;
-  rollTemplateDamage(annotation: SceneAnnotation): Promise<void>;
-  applyTemplateDamage(annotation: SceneAnnotation): Promise<void>;
-  resolveTemplateSaves(annotation: SceneAnnotation): Promise<void>;
 }
 
 /** Fog, drawing and measurement tools share one active mode, with independent persistent settings. */
@@ -80,20 +77,16 @@ export function useSceneTools(options: SceneToolOptions) {
   const drawing = terrain.active ?? ink;
   const painting = annotationTool === "drawing" && !!terrain.active;
   const temporary = annotationTool === "drawing" && drawing.temporary;
-  const annotationGroupColor = drawing.color;
+  const [templateBrush, setTemplateBrush] = useState(blankTemplate);
+  const annotationGroupColor = annotationTool === "template" ? templateBrush.color : drawing.color;
   const changeBrush = (patch: Partial<DrawingStyle>) => setDrawingStyle((current) => ({ ...current, ...patch }));
   useEffect(() => {
     terrain.close();
+    setTemplateBrush(blankTemplate);
     setDrawingStyle({ ...defaultDrawing, shape: canSave ? "ink" : "arrow" });
     setAnnotationTool(null);
     setAnnotationPanelOpen(false);
   }, [campaignId, currentUserId, sceneId, canSave, canSketch]);
-  const [templateShape, setTemplateShape] = useState<SceneTemplateShape>("circle");
-  const [templateSaveAbility, setTemplateSaveAbility] = useState("dexterity");
-  const [templateSaveDc, setTemplateSaveDc] = useState("");
-  const [templateDamageFormula, setTemplateDamageFormula] = useState("");
-  const [templateDamageType, setTemplateDamageType] = useState("");
-  const [annotationSnapToGrid, setAnnotationSnapToGrid] = useState(true);
   const [fogPresetName, setFogPresetName] = useState("");
   const [fogPresetMode, setFogPresetMode] = useState<"replace" | "append">("replace");
   const [visionSampleX, setVisionSampleX] = useState("");
@@ -168,7 +161,7 @@ export function useSceneTools(options: SceneToolOptions) {
     setFogBrushMode(null);
     setToolReport("");
     setToolReportTitle("Fog and vision");
-    const reopen = kind === "drawing" && !annotationPanelOpen;
+    const reopen = (kind === "drawing" || kind === "template") && !annotationPanelOpen;
     const next = annotationTool === kind && !reopen ? null : kind;
     if (annotationTool !== "drawing" || next !== "drawing") terrain.close();
     setAnnotationTool(next);
@@ -199,27 +192,28 @@ export function useSceneTools(options: SceneToolOptions) {
       }
       if (!canSave) return;
     }
+    const area = kind === "template" ? aimArea(selectedScene, templateBrush, points) : undefined;
+    if (area && area.radius <= 0) {
+      setStatus("Drag farther to set the template size and direction.");
+      return;
+    }
     const payload = {
       kind,
-      points,
-      radius,
+      points: area?.points ?? points,
+      radius: area?.radius ?? radius,
       color: kind === "drawing" ? drawing.color : annotationColor(kind),
       label: kind === "drawing" ? drawing.label.trim() || undefined : annotationToolLabel(kind),
       layer: layers[kind] ?? defaultAnnotationLayer(kind),
       visibility: hasPermission("token.reveal") ? annotationVisibility : "public" as const,
       groupLabel: annotationGroupLabel.trim() || undefined,
-      templateShape: kind === "template" ? templateShape : undefined,
-      templateSaveAbility: kind === "template" && templateSaveAbility !== "none" ? templateSaveAbility : undefined,
-      templateSaveDc: kind === "template" && templateSaveDc.trim() ? Number(templateSaveDc) : undefined,
-      templateDamageFormula: kind === "template" ? templateDamageFormula.trim() || undefined : undefined,
-      templateDamageType: kind === "template" ? templateDamageType.trim() || undefined : undefined,
-      // The brush snaps control points only, never generated curves or arrowheads.
-      snapToGrid: selectedScene.gridType !== "gridless" && (kind === "ping" || kind === "template") && annotationSnapToGrid,
+      ...(area && templateFields(templateBrush)),
+      snapToGrid: area?.snapToGrid ?? (selectedScene.gridType !== "gridless" && kind === "ping" && templateBrush.snap),
       expiresInSeconds: kind === "ping" ? pingAnnotationTtlSeconds : undefined
     };
     if (options.localGeometry) {
       if (kind === "ping") return;
-      const mark = createTimestamped("anno", { ...payload, sceneId: selectedScene.id, createdByUserId: currentUserId });
+      const mark: SceneAnnotation = createTimestamped("anno", { ...payload, sceneId: selectedScene.id, createdByUserId: currentUserId });
+      if (area) mark.affectedTokenIds = templateTargets(selectedScene, mark, snapshot.tokens).map(({ id }) => id);
       options.localGeometry.commit(selectedScene, { annotations: [...(selectedScene.annotations ?? []), mark] });
       setQuietStatus(`${annotationToolLabel(kind)} added`);
       return;
@@ -277,11 +271,16 @@ export function useSceneTools(options: SceneToolOptions) {
     setStatus(verb + " " + annotations.length + " annotations in " + group);
   }
 
-  async function editMark(annotation: SceneAnnotation, action: "visibility" | "move" | "delete", patch?: Partial<SceneAnnotation>) {
+  async function editMark(annotation: SceneAnnotation, action: "visibility" | "move" | "delete" | "refresh", patch?: Partial<SceneAnnotation>) {
     if (!selectedScene || annotation.sceneId !== selectedScene.id || !canSave) return;
     if (options.localGeometry) {
-      options.localGeometry.commit(selectedScene, { annotations: (selectedScene.annotations ?? []).flatMap((mark) =>
-        mark.id !== annotation.id ? [mark] : patch ? [{ ...mark, ...patch }] : []) });
+      options.localGeometry.commit(selectedScene, { annotations: (selectedScene.annotations ?? []).flatMap((mark) => {
+        if (mark.id !== annotation.id) return [mark];
+        if (!patch) return [];
+        const next = { ...mark, ...patch, updatedAt: new Date().toISOString() };
+        if (next.kind === "template") next.affectedTokenIds = templateTargets(selectedScene, next, snapshot.tokens).map(({ id }) => id);
+        return [next];
+      }) });
       return;
     }
     const path = `/api/v1/scenes/${selectedScene.id}/annotations/${annotation.id}`;
@@ -455,7 +454,7 @@ export function useSceneTools(options: SceneToolOptions) {
   }
 
   function renderAnnotationPanel(actions: AnnotationPanelActions) {
-    const { selectedOverlay, setTokenTargets, rollTemplateDamage, applyTemplateDamage, resolveTemplateSaves } = actions;
+    const { selectedOverlay } = actions;
     return (
       <InterfaceSurface key={`annotations:${campaignId}:${currentUserId}:${sceneId}`} open={Boolean(annotationPanelOpen && !fogBrushMode && annotationTool && annotationToolShowsSettings(annotationTool))} render={(closing) => {
         const sceneAnnotationHistory = [...(selectedScene?.annotationHistory ?? [])].sort((left, right) => right.createdAt.localeCompare(left.createdAt));
@@ -469,8 +468,8 @@ export function useSceneTools(options: SceneToolOptions) {
           counts[group] = (counts[group] ?? 0) + 1;
           return counts;
         }, {});
-        const latestAreaTemplate = [...selectedCurrentAnnotations].reverse().find((annotation) => annotation.kind === "template");
-        const latestAreaTemplateHasMixedDamage = hasUnmodeledMixedDamageType(latestAreaTemplate?.templateDamageType);
+        const templates = selectedCurrentAnnotations.filter((annotation) => annotation.kind === "template");
+        const area = templates.find((entry) => selectedOverlay?.type === "annotation" && entry.id === selectedOverlay.id) ?? templates.at(-1);
         return (
           <section className="table-tool-panel annotation-panel movable-panel" data-interface-exit={closing || undefined} inert={closing} aria-label="Annotation layers and history" style={annotationToolPanel.style} {...annotationToolPanel.panelProps}>
             <header className="annotation-panel-header floating-panel-header" title="Drag panel" {...annotationToolPanel.dragHandleProps}>
@@ -486,6 +485,7 @@ export function useSceneTools(options: SceneToolOptions) {
             {annotationTool === "drawing" && <DrawingPalette style={ink} terrain={terrain} canSave={canSave} table={options.sketchTable}
               grid={selectedScene?.gridType !== "gridless"} onChange={changeBrush} />}
             {!temporary && !painting && <>
+            {annotationTool === "template" && selectedScene && <TemplatePalette scene={selectedScene} brush={templateBrush} change={setTemplateBrush} />}
             <div className="annotation-panel-grid">
               <select aria-label="Annotation layer" value={annotationLayer} onChange={(event) => setLayers({ ...layers, [layerKind]: event.target.value as SceneAnnotationLayer })}>
                 <option value="measurement">Measurement</option>
@@ -495,30 +495,8 @@ export function useSceneTools(options: SceneToolOptions) {
               </select>
               {hasPermission("token.reveal") && <label>Visible to <select aria-label="Annotation visibility" value={annotationVisibility} onChange={(event) => setAnnotationVisibility(event.target.value as "public" | "gm")}><option value="public">Everyone at the table</option><option value="gm">GM only</option></select></label>}
               <input aria-label="Annotation group label" value={annotationGroupLabel} placeholder="Group label" onChange={(event) => setAnnotationGroupLabel(event.target.value)} />
-              {annotationTool === "template" && <>
-              <input aria-label="Annotation group color" type="color" value={annotationGroupColor} onChange={(event) => changeBrush({ color: event.target.value })} />
-              <select aria-label="Template shape" value={templateShape} onChange={(event) => setTemplateShape(event.target.value as SceneTemplateShape)}>
-                <option value="circle">Circle</option>
-                <option value="line">Line</option>
-                <option value="cone">Cone</option>
-              </select>
-              <select aria-label="Template save ability" value={templateSaveAbility} onChange={(event) => setTemplateSaveAbility(event.target.value)}>
-                <option value="none">No save</option>
-                <option value="strength">Strength</option>
-                <option value="dexterity">Dexterity</option>
-                <option value="constitution">Constitution</option>
-                <option value="intelligence">Intelligence</option>
-                <option value="wisdom">Wisdom</option>
-                <option value="charisma">Charisma</option>
-              </select>
-              <input aria-label="Template save DC" type="number" min={1} max={40} value={templateSaveDc} placeholder="DC" onChange={(event) => setTemplateSaveDc(event.target.value)} />
-              <input aria-label="Template damage formula" value={templateDamageFormula} placeholder="Damage" onChange={(event) => setTemplateDamageFormula(event.target.value)} />
-              <input aria-label="Template damage type" value={templateDamageType} placeholder="Type" onChange={(event) => setTemplateDamageType(event.target.value)} />
-              {selectedScene?.gridType !== "gridless" ? <label className="inline-check">
-                <input type="checkbox" checked={annotationSnapToGrid} onChange={(event) => setAnnotationSnapToGrid(event.target.checked)} />
-                <span>Snap templates to grid</span>
-              </label> : <p className="account-summary">Gridless scene: template snapping and distance automation are off.</p>}
-              </>}
+              {annotationTool === "template" && <input aria-label="Annotation group color" type="color" value={templateBrush.color}
+                onChange={(event) => setTemplateBrush({ ...templateBrush, color: event.target.value })} />}
             </div>
             {hasPermission("token.reveal") && selectedOverlay?.type === "annotation" && selectedCurrentAnnotations.filter((annotation) => annotation.id === selectedOverlay.id).map((annotation) => (
               <label key={annotation.id}>Selected {annotationToolLabel(annotation.kind)} visible to
@@ -528,7 +506,6 @@ export function useSceneTools(options: SceneToolOptions) {
                 </select>
               </label>
             ))}
-            {hasUnmodeledMixedDamageType(templateDamageType) && <p className="admin-status" role="alert">Area templates automate one damage type. Add this template, roll the total, then use Reviewed typed damage for each mixed component.</p>}
             <details className="annotation-panel-section">
               <summary>Layer visibility</summary>
               <div className="asset-pressure-list" role="group" aria-label="Annotation layer visibility">
@@ -587,35 +564,18 @@ export function useSceneTools(options: SceneToolOptions) {
                 )}
               </div>
             </details>
-            {(annotationTool === "template" || latestAreaTemplate) && <details className="annotation-panel-section" open={annotationTool === "template" && Boolean(latestAreaTemplate)}>
+            {(annotationTool === "template" || area) && <details className="annotation-panel-section" open={annotationTool === "template" && Boolean(area)}>
               <summary>Area template</summary>
-              <div className="asset-pressure-list" role="region" aria-label="Area template automation">
-                {latestAreaTemplate ? (
-                  <div className="operator-row tool-call-row">
-                    <span>{latestAreaTemplate.snapToGrid ? "Snapped" : "Free"} {titleCaseLabel(latestAreaTemplate.templateShape ?? "circle")} template</span>
-                    <strong>{formatNumber(latestAreaTemplate.affectedTokenIds?.length ?? 0)} affected - {latestAreaTemplate.rulesSystemId ?? "generic"}</strong>
-                  </div>
-                ) : (
-                  <span className="panel-empty">No area template automation yet</span>
-                )}
-                {latestAreaTemplate?.effectHint && <p className="account-summary">{latestAreaTemplate.effectHint}</p>}
-                {latestAreaTemplateHasMixedDamage && <p className="admin-status" role="alert">This template has an unmodeled mixed-damage rider. Rolling is available, but automatic apply is blocked so components are not flattened; use Reviewed typed damage.</p>}
-                {latestAreaTemplate ? (
-                  <div className="button-row">
-                    <button className="ghost-button" type="button" onClick={() => setTokenTargets(latestAreaTemplate.affectedTokenIds ?? [], true)}>
-                      Target affected
-                    </button>
-                    <button className="ghost-button" type="button" disabled={!latestAreaTemplate.templateDamageFormula} onClick={() => rollTemplateDamage(latestAreaTemplate).catch((error) => reportError(error))}>
-                      Roll damage
-                    </button>
-                    <button className="ghost-button" type="button" disabled={!latestAreaTemplate.templateDamageFormula || latestAreaTemplateHasMixedDamage || (latestAreaTemplate.affectedTokenIds?.length ?? 0) === 0 || (!hasPermission("actor.update") && !hasPermission("token.update"))} onClick={() => applyTemplateDamage(latestAreaTemplate).catch((error) => reportError(error))}>
-                      Apply damage
-                    </button>
-                    <button className="ghost-button" type="button" disabled={!latestAreaTemplate.templateDamageFormula || latestAreaTemplateHasMixedDamage || !latestAreaTemplate.templateSaveDc || !latestAreaTemplate.templateSaveAbility || latestAreaTemplate.templateSaveAbility === "none" || (latestAreaTemplate.affectedTokenIds?.length ?? 0) === 0 || (!hasPermission("actor.update") && !hasPermission("token.update"))} onClick={() => resolveTemplateSaves(latestAreaTemplate).catch((error) => reportError(error))}>
-                      Resolve saves
-                    </button>
-                  </div>
-                ) : null}
+              <div role="region" aria-label="Area template automation">
+                {area && selectedScene ? <TemplateReview key={area.id + ":" + area.updatedAt} area={area} scene={selectedScene}
+                  tokens={snapshot.tokens} actions={actions} local={!!options.localGeometry} report={reportError}
+                  canRoll={hasPermission("dice.roll")} canApply={hasPermission("actor.update") || hasPermission("token.update")}
+                  refresh={() => editMark(area, "refresh", { radius: area.radius })}
+                  reuse={() => {
+                    setTemplateBrush(brushFromArea(selectedScene, area));
+                    if (annotationTool !== "template") toggleAnnotationTool("template");
+                    setQuietStatus("Template ready. Aim on the map.");
+                  }} /> : <span className="panel-empty">Place a template to review affected figures.</span>}
               </div>
             </details>}
             </>}
@@ -630,7 +590,7 @@ export function useSceneTools(options: SceneToolOptions) {
 
   return {
     objects, fogBrushMode, setFogBrushMode, annotationTool, setAnnotationTool, setAnnotationPanelOpen, drawing, canSketch, openTerrain,
-    visibleAnnotationLayers, templateShape, setAnnotationLayerVisible, toggleAnnotationTool, createSceneAnnotation,
+    visibleAnnotationLayers, templateBrush, templateShape: templateBrush.shape, setAnnotationLayerVisible, toggleAnnotationTool, createSceneAnnotation,
     deleteLatestAnnotation, deleteSceneAnnotation, moveSceneAnnotation, toggleFogBrush, paintFogStroke,
     revealFog: () => setFogAtSelection("reveal"), hideFog: () => setFogAtSelection("hide"), revealFogPolygon,
     undoFog, undoSceneEdit, showFogHistory, sampleVisionPoint, saveFogPreset, applyFogPreset, deleteFogPreset,

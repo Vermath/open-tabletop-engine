@@ -1,5 +1,6 @@
-import { gridTranslation, isProjectedGrid, sceneGridSize } from "./scene-grid.js";
-import type { Scene, VisionPoint } from "./types.js";
+import { gridPathLength, gridTranslation, isProjectedGrid, sceneGridSize } from "./scene-grid.js";
+import type { Scene, SceneAnnotation, SceneTemplateShape, Token, VisionPoint } from "./types.js";
+import { distanceToSegment, tokenCenter } from "./vision.js";
 
 /** A common delta identifies translation without confusing it with vertex edits. */
 export function annotationTranslationDelta(original: readonly VisionPoint[], points: readonly VisionPoint[]): VisionPoint | undefined {
@@ -40,4 +41,70 @@ export function translatedAnnotationPoints(
   const deltaX = boundedDelta(delta.x, -minX, scene.width - maxX);
   const deltaY = boundedDelta(delta.y, -minY, scene.height - maxY);
   return points.map((point) => ({ x: point.x + deltaX, y: point.y + deltaY }));
+}
+
+type MapGrid = Pick<Scene, "gridType" | "gridSize" | "gridOrigin">;
+type Template = Pick<SceneAnnotation, "points" | "templateShape" | "radius">;
+type Footprint = Pick<Token, "sceneId" | "x" | "y" | "width" | "height">;
+
+function projectedCircle(scene: MapGrid, shape?: SceneTemplateShape) {
+  return isProjectedGrid(scene.gridType) && (shape ?? "circle") === "circle";
+}
+
+export function templateSpan(scene: MapGrid | undefined, shape: SceneTemplateShape | undefined, start: VisionPoint, end: VisionPoint): number {
+  return scene && projectedCircle(scene, shape)
+    ? gridPathLength(scene, start, end)
+    : Math.round(Math.hypot(end.x - start.x, end.y - start.y));
+}
+
+/** A projected path can exceed either screen dimension. Keep fractional
+ * ranges so the destination cell stays inside its own template. */
+export function normalizeAnnotationRadius(
+  radius: unknown, scene: MapGrid & Pick<Scene, "width" | "height">, points: VisionPoint[], shape?: SceneTemplateShape,
+): number | undefined {
+  const [start, end] = points;
+  const value = typeof radius === "number" && Number.isFinite(radius) && radius >= 0 ? radius
+    : start && end ? templateSpan(scene, shape, start, end) : undefined;
+  if (value === undefined) return;
+  return projectedCircle(scene, shape) ? Math.min(4 * Math.max(scene.width, scene.height, scene.gridSize), value)
+    : Math.min(Math.max(scene.width, scene.height), Math.round(value));
+}
+
+/** The endpoint lies at the centre of the far edge. The renderer and
+ * targeting use the same two corners even for a separately supplied radius. */
+export function templateConePointList(area: Pick<Template, "points" | "radius">): [VisionPoint, VisionPoint, VisionPoint] | undefined {
+  const [origin, edge] = area.points;
+  if (!origin || !edge) return;
+  const dx = edge.x - origin.x, dy = edge.y - origin.y;
+  const length = Math.hypot(dx, dy), half = area.radius ?? length;
+  if (length <= 0 || half <= 0) return;
+  const x = -dy / length * half, y = dx / length * half;
+  return [origin, { x: edge.x + x, y: edge.y + y }, { x: edge.x - x, y: edge.y - y }];
+}
+
+function touchesCone(center: VisionPoint, radius: number, [a, b, c]: [VisionPoint, VisionPoint, VisionPoint]) {
+  const side = (p: VisionPoint, q: VisionPoint) => (center.x - q.x) * (p.y - q.y) - (p.x - q.x) * (center.y - q.y);
+  const d1 = side(a, b), d2 = side(b, c), d3 = side(c, a);
+  return Math.min(d1, d2, d3) >= 0 || Math.max(d1, d2, d3) <= 0 ||
+    distanceToSegment(center, a, b) <= radius || distanceToSegment(center, b, c) <= radius || distanceToSegment(center, c, a) <= radius;
+}
+
+/** This computes overlap only. A caller making a preview must pass only
+ * tokens visible to that seat. Server placement uses all scene tokens. */
+export function templateTargets<T extends Footprint>(scene: MapGrid & Pick<Scene, "id">, area: Template, tokens: readonly T[]): T[] {
+  const [start, end] = area.points;
+  const { templateShape: shape, radius } = area;
+  if (!start || radius === undefined) return [];
+  const cone = shape === "cone" && templateConePointList(area);
+  const projected = projectedCircle(scene, shape);
+  return tokens.filter((token) => {
+    if (token.sceneId !== scene.id) return false;
+    const center = tokenCenter(token);
+    const reach = Math.max(token.width, token.height) / 2;
+    if (shape === "line") return !!end && distanceToSegment(center, start, end) <= Math.max(scene.gridSize / 2, 1) + reach;
+    if (shape === "cone") return !!cone && touchesCone(center, reach, cone);
+    // Projected areas select centre cells plus a larger figure's overhang.
+    if (projected) return gridPathLength(scene, start, center) <= radius + Math.max(0, reach - scene.gridSize / 2) + 1e-7;
+    return Math.hypot(center.x - start.x, center.y - start.y) <= radius + reach;
+  });
 }
