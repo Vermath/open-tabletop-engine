@@ -718,6 +718,8 @@ export interface VisionPolygon {
   senseType?: TokenSenseType;
   lightingEffect?: LightSourceKind;
   magical?: boolean;
+  /** Render a carried light only when the host has admitted its source. */
+  lamp?: VisionPoint & { animation: TokenLamp["animation"] };
 }
 
 /** Exploration remembers map artwork only. Live visibility governs tokens and interactions. */
@@ -903,6 +905,22 @@ export interface TokenSense {
   range: number;
 }
 
+/** A carried lamp illuminates existing sight. Radii are in map pixels.
+ * Facing is clockwise from north. Angle is a 15–180 degree beam or a full circle. */
+export interface TokenLamp {
+  lit: boolean;
+  ownerControl: boolean;
+  brightRadius: number;
+  dimRadius: number;
+  angle: number;
+  facing: number;
+  color: string;
+  animation: "none" | "flicker" | "pulse";
+}
+
+/** Only the switch and the aim can be delegated to a token owner. */
+export type TokenLampControl = { lit: boolean; facing?: number } | { facing: number; lit?: boolean };
+
 export interface Token extends Timestamps {
   id: ID;
   sceneId: ID;
@@ -924,6 +942,7 @@ export interface Token extends Timestamps {
   dimVisionRadius?: number;
   /** Optional typed senses layered on top of legacy bright/dim vision. */
   senses?: TokenSense[];
+  lamp?: TokenLamp;
   disposition: "friendly" | "neutral" | "hostile";
   imageAssetId?: ID;
   ownerUserIds?: ID[];

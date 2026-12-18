@@ -108,6 +108,8 @@ export type {
   TokenLayer,
   TokenSenseType,
   TokenSense,
+  TokenLamp,
+  TokenLampControl,
   Token,
   TokenMoveBatchEntry,
   TokenMovementPlan,
