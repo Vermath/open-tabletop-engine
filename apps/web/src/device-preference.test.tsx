@@ -51,6 +51,45 @@ describe("device view settings", () => {
     expect(storage.setItem).toHaveBeenCalledTimes(2);
   });
 
+  it("resets an open setting only on its actual deletion and leaves private drafts and later updates alone", () => {
+    const { data, storage } = browser();
+    const target = new EventTarget();
+    vi.stubGlobal("window", target);
+    const change = (name: string | null, newValue: string | null = null, area: unknown = storage) =>
+      target.dispatchEvent(Object.assign(new Event("storage"), { key: name, newValue, storageArea: area }));
+    data.set(key, "4");
+    const draft = "otte:draft:chat";
+    data.set(draft, "unsent");
+    const mode = devicePreference(key, 1, valid);
+    const first = vi.fn(), other = vi.fn();
+    const stop = mode.subscribe(first), stopOther = mode.subscribe(other);
+    expect(mode.snapshot()).toEqual({ value: 4, resetVersion: 0 });
+    change(key); // A late event after a new selection.
+    change(key, "5");
+    data.delete(key);
+    change(key, null, {});
+    change(key + ":other");
+    expect(first).not.toHaveBeenCalled();
+    change(key);
+    expect(mode.snapshot()).toEqual({ value: 1, resetVersion: 1 });
+    expect(first).toHaveBeenCalledOnce();
+    expect(other).toHaveBeenCalledOnce();
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(data.get(draft)).toBe("unsent");
+    stop();
+    mode.set((old) => old + 1);
+    expect(data.get(key)).toBe("2");
+    data.clear();
+    change(null);
+    expect(mode.snapshot()).toEqual({ value: 1, resetVersion: 2 });
+    expect(first).toHaveBeenCalledOnce();
+    expect(other).toHaveBeenCalledTimes(3);
+    stopOther();
+    change(key);
+    expect(mode.snapshot().resetVersion).toBe(2);
+    expect(data.size).toBe(0);
+  });
+
   it("ignores corrupted and oversized data, and only overwrites it on an explicit change", () => {
     const { data } = browser();
     for (const raw of ["oops", "{}", "999", " ".repeat(16384) + "1"]) {
