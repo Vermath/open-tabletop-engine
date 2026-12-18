@@ -101,6 +101,28 @@
   font-weight: 650;
 }
 .rollable-chat-result p.chat-body { overflow-wrap: anywhere; white-space: pre-wrap; margin: 0; line-height: 1.6; }
+@media (max-width: 640px) {
+  /* A phone shares its height with the map and composer. Keep the current
+     draw bar and its result in view, with just one scrolling tools area. */
+  .chat-rail[data-compact]:has(.rollable-tables[open]) {
+    grid-template-rows: fit-content(50%) minmax(0, 1fr) auto;
+  }
+  .chat-presence-summary:has(.rollable-tables[open]) {
+    min-height: 0;
+    align-content: flex-start;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .chat-collections:has(.rollable-tables[open]),
+  .chat-collections .rollable-tables[open] { order: -1; }
+  .rollable-tables[open] > summary {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface-1);
+  }
+  .rollable-table-controls { max-height: none; overflow: visible; }
+}
 @media (pointer: coarse) {
   .rollable-table-controls > fieldset button { min-height: 40px; }
 }
