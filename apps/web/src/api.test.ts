@@ -441,6 +441,44 @@ describe("legacy session migration", () => {
     vi.resetModules();
   });
 
+  it("retains the current seat when storage access disappears during play", async () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    });
+    vi.resetModules();
+    const api = await import("./api.js");
+    api.storeSession({ user: { id: "player" } } as Parameters<typeof api.storeSession>[0]);
+    expect(values.get("otte:userId")).toBe("player");
+    vi.stubGlobal("localStorage", undefined);
+    expect(api.getSessionUserId()).toBe("player");
+    expect(api.getSessionToken()).toBe("otte-cookie-session");
+    api.clearSession();
+    expect(api.getSessionToken()).toBe("");
+    expect(api.getSessionUserId()).not.toBe("player");
+  });
+
+  it.each(["denied", "full", "ignored"])("keeps the active identity in memory when storage is %s", async (mode) => {
+    const stored = new Map([["otte:userId", "previous"], ["otte:sessionTransport", "cookie"]]);
+    const blocked = () => { throw new DOMException("Private browsing", "SecurityError"); };
+    vi.stubGlobal("localStorage", {
+      getItem: mode === "denied" ? blocked : (key: string) => stored.get(key) ?? null,
+      setItem: mode === "ignored" ? vi.fn() : blocked,
+      removeItem: mode === "denied" ? blocked : vi.fn(),
+    });
+    vi.resetModules();
+    const api = await import("./api.js");
+    if (mode === "denied") expect(api.getSessionToken()).toBe("");
+    api.storeSession({ user: { id: "player" } } as Parameters<typeof api.storeSession>[0]);
+    expect(api.getSessionUserId()).toBe("player");
+    expect(api.getSessionToken()).toBe("otte-cookie-session");
+    expect(() => api.clearSession()).not.toThrow();
+    expect(api.getSessionToken()).toBe("");
+    expect(api.getSessionUserId()).not.toBe("player");
+  });
+
   it("binds both upgrade phases to the expected user and removes the raw bearer only after cookie authentication", async () => {
     const values = new Map<string, string>([
       ["otte:sessionToken", "ots_legacy"],

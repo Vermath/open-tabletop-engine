@@ -51,6 +51,8 @@ const sessionTransportKey = tableStorageKey("otte:sessionTransport");
 const sessionUserKey = tableStorageKey("otte:userId");
 const cookieSessionMarker = "otte-cookie-session";
 let inMemorySessionToken = "";
+let verifiedUserId: string | undefined;
+let ignoreStoredTransport = false;
 let legacySessionMigrated = false;
 let legacySessionUpgradePending = false;
 let legacySessionUpgradePromise: Promise<void> | undefined;
@@ -74,8 +76,39 @@ export class ApiError extends Error {
   }
 }
 
+// A storage hint cannot grant a session. If the browser denies these hints,
+// keep the verified identity for this tab and require sign-in after a reload.
+function readSessionHint(key: string) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function removeSessionHint(key: string) {
+  try { localStorage.removeItem(key); } catch { /* Storage policy may block deletion. */ }
+}
+
+function clearLegacyHints() {
+  removeSessionHint(legacySessionTokenKey);
+  removeSessionHint(legacySessionTokenUserKey);
+}
+
+function rememberBrowserIdentity(userId: string) {
+  verifiedUserId = userId;
+  ignoreStoredTransport = true;
+  clearLegacyHints();
+  try {
+    localStorage.setItem(sessionUserKey, userId);
+    localStorage.setItem(sessionTransportKey, "cookie");
+    if (readSessionHint(sessionUserKey) === userId && readSessionHint(sessionTransportKey) === "cookie") {
+      ignoreStoredTransport = false;
+      return;
+    }
+  } catch { /* Full, unavailable or read-only storage. */ }
+  removeSessionHint(sessionTransportKey);
+}
+
 export function getSessionUserId(): string {
-  return localStorage.getItem(sessionUserKey) ?? "usr_demo_gm";
+  const storedId = ignoreStoredTransport ? null : readSessionHint(sessionUserKey);
+  return storedId ?? verifiedUserId ?? "usr_demo_gm";
 }
 
 export function getSessionToken(): string {
@@ -100,10 +133,7 @@ function useBrowserIdentity(userId: string) {
   inMemorySessionToken = cookieSessionMarker;
   sessionTransportEpoch += 1;
   legacySessionUpgradePending = false;
-  localStorage.setItem(sessionUserKey, userId);
-  localStorage.setItem(sessionTransportKey, "cookie");
-  localStorage.removeItem(legacySessionTokenKey);
-  localStorage.removeItem(legacySessionTokenUserKey);
+  rememberBrowserIdentity(userId);
 }
 
 export function clearSession(): void {
@@ -114,24 +144,24 @@ export function clearSession(): void {
   sessionTransportEpoch += 1;
   legacySessionUpgradePending = false;
   legacySessionUpgradePromise = undefined;
-  localStorage.removeItem(legacySessionTokenKey);
-  localStorage.removeItem(legacySessionTokenUserKey);
-  localStorage.removeItem(sessionTransportKey);
+  verifiedUserId = undefined;
+  ignoreStoredTransport = true;
+  legacySessionMigrated = true;
+  clearLegacyHints();
+  removeSessionHint(sessionTransportKey);
 }
 
 function migrateLegacySessionToken(): void {
   if (legacySessionMigrated) return;
   legacySessionMigrated = true;
-  const token = localStorage.getItem(legacySessionTokenKey) ?? "";
-  const tokenUserId = localStorage.getItem(legacySessionTokenUserKey);
-  const userId = getSessionUserId();
-  if (token && tokenUserId === userId) {
+  const token = readSessionHint(legacySessionTokenKey);
+  const tokenUserId = readSessionHint(legacySessionTokenUserKey);
+  if (token && tokenUserId && tokenUserId === readSessionHint(sessionUserKey)) {
     inMemorySessionToken = token;
     legacySessionUpgradePending = true;
     return;
   }
-  localStorage.removeItem(legacySessionTokenKey);
-  localStorage.removeItem(legacySessionTokenUserKey);
+  clearLegacyHints();
 }
 
 export function setStatelessDemoApiMode(enabled: boolean): void {
@@ -430,7 +460,7 @@ async function ensureSessionToken(): Promise<string> {
 function sessionCredentialToken(): string {
   migrateLegacySessionToken();
   if (inMemorySessionToken) return inMemorySessionToken;
-  return localStorage.getItem(sessionTransportKey) === "cookie" ? cookieSessionMarker : "";
+  return !ignoreStoredTransport && readSessionHint(sessionTransportKey) === "cookie" ? cookieSessionMarker : "";
 }
 
 async function sessionHeaders(): Promise<Record<string, string>> {
@@ -527,9 +557,7 @@ async function finalizeLegacySessionCookieUpgrade(response: Response): Promise<v
   legacySessionUpgradePending = false;
   inMemorySessionToken = cookieSessionMarker;
   sessionTransportEpoch += 1;
-  localStorage.setItem(sessionTransportKey, "cookie");
-  localStorage.removeItem(legacySessionTokenKey);
-  localStorage.removeItem(legacySessionTokenUserKey);
+  rememberBrowserIdentity(expectedUserId);
 }
 
 async function assertUpgradeConfirmation(response: Response, expectedUserId: string): Promise<void> {
