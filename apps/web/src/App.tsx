@@ -3640,7 +3640,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 {deviceSeat && <DeferredPanel label="device storage">
                   <LazyDeviceStoragePanel key={JSON.stringify([campaignId, currentUserId, deviceSeat.id, deviceSeat.role, deviceSeat.createdAt])}
                     seat={deviceSeat} apiBase={apiBase} campaignName={selectedCampaign?.name ?? "this campaign"} />
-                </DeferredPanel>
+                </DeferredPanel>}
                 {!blankCanvasDemoOpen && characterTransferPanel}
                 {!blankCanvasDemoOpen && ssoEnabled && (
                   <button className="ghost-button" onClick={() => startSso().catch((error) => reportError(error))}>
