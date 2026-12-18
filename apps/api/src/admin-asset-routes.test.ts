@@ -91,6 +91,7 @@ async function fixture(
     uploadDir: ".",
     assetCleanupScheduler: scheduler,
     requireServerAdmin: () => "usr_admin",
+    flushAssetReadAudit: async () => {},
     appendReadAudit: () => {},
     appendAudit: () => {},
     workerAuthorizationRequested: () => false,

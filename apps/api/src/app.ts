@@ -351,6 +351,7 @@ import { applyCalculationOverrides, registerCalculationOverrideRoutes } from "./
 import { applyDnd5eSrdCalculationOverridesToRolls, applyDnd5eSrdCalculationOverridesToSheet, buildDnd5eSrdCalculationOverrideContext, dnd5eSrdActionKind, dnd5eSrdFormulaOverride, dnd5eSrdSafeOverrideFormula, type Dnd5eSrdCalculationOverrideContext } from "@open-tabletop/system-sdk";
 import { assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo, campaignAssetStorageInfo, countBy, createAssetCleanupScheduler, createStorageBackupScheduler, defaultAssetLifecycle, deleteStoredAssetObjects, isAssetDeliverable, isLocalhostRuntimeUrl, isValidAssetSignature, normalizeAssetLifecycleStatus, normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDecodeURIComponent, safeDownloadFileName, scanUploadedAsset, severityRank, signedAssetCacheControl, signedAssetDelivery, sourceStorageForAsset, topCountEntries } from "./asset-operations.js";
 import type { StorageBackupSchedulerStatus } from "./asset-operations.js";
+import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
 import { CampaignArchiveExportSizeError, applyContentImportEntity, archiveForExportScope, archiveForImportScope, archiveImportDependencyWarnings, archiveReferenceProtection, archiveWithRegeneratedIds, archiveWithoutConflicts, campaignArchiveCompatibilityNotes, campaignIdsForArchiveConflicts, checksumForBuffer, countArchiveRecords, existingArchiveCampaignIds, findArchiveConflicts, isArchiveImportMode, isArchiveImportScope, isSupportedArchiveVersion, mergeArchive, normalizeArchiveForImport, normalizeArchiveImportCollections, normalizeArchiveImportError, normalizeCampaignArchiveExportOptions, normalizeContentImportEntity, normalizeContentImportSource, removeAppliedContentImportRecord, rollbackAppliedContentImportRecords, rollbackCampaignArchiveImport, secureArchiveIdentityForImport, stateForArchiveMerge, withArchivedAssetFiles } from "./archive-operations.js";
 import { CampaignArchiveImportRecoveryError, createCampaignArchiveImportOperation, deleteCampaignArchiveImportInverseObjects, prepareCampaignArchiveImportAssetSteps, previewCampaignArchiveImportRollback, publicCampaignArchiveImportOperation, rollbackCampaignArchiveImportOperation, withCampaignArchiveImportRecoveryCleanup } from "./campaign-archive-import-recovery.js";
 import { boundCampaignSnapshotHistory } from "./snapshot-history.js";
@@ -1563,6 +1564,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     legacyUserHeaderAuditScopes.run(new Set(), done);
   });
+  const assetReadAudit = createAssetReadAudit(store, durableMutations, (error) => {
+    app.log.error(error, "Asset delivery audit append failed");
+  });
   let readAuditQueue = Promise.resolve();
   const appendSerializedReadAudit = (actorUserId: string, input: ServerAuditLogInput): void => {
     // Read handlers never mutate primary state. Security-relevant read audits
@@ -1582,6 +1586,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   };
   app.addHook("onClose", async () => {
     await readAuditQueue;
+    await assetReadAudit.flush();
   });
 
   app.addHook("onRequest", async (request, reply) => {
@@ -2217,6 +2222,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   app.get<{ Querystring: AdminAuditLogQuery }>("/api/v1/admin/audit-logs", async (request, reply) => {
     const adminUserId = requireServerAdmin(store, reply, request.headers);
     if (typeof adminUserId !== "string") return adminUserId;
+    await assetReadAudit.flush();
     const options = normalizeAdminAuditLogQuery(request.query);
     if ("error" in options) return badRequest(reply, options.error);
     appendSerializedReadAudit(adminUserId, { action: "admin.auditLogs.export", targetType: "audit_log", after: { filters: options.filters, format: options.format, limit: options.limit } });
@@ -4511,7 +4517,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     try {
       return signedAssetDelivery(asset, request.headers, body.expiresInSeconds, body.disposition);
     } catch (error) {
-      appendAssetDeliveryAuditLog(store, asset, { status: "signing_failed", accessMode: "signed", reason: errorMessage(error) });
+      store.state.auditLogs.push(assetDeliveryAudit(asset, { status: "signing_failed", accessMode: "signed", reason: errorMessage(error) }));
       store.save();
       return reply.code(500).send({ error: "asset_signing_unavailable", message: errorMessage(error) });
     }
@@ -4550,21 +4556,21 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!asset) return notFound(reply, "Asset not found");
     const accessMode = request.query.signature ? "signed" : "session";
     if (!isAssetDeliverable(asset)) {
-      appendAssetDeliveryAuditLog(store, asset, { status: "unavailable", accessMode, reason: asset.lifecycle?.status === "deleted" ? "deleted" : "expired_or_deleted", lifecycleStatus: asset.lifecycle?.status ?? "active" });
+      assetReadAudit.record(asset, { status: "unavailable", accessMode, reason: asset.lifecycle?.status === "deleted" ? "deleted" : "expired_or_deleted" });
       return assetUnavailable(reply, asset);
     }
     const signedAccess = isValidAssetSignature(asset.id, request.query.expiresAt, request.query.signature, request.query.disposition);
     if (!signedAccess) {
       const userId = userIdFromRequest(store, request.url, request.headers);
       if (!userId) {
-        appendAssetDeliveryAuditLog(store, asset, { status: "denied", accessMode, reason: "missing_session" });
+        assetReadAudit.record(asset, { status: "denied", accessMode, reason: "missing_session" });
         return unauthorized(reply, "Missing asset session");
       }
       const allowed = tableDisplay
         ? requireTableDisplayAccess(store, reply, request.headers, userId, asset.campaignId)
         : requireCampaignPermissionForUser(store, reply, headersWithRequestSessionToken(request.url, request.headers), userId, asset.campaignId, "scene.read");
       if (allowed !== true) {
-        appendAssetDeliveryAuditLog(store, asset, { status: "denied", accessMode, reason: "missing_permission_or_active_organization" });
+        assetReadAudit.record(asset, { status: "denied", accessMode, reason: "missing_permission_or_active_organization" });
         return allowed;
       }
       const presentationId = request.query.presentationId;
@@ -4577,7 +4583,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           && store.state.handouts.some((item) => item.id === grant.handoutId && item.campaignId === asset.campaignId && item.assetIds.includes(asset.id));
       }) : canReadAssetRecord(store, userId, asset);
       if (!canView) {
-        appendAssetDeliveryAuditLog(store, asset, { status: "denied", accessMode, reason: "asset_not_visible" });
+        assetReadAudit.record(asset, { status: "denied", accessMode, reason: "asset_not_visible" });
         return notFound(reply, "Asset not found");
       }
     }
@@ -4591,14 +4597,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       reply.header("x-otte-rendition-fallback", "original");
     }
     if (!deliveryAsset.storage) {
-      appendAssetDeliveryAuditLog(store, asset, { status: "missing_bytes", accessMode: signedAccess ? "signed" : "session", reason: "asset_storage_reference_missing" });
+      assetReadAudit.record(asset, { status: "missing_bytes", accessMode: signedAccess ? "signed" : "session", reason: "asset_storage_reference_missing" });
       return notFound(reply, "Asset file not found");
     }
     let deliveryStorage = sourceStorageForAsset(deliveryAsset, assetStorage, uploadDir);
     const stream = await deliveryStorage.stream?.(deliveryAsset);
     if (contentDisposition) reply.header("content-disposition", contentDisposition);
     if (stream) {
-      appendAssetDeliveryAuditLog(store, asset, { status: "served", accessMode: signedAccess ? "signed" : "session", bytes: deliveryAsset.sizeBytes, cacheControl, variant: requestedRendition?.kind });
+      assetReadAudit.record(asset, { status: "served", accessMode: signedAccess ? "signed" : "session", bytes: deliveryAsset.sizeBytes, cacheControl, variant: requestedRendition?.kind });
       return reply.header("content-type", deliveryAsset.mimeType).header("cache-control", cacheControl).send(stream);
     }
     let body = await deliveryStorage.read(deliveryAsset);
@@ -4609,15 +4615,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       reply.header("x-otte-rendition-fallback", "original");
     }
     if (!body) {
-      appendAssetDeliveryAuditLog(store, asset, { status: "missing_bytes", accessMode: signedAccess ? "signed" : "session", reason: "asset_file_not_found" });
+      assetReadAudit.record(asset, { status: "missing_bytes", accessMode: signedAccess ? "signed" : "session", reason: "asset_file_not_found" });
       return notFound(reply, "Asset file not found");
     }
-    appendAssetDeliveryAuditLog(store, asset, { status: "served", accessMode: signedAccess ? "signed" : "session", bytes: body.length, cacheControl, variant: requestedRendition?.kind });
+    assetReadAudit.record(asset, { status: "served", accessMode: signedAccess ? "signed" : "session", bytes: body.length, cacheControl, variant: requestedRendition?.kind });
     return reply.header("content-type", deliveryAsset.mimeType).header("cache-control", cacheControl).send(body);
   });
 
   registerAdminAssetRoutes(app, {
     store,
+    flushAssetReadAudit: assetReadAudit.flush,
     assetStorage,
     uploadDir,
     assetCleanupScheduler,
@@ -24202,12 +24209,6 @@ function workerExecutionUserId(store: StateStore, reply: FastifyReply, execution
 
 function appendRenderingAuthoringFailureAudit(store: StateStore, userId: string, input: { campaignId: string; sceneId: string; attemptedAction: string; targetType: "fog" | "wall" | "light"; targetId?: string; reason: string; message: string }): AuditLog {
   return appendServerAuditLog(store, userId, { campaignId: input.campaignId, action: "scene.renderingAuthoring.failed", targetType: input.targetType, targetId: input.targetId, after: { sceneId: input.sceneId, attemptedAction: input.attemptedAction, targetType: input.targetType, targetId: input.targetId, reason: input.reason, message: input.message } });
-}
-
-function appendAssetDeliveryAuditLog(store: StateStore, asset: MapAsset, input: { status: "served" | "denied" | "unavailable" | "missing_bytes" | "signing_failed"; accessMode: "signed" | "session"; reason?: string; bytes?: number; cacheControl?: string; lifecycleStatus?: string; variant?: "thumbnail" | "optimized" }): AuditLog {
-  const log = createTimestamped("audit", { campaignId: asset.campaignId, actorType: "system" as const, action: "asset.delivery", targetType: "asset", targetId: asset.id, after: { status: input.status, accessMode: input.accessMode, reason: input.reason, bytes: input.bytes, cacheControl: input.cacheControl, variant: input.variant, provider: asset.storage?.provider ?? "missing", lifecycleStatus: input.lifecycleStatus ?? asset.lifecycle?.status ?? "active" } }) satisfies AuditLog;
-  store.state.auditLogs.push(log);
-  return log;
 }
 
 function normalizeAdminAuditLogQuery(query: AdminAuditLogQuery): AdminAuditLogOptions | { error: string } {

@@ -29,6 +29,7 @@ const readSideEffectInventory = [
   "/api/v1/admin/scim/group-role-mappings",
   "/api/v1/admin/scim/group-role-mappings/preview",
   oidcCallbackPath,
+  "/api/v1/assets/:assetId/blob",
   "/api/v1/admin/assets/storage",
   "/api/v1/admin/assets/integrity",
   "/api/v1/campaigns/:campaignId/chat/export"
@@ -40,6 +41,7 @@ function directReadSideEffects(handlerSource: string): string[] {
     [/\bpruneExpiredSessions\s*\(/, "session pruning"],
     [/\bstore\.state\.[A-Za-z0-9_]+\s*=/, "primary-state assignment"],
     [/\bstore\.state\.[A-Za-z0-9_]+\.(?:push|splice)\s*\(/, "primary-state collection mutation"],
+    [/\bappendAssetDeliveryAuditLog\s*\(/, "direct asset-audit mutation"],
     [/\bappendServerAuditLog\s*\(/, "direct server-audit mutation"]
   ];
   return checks.flatMap(([pattern, label]) => (pattern.test(handlerSource) ? [label] : []));
@@ -55,7 +57,7 @@ describe("GET read-side-effect contract", () => {
     for (const { name, reads } of routeSources) {
       expect(getRoutes.filter((route) => route.sourceName === name), name).toHaveLength(reads);
     }
-    expect(new Set(readSideEffectInventory).size).toBe(25);
+    expect(new Set(readSideEffectInventory).size).toBe(26);
     expect(readSideEffectInventory.filter((path) => !byPath.has(path))).toEqual([]);
     expect(getRoutes.filter((route) => route.sourceName === "calculation-override-routes.ts").map((route) => route.path)).toEqual([
       "/api/v1/campaigns/:campaignId/actors/:actorId/calculation-overrides",
@@ -63,10 +65,17 @@ describe("GET read-side-effect contract", () => {
 
     const unclassifiedWrites = getRoutes
       .filter((route) => directReadSideEffects(route.handlerSource).length > 0
+        || /\bassetReadAudit\.record\s*\(/.test(route.handlerSource)
         || /\bappend(?:Serialized|Admin)?ReadAudit\s*\(/.test(route.handlerSource))
       .filter((route) => !readSideEffectInventory.includes(route.path as (typeof readSideEffectInventory)[number]))
       .map((route) => route.path);
     expect(unclassifiedWrites).toEqual([]);
+  });
+
+  it("queues asset reads for batched audit outside the GET", () => {
+    const blob = byPath.get("/api/v1/assets/:assetId/blob")!;
+    expect(blob.handlerSource).toContain("assetReadAudit.record(");
+    expect(blob.handlerSource).not.toContain("assetReadAudit.flush(");
   });
 
   it("keeps the OIDC callback as the sole explicit state-mutating GET transaction", () => {

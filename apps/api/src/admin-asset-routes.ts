@@ -53,6 +53,7 @@ export interface AdminAssetRouteDependencies<TWorkerExecution> {
     reply: FastifyReply,
     headers: RequestHeaders,
   ): string | FastifyReply;
+  flushAssetReadAudit(): Promise<void>;
   appendReadAudit(adminUserId: string, input: AdminAssetAuditInput): void;
   appendAudit(adminUserId: string, input: AdminAssetAuditInput): void;
   workerAuthorizationRequested(headers: RequestHeaders): boolean;
@@ -123,6 +124,7 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
   app.get("/api/v1/admin/assets/storage", async (request, reply) => {
     const adminUserId = requireServerAdmin(reply, request.headers);
     if (typeof adminUserId !== "string") return adminUserId;
+    await dependencies.flushAssetReadAudit();
     const storage = globalAssetStorageInfo(
       store,
       assetStorage,
