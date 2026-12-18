@@ -31,6 +31,7 @@ interface DiceBoxLike {
   roll(notation: string): Promise<unknown>;
   clearDice(): void;
   disableShadows?(): void;
+  setDimensions?(size: { x: number; y: number }): void;
 }
 
 let boxPromise: Promise<DiceBoxLike | null> | null = null;
@@ -70,6 +71,12 @@ export function prepareDiceBox(): Promise<DiceBoxLike | null> {
         return null;
       }
       const mod = await import("@3d-dice/dice-box-threejs");
+      // A table can close while the module is in flight. Try again when it returns.
+      if (!document.getElementById(diceBoxContainerId)) {
+        boxPromise = null;
+        state = "idle";
+        return null;
+      }
       const box = new mod.default(`#${diceBoxContainerId}`, physicsDiceBoxConfig);
       await box.initialize();
       box.disableShadows?.();
@@ -85,8 +92,28 @@ export function prepareDiceBox(): Promise<DiceBoxLike | null> {
   return boxPromise;
 }
 
+// The physics library only observes window resizes. While signed out, the
+// detached canvas can shrink to zero. A new board can also have a different
+// aspect ratio without a window resize. Fit once on return and before a roll.
+export function fitPhysicsDice() {
+  if (!readyBox) return false;
+  if (!readyBox.setDimensions) return true;
+  const host = document.getElementById(diceBoxContainerId);
+  const canvas = host?.querySelector("canvas");
+  if (!host || !canvas) return false;
+  const { clientWidth: x, clientHeight: y } = host;
+  if (!x || !y) return false;
+  try {
+    if (canvas.width !== x || canvas.height !== y) readyBox.setDimensions({ x, y });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function primePhysicsDiceStage(): Promise<boolean> {
-  return Boolean(await prepareDiceBox());
+  await prepareDiceBox();
+  return fitPhysicsDice();
 }
 
 export function clearPhysicsDice(): void {
@@ -147,6 +174,6 @@ export async function castPhysicsDiceWhenReady(plan: DiceCastPlan, lingerMs = ph
   const notation = diceBoxNotation(plan);
   if (!notation) return false;
   const box = await waitForReadyDiceBox(maxWaitMs);
-  if (!box || !isCurrent()) return false;
+  if (!box || !isCurrent() || !fitPhysicsDice()) return false;
   return runPhysicsDiceRoll(box, notation, lingerMs);
 }

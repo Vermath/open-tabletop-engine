@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { clearPhysicsDice, diceBoxContainerId } from "./dice-box-stage.js";
+import { clearPhysicsDice, diceBoxContainerId, fitPhysicsDice } from "./dice-box-stage.js";
 import type { DiceCastPlan } from "./dice-3d.js";
 import { DiceCastOverlay } from "./tabletop-overlays.js";
 import "./dice-table-stage.css";
@@ -35,6 +35,7 @@ export function DiceTableStage({ casts, boardId }: { casts: DiceCastPlan[]; boar
     };
     const schedule = () => { if (!frame) frame = window.requestAnimationFrame(update); };
     update();
+    fitPhysicsDice();
     const resize = new ResizeObserver(schedule);
     resize.observe(target);
     if (target !== workspace) resize.observe(workspace);
