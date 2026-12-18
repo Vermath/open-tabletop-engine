@@ -26,7 +26,9 @@ test("the campaign loading shell settles below 0.05 cumulative layout shift", as
 
   try {
     await page.goto("/");
+    const requested = page.waitForRequest("**/api/v1/campaigns/*/snapshot*");
     await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+    await requested;
     const loading = page.locator(".workspace-loading");
     await expect(loading).toHaveAttribute("aria-busy", "true");
     await expect(loading.getByRole("heading", { name: "Loading campaign" })).toBeVisible();
@@ -57,7 +59,7 @@ test("the campaign loading shell settles below 0.05 cumulative layout shift", as
     const connected = await boardTop();
     releaseControls();
     await expect(page.getByRole("button", { name: "Table tools", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Party rolls", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Party rolls\b/ })).toBeVisible();
     await paint();
     const loaded = await boardTop();
     const shifts = await page.evaluate(() => Reflect.get(window, "campaignLoadingLayoutShift") as Array<{ value: number; targets: string[] }>);
