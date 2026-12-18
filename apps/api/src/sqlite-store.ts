@@ -21,12 +21,13 @@ import { basename, dirname, join, resolve } from "node:path";
 import {
   emptyState,
   normalizeEngineState,
-  seedState,
   type EngineState,
   type MapAsset,
 } from "@open-tabletop/core";
 import {
   CoalescedStateWriter,
+  claimFreshDemoState,
+  createDemoState,
   demoSeedEnabled,
   type StateStore,
   type StoreSeedOptions,
@@ -395,13 +396,14 @@ export class SqliteStateStore implements StateStore {
     }
     this.writer = new CoalescedStateWriter(() => this.flushNow());
     if (this.persistedRecords.size === 0 && demoSeedEnabled(this.options)) {
-      this.state = seedState();
-      this.save();
+      this.state = createDemoState();
+      this.writer.save();
       this.flush();
     }
   }
 
   save(): void {
+    claimFreshDemoState(this.state);
     this.writer.save();
   }
 

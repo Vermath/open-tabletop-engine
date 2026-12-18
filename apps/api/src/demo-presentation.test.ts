@@ -1,9 +1,12 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { seedState, type MapAsset } from "@open-tabletop/core";
 import { expect, it } from "vitest";
+import { LocalAssetStorage } from "./asset-storage.js";
 import { buildApp } from "./fixtures/legacy-build-app.js";
-import { MemoryStateStore } from "./store.js";
+import { SqliteStateStore } from "./sqlite-store.js";
+import { FileStateStore, MemoryStateStore } from "./store.js";
 
 const headers = { "x-user-id": "usr_demo_gm" };
 
@@ -31,6 +34,11 @@ it("installs the illustrated demo once and restores its six originals from a cam
     const tokens = store.state.tokens.filter((token) => token.sceneId === scene?.id);
     expect(tokens).toHaveLength(5);
     expect(new Set(tokens.map((token) => token.imageAssetId))).toEqual(new Set(assets.filter((asset) => asset !== map).map((asset) => asset.id)));
+    for (const token of tokens) {
+      expect(store.state.actors.find((actor) => actor.id === token.actorId)?.imageAssetId).toBe(token.imageAssetId);
+    }
+    const hook = await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/handouts", headers: { "x-user-id": "usr_demo_player" } });
+    expect(hook.json()).toMatchObject([{ title: "The Ember Key", visibility: "public" }]);
     expect(store.state.encounters.find((encounter) => encounter.name === "The Vault Watch")?.tokenIds).toEqual(tokens.filter((token) => token.disposition === "hostile").map((token) => token.id));
     for (const token of tokens.filter((candidate) => candidate.disposition === "hostile")) {
       const actor = store.state.actors.find(({ id }) => id === token.actorId);
@@ -67,5 +75,101 @@ it("installs the illustrated demo once and restores its six originals from a cam
   } finally {
     await app.close();
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it.each(["SQLite", "JSON"])("only illustrates the fresh %s store, even if another store has identical seed IDs and timestamps", async (kind) => {
+  const directory = await mkdtemp(join(tmpdir(), "otte-demo-boot-"));
+  const create = (name: string) => kind === "SQLite"
+    ? new SqliteStateStore(join(directory, name), { seedDemo: true })
+    : new FileStateStore(join(directory, name), { seedDemo: true });
+  try {
+    const existing = create("existing");
+    existing.state.scenes[0]!.walls[0]!.x1 = 350;
+    existing.save();
+    existing.close();
+    for (const name of ["existing", "fresh"]) {
+      const store = create(name);
+      try {
+        const app = await buildApp({ store, uploadDir: join(directory, "uploads"), seedDemoPresentation: true });
+        await app.close();
+      } finally {
+        store.close();
+      }
+      const reopened = create(name);
+      try {
+        if (name === "existing") {
+          expect(reopened.state.assets).toHaveLength(0);
+          expect(reopened.state.scenes[0]?.walls[0]?.x1).toBe(350);
+          expect(reopened.state.tokens).toHaveLength(1);
+        } else {
+          expect(reopened.state.assets).toHaveLength(6);
+          expect(reopened.state.scenes[0]).toMatchObject({ width: 2800, height: 2100, backgroundAssetId: expect.any(String) });
+          expect(reopened.state.tokens).toHaveLength(5);
+        }
+      } finally {
+        reopened.close();
+      }
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("does not retrofit imported data or a running store that previously opted out", async () => {
+  const uploadDir = await mkdtemp(join(tmpdir(), "otte-demo-absent-"));
+  try {
+    const optedOut = new MemoryStateStore();
+    const first = await buildApp({ store: optedOut, uploadDir, seedDemoPresentation: false });
+    await first.close();
+    const saved = new MemoryStateStore();
+    saved.state.actors[0]!.name = "A renamed hero";
+    saved.save();
+    for (const store of [optedOut, saved, new MemoryStateStore(seedState())]) {
+      const app = await buildApp({ store, uploadDir, seedDemoPresentation: true });
+      await app.close();
+      expect(store.state.assets).toHaveLength(0);
+      expect(store.state.tokens).toHaveLength(1);
+      expect(store.state.handouts).toHaveLength(0);
+    }
+  } finally {
+    await rm(uploadDir, { recursive: true, force: true });
+  }
+});
+
+it.each(["rendition", "state"])("rolls back attempted files and preserves the base demo after a %s failure", async (failure) => {
+  const uploadDir = await mkdtemp(join(tmpdir(), "otte-demo-recovery-"));
+  let interrupted = false;
+  class FailingStorage extends LocalAssetStorage {
+    override async put(asset: MapAsset, bytes: Buffer) {
+      const stored = await super.put(asset, bytes);
+      if (failure === "rendition" && asset.name === "Mira Vale.webp (thumbnail)") {
+        interrupted = true;
+        throw new Error("Interrupted image write");
+      }
+      return stored;
+    }
+  }
+  class FailingStore extends MemoryStateStore {
+    override flush() {
+      if (failure === "state" && this.state.assets.length) {
+        interrupted = true;
+        throw new Error("Interrupted state write");
+      }
+      super.flush();
+    }
+  }
+  const store = new FailingStore();
+  try {
+    const app = await buildApp({ store, uploadDir, assetStorage: new FailingStorage(uploadDir), seedDemoPresentation: true });
+    await app.close();
+    expect(interrupted).toBe(true);
+    expect(store.state.assets).toHaveLength(0);
+    expect(store.state.scenes[0]?.backgroundAssetId).toBeUndefined();
+    expect(store.state.actors.map((actor) => actor.imageAssetId)).toEqual([undefined, undefined]);
+    expect(store.state.tokens).toHaveLength(1);
+    expect((await readdir(uploadDir, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())).toHaveLength(0);
+  } finally {
+    await rm(uploadDir, { recursive: true, force: true });
   }
 });

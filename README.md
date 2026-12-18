@@ -76,7 +76,9 @@ pnpm --filter @open-tabletop/api dev
 pnpm --filter @open-tabletop/web dev
 ```
 
-Choose **Explore demo** on a fresh local development server to open **Vault Entry** with a calibrated battle map, five illustrated tokens, and **The Vault Watch** encounter. Set `OTTE_DEMO_SEED=true` to opt in on a production server or `OTTE_DEMO_SEED=false` to start without demo data. The illustrated demo has a dedicated browser test with its own store.
+Choose **Explore demo** on a fresh local development server to open **Vault Entry**. Its calibrated map includes five illustrated tokens with matching portraits, two working doors and **The Vault Watch** encounter. Players can read **The Ember Key** in the handouts.
+
+The server installs the art only when it first creates the demo store. Reopening a store or importing a campaign preserves its map. For a new copy in an existing workspace, select **Play Ember Vault** when creating a campaign. Set `OTTE_DEMO_SEED=true` to opt in on a production server or `OTTE_DEMO_SEED=false` to start without demo data. The illustrated demo has a dedicated browser test with its own store.
 
 Build or test the desktop and relay packages:
 

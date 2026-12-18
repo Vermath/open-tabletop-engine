@@ -381,8 +381,8 @@ import { tableCallConfig } from "./table-call-config.js";
 import { receiveTableSignal } from "./table-signals.js";
 import { castFitsScene, isPathVisibleInSceneVision, type MapSignal } from "@open-tabletop/core";
 import { createRequestLoggerOptions, type RequestLogStream } from "./request-logging.js";
-import { FileStateStore, MemoryStateStore, demoSeedEnabled, type StateStore } from "./store.js";
-import { buildEmberVaultStarter, seedDemoPresentation } from "./demo-presentation.js";
+import { FileStateStore, MemoryStateStore, claimFreshDemoState, demoSeedEnabled, type StateStore } from "./store.js";
+import { buildEmberVaultStarter, seedDemoPresentation, stageVaultAssets } from "./demo-presentation.js";
 import { linkEncounterToLiveSession, resolveSingleLiveCampaignSession } from "./encounter-session-link.js";
 import { authenticateWorkerPrincipal, workerAuthorizationRequested, workerIdempotencyAuthorizationHash, workerIdentityRuntimePosture } from "./worker-identity.js";
 import { ADMIN_JOB_TYPES, type PublicJobInfo } from "./admin-job-operations.js";
@@ -1003,6 +1003,7 @@ interface ProposalCreateBody extends Partial<Pick<Proposal, "title" | "summary" 
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const store: StateStore = options.store ?? new FileStateStore();
+  const installDemoPresentation = claimFreshDemoState(store.state) && options.seedDemoPresentation && demoSeedEnabled();
   const passwordVerifier = options.passwordVerifier ?? new BoundedPasswordVerifier();
   const loginAttemptThrottle = options.loginAttemptThrottle ?? new LoginAttemptThrottle();
   const operationsObservability = options.operationsObservability ?? new OperationsObservability({ enabled: operationsMetricsEnabled() });
@@ -2693,26 +2694,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (body.starterAdventure === "ember-vault") {
       if (campaign.defaultSystemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Ember Vault requires the D&D 5.5e SRD rules system");
       const staged = new MemoryStateStore(emptyState());
-      // Keep every attempted write, including originals or renditions whose provider writes then throws.
-      // Request finalization rolls them back with the domain records on failure or disconnect.
-      const attempted: MapAsset[] = [];
-      const transaction: ArchiveAssetRestoreTransaction = {
-        get restoredFiles() { return attempted.length; },
-        commit: async () => {},
-        rollback: async () => {
-          const results = await Promise.allSettled(attempted.map((asset) => assetStorage.delete(asset)));
-          const failures = results.filter((result) => result.status === "rejected");
-          if (failures.length) throw new AggregateError(failures.map((failure) => failure.reason), "Failed to remove staged Ember Vault assets");
-        },
-      };
+      // Request finalization rolls back staged files and domain records on failure or disconnect.
+      const { writer, transaction } = stageVaultAssets(assetStorage);
       Reflect.set(request, archiveImportAssetRestoreSymbol, transaction);
-      const writer: Pick<AssetStorage, "put"> = {
-        put: async (asset, bytes) => {
-          attempted.push(asset);
-          asset.storage = await assetStorage.put(asset, bytes);
-          return asset.storage;
-        },
-      };
       const scene = await buildEmberVaultStarter(staged, campaign, (id, name, bytes) => ingestVaultAsset(staged, writer, id, name, bytes, "starter"), createTemplateItems);
       appendSceneActivationHistory(scene, { activatedAt: scene.createdAt, activatedByUserId: userId, deactivatedSceneIds: [], source: "create" });
       store.state.assets.push(...staged.state.assets);
@@ -10231,19 +10215,27 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (duplicate) return duplicate;
     const persisted = await persistUploadedMapAsset(target, writer, { campaignId, body, mimeType, sourceName, checksum, folder: `${kind}/ember-vault`, tags: [kind], security: scan.security, prepared: await starterRenditions(checksum) });
     if (persisted.quotaExceeded) throw Object.assign(new Error(persisted.quotaExceeded.message), { statusCode: 413 });
-    if (kind === "starter" && persisted.renditionWarnings.length) throw new Error(persisted.renditionWarnings[0]!.message);
+    if (persisted.renditionWarnings.length) throw new Error(persisted.renditionWarnings[0]!.message);
     return persisted.asset;
   }
 
-  if (options.seedDemoPresentation && demoSeedEnabled()) {
+  if (installDemoPresentation) {
+    const { writer, transaction } = stageVaultAssets(assetStorage);
     try {
-      await seedDemoPresentation(store, async (id, name, bytes) => {
-        const asset = await ingestVaultAsset(store, assetStorage, id, name, bytes, "demo");
-        store.save();
-        return asset;
-      });
       flushStore(store);
+      const staged = new MemoryStateStore(structuredClone(store.state));
+      const installed = await seedDemoPresentation(staged, (id, name, bytes) => ingestVaultAsset(staged, writer, id, name, bytes, "demo"));
+      if (installed) {
+        try {
+          store.replace(staged.state);
+        } catch (error) {
+          store.restoreDurableState?.();
+          throw error;
+        }
+        await transaction.commit();
+      }
     } catch (error) {
+      await transaction.rollback().catch((err) => app.log.warn({ err }, "Unable to remove staged Ember Vault assets"));
       app.log.warn({ err: error }, "Unable to install the Ember Vault demo presentation");
     }
   }
