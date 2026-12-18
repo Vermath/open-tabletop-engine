@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
-import { rollableTableLimits, tableResultKey } from "@open-tabletop/api-contracts";
+import { rollableTableLimits, tableResultKey, type TableDrawReceipt } from "@open-tabletop/api-contracts";
 import { createEvent, type EngineEvent } from "@open-tabletop/core";
+import { rollFormula } from "@open-tabletop/dice-engine";
 import type { StateStore } from "./store.js";
 import type { RollableTable, RollableTableEntry, RollableTableInput } from "@open-tabletop/core";
 
@@ -35,12 +36,24 @@ export function publishTableChange(store: StateStore, campaignId: string, userId
   broadcast(createEvent({ campaignId, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
 }
 
-/** Each integer ticket belongs to exactly one entry's half-open interval. */
-export function drawTableEntry(entries: RollableTableEntry[], randomBelow: (max: number) => number = randomInt): RollableTableEntry {
-  let ticket = randomBelow(entries.reduce((sum, entry) => sum + entry.weight, 0));
-  for (const entry of entries) {
-    if (ticket < entry.weight) return entry;
-    ticket -= entry.weight;
+type DrawSource = Pick<RollableTable, "id" | "updatedAt" | "entries">;
+type TablePick = { text: string; receipt: TableDrawReceipt };
+
+export function drawTableEntry(
+  table: DrawSource, randomBelow: (max: number) => number = randomInt, pool = [...table.entries.entries()],
+): TablePick {
+  const ticketCount = pool.reduce((sum, [, entry]) => sum + entry.weight, 0);
+  // Feed the dice engine the midpoint of a uniformly sampled integer's bin.
+  // A boundary fraction can round down one face when scaled back by the die.
+  const ticket = ticketCount === 1 ? 1 : rollFormula(`1d${ticketCount}`, {
+    rng: () => (randomBelow(ticketCount) + 0.5) / ticketCount,
+  }).total;
+  let end = 0;
+  for (const [entryIndex, { text, weight }] of pool) {
+    end += weight;
+    if (ticket <= end) {
+      return { text, receipt: { tableId: table.id, tableUpdatedAt: table.updatedAt, entryIndex, ticket, ticketCount } };
+    }
   }
   throw new RangeError("Weighted ticket outside table");
 }
@@ -48,16 +61,16 @@ export function drawTableEntry(entries: RollableTableEntry[], randomBelow: (max:
 /** Equal text contributes every ticket to the first pick. After a hit, remove
  * every matching ticket so no result can repeat within this draw. */
 export function drawDistinctResults(
-  entries: RollableTableEntry[], count: number, randomBelow: (max: number) => number = randomInt,
-): string[] | undefined {
-  if (!Number.isInteger(count) || count < 2 || count > rollableTableLimits.unique || count > new Set(entries.map(tableResultKey)).size) return;
-  let pool = entries;
+  table: DrawSource, count: number, randomBelow: (max: number) => number = randomInt,
+): TablePick[] | undefined {
+  if (!Number.isInteger(count) || count < 2 || count > rollableTableLimits.unique || count > new Set(table.entries.map(tableResultKey)).size) return;
+  let pool = [...table.entries.entries()];
   const results = [];
   for (let i = 0; i < count; i++) {
-    const hit = drawTableEntry(pool, randomBelow);
-    results.push(hit.text);
+    const hit = drawTableEntry(table, randomBelow, pool);
+    results.push(hit);
     const key = tableResultKey(hit);
-    pool = pool.filter((entry) => tableResultKey(entry) !== key);
+    pool = pool.filter(([, entry]) => tableResultKey(entry) !== key);
   }
   return results;
 }

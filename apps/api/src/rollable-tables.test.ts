@@ -15,10 +15,25 @@ const keyed = (key: string, who = gm) => ({ ...who, "idempotency-key": "tables-"
 describe("campaign rollable tables", () => {
   it("assigns every integer ticket exactly once and rejects invalid weights", () => {
     const entries = [{ text: "Common", weight: 3 }, { text: "Rare", weight: 1 }, { text: "Unusual", weight: 2 }];
-    const results = Array.from({ length: 6 }, (_, ticket) => drawTableEntry(entries, (total) => { expect(total).toBe(6); return ticket; }).text);
-    expect(results).toEqual(["Common", "Common", "Common", "Rare", "Unusual", "Unusual"]);
+    const table = { id: "supply", updatedAt: "now", entries };
+    const results = Array.from({ length: 6 }, (_, ticket) => drawTableEntry(table, (total) => { expect(total).toBe(6); return ticket; }));
+    expect(results.map(({ text }) => text)).toEqual(["Common", "Common", "Common", "Rare", "Unusual", "Unusual"]);
+    expect(results.map(({ receipt }) => receipt)).toEqual([0, 0, 0, 1, 2, 2].map((entryIndex, i) =>
+      ({ tableId: table.id, tableUpdatedAt: table.updatedAt, entryIndex, ticket: i + 1, ticketCount: 6 })));
     for (const weight of [0, -1, 0.5, "2", 10001, Infinity]) expect(validTableEntries([{ text: "item", weight }])).toBe(false);
     expect(validTableEntries([])).toBe(false);
+  });
+
+  it("keeps the die on the exact integer ticket at fractional boundaries and the largest supported pool", () => {
+    const table = { id: "supply", updatedAt: "now" };
+    // (15 / 22) * 22 rounds to 14.999... in double precision.
+    const entries = [{ text: "Left", weight: 15 }, { text: "Right", weight: 7, link: { kind: "item" as const, id: "secret" } }];
+    expect(drawTableEntry({ ...table, entries }, () => 15)).toEqual({
+      text: "Right", receipt: { tableId: table.id, tableUpdatedAt: table.updatedAt, entryIndex: 1, ticket: 16, ticketCount: 22 },
+    });
+    const largest = Array.from({ length: 100 }, () => ({ text: "Coin", weight: 10_000 }));
+    expect(drawTableEntry({ ...table, entries: largest }, (max) => max - 1).receipt)
+      .toMatchObject({ ticketCount: 1_000_000, ticket: 1_000_000, entryIndex: 99 });
   });
 
   it("persists exactly one draw across retries and restart, scopes visibility, and round-trips archive references", async () => {

@@ -127,15 +127,15 @@ export function registerRollableTableRoutes(app: FastifyInstance, dependencies: 
         if (revision !== true) return revision;
       }
     }
-    let body: string;
-    if (count !== undefined) {
-      const results = drawDistinctResults(table.entries, count);
-      if (!results) return badRequest(reply, "Choose 2–6 different results within the number of unique entries.");
-      body = [table.name, ...results.map((text, index) => `${index + 1}. ${text}`)].join("\n");
-    } else {
-      body = selected.map((item) => `${item.name}: ${drawTableEntry(item.entries).text}`).join("\n");
-    }
-    const message = createTimestamped("msg", { id: messageId, campaignId, userId, type: "system" as const, visibility, recipientUserIds: [], rollableTableId: table.id, body }) satisfies ChatMessage;
+    const results = count === undefined ? selected.map((item) => drawTableEntry(item)) : drawDistinctResults(table, count);
+    if (!results) return badRequest(reply, "Choose 2–6 different results within the number of unique entries.");
+    const body = count === undefined
+      ? results.map(({ text }, index) => `${selected[index]!.name}: ${text}`).join("\n")
+      : [table.name, ...results.map(({ text }, index) => `${index + 1}. ${text}`)].join("\n");
+    const message = createTimestamped("msg", {
+      id: messageId, campaignId, userId, type: "system" as const, visibility, recipientUserIds: [],
+      rollableTableId: table.id, tableDraws: results.map(({ receipt }) => receipt), body,
+    }) satisfies ChatMessage;
     store.state.chat.push(message);
     store.save();
     broadcast(createEvent({ campaignId, type: "chat.message.created", actorUserId: userId, targetId: message.id, payload: message }));

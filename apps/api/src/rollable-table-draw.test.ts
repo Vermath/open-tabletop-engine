@@ -38,11 +38,17 @@ describe("weighted table batches", () => {
       { text: "Hélice", weight: 2 }, { text: "Key", weight: 1 }, { text: "He\u0301lice", weight: 5 }, { text: "Anchor", weight: 2 },
     ];
     const totals: number[] = [];
-    const tickets = [3, 2, 0];
-    expect(drawDistinctResults(entries, 3, (max) => { totals.push(max); return tickets.shift()!; })).toEqual(["He\u0301lice", "Anchor", "Key"]);
-    expect(totals).toEqual([10, 3, 1]);
+    const tickets = [3, 2];
+    const table = { id: "cargo", updatedAt: "now", entries };
+    const source = { tableId: table.id, tableUpdatedAt: table.updatedAt };
+    expect(drawDistinctResults(table, 3, (max) => { totals.push(max); return tickets.shift()!; })).toEqual([
+      { text: "He\u0301lice", receipt: { ...source, entryIndex: 2, ticket: 4, ticketCount: 10 } },
+      { text: "Anchor", receipt: { ...source, entryIndex: 3, ticket: 3, ticketCount: 3 } },
+      { text: "Key", receipt: { ...source, entryIndex: 1, ticket: 1, ticketCount: 1 } },
+    ]);
+    expect(totals).toEqual([10, 3]);
     expect(entries).toHaveLength(4);
-    for (const count of [0, 1, 1.5, 4, 7]) expect(drawDistinctResults(entries, count)).toBeUndefined();
+    for (const count of [0, 1, 1.5, 4, 7]) expect(drawDistinctResults(table, count)).toBeUndefined();
   });
 
   it("publishes one numbered, unique chat result and binds a durable retry to the entire batch", async () => {
