@@ -17,7 +17,7 @@ These are observations from headless Chromium against an isolated illustrated de
 
 ## Reference and acceptance criteria
 
-The comparison uses public documentation, not a logged-in competitor session. Linked pages were checked on December 17. Subscription tiers, licensed content catalogs, hosted community size and service uptime are separate from the open-source engine's capabilities.
+The comparison draws on Roll20’s public help pages, checked on December 17. Testing used the local engine only. Subscription tiers, licensed content catalogs, hosted community size and service uptime are separate from the open-source engine's capabilities.
 
 | Workflow | Product reference | What to verify in this engine |
 | --- | --- | --- |
@@ -54,3 +54,41 @@ The [Ember Vault walkthrough](../dogfood/ember-vault-tour.md) uses a GM and a pl
 - Profile sync for play preferences is optional. Public display names, submitted communications, game state and other records that need a common source of truth go through authenticated API commands. SQLite is the default host store. Uploaded media uses the configured file or object store.
 - A submitted whisper and a private hand need server permissions even when their audiences are small. Pending deliveries stay in the sending tab until the server acknowledges them or the sender removes them. Presence, transient pointers and live call media do not become saved campaign records.
 - The personal offline notebook shortcut and an owned character’s read-only offline sheet are separate choices. The offline client excludes authenticated API responses from its cache. Leaving a notebook shortcut enabled on a shared profile would let another person open it offline.
+
+## What changed under load
+
+These are local development measurements with fictional records. Each pair compares the same input before and after an individual change. CPU time excludes network latency. Shared machines, different hardware and production data can change both the absolute times and the ratios.
+
+| Work | Before | After | What was measured |
+| --- | ---: | ---: | --- |
+| Sign-in JavaScript | 1,208,808 bytes | 344,642 bytes | Sum of distinct JavaScript resources linked directly by the built `index.html`, from `0c6c667` to `b251e39`. Gzipping files separately gave 336,922 and 110,065 bytes. |
+| Sign-in CSS | 327,176 bytes | 15,750 bytes | Same HTML and builds. Larger map and workspace resources still load when entering a campaign. |
+| One large player snapshot | 63.3 ms | 17.1 ms | Median process CPU of 11 in-memory API reads per version after three warm-ups. The room had 240 pieces, 96 walls and 10 lights. |
+| Chat and roll visibility for six viewers | 145.0 ms | 27.6 ms | Median thread CPU over seven samples. A shared history held 14,400 public, whispered and GM messages and 4,800 rolls. Membership and permission lists included 25 other campaigns. |
+
+The visibility comparison checked 60 response pairs across scene and viewer changes. All matched after excluding generated server times and transient pending plugin review IDs and dates. Separate history checks covered 512 input orders and limits, including tied timestamps. Archive merging now indexes requested IDs in one pass when importing a batch. All 600 comparison cases matched, including repeated IDs and host account controls. A one-row change uses a direct lookup.
+
+In the same two builds used for sign-in, the main web component fell from 11,136 to 4,478 lines, the API entry point from 29,242 to 22,921 and the central stylesheet from 17,385 to 15,084. The repository grew overall. Feature modules, tests and guides account for much of the added code.
+
+## Repeat the checks
+
+Install Playwright Chromium and use disposable stores. `pnpm sample:check` builds a dedicated sample, pairs separate GM and player profiles and compares the same player across two profiles. Check a remembered camera, a sent message, a saved private note and an unfinished draft. Run the checks from the repository root.
+
+```sh
+pnpm check
+pnpm sample:check
+pnpm e2e:web-build
+pnpm exec playwright test --workers=1 tests/e2e/personal-notebook.spec.ts \
+  tests/e2e/device-storage.spec.ts tests/e2e/table-choices.spec.ts \
+  tests/e2e/two-floor-encounter.spec.ts tests/e2e/session-replay.spec.ts
+```
+
+To check shared state after a restart, including two authors racing to edit a character, run the persistence tests with the API’s temporary stores.
+
+```sh
+pnpm --filter @open-tabletop/api exec vitest run \
+  src/shared-state-persistence.test.ts src/scene-playback-persistence.test.ts \
+  src/campaign-record-access.test.ts src/snapshot-history.test.ts src/archive-review.test.ts
+```
+
+For repeatable performance budgets, use `pnpm perf:smoke` and `pnpm perf:soak` on an idle machine. The comparisons above are specific to the development fixtures.
