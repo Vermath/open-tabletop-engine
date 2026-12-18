@@ -1,0 +1,49 @@
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { desktopDataPaths } from "./desktop-runtime.js";
+
+export function localTableDirectory(args: string[]) {
+  const { values } = parseArgs({ args, options: { "data-dir": { type: "string" }, help: { type: "boolean", short: "h" } } });
+  if (values.help) return;
+  const path = values["data-dir"] ?? join(homedir(), ".opentabletop", "table");
+  if (!isAbsolute(path)) throw new Error("--data-dir needs an absolute path to a local table folder.");
+  const root = resolve(path);
+  if (resolve(desktopDataPaths(root).root) !== root) throw new Error("Choose a table path without literal backslashes.");
+  return root;
+}
+
+const profileVersion = "OpenTabletop local table 1\n";
+
+/** Never initialize a fresh database over an unrelated or incomplete profile. */
+export async function openLocalProfile(root: string) {
+  const paths = desktopDataPaths(root);
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  const marker = join(root, "local-table");
+  const files = await readdir(root);
+  if (!files.length) {
+    await writeFile(marker, profileVersion, { flag: "wx", mode: 0o600, flush: true });
+    return paths;
+  }
+  if (!files.includes("local-table") || await readFile(marker, "utf8") !== profileVersion) {
+    throw new Error(`Unrecognized table folder ${root}. Choose an empty folder or a profile created by pnpm table.`);
+  }
+  const required = ["desktop-web-port", "data/asset-url-signing.key", "data/opentabletop.sqlite"];
+  for (const name of required) {
+    const item = await stat(join(root, name)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return undefined;
+    });
+    if (!item?.isFile() || !item.size) {
+      throw new Error(`Incomplete table folder ${root}. Restore ${name} from the same backup or start in a new empty folder.`);
+    }
+  }
+  return paths;
+}
+
+/** A shell used for a deployment or demo must not redirect this private table. */
+export function setLocalEnvironment(env: NodeJS.ProcessEnv) {
+  for (const key of Object.keys(env)) if (key.startsWith("OTTE_")) delete env[key];
+  Object.assign(env, { NODE_ENV: "production", OTTE_PUBLIC_REGISTRATION: "false" });
+}

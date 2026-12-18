@@ -359,40 +359,41 @@ export function guardCompatibleDevApi(target: string): Plugin {
   };
 }
 
-const apiProxyTarget = devApiProxyTarget();
-
-export default defineConfig(({ mode }) => ({
-  plugins: [restartDevServerOnApiSourceChange(), guardCompatibleDevApi(apiProxyTarget), react(), copyDiceBoxAssets(), enforceEntryChunkBudget(), offlineShell(projectDir)],
-  // Desktop can serve the same bundle under a relay mount. Only the HTML
-  // entry needs rebasing when fonts and lazy chunks resolve beside their importer.
-  experimental: {
-    // Optional single-pass development graph for multi-seat testing on slow links.
-    bundledDev: process.env.OTTE_BUNDLED_DEV === "true",
-    renderBuiltUrl: (_filename, { hostType }) => ({ relative: hostType !== "html" })
-  },
-  define: {
-    // A local sample must never inherit a development or hosted campaign endpoint.
-    ...(mode === "table-sample" ? { "import.meta.env.VITE_API_URL": JSON.stringify("") } : {}),
-    "import.meta.env.VITE_EXPECTED_API_BUILD_FINGERPRINT": JSON.stringify(devApiSourceFingerprint)
-  },
-  build: {
-    chunkSizeWarningLimit: 650,
-    rollupOptions: {
-      input: { index: resolve(projectDir, "index.html"), offline: resolve(projectDir, "offline.html") },
-      output: { manualChunks: webManualChunk }
-    }
-  },
-  server: {
-    allowedHosts,
-    port: 5173,
-    proxy: {
-      "/api": {
-        target: apiProxyTarget,
-        ws: true
+export default defineConfig(({ mode, command }) => {
+  const apiProxyTarget = command === "serve" ? devApiProxyTarget() : defaultDevApiProxyTarget;
+  return {
+    plugins: [restartDevServerOnApiSourceChange(), guardCompatibleDevApi(apiProxyTarget), react(), copyDiceBoxAssets(), enforceEntryChunkBudget(), offlineShell(projectDir)],
+    // Desktop can serve the same bundle under a relay mount. Only the HTML
+    // entry needs rebasing when fonts and lazy chunks resolve beside their importer.
+    experimental: {
+      // Optional single-pass development graph for multi-seat testing on slow links.
+      bundledDev: process.env.OTTE_BUNDLED_DEV === "true",
+      renderBuiltUrl: (_filename, { hostType }) => ({ relative: hostType !== "html" })
+    },
+    define: {
+      // Local builds must always use the host that served this client.
+      ...(mode === "table-sample" || mode === "table-local" ? { "import.meta.env.VITE_API_URL": JSON.stringify("") } : {}),
+      "import.meta.env.VITE_EXPECTED_API_BUILD_FINGERPRINT": JSON.stringify(devApiSourceFingerprint)
+    },
+    build: {
+      chunkSizeWarningLimit: 650,
+      rollupOptions: {
+        input: { index: resolve(projectDir, "index.html"), offline: resolve(projectDir, "offline.html") },
+        output: { manualChunks: webManualChunk }
       }
+    },
+    server: {
+      allowedHosts,
+      port: 5173,
+      proxy: {
+        "/api": {
+          target: apiProxyTarget,
+          ws: true
+        }
+      }
+    },
+    preview: {
+      allowedHosts
     }
-  },
-  preview: {
-    allowedHosts
-  }
-}));
+  };
+});

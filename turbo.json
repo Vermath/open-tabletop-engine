@@ -5,6 +5,14 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "@open-tabletop/web#build:table": {
+      "dependsOn": ["^build"],
+      "outputs": [".table-dist/**", "dist/server/**"]
+    },
+    "@open-tabletop/desktop#build:table": {
+      "dependsOn": ["@open-tabletop/api#build", "@open-tabletop/tunnel-protocol#build", "@open-tabletop/web#build:table"],
+      "outputs": ["dist/**"]
+    },
     "dev": {
       "cache": false,
       "persistent": true

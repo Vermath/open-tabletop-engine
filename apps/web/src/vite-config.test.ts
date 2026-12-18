@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
+import browserConfig, {
   ENTRY_CHUNK_BUDGET_BYTES,
   apiSourceFingerprintInputChanged,
   checkDevApiCompatibility,
@@ -140,6 +140,16 @@ describe("web bundle boundaries", () => {
 });
 
 describe("local API proxy identity", () => {
+  it("keeps both local launchers on the web origin even with a configured remote API", async () => {
+    vi.stubEnv("VITE_API_URL", "https://other.example");
+    vi.stubEnv("OTTE_DEV_API_URL", "invalid configuration for a dev server");
+    try {
+      for (const mode of ["table-local", "table-sample", "production"]) {
+        const config = await browserConfig({ mode, command: "build" });
+        expect(config.define?.["import.meta.env.VITE_API_URL"]).toBe(mode === "production" ? undefined : JSON.stringify(""));
+      }
+    } finally { vi.unstubAllEnvs(); }
+  });
   it("restarts for compatibility-fingerprint inputs but ignores generated API data", () => {
     const root = join(tmpdir(), "otte-api-source-fixture");
     expect(apiSourceFingerprintInputChanged("change", join(root, "apps/api/src/app.ts"), root)).toBe(true);
