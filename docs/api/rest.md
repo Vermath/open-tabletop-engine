@@ -106,6 +106,7 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `GET|POST /api/v1/campaigns/{campaignId}/worlds` and `GET|PATCH|DELETE /api/v1/worlds/{worldId}` manage setting partitions. Deleting a world preserves linked records and clears their optional `worldId`.
 - `GET|POST /api/v1/campaigns/{campaignId}/scenes` (GET returns campaign scenes ordered by `sortOrder`; scene create/update accepts optional `worldId` and `folder` metadata for browser scene organization)
 - `POST /api/v1/campaigns/{campaignId}/scene-duplications` previews or atomically commits a selected scene graph with exact campaign/source revisions and a required `Idempotency-Key`.
+- `POST /api/v1/campaigns/{campaignId}/scenes/import-universal-vtt` creates an inactive scene and image from a [reviewed Universal VTT map](./universal-vtt.md).
 - `GET|POST /api/v1/campaigns/{campaignId}/assets`
 - `GET /api/v1/campaigns/{campaignId}/assets/storage`
 - `POST /api/v1/campaigns/{campaignId}/assets/upload`
@@ -212,7 +213,9 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `GET /api/v1/campaigns/{campaignId}/systems/{systemId}/character-templates`
 - `GET /api/v1/campaigns/{campaignId}/systems/{systemId}/character-origins`
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters`
+- `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import/preview` for a [read-only character comparison](./character-files.md#rest-flow)
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/characters/import`
+- `GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/character-export` for a [portable character file](./character-files.md)
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/monsters`
 - `GET /api/v1/campaigns/{campaignId}/systems/{systemId}/encounter-threats`
 - `POST /api/v1/campaigns/{campaignId}/systems/{systemId}/encounter-plan`

@@ -32,6 +32,12 @@ Select the campaign, then open **Manage → People → Invites**. Enter the play
 
 Check that the player appears in the campaign members list. The [invite and session guide](./invite-session-guide.md) explains existing accounts, desktop sharing, expired invites, and returning to the table.
 
+## Bring an existing character
+
+Choose **Party → Import character** to review a portable character file, a JSON sheet, an attribute list or one CSV row. The table shows changed values and skipped entries before creating anything. A player can use **Download for GM** and give you the checked file privately. When importing, choose the player as owner. Each import adds a separate character.
+
+To take a character to another game, select it in **Party**, then use **Stats → Export character → Download character JSON**. Keep the file private. See [portable character files](../api/character-files.md) for examples, supported systems, limits and recovery.
+
 ## Prepare the first scene
 
 The **First-session steps** card under **Manage → Campaign** links to character creation, invitations, scene preparation, encounters, and play. You can return to it as you prepare.
