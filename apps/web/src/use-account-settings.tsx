@@ -4,13 +4,12 @@ import { changePasswordSession, confirmTotpMfa, createOrganizationWorkspace, dis
 import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { mfaCredential } from "./startup-state.js";
 import type { SessionCredentials } from "./use-session-credentials.js";
-import type { RefreshWorkspace, SelectWorkspace, SnapshotUpdates, WorkspaceRequests } from "./use-workspace-requests.js";
+import type { RefreshWorkspace, SelectWorkspace, WorkspaceRequests } from "./use-workspace-requests.js";
 
 interface AccountSettingsOptions {
   credentials: Pick<SessionCredentials, "sessionToken" | "sessionTransportEpoch" | "sessionCredentialCommitQueueRef" | "commitDeferredCredential">;
   requests: Pick<WorkspaceRequests, "runWorkspaceBoundAction" | "workspaceBoundRequestIsCurrent" | "beginAppendMutation" | "completeAppendMutation">;
   snapshot: Pick<Snapshot, "session" | "organizations">;
-  setSnapshot: SnapshotUpdates["setSnapshot"];
   authRequired: boolean;
   accountOpen: boolean;
   campaignId: string;
@@ -33,7 +32,7 @@ interface AccountPanelData {
 
 export function useAccountSettings(options: AccountSettingsOptions) {
   const {
-    credentials, requests, snapshot, setSnapshot, authRequired, blankCanvasDemoOpen, sceneId,
+    credentials, requests, snapshot, authRequired, blankCanvasDemoOpen, sceneId,
     setStatus, refresh, selectWorkspaceContext, blockCampaignSetupNavigation, blockUnsavedSceneDraft, cancelInviteAcceptance
   } = options;
   const { sessionToken, sessionCredentialCommitQueueRef, commitDeferredCredential } = credentials;
@@ -105,6 +104,7 @@ export function useAccountSettings(options: AccountSettingsOptions) {
 
   async function createWorkspace() {
     if (blockCampaignSetupNavigation("creating a workspace")) return;
+    if (blockUnsavedSceneDraft("creating a workspace")) return;
     cancelInviteAcceptance();
     const name = newWorkspaceName.trim();
     setStatus(`Creating workspace ${name}`);
@@ -113,12 +113,6 @@ export function useAccountSettings(options: AccountSettingsOptions) {
     const attempt = beginAppendMutation(scope, { name });
     const result = await createOrganizationWorkspace({ name }, { idempotencyKey: attempt.idempotencyKey });
     completeAppendMutation(scope, attempt);
-    setSnapshot((current) => ({
-      ...current,
-      session: current.session ? { ...current.session, organization: result.organization, session: result.session, organizations: result.organizations } : current.session,
-      organizations: result.organizations,
-      workspaceDefaults: result.organization
-    }));
     setNewWorkspaceName("");
     selectWorkspaceContext("", "");
     await refresh("", "", { syncStatus: false });

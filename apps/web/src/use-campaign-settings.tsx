@@ -2,7 +2,7 @@ import { browserUuid } from "./browser-uuid.js";
 import type { Campaign, PermissionName } from "@open-tabletop/core";
 import { Boxes, Check, Copy, RefreshCw, UserX } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { apiDelete, apiPatch, apiPost, type CampaignMemberInfo, type Snapshot } from "./api.js";
+import { apiDelete, apiPatch, apiPost, getSessionTransportEpoch, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { campaignSettingsKey, campaignTextDraft, editCampaignSettings, validCampaignText, type CampaignSettingsDraft, type CampaignSettingsEdits } from "./campaign-settings-draft.js";
 import { activeTableSeat } from "./table-seat.js";
 import { useDeviceDraft } from "./use-device-draft.js";
@@ -46,16 +46,18 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
   } = options;
   const draftKey = demoAssets ? undefined : campaignSettingsKey(selectedCampaign, options.seat);
   const [draft, setDraft, device] = useDeviceDraft<CampaignSettingsDraft | undefined>(draftKey, undefined, validCampaignText, campaignTextDraft);
+  const epoch = getSessionTransportEpoch();
+  const [campaignDuplicateBusy, setCampaignDuplicateBusy] = useState(false);
   const activeEditor = useRef<typeof setDraft | undefined>(setDraft);
   useLayoutEffect(() => {
     activeEditor.current = setDraft;
+    setCampaignDuplicateBusy(false);
     return () => { activeEditor.current = undefined; };
   }, [setDraft]);
   useEffect(() => {
     if (!demoAssets && !draftKey && draft) device.reset(undefined);
   }, [demoAssets, draftKey, draft, device]);
   const [campaignDuplicateName, setCampaignDuplicateName] = useState("");
-  const [campaignDuplicateBusy, setCampaignDuplicateBusy] = useState(false);
   const [campaignDuplicateError, setCampaignDuplicateError] = useState("");
   const [campaignDeleteConfirm, setCampaignDeleteConfirm] = useState("");
 
@@ -71,7 +73,7 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
   }
 
   function currentEditorCampaign() {
-    if (!selectedCampaign || activeEditor.current !== setDraft) return;
+    if (!selectedCampaign || activeEditor.current !== setDraft || epoch !== getSessionTransportEpoch()) return;
     const snapshot = snapshotRef.current;
     const target = snapshot.campaigns.find((row) => row.id === selectedCampaign.id);
     const { campaignId, userId } = realtimeSelectionRef.current;
@@ -126,47 +128,71 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
     await refresh(campaign.id, sceneId);
   }
 
+  // The write is complete. A failed or superseded read must never retry it.
+  async function openAfterMutation(campaignId: string, confirmation: string) {
+    const { userId } = realtimeSelectionRef.current;
+    const stillHere = () => realtimeSelectionRef.current.campaignId === campaignId &&
+      realtimeSelectionRef.current.userId === userId && epoch === getSessionTransportEpoch();
+    selectWorkspaceContext(campaignId, "");
+    try {
+      await refresh(campaignId, "", { syncStatus: false });
+    } catch {
+      if (stillHere()) setStatus(`Campaign load failed. ${confirmation} Retry loading the table.`);
+      return false;
+    }
+    const snapshot = snapshotRef.current;
+    return stillHere() && (campaignId ? !!activeTableSeat(snapshot, campaignId, userId, epoch)
+      : snapshot.session?.user.id === userId && snapshot.campaigns.length === 0);
+  }
+
   async function duplicateSelectedCampaign(idempotencyKey: string): Promise<void> {
-    if (!selectedCampaign || campaignDuplicateBusy) return;
+    const sourceCampaign = currentEditorCampaign();
+    if (!sourceCampaign || campaignDuplicateBusy) return;
     const duplicateName = campaignDuplicateName.trim();
     if (!duplicateName) {
       setCampaignDuplicateError("Enter a name for the duplicated campaign.");
       return;
     }
-    const sourceCampaign = latestCampaign(selectedCampaign);
     setCampaignDuplicateBusy(true);
     setCampaignDuplicateError("");
     setStatus(`Duplicating ${sourceCampaign.name}`);
+    let result: { campaign: Campaign };
     try {
-      const result = await apiPost<{ campaign: Campaign }>(`/api/v1/campaigns/${sourceCampaign.id}/duplicate`, {
+      result = await apiPost<{ campaign: Campaign }>(`/api/v1/campaigns/${sourceCampaign.id}/duplicate`, {
         name: duplicateName,
         expectedUpdatedAt: sourceCampaign.updatedAt
       }, { idempotencyKey });
-      const duplicatedCampaignId = result.campaign.id;
-      selectWorkspaceContext(duplicatedCampaignId, "");
-      await refresh(duplicatedCampaignId, "", { syncStatus: false });
-      setWorkspaceMode("prep");
-      selectInspectorTab("sessions");
-      setStatus(`${duplicateName} duplicated and opened in Prep`);
     } catch (failure) {
+      if (!currentEditorCampaign()) return;
       const message = errorMessage(failure);
       setCampaignDuplicateError(message);
       setStatus(`Campaign duplication failed: ${message}`);
       throw failure;
     } finally {
-      setCampaignDuplicateBusy(false);
+      if (activeEditor.current === setDraft) setCampaignDuplicateBusy(false);
     }
+    if (!currentEditorCampaign()) return;
+    if (!await openAfterMutation(result.campaign.id, `${duplicateName} was duplicated.`)) return;
+    setWorkspaceMode("prep");
+    selectInspectorTab("sessions");
+    setStatus(`${duplicateName} duplicated and opened in Prep`);
   }
 
   async function deleteSelectedCampaign() {
-    if (!selectedCampaign || campaignDeleteConfirm !== selectedCampaign.name) return;
-    const targetCampaign = latestCampaign(selectedCampaign);
+    const targetCampaign = currentEditorCampaign();
+    if (!targetCampaign || campaignDeleteConfirm !== targetCampaign.name) return;
+    try {
+      await runSharedMutation(() => apiDelete<Campaign>(`/api/v1/campaigns/${targetCampaign.id}?expectedUpdatedAt=${encodeURIComponent(targetCampaign.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:delete:${targetCampaign.id}`, targetCampaign.updatedAt, {}) }), targetCampaign.id, sceneId);
+    } catch (failure) {
+      if (currentEditorCampaign()) throw failure;
+      return;
+    }
+    if (!currentEditorCampaign()) return;
     const nextCampaign = snapshotRef.current.campaigns.find((campaign) => campaign.id !== targetCampaign.id);
-    await runSharedMutation(() => apiDelete<Campaign>(`/api/v1/campaigns/${targetCampaign.id}?expectedUpdatedAt=${encodeURIComponent(targetCampaign.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:delete:${targetCampaign.id}`, targetCampaign.updatedAt, {}) }), targetCampaign.id, sceneId);
     setCampaignDeleteConfirm("");
-    setStatus(`${selectedCampaign.name} deleted; audit logged`);
-    selectWorkspaceContext(nextCampaign?.id ?? "", "");
-    await refresh(nextCampaign?.id ?? "", "");
+    if (await openAfterMutation(nextCampaign?.id ?? "", `${targetCampaign.name} was deleted.`)) {
+      setStatus(`${targetCampaign.name} deleted and logged`);
+    }
   }
 
   function renderCampaignSettings({ currentUserId, snapshot, hasPermission, campaignAction, reportError }: CampaignSettingsPanelData) {

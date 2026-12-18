@@ -29,15 +29,23 @@ interface Control {
   children?: ReactNode;
   onChange?(event: { target: { value: string } }): void;
   onSubmit?(event: { preventDefault(): void }): void;
-  onClick?(): void;
+  onClick?(): void | Promise<void>;
 }
 
 // Capture the real form callbacks. Each new render opens a fresh device copy, as on reload.
-function panel(member?: api.CampaignMemberInfo, selectedCampaign = campaign, demo = false) {
+function panel(member?: api.CampaignMemberInfo, selectedCampaign = campaign, demo = false, prepare?: "duplicate" | "delete") {
   const snapshot = { ...original, campaigns: [selectedCampaign], members: member ? [member] : [] };
   const snapshotRef = { current: snapshot };
   const selection = { campaignId: campaign.id, sceneId: original.scenes[0]!.id, userId: seat.userId };
   const refresh = vi.fn(async () => snapshot);
+  const selectWorkspaceContext = vi.fn((campaignId: string, sceneId = "") => {
+    Object.assign(selection, { campaignId, sceneId });
+  });
+  const setWorkspaceMode = vi.fn();
+  const selectInspectorTab = vi.fn();
+  const setStatus = vi.fn();
+  const reportError = vi.fn();
+  let action: Promise<void>;
   const controls = new Map<string, Control>();
   function visit(node: ReactNode) {
     Children.forEach(node, (child) => {
@@ -52,22 +60,97 @@ function panel(member?: api.CampaignMemberInfo, selectedCampaign = campaign, dem
     const { renderCampaignSettings } = useCampaignSettings({
       seat: member, selectedCampaign, demoAssets: demo ? new Set<string>() : undefined,
       sceneId: selection.sceneId, snapshotRef, realtimeSelectionRef: { current: selection },
-      runSharedMutation: (task) => task(), refresh, setSnapshot: vi.fn(), selectWorkspaceContext: vi.fn(),
-      setWorkspaceMode: vi.fn(), selectInspectorTab: vi.fn(), setStatus: vi.fn()
+      runSharedMutation: (task) => task(), refresh, setSnapshot: vi.fn(), selectWorkspaceContext,
+      setWorkspaceMode, selectInspectorTab, setStatus
     });
     const node = renderCampaignSettings({
-      currentUserId: seat.userId, snapshot, hasPermission: () => true, campaignAction: { runAction: vi.fn() }, reportError: vi.fn()
+      currentUserId: seat.userId, snapshot, hasPermission: () => true, reportError,
+      campaignAction: { runAction: (_label, run) => { action = run(); return action; } },
     });
     visit(node);
+    // Let React rerender the form with the confirmed name before capturing the submit callback.
+    if (prepare) {
+      const copy = prepare === "duplicate";
+      prepare = undefined;
+      controls.get(copy ? "Duplicate campaign name" : "Confirm campaign delete")!.onChange!({
+        target: { value: copy ? "Table copy" : selectedCampaign.name }
+      });
+    }
     return node;
   }
   return {
-    html: renderToStaticMarkup(<Settings />), snapshotRef, refresh,
+    html: renderToStaticMarkup(<Settings />), snapshotRef, refresh, selection, selectWorkspaceContext,
+    setWorkspaceMode, selectInspectorTab, setStatus, reportError,
+    duplicate: () => {
+      controls.get("content-import-form")!.onSubmit!({ preventDefault() {} });
+      return action;
+    },
+    delete: () => controls.get("ghost-button wide danger-button")!.onClick!(),
     edit: (label: string, value: string) => controls.get(label)!.onChange!({ target: { value } }),
     submit: () => controls.get("account-box campaign-settings")!.onSubmit!({ preventDefault() {} }),
     click: (label: string) => controls.get(label)!.onClick!()
   };
 }
+
+const copy = { ...campaign, id: "copy", name: "Table copy" };
+it.each(["duplicate", "delete"] as const)("does not follow a late %s response into another workspace", async operation => {
+  const post = vi.spyOn(api, "apiPost").mockResolvedValue({ campaign: copy });
+  const remove = vi.spyOn(api, "apiDelete").mockResolvedValue(campaign);
+  const view = panel(seat, campaign, false, operation);
+  const pending = view[operation]();
+  view.selection.campaignId = "elsewhere";
+  await pending;
+  expect(operation === "delete" ? remove : post).toHaveBeenCalledOnce();
+  expect(view.selectWorkspaceContext).not.toHaveBeenCalled();
+  expect(view.refresh).not.toHaveBeenCalled();
+  expect(view.setStatus).not.toHaveBeenCalledWith(expect.stringMatching(/deleted|duplicated/));
+});
+
+it.each(["duplicate", "delete"] as const)("distinguishes a committed %s from a failure to load its destination", async operation => {
+  const post = vi.spyOn(api, "apiPost").mockResolvedValue({ campaign: copy });
+  const remove = vi.spyOn(api, "apiDelete").mockResolvedValue(campaign);
+  const view = panel(seat, campaign, false, operation);
+  view.refresh.mockRejectedValueOnce(new Error("Offline"));
+  await view[operation]();
+  expect(operation === "delete" ? remove : post).toHaveBeenCalledOnce();
+  expect(view.refresh).toHaveBeenCalledWith(operation === "delete" ? "" : copy.id, "", { syncStatus: false });
+  expect(view.setStatus).toHaveBeenLastCalledWith(expect.stringMatching(/^Campaign load failed.*was (duplicated|deleted)/));
+  expect(view.setWorkspaceMode).not.toHaveBeenCalled();
+  expect(view.reportError).not.toHaveBeenCalled();
+});
+
+it.each(["opened", "superseded", "fallback"])("only opens Prep for a loaded copy in the same seat (%s)", async outcome => {
+  vi.spyOn(api, "apiPost").mockResolvedValue({ campaign: copy });
+  const view = panel(seat, campaign, false, "duplicate");
+  view.refresh.mockImplementationOnce(async () => {
+    const campaignId = outcome === "fallback" ? campaign.id : copy.id;
+    view.snapshotRef.current = {
+      ...view.snapshotRef.current, campaigns: [campaign, copy], members: [{ ...seat, campaignId }],
+      membershipScope: { userId: seat.userId, campaignId, sessionEpoch: api.getSessionTransportEpoch() }
+    };
+    if (outcome === "superseded") view.selection.campaignId = "elsewhere";
+    return view.snapshotRef.current;
+  });
+  await view.duplicate();
+  expect(view.selectWorkspaceContext).toHaveBeenCalledWith(copy.id, "");
+  if (outcome === "opened") {
+    expect(view.setWorkspaceMode).toHaveBeenCalledWith("prep");
+    expect(view.selectInspectorTab).toHaveBeenCalledWith("sessions");
+    expect(view.setStatus).toHaveBeenLastCalledWith("Table copy duplicated and opened in Prep");
+  } else {
+    expect(view.setWorkspaceMode).not.toHaveBeenCalled();
+    expect(view.setStatus).not.toHaveBeenCalledWith(expect.stringContaining("opened in Prep"));
+  }
+});
+
+it("leaves a rejected copy in the original editor for an idempotent retry", async () => {
+  vi.spyOn(api, "apiPost").mockRejectedValue(new Error("Not permitted"));
+  const view = panel(seat, campaign, false, "duplicate");
+  await expect(view.duplicate()).rejects.toThrow("Not permitted");
+  expect(view.setStatus).toHaveBeenLastCalledWith("Campaign duplication failed: Not permitted");
+  expect(view.selectWorkspaceContext).not.toHaveBeenCalled();
+  expect(view.refresh).not.toHaveBeenCalled();
+});
 
 it("only recovers text for the authorized live campaign editor, never a preview, reassigned seat or local demo", () => {
   writeLocalDraft(key, { revision: campaign.updatedAt, name: "Private edit" });

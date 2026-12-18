@@ -1,7 +1,8 @@
 import { setImmediate } from "node:timers/promises";
+import { Children, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiGet, loadMfaStatus, type MfaInfo } from "./api.js";
+import { apiGet, createOrganizationWorkspace, loadMfaStatus, type MfaInfo } from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { CharacterTransferPanel } from "./character-transfer-panel.js";
 import { SessionCredentialCommitQueue } from "./session-credential-commit.js";
@@ -34,7 +35,7 @@ vi.mock("react", async () => ({
 }));
 vi.mock("./api.js", async () => ({
   ...await vi.importActual<typeof import("./api.js")>("./api.js"),
-  apiGet: vi.fn(), loadMfaStatus: vi.fn(),
+  apiGet: vi.fn(), loadMfaStatus: vi.fn(), createOrganizationWorkspace: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -49,7 +50,7 @@ afterEach(() => {
 });
 
 const enabled = { totpEnabled: true, totpPending: false, recoveryCodeCount: 5 };
-function renderAccount(open: boolean, epoch = 1, demo = false) {
+function accountPanel(open: boolean, epoch = 1, demo = false, overrides: Partial<Parameters<typeof useAccountSettings>[0]> = {}) {
   hooks.cursor = 0;
   const snapshot = createBlankCanvasDemoSnapshot();
   const { userId, campaignId } = snapshot.members[0]!;
@@ -61,13 +62,53 @@ function renderAccount(open: boolean, epoch = 1, demo = false) {
       sessionCredentialCommitQueueRef: { current: new SessionCredentialCommitQueue() }, commitDeferredCredential: async () => false,
     },
     accountOpen: open, authRequired: false, blankCanvasDemoOpen: demo, campaignId, sceneId: "", requests,
-    snapshot, refresh, setSnapshot: vi.fn(), setStatus: vi.fn(), selectWorkspaceContext: vi.fn(),
+    snapshot, refresh, setStatus: vi.fn(), selectWorkspaceContext: vi.fn(),
     blockCampaignSetupNavigation: () => false, blockUnsavedSceneDraft: () => false, cancelInviteAcceptance: vi.fn(),
+    ...overrides,
   });
-  return renderToStaticMarkup(settings.renderAccountSettings({ currentUserId: userId, activeOrganizationId: "", submitLogout: vi.fn() }));
+  return settings.renderAccountSettings({ currentUserId: userId, activeOrganizationId: "", submitLogout: vi.fn() });
+}
+
+function renderAccount(open: boolean, epoch = 1, demo = false) {
+  return renderToStaticMarkup(accountPanel(open, epoch, demo));
 }
 
 describe("Manage account reads", () => {
+  it("keeps an unsaved scene in place, then loads the new organization through one full refresh", async () => {
+    const snapshot = createBlankCanvasDemoSnapshot();
+    const organization = { ...snapshot.organizations[0]!, id: "new-org", name: "Side Workspace" };
+    vi.mocked(loadMfaStatus).mockResolvedValue(enabled);
+    vi.mocked(createOrganizationWorkspace).mockResolvedValue({
+      organization, organizations: [organization],
+      session: { ...snapshot.session!.session!, activeOrganizationId: organization.id, tokenHash: "fixture" },
+    });
+    const blockUnsavedSceneDraft = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+    const selectWorkspaceContext = vi.fn();
+    const refresh = vi.fn(async () => snapshot);
+    const setStatus = vi.fn();
+    function createForm() {
+      const view = accountPanel(true, 1, false, { snapshot, blockUnsavedSceneDraft, selectWorkspaceContext, refresh, setStatus });
+      const form = Children.toArray(view.props.children).find(child => isValidElement(child) && child.type === "form");
+      if (!isValidElement<{ children: ReactNode; onSubmit(event: { preventDefault(): void }): void }>(form)) throw new Error("Missing form");
+      const input = Children.toArray(form.props.children).find(child =>
+        isValidElement<{ "aria-label"?: string }>(child) && child.props["aria-label"] === "New workspace name");
+      if (!isValidElement<{ onChange(event: { target: { value: string } }): void }>(input)) throw new Error("Missing workspace input");
+      return { edit: input.props.onChange, submit: () => form.props.onSubmit({ preventDefault() {} }) };
+    }
+    createForm().edit({ target: { value: organization.name } });
+    createForm().submit();
+    expect(blockUnsavedSceneDraft).toHaveBeenCalledWith("creating a workspace");
+    expect(createOrganizationWorkspace).not.toHaveBeenCalled();
+    expect(selectWorkspaceContext).not.toHaveBeenCalled();
+    createForm().submit();
+    await setImmediate();
+    expect(createOrganizationWorkspace).toHaveBeenCalledExactlyOnceWith({ name: organization.name }, { idempotencyKey: expect.any(String) });
+    expect(snapshot.session?.organization?.id).not.toBe(organization.id);
+    expect(selectWorkspaceContext).toHaveBeenCalledWith("", "");
+    expect(refresh).toHaveBeenCalledExactlyOnceWith("", "", { syncStatus: false });
+    expect(setStatus).toHaveBeenLastCalledWith("Workspace created: Side Workspace");
+  });
+
   it("reads MFA only while the signed-in account is open and ignores a late reply after reopening", async () => {
     renderAccount(false);
     renderAccount(true, 1, true);
