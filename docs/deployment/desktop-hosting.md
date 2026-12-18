@@ -53,6 +53,8 @@ pnpm --filter @open-tabletop/desktop build
 pnpm --filter @open-tabletop/desktop dist --publish never
 ```
 
+Run `pnpm e2e:desktop` on a machine with a display and the project’s Electron binary. On a headless Linux worker use `xvfb-run -a pnpm e2e:desktop`. The check creates a temporary profile and fictional table, sends a shared message, writes a note and a draft, quits and reopens the app, and checks both the saved address and SQLite. It removes the test profile afterward. This covers the development build. Verify signed installers separately.
+
 For an unpacked application directory without an installer, use `pnpm --filter @open-tabletop/desktop dist --dir --publish never`. Pass build flags directly after `dist`; an extra `--` separator reaches electron-builder as an end-of-options marker.
 
 `.github/workflows/desktop-release.yml` builds unsigned installers for manual runs by default; tagged releases require valid signatures. If signing credentials are present, electron-builder can sign the artifacts. Set repository variable `REQUIRE_DESKTOP_SIGNING=true` to require signing on manual runs as well.

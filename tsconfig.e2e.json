@@ -9,6 +9,7 @@
     "playwright.canonical.config.ts",
     "playwright.crossbrowser.config.ts",
     "playwright.demo.config.ts",
+    "playwright.desktop.config.ts",
     "playwright.full-combat.config.ts",
     "playwright.multiplayer.config.ts",
     "playwright.web-build.config.ts",
