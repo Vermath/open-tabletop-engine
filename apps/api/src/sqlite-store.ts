@@ -367,6 +367,12 @@ export class SqliteStateStore implements StateStore {
   ) {
     mkdirSync(dirname(filePath), { recursive: true });
     recoverInterruptedRestore(filePath);
+    // Create new filesystem databases privately before SQLite opens the main
+    // file and derives permissions for its WAL. Leave existing files, temporary
+    // databases and SQLite URI open modes to the caller.
+    if (filePath && filePath !== ":memory:" && !filePath.startsWith("file:") && !existsSync(filePath)) {
+      closeSync(openSync(filePath, "wx", 0o600));
+    }
     this.db = new DatabaseSync(filePath);
     try {
       this.migrate();
@@ -2048,6 +2054,7 @@ function appendRestoreIntent(
   writeFileSync(path, `${JSON.stringify(intent)}\n`, {
     encoding: "utf8",
     flag: create ? "wx" : "a",
+    mode: 0o600,
   });
   fsyncFile(path);
   fsyncDirectory(dirname(filePath));

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { emptyState, normalizeEngineState, seedState, type EngineState } from "@open-tabletop/core";
 import { assertDeclarativeSystemState, assertDeclarativeSystemStateCandidate, DeclarativeSystemStateError } from "./declarative-system-state.js";
@@ -211,7 +211,11 @@ function writeStateFile(filePath: string, contents: string): void {
   let fileDescriptor: number | undefined;
 
   try {
-    fileDescriptor = openSync(tempPath, "wx");
+    // An atomic rename installs the temporary file's permissions. Keep the
+    // replacement private from creation and honor stricter owner permissions.
+    const current = statSync(filePath, { throwIfNoEntry: false });
+    const mode = current && current.uid === process.geteuid?.() ? current.mode & 0o600 : 0o600;
+    fileDescriptor = openSync(tempPath, "wx", mode);
     writeFileSync(fileDescriptor, contents, "utf8");
     fsyncSync(fileDescriptor);
     closeSync(fileDescriptor);
