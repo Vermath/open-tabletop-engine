@@ -509,6 +509,20 @@ describe("pure D&D rules previews", () => {
     expect(preview.details?.spellAdvancement).toEqual(expect.objectContaining({ className: "Cleric", materializedSpellIds: ["bless", "command", "cure-wounds", "healing-word", "guiding-bolt"] }));
   });
 
+  it("rejects both equipment and unknown IDs when validating prepared spells", () => {
+    const preview = previewDnd5eSrdRules({
+      operation: "advancement",
+      actor: { ...actor, data: { ...actor.data, class: "Cleric" } },
+      hitPointMode: "fixed",
+      classPreparedSpellChoices: ["bless", "command", "cure-wounds", "dagger", "missing-spell"]
+    });
+    expect(preview.status).toBe("blocked");
+    expect(preview.blockers).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: "/classPreparedSpellChoices/3", code: "rules.unknown_spell" }),
+      expect.objectContaining({ path: "/classPreparedSpellChoices/4", code: "rules.unknown_spell" })
+    ]));
+  });
+
   it("validates attributed spell advancement for every SRD spellcasting class", () => {
     const abilities = {
       Bard: "charisma",

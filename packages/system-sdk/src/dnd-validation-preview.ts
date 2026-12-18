@@ -13,7 +13,7 @@ import {
   dnd5eSrdAdvancementClassName,
   dnd5eSrdClassAdvancementProfile,
   dnd5eSrdClassHitDieSize,
-  dnd5eSrdCompendium,
+  dnd5eSrdCompendiumEntry,
   dnd5eSrdFeatEntry,
   dnd5eSrdHitDicePools,
   dnd5eSrdMulticlassPrerequisites,
@@ -990,10 +990,9 @@ function spellAdvancementPlan(
     block(envelope, "/wizardSpellbookAdditions", "rules.choice_not_available", "Only Wizard advancement gains spellbook additions.");
   }
 
-  const compendium = new Map(dnd5eSrdCompendium().filter((entry) => entry.type === "spell").map((entry) => [entry.id, entry]));
   const validateClassSpell = (spellId: string, path: string): void => {
-    const entry = compendium.get(spellId);
-    if (!entry) {
+    const entry = dnd5eSrdCompendiumEntry(spellId);
+    if (entry?.type !== "spell") {
       block(envelope, path, "rules.unknown_spell", `${spellId || "The selected spell"} is not a canonical D&D 5.5e SRD spell.`);
       return;
     }

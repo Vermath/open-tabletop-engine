@@ -127,6 +127,46 @@ describe("campaign compendium provenance and conflict safety", () => {
     }
   });
 
+  it("keeps SRD lookups separate from private campaign entries with the same local ID", async () => {
+    const store = new MemoryStateStore();
+    const actor = addDndPurchaser(store);
+    actor.ownerUserId = "usr_demo_player";
+    const homebrew = createTimestamped("itm", {
+      id: "dagger",
+      campaignId: actor.campaignId,
+      systemId: actor.systemId,
+      name: "GM's vault key",
+      type: "item",
+      data: { hiddenInscription: "Upper vault", compendiumProvenance: userProvenance(actor.systemId) }
+    }) satisfies Item;
+    store.state.items.push(homebrew);
+    const app = await buildApp({ store });
+    const add = (entryId: string, headers: Record<string, string>, key: string) => app.inject({
+      method: "POST",
+      url: `/api/v1/campaigns/${actor.campaignId}/systems/${actor.systemId}/actors/${actor.id}/compendium`,
+      headers: { ...headers, "idempotency-key": key },
+      payload: { entryId, expectedUpdatedAt: store.state.actors.find((entry) => entry.id === actor.id)!.updatedAt }
+    });
+
+    try {
+      const denied = await add("campaign-item:dagger", playerHeaders, "hidden-dagger");
+      expect(denied.statusCode, denied.body).toBe(404);
+      expect(denied.body).not.toContain("Upper vault");
+      const canonical = await add("dagger", playerHeaders, "srd-dagger");
+      expect(canonical.statusCode, canonical.body).toBe(200);
+      expect(canonical.json().entry).toMatchObject({ id: "dagger", name: "Dagger", provenance: { sourceKind: "srd" } });
+      expect(canonical.body).not.toContain("Upper vault");
+      const shared = await add("campaign-item:dagger", gmHeaders, "campaign-dagger");
+      expect(shared.statusCode, shared.body).toBe(200);
+      expect(shared.json().entry).toMatchObject({
+        id: "campaign-item:dagger", name: homebrew.name,
+        data: { hiddenInscription: "Upper vault" }, provenance: { sourceKind: "user" }
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
   it("requires replay and revision guards and replaces imports in place after explicit conflict choices", async () => {
     const store = new MemoryStateStore();
     const currentActor = () => store.state.actors.find((candidate) => candidate.id === "act_generic_demo")!;

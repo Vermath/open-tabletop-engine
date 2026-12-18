@@ -476,6 +476,14 @@ describe("advanced D&D combat mechanics API", () => {
       expect(moonbeam.statusCode).toBe(200);
       expect(moonbeam.json().preview).toMatchObject({ spellId: "moonbeam", supported: true, automation: "schedule_template" });
       expect(moonbeam.json().preview.manualSteps).toEqual(expect.arrayContaining([expect.stringContaining("geometry")]));
+      for (const spellId of ["dagger", "missing-spell"]) {
+        const unknown = await app.inject({
+          method: "POST", url: route, headers: gmHeaders,
+          payload: { casterActorId: actor.id, spellId, targetActorIds: [], slotLevel: 1 },
+        });
+        expect(unknown.statusCode, unknown.body).toBe(404);
+        expect(unknown.json().message).toBe("SRD spell not found");
+      }
       expect(store.state.actors).toEqual(before);
     } finally {
       await app.close();

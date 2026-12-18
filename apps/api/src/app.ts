@@ -241,6 +241,7 @@ import {
   applyStellarFrontiersRest,
   dnd5eSrdActionFormula,
   dnd5eSrdAdvancementOptions,
+  dnd5eSrdAdvancementSpells,
   dnd5eSrdApplyCharacterOrigins,
   dnd5eSrdCharacterImport,
   dnd5eSrdDeathSaveChatSuffix,
@@ -8131,8 +8132,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     const slotLevel = typeof request.body?.slotLevel === "number" && Number.isInteger(request.body.slotLevel) && request.body.slotLevel >= 1 && request.body.slotLevel <= 9 ? request.body.slotLevel : undefined;
     if (!slotLevel) return badRequest(reply, "slotLevel must be an integer from 1 to 9");
-    const spell = dnd5eSrdCompendium().find((entry) => entry.id === spellId && entry.type === "spell");
-    if (!spell) return notFound(reply, "SRD spell not found");
+    const spell = dnd5eSrdCompendiumEntry(spellId);
+    if (spell?.type !== "spell") return notFound(reply, "SRD spell not found");
     const options = isRecord(request.body?.options) ? request.body.options : undefined;
     const activeCombat = store.state.combats.find((combat) => combat.campaignId === request.params.campaignId && combat.active);
     const preview = previewDnd5eSrdSpellHelper({ spell: { id: spell.id, name: spell.name, data: spell.data }, casterActorId: caster.id, targetActorIds, slotLevel, ...(activeCombat ? { currentRound: activeCombat.round } : {}), ...(options ? { options: normalizeSpellHelperOptions(options) } : {}) });
@@ -12103,7 +12104,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       { className: primaryPath.className, nextClassLevel: primaryPath.nextClassLevel },
       ...multiclassOptions.filter((option) => option.eligible).map(({ className, nextClassLevel }) => ({ className, nextClassLevel }))
     ].filter((path, index, paths) => paths.findIndex((candidate) => candidate.className.toLowerCase() === path.className.toLowerCase()) === index);
-    const canonicalSpells = dnd5eSrdCompendium().filter((entry) => entry.type === "spell");
     const subclassOptions = advancementPaths.flatMap((path) => dnd5eSrdSubclassOptionsForActor(actor, path.className).map((option) => ({
       id: option.id,
       name: option.name,
@@ -12119,20 +12119,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const spellAdvancementPaths = advancementPaths.flatMap((path) => {
       const profile = dnd5eSrdSpellcastingClassProfile(path.className, path.nextClassLevel);
       if (!profile) return [];
-      const eligibleSpells = canonicalSpells.flatMap((entry) => {
-        const level = typeof entry.data.level === "number" && Number.isInteger(entry.data.level) ? entry.data.level : -1;
-        const classes = Array.isArray(entry.data.classes) ? entry.data.classes.filter((value): value is string => typeof value === "string") : [];
-        if (level < 1 || level > profile.maxSpellLevel || !classes.some((className) => className.toLowerCase() === profile.className.toLowerCase())) return [];
-        return [{
-          id: entry.id,
-          name: entry.name,
-          level,
-          ...(typeof entry.data.school === "string" ? { school: entry.data.school } : {}),
-          ritual: entry.data.ritual === true,
-          classes,
-          source: entry.provenance.sourceName
-        }];
-      }).sort((left, right) => left.level - right.level || left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
       return [{
         className: profile.className,
         nextClassLevel: profile.classLevel,
@@ -12141,7 +12127,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         maxSpellLevel: profile.maxSpellLevel,
         preparedSpellCapacity: profile.preparedSpellCapacity,
         spellbookAdditions: profile.spellbookAdditions,
-        eligibleSpells
+        eligibleSpells: dnd5eSrdAdvancementSpells(profile.className, profile.maxSpellLevel)
       }];
     });
     return {
@@ -27451,10 +27437,14 @@ function dndCustomContentAuditSummary(item: Item): Record<string, unknown> {
   return { kind: item.type, name: item.name, updatedAt: item.updatedAt, contentVersion: provenance?.contentVersion, sourceName: provenance?.sourceName, licenseUsage: provenance?.license.usage };
 }
 
+function cloneCatalogEntry(entry: CompendiumCatalogEntry): CompendiumCatalogEntry {
+  return { ...entry, data: cloneRecord(entry.data), provenance: cloneCompendiumProvenance(entry.provenance) };
+}
+
 function campaignCompendiumEntries(store: StateStore, campaignId: string, systemId: string, includeCampaignHomebrew = false): CompendiumCatalogEntry[] {
   const bundled = hasSystemRuntimeCapability(systemId, "compendium") ? compendiumEntriesForSystem(systemId) : [];
   const homebrew = includeCampaignHomebrew ? campaignHomebrewCompendiumEntries(store, campaignId, systemId) : [];
-  return [...bundled, ...homebrew].map((entry) => ({ ...entry, data: cloneRecord(entry.data), provenance: cloneCompendiumProvenance(entry.provenance) })).sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
+  return [...bundled, ...homebrew].map(cloneCatalogEntry).sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
 }
 
 function filteredCampaignCompendiumEntries(entries: CompendiumCatalogEntry[], query: { q?: string; type?: string; types?: string }): CompendiumCatalogEntry[] {
@@ -27489,6 +27479,13 @@ function compendiumProvenanceSummary(allEntries: CompendiumCatalogEntry[], filte
 }
 
 function campaignCompendiumEntry(store: StateStore, campaignId: string, systemId: string, entryId: string, includeCampaignHomebrew = false): CompendiumCatalogEntry | undefined {
+  // User-supplied entries live under campaign-item:. A canonical spell grant
+  // should not rebuild and sort the entire catalog for each prepared spell.
+  if (systemId === DND_5E_SRD_SYSTEM_ID && typeof entryId === "string" && !entryId.startsWith("campaign-item:")) {
+    if (!hasSystemRuntimeCapability(systemId, "compendium")) return undefined;
+    const entry = dnd5eSrdCompendiumEntry(entryId);
+    return entry && cloneCatalogEntry(entry);
+  }
   return campaignCompendiumEntries(store, campaignId, systemId, includeCampaignHomebrew).find((entry) => entry.id === entryId);
 }
 
@@ -27698,9 +27695,8 @@ function dnd5eSrdAdvancementWeaponMasteryInfo(actor: Actor, className: string, n
   const selectedWeaponIds = dnd5eSrdStoredWeaponMasteryIds(actor, className);
   const requiresSelection = requiredCount > 0 && (requiredCount !== priorCount || new Set(selectedWeaponIds).size !== requiredCount);
   const eligibleWeaponIds = dnd5eSrdWeaponMasteryEligibleWeaponIds(className);
-  const compendium = eligibleWeaponIds.length > 0 ? dnd5eSrdCompendium() : [];
   const options = eligibleWeaponIds.flatMap((id) => {
-    const entry = compendium.find((candidate) => candidate.id === id);
+    const entry = dnd5eSrdCompendiumEntry(id);
     if (!entry) return [];
     return [{ id, name: entry.name, mastery: stringValue(entry.data.mastery) ?? "mastery" }];
   });
