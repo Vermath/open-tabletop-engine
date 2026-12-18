@@ -7,7 +7,7 @@ import { useState } from "react";
 import { audioCommand } from "./audio-cues.js";
 import { describeMix, mapLayerUrl } from "./map-audio.js";
 import type { CampaignMemberInfo } from "./api.js";
-import { localDraftKeyForSeat } from "./table-seat.js";
+import { privateMapDraftKey } from "./private-map-draft-key.js";
 import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import { MapSoundStage } from "./map-sound-stage.js";
 import "./map-sound-editor.css";
@@ -44,9 +44,7 @@ export function isSoundDraft(value: unknown): value is SoundDraft {
 export function MapSoundEditor(props: Props) {
   const { editor, busy, tracks, run, endPreview } = props;
   const scene = editor.scene;
-  const member = editor.deviceSeat;
-  const key = member?.campaignId === scene.campaignId && member.permissions.includes("scene.update") && member.permissions.includes("token.reveal")
-    ? localDraftKeyForSeat("map-sounds", member, scene.id, scene.createdAt) : undefined;
+  const key = privateMapDraftKey("map-sounds", scene, editor.deviceSeat);
   const [draft, setDraft, device] = useDeviceDraft<SoundDraft | undefined>(key, undefined, isSoundDraft);
   const [index, setIndex] = useState(draft?.selected ?? 0);
   const [listener, listen] = useState<VisionPoint>();

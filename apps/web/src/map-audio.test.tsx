@@ -6,7 +6,7 @@ import { cueDetails, cueFromPlayback, readListeningPreferences, rememberAudio } 
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { describeMix, listeningTracks, mapLayerUrl, useAudibleMap, type AudioSeat } from "./map-audio.js";
 import type { CampaignMemberInfo } from "./api.js";
-import { localDraftKeyForSeat } from "./table-seat.js";
+import { privateMapDraftKey } from "./private-map-draft-key.js";
 import { writeLocalDraft } from "./local-draft-storage.js";
 import { MapSoundEditor, isSoundDraft } from "./map-sound-editor.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
@@ -63,10 +63,11 @@ describe("local map audio", () => {
     const entries = new Map<string, string>();
     vi.stubGlobal("window", { localStorage: { getItem: (key: string) => entries.get(key) ?? null, setItem: entries.set.bind(entries) } });
     const member = (id: string): CampaignMemberInfo => ({
-      id, campaignId: scene.campaignId, userId: "gm", role: "gm", active: true, permissions: ["scene.update", "token.reveal"],
+      id, campaignId: scene.campaignId, userId: "gm", role: "gm", active: true,
+      permissions: ["campaign.update", "scene.read", "scene.update", "token.reveal"],
       user: { id: "gm", displayName: "Host", email: "test@example.com" }, createdAt: scene.createdAt, updatedAt: scene.updatedAt,
     });
-    const key = localDraftKeyForSeat("map-sounds", member("gm"), scene.id, scene.createdAt)!;
+    const key = privateMapDraftKey("map-sounds", scene, member("gm"))!;
     const draft = { revision: scene.updatedAt, zones: [{ ...zone, sound: "stream" }], selected: 0 };
     const render = (seatId = "gm", map = scene) => renderToStaticMarkup(<MapSoundEditor
       editor={{ scene: map, deviceSeat: member(seatId), save: vi.fn() }} active quiet={false} busy={false}
