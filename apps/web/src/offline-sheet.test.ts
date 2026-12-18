@@ -47,6 +47,48 @@ describe("offline sheet lifecycle", () => {
     expect(readOfflineSheet()).toBeUndefined();
   });
 
+  it("protects a newer sheet from stale first saves, updates, replacements and removal", () => {
+    const first = personalSheet(source)!;
+    const second = { ...first, tags: ["Changed in another tab"] };
+    const replacement = { ...first, actorId: "new", campaignId: "elsewhere" };
+    expect(saveOfflineSheet(first)).toBe(true);
+    expect(saveOfflineSheet(second, first)).toBe(true);
+    // Same actor and timestamp. Comparing just the identity would lose this edit.
+    expect(saveOfflineSheet(first)).toBe(false);
+    expect(saveOfflineSheet(first, first)).toBe(false);
+    expect(saveOfflineSheet(replacement, first)).toBe(false);
+    expect(clearOfflineSheet(first)).toBe(false);
+    expect(readOfflineSheet()).toEqual(second);
+    expect(saveOfflineSheet(replacement, second)).toBe(true);
+    expect(readOfflineSheet()).toEqual(replacement);
+    expect(clearOfflineSheet(replacement)).toBe(true);
+    expect(saveOfflineSheet(first, replacement)).toBe(false);
+    expect(readOfflineSheet()).toBeUndefined();
+  });
+
+  it("verifies writes and removals even when the browser silently ignores them", () => {
+    const first = personalSheet(source)!;
+    const newer = { ...first, name: "Revised" };
+    expect(saveOfflineSheet(first)).toBe(true);
+    vi.stubGlobal("localStorage", { ...localStorage, setItem() {}, removeItem() {} });
+    expect(saveOfflineSheet(newer, first)).toBe(false);
+    expect(clearOfflineSheet(first)).toBe(false);
+    expect(clearOfflineSheet()).toBe(false);
+    expect(readOfflineSheet()).toEqual(first);
+  });
+
+  it("requires the active user for a reviewed removal and still tries logout cleanup when reads are blocked", () => {
+    const copy = personalSheet(source)!;
+    expect(saveOfflineSheet(copy)).toBe(true);
+    local.set("otte:userId", "someone-else");
+    expect(clearOfflineSheet(copy)).toBe(false);
+    expect(saveOfflineSheet({ ...copy, userId: "someone-else" }, copy)).toBe(false);
+    expect(local.has("otte:offline-sheet:1")).toBe(true);
+    vi.stubGlobal("localStorage", { ...localStorage, getItem() { throw new Error("blocked"); } });
+    expect(clearOfflineSheet()).toBe(false); // Could not verify, but tried the removal.
+    expect(local.has("otte:offline-sheet:1")).toBe(false);
+  });
+
   it("removes saves on logout, account switch and loss of access without removing them for another table", () => {
     const copy = personalSheet(source)!;
     saveOfflineSheet(copy);
@@ -78,6 +120,9 @@ describe("offline sheet lifecycle", () => {
     expect(readOfflineSheet()).toBeUndefined();
     local.set("otte:offline-sheet:1", JSON.stringify({ ...copy, rolls: [null] }));
     expect(readOfflineSheet()).toBeUndefined();
+    local.set("otte:offline-sheet:1", "truncated {");
+    expect(readOfflineSheet()).toBeUndefined();
+    expect(saveOfflineSheet(copy)).toBe(true);
     vi.stubGlobal("localStorage", undefined);
     expect(saveOfflineSheet(copy)).toBe(false);
     expect(readOfflineSheet()).toBeUndefined();

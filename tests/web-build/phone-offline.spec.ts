@@ -86,6 +86,46 @@ test("the install manifest is valid and the offline cache never contains private
   }
 });
 
+test("manual sheet changes protect a newer copy and report a blocked offline removal", async ({ page, context }, info) => {
+  test.setTimeout(90_000);
+  await openPlayerSheet(page);
+  const key = "otte:offline-sheet:1";
+  // Simulate a second editor with a missed storage event, even at the same save time.
+  const newer = await page.evaluate((key) => {
+    const raw = JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), name: "Valen · revised" });
+    localStorage.setItem(key, raw);
+    return raw;
+  }, key);
+  const control = page.locator(".actor-offline-sheet");
+  await control.getByRole("button", { name: "Update offline sheet" }).press("Enter");
+  await expect(control.getByRole("alert")).toBeFocused();
+  await expect(control.getByRole("alert")).toContainText("copy changed");
+  await expect(control).toContainText("Valen · revised");
+  expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(newer);
+  if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("offline-sheet-review-phone.png") });
+  await context.setOffline(true);
+  try {
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Valen · revised" })).toBeVisible();
+    await page.evaluate((key) => {
+      const original = Storage.prototype.removeItem;
+      Storage.prototype.removeItem = function (name: string) {
+        if (name !== key || this !== localStorage) return original.call(this, name);
+        Storage.prototype.removeItem = original;
+      };
+    }, key);
+    const remove = page.getByRole("button", { name: "Remove offline sheet" });
+    await remove.press("Enter");
+    await expect(page.getByRole("alert")).toContainText("Couldn’t remove this copy");
+    expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(newer);
+    await remove.press("Enter");
+    await expect(page.getByRole("heading", { name: "Waiting for the table" })).toBeFocused();
+    expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBeNull();
+  } finally {
+    await context.setOffline(false);
+  }
+});
+
 test("a live web shell with a stopped table offers the saved sheet without local developer instructions", async ({ page }) => {
   test.setTimeout(90_000);
   await openPlayerSheet(page);

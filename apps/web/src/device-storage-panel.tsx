@@ -194,7 +194,7 @@ export function DeviceStoragePanel({ seat, apiBase, campaignName }: Props) {
         </div>}
       </div>;
     })}
-    <p>Shared maps, journal entries and table actions are saved by the host. Clearing a category here leaves the shared campaign intact.</p>
+    <p>Clearing a category leaves the shared campaign and your profile preferences intact. If you saved an offline sheet, remove that copy under Stats → Offline sheet.</p>
     {open && groups && !review && <SiteStorageChoice />}
   </details>;
 }

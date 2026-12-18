@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/alegreya/wght.css";
 import "@fontsource-variable/figtree/wght.css";
@@ -7,6 +7,7 @@ import "./offline.css";
 import { NotebookEditor } from "./personal-notebook-editor.js";
 import { forgetOfflineNotebook, readOfflineNotebook } from "./offline-notebook.js";
 import { clearOfflineSheet, readOfflineSheet, type OfflineSheet } from "./offline-sheet.js";
+import { useFocusAfterRender } from "./use-focus-after-render.js";
 import { loadOutbox, outboxLimit, storeOutbox, type OutboundAction, type PendingPost } from "./table-outbox-store.js";
 
 function OfflineApp() {
@@ -16,6 +17,9 @@ function OfflineApp() {
   const [online, setOnline] = useState(navigator.onLine);
   const [queued, setQueued] = useState(0);
   const [error, setError] = useState("");
+  const [sheetError, setSheetError] = useState(false);
+  const waiting = useRef<HTMLHeadingElement>(null);
+  const focusNext = useFocusAfterRender();
   useEffect(() => {
     const refresh = () => {
       setCard(readOfflineSheet());
@@ -54,12 +58,15 @@ function OfflineApp() {
         <footer>
           <span>Removing the sheet leaves queued actions in this tab.</span>
           <button type="button" onClick={() => {
-            if (clearOfflineSheet()) setCard(undefined);
-            else setError("Couldn’t remove the sheet. Clear site data in your browser.");
+            if (!clearOfflineSheet(card)) return setSheetError(true);
+            setSheetError(false);
+            setCard(undefined);
+            focusNext(() => waiting.current);
           }}>Remove offline sheet</button>
+          {sheetError && <p role="alert">Couldn’t remove this copy. It changed or the browser blocked storage. Finish any message, then reopen the sheet to review it.</p>}
         </footer>
       </> : <section>
-        <h1>Waiting for the table</h1>
+        <h1 ref={waiting} tabIndex={-1}>Waiting for the table</h1>
         <p>Keep this tab open for any unsent messages and rolls. Return to the table when your connection is back.</p>
         <p>For next time, open your character’s Stats tab and choose <b>Offline sheet</b> to save a personal copy.</p>
       </section>}

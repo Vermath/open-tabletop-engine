@@ -64,28 +64,42 @@ export function activeOfflineUser(userId: string) {
   return localStorage.getItem(tableStorageKey("otte:userId")) === userId && localStorage.getItem(tableStorageKey("otte:sessionTransport")) === "cookie";
 }
 
-export function saveOfflineSheet(card: OfflineSheet) {
+/** Match the copy the player saw, including all stats. A first save expects
+ * an empty slot. A missed storage event must not silently replace a sheet. */
+function matchesSheet(expected?: OfflineSheet) {
+  const value = localStorage.getItem(key);
+  if (!expected) return value === null;
+  return value !== null && JSON.stringify(JSON.parse(value)) === JSON.stringify(expected);
+}
+
+export function saveOfflineSheet(card: OfflineSheet, expected?: OfflineSheet) {
   try {
-    if (!activeOfflineUser(card.userId) || !validSheet(card)) return false;
-    localStorage.setItem(key, JSON.stringify(card));
-    return true;
+    if (!validSheet(card) || !activeOfflineUser(card.userId) || (expected && expected.userId !== card.userId)) return false;
+    const value = JSON.stringify(card);
+    if (!matchesSheet(expected)) return false;
+    localStorage.setItem(key, value);
+    return localStorage.getItem(key) === value;
   } catch { return false; }
 }
 
 export function readOfflineSheet(): OfflineSheet | undefined {
   try {
     const raw = localStorage.getItem(key);
-    if (!raw) return;
-    const card: unknown = JSON.parse(raw);
+    if (raw === null) return;
+    let card: unknown;
+    try { card = JSON.parse(raw); } catch { /* Treat unreadable JSON like an invalid sheet. */ }
     if (validSheet(card) && activeOfflineUser(card.userId)) return card;
     clearOfflineSheet();
   } catch { /* No access or partial storage. */ }
 }
 
-export function clearOfflineSheet() {
+/** Manual removal supplies the displayed copy. Logout and permission loss
+ * always attempt removal, even if the browser has blocked reads. */
+export function clearOfflineSheet(expected?: OfflineSheet) {
   try {
+    if (expected && (!activeOfflineUser(expected.userId) || !matchesSheet(expected))) return false;
     localStorage.removeItem(key);
-    return true;
+    return localStorage.getItem(key) === null;
   } catch { return false; }
 }
 

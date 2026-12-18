@@ -1,42 +1,53 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CloudDownload } from "lucide-react";
+import { useFocusAfterRender } from "./use-focus-after-render.js";
 import { useOfflineShell } from "./use-offline-shell.js";
 import { clearOfflineSheet, personalSheet, readOfflineSheet, saveOfflineSheet, type SheetSource } from "./offline-sheet.js";
 
 export function OfflineSheetControl(source: SheetSource) {
   const ready = useOfflineShell();
-  const [saved, setSaved] = useState(readOfflineSheet);
-  const [notice, setNotice] = useState("");
+  const [stored, setStored] = useState(readOfflineSheet);
+  const saved = stored?.userId === source.userId ? stored : undefined;
+  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const feedback = useRef<HTMLSpanElement>(null);
+  const focusNext = useFocusAfterRender();
   useEffect(() => {
     if (!ready) return;
-    const refresh = () => { setSaved(readOfflineSheet()); setNotice(""); };
+    const refresh = () => { setStored(readOfflineSheet()); setNotice(undefined); };
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
   }, [ready]);
   if (!ready || source.actor.ownerUserId !== source.userId || source.actor.type !== "character") return null;
+  function failed(action: string) {
+    setStored(readOfflineSheet());
+    setNotice({ error: true, text: "Couldn’t " + action + " the sheet. The copy changed or this browser blocked storage. Review the current copy before trying again." });
+    focusNext(() => feedback.current);
+  }
   function save() {
     const card = personalSheet(source);
-    if (!card || !saveOfflineSheet(card)) return setNotice("Couldn’t save the sheet. Check this browser’s storage and your session.");
-    setSaved(card);
-    setNotice("Saved. Open this site on this device if you lose your connection.");
+    if (!card || !saveOfflineSheet(card, saved)) return failed("save");
+    setStored(card);
+    setNotice({ text: "Saved. Open this site on this device if you lose your connection." });
   }
   function remove() {
-    if (!clearOfflineSheet()) return setNotice("Couldn’t remove this copy. Clear site data in your browser.");
-    setSaved(undefined);
-    setNotice("Removed the copy from this device.");
+    if (!saved || !clearOfflineSheet(saved)) return failed("remove");
+    setStored(undefined);
+    setNotice({ text: "Removed the copy from this device." });
+    focusNext(() => saveButton.current);
   }
   return (
     <details className="actor-offline-sheet">
       <summary><CloudDownload size={15} aria-hidden="true" /> Offline sheet</summary>
-      <p>Save your stats and dice formulas on this device. Anyone using this browser can read them until you remove the sheet or sign out. Save again after changes.</p>
+      <p>Keep one sheet on this device. Anyone using this browser profile can read your saved stats and dice formulas until you remove the sheet or sign out. Save again after changes.</p>
       {saved && <p>Saved {saved.name} · {new Date(saved.savedAt).toLocaleString()}</p>}
       <div>
-        <button className="ghost-button small" type="button" onClick={save}>
+        <button className="ghost-button small" type="button" ref={saveButton} onClick={save}>
           {saved ? saved.actorId === source.actor.id ? "Update offline sheet" : "Replace offline sheet" : "Save sheet offline"}
         </button>
         {saved && <button className="ghost-button small" type="button" onClick={remove}>Remove copy</button>}
       </div>
-      <span role="status">{notice}</span>
+      <span ref={feedback} tabIndex={-1} role={notice?.error ? "alert" : "status"}>{notice?.text}</span>
     </details>
   );
 }
