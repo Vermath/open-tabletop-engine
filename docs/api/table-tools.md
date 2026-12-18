@@ -49,6 +49,10 @@ If this browser has an older draft for your account, **Review an older device dr
 
 The server receives a record when you submit the form. If the saved version has changed, compare it with your draft and copy anything you want to keep before choosing **Discard draft and load latest**. A successful save or explicit discard clears the matching device copy. If another tab has edited it, the other copy stays intact.
 
+**Campaign canon review** keeps unfinished note text on the reviewer's device. Reopening the journal loads the saved decision. If someone revised the entry, copy any local text you want to keep before loading the latest review. **Apply review** saves the decision and note to the campaign. Readers can see the status. Only campaign managers can read the note.
+
+**Selected players** follows the chosen accounts. **Character owners** follows the current owners of the chosen characters. Switching to **GM only** removes the previous audience. To share again, select the recipients again. Former readers get a refresh without the private text or record ID. A read receipt checks the current audience on every attempt. Revoking access cannot erase files, notes or screenshots that people already saved.
+
 ## Preparing a world
 
 In **Prep → Worlds**, an atlas name and description become visible to everyone with atlas access when you save. For private material, choose **Add graph record** and keep **GM only** selected. **Connect records** can link a person, place, faction or quest. Players see a shared connection and its notes only when both endpoints are public.

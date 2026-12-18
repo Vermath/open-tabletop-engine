@@ -109,12 +109,14 @@ import {
   encounterPayloadForUser,
   canReadHandout,
   canReadJournalEntry,
+  characterAudienceChange,
   journalLinkTargetVisibleToUser,
   journalPayloadForUser,
   canManageSceneSecrets,
   canReadChatMessage,
   canReadDiceRoll
 } from "./campaign-record-access.js";
+import type { CampaignRouteDependencies } from "./campaign-route-types.js";
 import { registerAudioRoutes } from "./audio-routes.js";
 import { mapAmbienceForUser, zonesError } from "./map-ambience.js";
 import { validSoundZones } from "@open-tabletop/core";
@@ -832,7 +834,12 @@ interface IdempotencySaveScope {
 }
 
 type PreparedCampaignWebhookDispatch = { webhookEvent: CampaignWebhookEnvelopeV1; subscriptions: CampaignWebhookSubscription[]; deliveries: CampaignWebhookDelivery[]; automatic: boolean };
-type BufferedEngineEvent = { event: EngineEvent; excludedPluginIds?: ReadonlySet<string> };
+type BufferedEngineEvent = {
+  event: EngineEvent;
+  excludedPluginIds?: ReadonlySet<string>;
+  /** Kept outside the event so former audiences never enter payloads, webhooks or plugins. */
+  refreshFor?: (userId: string) => boolean;
+};
 
 interface MutationEventScope {
   request?: FastifyRequest;
@@ -1108,7 +1115,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   let webhookEventQueue = Promise.resolve();
   let pendingWebhookDeliveryCount = 0;
   type CampaignWebhookDeliveryRevision = Pick<CampaignWebhookDelivery, "id" | "campaignId" | "webhookId" | "updatedAt">;
-  const broadcastToClients = (event: EngineEvent) => {
+  const broadcastToClients = (event: EngineEvent, refreshFor?: BufferedEngineEvent["refreshFor"]) => {
     const refreshPins = mapPinAccessMayChange(store.state, event);
     const visibilityCache = createTokenVisibilityCache();
     hub.broadcast(event, (candidate, client) => {
@@ -1116,7 +1123,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         if (client.sessionId) disconnectRealtimeSession(client.sessionId);
         return undefined;
       }
-      if (refreshPins) return { ...candidate, targetId: undefined, payload: { refreshRequired: true } };
+      if (refreshPins || (client.userId && refreshFor?.(client.userId))) {
+        return { ...candidate, actorUserId: undefined, targetId: undefined, payload: { refreshRequired: true } };
+      }
       return filterRealtimeEvent(store, candidate, client.userId, visibilityCache);
     });
   };
@@ -1208,7 +1217,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         // Removing exact identities cannot erase a concurrent producer's events.
         inheritedEvents = parent?.events.slice() ?? [];
         const events = [...inheritedEvents, ...scope.events];
-        committedEvents = events.map(({ event, excludedPluginIds }) => ({ event: sequenceAuthoritativeEvent(event), excludedPluginIds }));
+        committedEvents = events.map(({ event, ...options }) => ({ event: sequenceAuthoritativeEvent(event), ...options }));
         dispatches.push(...scope.manual.splice(0));
         for (const { event } of committedEvents) {
           const dispatch = prepareWebhookDispatch(event);
@@ -1228,9 +1237,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         // Transport failures cannot roll back a committed mutation or make its
         // idempotency key execute twice.
         for (const dispatch of dispatches) scheduleWebhookDispatch(dispatch);
-        for (const { event, excludedPluginIds } of committedEvents) {
+        for (const buffered of committedEvents) {
           try {
-            dispatchRealtimeAndPluginEvent(event, excludedPluginIds);
+            dispatchRealtimeAndPluginEvent(buffered);
           } catch (error) {
             app.log.error(error, "Post-persistence event publication failed");
           }
@@ -1247,12 +1256,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     };
     return scope;
   };
-  type EngineEventDispatchOptions = {
-    background?: boolean;
-    excludedPluginIds?: ReadonlySet<string>;
-  };
-  const dispatchRealtimeAndPluginEvent = (event: EngineEvent, excludedPluginIds: ReadonlySet<string> = new Set()) => {
-    broadcastToClients(event);
+  type EngineEventDispatchOptions = Omit<BufferedEngineEvent, "event"> & { background?: boolean };
+  const dispatchRealtimeAndPluginEvent = ({ event, excludedPluginIds = new Set<string>(), refreshFor }: BufferedEngineEvent) => {
+    broadcastToClients(event, refreshFor);
     const pluginEvent = pluginEventEnvelope(event);
     if (!pluginEvent) return;
     const recipients = pluginEventRecipients(store, pluginEvent.campaignId, excludedPluginIds);
@@ -1327,7 +1333,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const broadcast = (event: EngineEvent, options: EngineEventDispatchOptions = {}): void => {
     const currentScope = mutationEventScopes.getStore();
     const dispatchScope = currentScope?.active && (!options.background || !currentScope.request) ? currentScope : undefined;
-    const bufferedEvent = { event: structuredClone(event), excludedPluginIds: options.excludedPluginIds };
+    const bufferedEvent = { event: structuredClone(event), excludedPluginIds: options.excludedPluginIds, refreshFor: options.refreshFor };
     if (dispatchScope) {
       dispatchScope.events.push(bufferedEvent);
       return;
@@ -5110,6 +5116,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const revision = requireExpectedRevision(reply, { resourceType: "actor", resourceId: actor.id, currentUpdatedAt: actor.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: characterClaimOption(actor), label: "Character" });
     if (revision !== true) return revision;
 
+    const audienceChange = characterAudienceChange(store, actor, userId);
     actor.ownerUserId = userId;
     delete actor.characterClaimOffered;
     delete actor.characterClaimOfferedByUserId;
@@ -5121,7 +5128,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     appendServerAuditLog(store, userId, { campaignId, action: "actor.claim", targetType: "actor", targetId: actor.id, after: { ownerUserId: userId, tokenIds: tokens.map((token) => token.id) } });
     store.save();
     stageRequestEventsUntilDurableSave(request, () => {
-      broadcastActorUpdated(broadcast, actor);
+      broadcast(createEvent({ campaignId, type: "actor.updated", targetId: actor.id, payload: actor }), audienceChange);
       for (const token of tokens) broadcast(createEvent({ campaignId, type: "token.updated", actorUserId: userId, targetId: token.id, payload: token }));
     });
     return { actorId, sceneId: landingToken.sceneId, tokenId: landingToken.id };
@@ -5244,13 +5251,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (validationError) return badRequest(reply, validationError);
     }
     const previousUpdatedAt = actor.updatedAt;
+    const audienceChange = characterAudienceChange(store, actor, candidateActor.ownerUserId);
     const updatedAt = nextRevisionTimestamp(actor.updatedAt);
     Object.assign(actor, patch, { updatedAt });
     if (uniqueDndManagedRoots.length > 0) {
       appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "actor.dndManualOverride", targetType: "actor", targetId: actor.id, before: { updatedAt: previousUpdatedAt, managedRoots: uniqueDndManagedRoots }, after: { updatedAt, managedRoots: uniqueDndManagedRoots, reason: manualOverrideReason.value } });
     }
     store.save();
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.updated", targetId: actor.id, payload: actor }));
+    broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.updated", targetId: actor.id, payload: actor }), audienceChange);
     return actorPayloadForUser(store, userId, actor);
   });
 
@@ -5376,6 +5384,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return conflict(reply, `Actor is required by an active effect or concentration on ${effectDependency.name}; end that lifecycle before deleting this actor`);
     }
     const changedAt = nowIso();
+    const audienceChange = characterAudienceChange(store, actor);
     store.state.actors.splice(index, 1);
     let tokenCount = 0;
     let itemCount = 0;
@@ -5471,7 +5480,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "actor.delete", targetType: "actor", targetId: actor.id, before: actor, after: { deleted: true, detachedTokens: tokenCount, detachedItems: itemCount, detachedCombatants: combatantCount, removedCombatActions: combatActionCount, releasedLootClaims: releasedLootClaimCount, removedCharacterTransfers, removedCalculationOverrides, removedPendingAdvancements, removedDndRulesMutations, updatedJournals: updatedJournals.length, updatedHandouts: updatedHandouts.length, updatedEncounters: updatedEncounters.length } });
     store.save();
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.deleted", actorUserId: userId, targetId: actor.id, payload: actor }));
+    broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.deleted", actorUserId: userId, targetId: actor.id, payload: actor }), audienceChange);
     for (const encounter of updatedEncounters) {
       broadcast(createEvent({ campaignId: encounter.campaignId, type: "encounter.updated", actorUserId: userId, targetId: encounter.id, payload: encounter }));
     }
@@ -17259,6 +17268,9 @@ function idempotencyRecordIsSafe(record: EngineState["idempotencyRecords"][numbe
 
 function idempotencyPathIsEligible(path: string): boolean {
   const pathname = path.split("?")[0] ?? path;
+  // A read acknowledgement is a per-user set insertion. Always check the
+  // current audience and return today's handout instead of a prior receipt.
+  if (/^\/api\/v1\/handouts\/[^/]+\/read$/.test(pathname)) return false;
   if (pathname.endsWith("/characters/import/preview")) return false;
   if (pathname.endsWith("/library-copy/preview")) return false;
   if (pathname === "/api/v1/auth" || pathname.startsWith("/api/v1/auth/")) return false;
@@ -19486,7 +19498,7 @@ function normalizeExportLimit(value: string | number | undefined, fallback: numb
   return Number.isInteger(limit) && limit > 0 && limit <= 10_000 ? limit : fallback;
 }
 
-async function resolveCharacterTransferRequest(store: StateStore, broadcast: (event: EngineEvent) => void, request: FastifyRequest<{ Params: { campaignId: string; transferId: string }; Body: CharacterTransferResolutionBody }>, reply: FastifyReply, resolution: "accepted" | "declined" | "cancelled"): Promise<unknown> {
+async function resolveCharacterTransferRequest(store: StateStore, broadcast: CampaignRouteDependencies["broadcast"], request: FastifyRequest<{ Params: { campaignId: string; transferId: string }; Body: CharacterTransferResolutionBody }>, reply: FastifyReply, resolution: "accepted" | "declined" | "cancelled"): Promise<unknown> {
   const userId = requireUser(store, reply, request.headers);
   if (typeof userId !== "string") return userId;
   const resolutionLabel = resolution === "accepted" ? "acceptance" : resolution === "declined" ? "decline" : "cancellation";
@@ -19516,6 +19528,7 @@ async function resolveCharacterTransferRequest(store: StateStore, broadcast: (ev
   transfer.resolvedAt = resolvedAt;
   transfer.resolvedByUserId = userId;
   transfer.updatedAt = resolvedAt;
+  const audienceChange = resolution === "accepted" && actor ? characterAudienceChange(store, actor, userId) : undefined;
   if (resolution === "accepted" && actor) {
     actor.ownerUserId = userId;
     actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
@@ -19523,7 +19536,7 @@ async function resolveCharacterTransferRequest(store: StateStore, broadcast: (ev
   appendServerAuditLog(store, userId, { campaignId: transfer.campaignId, action: resolution === "accepted" ? "actor.transfer.accept" : resolution === "declined" ? "actor.transfer.decline" : "actor.transfer.cancel", targetType: "character_transfer", targetId: transfer.id, before: { status: "pending", actorUpdatedAt: transfer.actorUpdatedAt }, after: { status: transfer.status, actorId: transfer.actorId, toUserId: transfer.toUserId, actorUpdatedAt: actor?.updatedAt } });
   store.save();
   if (resolution === "accepted" && actor) {
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.updated", actorUserId: userId, targetId: actor.id, payload: actor }));
+    broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.updated", actorUserId: userId, targetId: actor.id, payload: actor }), audienceChange);
   }
   broadcast(createEvent({ campaignId: transfer.campaignId, type: "character.transfer.resolved", actorUserId: userId, targetId: transfer.id, payload: transfer }));
   return { transfer, actor: resolution === "accepted" && actor ? actorPayloadForUser(store, userId, actor) : undefined };

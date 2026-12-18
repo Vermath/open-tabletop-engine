@@ -7,7 +7,7 @@ type Headers = FastifyRequest["headers"];
 /** Session resolution stays with the application. Each registrar accepts only the checks needed by its routes. */
 export interface CampaignRouteDependencies {
   store: StateStore;
-  broadcast(event: EngineEvent): void;
+  broadcast(event: EngineEvent, options?: { refreshFor?: (userId: string) => boolean }): void;
   requireCampaignPermission(
     store: StateStore, reply: FastifyReply, headers: Headers, campaignId: string, permission: PermissionName
   ): true | FastifyReply;

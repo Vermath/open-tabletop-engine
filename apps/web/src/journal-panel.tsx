@@ -13,13 +13,15 @@ import type {
   Visibility,
 } from "@open-tabletop/core";
 import { writePinDrag } from "./scene-pin-drag.js";
-import { BookOpenCheck, Film, Folder, History, Link2, NotebookPen, PencilLine, Plus, Save, ScrollText, Trash2, X } from "lucide-react";
+import { Film, Folder, History, Link2, NotebookPen, PencilLine, Plus, Save, ScrollText, Trash2, X } from "lucide-react";
 import { lazy, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, type CampaignSessionInfo, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
 import { workspaceSharePath } from "./workspace-route.js";
 import { localDraftKey } from "./local-draft-storage.js";
+import { localDraftKeyForSeat } from "./table-seat.js";
+import { JournalCanonReview } from "./journal-canon-review.js";
 import { loreSeat, useLoreDraft } from "./lore-device-draft.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 import type { SessionRecapSnapshot } from "./session-recap.js";
@@ -137,6 +139,9 @@ export function JournalPanel(props: JournalPanelProps) {
     && row.userId === props.currentUserId && row.user.id === props.currentUserId
     && row.permissions.includes("campaign.read") && row.permissions.includes("journal.read"));
   usePaletteTarget("my-notes", Boolean(seat && props.notebook && props.onOpenJournal), () => setOpenSession(props.notebook?.session));
+  const viewer = props.canCanonReview ? loreSeat(props.members, props.campaignId, props.currentUserId, "campaign.update") : undefined;
+  const reviewer = viewer?.permissions.includes("journal.read") ? viewer : undefined;
+  const byId = useMemo(() => new Map(props.journals.map((journal) => [journal.id, journal])), [props.journals]);
   const publicCount = props.journals.filter((journal) => journal.visibility === "public").length;
   const gmOnlyCount = props.journals.filter((journal) => journal.visibility === "gm_only").length;
   const folderCount = props.journals.filter((journal) => (journal.kind ?? "entry") === "folder").length;
@@ -312,6 +317,8 @@ export function JournalPanel(props: JournalPanelProps) {
             canDelete={props.canDelete}
             canReadHistory={props.canReadHistory}
             canCanonReview={props.canCanonReview}
+            readableEntries={byId}
+            reviewKey={journal.campaignId === props.campaignId ? localDraftKeyForSeat("journal-review", reviewer, journal.id) : undefined}
             onUpdate={(input) => props.onUpdate(journal, input)}
             onDelete={(key) => props.onDelete(journal, key)}
             onCanonReview={(status, note, key) => props.onCanonReview(journal, status, note, key)}
@@ -368,7 +375,19 @@ function JournalLinksEditor({ links, setLinks, targets, disabled = false }: Jour
   );
 }
 
+/** A loaded backlink loses its label and title as soon as the source is no longer shared. */
+export function currentJournalBacklinks(entries: ReadonlyMap<string, JournalEntry>, target: JournalEntry, fetched: JournalBacklink[]) {
+  return fetched.flatMap((backlink) => {
+    const source = entries.get(backlink.sourceEntryId);
+    if (!source || source.campaignId !== target.campaignId) return [];
+    const link = source.links?.find((item) => item.id === backlink.link.id && item.targetType === "journal" && item.targetId === target.id);
+    return link ? [{ sourceEntryId: source.id, sourceTitle: source.title, link }] : [];
+  });
+}
+
 interface JournalEntryCardProps {
+  readableEntries: ReadonlyMap<string, JournalEntry>;
+  reviewKey?: string;
   campaignId: string;
   current: boolean;
   onOpenJournal?(id: string): void;
@@ -403,10 +422,9 @@ function JournalEntryCard(props: JournalEntryCardProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [backlinks, setBacklinks] = useState<JournalBacklink[] | null>(null);
+  const [fetched, setBacklinks] = useState<JournalBacklink[] | null>(null);
+  const backlinks = fetched && currentJournalBacklinks(props.readableEntries, props.journal, fetched);
   const [history, setHistory] = useState<JournalEntryRevision[] | null>(null);
-  const [reviewStatus, setReviewStatus] = useState<JournalCanonStatus>(props.journal.canonStatus ?? "draft");
-  const [reviewNote, setReviewNote] = useState("");
   const deleteKeyRef = useRef<string | null>(null);
   const reviewAttemptRef = useRef<{ fingerprint: string; key: string } | null>(null);
   const kind = props.journal.kind ?? "entry";
@@ -415,8 +433,6 @@ function JournalEntryCard(props: JournalEntryCardProps) {
   const outgoingLinks = (props.journal.links ?? []).map((link) => ({ link, display: journalLinkDisplay(link, props.linkTargets) }));
 
   useEffect(() => {
-    setReviewStatus(props.journal.canonStatus ?? "draft");
-    setReviewNote("");
     setBacklinks(null);
     setHistory(null);
     setError("");
@@ -464,10 +480,10 @@ function JournalEntryCard(props: JournalEntryCardProps) {
     }, "Revision history loaded.");
   }
 
-  async function reviewCanon() {
+  async function reviewCanon(reviewStatus: JournalCanonStatus, reviewNote: string) {
     const fingerprint = JSON.stringify({ updatedAt: props.journal.updatedAt, status: reviewStatus, note: reviewNote.trim() });
     if (reviewAttemptRef.current?.fingerprint !== fingerprint) reviewAttemptRef.current = { fingerprint, key: requestKey("journal-canon-review") };
-    await run(async () => {
+    return run(async () => {
       await props.onCanonReview(reviewStatus, reviewNote, reviewAttemptRef.current!.key);
       reviewAttemptRef.current = null;
     }, `Canon review set to ${reviewStatus.replace("_", " ")}.`);
@@ -509,8 +525,9 @@ function JournalEntryCard(props: JournalEntryCardProps) {
         {props.canDelete && (deleteArmed ? <button className="danger-button" type="button" disabled={busy} onClick={() => void remove()}><Trash2 size={14} /> Confirm delete</button> : <button className="ghost-button" type="button" disabled={busy} onClick={() => { setDeleteArmed(true); setEditing(false); }}><Trash2 size={14} /> Delete</button>)}
       </div>
       {backlinks !== null && <section className="operator-section journal-knowledge-graph" aria-label={`Backlinks for ${props.journal.title}`}><h4>Incoming graph links</h4>{backlinks.length === 0 ? <p>No visible journal entries link here.</p> : <ul className="plain-list">{backlinks.map((backlink) => <li key={`${backlink.sourceEntryId}:${backlink.link.id}`}><Link2 size={13} /><span className="journal-entity-type">journal</span><strong>{backlink.sourceTitle}</strong></li>)}</ul>}</section>}
-      {history !== null && <section className="operator-section" aria-label={`Revision history for ${props.journal.title}`}><h4>Revision history</h4><ol className="plain-list">{history.map((revision) => <li key={revision.id}><strong>Revision {revision.revision}</strong> · {formatDateTime(revision.createdAt)} · {revision.canonStatus.replace("_", " ")}<p>{revision.body || "No body."}</p></li>)}</ol></section>}
-      {props.canCanonReview && kind === "entry" && <fieldset className="operator-section"><legend><BookOpenCheck size={14} /> Campaign canon review</legend><label><span>Review state</span><select aria-label={`Canon status for ${props.journal.title}`} value={reviewStatus} onChange={(event) => setReviewStatus(event.target.value as JournalCanonStatus)}><option value="draft">Draft</option><option value="in_review">In review</option><option value="canonical">Canonical</option><option value="rejected">Rejected</option></select></label><label><span>Review note</span><input aria-label={`Canon review note for ${props.journal.title}`} value={reviewNote} maxLength={500} onChange={(event) => setReviewNote(event.target.value)} /></label><button className="primary-button" type="button" disabled={busy} onClick={() => void reviewCanon()}><BookOpenCheck size={14} /> Apply review</button></fieldset>}
+      {props.canReadHistory && history !== null && <section className="operator-section" aria-label={`Revision history for ${props.journal.title}`}><h4>Revision history</h4><ol className="plain-list">{history.map((revision) => <li key={revision.id}><strong>Revision {revision.revision}</strong> · {formatDateTime(revision.createdAt)} · {revision.canonStatus.replace("_", " ")}<p>{revision.body || "No body."}</p></li>)}</ol></section>}
+      {props.canCanonReview && kind === "entry" && <JournalCanonReview key={props.reviewKey} storageKey={props.reviewKey}
+        revision={revisionStateKey} journal={props.journal} busy={busy} onApply={reviewCanon} />}
       {error && <p className="creator-error" role="alert">{error}</p>}
       {success && <p className="panel-success" role="status">{success}</p>}
       {editing && props.canUpdate && <JournalEntryEditor key={props.journal.id} campaignId={props.campaignId} currentUserId={props.currentUserId} journal={props.journal} folders={props.folders} members={props.members} actors={props.actors} linkTargets={availableLinkTargets} busy={busy} onSave={save} onSaved={() => setEditing(false)} onCancel={() => setEditing(false)} />}

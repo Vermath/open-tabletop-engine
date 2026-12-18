@@ -36,7 +36,7 @@ export function registerHandoutRoutes(app: FastifyInstance, dependencies: Conten
   app.post<{ Params: { campaignId: string }; Body: Partial<Handout> }>("/api/v1/campaigns/:campaignId/handouts", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "handout.create");
     if (allowed !== true) return allowed;
-    const normalized = normalizeHandoutPatch(store, request.params.campaignId, request.body ?? {}, true);
+    const normalized = normalizeHandoutPatch(store, request.params.campaignId, request.body ?? {});
     if (!normalized.ok) return badRequest(reply, normalized.error);
     const userId = currentUserId(store, request.headers)!;
     const value = normalized.value;
@@ -71,7 +71,7 @@ export function registerHandoutRoutes(app: FastifyInstance, dependencies: Conten
     if (request.body.expectedUpdatedAt !== undefined && request.body.expectedUpdatedAt !== existing.updatedAt) {
       return conflict(reply, "Handout changed after this edit was opened. Reload it before saving.");
     }
-    const normalized = normalizeHandoutPatch(store, existing.campaignId, request.body ?? {});
+    const normalized = normalizeHandoutPatch(store, existing.campaignId, request.body ?? {}, existing);
     if (!normalized.ok) return badRequest(reply, normalized.error);
     const userId = currentUserId(store, request.headers)!;
     const before = normalizeHandout(existing);
@@ -79,6 +79,7 @@ export function registerHandoutRoutes(app: FastifyInstance, dependencies: Conten
     store.state.handouts[index] = updated;
     saveCampaignRecord(dependencies, userId, updated, {
       action: "handout.update", targetType: "handout", event: "handout.updated",
+      refreshFor: (reader) => canReadHandout(store, reader, before) && !canReadHandout(store, reader, updated),
       before, after: updated
     });
     return updated;
@@ -119,7 +120,8 @@ type HandoutPatchBody = Partial<Pick<Handout, "title" | "body" | "visibility" | 
 
 const VISIBILITIES = ["gm_only", "public", "specific_players", "specific_characters"] as const satisfies readonly Visibility[];
 
-function normalizeHandoutPatch(store: StateStore, campaignId: string, rawBody: unknown, create = false): { ok: true; value: Partial<Handout> } | { ok: false; error: string } {
+function normalizeHandoutPatch(store: StateStore, campaignId: string, rawBody: unknown, current?: Handout): { ok: true; value: Partial<Handout> } | { ok: false; error: string } {
+  const create = !current;
   if (!isRecord(rawBody)) return { ok: false, error: "Handout body must be a JSON object" };
   const patch: Partial<Handout> = {};
   if (create || "title" in rawBody) {
@@ -164,6 +166,17 @@ function normalizeHandoutPatch(store: StateStore, campaignId: string, rawBody: u
   }
   if (patch.assetIds?.some((id) => !store.state.assets.some((asset) => asset.id === id && asset.campaignId === campaignId))) {
     return { ok: false, error: "Handout asset IDs must reference assets in the same campaign" };
+  }
+  const visibility = patch.visibility ?? current?.visibility;
+  const users = patch.visibleToUserIds ?? (current?.visibility === "specific_players" ? current.visibleToUserIds : undefined);
+  const actors = patch.visibleToActorIds ?? (current?.visibility === "specific_characters" ? current.visibleToActorIds : undefined);
+  if (visibility !== "specific_players") patch.visibleToUserIds = [];
+  else if (!users?.length) {
+    return { ok: false, error: "Specific-player handouts require at least one visible player" };
+  }
+  if (visibility !== "specific_characters") patch.visibleToActorIds = [];
+  else if (!actors?.length) {
+    return { ok: false, error: "Specific-character handouts require at least one visible character" };
   }
   return { ok: true, value: patch };
 }

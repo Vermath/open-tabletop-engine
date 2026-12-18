@@ -7,6 +7,7 @@ import {
   canReadHandout,
   canReadJournalEntry,
   canReadSceneRecord,
+  characterAudienceChange,
   itemPayloadForUser,
   journalPayloadForUser,
   readableScenesForUser,
@@ -96,13 +97,32 @@ describe("campaign record visibility", () => {
     expect(access(player)).toEqual([true, true]);
     journal.visibleToActorIds.length = 0;
     journal.visibleToUserIds.push(player, "nonmember");
+    expect(access(player)).toEqual([false, false]);
+    journal.visibility = "specific_players";
     expect(access(player)).toEqual([true, true]);
     expect(access("nonmember")).toEqual([false, false]);
     expect(canReadHandout(store, player, {
       ...journal, assetIds: [], visibleToActorIds: undefined, visibleToUserIds: undefined
     })).toBe(false);
+    journal.visibility = "gm_only";
+    journal.visibleToActorIds.push(actor.id);
+    expect(access(player)).toEqual([false, false]);
     journal.visibility = "public";
     expect(access("nonmember")).toEqual([false, false]);
+  });
+
+  it("invalidates character-specific lore only for the previous and next owners", () => {
+    const store = fixture();
+    const actor = store.state.actors[0]!;
+    store.state.handouts = [];
+    store.state.journals = [{ ...store.state.journals[0]!, visibility: "gm_only", visibleToActorIds: [actor.id] }];
+    expect(characterAudienceChange(store, actor, gm)).toBeUndefined();
+    store.state.journals[0]!.visibility = "specific_characters";
+    expect(characterAudienceChange(store, actor, actor.ownerUserId)).toBeUndefined();
+    const change = characterAudienceChange(store, actor, gm);
+    actor.ownerUserId = gm;
+    expect([player, gm, "another"].map((id) => change?.refreshFor(id))).toEqual([true, true, false]);
+    expect(characterAudienceChange(store, actor)?.refreshFor(gm)).toBe(true);
   });
 
   it("hides journal parentage, references and GM review notes independently", () => {
@@ -120,6 +140,8 @@ describe("campaign record visibility", () => {
       parentId: parent.id, links: child.links, canonReviewNote: child.canonReviewNote
     });
     parent.visibleToActorIds.push(store.state.actors[0]!.id);
+    expect(journalPayloadForUser(store, player, child)).toMatchObject({ parentId: undefined, links: [] });
+    parent.visibility = "specific_characters";
     expect(journalPayloadForUser(store, player, child)).toMatchObject({
       parentId: parent.id, links: child.links, canonReviewNote: undefined
     });

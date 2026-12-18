@@ -234,9 +234,21 @@ export function encounterPayloadForUser(store: StateStore, userId: string, encou
 
 type Audience = Pick<JournalEntry, "campaignId" | "visibility" | "visibleToUserIds" | "visibleToActorIds">;
 
+/** Calculate before changing ownership or detaching references. Both seats
+ * need a fresh projection, including the one that can no longer read it. */
+export function characterAudienceChange(store: StateStore, actor: Actor, nextOwner?: string) {
+  const previousOwner = actor.ownerUserId;
+  if (previousOwner === nextOwner) return;
+  const targetsActor = (entry: JournalEntry | Handout) => entry.campaignId === actor.campaignId
+    && entry.visibility === "specific_characters" && entry.visibleToActorIds?.includes(actor.id);
+  if (!store.state.journals.some(targetsActor) && !store.state.handouts.some(targetsActor)) return;
+  return { refreshFor: (reader: string) => reader === previousOwner || reader === nextOwner };
+}
+
 function sharedWithReader(store: StateStore, userId: string, audience: Audience): boolean {
-  if (audience.visibility === "public" || audience.visibleToUserIds.includes(userId)) return true;
-  if (!audience.visibleToActorIds.length) return false;
+  if (audience.visibility === "public") return true;
+  if (audience.visibility === "specific_players") return audience.visibleToUserIds.includes(userId);
+  if (audience.visibility !== "specific_characters" || !audience.visibleToActorIds.length) return false;
   const recipients = new Set(audience.visibleToActorIds);
   return store.state.actors.some((actor) =>
     actor.campaignId === audience.campaignId && actor.ownerUserId === userId && recipients.has(actor.id)

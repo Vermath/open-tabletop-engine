@@ -52,11 +52,11 @@ afterEach(() => {
 });
 
 describe("journal actions", () => {
-  it("retains selected character IDs while deduplicating their owners and linked users", async () => {
+  it("sends only selected characters so access can follow ownership and never grant a user separately", async () => {
     const { campaignId, journal, snapshotRef } = prepWorkspace();
     const entry: JournalEntry = {
       id: "entry", campaignId, title: "Secret", body: "Through the gate", visibility: "specific_characters",
-      visibleToUserIds: ["gm", "friend"], visibleToActorIds: ["scout", "ranger"], tags: ["city", "hint"],
+      visibleToUserIds: [], visibleToActorIds: ["scout", "ranger"], tags: ["city", "hint"],
       createdBy: "gm", updatedBy: "gm", createdAt, updatedAt
     };
     const post = vi.spyOn(api, "apiPost").mockResolvedValue(entry);
