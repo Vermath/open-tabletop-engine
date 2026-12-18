@@ -2288,6 +2288,18 @@ describe("OpenTabletopClient", () => {
         { name: "Token", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" },
         "token-create-client",
       ),
+      client.placeBoardArt(
+        sceneId,
+        {
+          expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
+          imageAssetId: assetId,
+          layer: "map",
+          width: 50,
+          height: 50,
+          positions: [{ x: 100, y: 150 }],
+        },
+        "token-board-art-client",
+      ),
       client.moveTokens(
         sceneId,
         {
