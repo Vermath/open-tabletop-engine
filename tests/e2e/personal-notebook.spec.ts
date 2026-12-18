@@ -181,6 +181,7 @@ test("two tabs protect local drafts and report quota failures without losing the
   });
   await note(page).fill("A newer clue");
   await expect(notebook(page)).toContainText("Draft not saved");
+  await expect(notebook(page)).toContainText("Your latest changes aren’t saved");
   await expect(note(page)).toHaveValue("A newer clue");
   await notebook(page).getByRole("button", { name: "Close my notes" }).click();
   await expect(notebook(page)).toContainText("Close without saving");
@@ -205,6 +206,7 @@ test("two tabs protect local drafts and report quota failures without losing the
   await page.evaluate(() => window.dispatchEvent(new Event("release-test-quota")));
   await button("Retry autosave").click();
   await expect(note(page)).toBeFocused();
+  await expect(notebook(page)).toContainText("Autosaves on this device");
   await expect(button("Retry autosave")).toHaveCount(0);
   expect(await saved(page)).toContain("The clue to keep");
 });
@@ -235,11 +237,14 @@ test("a player can compare and keep two drafts without overriding a later edit o
   expect(await saved(other)).not.toContain("ferryman");
   await button("Review saved copy").click();
   await expect(comparison).toContainText("Two mirrors under the bridge");
+  await expect(comparison).toContainText("Saved draft · 0 finished entries");
+  await expect(notebook(other)).toContainText("Autosave is paused");
   await expect(comparison).toContainText("Ask the ferryman for his name");
   expect(await comparison.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   if (process.env.OTTE_E2E_EVIDENCE) await other.screenshot({ path: info.outputPath("draft-recovery-phone.png") });
   await button("Keep both").click();
   await expect(note(other)).toHaveValue("Two mirrors under the bridge");
+  await expect(notebook(other)).toContainText("Autosaves on this device");
   await expect(notebook(other).getByText(/Your text was added separately/)).toBeVisible();
   await expect(notebook(other).getByRole("list", { name: "Personal notes" })).toContainText("Ask the ferryman for his name");
   await expect(notebook(other).getByRole("checkbox", { name: "To do" })).not.toBeChecked();

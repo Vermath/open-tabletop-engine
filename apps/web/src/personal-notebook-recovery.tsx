@@ -16,7 +16,7 @@ export function NotebookRecovery({ current, saved, draft, cancel, download, load
   const description = useId();
   const another = saved.raw !== current.raw;
   const keep = canKeepBoth(current, saved, draft);
-  const entries = saved.notes.length + (saved.notes.length === 1 ? " entry" : " entries");
+  const entries = saved.notes.length + (saved.notes.length === 1 ? " finished entry" : " finished entries");
   const choice = another ? "Load saved copy" : saved.draft ? "Restore saved draft" : "Discard local draft";
   useLayoutEffect(() => { cancelButton.current?.focus(); }, [saved]);
 
@@ -30,7 +30,7 @@ export function NotebookRecovery({ current, saved, draft, cancel, download, load
       <p>{draft.text.trim() || "No text in this draft."}</p>
     </div>
     <div className="notebook-version">
-      <strong>Saved copy · {entries}{saved.draft?.task ? " · Task" : ""}</strong>
+      <strong>{saved.draft ? "Saved draft" : "Saved copy"} · {entries}{saved.draft?.task ? " · Task" : ""}</strong>
       <p>{saved.draft?.text.trim() || "No saved draft text."}</p>
     </div>
     <p id={description}>{another && !saved.device

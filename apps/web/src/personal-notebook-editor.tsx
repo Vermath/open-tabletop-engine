@@ -69,6 +69,10 @@ export function NotebookEditor({ storageKey, online, close }: {
   const original = editing ? draftOf(editing) : blank;
   const dirty = !sameDraft(original, draft);
   const unsaved = dirty ? changed || !book.draft || !sameDraft(book.draft, draft) : !!book.draft;
+  const storageMessage = !device ? "Session only · cleared on reload, sign-out or closing this tab."
+    : changed ? "Autosave is paused. The device copy is unencrypted."
+    : unsaved ? "Your latest changes aren’t saved. The device copy is unencrypted."
+    : "Autosaves on this device · unencrypted, even after sign-out.";
   const tasks = notes.filter((row) => row.task);
   const done = tasks.filter((row) => row.done).length;
   const filters = { all: "All " + notes.length, tasks: "To do " + (tasks.length - done), done: "Done " + done };
@@ -244,13 +248,11 @@ export function NotebookEditor({ storageKey, online, close }: {
       <button type="button" className="ghost-button" onClick={close}>Discard and close</button>
     </div>}
     <div className="notebook-body" inert={closing || undefined}>
-      <p className="notebook-status">{device
-        ? "Autosaves on this device · unencrypted, even after sign-out."
-        : "Session only · cleared on reload, sign-out or closing this tab."} Nothing is shared with the table.</p>
+      <p className="notebook-status">{storageMessage} Nothing is shared with the table.</p>
       {book.problem && <p role="alert">{book.problem === "damaged"
         ? "The saved notebook could not be read. Its contents are untouched. You can still take temporary notes."
         : "Browser storage is unavailable. You can still take temporary notes."}</p>}
-      {changed && !review && <p role="alert">These notes changed in another tab. Autosave is paused until you review the saved copy.</p>}
+      {changed && !review && <p role="alert">These notes changed in another tab. Review the saved copy before continuing.</p>}
       {error && <p role="alert">{error}</p>}
       {!files && !review && (changed || unsaved) && <div className="notebook-actions">
         {!changed && <button type="button" className="ghost-button" onClick={() => {
