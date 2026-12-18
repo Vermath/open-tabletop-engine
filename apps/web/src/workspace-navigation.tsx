@@ -1,6 +1,7 @@
+import { shortLandscape, useMedia } from "./use-media.js";
 import type { Campaign, MapAsset, Scene } from "@open-tabletop/core";
 import { BookOpen, Boxes, Brain, ChevronDown, ChevronLeft, ChevronRight, Eye, FileText, Globe2, Map as MapIcon, MessageSquare, PencilLine, Plus, ScrollText, Search, Shield, Swords, Timer, Trash2, Upload, Users } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { MapThumbnail } from "./animated-map.js";
 import { isMapBackground } from "./map-media.js";
 import { TabButton } from "./scene-canvas.js";
@@ -19,18 +20,10 @@ export const inspectorPanelNames: Record<InspectorTab, string> = {
 /** Preserves the current editor while small phones show one workspace surface at a time. */
 export function useWorkspacePanelVisibility(guided = false) {
   // The guided adventure also needs its roll and movement controls on the map.
-  const shortPhoneWorkspaceQuery = guided ? "(max-width: 900px)" : "(max-width: 640px) and (max-height: 680px)";
+  const shortPhoneWorkspaceQuery = guided ? "(max-width: 900px)" : "(max-width: 640px) and (max-height: 680px), " + shortLandscape;
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [prepScenePreview, setPrepScenePreview] = useState(false);
-  const [shortPhone, setShortPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(shortPhoneWorkspaceQuery).matches);
-
-  useEffect(() => {
-    const query = window.matchMedia(shortPhoneWorkspaceQuery);
-    const update = () => setShortPhone(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, [shortPhoneWorkspaceQuery]);
+  const shortPhone = useMedia(shortPhoneWorkspaceQuery);
 
   const showScene = () => {
     setPrepScenePreview(true);

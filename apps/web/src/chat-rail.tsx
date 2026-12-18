@@ -1,3 +1,4 @@
+import { shortLandscape, useMedia } from "./use-media.js";
 import { DiceOddsLauncher } from "./dice-odds-launcher.js";
 import { publicDamageRoll } from "./damage-prefill.js";
 import { TableOutboxStatus } from "./table-outbox-status.js";
@@ -88,14 +89,15 @@ export const MemoizedChatRail = memoWithEventProps(ChatRail, [
 function CampaignChatRail(props: ChatRailProps) {
   const streamRef = useRef<HTMLDivElement>(null);
   const previousMessagesRef = useRef(props.messages);
-  const [diceHidden, setDiceHidden] = useState(false);
+  const compact = useMedia(shortLandscape);
+  const [diceHidden, setDiceHidden] = useState<boolean>();
   const [tablesOpen, setTablesOpen] = useState(false);
   const canDrawTables = Boolean(props.canRollDice && props.canWrite);
   const tables = props.tables?.filter((table) => table.campaignId === props.campaignId && (props.canManageTables || table.visibility === "public"));
   // A second full-height tray would leave no space to read the draw. Keep
   // the seat's manual dice preference when they collapse the table tools.
   const tablesExpanded = Boolean(tablesOpen && tables && props.onTableMutation && (props.canManageTables || (canDrawTables && tables.length)));
-  const trayHidden = diceHidden || tablesExpanded;
+  const trayHidden = (diceHidden ?? compact) || tablesExpanded;
   const [diceActionStatus, setDiceActionStatus] = useState("");
   const [followingLatest, setFollowingLatest] = useState(true);
   const [unseenMessageCount, setUnseenMessageCount] = useState(0);

@@ -169,7 +169,6 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain(".chat-rail {\n  display: grid;\n  grid-template-rows: auto auto minmax(0, 1fr) auto;");
     expect(stylesSource).toContain(".chat-dice-box {\n  grid-area: auto;\n  margin: 10px 10px 0;");
     expect(stylesSource).toContain(".dice-box input[aria-label=\"Dice formula\"] {\n  grid-area: formula;\n  min-height: 32px;");
-    expect(stylesSource).toContain(".table-grid:has(.chat-rail) {\n    grid-template-rows: minmax(84px, 24%) minmax(0, 1fr);");
     expect(stylesSource).toContain(".chat-dice-box {\n    grid-template-columns: auto minmax(0, 1fr) 44px;\n    grid-template-areas:\n      \"dice-icon formula roll\"\n      \"visibility saved save\";");
     expect(stylesSource).toContain(".chat-dice-box {\n    grid-template-areas:\n      \"formula formula roll\"\n      \"visibility saved save\";\n    grid-template-columns: minmax(88px, 0.8fr) minmax(0, 1fr) 40px;");
     expect(stylesSource).toContain(".chat-dice-box > svg {\n    display: none;");

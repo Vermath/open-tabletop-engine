@@ -98,7 +98,10 @@ for (const viewport of [{ width: 1366, height: 810 }, { width: 1024, height: 768
     await capture(page, info, "vault-finish");
     await guide.getByRole("button", { name: "See rolls" }).click();
     await expect(page.getByRole("tabpanel", { name: "Chat" })).toContainText("Ember key");
+    await expect(page.locator(".chat-rail-stream")).toBeInViewport();
+    await capture(page, info, "vault-rolls");
     if (viewport.width <= 900) await page.getByRole("button", { name: "Show scene" }).click();
+    await expect(guide).toBeInViewport({ ratio: .98 });
     await guide.getByRole("button", { name: "Play again" }).click();
     await guide.getByRole("button", { name: "Keep playing" }).click();
     await expect(guide).toContainText(/Ember key recovered|The vault sealed/);

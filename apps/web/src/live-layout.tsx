@@ -1,3 +1,4 @@
+import { useMedia } from "./use-media.js";
 import { BookOpen, MessageSquare } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import type { InspectorTab } from "./workspace-navigation.js";
@@ -5,18 +6,6 @@ import type { InspectorTab } from "./workspace-navigation.js";
 const minShare = 28;
 const maxShare = 65;
 const initialShare = 43;
-
-function useMedia(query: string) {
-  const [matches, setMatches] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
-  useEffect(() => {
-    const media = window.matchMedia(query);
-    const update = () => setMatches(media.matches);
-    media.addEventListener("change", update);
-    update();
-    return () => media.removeEventListener("change", update);
-  }, [query]);
-  return matches;
-}
 
 function savedPreference(key: string) {
   try { return localStorage.getItem(key); } catch { return null; }
