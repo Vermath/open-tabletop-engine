@@ -14,6 +14,7 @@ export interface ApiRuntimeOptions {
   pluginRoot?: string;
   bundledPluginRoot?: string;
   aiProvider?: AiProvider;
+  webhookTransport?: BuildAppOptions["webhookTransport"];
   env?: NodeJS.ProcessEnv;
 }
 
@@ -128,7 +129,8 @@ export async function startApiRuntime(options: ApiRuntimeOptions = {}): Promise<
     seedDemoPresentation: options.seedDemoPresentation ?? (process.env.NODE_ENV !== "test"),
     uploadDir: options.uploadDir,
     pluginRoot,
-    ...(options.aiProvider ? { aiProvider: options.aiProvider } : {})
+    ...(options.aiProvider ? { aiProvider: options.aiProvider } : {}),
+    ...(options.webhookTransport ? { webhookTransport: options.webhookTransport } : {})
   };
   const app = await buildApp(appOptions);
   await app.listen({ host, port });
