@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderSound } from "./soundscape.js";
 
 describe("generated table audio", () => {
-  it.each(["drums", "wind", "bell"] as const)("renders %s as an audible stereo PCM clip with a clean seam", (sound) => {
+  it.each(["drums", "wind", "bell", "stream", "forge"] as const)("renders %s as an audible stereo PCM clip with a clean seam", (sound) => {
     const data = renderSound(sound);
     const view = new DataView(data);
     const tag = (at: number) => String.fromCharCode(...new Uint8Array(data, at, 4));

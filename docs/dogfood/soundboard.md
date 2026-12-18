@@ -11,6 +11,21 @@ Pick a quick cue such as **Fireside** to play a short bell over harp music and a
 - Check **Match weather** to apply the weather shown on quick cues. For example, **Thunder pass** can bring a storm to the live scene. Leave it off for sound alone.
 - Use **Stop all** to silence the shared mix, even if your own device is muted. This keeps the current scene and weather.
 
+## Place a sound on the map
+
+Give a locked gate an audible clue. Select the scene, open **Soundboard → Map** and choose **Add sound**. Pick **Running water** and tap the other side of the gate. Drag the numbered dot or focus the map and use the arrow keys. Hold Shift to move one pixel at a time.
+
+1. Set the **Radius** where the sound fades out. Set **Volume** for the loudest point. Use **Walls muffle** to let a quarter of the sound through physical barriers, **Walls block** for silence or **Ignore walls** for a sound such as rainfall. Opening a door can let the full sound through.
+2. Choose **Listen here** and place the headphones by the party. The percentages show the nearby sounds before table and device volume. Choose **Listen privately** to hear this spot for 12 seconds. The party stays put. Choose **Move sound** to edit the source again.
+3. **Save map sounds** stores the sources with the scene. Use the map’s undo control to restore the previous setup. Save before leaving this scene or closing the panel. Your draft stays here while you switch Soundboard tabs.
+4. Choose **Play map ambience** on the live scene. This replaces the ambience layer and keeps music and effects playing. **Stop map ambience** frees that layer. **Stop all** silences the full mix. While map ambience is live, saving a new setup changes what players hear.
+
+Map ambience follows the live scene and each occupied floor. You can also select **Map ambience** in a saved cue. The cue’s headphones sample the first source with volume, and **Map → Listen here** lets you try other spots. A scene without sources is quiet.
+
+The GM hears the party on the displayed floor. Each player hears through their own visible player pieces, even when locked or waiting for a turn. Moving a piece changes the sound once the move lands. Fog and one-way sight do not absorb sound. A player can hear water through darkness and infer its direction by moving, so keep a clue silent until you want it discovered.
+
+Each scene holds up to 12 sounds. The strongest version of a repeated sound wins. Listeners hear up to three distinct sounds at once. Players receive the audible sound types and levels. The map positions and silent sounds stay private.
+
 ## Prepare a location change
 
 1. Use **New cue** to start with the current mix, or the pencil beside a quick cue to make a copy.
@@ -32,6 +47,6 @@ Saved cues, playlists and the next position live in this browser for this accoun
 
 Use **Table audio** or the top of **Soundboard** to change master volume or mute this device. Both affect interface sounds, too. If your browser pauses playback, choose **Enable table audio** or **Stay muted**. Loop timing follows the table’s start time approximately. Joining, reloading or unmuting skips past effects.
 
-Open **Listening on this device** to turn off file playback and save data. Browsers reporting data saver start with files off. Built-in sounds still work. Playback preferences are local to this account, campaign and browser.
+Open **Listening on this device** to turn off file playback and save data. Browsers reporting data saver start with files off. Built-in sounds still work. When map ambience is live, turn off **Hear nearby map sounds** to keep music and effects without the proximity sounds. Muting the device leaves nearby captions visible. Playback preferences are local to this account, campaign and browser.
 
 Playing a file shares its name and source with listeners. Prefer uploads. For a link, use a public direct audio URL without credentials or private tokens. Each listener must opt in to **Allow audio from linked sites** before their browser fetches third-party audio. Linked sites can see the listener’s network address. Turn that option off again to stop connecting to them.

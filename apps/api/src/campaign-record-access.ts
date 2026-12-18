@@ -26,7 +26,7 @@ export function canCampaign(store: StateStore, userId: string, campaignId: strin
   return hasPermission({ userId, campaignId, permission, members: store.state.members, grants: store.state.permissionGrants });
 }
 
-export function doorManager(store: StateStore, userId: string, campaignId: string): boolean {
+export function canManageSceneSecrets(store: StateStore, userId: string, campaignId: string): boolean {
   return canCampaign(store, userId, campaignId, "scene.update") && canCampaign(store, userId, campaignId, "token.reveal");
 }
 
@@ -64,7 +64,7 @@ export function readableScenesForUser(store: StateStore, userId: string, campaig
   const floors = includePrepared ? undefined : seatFloors(store.state, campaignId, userId);
   const scenes = store.state.scenes.filter((scene) => scene.campaignId === campaignId && canScenePermission(store, userId, scene, "scene.read") &&
     (includePrepared || (floors?.has(scene.id) ?? scene.active) || hasDelegatedScenePermission(scene, userId, "scene.read")));
-  return doorManager(store, userId, campaignId) ? scenes : scenes.map((scene) => projectSecretDoors(scene));
+  return canManageSceneSecrets(store, userId, campaignId) ? scenes : scenes.map((scene) => projectSecretDoors(scene));
 }
 
 export function campaignIdForScene(store: StateStore, sceneId: string): string | undefined {

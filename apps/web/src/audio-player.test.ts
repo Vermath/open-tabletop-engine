@@ -32,6 +32,29 @@ function setup(options: { load?: PlaybackEnvironment["load"]; play?: () => Promi
 afterEach(() => vi.useRealTimers());
 
 describe("table audio playback", () => {
+  it("smoothly follows a moving listener without restarting and cancels every gain change on mute", async () => {
+    vi.useFakeTimers();
+    const manager = setup();
+    const bed: AudioTrack = { ...music, id: "map:mixer:stream", kind: "ambient", url: "otte:sound/stream", volume: 1 };
+    manager.sync([bed], preferences);
+    await tick();
+    const audio = manager.elements[0]!;
+    expect(audio.volume).toBe(.8);
+    manager.sync([{ ...bed, volume: .25 }], preferences);
+    vi.advanceTimersByTime(90);
+    expect(audio.volume).toBeCloseTo(.5);
+    manager.sync([bed], preferences);
+    vi.advanceTimersByTime(180);
+    expect(audio.volume).toBe(.8);
+    manager.sync([{ ...bed, volume: .1 }], preferences);
+    vi.advanceTimersByTime(30);
+    manager.sync([bed], { ...preferences, muted: true });
+    expect(manager.play).toHaveBeenCalledOnce();
+    expect(audio.pause).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+    manager.close();
+  });
+
   it("does no media work for stopped, muted, volume-zero or disallowed tracks", async () => {
     const manager = setup();
     const linked = { ...music, url: "https://music.example.test/song.mp3" };

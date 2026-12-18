@@ -5,6 +5,7 @@ import { lazy, useEffect, useRef, useState } from "react";
 import { audioCommand, kindNames, playTrackCommand } from "./audio-cues.js";
 import { createAudioPlayer, linkedSite } from "./audio-player.js";
 import { loadSound } from "./audio-source.js";
+import { describeMix, listeningTracks, mapLayerUrl, useAudibleMap } from "./map-audio.js";
 import { DeferredPanel } from "./deferred-panels.js";
 import { clampFloatingPanel, useMovablePanel } from "./movable-panel.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
@@ -40,6 +41,7 @@ function initialSoundboardPanelPosition() {
 export function AudioPlaybackLayer(props: Playback & { panelOpen: boolean; onToggleMuted(): void }) {
   const player = useRef<ReturnType<typeof createAudioPlayer> | undefined>(undefined);
   const { resumeRef, onStatus, tracks, preview, masterVolume, muted, files, linked } = props;
+  const mix = useAudibleMap(props.seat, tracks, props.mapSounds !== false);
   useEffect(() => {
     const next = createAudioPlayer({ element: () => new Audio(), load: loadSound, report: onStatus });
     player.current = next;
@@ -51,8 +53,8 @@ export function AudioPlaybackLayer(props: Playback & { panelOpen: boolean; onTog
   }, [resumeRef, onStatus]);
 
   useEffect(() => {
-    player.current?.sync(tracks, { masterVolume, muted, linked, files }, preview);
-  }, [tracks, masterVolume, muted, linked, files, preview]);
+    player.current?.sync(listeningTracks(tracks, mix), { masterVolume, muted, linked, files }, preview);
+  }, [tracks, masterVolume, muted, linked, files, preview, mix]);
 
   if (props.status !== "blocked" || muted || !masterVolume || props.panelOpen) return null;
   return <div className="audio-unlock" role="group" aria-label="Table audio paused by your browser">
@@ -64,6 +66,8 @@ export function AudioPlaybackLayer(props: Playback & { panelOpen: boolean; onTog
 function ListeningControls(props: Panel & { busy: boolean; stopAll(): void }) {
   const sites = [...new Set(props.tracks.map((track) => linkedSite(track.url)).filter(Boolean))];
   const playing = props.tracks.filter((track) => track.playing);
+  const nearby = playing.some((track) => track.url === mapLayerUrl);
+  const mix = useAudibleMap(props.seat, props.tracks, props.mapSounds !== false);
   const ongoing = playing.filter((track) => track.loop && track.kind !== "sfx").map((track) => track.name).join(" + ");
   const blocked = props.status === "blocked";
   const unavailable = props.status === "unavailable";
@@ -82,6 +86,8 @@ function ListeningControls(props: Panel & { busy: boolean; stopAll(): void }) {
       <summary><ChevronDown size={14} /> Listening on this device{settingsNeeded ? " · files paused" : ""}</summary>
       <label><input type="checkbox" checked={props.files} onChange={(event) => props.onFiles(event.target.checked)} /> Play audio files</label>
       <p>Turn off files to save data. Built-in sounds are generated here.</p>
+      {(nearby || props.mapSounds === false) && <label><input type="checkbox" checked={props.mapSounds !== false}
+        onChange={(event) => props.onMapSounds(event.target.checked)} /> Hear nearby map sounds</label>}
       {(sites.length > 0 || props.linked) && <>
         <label><input type="checkbox" checked={props.linked} onChange={(event) => props.onLinked(event.target.checked)} /> Allow audio from linked sites</label>
         <p>Linked sites receive your network address.{sites.length > 0 ? " Sources include " + sites.join(", ") + "." : ""}</p>
@@ -99,6 +105,8 @@ function ListeningControls(props: Panel & { busy: boolean; stopAll(): void }) {
         <AudioLines size={16} /><strong>{ongoing ? "Live" : playing.length ? "Last played" : "Quiet"}</strong>
         <span>{ongoing || playing[0]?.name || "No audio playing"}</span>
       </div>}
+    {nearby && !props.auditionName && <p className="audio-nearby" role="status">{props.mapSounds === false ? "Map sounds off on this device"
+      : mix ? "Nearby · " + describeMix(mix.layers) : "No sounds nearby"}</p>}
   </>;
 }
 
@@ -198,6 +206,7 @@ export function AudioSoundboard(props: Panel) {
         <RetryableActionNotice operation={action.operation} onDismiss={action.clearAction} />
         {props.canManage && <DeferredPanel label="sound cues">
           <CueDesk tracks={props.tracks} scenes={props.scenes} canActivate={props.canActivate} storageKey={props.keyScope + ":desk"}
+            mapEditor={props.mapEditor} run={action.runAction} endPreview={props.onEndAudition} toggle={props.onToggleTrack}
             quiet={props.muted || props.masterVolume === 0} busy={busy} play={play}
             preview={(name, layers) => props.onAudition(name, layers, props.tracks)}>
             <TrackLibrary {...props} busy={busy} run={action.runAction} play={play} />

@@ -946,11 +946,32 @@ Send `POST /api/v1/campaigns/{campaignId}/audio/cue` with an `Idempotency-Key` a
 ```
 
 - Supply the complete set of playing tracks in `expectedPlaying`, each with `trackId` and `expectedUpdatedAt`. A stale set, scene or track returns `409` before any part of the change applies.
-- A `mix` replaces the table’s layers. Use up to one source per kind, or an empty array to stop all audio. A `play` command starts or restarts one layer, keeps the others and accepts no scene.
+- A `mix` replaces the table’s layers. Use up to one source per kind, or an empty array to stop all audio. A `play` command starts or restarts one layer and keeps the others. Only map ambience takes a scene with `play`.
 - Choose a built-in `sound` from `tableSounds` or identify an existing campaign track by `trackId` and `expectedUpdatedAt`. Include `volume` from 0 through 1 in either case. Cue bodies contain no URLs, private labels or playlist positions.
 - Audio changes require `scene.update`. Omit `scene` for audio alone. Within `scene`, `activate: true` also requires `scene.activate`. Otherwise target the live scene. Use `expectedActiveSceneId: null` when none is live. Omit `weather` to keep it, send `null` to clear it or provide a supported kind and integer intensity from 1 through 100.
 
 The result contains `playing` (a count), `activated` and `weatherChanged`. Standard audio and scene events update listeners. The [soundboard guide](../dogfood/soundboard.md) covers private previews, linked media and device preferences.
+
+### Map ambience
+
+Scene creation and revisioned scene patches accept `soundZones`. Preparing or publishing the layer requires campaign permissions `scene.update` and `token.reveal`. A patch requires `Idempotency-Key` and `expectedUpdatedAt` and replaces the list. Use an empty array to clear it. Editing is part of scene undo and the campaign archive.
+
+```json
+{
+  "expectedUpdatedAt": "2026-06-01T08:00:00.000Z",
+  "soundZones": [
+    { "sound": "stream", "x": 240, "y": 300, "radius": 400, "volume": 0.7, "walls": "muffle" }
+  ]
+}
+```
+
+Use up to 12 sources inside the map. Positions and radii use scene pixels. A radius must be from 1 through 100000. Volume ranges from 0 through 1. Choose `fire`, `rain`, `cave`, `wind`, `stream` or `forge`. Set `walls` to `block`, `ignore` or `muffle` (quarter gain) for a ray that crosses one or more movement barriers.
+
+To play this layer send `{"sound":"map","volume":0.8}` among the cue layers. Include the target scene, expected revisions and activation choice. A `play` command must target the current live scene with `activate: false` and no weather. A `mix` can activate a different prepared destination. At least one sound must have positive volume.
+
+The marker `otte:sound/map` represents a per-seat mix. Read `vision.mapAmbience` from the campaign snapshot or scene vision endpoint on scene and token updates. Play its `layers` only when `trackUpdatedAt` matches the playing marker revision. Multiply each level by the marker and device gains. An absent mix means silence. Never synthesize the marker itself.
+
+Each source checks at most 32 nearest controlled player pieces on the listener’s floor. The strongest gain per sound is rounded to one percent. Up to three audible sounds are sent with no source geometry. The GM hears the party on that floor. Table displays and observers receive no mix.
 
 ## AI policy, citations, and local privacy
 

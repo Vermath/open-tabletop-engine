@@ -1,6 +1,6 @@
 import { validTableEntries } from "./rollable-tables.js";
 import { validArchivedCardDeck } from "./card-deck-validation.js";
-import { isTokenFaceList } from "@open-tabletop/core";
+import { isTokenFaceList, validSoundZones } from "@open-tabletop/core";
 import { validMapPinCollection } from "./scene-map-pins.js";
 import { terrainSurfaces } from "@open-tabletop/api-contracts";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, isTokenLamp, isTokenVisionCone, mapVideoLimits, validWallSight } from "@open-tabletop/core";
@@ -496,6 +496,8 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
         return "walls must contain a valid sight direction for each one-way barrier";
       }
       if (gridState.weather !== undefined && !isSceneWeather(gridState.weather)) return "weather needs a supported effect and intensity from 1 to 100";
+      if (gridState.soundZones !== undefined && (typeof gridState.width !== "number" || typeof gridState.height !== "number" ||
+          !validSoundZones(gridState.soundZones, { width: gridState.width, height: gridState.height }))) return "soundZones must be valid map sounds inside the scene";
       if (gridState.difficultTerrain !== undefined) {
         const terrain = gridState.difficultTerrain;
         if (!Array.isArray(terrain)) return "difficultTerrain must be a list";

@@ -1,5 +1,6 @@
 // Canonical public data contracts. See ../TYPE_CONTRACT_NOTICE.md.
 import type { StoredTableRules } from "./table-rules.js";
+import type { MapAmbience, SceneSoundZone } from "./audio-cue.js";
 import type { StoredTableTools, TableClock } from "./table-tools.js";
 export type ID = string;
 
@@ -390,6 +391,8 @@ export interface Scene extends Timestamps {
   visibilityMode?: "fog" | "dynamic";
   backgroundAssetId?: ID;
   weather?: SceneWeather;
+  /** Private placement. A listening player receives only audible layers in the seat's vision. */
+  soundZones?: SceneSoundZone[];
   folder?: string;
   active: boolean;
   sortOrder: number;
@@ -494,6 +497,7 @@ export interface SceneEditableState {
   visibilityMode?: "fog" | "dynamic";
   backgroundAssetId?: ID;
   weather?: SceneWeather;
+  soundZones?: SceneSoundZone[];
   folder?: string;
   fog: FogRegion[];
   walls: Wall[];
@@ -819,6 +823,7 @@ export interface VisionSnapshot {
   levelOffers?: SceneLevelOffer[];
   doorOffers?: DoorOffer[];
   doorPrompts?: DoorPrompt[];
+  mapAmbience?: MapAmbience;
   mapMemory?: SceneMemoryView;
   /** Render authored fog and magical darkness with an opaque live-sight mask. */
   strictVisibility?: boolean;

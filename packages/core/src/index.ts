@@ -7,6 +7,7 @@ export * from "./compatibility.js";
 export * from "./door-visibility.js";
 export * from "./foundry-world.js";
 export * from "./ids.js";
+export * from "./map-ambience.js";
 export * from "./movement-geometry.js";
 export * from "./movement-planner.js";
 export * from "./permissions.js";

@@ -36,6 +36,7 @@ export interface ListeningPreferences {
   muted: boolean;
   linked: boolean;
   files: boolean;
+  mapSounds?: boolean;
 }
 
 function localSound(sound: TableSound, volume: number): Source {
@@ -114,6 +115,7 @@ export function readListeningPreferences(key: string, saveData: boolean): Listen
     muted: settings.muted === true,
     linked: settings.linked === true,
     files: typeof settings.files === "boolean" ? settings.files : !saveData,
+    ...(settings.mapSounds === false && { mapSounds: false }),
   };
 }
 
@@ -149,10 +151,12 @@ export function cueDetails(cue: TableCue, tracks: readonly AudioTrack[], scenes:
   const destination = scenes.find((scene) => scene.id === cue.destinationId);
   const active = scenes.find((scene) => scene.active);
   const target = destination ?? active;
+  const map = layers.some((layer) => "sound" in layer && layer.sound === "map");
+  if (map && !target?.soundZones?.some((zone) => zone.volume)) issue = "Place a sound in Map before using map ambience.";
   if (cue.destinationId && !destination) issue = "The destination is unavailable. Edit this cue to choose a scene.";
   if (cue.weather !== undefined && !target) issue = "Choose a scene to change the weather.";
   if (!layers.length && !issue && !destination && cue.weather === undefined) issue = "Choose a sound, a destination or weather.";
-  const scene = (destination || cue.weather !== undefined) && target ? {
+  const scene = (map || destination || cue.weather !== undefined) && target ? {
     sceneId: target.id, expectedUpdatedAt: target.updatedAt, expectedActiveSceneId: active?.id ?? null,
     activate: Boolean(destination), ...(cue.weather === undefined ? {} : { weather: cue.weather })
   } : undefined;

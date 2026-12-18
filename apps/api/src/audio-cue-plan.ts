@@ -42,7 +42,9 @@ export function planAudioCue(
       active.some((track) => expected.get(track.id) !== track.updatedAt)) {
     return { status: 409, error: "Playback changed. Review the latest mix and try again." };
   }
-  if (command.mode === "play" && (command.layers.length !== 1 || command.scene)) {
+  const map = command.layers.some((layer) => "sound" in layer && layer.sound === "map");
+  if (map && !command.scene) return { status: 400, error: "Choose the scene for map ambience." };
+  if (command.mode === "play" && (command.layers.length !== 1 || (command.scene && (!map || command.scene.activate || command.scene.weather !== undefined)))) {
     return { status: 400, error: "Play accepts one audio layer and leaves the scene alone." };
   }
 

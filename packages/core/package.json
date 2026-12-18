@@ -39,6 +39,8 @@
     "dist/foundry-world.d.ts",
     "dist/ids.js",
     "dist/ids.d.ts",
+    "dist/map-ambience.js",
+    "dist/map-ambience.d.ts",
     "dist/movement-geometry.js",
     "dist/movement-geometry.d.ts",
     "dist/movement-planner.js",

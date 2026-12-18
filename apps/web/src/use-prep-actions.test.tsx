@@ -5,6 +5,7 @@ import * as api from "./api.js";
 import { createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { useJournalActions } from "./use-journal-actions.js";
 import { useSoundboard } from "./use-soundboard.js";
+import { createVisionReconciliation } from "./vision-reconciliation.js";
 import { useWorkspaceRequests } from "./use-workspace-requests.js";
 
 const createdAt = "2026-07-17T12:00:00.000Z";
@@ -33,6 +34,7 @@ function prepWorkspace() {
       }
     });
     soundboard = useSoundboard({
+      seat: { store: createVisionReconciliation(), userId: "gm", sceneId }, canManage: true, mapScene: snapshot.scenes[0],
       campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus
     });
     return null;
@@ -85,6 +87,22 @@ describe("journal actions", () => {
 });
 
 describe("soundboard actions", () => {
+  it("applies private scene sounds only to the reviewed scene revision and seat", async () => {
+    const { controls, refresh, snapshotRef, realtimeSelectionRef } = prepWorkspace();
+    const editor = controls.mapEditor!;
+    const soundZones = [{ sound: "stream" as const, walls: "block" as const, x: 200, y: 200, radius: 150, volume: .6 }];
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValue(editor.scene);
+    await editor.save(editor.scene, soundZones);
+    expect(patch).toHaveBeenCalledExactlyOnceWith("/api/v1/scenes/" + editor.scene.id, { soundZones, expectedUpdatedAt: editor.scene.updatedAt },
+      { idempotencyKey: expect.any(String), signal: expect.any(AbortSignal) });
+    expect(refresh).toHaveBeenCalledOnce();
+    snapshotRef.current.scenes[0] = { ...editor.scene, updatedAt };
+    await expect(editor.save(editor.scene, soundZones)).rejects.toThrow("The scene changed");
+    realtimeSelectionRef.current.userId = "friend";
+    await expect(editor.save(editor.scene, soundZones)).rejects.toThrow("The active map changed");
+    expect(patch).toHaveBeenCalledOnce();
+  });
+
   it("reports failed file and link requests to the open form so it can keep the draft", async () => {
     vi.stubGlobal("window", { crypto: globalThis.crypto });
     const { controls, refresh, setStatus } = prepWorkspace();

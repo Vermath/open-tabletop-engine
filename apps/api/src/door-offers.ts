@@ -4,7 +4,7 @@ import {
   type Token, type VisionPoint, type VisionSnapshot, type Wall,
 } from "@open-tabletop/core";
 import { boardPlayerSeat, isTokenOwnedByUser } from "./board-seat.js";
-import { canReadSceneRecord, doorManager } from "./campaign-record-access.js";
+import { canReadSceneRecord, canManageSceneSecrets as doorManager } from "./campaign-record-access.js";
 import { isRecord } from "./route-input.js";
 import { seatFloors } from "./scene-levels.js";
 import type { StateStore } from "./store.js";

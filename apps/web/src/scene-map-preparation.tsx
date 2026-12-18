@@ -18,7 +18,7 @@ export interface SceneMapPreparationReview {
 export function sceneHasMapPreparation(scene: Scene, tokens: readonly Token[]): boolean {
   return Boolean(scene.backgroundAssetId || tokens.some((token) => token.sceneId === scene.id)
     || scene.walls?.length || scene.lights?.length || scene.annotations?.length || scene.fog?.length
-    || scene.foregroundTiles?.length || scene.mapPins?.length || scene.levels?.links.length
+    || scene.foregroundTiles?.length || scene.mapPins?.length || scene.levels?.links.length || scene.soundZones?.length
     || scene.difficultTerrain?.length || scene.coverOverrides?.length);
 }
 

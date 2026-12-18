@@ -1,5 +1,6 @@
 import { tableSoundFromUrl, tableSounds, tableSoundUrl, type AudioCueCommand, type AudioCueLayer } from "@open-tabletop/api-contracts/audio-cue";
-import { sceneWeatherKinds, type AudioTrack, type Scene, type SceneWeather } from "@open-tabletop/core";
+import { mixMapAmbience, sceneWeatherKinds, type AudioTrack, type Scene, type SceneWeather } from "@open-tabletop/core";
+import { MapSoundEditor, type SoundEditor } from "./map-sound-editor.js";
 import { ArrowDown, ArrowLeft, ArrowUp, Castle, CloudLightning, Flame, Headphones, ListMusic, Pencil, Play, Plus, Snowflake, Sparkles, Trash2, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import {
@@ -8,6 +9,10 @@ import {
 } from "./audio-cues.js";
 
 interface Props {
+  mapEditor?: SoundEditor;
+  toggle(track: AudioTrack): Promise<void>;
+  run(label: string, task: () => Promise<void>): void;
+  endPreview(): void;
   tracks: AudioTrack[];
   scenes: Scene[];
   canActivate: boolean;
@@ -33,6 +38,15 @@ function RemoveLocal({ kind, remove }: { kind: string; remove(): void }) {
 function CueActions({ controller, cue, edit }: { controller: Props; cue: TableCue; edit?(): void }) {
   const { tracks, scenes, canActivate, busy, quiet, play, preview } = controller;
   const { parts, layers, destination, scene, issue } = cueDetails(cue, tracks, scenes);
+  const map = layers.some((layer) => "sound" in layer && layer.sound === "map");
+  const audition = () => {
+    if (!map) return preview(name, layers);
+    const target = scenes.find((row) => row.id === scene?.sceneId);
+    const first = target?.soundZones?.find((zone) => zone.volume > 0);
+    if (target && first) preview(name + " · at first sound", layers.flatMap<AudioCueLayer>((layer) =>
+      "sound" in layer && layer.sound === "map" ? mixMapAmbience(target, [first]).map((item) =>
+        ({ sound: item.sound, volume: item.volume * layer.volume })) : [layer]));
+  };
   const warning = destination && !canActivate ? "Scene activation is unavailable." : issue;
   const Icon = Object.hasOwn(cueIcons, cue.id) ? cueIcons[cue.id as keyof typeof cueIcons] : Sparkles;
   const name = cue.name.trim() || "Untitled cue";
@@ -48,7 +62,7 @@ function CueActions({ controller, cue, edit }: { controller: Props; cue: TableCu
         </span>
       </button>
       <button type="button" className="icon-button" aria-label={"Preview " + name} disabled={busy || quiet || !layers.length || Boolean(issue)}
-        title={quiet ? "Unmute this device to listen" : "Listen privately for 12 seconds"} onClick={() => preview(name, layers)}>
+        title={quiet ? "Unmute this device to listen" : "Listen privately for 12 seconds" + (map ? " at the first sound" : "")} onClick={audition}>
         <Headphones size={16} />
       </button>
       {edit && <button type="button" className="icon-button" aria-label={"Edit " + name} title="Edit cue" onClick={edit}><Pencil size={15} /></button>}
@@ -72,7 +86,7 @@ function CueEditor({ controller, initial, save, cancel, remove }: {
     </div>
     {audioKinds.map((kind) => {
       const source = cue.mix[kind];
-      const sounds = allSounds.filter((id) => tableSounds[id].kind === kind);
+      const sounds = allSounds.filter((id) => tableSounds[id].kind === kind && (id !== "map" || controller.mapEditor));
       const choices = files(tracks).filter((item) => item.kind === kind);
       return <div className="audio-source" key={kind}>
         <label>{kindNames[kind]}
@@ -184,7 +198,8 @@ function storeRecord<T extends { id: string }>(records: T[], entry: T): T[] {
 }
 
 export default function AudioCueDesk(props: Props) {
-  const [tab, setTab] = useState<"Cues" | "Tracks" | "Playlists">("Cues");
+  const [selection, setTab] = useState<"Cues" | "Tracks" | "Playlists" | "Map">("Cues");
+  const tab = selection === "Map" && !props.mapEditor ? "Cues" : selection;
   const [desk, setDesk] = useState<AudioDesk>(() => readAudioDesk(props.storageKey));
   const [temporary, setTemporary] = useState(false);
   const [weather, setWeather] = useState(false);
@@ -206,9 +221,13 @@ export default function AudioCueDesk(props: Props) {
   return <>
     <div className="audio-tabs" role="group" aria-label="Soundboard tools">
       {(["Cues", "Tracks", "Playlists"] as const).map((label) => <button type="button" key={label} disabled={props.busy} aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}
+      {props.mapEditor && <button type="button" disabled={props.busy} aria-pressed={tab === "Map"} onClick={() => setTab("Map")}>Map</button>}
     </div>
     {temporary && <p role="alert">Browser storage is unavailable. Changes will be lost when you close this panel.</p>}
     <div className="audio-library" hidden={tab !== "Tracks"}>{props.children}</div>
+    {props.mapEditor && <div className="audio-library" hidden={tab !== "Map"}>
+      <MapSoundEditor key={props.mapEditor.scene.id} {...props} editor={props.mapEditor} active={tab === "Map"} />
+    </div>}
     <div className="audio-library" hidden={tab !== "Cues"} key={editing ? "cue-editor" : "cues"}>
       {editing ? <CueEditor controller={props} initial={editing} cancel={() => setEditing(undefined)}
         save={(cue) => { saveDesk({ ...desk, cues: storeRecord(desk.cues, cue) }); setEditing(undefined); }}

@@ -1,4 +1,28 @@
-import type { AudioTrackKind, SceneWeather } from "./domain-types.js";
+import type { AudioTrackKind, SceneWeather, VisionPoint } from "./domain-types.js";
+
+/** The map layer uses generated audio only. No private track URL or label
+ * is needed to render a seat's mix. */
+export const zoneSounds = {
+  fire: { kind: "ambient", name: "Crackling fire" },
+  rain: { kind: "ambient", name: "Steady rain" },
+  cave: { kind: "ambient", name: "Cave drops" },
+  wind: { kind: "ambient", name: "Mountain wind" },
+  stream: { kind: "ambient", name: "Running water" },
+  forge: { kind: "ambient", name: "Distant forge" },
+} as const;
+
+export type ZoneSound = keyof typeof zoneSounds;
+export type AmbientLayer = { sound: ZoneSound; volume: number };
+export interface SceneSoundZone extends AmbientLayer, VisionPoint {
+  radius: number;
+  walls: "muffle" | "block" | "ignore";
+}
+
+export interface MapAmbience {
+  /** Mix against this exact revision of the playing map layer. */
+  trackUpdatedAt: string;
+  layers: AmbientLayer[];
+}
 
 /** Original, locally generated instruments. Only stable identifiers cross the wire. */
 export const tableSounds = {
@@ -6,10 +30,8 @@ export const tableSounds = {
   drums: { kind: "music", name: "Marching drums" },
   choir: { kind: "music", name: "Distant choir" },
   glass: { kind: "music", name: "Glass bells" },
-  fire: { kind: "ambient", name: "Crackling fire" },
-  rain: { kind: "ambient", name: "Steady rain" },
-  cave: { kind: "ambient", name: "Cave drops" },
-  wind: { kind: "ambient", name: "Mountain wind" },
+  ...zoneSounds,
+  map: { kind: "ambient", name: "Map ambience" },
   bell: { kind: "sfx", name: "Bronze bell" },
   thunder: { kind: "sfx", name: "Rolling thunder" },
   horn: { kind: "sfx", name: "Signal horn" },
@@ -63,8 +85,33 @@ const id = { type: "string", minLength: 1, maxLength: 200 };
 const revision = { type: "string", format: "date-time" };
 const track = { trackId: id, expectedUpdatedAt: revision };
 const volume = { type: "number", minimum: 0, maximum: 1 };
+const layer = { sound: { type: "string", enum: Object.keys(zoneSounds) }, volume };
+const position = { type: "number", minimum: 0 };
+export const soundZoneLimit = 12;
+export const mapLayerLimit = 3;
+export const soundZonesSchema = {
+  type: "array", maxItems: soundZoneLimit, items: { $ref: "#/components/schemas/SceneSoundZone" },
+  description: "GM-only scene ambience. Supply an empty array to clear the sound zones."
+} as const;
 
 export const audioCueSchemas = {
+  SceneSoundZone: {
+    type: "object", additionalProperties: false,
+    required: ["x", "y", "sound", "volume", "radius", "walls"],
+    properties: {
+      ...layer, x: position, y: position, radius: { type: "number", minimum: 1, maximum: 100000 },
+      walls: { type: "string", enum: ["muffle", "block", "ignore"] },
+    }
+  },
+  MapAmbience: {
+    type: "object", additionalProperties: false, required: ["trackUpdatedAt", "layers"],
+    properties: {
+      trackUpdatedAt: revision,
+      layers: { type: "array", minItems: 1, maxItems: mapLayerLimit, items: {
+        type: "object", additionalProperties: false, required: ["sound", "volume"], properties: layer
+      } },
+    },
+  },
   AudioCueCommand: {
     type: "object", additionalProperties: false, required: ["mode", "expectedPlaying", "layers"],
     properties: {

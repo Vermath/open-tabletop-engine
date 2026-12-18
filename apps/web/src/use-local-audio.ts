@@ -41,6 +41,7 @@ export function useLocalAudio(campaignId: string, userId: string, panelOpen: boo
       onMasterVolumeChange: (masterVolume: number) => change({ masterVolume }),
       onToggleMuted: () => change({ muted: !prefs.muted }),
       onFiles: (files: boolean) => change({ files }),
+      onMapSounds: (mapSounds: boolean) => change({ mapSounds }),
       onLinked: (linked: boolean) => change({ linked }),
       onAudition: (name: string, layers: AudioCueLayer[], tracks: AudioTrack[]) => {
         if (!canManage || !panelOpen || prefs.muted || !prefs.masterVolume) return;

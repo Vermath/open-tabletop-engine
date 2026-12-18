@@ -23,6 +23,7 @@ interface Voice {
   resource?: SoundResource;
   status: "ready" | "loading" | "blocked" | "unavailable";
   gain: number;
+  ramp?: ReturnType<typeof setInterval>;
 }
 
 export function linkedSite(url: string) {
@@ -54,6 +55,7 @@ export function createAudioPlayer(environment: PlaybackEnvironment) {
   }
 
   function release(voice: Voice) {
+    clearInterval(voice.ramp);
     clearInterval(retiring.get(voice));
     retiring.delete(voice);
     voice.controller.abort();
@@ -67,13 +69,35 @@ export function createAudioPlayer(environment: PlaybackEnvironment) {
   function retire(voice: Voice, replacing: boolean) {
     voices.delete(voice.track.id);
     if (!replacing || voice.element.paused || !voice.element.loop) return release(voice);
+    clearInterval(voice.ramp);
+    const gain = voice.element.volume;
     // Ease out the old bed only for a layer replacement. Mute, stop and
     // account changes always release every active or fading sound immediately.
     let remaining = 8;
     retiring.set(voice, setInterval(() => {
       if (--remaining === 0) return release(voice);
-      voice.element.volume = voice.gain * remaining / 8;
+      voice.element.volume = gain * remaining / 8;
     }, 30));
+  }
+
+  function adjustGain(voice: Voice, gain: number) {
+    if (gain === voice.gain) return;
+    voice.gain = gain;
+    clearInterval(voice.ramp);
+    if (!voice.track.id.startsWith("map:") || voice.status !== "ready") {
+      voice.element.volume = gain;
+      return;
+    }
+    // A token can cross a threshold on every committed step. Interpolate
+    // from the current level, even if another step arrives mid-ramp.
+    const start = voice.element.volume;
+    let step = 0;
+    voice.ramp = setInterval(() => {
+      if (++step >= 6) {
+        clearInterval(voice.ramp);
+        voice.element.volume = gain;
+      } else voice.element.volume = start + (gain - start) * step / 6;
+    }, 30);
   }
 
   function play(voice: Voice) {
@@ -144,7 +168,7 @@ export function createAudioPlayer(environment: PlaybackEnvironment) {
       const voice = voices.get(id);
       if (voice) {
         voice.element.loop = state.loop;
-        voice.gain = voice.element.volume = state.volume;
+        adjustGain(voice, state.volume);
         continue;
       }
       // One-shots belong to a start edge. Opening a table, repeating a

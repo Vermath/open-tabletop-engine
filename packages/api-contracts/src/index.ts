@@ -2,7 +2,8 @@ import { tableRuleSchemas } from "./table-rules.js";
 import { pluginLifecycleSchemas } from "./plugin-lifecycle.js";
 export type * from "./plugin-lifecycle.js";
 import { tableToolsSchemas } from "./table-tools.js";
-import { audioCueSchemas } from "./audio-cue.js";
+import { audioCueSchemas, soundZonesSchema } from "./audio-cue.js";
+export { zoneSounds, mapLayerLimit, soundZoneLimit, type ZoneSound, type AmbientLayer, type SceneSoundZone, type MapAmbience } from "./audio-cue.js";
 export { tableSounds, tableSoundUrl, tableSoundFromUrl, type TableSound, type AudioCueLayer, type AudioCueScene, type AudioCueCommand, type AudioCueResult } from "./audio-cue.js";
 import { characterPortabilitySchemas } from "./character-portability.js";
 export type * from "./character-portability.js";
@@ -6167,6 +6168,7 @@ const componentSchemas = {
       visibilityMode: { type: "string", enum: ["fog", "dynamic"] },
       backgroundAssetId: idSchema,
       weather: schemaRef("SceneWeather"),
+      soundZones: soundZonesSchema,
       folder: stringSchema,
       active: { type: "boolean" },
       sortOrder: { type: "number" },
@@ -6224,6 +6226,7 @@ const componentSchemas = {
       visibilityMode: { type: "string", enum: ["fog", "dynamic"] },
       backgroundAssetId: idSchema,
       weather: schemaRef("SceneWeather"),
+      soundZones: soundZonesSchema,
       folder: stringSchema,
       active: { type: "boolean" },
       sortOrder: { type: "number" },
@@ -6366,6 +6369,7 @@ const componentSchemas = {
       visibilityMode: { type: "string", enum: ["fog", "dynamic"] },
       backgroundAssetId: { anyOf: [idSchema, { type: "null" }] },
       weather: { description: "Pass null for clear weather.", anyOf: [schemaRef("SceneWeather"), { type: "null" }] },
+      soundZones: soundZonesSchema,
       folder: { anyOf: [stringSchema, { type: "null" }] },
       active: { type: "boolean" },
       sortOrder: { type: "number" },
@@ -6662,6 +6666,7 @@ const componentSchemas = {
       levelOffers: arrayOf(schemaRef("SceneLevelOffer")),
       doorOffers: arrayOf(schemaRef("DoorOffer")),
       doorPrompts: arrayOf(schemaRef("DoorPrompt")),
+      mapAmbience: schemaRef("MapAmbience"),
       mapMemory: schemaRef("SceneMemoryView"),
       strictVisibility: { type: "boolean" },
     },
