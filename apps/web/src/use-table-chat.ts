@@ -25,6 +25,7 @@ interface TableChatOptions extends SnapshotUpdates {
   deviceSeat?: CampaignMemberInfo;
   messages: ChatMessage[];
   actors?: Snapshot["actors"];
+  members?: Snapshot["members"];
   diceFormula: string;
   diceVisibility: DiceRoll["visibility"];
   demo?: { sceneId?: string; nextId(prefix: string): string };
@@ -48,33 +49,48 @@ export function useTableChat(options: TableChatOptions) {
   const seat = !demo && options.deviceSeat?.campaignId === campaignId && options.deviceSeat.userId === currentUserId
     ? options.deviceSeat : undefined;
   const { savedDiceFormulas, recentDiceCount, rememberFormula } = useDiceFormulas(seat, Boolean(demo));
-  const [draft, setDraft, device] = useDeviceDraft<ChatDraft>(tableDraftKey("chat", seat), empty,
+  const draftKey = tableDraftKey("chat", seat);
+  const [draft, setDraft, device] = useDeviceDraft<ChatDraft>(draftKey, empty,
     (value): value is ChatDraft => validChatDraft(value, campaignId, currentUserId), plainDraft);
   const sameSeat = (value: typeof draft) => value.campaignId === campaignId && value.currentUserId === currentUserId;
-  const { command, replyId, speakAs } = sameSeat(draft) ? draft : empty;
+  const { command, replyId, speakAs, whisperTo } = sameSeat(draft) ? draft : empty;
   const speakerOptions = useMemo(() => chatSpeakers(seat, options.actors), [seat, options.actors]);
   const replyTarget = replyId ? messages.find((message) => message.id === replyId && message.campaignId === campaignId) : undefined;
   const hasInline = command.includes("[[") && command.includes("]]");
-  const draftCommand = hasInline || command.trimStart().startsWith("/") || (replyId && replyTarget?.visibility !== "public")
+  const privateReply = replyId && replyTarget?.visibility !== "public";
+  const draftCommand = hasInline || command.trimStart().startsWith("/") || privateReply || whisperTo
     ? parseChatCommand(command) : undefined;
   const speaker = reviewSpeaker(speakAs, speakerOptions, draftCommand, !draftCommand && command.trimStart().startsWith("/"));
-  const replyAudience = !replyId || replyTarget?.visibility === "public" ? undefined : replyTarget
-    ? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId, replyTarget)
-    : { error: "The original message is unavailable. Clear the reply to choose a new audience." };
-  const inlinePreview = hasInline && draftCommand?.kind === "chat" && draftCommand.body.includes("[[")
-    ? inlineRollPreview(draftCommand.body, replyAudience ?? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId))
-    : undefined;
-  const commandAudience = draftCommand?.kind === "chat" && draftCommand.visibility !== "public" && !replyAudience
-    ? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId) : undefined;
+  const privateCommand = whisperTo || (draftCommand?.kind === "chat" && draftCommand.visibility !== "public");
+  const previewAudience = privateReply && !replyTarget
+    ? { error: "The original message is unavailable. Clear the reply to choose a new audience." }
+    : privateReply || privateCommand || hasInline
+      ? chatAudience(draftCommand, options.members ?? snapshotRef.current.members, campaignId, currentUserId, replyTarget, whisperTo)
+      : undefined;
+  const replyAudience = privateReply ? previewAudience : undefined;
+  const commandAudience = privateCommand && !privateReply ? previewAudience : undefined;
+  const inlinePreview = hasInline && previewAudience && draftCommand?.kind === "chat" && draftCommand.body.includes("[[")
+    ? inlineRollPreview(draftCommand.body, previewAudience) : undefined;
 
-  function updateComposer(patch: Partial<Pick<ChatDraft, "command" | "replyId" | "speakAs">>) {
+  function updateComposer(patch: Partial<Pick<ChatDraft, "command" | "replyId" | "speakAs" | "whisperTo">>) {
     setDraft((value) => {
       const current = sameSeat(value) ? value : empty;
       const next = { ...current, ...patch };
       // Keep a private draft in memory even during deletion of its command prefix.
-      const memoryOnly = Boolean(next.speakAs || next.replyId || (next.command && (current.memoryOnly || /^\s*\//m.test(next.command))));
+      const memoryOnly = Boolean(next.speakAs || next.replyId || next.whisperTo || (next.command && (current.memoryOnly || /^\s*\//m.test(next.command))));
       return { ...next, memoryOnly };
     });
+  }
+
+  function chooseWhisper(ids?: readonly string[]) {
+    assertCurrent();
+    if (!draftKey || !seat?.active) return;
+    // Ending a whisper also discards any unsent text. It must never migrate to public chat.
+    if (!ids) {
+      if (whisperTo) setDraft(empty);
+      return;
+    }
+    updateComposer({ whisperTo: [...new Set(ids)] });
   }
 
   function assertCurrent() {
@@ -91,8 +107,8 @@ export function useTableChat(options: TableChatOptions) {
   function clearSubmitted() {
     if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
     setDraft((value) => {
-      if (!sameSeat(value) || value.speakAs !== speakAs) return value;
-      if (value.command === command && value.replyId === replyId) return empty;
+      if (!sameSeat(value) || value.speakAs !== speakAs || value.whisperTo !== whisperTo) return value;
+      if (value.command === command && value.replyId === replyId) return whisperTo ? { ...empty, whisperTo, memoryOnly: true } : empty;
       // Text typed during a delayed send keeps its audience, but a character
       // selection is good for one post only.
       return speakAs ? { ...value, speakAs: undefined } : value;
@@ -159,7 +175,7 @@ export function useTableChat(options: TableChatOptions) {
   async function submitChatCommand(mode?: "inline") {
     assertCurrent();
     if (speaker?.error) return setStatus(speaker.error);
-    if (replyAudience && "error" in replyAudience) return setStatus(replyAudience.error);
+    if (previewAudience && "error" in previewAudience) return setStatus(previewAudience.error);
     const inline = mode === "inline" ? inlinePreview : undefined;
     if (mode === "inline" && !inline) return setStatus("Add one inline roll to a chat message.");
     if (inline && "error" in inline) return setStatus(inline.error);
@@ -174,7 +190,9 @@ export function useTableChat(options: TableChatOptions) {
     if (parsed.kind === "roll") {
       return send("chat-command", { kind: "roll", data: { campaignId, formula: parsed.formula, visibility: parsed.visibility, label: "Table roll" } });
     }
-    const audience = inline?.audience ?? replyAudience ?? commandAudience ?? chatAudience(parsed, snapshotRef.current.members, campaignId, currentUserId);
+    const audience = whisperTo
+      ? chatAudience(parsed, snapshotRef.current.members, campaignId, currentUserId, replyTarget, whisperTo)
+      : previewAudience ?? chatAudience(parsed, snapshotRef.current.members, campaignId, currentUserId);
     if ("error" in audience) return setStatus(audience.error);
     const type = parsed.messageType === "plain" && audience.visibility === "whisper" ? "whisper" : parsed.messageType;
     return send("chat-command", { kind: "chat", data: {
@@ -247,6 +265,7 @@ export function useTableChat(options: TableChatOptions) {
   const rail = {
     command, replyTarget, replyAudience, commandAudience, inlinePreview, savedDiceFormulas, recentDiceCount,
     speakerOptions, speaker, onSpeakAs: (actor) => updateComposer({ speakAs: actor }),
+    whisperTo, onWhisperTo: draftKey && seat?.active ? chooseWhisper : undefined,
     chatDraftStatus: device.status, tableControlsKey: tableControlsKey(seat),
     deckDraftKey: tableDraftKey("deck", seat), tableDraftKey: tableDraftKey("table", seat),
     setCommand: (text) => updateComposer({ command: text }),
@@ -277,12 +296,12 @@ export function useTableChat(options: TableChatOptions) {
 
   function beginChatDraft(mode: "gm" | "emote") {
     requireCampaign();
-    if (command || replyId || speakAs) {
+    if (command || replyId || speakAs || whisperTo) {
       setStatus("Finish your current message or reply before starting a new draft.");
       return;
     }
     const prefix = mode === "gm" ? "/gm " : "/me ";
-    setDraft((value) => sameSeat(value) && (value.command || value.replyId || value.speakAs) ? value : { ...empty, command: prefix, memoryOnly: true });
+    setDraft((value) => sameSeat(value) && (value.command || value.replyId || value.speakAs || value.whisperTo) ? value : { ...empty, command: prefix, memoryOnly: true });
     window.requestAnimationFrame(() => {
       if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
       const box = document.querySelector<HTMLTextAreaElement>(".chat-composer-row textarea:not([inert] *)");

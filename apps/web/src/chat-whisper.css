@@ -1,0 +1,46 @@
+.chat-whisper-dialog {
+  width: min(460px, calc(100vw - 20px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  padding: var(--space-4);
+  color: var(--paper);
+  background: var(--surface-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-3);
+  overflow: auto;
+}
+.chat-whisper-dialog[open] { display: flex; flex-direction: column; gap: var(--space-2); }
+.chat-whisper-dialog::backdrop { background: color-mix(in srgb, var(--color-black) 66%, transparent); }
+.chat-whisper-dialog :is(header, h2, footer) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.chat-whisper-dialog header { justify-content: space-between; }
+.chat-whisper-dialog h2 { margin: 0; font: 700 var(--type-title)/1.2 var(--font-display); }
+.chat-whisper-dialog p { margin: 0; font-size: var(--type-small); line-height: 1.45; color: var(--muted); }
+.chat-whisper-dialog footer { justify-content: flex-end; }
+.chat-whisper-dialog button { min-height: 44px; }
+.chat-whisper-selected { display: block; max-height: 4em; overflow: auto; overflow-wrap: anywhere; color: var(--accent-strong); }
+.chat-whisper-choices {
+  min-height: 48px;
+  max-height: 40dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--line-strong);
+}
+.chat-whisper-choices label {
+  display: flex;
+  min-height: 44px;
+  padding: var(--space-2);
+  align-items: center;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+  color: var(--paper);
+  font-size: var(--type-body);
+  cursor: pointer;
+}
+.chat-whisper-choices label:has(:checked) { background: var(--accent-soft); }
+.chat-whisper-choices input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }

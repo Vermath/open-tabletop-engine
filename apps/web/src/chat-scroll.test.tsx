@@ -9,6 +9,7 @@ const hooks = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0, changed: f
 vi.mock("react", async () => ({
   ...await vi.importActual<typeof import("react")>("react"),
   useId: () => "composer",
+  useMemo: (create: () => unknown) => create(),
   useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
   useState: <T,>(initial: T | (() => T)) => {
     const index = hooks.cursor++;

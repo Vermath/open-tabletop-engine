@@ -15,6 +15,15 @@ The same private audience applies to `/me`, `/ooc` and [inline rolls](inline-rol
 
 If someone removes the original message or a recipient loses access, chat keeps your draft and blocks sending. A late response cannot remove the audience from a newer draft. Offline replies keep the chosen user IDs and parent ID in the tab’s outbox. On reconnect the server checks access again. A rejected queued message stays available for review or removal.
 
+## Whisper to a group
+
+In **Live Table → Chat**, choose the lock beside the message box, **Whisper recipients**. Check one or more members, then choose **Use recipients**. Review the names at the message box before sending. People with the same display name have their account IDs beside their names. The sender, selected recipients and **chat moderators** can read the message, its recipient list and any linked inline roll.
+
+- Your selection stays active for the next message in this tab. Use ordinary text, `/me`, `/ooc` or `[[1d20]]` with **Roll and send**. A character chosen through **Speak as** still applies to one message. For a one-off whisper from public chat, use `/w "Name" message`.
+- A private reply can go to fewer people from the original message. If a recipient loses access, sending stops for the whole group. Reopen **Whisper recipients**, uncheck unavailable members and review the new list.
+- Choose **End whisper** to return to public chat or use a separate roll command, macro or audience. If there is unsent text, choose **Keep whisper** or **Discard and end**. The private text never moves into a public draft.
+- The selection and unsent text disappear on reload or when leaving the seat. A message explicitly sent while offline retains its recipient IDs in the tab outbox for retry. The server checks membership and chat access before saving the message and roll together.
+
 ## Speak as a character
 
 In **Live Table → Chat**, choose the masks button **Speak as a character** beside the message box. Pick one of your characters. GMs and assistant GMs can also choose unassigned characters. Another player's character stays under their control, even if they share a sheet with you.

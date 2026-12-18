@@ -30,12 +30,13 @@ export interface ChatDraft {
   command: string;
   replyId: string;
   speakAs?: ChatSpeaker;
+  whisperTo?: readonly string[];
   memoryOnly?: boolean;
 }
 
 // Never restore a reply without its audience, or resolve an old whisper against a new roster.
 export function plainDraft(draft: ChatDraft) {
-  if (draft.memoryOnly || draft.speakAs || draft.replyId !== "" || typeof draft.command !== "string" || !draft.command.trim()
+  if (draft.memoryOnly || draft.speakAs || draft.whisperTo !== undefined || draft.replyId !== "" || typeof draft.command !== "string" || !draft.command.trim()
     || draft.command.length > 4096 || /^\s*\//m.test(draft.command)) return;
   return { campaignId: draft.campaignId, currentUserId: draft.currentUserId, command: draft.command, replyId: "" };
 }

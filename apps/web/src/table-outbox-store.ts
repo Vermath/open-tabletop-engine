@@ -28,9 +28,14 @@ function validPost(value: unknown, campaignId: string, userId: string): value is
   if (entry.kind !== "chat") return false;
   if (entry.data.speakAs !== undefined && !isChatSpeaker(entry.data.speakAs)) return false;
   if (entry.data.inlineRoll !== undefined && entry.data.inlineRoll !== true) return false;
-  return typeof entry.data.body === "string" && ["plain", "emote", "gm", "ooc", "whisper"].includes(entry.data.type) &&
-    Array.isArray(entry.data.recipientUserIds) && entry.data.recipientUserIds.every((id) => typeof id === "string") &&
-    (visibility !== "whisper" || entry.data.recipientUserIds.length > 0);
+  const { body, type, recipientUserIds } = entry.data;
+  if (typeof body !== "string" || !["plain", "emote", "gm", "ooc", "whisper"].includes(type) || !Array.isArray(recipientUserIds)) return false;
+  // An emote or OOC post can be a group whisper. Never load a contradictory
+  // audience and let a retry silently lose the original recipient list.
+  if (type === "gm" && visibility !== "gm_only") return false;
+  if (visibility !== "whisper") return type !== "whisper" && recipientUserIds.length === 0;
+  return recipientUserIds.length > 0 && recipientUserIds.every((id) =>
+    typeof id === "string" && id.length > 0 && id === id.trim() && id !== userId);
 }
 
 export function loadOutbox(campaignId: string, userId: string): PendingPost[] {

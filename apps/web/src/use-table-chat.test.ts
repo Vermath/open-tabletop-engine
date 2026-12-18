@@ -80,6 +80,91 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("table chat actions", () => {
+  it("keeps a selected group in this tab across sends without restoring it or its text", async () => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    const group = { visibility: "whisper", recipientUserIds: ["bird", "owl"] };
+    t.draft("A saved public idea").onWhisperTo!(["bird", "owl", "owl"]);
+    expect(memory.size).toBe(0);
+    const privateText = t.draft("A private signal [[1d4]]");
+    expect(privateText.commandAudience).toEqual(group);
+    expect(privateText.inlinePreview).toEqual({ audience: group, formula: "1d4" });
+    expect(memory.size).toBe(0);
+    await privateText.onSubmitCommand("inline");
+    expect(t.post.mock.calls[0]![0]).toMatchObject({ kind: "chat", data: {
+      ...group, body: "A private signal [[1d4]]", type: "whisper", inlineRoll: true,
+    } });
+    expect(t.render().rail).toMatchObject({ command: "", commandAudience: group });
+    t.render().beginChatDraft("gm");
+    expect(t.render().rail.command).toBe("");
+    const pending = t.draft("/me lights the lantern").onSubmitCommand();
+    t.draft("Another secret");
+    await pending;
+    expect(t.post.mock.calls[1]![0].data).toMatchObject({ ...group, body: "lights the lantern", type: "emote" });
+    expect(t.render().rail).toMatchObject({ command: "Another secret", commandAudience: group });
+    expect(memory.size).toBe(0);
+    hooks.values.length = 0;
+    expect(t.render().rail.command).toBe("");
+    expect(t.render().rail.whisperTo).toBeUndefined();
+    expect(t.post).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects conflicting commands, a lost recipient and private reply expansion without leaking the draft", async () => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    const recipients = ["owl", "bird"];
+    t.render().rail.onWhisperTo!(recipients);
+    for (const command of ["/gm Hidden", "/w owl Secret", "/roll 1d20", "/gr 1d6", "/macro Secret", "/unknown"]) {
+      const rail = t.draft(command);
+      expect(rail.commandAudience).toHaveProperty("error");
+      await rail.onSubmitCommand();
+      expect(t.render().rail.command).toBe(command);
+    }
+    Object.assign(t.first, { userId: "owl", visibility: "whisper", recipientUserIds: [t.userId] });
+    const expanded = t.draft("A reply", t.first);
+    expect(expanded.replyAudience).toHaveProperty("error");
+    await expanded.onSubmitCommand();
+    expanded.onClearReply();
+    const staged = t.draft("Before losing chat [[1d6]]");
+    t.snapshot().members.find((member) => member.userId === "bird")!.permissions = [];
+    await staged.onSubmitCommand("inline");
+    expect(t.status).toHaveBeenLastCalledWith(expect.stringContaining("chat access"));
+    expect(t.render().rail.whisperTo).toEqual(recipients);
+    expect(t.render().rail.commandAudience).toHaveProperty("error");
+    t.render().rail.onWhisperTo!([]);
+    await t.render().rail.onSubmitCommand();
+    expect(t.post).not.toHaveBeenCalled();
+    expect(t.macroDesk.command).not.toHaveBeenCalled();
+    t.render().rail.onWhisperTo!(["owl"]);
+    await t.draft("A narrower reply", t.first).onSubmitCommand();
+    expect(t.post.mock.calls[0]![0].data).toMatchObject({ visibility: "whisper", recipientUserIds: ["owl"], replyToMessageId: t.first.id });
+    t.draft("Do not publish").onWhisperTo!();
+    expect(t.render().rail.command).toBe("");
+    expect(t.render().rail.whisperTo).toBeUndefined();
+    expect(memory.size).toBe(0);
+    await t.render().rail.onSubmitCommand();
+    expect(t.post).toHaveBeenCalledTimes(1);
+  });
+
+  it("never carries a selected audience to another seat or lets an old send clear a changed group", async () => {
+    deviceStorage();
+    const t = table(false, true);
+    t.render().rail.onWhisperTo!(["owl"]);
+    const pending = t.draft("A private note").onSubmitCommand();
+    t.render().rail.onWhisperTo!(["bird"]);
+    await pending;
+    expect(t.render().rail).toMatchObject({ command: "A private note", whisperTo: ["bird"] });
+    t.selection.current.userId = "owl";
+    expect(t.render().rail.command).toBe("");
+    expect(t.render().rail.whisperTo).toBeUndefined();
+    expect(t.render().rail.onWhisperTo).toBeUndefined();
+    t.selection.current.userId = t.userId;
+    expect(t.render().rail.command).toBe("");
+    expect(t.render().rail.whisperTo).toBeUndefined();
+    t.snapshot().members[0]!.permissions = ["chat.read"];
+    expect(t.render().rail.onWhisperTo).toBeUndefined();
+  });
+
   it("sends the speaker revision once, leaves no character draft on disk and retains a private reply typed in flight", async () => {
     const memory = deviceStorage();
     const t = table(false, true);

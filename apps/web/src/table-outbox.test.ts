@@ -31,6 +31,30 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("table outbox", () => {
+  it("retries a group emote only for the original sender and never widens contradictory stored audiences", async () => {
+    const { instance, state, send } = harness();
+    const tab = instance();
+    const stop = tab.start();
+    const data = { ...whisper.data, type: "emote" as const, recipientUserIds: ["rowan", "fox"] };
+    await tab.post({ kind: "chat", data }, options("group"));
+    stop();
+    const key = [...memory.keys()][0]!;
+    const [stored] = JSON.parse(memory.get(key)!);
+    const broken = [
+      { visibility: "public" }, { visibility: "gm_only" }, { type: "whisper", visibility: "public", recipientUserIds: [] },
+      { recipientUserIds: [] }, { recipientUserIds: ["rowan", "player"] }, { recipientUserIds: ["fox", " "] },
+    ].map((patch, index) => ({ ...stored, ...options("broken-" + index), data: { ...data, ...patch } }));
+    memory.set(key, JSON.stringify([stored, ...broken, { ...stored, userId: "gm" }]));
+    const restored = instance();
+    expect(restored.snapshot().items).toHaveLength(1);
+    state.online = true;
+    send.mockRejectedValueOnce(new Error("A member left the campaign."));
+    await restored.retry();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![0]).toMatchObject({ data, userId: "player", ...options("group") });
+    expect(restored.snapshot()).toMatchObject({ error: "A member left the campaign.", items: [{ data }] });
+  });
+
   it("keeps a queued speaker reference and recipient on reload and stops on a rejected revision", async () => {
     const { instance, state, send } = harness();
     const tab = instance();

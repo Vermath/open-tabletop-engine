@@ -1,9 +1,10 @@
 import { CloudOff, LoaderCircle, Send, X } from "lucide-react";
 import { useRef, useSyncExternalStore } from "react";
+import { whisperNames } from "./chat-recipient.js";
 import type { TableOutbox } from "./table-outbox.js";
 import "./table-outbox.css";
 
-export function TableOutboxStatus({ outbox }: { outbox: TableOutbox }) {
+export function TableOutboxStatus({ outbox, memberNames }: { outbox: TableOutbox; memberNames: ReadonlyMap<string, string> }) {
   const { items, offline, error, persisted, sending } = useSyncExternalStore(outbox.subscribe, outbox.snapshot, outbox.snapshot);
   const dialog = useRef<HTMLDialogElement>(null);
   if (!items.length && !offline) return null;
@@ -25,6 +26,8 @@ export function TableOutboxStatus({ outbox }: { outbox: TableOutbox }) {
             <div>
               <small>{item.kind === "roll" ? "Roll" : item.data.inlineRoll ? "Inline roll" : "Message"}
                 {item.kind === "chat" && item.data.speakAs && " as character"} · {item.data.visibility === "public" ? "Everyone" : item.data.visibility === "whisper" ? "Whisper" : "GM only"} · {new Date(item.queuedAt).toLocaleTimeString()}</small>
+              {item.kind === "chat" && item.data.visibility === "whisper" &&
+                <p>To {whisperNames(item.data.recipientUserIds, memberNames)} · Moderators can read</p>}
               <p>{item.kind === "roll" ? item.data.formula : item.data.body}</p>
             </div>
             <button className="ghost-button small" type="button" disabled={sending === item.idempotencyKey}
