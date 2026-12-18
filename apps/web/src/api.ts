@@ -3414,12 +3414,24 @@ const adminEndpoints = {
 } satisfies Record<keyof AdminSnapshot, string>;
 
 export async function loadAdminSnapshot(options: ApiRequestOptions = {}): Promise<AdminSnapshot> {
+  return readAdminFields(Object.keys(adminEndpoints) as (keyof AdminSnapshot)[], options);
+}
+
+// Queue, retry, cancellation, alert, backup and restore-drill commands can
+// affect job summaries, retention, recovery revisions, audit and metrics.
+// Restore and broader operations always reload the complete report.
+export function loadAdminMaintenance(options: ApiRequestOptions = {}) {
+  return readAdminFields([
+    "jobs", "jobOperations", "storageOperations", "audit", "retentionOperations", "operationsMetrics"
+  ], options);
+}
+
+async function readAdminFields<Key extends keyof AdminSnapshot>(remaining: Key[], options: ApiRequestOptions): Promise<Pick<AdminSnapshot, Key>> {
   options.signal?.throwIfAborted();
   const headers = await sessionHeaders();
   const epoch = getSessionTransportEpoch();
   // Leave connections available for workspace traffic. Each free worker takes
   // the next read immediately, even when a slower diagnostic is still running.
-  const remaining = Object.keys(adminEndpoints) as (keyof AdminSnapshot)[];
   const snapshot: Partial<AdminSnapshot> = {};
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
@@ -3433,7 +3445,14 @@ export async function loadAdminSnapshot(options: ApiRequestOptions = {}): Promis
     for (let key = remaining.shift(); key; key = remaining.shift()) {
       assertCurrent();
       const response = await apiFetch(`${baseUrl}${adminEndpoints[key]}`, { headers, signal });
-      if (!response.ok) throw await apiErrorFromResponse(response);
+      if (!response.ok) {
+        // Aborting a superseded read can interrupt the body after these
+        // headers arrived. Never lose the host's denial in that race.
+        throw await apiErrorFromResponse(response).catch((error) => {
+          if (response.status !== 401 && response.status !== 403) throw error;
+          return new ApiError("Server administration access denied.", response.status, undefined, "");
+        });
+      }
       snapshot[key] = await response.json();
     }
   }
@@ -3442,7 +3461,7 @@ export async function loadAdminSnapshot(options: ApiRequestOptions = {}): Promis
     await Promise.all(Array.from({ length: 4 }, worker));
     assertCurrent();
     // Every required key has resolved. Never publish a partially filled report.
-    return snapshot as AdminSnapshot;
+    return snapshot as Pick<AdminSnapshot, Key>;
   } catch (error) {
     controller.abort(error);
     throw error;

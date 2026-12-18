@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadAdminSnapshot, storeSession, type AdminSnapshot } from "./api.js";
+import { loadAdminMaintenance, loadAdminSnapshot, storeSession, type AdminSnapshot } from "./api.js";
 
 const paths = {
   users: "users",
@@ -54,6 +54,24 @@ function server() {
 }
 
 describe("server administration reads", () => {
+  it("refreshes the six affected maintenance diagnostics together, with ledger and storage in the first wave", async () => {
+    const { reads, waitFor } = server();
+    const published = vi.fn();
+    const result = loadAdminMaintenance().then(published);
+    await waitFor(4);
+    expect(reads.map((read) => read.path)).toEqual([paths.jobs, paths.jobOperations, paths.storageOperations, paths.audit]);
+    for (const read of reads.slice(1)) read.finish(Response.json(read.path));
+    await waitFor(6);
+    for (const read of reads.slice(4)) read.finish(Response.json(read.path));
+    expect(published).not.toHaveBeenCalled();
+    reads[0]!.finish(Response.json(paths.jobs));
+    await result;
+    expect(published).toHaveBeenCalledExactlyOnceWith({
+      jobs: paths.jobs, jobOperations: paths.jobOperations, storageOperations: paths.storageOperations,
+      audit: paths.audit, retentionOperations: paths.retentionOperations, operationsMetrics: paths.operationsMetrics,
+    });
+  });
+
   it("keeps four connections busy as they free up and publishes exactly one complete report", async () => {
     const { reads, waitFor, peak } = server();
     const published = vi.fn();
@@ -71,6 +89,16 @@ describe("server administration reads", () => {
     first.finish(Response.json(first.path));
     await result;
     expect(published).toHaveBeenCalledExactlyOnceWith(paths);
+  });
+
+  it.each([401, 403])("preserves a %s even if a superseding read interrupts its response body", async (status) => {
+    const { reads, waitFor } = server();
+    const result = loadAdminMaintenance();
+    await waitFor(4);
+    const response = new Response(null, { status });
+    vi.spyOn(response, "text").mockRejectedValue(new DOMException("Superseded", "AbortError"));
+    reads[0]!.finish(response);
+    await expect(result).rejects.toMatchObject({ status, message: "Server administration access denied." });
   });
 
   it("propagates an authorization failure and cancels siblings without dispatching the queue", async () => {

@@ -60,6 +60,19 @@ describe("coordinated recovery admin surface", () => {
     expect(failure).not.toContain("Production Readiness");
   });
 
+  it("keeps diagnostics read-only and hides readiness while reconciling or recovering from failure", () => {
+    const report = adminSnapshot();
+    const pending = renderAdmin(report, "checking", "Loading admin operations");
+    const stale = renderAdmin(report, "checking", "Admin refresh failed. Server unavailable.");
+    for (const html of [pending, stale]) {
+      expect(html).not.toContain("Production Readiness");
+      expect(html).toMatch(/<fieldset class="admin-results" disabled=""[^>]*>[\s\S]*?Restore Backup[\s\S]*?<\/fieldset>/);
+    }
+    expect(stale).toContain("Retry admin operations");
+    expect(stale).toContain("Review previous results (out of date)");
+    expect(stale).toContain('role="alert"');
+  });
+
   it("shows exact app-managed snapshot pairing and keeps unpaired legacy backups unrestorable", () => {
     const paired = adminSnapshot();
     paired.storageOperations!.actionRequired = false;

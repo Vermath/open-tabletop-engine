@@ -1,9 +1,10 @@
 import { DeferredPanel, LazyAdminPanel } from "./deferred-panels.js";
 import type { EmailOutboxMessage, OrganizationMemberRole, OrganizationWorkspace } from "@open-tabletop/core";
 import { useEffect, useRef, useState } from "react";
-import { apiGet, createAdminScimGroupRoleMapping, deleteAdminScimGroupRoleMapping, getSessionTransportEpoch, loadAdminSnapshot, loadOrganizationMembers, removeOrganizationMember, updateOrganizationMemberRole, updateWorkspaceDefaults, upsertOrganizationMember, type AdminPluginReviewInfo, type AdminScimGroupRoleMapping, type AdminScimGroupRoleMappingInput, type AdminSessionInfo, type AdminSnapshot, type AdminUserInfo, type OrganizationMemberInfo, type PluginReviewStatus, type Snapshot } from "./api.js";
+import { ApiError, apiGet, createAdminScimGroupRoleMapping, deleteAdminScimGroupRoleMapping, getSessionTransportEpoch, loadAdminMaintenance, loadAdminSnapshot, loadOrganizationMembers, removeOrganizationMember, updateOrganizationMemberRole, updateWorkspaceDefaults, upsertOrganizationMember, type AdminPluginReviewInfo, type AdminScimGroupRoleMapping, type AdminScimGroupRoleMappingInput, type AdminSessionInfo, type AdminSnapshot, type AdminUserInfo, type OrganizationMemberInfo, type PluginReviewStatus, type Snapshot } from "./api.js";
 import { type WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { scimMappingLabel } from "./admin-panel-utils.js";
+import { applyConfirmedJob, type AdminRefresh } from "./admin-maintenance.js";
 import { cleanupAdminStoredAssets, migrateAdminStoredAssets, purgeAdminAssetCdnCache, quarantineAdminAssetIntegrityFailures } from "./admin-asset-client.js";
 import { failStaleAdminAiThreads, failStaleAdminAiToolCalls, rejectStaleAdminAiProposals, retryAdminAiToolCall as requestRetryAdminAiToolCall } from "./admin-ai-client.js";
 import { issueAdminPasswordReset as requestAdminPasswordReset, pruneExpiredPasswordResets as requestPruneExpiredPasswordResets, retryAdminEmail as requestRetryAdminEmail, retryAllAdminEmails as requestRetryAllAdminEmails, revokeAdminRiskSessions as requestRevokeAdminRiskSessions, revokeAdminSession as requestRevokeAdminSession, revokeAdminUserSessions as requestRevokeAdminUserSessions, updateAdminUser } from "./admin-identity-client.js";
@@ -37,13 +38,20 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
   const hasAccess = snapshot.session?.serverAdmin && snapshot.session.user.id === currentUserId;
   const scope = JSON.stringify([epoch, organizationId, campaignId, currentUserId]);
   const readVersion = useRef(0);
+  const completeScope = useRef<string | undefined>(undefined);
+  const maintenanceRead = useRef<AbortController | undefined>(undefined);
   const [report, setAdminSnapshot] = useState<{ scope: string; data: AdminSnapshot }>();
   const adminSnapshot = hasAccess && report?.scope === scope ? report.data : undefined;
   const [adminStatus, setAdminStatus] = useState("Admin idle");
-  const registryRevision = adminSnapshot?.pluginOperations.registryRevision ?? adminSnapshot?.pluginReviews.registryRevision;
+  const [refreshMessage, setRefreshMessage] = useState<string>();
+  const registryRevision = refreshMessage ? undefined : adminSnapshot?.pluginOperations.registryRevision ?? adminSnapshot?.pluginReviews.registryRevision;
 
   function clearAdminSnapshot() {
     readVersion.current++;
+    completeScope.current = undefined;
+    maintenanceRead.current?.abort();
+    maintenanceRead.current = undefined;
+    setRefreshMessage(undefined);
     setAdminSnapshot(undefined);
   }
 
@@ -65,30 +73,56 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
 
   // A manual refresh and a post-command read can overlap. Only the newest
   // complete report for this session can update the panel or its sync badge.
-  async function readAdmin(request: WorkspaceBoundRequest) {
+  async function readAdmin(request: WorkspaceBoundRequest, maintenance = false) {
     const version = ++readVersion.current;
+    setRefreshMessage("Loading admin operations");
+    // A later maintenance read covers all the same diagnostics. Cancel only
+    // superseded reads, never a mutation or a full post-command reload.
+    maintenanceRead.current?.abort();
+    maintenanceRead.current = maintenance ? request.controller : undefined;
+    if (!maintenance) completeScope.current = undefined;
     try {
-      const data = await loadAdminSnapshot({ signal: request.controller.signal });
-      return { version, data };
+      if (maintenance) {
+        const changes = await loadAdminMaintenance({ signal: request.controller.signal });
+        return { version, changes };
+      }
+      return { version, data: await loadAdminSnapshot({ signal: request.controller.signal }) };
     } catch (error) {
-      if (version === readVersion.current && !request.controller.signal.aborted && currentAdmin()) {
-        clearAdminSnapshot();
-        setAdminStatus(`Admin refresh failed. ${error instanceof Error ? error.message : String(error)}`);
+      // A denial invalidates this seat even if another read overtook it.
+      // A new session or organization is isolated by currentAdmin().
+      const denied = error instanceof ApiError && (error.status === 401 || error.status === 403);
+      if (currentAdmin() && (denied || (version === readVersion.current && !request.controller.signal.aborted))) {
+        completeScope.current = undefined;
+        if (denied) clearAdminSnapshot();
+        const retained = adminSnapshot && !denied ? " Previous results are out of date and read-only." : "";
+        setRefreshMessage(`Admin refresh failed. ${error instanceof Error ? error.message : String(error)}${retained}`);
       }
       throw error;
+    } finally {
+      if (maintenanceRead.current === request.controller) maintenanceRead.current = undefined;
     }
   }
 
-  async function refreshAdmin() {
+  function publishAdmin(read: Awaited<ReturnType<typeof readAdmin>>, status: string) {
+    if (!currentAdmin() || read.version !== readVersion.current) return;
+    if (read.data) setAdminSnapshot({ scope, data: read.data });
+    else setAdminSnapshot((previous) => previous?.scope === scope
+      ? { scope, data: { ...previous.data, ...read.changes } } : previous);
+    completeScope.current = scope;
+    setRefreshMessage(undefined);
+    setAdminStatus(status);
+  }
+
+  async function refreshAdmin(update?: AdminRefresh) {
     if (!currentAdmin()) return;
-    setAdminStatus("Loading admin operations");
+    const maintenance = !!update && !!adminSnapshot && completeScope.current === scope;
+    if (typeof update === "object") {
+      setAdminSnapshot((previous) => previous?.scope === scope
+        ? { scope, data: applyConfirmedJob(previous.data, update) } : previous);
+    }
     await runWorkspaceBoundAction(
-      readAdmin,
-      ({ version, data }) => {
-        if (!currentAdmin() || version !== readVersion.current) return;
-        setAdminSnapshot({ scope, data });
-        setAdminStatus("Admin operations synced");
-      }
+      (request) => readAdmin(request, maintenance),
+      (read) => publishAdmin(read, "Admin operations synced")
     );
   }
 
@@ -101,10 +135,7 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
       },
       async ({ result, admin }, request) => {
         if (!currentAdmin()) return;
-        if (admin.version === readVersion.current) {
-          setAdminSnapshot({ scope, data: admin.data });
-          setAdminStatus(successMessage(result));
-        }
+        publishAdmin(admin, successMessage(result));
         if (options.refreshWorkspace) await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       }
     );
@@ -374,7 +405,7 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
         organizationMembers={snapshot.organizationMembers}
         currentUserId={currentUserId}
         workspaceKey={`${campaignId}:${currentUserId}`}
-        status={adminStatus}
+        status={refreshMessage ?? adminStatus}
         onRefresh={refreshAdmin}
         onDisableUser={disableAdminUser}
         onEnableUser={enableAdminUser}
@@ -406,5 +437,6 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
     </DeferredPanel>
   ) : null;
 
-  return { adminPanel, adminSynced: Boolean(adminSnapshot), registryRevision, clearAdminState, clearAdminSnapshot };
+  const adminSynced = Boolean(adminSnapshot) && !refreshMessage;
+  return { adminPanel, adminSynced, registryRevision, clearAdminState, clearAdminSnapshot };
 }

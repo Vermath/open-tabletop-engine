@@ -2110,6 +2110,10 @@ a[href]:focus-visible,
   padding-bottom: 26px;
 }
 
+.admin-results {
+  display: contents;
+}
+
 .admin-status {
   padding: 9px 10px;
   border: 1px solid var(--line);
