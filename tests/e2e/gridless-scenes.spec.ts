@@ -34,11 +34,25 @@ test("GM creates, reloads, and plays on gridless and square scenes", async ({ pa
   await expect(form.locator(".scene-size-presets")).toHaveCount(0);
   await expect(form.getByRole("note").filter({ hasText: "Distance, reach, and area placement" })).toContainText("Distance, reach, and area placement require a manual ruling");
   await form.locator('input[type="checkbox"]').check();
-  const gridlessCreate = page.waitForResponse((response) => response.request().method() === "POST" && /\/campaigns\/camp_demo\/scenes$/.test(response.url()));
-  await form.getByRole("button", { name: "Add Scene" }).click();
-  const gridlessResponse = await gridlessCreate;
-  expect(gridlessResponse.status()).toBe(200);
-  expect((await gridlessResponse.json() as { active: boolean }).active).toBe(true);
+  // A reload before the reconciling snapshot arrives must keep the scene
+  // returned by POST, even when a different map was active at creation.
+  const snapshot = /\/api\/v1\/campaigns\/camp_demo\/snapshot/;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(snapshot, async (route) => { await pending; await route.continue(); });
+  try {
+    const gridlessCreate = page.waitForResponse((response) => response.request().method() === "POST" && /\/campaigns\/camp_demo\/scenes$/.test(response.url()));
+    await form.getByRole("button", { name: "Add Scene" }).click();
+    const gridlessResponse = await gridlessCreate;
+    expect(gridlessResponse.status()).toBe(200);
+    const gridless = await gridlessResponse.json() as Scene;
+    expect(gridless).toMatchObject({ active: true, gridType: "gridless" });
+    await expect(page).toHaveURL((url) => url.hash === "#/c/camp_demo/manage/" + gridless.id);
+    await expect(panel.getByRole("form", { name: "Edit scene Gridless E2E Field" })).toBeVisible();
+  } finally {
+    release();
+    await page.unroute(snapshot);
+  }
 
   await page.reload();
   panel = await openScenes(page);
@@ -87,7 +101,9 @@ test("GM creates, reloads, and plays on gridless and square scenes", async ({ pa
   await form.getByRole("button", { name: "Add Scene" }).click();
   const squareResponse = await squareCreate;
   expect(squareResponse.status()).toBe(200);
-  expect((await squareResponse.json() as { active: boolean }).active).toBe(true);
+  const square = await squareResponse.json() as Scene;
+  expect(square).toMatchObject({ active: true, gridType: "square" });
+  await expect(page).toHaveURL((url) => url.hash === "#/c/camp_demo/manage/" + square.id);
 
   await page.reload();
   panel = await openScenes(page);
@@ -131,8 +147,10 @@ test("hex calibration, drag, and the sixth movement key share one lattice", asyn
       await calibration.getByRole("spinbutton", { name: label }).fill(value);
     }
     await expect(calibration.getByRole("status")).toContainText("47.5 px");
+    const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith("/scenes/" + scene.id));
     await calibration.getByRole("button", { name: "Apply Pointy-top hex" }).click();
-    await expect(calibration).toBeHidden();
+    expect((await saved).ok()).toBe(true);
+    await expect(calibration).toBeHidden({ timeout: 15_000 });
     const calibrated = await read(scene.id);
     expect(calibrated).toMatchObject({ gridType: "hex-pointy", gridSize: 47.5 });
     expect(calibrated.gridOrigin?.x).toBeCloseTo(40 - 47.5 / 2);

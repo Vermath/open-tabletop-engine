@@ -468,7 +468,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const adventure = useVaultAdventure(playingVault ? selectedScene : undefined, snapshot);
   const sceneLibrary = useSceneLibrary({
     campaignId, sceneId, selectedScene, orderedScenes, accessibleScenes, workspaceMode, selectedWorldId,
-    snapshotRef, runSharedMutation, refresh, hasPermission, setStatus, setSceneId
+    snapshotRef, runSharedMutation, refresh, hasPermission, setStatus, setSceneId, selectCreatedScene
   });
   const {
     visibleScenes, selectedPrepScenes, selectedPrepSceneIds, togglePrepSceneSelection,
@@ -1573,13 +1573,23 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus: blankCanvasDemoOpen ? setQuietStatus : setStatus
   });
 
+  function selectCreatedScene(scene: Scene) {
+    if (!workspaceRequestIsCurrent(scene.campaignId, currentUserId)) return false;
+    // The URL follows the rendered scene. Selecting an unknown id first would
+    // bookmark the previously active scene until the next snapshot arrives.
+    if (!snapshotRef.current.scenes.some((item) => item.id === scene.id)) applySceneToSnapshot(scene);
+    if (realtimeSelectionRef.current.sceneId !== sceneId || sceneSwitchRef.current || sceneDraftDirtyRef.current) return false;
+    realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: scene.id };
+    setSceneId(scene.id);
+    setSelectedWorldId((world) => worldFilterMatchesScene(scene, world) ? world : "all");
+    return true;
+  }
+
   const { createScene, renderSceneCreation } = useSceneCreation({
     selectedCampaignId: selectedCampaign?.id, sceneId, orderedScenes, snapshotRef, sceneEditDirty,
     requests, refresh, blankCanvasDemoOpen, createDemoScene, setStatus,
     onCreated(scene) {
-      if (blankCanvasDemoOpen) applySceneToSnapshot(scene);
-      setSceneId(scene.id);
-      if (workspaceMode === "prep" || shortPhone) showScene();
+      if (selectCreatedScene(scene) && (workspaceMode === "prep" || shortPhone)) showScene();
     }
   });
 
@@ -1801,6 +1811,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       },
       (scene) => {
         applySceneToSnapshot(scene);
+        if (realtimeSelectionRef.current.sceneId !== scene.id) return;
         setGridCalibrationOpen(false);
         setStatus(`${scene.name} grid calibrated to ${formatNumber(scene.gridSize)} px at ${formatNumber(calibration.gridOrigin.x)}, ${formatNumber(calibration.gridOrigin.y)}`);
       }

@@ -27,7 +27,7 @@ interface SceneEditorOptions {
   snapshotRef: SnapshotUpdates["snapshotRef"];
   requests: Pick<WorkspaceRequests, "beginAppendMutation" | "completeAppendMutation" | "runWorkspaceBoundAction" | "runSharedMutation">;
   refresh: RefreshWorkspace;
-  library: Pick<SceneLibrary, "removeFromSelection" | "runSceneDuplication" | "sceneDuplicationBusy">;
+  library: Pick<SceneLibrary, "removeFromSelection" | "runSceneDuplication" | "sceneDuplicationBusy" | "selectCreatedScene">;
   blankCanvasDemoOpen: boolean;
   sceneMapPreparation: Pick<ReturnType<typeof useSceneMapPreparation>, "review">;
   createDemoScene(input: DemoSceneInput): Scene;
@@ -253,7 +253,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
       );
       const scene = result.scenes[0];
       if (!scene) throw new Error("Scene duplication completed without returning the copied scene.");
-      setSceneId(scene.id);
+      if (!library.selectCreatedScene(scene)) return;
       setSceneDuplicateName(`${scene.name} Copy`);
       setStatus(`${scene.name} duplicated with its scene graph`);
       await refresh(campaignId, scene.id);

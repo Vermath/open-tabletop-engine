@@ -32,7 +32,8 @@ function managerFixture(permissions: PermissionName[], mode: "prep" | "manage" =
       snapshotRef, refresh, hasPermission, setStatus, setSceneId
     };
     const library = useSceneLibrary({
-      ...shared, workspaceMode: mode, selectedWorldId: "world-two", runSharedMutation: requests.runSharedMutation
+      ...shared, workspaceMode: mode, selectedWorldId: "world-two", runSharedMutation: requests.runSharedMutation,
+      selectCreatedScene: vi.fn(() => true)
     });
     const editor = useSceneEditor({
       ...shared, requests, library, blankCanvasDemoOpen: true, sceneMapPreparation: { review: vi.fn() },

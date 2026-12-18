@@ -23,6 +23,7 @@ interface SceneLibraryOptions {
   hasPermission(permission: PermissionName): boolean;
   setStatus(message: string): void;
   setSceneId(id: string): void;
+  selectCreatedScene(scene: Scene): boolean;
 }
 
 type SceneFilterOptions = {
@@ -39,7 +40,7 @@ export type SceneLibrary = ReturnType<typeof useSceneLibrary>;
 export function useSceneLibrary(options: SceneLibraryOptions) {
   const {
     campaignId, sceneId, selectedScene, orderedScenes, accessibleScenes, workspaceMode, selectedWorldId,
-    snapshotRef, runSharedMutation, refresh, hasPermission, setStatus, setSceneId
+    snapshotRef, runSharedMutation, refresh, hasPermission, setStatus, setSceneId, selectCreatedScene
   } = options;
   const [sceneFolderFilter, setSceneFolderFilter] = useState("all");
   const [sceneSearch, setSceneSearch] = useState("");
@@ -177,10 +178,10 @@ export function useSceneLibrary(options: SceneLibraryOptions) {
         selectedScene?.id,
       );
       const nextScene = result.scenes.at(-1);
+      if (nextScene && !selectCreatedScene(nextScene)) return;
       resetSceneFilters();
       setSelectedPrepSceneIds(result.scenes.map((scene) => scene.id));
       setSceneDuplicationReview(undefined);
-      if (nextScene) setSceneId(nextScene.id);
       setStatus(`Duplicated ${result.plan.counts.scenes} scenes, ${result.plan.counts.tokens} tokens, and ${result.plan.counts.actors} actors atomically`);
       await refresh(campaignId, nextScene?.id ?? selectedScene?.id ?? sceneId);
     });
@@ -281,6 +282,6 @@ export function useSceneLibrary(options: SceneLibraryOptions) {
 
   return {
     visibleScenes, selectedPrepScenes, selectedPrepSceneIds, togglePrepSceneSelection,
-    resetSceneFilters, renderSceneFilters, removeFromSelection, sceneDuplicationBusy, runSceneDuplication
+    resetSceneFilters, renderSceneFilters, removeFromSelection, sceneDuplicationBusy, runSceneDuplication, selectCreatedScene
   };
 }
