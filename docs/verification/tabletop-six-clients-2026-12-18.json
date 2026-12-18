@@ -1,0 +1,140 @@
+[
+  {
+    "revision": "9ac070e",
+    "fixture": {
+      "scenes": 100,
+      "actors": 200,
+      "chatMessages": 2001,
+      "rolls": 2000,
+      "activeSceneTokens": 50,
+      "publicActiveSceneTokens": 49
+    },
+    "run": {
+      "clients": 6,
+      "node": "v24.22.3",
+      "browser": "153.0.8010.12",
+      "headless": true,
+      "mode": "sustained_local_evidence",
+      "trace": "off",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "actualActivePlayMs": 184029,
+      "completedRounds": 20
+    },
+    "recovery": {
+      "status": "all acknowledged commands survived crash; stored retries and automatic outbox recovery produced no duplicates",
+      "commands": 243,
+      "acknowledged": 242
+    },
+    "timings": {
+      "remoteChatVisibility": {
+        "targetP95Ms": 250,
+        "count": 600,
+        "p50Ms": 287.099853515625,
+        "p95Ms": 485.599853515625,
+        "maxMs": 1090.60009765625,
+        "withinTarget": false,
+        "aboveTarget": 380
+      },
+      "remoteTokenVisibility": {
+        "targetP95Ms": 250,
+        "count": 600,
+        "p50Ms": 153.199951171875,
+        "p95Ms": 284.699951171875,
+        "maxMs": 565.500244140625,
+        "withinTarget": false,
+        "aboveTarget": 52
+      },
+      "pointerPanFrameIntervals": {
+        "targetP95Ms": 33.3,
+        "count": 233,
+        "p50Ms": 16.70000000001164,
+        "p95Ms": 49.89999999999418,
+        "maxMs": 183.29999999998836,
+        "withinTarget": false,
+        "aboveTarget": 36
+      },
+      "pointerDragFrameIntervals": {
+        "targetP95Ms": 33.3,
+        "count": 290,
+        "p50Ms": 16.699999999982538,
+        "p95Ms": 16.800000000017462,
+        "maxMs": 133.39999999999418,
+        "withinTarget": true,
+        "aboveTarget": 8
+      }
+    },
+    "timingStatus": "failed"
+  },
+  {
+    "revision": "f313e24",
+    "fixture": {
+      "scenes": 100,
+      "actors": 200,
+      "chatMessages": 2001,
+      "rolls": 2000,
+      "activeSceneTokens": 50,
+      "publicActiveSceneTokens": 49
+    },
+    "run": {
+      "clients": 6,
+      "node": "v24.22.3",
+      "browser": "153.0.8010.12",
+      "headless": true,
+      "mode": "sustained_local_evidence",
+      "trace": "off",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "actualActivePlayMs": 183868,
+      "completedRounds": 33
+    },
+    "recovery": {
+      "status": "all acknowledged commands survived crash; stored retries and automatic outbox recovery produced no duplicates",
+      "commands": 399,
+      "acknowledged": 398
+    },
+    "timings": {
+      "remoteChatVisibility": {
+        "targetP95Ms": 250,
+        "count": 990,
+        "p50Ms": 114.7001953125,
+        "p95Ms": 232.89990234375,
+        "maxMs": 719.199951171875,
+        "withinTarget": true,
+        "aboveTarget": 35
+      },
+      "remoteTokenVisibility": {
+        "targetP95Ms": 250,
+        "count": 990,
+        "p50Ms": 60.099853515625,
+        "p95Ms": 127.300048828125,
+        "maxMs": 341.300048828125,
+        "withinTarget": true,
+        "aboveTarget": 2
+      },
+      "pointerPanFrameIntervals": {
+        "targetP95Ms": 33.3,
+        "count": 299,
+        "p50Ms": 16.699999999982538,
+        "p95Ms": 16.800000000017462,
+        "maxMs": 50,
+        "withinTarget": true,
+        "aboveTarget": 4
+      },
+      "pointerDragFrameIntervals": {
+        "targetP95Ms": 33.3,
+        "count": 265,
+        "p50Ms": 16.699999999982538,
+        "p95Ms": 16.79999999998836,
+        "maxMs": 349.9000000000233,
+        "withinTarget": true,
+        "aboveTarget": 6
+      }
+    },
+    "timingStatus": "passed"
+  }
+]

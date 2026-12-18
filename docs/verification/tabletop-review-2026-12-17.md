@@ -75,6 +75,27 @@ The visibility comparison checked 60 response pairs across scene and viewer chan
 
 In the same two builds used for sign-in, the main web component fell from 11,136 to 4,478 lines, the API entry point from 29,242 to 22,921 and the central stylesheet from 17,385 to 15,084. The repository grew overall. Feature modules, tests and guides account for much of the added code.
 
+## Six browsers and a host restart
+
+The live test passed all four performance targets at `f313e24`. The comparison starts at `9ac070e`, an earlier build on this branch. Both runs used six password-authenticated Chromium contexts on one Linux machine with a four-CPU quota. Each loaded a 4,096 × 3,072 map, 50 pieces (49 public), 100 scenes, 200 actors and a history of 2,001 messages and 2,000 rolls. Each seat displayed up to 200 messages.
+
+| Measurement | Target p95 | Earlier p95 | Updated p95 | Updated median | Updated maximum |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chat visible on another seat | 250 ms | 485.6 ms | 232.9 ms | 114.7 ms | 719.2 ms |
+| Token move visible on another seat | 250 ms | 284.7 ms | 127.3 ms | 60.1 ms | 341.3 ms |
+| Frame interval during pan | 33.3 ms | 49.9 ms | 16.8 ms | 16.7 ms | 50.0 ms |
+| Frame interval during token drag | 33.3 ms | 16.8 ms | 16.8 ms | 16.7 ms | 349.9 ms |
+
+The earlier run finished 20 rounds in 184.0 seconds. The updated run finished 33 in 183.9 seconds. In every round, each seat sent a message and moved a token. The other five browsers measured from keypress to the first animation frame with the result in view. That gave 600 observations per action in the earlier run and 990 in the updated run. Of those 990, 35 chat observations and two movement observations took over 250 ms. Both sets of five-second pointer gestures ran separately while the other five seats stayed connected.
+
+Both runs reconnected an offline seat, killed the API process and restarted it from SQLite. In the updated run all 398 acknowledged commands survived. One more message lost its successful response on purpose. The sending browser retried it automatically and the database contained one copy. There were no duplicate writes.
+
+Several changes contributed. Chat keeps existing rows and follows a live conversation before paint. The adventure guide no longer makes the browser search the whole workspace on each message. The connection light stops animating after it connects. Unchanged presence, actor and scene data trigger less rendering. The server reuses unchanged parts of its SQLite record index.
+
+A separate 4,475-record comparison from `a608d1b` to `78062a1` measured elapsed time to prepare writes over 48 alternating edits, excluding database I/O. The median fell from 6.20 to 3.90 ms. Building the index for a first bulk insertion rose from 34.42 to 66.27 ms. Checking property descriptors on first capture keeps values read through getters out of the reuse path.
+
+These [run summaries](tabletop-six-clients-2026-12-18.json) use nearest-rank percentiles with profiling and tracing disabled. They measure browser layout and local delivery. Physical displays, a wide-area network, more concurrent tables and other platforms can produce different results.
+
 ## Repeat the checks
 
 Install Playwright Chromium and use disposable stores. `pnpm sample:check` builds a dedicated sample, pairs separate GM and player profiles and compares the same player across two profiles. Check a remembered camera, a sent message, a saved private note and an unfinished draft. Run the checks from the repository root.
@@ -83,6 +104,7 @@ Install Playwright Chromium and use disposable stores. `pnpm sample:check` build
 pnpm check
 pnpm sample:check
 pnpm e2e:web-build
+pnpm exec playwright test -c playwright.multiplayer.config.ts --workers=1
 pnpm exec playwright test --workers=1 tests/e2e/personal-notebook.spec.ts \
   tests/e2e/device-storage.spec.ts tests/e2e/table-choices.spec.ts \
   tests/e2e/two-floor-encounter.spec.ts tests/e2e/session-replay.spec.ts
