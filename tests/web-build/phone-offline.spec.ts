@@ -106,7 +106,23 @@ test("manual sheet changes protect a newer copy and report a blocked offline rem
   await context.setOffline(true);
   try {
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Valen · revised" })).toBeVisible();
+    const title = page.getByRole("heading", { name: "Valen · revised" });
+    await expect(title).toBeVisible();
+    const latest = await page.evaluate((key) => {
+      const raw = JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), tags: ["Concentrating"] });
+      localStorage.setItem(key, raw);
+      return raw;
+    }, key);
+    const message = page.getByLabel("Message to everyone");
+    await message.fill("Keep me in this field");
+    await page.getByRole("button", { name: "Queue", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("saved sheet changed");
+    await expect(message).toHaveValue("Keep me in this field");
+    await page.getByRole("button", { name: /Queue Strength check/ }).click();
+    await expect(page.getByRole("heading", { name: "Outbox · 0 queued" })).toBeVisible();
+    await page.reload();
+    await expect(title).toBeVisible();
+    await expect(page.getByText("Concentrating", { exact: true })).toBeVisible();
     await page.evaluate((key) => {
       const original = Storage.prototype.removeItem;
       Storage.prototype.removeItem = function (name: string) {
@@ -117,7 +133,7 @@ test("manual sheet changes protect a newer copy and report a blocked offline rem
     const remove = page.getByRole("button", { name: "Remove offline sheet" });
     await remove.press("Enter");
     await expect(page.getByRole("alert")).toContainText("Couldn’t remove this copy");
-    expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(newer);
+    expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(latest);
     await remove.press("Enter");
     await expect(page.getByRole("heading", { name: "Waiting for the table" })).toBeFocused();
     expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBeNull();

@@ -6,7 +6,7 @@ import "./design-tokens.css";
 import "./offline.css";
 import { NotebookEditor } from "./personal-notebook-editor.js";
 import { forgetOfflineNotebook, readOfflineNotebook } from "./offline-notebook.js";
-import { clearOfflineSheet, readOfflineSheet, type OfflineSheet } from "./offline-sheet.js";
+import { clearOfflineSheet, isCurrentOfflineSheet, readOfflineSheet, type OfflineSheet } from "./offline-sheet.js";
 import { useFocusAfterRender } from "./use-focus-after-render.js";
 import { loadOutbox, outboxLimit, storeOutbox, type OutboundAction, type PendingPost } from "./table-outbox-store.js";
 
@@ -54,9 +54,9 @@ function OfflineApp() {
       </section>}
       {error && <p role="alert">{error}</p>}
       {card ? <>
-        <Character key={card.userId + card.campaignId + card.actorId + card.savedAt} card={card} onCount={setQueued} />
+        <Character key={JSON.stringify([card.userId, card.campaignId, card.actorId, card.savedAt])} card={card} onCount={setQueued} />
         <footer>
-          <span>Removing the sheet leaves queued actions in this tab.</span>
+          <span>Copy unfinished text first. Removing the sheet leaves queued actions in this tab.</span>
           <button type="button" onClick={() => {
             if (!clearOfflineSheet(card)) return setSheetError(true);
             setSheetError(false);
@@ -84,9 +84,8 @@ function Character({ card, onCount }: { card: OfflineSheet; onCount(n: number): 
   const [filter, setFilter] = useState("");
   useEffect(() => onCount(items.length), [onCount, items.length]);
   function save(posts: PendingPost[]) {
-    const current = readOfflineSheet();
-    if (!current || current.userId !== userId || current.campaignId !== campaignId || current.savedAt !== card.savedAt) {
-      setError("This copy changed. Reopen the sheet to continue.");
+    if (!isCurrentOfflineSheet(card)) {
+      setError("The saved sheet changed or could not be read. Copy unfinished text before reopening it.");
       return false;
     }
     if (posts.length > outboxLimit) {

@@ -72,6 +72,11 @@ function matchesSheet(expected?: OfflineSheet) {
   return value !== null && JSON.stringify(JSON.parse(value)) === JSON.stringify(expected);
 }
 
+export function isCurrentOfflineSheet(expected: OfflineSheet) {
+  try { return activeOfflineUser(expected.userId) && matchesSheet(expected); }
+  catch { return false; }
+}
+
 export function saveOfflineSheet(card: OfflineSheet, expected?: OfflineSheet) {
   try {
     if (!validSheet(card) || !activeOfflineUser(card.userId) || (expected && expected.userId !== card.userId)) return false;
@@ -97,7 +102,7 @@ export function readOfflineSheet(): OfflineSheet | undefined {
  * always attempt removal, even if the browser has blocked reads. */
 export function clearOfflineSheet(expected?: OfflineSheet) {
   try {
-    if (expected && (!activeOfflineUser(expected.userId) || !matchesSheet(expected))) return false;
+    if (expected && !isCurrentOfflineSheet(expected)) return false;
     localStorage.removeItem(key);
     return localStorage.getItem(key) === null;
   } catch { return false; }

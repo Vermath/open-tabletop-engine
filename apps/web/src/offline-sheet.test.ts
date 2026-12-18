@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { offlineFiles, staticImports } from "../web-bundle.js";
-import { clearOfflineSheet, personalSheet, readOfflineSheet, reconcileOfflineSheet, saveOfflineSheet, type SheetSource } from "./offline-sheet.js";
+import { clearOfflineSheet, isCurrentOfflineSheet, personalSheet, readOfflineSheet, reconcileOfflineSheet, saveOfflineSheet, type SheetSource } from "./offline-sheet.js";
 import { clearSession, storeSession, type SessionLoginInfo } from "./api.js";
 import type { Actor } from "@open-tabletop/core";
 
@@ -54,6 +54,8 @@ describe("offline sheet lifecycle", () => {
     expect(saveOfflineSheet(first)).toBe(true);
     expect(saveOfflineSheet(second, first)).toBe(true);
     // Same actor and timestamp. Comparing just the identity would lose this edit.
+    expect(isCurrentOfflineSheet(first)).toBe(false);
+    expect(isCurrentOfflineSheet(second)).toBe(true);
     expect(saveOfflineSheet(first)).toBe(false);
     expect(saveOfflineSheet(first, first)).toBe(false);
     expect(saveOfflineSheet(replacement, first)).toBe(false);
@@ -81,10 +83,12 @@ describe("offline sheet lifecycle", () => {
     const copy = personalSheet(source)!;
     expect(saveOfflineSheet(copy)).toBe(true);
     local.set("otte:userId", "someone-else");
+    expect(isCurrentOfflineSheet(copy)).toBe(false);
     expect(clearOfflineSheet(copy)).toBe(false);
     expect(saveOfflineSheet({ ...copy, userId: "someone-else" }, copy)).toBe(false);
     expect(local.has("otte:offline-sheet:1")).toBe(true);
     vi.stubGlobal("localStorage", { ...localStorage, getItem() { throw new Error("blocked"); } });
+    expect(isCurrentOfflineSheet(copy)).toBe(false);
     expect(clearOfflineSheet()).toBe(false); // Could not verify, but tried the removal.
     expect(local.has("otte:offline-sheet:1")).toBe(false);
   });
