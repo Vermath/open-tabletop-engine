@@ -22,7 +22,7 @@ If you host a table, let players know before a planned role change or before you
 
 | What you do | Where it lives | What happens next |
 | --- | --- | --- |
-| Write in My notes | Browser storage for this campaign seat | Reopen on this device. Follow links only while the linked records are visible to you. |
+| Write in My notes | Browser storage for this campaign seat | Reopen on this device. A link to a hidden record retains its ID. Its title and navigation return when that record becomes visible to you again. |
 | Edit **Token settings → Shared token notes** | Browser draft for this seat and token. If storage fails or another tab changes the draft, copy your text before reloading, leaving the campaign or signing out. | **Save token notes** shares the text with table members who can see the token. The projector omits notes. Leaving the field keeps the draft private. |
 | Prepare session highlights | This browser, separately for public and GM drafts | Saving one recap to the journal leaves the other draft alone. [Review the other draft](session-highlights.md#make-a-recap) if storage fails. |
 | Start a campaign | This browser, for your account, organization and starting campaign | Resume within seven days. After creation, matching progress can also be resumed in the new campaign. One-time invite links are excluded. |
@@ -62,6 +62,8 @@ In **Prep → Compendium**, the builders keep new entries separate from changes 
 2. Reopen the root address of the table while offline. Choose **My notes**. The shortcut opens your existing device notebook. You can keep editing, search, check off tasks and download a backup. Return to the live table to follow links.
 3. Choose **Remove shortcut** to hide it from the offline screen. Signing out also removes the shortcut. The writing stays in the browser unless you clear it. Only one notebook has an offline shortcut at a time.
 
+If another tab removes or switches the shortcut while an offline draft cannot save, **Unsaved draft** lets you copy the text or choose **Save draft file**. This screen cannot update the saved notebook. **Discard and close**, reloading or signing out closes the draft. Save a copy first.
+
 An offline sheet is separate and optional. On a character you own, choose **Stats → Offline sheet → Save sheet offline** for a read-only reference. This browser keeps one sheet at a time. The sheet remains readable in this browser profile until you remove it or sign out. Updating or replacing the sheet requires a connection. Use **Remove copy** in the same panel or **Remove offline sheet** while offline. If the copy changed, review the latest sheet before trying again. The offline client caches its code, public artwork used by the client and fonts. It never caches authenticated API responses.
 
 ## Review a pending message or roll
@@ -79,7 +81,7 @@ Open **Chat → Outbox** in the tab that sent it. Up to 50 actions wait in order
 - **Manage → Account → On this device** shows the size of each local category for your current seat. **Clear** opens a review beside that category. Save unfinished work first. **Cancel** or Escape returns to the category without clearing it. Escape again closes the panel.
 - **Clear from device** checks for changed, added or missing records before removing the reviewed copies. If the data changed or the browser removed only some records, cancel to see what remains. Clearing leaves campaign data, profile preferences, the offline sheet and downloaded files intact. Reload open tables after clearing. If the browser blocks access, check site permissions and choose **Refresh**.
 - Where supported, **Ask browser to keep data** requests persistent storage for all tables and accounts on this site in this browser profile. It can reduce automatic removal when disk space is low. The browser may decline. Clearing site data still erases your local copies, and a full device can still prevent saves.
-- **My notes → Files → Use session only** removes the saved notebook after confirmation. This choice is remembered. Writing then lasts only until reload, sign-out or closing the tab. This switch applies only to My notes.
+- **My notes → Files → Use session only** removes the saved notebook after confirmation. If the browser can store this choice, it applies on future visits. Writing then lasts only until reload, sign-out or closing the tab. This switch applies only to My notes.
 - Browser storage is unencrypted. Anyone who uses your browser profile could inspect it. Use a separate profile on shared computers. Private browsing, browser cleanup, changing to a different host address or a newly issued seat can make local work unavailable. Neither a campaign archive nor the host's backups contain these personal device copies.
 - If the browser blocks a save or another tab edits the notebook, keep the editor open. **Save draft file** downloads your current writing. [Compare the drafts or retry autosave](table-tools.md#recovering-a-personal-draft) before continuing. A browser cannot guarantee recovery after storage eviction.
 - The disposable **pnpm sample** server creates fresh seats on every run. Export anything you want to keep before stopping it.
