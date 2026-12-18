@@ -68,6 +68,12 @@ Enter `1d20+5` in the **Chat** dice tray and open **Odds**. At a target of **15*
 
 The [dice odds guide](./dice-odds.md) explains comparisons, exact totals and supported formulas. Close the dialog to leave your tray unchanged, or use a formula in the tray and roll separately.
 
+## Change the mood
+
+Open **Soundboard** and use the headphones beside **Fireside** to listen privately. Choose the cue’s play button to bring harp music and a crackling fire to the whole table. No files or links are required. Use **Stop all** to end playback for everyone.
+
+The [soundboard guide](./soundboard.md) explains how to save a cue that changes the scene and weather, add your own tracks and advance an ordered playlist.
+
 ## Bookmark and share a view
 
 Use **Back** and **Forward** to revisit a campaign, scene, inspector panel or record. Select a journal title to focus that entry. Bookmark the resulting address to return to it later. Save or discard pending Scene Manager changes before navigating away.

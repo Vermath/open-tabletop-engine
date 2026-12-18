@@ -1,5 +1,7 @@
 # Audio and Video Integrations
 
+For music, effects, scene cues and each listener’s volume controls, see the [soundboard guide](../dogfood/soundboard.md). These features work independently of voice and video calls.
+
 OpenTabletop Engine does not proxy voice or video traffic in v1. Keep realtime tabletop state, dice, chat, assets, AI, plugins, and archives in OpenTabletop, and hand audio/video to a dedicated RTC provider.
 
 There are two ways to do that: share a room link (below), or let the web client embed your provider in a call panel ([Embedded Call Panel](#embedded-call-panel)). Both keep media and provider credentials outside OpenTabletop.

@@ -1,0 +1,24 @@
+# Mark a plan on the map
+
+## Share a route with the party
+
+1. Open **Live Table** and the live map. Players choose **Party sketch**. GMs choose **Drawing** and then **Party · 12s**. Press **D** to open drawing settings from the board.
+2. Pick a colour and tool. **Route** traces your bends and points to the destination. **Arrow** goes straight to a target. **Ring** grows from its centre, **Box** joins opposite corners, and **Ink** follows your hand. **Snap to grid** uses the scene’s calibrated grid.
+3. Close the settings to use the whole map. Drag to draw and release to share. On a keyboard, focus the board, press Enter, move with the arrows and press Enter again. Escape cancels a keyboard stroke. Reopen settings with **D**, or choose **Select** to return to moving tokens.
+
+Each stroke carries your table name. It disappears after 12 seconds and never enters scene history, chat, export or reconnect playback. Sketches use the same short cooldown as reactions. Only viewers with access to the scene and sight of the entire line can receive it. If a mark crosses fog, darkness or a closed roof, try a shorter line entirely inside the visible area.
+
+Use **Reactions and effects** to mute temporary sketches, effects and reactions on your device. Muting or hiding the tab clears current marks. Reduced motion keeps the stroke still until it expires.
+
+## Save a drawing as the GM
+
+In **Prep** or **Live Table**, choose **Drawing**. **Save to map** is the default. Select **GM only** for secrets before drawing. Public drawings are shared scene annotations, so avoid spelling out hidden details in a public label. Type a short **Map label** alongside a stroke, or choose **Label** and tap once to place text. A saved mark keeps its colour, layer and group.
+
+- Switch back to **Select** and drag a drawing’s move handle to reposition it. Use the layer controls to hide drawings locally.
+- To remove just one mark, choose **Erase** and press its stroke. Release over the highlighted mark to erase it, or away from the stroke to cancel. **Undo scene edit** restores a removal.
+- Use **Groups** to move, recolour or remove several annotations with a shared group label.
+- **Blank Canvas** keeps drawing changes in the current tab. Temporary party sketches need a connected table.
+
+Players can send temporary marks with scene and chat access. Saved drawings require scene editing permission. GM-only marks also require hidden-token access.
+
+For persistent line-of-sight barriers, use [Walls and lights](walls-and-lights.md).

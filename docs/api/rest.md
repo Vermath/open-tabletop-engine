@@ -137,7 +137,7 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `POST /api/v1/scenes/{sceneId}/lights`
 - `PATCH|DELETE /api/v1/scenes/{sceneId}/lights/{lightId}`
 - `POST /api/v1/scenes/{sceneId}/annotations`
-- `DELETE /api/v1/scenes/{sceneId}/annotations/{annotationId}`
+- `PATCH|DELETE /api/v1/scenes/{sceneId}/annotations/{annotationId}`
 - `GET|POST /api/v1/scenes/{sceneId}/tokens`
 - `POST /api/v1/tokens/{tokenId}/target`
 - `PATCH|DELETE /api/v1/tokens/{tokenId}`
@@ -373,6 +373,8 @@ The AI evaluation endpoints are retained as optional deterministic telemetry, bu
 Proposal approval is a two-step flow: `POST /api/v1/proposals/{proposalId}/approve` marks a pending proposal as approved, and `POST /api/v1/proposals/{proposalId}/apply` mutates campaign state only after approval. Applied proposals capture domain-aware inverse changes; `POST /api/v1/proposals/{proposalId}/revert` applies those inverse changes once and records who reverted the proposal. Proposal responses include optional `history` entries for create, approve, reject, apply, revert, and server-admin stale rejection cleanup; each entry records the lifecycle timestamp, previous/final status, actor type/user id when available, and the redacted audit action name. `POST /api/v1/proposals/{proposalId}/reject` marks a pending or approved proposal rejected without applying its diff, broadcasts `proposal.rejected`, appends a redacted `ai.proposal.rejected` audit row, and requires the same `ai.applyChanges` review permission as approval/application. Rejection audit rows include proposal id, previous/final status, creator type, source id, change count, and changed entity names, but not proposal diffs or provider prompts. Applying a pending, rejected, draft, or already-applied proposal returns `409`, and already-applied or rejected proposals cannot be re-approved for replay. Client-created proposals are always stored as pending review records with `approvalRequired: true`; client-supplied `status`, `approvalRequired`, or `approvedByUserId` values are ignored so proposal review state cannot be forged in the create payload. AI memory facts have structured `type`, optional `subject`, `confidence`, `source`, and a `candidate|approved|rejected|retconned` lifecycle. New user and AI facts are candidates; approval and rejection use their dedicated actions, approved canon must be retconned rather than rejected, and only approved facts enter public/provider canon context. Deletion writes a redacted audit row that records visibility, source count, and lifecycle state without logging memory text.
 
 Scene vision requests return the same permission-filtered polygons used by token visibility checks. Players receive revealed fog polygons, owned-token vision polygons, hide/erase fog polygons, and wall-clipped colored light polygons when fog is active; GM-capable users receive unmasked lighting polygons with `fogActive: false`. Tokens can use the compatibility `visionRadius` field or optional `brightVisionRadius`/`dimVisionRadius` zones; zoned token vision emits separate `lightLevel: "bright" | "dim"` polygons so darkvision-style sight can distinguish close bright visibility from farther dim visibility. Lights can use the compatibility `radius` field or optional `brightRadius`/`dimRadius` zones; zoned lights emit separate `lightLevel: "bright" | "dim"` polygons with dim opacity lower than bright opacity. `GET /api/v1/scenes/{sceneId}/vision/sample?x=...&y=...` returns point-level diagnostics with `visible`, `fogActive`, `revealedBy`, `hiddenBy`, `illuminatedBy`, and `blockedBy` so clients and operators can explain a specific scene coordinate. Sample polygon diagnostics include radius plus token/light level and light color/opacity when applicable, and blocked-wall diagnostics identify the token or light source that was obstructed. `GET /api/v1/scenes/{sceneId}/rendering/diagnostics` requires `scene.update` and returns read-only authoring diagnostics for renderer tooling, including fog/wall/light/source counts, generated polygon vertex counts, source-count complexity summaries, rendering budget posture, issue severity/code rollups, `actionRequired`/`actionReasons`, and warning/error issue codes for invalid fog radius, invalid fog polygons, fog origins or points outside scene bounds, zero-length walls, wall endpoints outside scene bounds, duplicate wall segments, crossing vision-blocking wall segments, duplicate light sources, invalid token vision radius, invalid token vision zone radii, token vision origins outside scene bounds, invalid light radius, invalid light zone radii, invalid light colors, invalid light intensity, and high-complexity vision geometry. Server admins can inspect the same diagnostics across all scenes through `GET /api/v1/admin/rendering/operations`, which returns global scene/fog/wall/light/token-source totals, feature-coverage posture for polygon fog, smoothed fog, terrain walls, colored lights, dimmed lights, bright/dim dual-zone lights, bright/dim token vision, and token vision, a required-feature evidence matrix with per-feature presence, coverage rate, missing feature codes, and bounded scene samples, audited `authoringOperations` for recent fog/wall/light edits with action, target, actor, scene, and campaign rollups, audited `failedAuthoringOperations` for invalid fog/wall/light authoring attempts with action, reason, target, actor, scene, campaign, and bounded recent failure samples, `staleIssueOperations` for flagged scenes with no rendering authoring activity, issue severity/code rollups, max and total polygon vertex budget thresholds, budget usage ratios/exceeded flags, high-complexity geometry totals, scenes requiring action, a bounded remediation queue with affected scenes, sample targets, and the top triggering issue code/severity/message/details for each sample, an audited `actionRequired` flag, and aggregated `actionReasons`. Rendering remediation details preserve safe diagnostic context such as crossing or duplicate wall/light ids, invalid point/intensity values, failed authoring reasons/messages, and exceeded vertex budgets. Scenes that require action but have no fog/wall/light authoring history add a `triage_stale_rendering_issues` remediation row so untouched rendering problems are visible from the operator console. Failed rendering authoring attempts add `rendering_authoring_failures` plus `review_rendering_authoring_failures` remediation without storing map payloads or raw brush geometry. Rendering action reasons are `rendering_errors`, `large_vision_polygon`, `high_vision_vertex_count`, and `rendering_authoring_failures`. Fog authoring accepts circle regions, `shape: "polygon"` with `points`, or `shape: "brush"` with raw freehand `points` and optional `brushRadius`; brush strokes are smoothed and compacted into persisted polygon fog. Use `mode: "reveal" | "hide"` for reveal and erase brushes. Fog regions can be patched with the same validation rules to remediate invalid radius, invalid polygon, or wrong reveal/hide mode diagnostics. Fog create/delete operations append scene-local history entries, `GET /fog/history` exposes the GM-only history log, and `POST /fog/undo` reverses the latest still-applicable create/delete entry. Campaign fog presets save the current fog regions from a source scene, persist in SQLite/archive state, and can be applied to any same-campaign scene through `POST /fog/apply-preset` with `mode: "append" | "replace"`. Wall authoring accepts `kind: "wall" | "terrain"` and optional `blocksMovement`, and scene editors can patch or delete individual wall segments to remediate zero-length, out-of-bounds, duplicate, crossing, or wrong movement-blocking diagnostics. Light authoring accepts `color`, `intensity`, `brightRadius`, and `dimRadius`, and scene editors can patch or delete individual light sources to remediate invalid radius/color/intensity/zone-radii or duplicate-light diagnostics. Token create/update validates `brightVisionRadius` and `dimVisionRadius` so bright token vision must be smaller than dim token vision, and the browser Actor panel exposes selected-token vision enable, dim-radius, and bright-radius controls through that normal token update path. Fog, wall, and light create/update/delete operations are audited and broadcast as scene updates; invalid fog, wall, and light update attempts append redacted failure audit rows before returning validation errors.
+
+GMs can opt a scene into [individual or shared map memory](../dogfood/map-memory.md) with a revision-guarded `mapMemory` scene PATCH. The vision endpoint returns a separate mask for remembered ground. Only current sight determines token visibility, movement and actions.
 
 GM seats can drag a journal entry or handout onto the map, or use **Place map pin** and enter scene coordinates. A marker opens its linked entry. The scene PATCH accepts `mapPin` with `id`, `label`, `x`, `y`, `targetType` (`journal` or `handout`), `targetId`, and `audience` (`gm` or `readers`). Sending the same ID moves or edits that marker. Sending `mapPin: { "remove": "<id>" }` removes it. Each request edits one pin and requires the scene's `expectedUpdatedAt`, an `Idempotency-Key`, and `scene.update`, `campaign.update`, and `token.reveal` permissions. Readers see shared markers only while they can read the scene and linked entry. GM markers also require `token.reveal`. Scoped scene archives include the linked entries. Human exports require access to the restricted content included in the selected scope.
 
@@ -838,6 +840,52 @@ socket.addEventListener("message", (message) => {
 ```
 
 Use `client.connectRealtime(campaignId)` to send the bearer token through the `otte.auth.<token>` websocket subprotocol when a framework or custom WebSocket implementation owns socket construction.
+
+### Temporary party sketches
+
+Send one completed stroke on the campaign socket. The client converts shapes into a polyline before transmission.
+
+```json
+{"type":"table.signal","signal":{"kind":"sketch","sceneId":"scn_vault_entry","color":"#38bdf8","points":[{"x":540,"y":360},{"x":590,"y":330}]}}
+```
+
+The server accepts 2–64 finite scene points with at least two distinct positions and a six-digit hex colour. It checks the full path against the sender’s and each recipient’s scene access, fog, darkness, token vision and foreground cover. Sending requires `chat.write` and receiving requires `chat.read`. The shared 800 ms cooldown applies to sketches, reactions and map effects across the same user’s connected tabs in the campaign.
+
+Successful messages use the `table.signal` channel with server-assigned `id`, `campaignId`, `userId`, `displayName` and a reconstructed `signal`. Display only messages matching the current campaign and scene. The web app removes sketches after 12 seconds. They have no event replay or storage. Rejections use `table.signal.rejected` and a reason of `wait` or `unavailable`.
+
+For [saved drawings](../dogfood/tactical-sketches.md), use the scene annotations routes with `kind: "drawing"`, `points`, `color`, optional `label`, `layer`, `groupLabel` and `visibility`. Saves require `scene.update` plus `token.reveal` for GM-only visibility.
+
+## Soundboard and scene cues
+
+`GET /api/v1/campaigns/{campaignId}/audio` lists campaign tracks. Seats without prepared-scene access see only active tracks. Create a track with `POST` on this collection. Change or remove one with `PATCH` or `DELETE /api/v1/audio/{trackId}` and its `expectedUpdatedAt` revision. Use the query string for deletes.
+
+Send `POST /api/v1/campaigns/{campaignId}/audio/cue` with an `Idempotency-Key` and a body like the following to start a storm on a quiet table.
+
+```json
+{
+  "mode": "mix",
+  "expectedPlaying": [],
+  "layers": [
+    { "sound": "drums", "volume": 0.5 },
+    { "sound": "rain", "volume": 0.5 },
+    { "sound": "thunder", "volume": 0.6 }
+  ],
+  "scene": {
+    "sceneId": "scn_vault_entry",
+    "expectedUpdatedAt": "2026-06-01T08:00:00.000Z",
+    "expectedActiveSceneId": "scn_vault_entry",
+    "activate": false,
+    "weather": { "kind": "storm", "intensity": 40 }
+  }
+}
+```
+
+- Supply the complete set of playing tracks in `expectedPlaying`, each with `trackId` and `expectedUpdatedAt`. A stale set, scene or track returns `409` before any part of the change applies.
+- A `mix` replaces the table’s layers. Use up to one source per kind, or an empty array to stop all audio. A `play` command starts or restarts one layer, keeps the others and accepts no scene.
+- Choose a built-in `sound` from `tableSounds` or identify an existing campaign track by `trackId` and `expectedUpdatedAt`. Include `volume` from 0 through 1 in either case. Cue bodies contain no URLs, private labels or playlist positions.
+- Audio changes require `scene.update`. Omit `scene` for audio alone. Within `scene`, `activate: true` also requires `scene.activate`. Otherwise target the live scene. Use `expectedActiveSceneId: null` when none is live. Omit `weather` to keep it, send `null` to clear it or provide a supported kind and integer intensity from 1 through 100.
+
+The result contains `playing` (a count), `activated` and `weatherChanged`. Standard audio and scene events update listeners. The [soundboard guide](../dogfood/soundboard.md) covers private previews, linked media and device preferences.
 
 ## AI policy, citations, and local privacy
 

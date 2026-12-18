@@ -15,6 +15,7 @@ Before joining, check the [supported browser statement](./supported-browsers.md)
 - Move only your owned token.
 - Roll from the dice bar or from actor actions when available.
 - Use **Chat → Odds** to [compare dice formulas](./dice-odds.md) privately before rolling.
+- Open **Table audio** to [control your volume and mute](./soundboard.md#control-what-you-hear) or turn off file playback to save data.
 - Use chat for table-visible messages.
 - Check Journal for public handouts and recap entries.
 
