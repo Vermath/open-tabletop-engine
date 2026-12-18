@@ -17,7 +17,7 @@ pnpm table
 2. To play both seats on this computer, open **Manage → People**, invite the player, and use the invitation in a separate browser profile. Send a public chat message from the player and look for it on the GM screen. Start a private draft under **Journal → My notes** and reload. The draft returns for that player alone.
 3. Stop with Ctrl+C. Run `pnpm table` again to resume. The server listens on this computer only. For remote players, use [Desktop Hosting](./desktop-hosting.md) with Internet Sharing or [a hosted deployment](./hosted-deployment-recipes.md).
 
-The default table folder is `.opentabletop/table` in your home directory. For a separate profile, choose an empty folder or one created by this command outside the application checkout. Use the same absolute path each time.
+The default table folder is `.opentabletop/table` in your home directory. For a separate profile, choose an empty folder or one created by this command outside the application checkout. Use the same absolute path each time. The launcher rejects profiles inside `apps/web/.table-dist` and `apps/web/public` because a web build can erase or publish their contents.
 
 - On macOS or Linux, run `pnpm table --data-dir "/absolute/path/to/table"`.
 - On Windows, include the drive letter, as in `pnpm table --data-dir "D:\Games\My table"`. A path like `\Games\My table` changes meaning when you switch drives, so the launcher rejects it.

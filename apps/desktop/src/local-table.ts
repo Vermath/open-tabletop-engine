@@ -16,7 +16,7 @@ async function run() {
   await access(join(webRoot, "index.html"));
   // Import only after isolating all host settings, including providers and backups.
   const { startLocalHost } = await import("./local-host.js");
-  const { paths, existing } = await openLocalProfile(root);
+  const { paths, existing } = await openLocalProfile(root, webRoot);
   process.chdir(root);
   const host = await startLocalHost(paths, webRoot, async detail => { throw new Error(detail); }, {
     requireExistingSqlite: existing,

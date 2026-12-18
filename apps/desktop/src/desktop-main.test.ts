@@ -122,14 +122,14 @@ describe("desktop runtime startup", () => {
   it("binds the original address before checking the returning table database and closes it on failure", async () => {
     const { openLocalProfile } = await import("./local-profile.js");
     const { startLocalHost } = await import("./local-host.js");
-    const first = await openLocalProfile(startup.profile);
     const root = join(startup.profile, "web");
+    const first = await openLocalProfile(startup.profile, root);
     vi.stubEnv("OTTE_ASSET_URL_SIGNING_SECRET", "");
     const host = await startLocalHost(first.paths, root, async () => false, { requireExistingSqlite: first.existing });
     expect(startup.startApi).toHaveBeenCalledWith(expect.objectContaining({ requireExistingSqlite: false }));
     await host!.web.close();
     await host!.api.close();
-    const { paths, existing } = await openLocalProfile(startup.profile);
+    const { paths, existing } = await openLocalProfile(startup.profile, root);
     startup.startApi.mockRejectedValueOnce(new Error("Incomplete table folder"));
     await expect(startLocalHost(paths, root, async () => false, { requireExistingSqlite: existing }))
       .rejects.toThrow("Incomplete table folder");

@@ -1,6 +1,6 @@
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, posix, win32 } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
 import { parseArgs } from "node:util";
 import { desktopDataPaths } from "./desktop-runtime.js";
 
@@ -21,8 +21,36 @@ export function localTableDirectory(args: string[], platform = process.platform)
 
 const profileVersion = "OpenTabletop local table 1\n";
 
+// A new profile may have several missing directories below a symlink or junction.
+// Resolve the existing part without creating any of those directories.
+async function resolveExistingParent(path: string): Promise<string> {
+  const target = resolve(path);
+  let current = target;
+  for (;;) {
+    try {
+      return join(await realpath(current), relative(current, target));
+    } catch (error) {
+      const parent = dirname(current);
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || parent === current) throw error;
+      current = parent;
+    }
+  }
+}
+
+function containsPath(directory: string, target: string): boolean {
+  const child = relative(directory, target);
+  return !isAbsolute(child) && child !== ".." && !child.startsWith(".." + sep);
+}
+
 /** Never initialize a fresh database over an unrelated or incomplete profile. */
-export async function openLocalProfile(root: string) {
+export async function openLocalProfile(root: string, webRoot: string) {
+  const resolvedRoot = await resolveExistingParent(root);
+  // Vite empties the output directory and copies the public tree into it.
+  for (const directory of [webRoot, resolve(webRoot, "..", "public")]) {
+    if (containsPath(directory, root) || containsPath(await resolveExistingParent(directory), resolvedRoot)) {
+      throw new Error("Choose a private --data-dir outside the generated web and public assets folders.");
+    }
+  }
   const paths = desktopDataPaths(root);
   await mkdir(root, { recursive: true, mode: 0o700 });
   const marker = join(root, "local-table");

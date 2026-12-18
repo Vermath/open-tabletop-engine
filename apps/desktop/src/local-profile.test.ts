@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -47,35 +47,67 @@ it("keeps deployment and sample overrides out of the host process", () => {
 });
 
 it("checks the original address and signing key on resume and leaves database recovery to SQLite", async () => {
-  const root = join(await folder(), "data folder");
-  const { paths, existing } = await openLocalProfile(root);
+  const base = await folder();
+  const root = join(base, "data folder");
+  const open = () => openLocalProfile(root, join(base, "web", ".table-dist"));
+  const { paths, existing } = await open();
   expect(existing).toBe(false);
   if (process.platform !== "win32") expect((await stat(root)).mode & 0o077).toBe(0);
   const marker = await readFile(join(root, "local-table"), "utf8");
   await mkdir(paths.dataDir);
   for (const name of ["desktop-web-port", "data/asset-url-signing.key"]) {
-    await expect(openLocalProfile(root)).rejects.toThrow(name);
+    await expect(open()).rejects.toThrow(name);
     await writeFile(join(root, name), "");
-    await expect(openLocalProfile(root)).rejects.toThrow(name);
+    await expect(open()).rejects.toThrow(name);
     await writeFile(join(root, name), name);
   }
-  expect(await openLocalProfile(root)).toEqual({ paths, existing: true });
+  expect(await open()).toEqual({ paths, existing: true });
   await expect(stat(paths.sqlitePath)).rejects.toMatchObject({ code: "ENOENT" });
   await writeFile(paths.sqlitePath, "existing table");
-  expect(await openLocalProfile(root)).toEqual({ paths, existing: true });
+  expect(await open()).toEqual({ paths, existing: true });
   expect(await readFile(join(root, "local-table"), "utf8")).toBe(marker);
   expect(await readFile(paths.sqlitePath, "utf8")).toBe("existing table");
 });
 
+it.each([".table-dist", "public"])("never writes profiles in %s, including through a directory alias", async name => {
+  const base = await folder();
+  const webRoot = join(base, ".table-dist");
+  const protectedDir = join(base, name);
+  const alias = join(base, "alias");
+  await mkdir(protectedDir);
+  await symlink(protectedDir, alias, "junction");
+  for (const directory of [protectedDir, alias]) {
+    await expect(openLocalProfile(directory, webRoot)).rejects.toThrow("private --data-dir");
+    await expect(openLocalProfile(join(directory, "new", "profile"), webRoot)).rejects.toThrow("private --data-dir");
+  }
+  expect(await readdir(protectedDir)).toEqual([]);
+  const sibling = join(base, name + "-private", "profile");
+  await expect(openLocalProfile(sibling, webRoot)).resolves.toMatchObject({ existing: false });
+});
+
+it("protects a public folder before it exists and when it points elsewhere", async () => {
+  const base = await folder();
+  const webRoot = join(base, ".table-dist");
+  const assets = join(base, "assets");
+  const publicDir = join(base, "public");
+  await expect(openLocalProfile(join(publicDir, "table"), webRoot)).rejects.toThrow("private --data-dir");
+  expect(await readdir(base)).toEqual([]);
+  await mkdir(assets);
+  await symlink(assets, publicDir, "junction");
+  await expect(openLocalProfile(join(assets, "table"), webRoot)).rejects.toThrow("private --data-dir");
+  expect(await readdir(assets)).toEqual([]);
+});
+
 it("leaves other profiles and unknown versions alone, including their filenames", async () => {
   const root = await folder();
+  const webRoot = join(root, "web", ".table-dist");
   const saved = join(root, "existing.sqlite");
   await writeFile(saved, "existing");
-  await expect(openLocalProfile(root)).rejects.toThrow("Unrecognized");
+  await expect(openLocalProfile(root, webRoot)).rejects.toThrow("Unrecognized");
   expect(await readdir(root)).toEqual(["existing.sqlite"]);
   const marker = join(root, "local-table");
   await writeFile(marker, "newer format");
-  await expect(openLocalProfile(root)).rejects.toThrow("Unrecognized");
+  await expect(openLocalProfile(root, webRoot)).rejects.toThrow("Unrecognized");
   expect(await readFile(marker, "utf8")).toBe("newer format");
   expect(await readFile(saved, "utf8")).toBe("existing");
 });
