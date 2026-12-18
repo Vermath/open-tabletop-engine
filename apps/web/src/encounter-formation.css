@@ -106,11 +106,20 @@
   .encounter-builder .encounter-saved-library { flex: none; }
 }
 @media (max-width: 600px) {
-  .modal-dialog.encounter-builder { width: calc(100vw - 12px); max-height: calc(100dvh - 16px); gap: var(--space-2); padding: var(--space-3); }
+  .modal-backdrop:has(> .encounter-builder) {
+    padding: max(8px, env(safe-area-inset-top, 0px)) 6px max(8px, env(safe-area-inset-bottom, 0px));
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .modal-dialog.encounter-builder { width: 100%; max-height: 100%; gap: var(--space-2); padding: var(--space-3); }
   .encounter-builder .creator-header h2 { font-size: var(--type-heading); }
   .encounter-builder .creator-header p, .encounter-builder .encounter-saved-heading p { display: none; }
   .encounter-builder .encounter-saved-list { max-height: 82px; }
   .encounter-builder .encounter-builder-footer { display: grid; gap: var(--space-2); padding-top: var(--space-2); }
   .encounter-builder .encounter-builder-footer .button-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .encounter-builder .encounter-builder-footer button { font-size: var(--type-small); padding: 6px 8px; min-height: 36px; flex: 1 1 auto; }
+}
+@media (max-height: 540px) {
+  .modal-dialog.encounter-builder { overflow-y: auto; }
+  .encounter-builder > * { flex-shrink: 0; }
+  .encounter-builder .encounter-builder-layout { overflow-y: visible; }
 }
