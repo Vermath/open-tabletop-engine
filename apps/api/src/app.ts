@@ -17490,16 +17490,7 @@ function idempotencyAuthorizationHashForUser(store: StateStore, userId: string, 
 }
 
 function activeOrganizationIdForUser(store: StateStore, userId: string, requestedOrganizationId?: string): string | undefined {
-  if (requestedOrganizationId && canAccessOrganization(store, requestedOrganizationId, userId)) return requestedOrganizationId;
-  const owned = store.state.organizations.find((organization) => organization.ownerUserId === userId);
-  if (owned) return owned.id;
-  const membership = store.state.organizationMembers.find((member) => member.userId === userId);
-  const memberOrganization = membership ? store.state.organizations.find((organization) => organization.id === membership.organizationId) : undefined;
-  if (memberOrganization) return memberOrganization.id;
-  return store.state.members
-    .filter((member) => member.userId === userId)
-    .map((member) => store.state.campaigns.find((campaign) => campaign.id === member.campaignId)?.organizationId)
-    .find((organizationId): organizationId is string => Boolean(organizationId));
+  return selectedOrganization(store, userId, requestedOrganizationId)?.id;
 }
 
 function permissionsForUser(store: StateStore, userId: string, campaignId: string): PermissionName[] {
@@ -18402,20 +18393,6 @@ function createOrganizationMember(organizationId: string, userId: string, role: 
   return createTimestamped("orgmem", { organizationId, userId, role }) satisfies OrganizationMember;
 }
 
-function ensureOrganizationWorkspace(store: StateStore, ownerUserId: string): OrganizationWorkspace {
-  const state = store.state as EngineState & { organizations?: OrganizationWorkspace[] };
-  state.organizations ??= [];
-  const existing = state.organizations.find((workspace) => workspace.ownerUserId === ownerUserId);
-  if (existing) {
-    ensureOrganizationOwnerMember(store, existing);
-    return existing;
-  }
-  const workspace = createOrganizationWorkspace(ownerUserId);
-  state.organizations.push(workspace);
-  ensureOrganizationOwnerMember(store, workspace);
-  return workspace;
-}
-
 function ensureOrganizationOwnerMember(store: StateStore, workspace: OrganizationWorkspace): void {
   const state = store.state as EngineState & { organizationMembers?: OrganizationMember[] };
   state.organizationMembers ??= [];
@@ -18436,30 +18413,40 @@ function organizationWorkspaceRecordForRequest(store: StateStore, userId: string
   return organizationWorkspaceRecordForUser(store, userId, session?.activeOrganizationId);
 }
 
+// Older SQLite stores loaded each collection in ID order. Keep that default
+// for unpinned sessions without sorting records or changing history order.
+function firstWorkspaceByRecordId<T extends { id: string }>(rows: readonly T[], resolveWorkspace: (row: T) => OrganizationWorkspace | undefined) {
+  let firstId: string | undefined;
+  let selected: OrganizationWorkspace | undefined;
+  for (const row of rows) {
+    if (firstId !== undefined && row.id >= firstId) continue;
+    const workspace = resolveWorkspace(row);
+    if (!workspace) continue;
+    firstId = row.id;
+    selected = workspace;
+  }
+  return selected;
+}
+
+function selectedOrganization(store: StateStore, userId: string, requestedId?: string): OrganizationWorkspace | undefined {
+  const { organizations = [], organizationMembers = [], members, campaigns } = store.state;
+  const workspace = (id?: string) => id ? organizations.find((row) => row.id === id) : undefined;
+  const requested = workspace(requestedId);
+  if (requested && canAccessOrganization(store, requested.id, userId)) return requested;
+  return firstWorkspaceByRecordId(organizations, (row) => row.ownerUserId === userId ? row : undefined)
+    ?? firstWorkspaceByRecordId(organizationMembers, (row) => row.userId === userId ? workspace(row.organizationId) : undefined)
+    ?? firstWorkspaceByRecordId(members, (row) => {
+      if (row.userId !== userId) return;
+      return workspace(campaigns.find((campaign) => campaign.id === row.campaignId)?.organizationId);
+    });
+}
+
 function organizationWorkspaceRecordForUser(store: StateStore, userId: string, activeOrganizationId?: string): OrganizationWorkspace {
-  const state = store.state as EngineState & { organizations?: OrganizationWorkspace[]; organizationMembers?: OrganizationMember[] };
-  state.organizations ??= [];
-  state.organizationMembers ??= [];
-  const active = activeOrganizationId ? state.organizations.find((workspace) => workspace.id === activeOrganizationId) : undefined;
-  if (active && canAccessOrganization(store, active.id, userId)) {
-    ensureOrganizationOwnerMember(store, active);
-    return active;
-  }
-  const owned = state.organizations.find((workspace) => workspace.ownerUserId === userId);
-  if (owned) {
-    ensureOrganizationOwnerMember(store, owned);
-    return owned;
-  }
-  const membership = state.organizationMembers.find((member) => member.userId === userId);
-  const memberWorkspace = membership ? state.organizations.find((workspace) => workspace.id === membership.organizationId) : undefined;
-  if (memberWorkspace) return memberWorkspace;
-  const campaignMemberWorkspace = state.members
-    .filter((member) => member.userId === userId)
-    .map((member) => store.state.campaigns.find((campaign) => campaign.id === member.campaignId))
-    .map((campaign) => (campaign?.organizationId ? state.organizations.find((workspace) => workspace.id === campaign.organizationId) : undefined))
-    .find((workspace): workspace is OrganizationWorkspace => Boolean(workspace));
-  if (campaignMemberWorkspace) return campaignMemberWorkspace;
-  return ensureOrganizationWorkspace(store, userId);
+  const selected = selectedOrganization(store, userId, activeOrganizationId);
+  const workspace = selected ?? createOrganizationWorkspace(userId);
+  if (!selected) (store.state.organizations ??= []).push(workspace);
+  if (workspace.ownerUserId === userId || workspace.id === activeOrganizationId) ensureOrganizationOwnerMember(store, workspace);
+  return workspace;
 }
 
 function organizationWorkspaceInfos(store: StateStore, userId: string): Array<OrganizationWorkspace & { role: OrganizationMemberRole; memberCount: number; campaignCount: number }> {
