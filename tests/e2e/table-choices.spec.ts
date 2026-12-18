@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
+import { expectEmberTable, openGmDeviceStorage, tableApi, tableSeat } from "./table-seats.js";
 
 const campaign = tableApi + "/campaigns/camp_demo";
 const mutation = () => ({ "idempotency-key": randomUUID() });
@@ -84,9 +84,7 @@ test("local collection choices resume safely, block a changed audience and clear
     const account = await context.newPage();
     await account.goto("/");
     await expectEmberTable(account);
-    await account.getByRole("button", { name: "Account", exact: true }).click();
-    const device = account.locator("#device-storage");
-    await device.locator("summary").click();
+    const device = await openGmDeviceStorage(account);
     await device.getByRole("button", { name: "Clear View and play settings", exact: true }).click();
     await device.getByRole("button", { name: "Clear from device", exact: true }).click();
     await expect(device.getByRole("status")).toContainText("settings cleared");
