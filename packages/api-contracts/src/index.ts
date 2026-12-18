@@ -270,6 +270,7 @@ export const routes = {
   encounterMonsterPlacements: (sceneId: string) =>
     `/api/v1/scenes/${pathPart(sceneId)}/encounter-monster-placements`,
   tokens: (sceneId: string) => `/api/v1/scenes/${pathPart(sceneId)}/tokens`,
+  boardArt: (sceneId: string) => `/api/v1/scenes/${pathPart(sceneId)}/tokens/art`,
   tokenMoves: (sceneId: string) =>
     `/api/v1/scenes/${pathPart(sceneId)}/tokens/move`,
   token: (tokenId: string) => `/api/v1/tokens/${pathPart(tokenId)}`,
@@ -946,6 +947,7 @@ const endpointSpecs = [
   ["DELETE", "/api/v1/scenes/{sceneId}/annotations/{annotationId}"],
   ["GET", "/api/v1/scenes/{sceneId}/tokens"],
   ["POST", "/api/v1/scenes/{sceneId}/tokens"],
+  ["POST", "/api/v1/scenes/{sceneId}/tokens/art"],
   ["POST", "/api/v1/scenes/{sceneId}/tokens/move"],
   ["POST", "/api/v1/scenes/{sceneId}/compendium-monster-placements"],
   ["POST", "/api/v1/scenes/{sceneId}/compendium-monster-placements/{placementId}/history"],
@@ -7155,6 +7157,27 @@ const componentSchemas = {
       targetedByUserIds: arrayOf(idSchema),
       metadata: { type: "object", additionalProperties: true },
     },
+  },
+  BoardArtInput: {
+    type: "object", additionalProperties: false,
+    required: ["expectedUpdatedAt", "imageAssetId", "layer", "width", "height", "positions"],
+    properties: {
+      expectedUpdatedAt: dateTimeSchema, imageAssetId: idSchema,
+      layer: { type: "string", enum: ["map", "player"] },
+      width: { type: "number", minimum: 1 }, height: { type: "number", minimum: 1 },
+      positions: {
+        type: "array", minItems: 1, maxItems: 6, uniqueItems: true,
+        items: { type: "object", additionalProperties: false, required: ["x", "y"],
+          properties: { x: { type: "number", minimum: 0 }, y: { type: "number", minimum: 0 } } }
+      }
+    }
+  },
+  BoardArtResult: {
+    type: "object", additionalProperties: false, required: ["tokens", "sceneUpdatedAt"],
+    properties: {
+      tokens: { type: "array", minItems: 1, maxItems: 6, items: schemaRef("Token") },
+      sceneUpdatedAt: dateTimeSchema
+    }
   },
   TokenMoveBatchEntry: {
     type: "object",
@@ -15577,6 +15600,18 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     responses: {
       "200": jsonResponse("Created token", schemaRef("Token")),
     },
+  },
+  "POST /api/v1/scenes/{sceneId}/tokens/art": {
+    description: "Place one to six copies of a readable campaign image together. Artwork starts with no actor, sight or light.",
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("BoardArtInput")),
+    responses: {
+      "200": jsonResponse("Artwork placed on the selected scene", schemaRef("BoardArtResult")),
+      "400": jsonResponse("Invalid image, position or dimensions", schemaRef("ErrorResponse")),
+      "403": jsonResponse("Missing token.create permission", schemaRef("ErrorResponse")),
+      "404": jsonResponse("Scene unavailable", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Scene changed before placement", schemaRef("StaleWriteConflictResponse"))
+    }
   },
   "POST /api/v1/scenes/{sceneId}/tokens/move": {
     description: "Commit one or more revision-guarded token positions. Supply movementPlan for one unlocked token or movementPlan.group for up to six. The server checks every reviewed route, budget, formation, stop, obstacle, caller visibility and combat reaction. The returned undo restores all prior positions in one guarded command.",

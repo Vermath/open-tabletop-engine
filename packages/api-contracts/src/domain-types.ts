@@ -1047,6 +1047,22 @@ export interface Token extends Timestamps {
   metadata: Record<string, unknown>;
 }
 
+/** One image, placed in a single operation with no actor, sight or lighting. */
+export interface BoardArtInput {
+  expectedUpdatedAt: string;
+  imageAssetId: ID;
+  layer: "map" | "player";
+  width: number;
+  height: number;
+  /** Up to six top-left coordinates in scene pixels. */
+  positions: VisionPoint[];
+}
+
+export interface BoardArtResult {
+  tokens: Token[];
+  sceneUpdatedAt: string;
+}
+
 /** One revision-guarded position update in an atomic scene token move. */
 export interface TokenMoveBatchEntry {
   tokenId: ID;

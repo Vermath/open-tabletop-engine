@@ -18,6 +18,7 @@ import { controlledCreatureMutationPayload, registerControlledCreatureRoutes } f
 import { createPreparedPreviewReader } from "./prepared-preview.js";
 import { type SystemActorRollBody, type FairActionRollResult, type VerifiedActorRoll, verifyPreparedActorRoll, reviewedRollConflict, sameReviewedRolls } from "./prepared-actor-roll.js";
 import { registerCharacterReviewRoutes } from "./character-review-routes.js";
+import { registerBoardArtRoutes } from "./board-art-routes.js";
 import { registerActorCompendiumRoutes } from "./actor-compendium-routes.js";
 import { registerActorConditionRoutes } from "./actor-condition-routes.js";
 import { registerCompendiumRoutes, registerCustomContentRoutes } from "./compendium-routes.js";
@@ -4820,6 +4821,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
     return token;
   });
+
+  registerBoardArtRoutes(app, { store, requireUser, validTokenArt, canReadHiddenTokens, broadcast });
 
   app.post<{ Params: { sceneId: string }; Body: TokenMoveBatchRequest }>("/api/v1/scenes/:sceneId/tokens/move", async (request, reply) => {
     const campaignId = campaignIdForScene(store, request.params.sceneId);
@@ -16749,7 +16752,7 @@ const sharedMutationRevisionDescriptors: readonly SharedMutationRevisionDescript
   { methods: new Set(["POST"]), pattern: /^\/api\/v1\/campaigns\/([^/]+)\/proposals$/, collection: "campaigns", resourceType: "campaign" },
   { methods: new Set(["POST"]), pattern: /^\/api\/v1\/campaigns\/([^/]+)\/ai\/(?:threads|memory(?:\/extract)?|session-recap|encounter-design|generate-map-asset|generate-token-asset)$/, collection: "campaigns", resourceType: "campaign" },
   { methods: new Set(["POST"]), pattern: /^\/api\/v1\/campaigns\/([^/]+)\/content-imports\/pdf\/ai$/, collection: "campaigns", resourceType: "campaign", expectedFrom: "query" },
-  { methods: new Set(["POST"]), pattern: /^\/api\/v1\/scenes\/([^/]+)\/tokens$/, collection: "scenes", resourceType: "scene" },
+  { methods: new Set(["POST"]), pattern: /^\/api\/v1\/scenes\/([^/]+)\/tokens(?:\/art)?$/, collection: "scenes", resourceType: "scene" },
   { methods: new Set(["POST"]), pattern: /^\/api\/v1\/scenes\/([^/]+)\/compendium-monster-placements(?:\/[^/]+\/history)?$/, collection: "scenes", resourceType: "scene" },
   { methods: new Set(["POST"]), pattern: /^\/api\/v1\/scenes\/([^/]+)\/encounter-monster-placements$/, collection: "scenes", resourceType: "scene" },
   { methods: new Set(["PATCH", "DELETE"]), pattern: /^\/api\/v1\/campaigns\/([^/]+)$/, collection: "campaigns", resourceType: "campaign" },
@@ -16869,6 +16872,7 @@ function sharedMutationCallerMayMutate(store: StateStore, userId: string, pathna
       return campaignPermission(scene.campaignId, "actor.create") && campaignPermission(scene.campaignId, "token.create") &&
         campaignPermission(scene.campaignId, "combat.manage") && (!isRecord(body) || body.expectedEncounterUpdatedAt === undefined || canStageEncounter(store, userId, scene));
     }
+    if (pathname.endsWith("/tokens/art")) return canReadSceneRecord(store, userId, scene) && campaignPermission(scene.campaignId, "token.create");
     if (/\/tokens$/.test(pathname)) return campaignPermission(scene.campaignId, "token.create");
     if (/\/delegations(?:\/|$)/.test(pathname)) return campaignPermission(scene.campaignId, "scene.update");
     if (method === "DELETE" && /^\/api\/v1\/scenes\/[^/]+$/.test(pathname)) return campaignPermission(scene.campaignId, "scene.delete");
@@ -20615,6 +20619,9 @@ function sceneReplayAllowed(store: StateStore, request: FastifyRequest, userId: 
   if (route.startsWith("/api/v1/scenes/:sceneId") && route !== "/api/v1/scenes/:sceneId/levels") {
     const { sceneId } = request.params;
     const scene = store.state.scenes.find((floor) => floor.id === sceneId);
+    if (route.endsWith("/tokens/art")) return !!scene && canReadSceneRecord(store, userId, scene) &&
+      canCampaign(store, userId, scene.campaignId, "token.create") && isRecord(request.body) &&
+      typeof request.body.imageAssetId === "string" && validTokenArt(store, userId, scene.campaignId, request.body.imageAssetId);
     return !scene || canReadSceneRecord(store, userId, scene);
   }
   if (route.startsWith("/api/v1/tokens/:tokenId")) {

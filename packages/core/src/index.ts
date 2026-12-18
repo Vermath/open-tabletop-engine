@@ -1,4 +1,5 @@
 export * from "./annotation-geometry.js";
+export * from "./board-art.js";
 export * from "./character-portability.js";
 export * from "./ember-vault-layout.js";
 export * from "./encounter-staging.js";

@@ -127,6 +127,8 @@ export type {
   Token,
   TokenMoveBatchEntry,
   TokenMovementPlan,
+  BoardArtInput,
+  BoardArtResult,
   TokenMoveBatchRequest,
   TokenMoveBatchResult,
   TokenCondition,

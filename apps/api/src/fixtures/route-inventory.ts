@@ -42,6 +42,7 @@ const inventory = {
   "party-roll-routes.ts": [1, 2],
   "player-preview-routes.ts": [1, 0],
   "scene-delegation-routes.ts": [1, 1],
+  "board-art-routes.ts": [0, 1],
   "scim-routes.ts": [7, 10],
   "table-display-routes.ts": [1, 0],
   "table-rules-routes.ts": [1, 1],

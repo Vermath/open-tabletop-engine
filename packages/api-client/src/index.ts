@@ -173,6 +173,8 @@ import type {
   TokenFace,
   TokenFaceCommand,
   TokenFaceSet,
+  BoardArtInput,
+  BoardArtResult,
   TokenMoveBatchRequest,
   TokenMoveBatchResult,
   User,
@@ -3853,6 +3855,11 @@ export class OpenTabletopClient {
     return this.post(routes.tokens(sceneId), input, {
       "Idempotency-Key": idempotencyKey,
     });
+  }
+
+  /** Places one to six copies of the same image in a single guarded operation. */
+  async placeBoardArt(sceneId: string, input: BoardArtInput, idempotencyKey: string): Promise<BoardArtResult> {
+    return this.post(routes.boardArt(sceneId), input, { "Idempotency-Key": idempotencyKey });
   }
 
   /** Moves every token atomically after the server preflights all revisions and permissions. */
