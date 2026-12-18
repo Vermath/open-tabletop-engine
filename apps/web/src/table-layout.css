@@ -170,6 +170,10 @@
     gap: 4px;
   }
   :is(.rail-live, .rail-prep) + .workspace .workspace-heading { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; }
+  .rail-live + .workspace .workspace-heading {
+    container: room-heading / inline-size;
+    font-size: var(--type-label);
+  }
   :is(.rail-live, .rail-prep) + .workspace .workspace-heading :is(.eyebrow, h1) { min-width: 0; flex-basis: 100%; margin: 0; }
   :is(.rail-live, .rail-prep) + .workspace .workspace-heading .session-pulse {
     margin: 0;
@@ -179,6 +183,20 @@
     overflow-wrap: anywhere;
   }
   :is(.rail-live, .rail-prep) + .workspace .workspace-heading .session-pulse > span { flex: none; }
+  /* Allow for “Reconnecting · 12 online” beside the 8px dot and 4px gap.
+     Keep the scene badge in place when the connection or count changes. */
+  .rail-live + .workspace .session-pulse[data-connection-state] {
+    min-inline-size: min(100%, calc(11.4em + 12px));
+    font-variant-numeric: tabular-nums;
+  }
+  @container room-heading (width < calc(11.4em + 12px)) {
+    .rail-live + .workspace .session-pulse[data-connection-state] {
+      min-inline-size: min(100%, 8em);
+      max-inline-size: 8em;
+      min-block-size: 2lh;
+      text-wrap: balance;
+    }
+  }
   :is(.rail-live, .rail-prep) + .workspace .scene-visibility-badge { margin: 0; padding: 0; max-width: 100%; }
   .rail-live + .workspace .topbar .live-table-actions { gap: 4px; }
   .rail-live + .workspace .topbar .inspector-toggle .inspector-unread-badge { position: absolute; inset: auto 2px -6px; }
