@@ -5,7 +5,7 @@ import { apiGet, apiPost, loadOrganizationInvites, type InviteCreateInfo, type S
 import type { InspectorTab } from "./workspace-navigation.js";
 import { campaignPermissionTemplates } from "./admin-data.js";
 import { campaignSetupDraftStorageKey, defaultCampaignSetupDraft, openCampaignSetupDraft, setupStorageConflict, setupStorageUnavailable, type CampaignSetupDraftInput, type CampaignSetupDraftScope, type CampaignSetupIdempotencyKeys, type CampaignSetupProgress } from "./campaign-setup-state.js";
-import { CampaignSetupSteps } from "./campaign-setup-steps.js";
+import { DeferredPanel, LazyCampaignSetupSteps } from "./deferred-panels.js";
 import { isAbortError } from "./ai-agent-event-utils.js";
 import type { ManageCategoryId, WorkspaceMode } from "./workspace-types.js";
 import type { RefreshWorkspace, SelectWorkspace, SnapshotUpdates } from "./use-workspace-requests.js";
@@ -393,19 +393,21 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
     return (
       <details className="account-box create-drawer campaign-create" open={!selectedCampaign || undefined}>
         <summary><Plus size={15} /> New campaign</summary>
-        <CampaignSetupSteps
-          draft={currentCampaignSetupDraft()}
-          systems={snapshot.systems}
-          busy={isCreatingCampaignSetup}
-          recoveryPending={campaignSetupRecoveryPending}
-          draftNotice={campaignSetupDraftNotice}
-          submitButtonRef={campaignSetupSubmitRef}
-          onChange={updateCampaignSetupDraft}
-          onSubmit={() => createCampaignFromSetup().catch(reportError)}
-          onCancel={cancelCampaignSetup}
-          onKeep={() => keepCampaignSetupAsIs().catch(reportError)}
-          onDiscardDraft={discardCampaignSetupDraft}
-        />
+        <DeferredPanel label="campaign setup">
+          <LazyCampaignSetupSteps
+            draft={currentCampaignSetupDraft()}
+            systems={snapshot.systems}
+            busy={isCreatingCampaignSetup}
+            recoveryPending={campaignSetupRecoveryPending}
+            draftNotice={campaignSetupDraftNotice}
+            submitButtonRef={campaignSetupSubmitRef}
+            onChange={updateCampaignSetupDraft}
+            onSubmit={() => createCampaignFromSetup().catch(reportError)}
+            onCancel={cancelCampaignSetup}
+            onKeep={() => keepCampaignSetupAsIs().catch(reportError)}
+            onDiscardDraft={discardCampaignSetupDraft}
+          />
+        </DeferredPanel>
       </details>
     );
   }

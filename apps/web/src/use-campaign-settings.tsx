@@ -3,10 +3,9 @@ import { Boxes, Check, Copy, RefreshCw, UserX } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
 import { apiDelete, apiPatch, apiPost, type Snapshot } from "./api.js";
 import type { InspectorTab } from "./workspace-navigation.js";
-import { CampaignRulesProfilePanel } from "./campaign-rules-profile.js";
 import { DemoCopyCard } from "./demo-copy-card.js";
 import { LibraryCopyControl } from "./library-copy-control.js";
-import { DeferredPanel, LazyCampaignWebhooksPanel } from "./deferred-panels.js";
+import { DeferredPanel, LazyCampaignRulesProfilePanel, LazyCampaignWebhooksPanel } from "./deferred-panels.js";
 import { errorMessage, formatDateTime, formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { WorkspaceMode } from "./workspace-types.js";
@@ -253,14 +252,16 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
             </button>
           </form>
         </details>
-        <CampaignRulesProfilePanel
-          campaign={selectedCampaign}
-          onSaved={(updated) => {
-            setSnapshot((current) => ({ ...current, campaigns: current.campaigns.map((campaign) => campaign.id === updated.id ? updated : campaign) }));
-            setStatus("Campaign rules profile saved");
-          }}
-          onRefresh={async () => { await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
-        />
+        <DeferredPanel label="campaign rules">
+          <LazyCampaignRulesProfilePanel
+            campaign={selectedCampaign}
+            onSaved={(updated) => {
+              setSnapshot((current) => ({ ...current, campaigns: current.campaigns.map((campaign) => campaign.id === updated.id ? updated : campaign) }));
+              setStatus("Campaign rules profile saved");
+            }}
+            onRefresh={async () => { await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
+          />
+        </DeferredPanel>
         <DeferredPanel label="campaign webhooks">
           <LazyCampaignWebhooksPanel
             key={`campaign-webhooks:${selectedCampaign.id}:${currentUserId}`}

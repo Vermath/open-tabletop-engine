@@ -41,7 +41,7 @@ import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Fl
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PhotoMapLauncher } from "./photo-map/control.js";
-import { LazyDeviceStoragePanel, LazyUniversalVttImportPanel } from "./deferred-panels.js";
+import { LazyCombatSetupDialog, LazyDeviceStoragePanel, LazyFirstSessionSetupChecklist, LazyUniversalVttImportPanel } from "./deferred-panels.js";
 import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
 import { actorForSelection, actorRoster, campaignParty } from "./actor-rails.js";
 import { ActorRailList } from "./actor-rail-list.js";
@@ -105,7 +105,6 @@ import { MapSelectionStatus, MapZoomControls, Toolbar, battleMapZoomStep, isUsab
 import { MetricTile } from "./metric-tile.js";
 import { contentImportEntityData, type ContentImportDraftEntity, type ContentImportPreviewSource } from "./content-import-data.js";
 import { prepareEncounterCombatants, type EncounterStagingPlan } from "./encounter-staging.js";
-import { CombatSetupDialog } from "./combat-setup-dialog.js";
 import { canonicalSceneIdForWorldFilter, selectedSceneForWorldFilter, worldFilterMatchesScene, type LoreCollectionLoadState, type WorldAtlasFilter } from "./world-scene-filter.js";
 import type { WorldAtlasWorld } from "./world-atlas-panel.js";
 import { handoutEventUpdate, handoutsForSeat, updateHandoutsForSeat, type HandoutLibraryUpdate } from "./handout-library-state.js";
@@ -139,7 +138,7 @@ import { InspectorPanelContent, InterfaceSurface } from "./interface-surfaces.js
 import { clampFloatingPanel, useMovablePanel, type FloatingPanelPosition, type FloatingPanelSize } from "./movable-panel.js";
 import { DiceTableStage } from "./dice-table-stage.js";
 import { CommandPalette, KeyboardShortcutDialog, RealtimeSyncGuard, ToastStack } from "./tabletop-overlays.js";
-import { FirstSessionSetupChecklist, type FirstSessionSetupStep } from "./campaign-setup-steps.js";
+import type { FirstSessionSetupStep } from "./campaign-setup-steps.js";
 import { closeWorkspaceDialogState, isInspectorTabAllowed, workspaceInspectorTabs, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
 import { initialStoredId, initialStoredPanelFlag, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, openCodexAuthPrompt, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
@@ -3663,14 +3662,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                   </button>
                 )}
                 {!blankCanvasDemoOpen && renderAccountSettings({ currentUserId, activeOrganizationId, activeOrganization, submitLogout })}
-                {selectedCampaign && !canManageCampaignSettings && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage={false} canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={0} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
+                {selectedCampaign && !canManageCampaignSettings && <DeferredPanel label="first session checklist"><LazyFirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage={false} canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={0} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} /></DeferredPanel>}
               </div>
             )}
             {activeManageCategory === "campaign" && (
               <div className="manage-card-grid manage-campaign-grid">
                 {!selectedCampaign && !blankCanvasDemoOpen && renderFirstArchiveImport()}
                 {!blankCanvasDemoOpen && renderCampaignSetup(selectedCampaign, reportError)}
-                {selectedCampaign && !blankCanvasDemoOpen && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={snapshot.organizationInvites.filter((invite) => invite.campaign.id === selectedCampaign.id && invite.status === "pending").length} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
+                {selectedCampaign && !blankCanvasDemoOpen && <DeferredPanel label="first session checklist"><LazyFirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={snapshot.organizationInvites.filter((invite) => invite.campaign.id === selectedCampaign.id && invite.status === "pending").length} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} /></DeferredPanel>}
                 {renderCampaignSettings({ currentUserId, snapshot, hasPermission, campaignAction, reportError })}
               </div>
             )}
@@ -4220,16 +4219,18 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       <CommandPalette open={commandPaletteOpen} rollAudience={rollAudience} pinKey={palettePinKey(campaignId, currentUserId)} commands={paletteCommands} onRun={runPaletteCommand} onClose={() => setCommandPaletteOpen(false)} />
       {renderAdvancementModal(canUpdateSelectedActor)}
       {combatSetupOpen && selectedScene && !activeCombat && (
-        <CombatSetupDialog
-          key={`combat-setup:${campaignId}:${selectedScene.id}:${currentUserId}`}
-          sceneName={selectedScene.name}
-          tokens={selectedSceneTokens.filter((token) => tokenLayer(token) !== "map")}
-          actors={snapshot.actors}
-          initialSelectedTokenIds={selectedTokenIds}
-          surpriseEnabled={selectedCampaign ? campaignSurpriseEnabled(selectedCampaign) : false}
-          onConfirm={startCombat}
-          onClose={closeCombatSetup}
-        />
+        <DeferredPanel label="combat setup">
+          <LazyCombatSetupDialog
+            key={`combat-setup:${campaignId}:${selectedScene.id}:${currentUserId}`}
+            sceneName={selectedScene.name}
+            tokens={selectedSceneTokens.filter((token) => tokenLayer(token) !== "map")}
+            actors={snapshot.actors}
+            initialSelectedTokenIds={selectedTokenIds}
+            surpriseEnabled={selectedCampaign ? campaignSurpriseEnabled(selectedCampaign) : false}
+            onConfirm={startCombat}
+            onClose={closeCombatSetup}
+          />
+        </DeferredPanel>
       )}
       {renderCharacterDialogs()}
       {universalVttImportOpen && selectedCampaign && (
