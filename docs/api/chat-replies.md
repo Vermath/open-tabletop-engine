@@ -15,6 +15,16 @@ The same private audience applies to `/me`, `/ooc` and [inline rolls](inline-rol
 
 If someone removes the original message or a recipient loses access, chat keeps your draft and blocks sending. A late response cannot remove the audience from a newer draft. Offline replies keep the chosen user IDs and parent ID in the tab’s outbox. On reconnect the server checks access again. A rejected queued message stays available for review or removal.
 
+## Speak as a character
+
+In **Live Table → Chat**, choose the masks button **Speak as a character** beside the message box. Pick one of your characters. GMs and assistant GMs can also choose unassigned characters. Another player's character stays under their control, even if they share a sheet with you.
+
+Check the exact name and audience in the preview before sending. Everyone who can read this message will see **your account name alongside the character name**, including moderators who can read whispers. The choice lasts for one message. **Clear speaker** keeps your text and reply. A rename, ownership change or other sheet update requires a fresh choice.
+
+- Use ordinary text, `/me`, `/w`, `/gm`, [inline rolls](inline-rolls.md) or a direct reply. Clear the speaker before `/ooc`, a separate dice roll or a macro.
+- **Chat log** finds the message by character name, sender or text. Renaming or deleting the character leaves the posted name intact. Messages sent as a character are read-only. Normal moderation and deletion still apply.
+- Choosing a character removes the public device draft. The active message stays in memory. When you explicitly send offline, the tab outbox retains the reviewed actor ID and revision, intended audience and message for retry. If the character changes, the server rejects the queued message. Remove it from the outbox and review the current name before sending again.
+
 ## Recover a draft
 
 **Show dice** and **Hide dice** remember your choice separately for short chat panes, full phone chat and wide layouts. Opening rollable tables or making room for a phone reply temporarily hides the tray. In **Account → On this device**, clear **View and play settings** to reset the tray layout, recent public formulas and your deck and table selections.
@@ -37,3 +47,7 @@ People with direct access to this browser’s storage can read saved drafts. Use
 - Replies to a whisper must be whispers. Explicit recipients must be drawn from the author and recipients of the original. The API removes duplicate recipients and the sender.
 - Replies to a GM-only message may use `gm_only` or whisper directly to the author. Broadening a private reply returns 403.
 - Every whisper requires at least one active campaign recipient with chat access. Offline players can receive whispers. Disabled accounts and users who left the workspace cannot.
+
+To speak in character, include `expectedUserId`, an explicit `visibility` and `speakAs: { actorId, expectedActorUpdatedAt }` in `POST /api/v1/chat/messages`. The server checks the same-campaign actor, active membership, ownership or GM role, and current read and update permissions. A stale actor revision returns 409 before any inline roll. Retry a lost response with the same body and idempotency key. Use a new key after a fresh review.
+
+The response, live event, export and archive carry only `speakerName` alongside the original `userId`. Display both. The name must be a single trimmed line of up to 120 characters without control or bidirectional formatting characters. The chat record contains no actor reference or portrait. Replies address the sending user, even after a character changes owners.

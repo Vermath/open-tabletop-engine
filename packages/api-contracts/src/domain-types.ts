@@ -2068,6 +2068,12 @@ export interface Handout extends Timestamps {
   updatedBy?: ID;
 }
 
+/** A one-message request to publish this actor revision's display name. */
+export interface ChatSpeaker {
+  actorId: ID;
+  expectedActorUpdatedAt: string;
+}
+
 export interface ChatMessage extends Timestamps {
   id: ID;
   campaignId: ID;
@@ -2077,6 +2083,8 @@ export interface ChatMessage extends Timestamps {
   body: string;
   visibility: "public" | "gm_only" | "whisper";
   recipientUserIds: ID[];
+  /** The agreed name at send time. userId remains the account that sent it. */
+  speakerName?: string;
   rollId?: ID;
   /** UTF-16 offset of the server-rendered total in body for an inline roll. */
   inlineRollAt?: number;

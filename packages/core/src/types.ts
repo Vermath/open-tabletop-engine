@@ -258,6 +258,7 @@ export type {
   JournalEntry,
   Handout,
   ChatMessage,
+  ChatSpeaker,
   DiceRoll,
   DiceRollHeroicInspirationLink,
   DiceRollFairness,

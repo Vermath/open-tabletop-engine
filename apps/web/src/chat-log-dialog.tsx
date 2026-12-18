@@ -32,7 +32,7 @@ export function chatLogMatches(
     if (filters.visibility && filters.visibility !== message.visibility) return false;
     if (!query) return true;
     const sender = memberNames.get(message.userId) ?? message.userId;
-    return sender.toLowerCase().includes(query) || message.body.toLowerCase().includes(query);
+    return sender.toLowerCase().includes(query) || message.speakerName?.toLowerCase().includes(query) || message.body.toLowerCase().includes(query);
   }).reverse();
 }
 
@@ -83,7 +83,7 @@ export default function ChatLogDialog(props: ChatLogProps & { onClose(): void })
       <button className="icon-button" aria-label="Close chat log" type="button" onClick={props.onClose}><X size={18} /></button>
     </header>
     <div className="chat-log-filters">
-      <input ref={search} type="search" aria-label="Search loaded messages by sender or text" placeholder="Sender or message"
+      <input ref={search} type="search" aria-label="Search loaded messages by sender or text" placeholder="Sender, character or message"
         value={filters.query} onChange={(event) => updateFilters({ query: event.target.value })} />
       <select value={filters.type} aria-label="Message type" onChange={(event) => updateFilters({ type: event.target.value })}>
         <option value="">All types</option>
@@ -109,6 +109,7 @@ export default function ChatLogDialog(props: ChatLogProps & { onClose(): void })
           }}>
             <span className="chat-log-byline">
               <strong>{props.memberNames.get(message.userId) ?? message.userId}</strong>
+              {message.speakerName && <span>as <bdi>{message.speakerName}</bdi></span>}
               <span>{kinds[message.type]} · {audiences[message.visibility]}</span>
               <time dateTime={message.createdAt}>{formatDateTime(message.createdAt)}</time>
             </span>

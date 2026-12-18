@@ -52,7 +52,7 @@ function table(local = false, device = false) {
     const { campaignId, userId, sceneId } = selection.current;
     requests = useWorkspaceRequests(selection, snapshotRef, async () => snapshotRef.current);
     return useTableChat({
-      campaignId, currentUserId: userId, messages: snapshotRef.current.chat, snapshotRef, requests,
+      campaignId, currentUserId: userId, messages: snapshotRef.current.chat, actors: snapshotRef.current.actors, snapshotRef, requests,
       deviceSeat: device ? self : undefined,
       setSnapshot(update) { snapshotRef.current = typeof update === "function" ? update(snapshotRef.current) : update; },
       demo: local ? { sceneId, nextId: (prefix) => prefix + (++id) } : undefined,
@@ -80,6 +80,76 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("table chat actions", () => {
+  it("sends the speaker revision once, leaves no character draft on disk and retains a private reply typed in flight", async () => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    t.snapshot().members[0]!.permissions.push("actor.read", "actor.update");
+    const time = "2026-10-20T00:00:00.000Z";
+    const actor = {
+      id: "hero", name: "Eli", campaignId: t.campaignId, systemId: "basic", type: "character", data: {}, permissions: {},
+      createdAt: time, updatedAt: time,
+    };
+    t.snapshot().actors.push(actor);
+    const speakAs = { actorId: actor.id, expectedActorUpdatedAt: time };
+    const normal = t.draft("My tale");
+    expect(memory.size).toBe(1);
+    expect(normal.speakerOptions).toMatchObject([{ name: "Eli", actor: speakAs }]);
+    normal.onSpeakAs(speakAs);
+    expect(memory.size).toBe(0);
+    expect(t.render().rail.speaker).toEqual({ name: "Eli" });
+    for (const text of ["/roll d20", "/ooc Stop", "/macro secret", "/w"]) {
+      const invalid = t.draft(text);
+      expect(invalid.speaker?.error).toBeTruthy();
+      await invalid.onSubmitCommand();
+    }
+    expect(t.post).not.toHaveBeenCalled();
+    expect(t.macroDesk.command).not.toHaveBeenCalled();
+    Object.assign(t.first, { userId: "owl", visibility: "whisper", recipientUserIds: [t.userId] });
+    const send = t.draft("/me lights [[1d6]] candles", t.first).onSubmitCommand("inline");
+    t.draft("Another secret");
+    await send;
+    expect(t.post.mock.calls[0]![0]).toEqual({ kind: "chat", data: {
+      campaignId: t.campaignId, body: "lights [[1d6]] candles", type: "emote", visibility: "whisper", recipientUserIds: ["owl"],
+      inlineRoll: true, replyToMessageId: t.first.id, speakAs,
+    } });
+    const next = t.render().rail;
+    expect(next.speaker).toBeUndefined();
+    expect(next).toMatchObject({ command: "Another secret", replyTarget: t.first, replyAudience: { visibility: "whisper" } });
+    expect(memory.size).toBe(0);
+    next.onSpeakAs(speakAs);
+    actor.updatedAt = "2027-01-01T00:00:00.000Z";
+    const changed = t.render().rail;
+    expect(changed.speaker?.error).toContain("changed");
+    expect(changed.speaker?.name).toBeUndefined();
+    await changed.onSubmitCommand();
+    expect(t.post).toHaveBeenCalledTimes(1);
+    changed.onSpeakAs(undefined);
+    await t.render().rail.onSubmitCommand();
+    expect(t.post.mock.calls[1]![0].data).not.toHaveProperty("speakAs");
+    expect(t.post.mock.calls[1]![0].data).toMatchObject({ visibility: "whisper", recipientUserIds: ["owl"] });
+  });
+
+  it("keeps a newly chosen speaker on a late unrelated receipt and drops it on lost control", async () => {
+    deviceStorage();
+    const t = table(false, true);
+    t.snapshot().members[0]!.permissions.push("actor.read", "actor.update");
+    t.snapshot().actors.push({
+      id: "hero", campaignId: t.campaignId, systemId: "basic", type: "npc", name: "Eli", data: {}, permissions: {},
+      createdAt: "2026-10-20T00:00:00.000Z", updatedAt: "2026-10-20T00:00:00.000Z",
+    });
+    const text = t.draft("A story");
+    const pending = text.onSubmitCommand();
+    text.onSpeakAs(text.speakerOptions[0]!.actor);
+    await pending;
+    expect(t.render().rail).toMatchObject({ command: "A story", speaker: { name: "Eli" } });
+    t.snapshot().actors[0]!.ownerUserId = "owl";
+    expect(t.render().rail.speakerOptions).toEqual([]);
+    await t.render().rail.onSubmitCommand();
+    expect(t.post).toHaveBeenCalledTimes(1);
+    hooks.values.length = 0;
+    expect(t.render().rail).toMatchObject({ command: "", speaker: undefined });
+  });
+
   it("remembers only confirmed public numeric table rolls, independently of legacy presets and private actions", async () => {
     const memory = deviceStorage();
     memory.set("otte:savedDiceFormulas", JSON.stringify(["9d4+30", "/gmroll 2d8", "d20+@ask.secret"]));

@@ -1289,6 +1289,9 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
   for (const [index, set] of data.tokenFaceSets.entries()) {
     set.faces.forEach((face, i) => { remappedData.tokenFaceSets[index]!.faces[i]!.label = face.label; });
   }
+  for (const [index, message] of data.chat.entries()) {
+    if (message.speakerName) remappedData.chat[index]!.speakerName = message.speakerName;
+  }
   for (const [index, board] of data.tableRules.entries()) {
     remappedData.tableRules[index]!.rules = remapRuleReferences(board, idMap);
   }

@@ -1,4 +1,5 @@
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
+import { useMemo } from "react";
 import { apiChatExport, apiDelete, apiPatch, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { blankCanvasPost } from "./blank-canvas-demo.js";
 import { submitCardDeckMutation } from "./card-deck-actions.js";
@@ -6,6 +7,7 @@ import { parseChatCommand } from "./chat-command.js";
 import { inlineRollPreview } from "./chat-inline-roll.js";
 import type { ChatRailProps } from "./chat-rail.js";
 import { chatAudience } from "./chat-recipient.js";
+import { chatSpeakers, reviewSpeaker } from "./chat-speaker.js";
 import type { MacroControls } from "./dice-macro-state.js";
 import { submitTableMutation } from "./rollable-table-actions.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -22,6 +24,7 @@ interface TableChatOptions extends SnapshotUpdates {
   currentUserId: string;
   deviceSeat?: CampaignMemberInfo;
   messages: ChatMessage[];
+  actors?: Snapshot["actors"];
   diceFormula: string;
   diceVisibility: DiceRoll["visibility"];
   demo?: { sceneId?: string; nextId(prefix: string): string };
@@ -48,11 +51,13 @@ export function useTableChat(options: TableChatOptions) {
   const [draft, setDraft, device] = useDeviceDraft<ChatDraft>(tableDraftKey("chat", seat), empty,
     (value): value is ChatDraft => validChatDraft(value, campaignId, currentUserId), plainDraft);
   const sameSeat = (value: typeof draft) => value.campaignId === campaignId && value.currentUserId === currentUserId;
-  const { command, replyId } = sameSeat(draft) ? draft : empty;
+  const { command, replyId, speakAs } = sameSeat(draft) ? draft : empty;
+  const speakerOptions = useMemo(() => chatSpeakers(seat, options.actors), [seat, options.actors]);
   const replyTarget = replyId ? messages.find((message) => message.id === replyId && message.campaignId === campaignId) : undefined;
   const hasInline = command.includes("[[") && command.includes("]]");
   const draftCommand = hasInline || command.trimStart().startsWith("/") || (replyId && replyTarget?.visibility !== "public")
     ? parseChatCommand(command) : undefined;
+  const speaker = reviewSpeaker(speakAs, speakerOptions, draftCommand, !draftCommand && command.trimStart().startsWith("/"));
   const replyAudience = !replyId || replyTarget?.visibility === "public" ? undefined : replyTarget
     ? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId, replyTarget)
     : { error: "The original message is unavailable. Clear the reply to choose a new audience." };
@@ -62,12 +67,12 @@ export function useTableChat(options: TableChatOptions) {
   const commandAudience = draftCommand?.kind === "chat" && draftCommand.visibility !== "public" && !replyAudience
     ? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId) : undefined;
 
-  function updateComposer(patch: { command?: string; replyId?: string }) {
+  function updateComposer(patch: Partial<Pick<ChatDraft, "command" | "replyId" | "speakAs">>) {
     setDraft((value) => {
       const current = sameSeat(value) ? value : empty;
       const next = { ...current, ...patch };
       // Keep a private draft in memory even during deletion of its command prefix.
-      const memoryOnly = Boolean(next.replyId || (next.command && (current.memoryOnly || /^\s*\//m.test(next.command))));
+      const memoryOnly = Boolean(next.speakAs || next.replyId || (next.command && (current.memoryOnly || /^\s*\//m.test(next.command))));
       return { ...next, memoryOnly };
     });
   }
@@ -85,7 +90,13 @@ export function useTableChat(options: TableChatOptions) {
   // the private audience from text typed while it was in flight.
   function clearSubmitted() {
     if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
-    setDraft((value) => sameSeat(value) && value.command === command && value.replyId === replyId ? empty : value);
+    setDraft((value) => {
+      if (!sameSeat(value) || value.speakAs !== speakAs) return value;
+      if (value.command === command && value.replyId === replyId) return empty;
+      // Text typed during a delayed send keeps its audience, but a character
+      // selection is good for one post only.
+      return speakAs ? { ...value, speakAs: undefined } : value;
+    });
   }
 
   function macros() {
@@ -147,6 +158,7 @@ export function useTableChat(options: TableChatOptions) {
 
   async function submitChatCommand(mode?: "inline") {
     assertCurrent();
+    if (speaker?.error) return setStatus(speaker.error);
     if (replyAudience && "error" in replyAudience) return setStatus(replyAudience.error);
     const inline = mode === "inline" ? inlinePreview : undefined;
     if (mode === "inline" && !inline) return setStatus("Add one inline roll to a chat message.");
@@ -162,11 +174,11 @@ export function useTableChat(options: TableChatOptions) {
     if (parsed.kind === "roll") {
       return send("chat-command", { kind: "roll", data: { campaignId, formula: parsed.formula, visibility: parsed.visibility, label: "Table roll" } });
     }
-    const audience = inline?.audience ?? replyAudience ?? chatAudience(parsed, snapshotRef.current.members, campaignId, currentUserId);
+    const audience = inline?.audience ?? replyAudience ?? commandAudience ?? chatAudience(parsed, snapshotRef.current.members, campaignId, currentUserId);
     if ("error" in audience) return setStatus(audience.error);
     const type = parsed.messageType === "plain" && audience.visibility === "whisper" ? "whisper" : parsed.messageType;
     return send("chat-command", { kind: "chat", data: {
-      campaignId, body: parsed.body, type, ...audience, ...(inline && { inlineRoll: true as const }), replyToMessageId: replyTarget?.id
+      campaignId, body: parsed.body, type, ...audience, ...(speakAs && { speakAs }), ...(inline && { inlineRoll: true as const }), replyToMessageId: replyTarget?.id
     } });
   }
 
@@ -176,6 +188,7 @@ export function useTableChat(options: TableChatOptions) {
     if (change.kind === "edit" && message.userId !== currentUserId) throw new Error("You can only edit your own messages.");
     if (change.kind === "edit" && message.inlineRollAt !== undefined) throw new Error("Inline roll results cannot be edited.");
     if (change.kind === "edit" && message.macroInvite) throw new Error("Macro invitations cannot be edited.");
+    if (change.kind === "edit" && message.speakerName) throw new Error("Messages sent as a character cannot be edited.");
     const marked = change.kind === "moderate" ? "marked " + titleCaseLabel(change.moderationStatus) : undefined;
     if (demo) {
       const updatedAt = new Date().toISOString();
@@ -233,6 +246,7 @@ export function useTableChat(options: TableChatOptions) {
 
   const rail = {
     command, replyTarget, replyAudience, commandAudience, inlinePreview, savedDiceFormulas, recentDiceCount,
+    speakerOptions, speaker, onSpeakAs: (actor) => updateComposer({ speakAs: actor }),
     chatDraftStatus: device.status, tableControlsKey: tableControlsKey(seat),
     deckDraftKey: tableDraftKey("deck", seat), tableDraftKey: tableDraftKey("table", seat),
     setCommand: (text) => updateComposer({ command: text }),
@@ -263,12 +277,12 @@ export function useTableChat(options: TableChatOptions) {
 
   function beginChatDraft(mode: "gm" | "emote") {
     requireCampaign();
-    if (command || replyId) {
+    if (command || replyId || speakAs) {
       setStatus("Finish your current message or reply before starting a new draft.");
       return;
     }
     const prefix = mode === "gm" ? "/gm " : "/me ";
-    setDraft((value) => sameSeat(value) && (value.command || value.replyId) ? value : { ...empty, command: prefix, memoryOnly: true });
+    setDraft((value) => sameSeat(value) && (value.command || value.replyId || value.speakAs) ? value : { ...empty, command: prefix, memoryOnly: true });
     window.requestAnimationFrame(() => {
       if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
       const box = document.querySelector<HTMLTextAreaElement>(".chat-composer-row textarea:not([inert] *)");

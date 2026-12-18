@@ -7,8 +7,8 @@ import type { TableOutbox } from "./table-outbox.js";
 import type { DeviceDraftStatus } from "./use-device-draft.js";
 import { useDevicePreference } from "./device-preference.js";
 import { EmptyState } from "./workspace-states.js";
-import type { CardDeck, ChatMessage, DiceRoll, RollableTable } from "@open-tabletop/core";
-import { Check, ChevronDown, Dices, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Sigma, Trash2, X } from "lucide-react";
+import type { CardDeck, ChatMessage, ChatSpeaker, DiceRoll, RollableTable } from "@open-tabletop/core";
+import { Check, ChevronDown, Dices, Drama, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Sigma, Trash2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { TableSkipLink } from "./table-skip-link.js";
 import { verifyDiceRoll, type DiceRollVerification, type Snapshot } from "./api.js";
@@ -22,6 +22,7 @@ import type { TableMutation } from "./rollable-table-actions.js";
 import type { MutateCardDeck } from "./card-deck-actions.js";
 import { ChatLogLauncher } from "./chat-log-launcher.js";
 import type { ChatAudience } from "./chat-recipient.js";
+import { ChatSpeakerPicker, type ChatVoiceProps } from "./chat-speaker.js";
 import { inlineRollParts, type InlinePreview } from "./chat-inline-roll.js";
 import "./chat-inline-roll.css";
 import "./chat-reply.css";
@@ -29,7 +30,7 @@ import type { ChatExportFormat } from "./workspace-types.js";
 import { CardDeckLauncher } from "./card-deck-launcher.js";
 import { invitedMacro, macroKey, privateMacro, repeatableRoll, type MacroControls } from "./dice-macro-state.js";
 
-export type ChatRailProps = {
+export type ChatRailProps = ChatVoiceProps & {
   localDemo?: boolean;
   outbox?: TableOutbox;
   docked?: boolean;
@@ -101,7 +102,7 @@ export function ChatRail(props: ChatRailProps) {
 
 export const MemoizedChatRail = memoWithEventProps(ChatRail, [
   "onPin", "onExportHistory", "onTableMutation", "onCardDeckMutation", "setCommand", "setDiceFormula", "setDiceVisibility", "onRollDice", "onSaveDiceFormula", "onSubmitCommand",
-  "onDamageRoll", "onClearReply", "onReplyToMessage", "onEditMessage", "onDeleteMessage", "onModerateMessage", "onToggleDice3d",
+  "onDamageRoll", "onClearReply", "onReplyToMessage", "onEditMessage", "onDeleteMessage", "onModerateMessage", "onToggleDice3d", "onSpeakAs",
 ]);
 
 function CampaignChatRail(props: ChatRailProps) {
@@ -134,7 +135,9 @@ function CampaignChatRail(props: ChatRailProps) {
   const trayKey = !props.docked && controls ? controls + ":tray:" + (shortRail ? "short" : phone ? "phone" : "wide") : undefined;
   const [diceHidden, setDiceHidden, trayReset] = useDevicePreference<boolean | undefined>(trayKey, undefined,
     (value): value is boolean => typeof value === "boolean");
-  const composing = phone && (replying || Boolean(props.inlinePreview));
+  const [pickerUserId, setPickerUserId] = useState<string>();
+  const pickingSpeaker = pickerUserId === props.currentUserId && Boolean(props.canWrite && props.speakerOptions?.length);
+  const composing = phone && (replying || Boolean(props.inlinePreview) || pickingSpeaker || Boolean(props.speaker));
   const [revealDice, setRevealDice] = useState(false);
   // Opening odds or making room for a phone reply never rewrites a layout preference.
   useEffect(() => setRevealDice(false), [composing, trayKey, trayReset]);
@@ -351,6 +354,8 @@ function CampaignChatRail(props: ChatRailProps) {
       )}
       <ChatComposer command={props.command} setCommand={props.setCommand} replyTarget={props.replyTarget && visibleMessage(props.replyTarget) ? props.replyTarget : undefined}
         inputId={messageInputId}
+        speaker={props.speaker} speakerOptions={props.speakerOptions} onSpeakAs={props.canWrite ? props.onSpeakAs : undefined}
+        pickingSpeaker={pickingSpeaker} pickSpeaker={(open) => setPickerUserId(open ? props.currentUserId : undefined)}
         chatDraftStatus={props.chatDraftStatus} commandAudience={props.commandAudience}
         inlinePreview={props.canRollDice && props.canWrite !== false ? props.inlinePreview : undefined}
         replyAudience={props.replyAudience} memberNames={memberNames} currentUserId={props.currentUserId}
@@ -384,7 +389,10 @@ export function ChatMessageItem(props: {
       data-visibility={props.message.visibility} aria-label={`${titleCaseLabel(messageKind)} message`} tabIndex={-1}>
       <header className="chat-message-header">
         <div className="chat-byline">
-          <span className="chat-author" title={author}>{messageKind === "emote" ? `${author} ${props.message.body}` : author}</span>
+          {props.message.speakerName ? <span className="chat-author chat-character-message">
+            <bdi>{author}</bdi> <span>as <bdi>{props.message.speakerName}</bdi></span>
+            {messageKind === "emote" && " " + props.message.body}
+          </span> : <span className="chat-author" title={author}>{messageKind === "emote" ? `${author} ${props.message.body}` : author}</span>}
           <div className="chat-metadata">
             <span className="chat-time">{formatDateTime(props.message.createdAt)}</span>
             <span className={`chat-visibility chat-visibility-${props.message.visibility}`}>{chatVisibilityLabel(props.message.visibility)}</span>
@@ -394,7 +402,7 @@ export function ChatMessageItem(props: {
         </div>
         <span className="chat-message-actions">
           {props.onReplyToMessage && !props.rollConcealed && <button className="chat-message-action" type="button" aria-label={`Reply to message from ${author}`} title="Reply" onClick={() => props.onReplyToMessage?.(props.message)}><Reply size={15} /></button>}
-          {props.canEdit && !props.message.cardDeckId && !props.message.macroInvite && !editing && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={() => { setEditBody(props.message.body); setEditing(true); }}><PencilLine size={15} /></button>}
+          {props.canEdit && !props.message.cardDeckId && !props.message.macroInvite && !props.message.speakerName && !editing && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={() => { setEditBody(props.message.body); setEditing(true); }}><PencilLine size={15} /></button>}
           {props.canModerate && (props.onDeleteMessage || props.onModerateMessage) && (
             <ActionMenu label={"More actions for message from " + author} className="chat-message-action" onDismiss={() => setDeleteConfirmation(false)} trigger={<MoreHorizontal size={14} aria-hidden="true" />}>
               {(close) => <>
@@ -571,7 +579,9 @@ export function diceVerificationReasonLabel(reason: DiceRollVerification["reason
 }
 
 
-type ComposerProps = Pick<ChatRailProps, "command" | "chatDraftStatus" | "commandAudience" | "setCommand" | "replyTarget" | "replyAudience" | "inlinePreview" | "currentUserId" | "onSubmitCommand" | "onClearReply"> & {
+type ComposerProps = Pick<ChatRailProps, "command" | "chatDraftStatus" | "commandAudience" | "setCommand" | "replyTarget" | "replyAudience" | "inlinePreview" | "currentUserId" | "onSubmitCommand" | "onClearReply"> & ChatVoiceProps & {
+  pickingSpeaker?: boolean;
+  pickSpeaker?(open: boolean): void;
   inputId?: string;
   memberNames: ReadonlyMap<string, string>;
 };
@@ -581,10 +591,20 @@ export function ChatComposer(props: ComposerProps) {
   const [confirmClear, setClearing] = useState(false);
   const replyHint = useId();
   const inlineHint = useId();
+  const speakerHint = useId();
+  const messageInput = useRef<HTMLTextAreaElement>(null);
+  const { speaker, speakerOptions, onSpeakAs } = props;
+  const canChoose = Boolean(onSpeakAs && speakerOptions?.length);
+  const picking = Boolean(canChoose && props.pickingSpeaker);
+  function chooseSpeaker(actor?: ChatSpeaker) {
+    onSpeakAs?.(actor);
+    props.pickSpeaker?.(false);
+    messageInput.current?.focus();
+  }
   const { replyTarget, replyAudience, commandAudience, inlinePreview } = props;
   const privateDraft = Boolean(replyAudience && props.command.trim());
   const clearing = privateDraft && confirmClear;
-  const blocked = Boolean((replyAudience && "error" in replyAudience) || (commandAudience && "error" in commandAudience)) || clearing;
+  const blocked = Boolean((replyAudience && "error" in replyAudience) || (commandAudience && "error" in commandAudience)) || clearing || picking || Boolean(speaker?.error);
   const audienceLabel = (audience: Exclude<ChatAudience, { error: string }>) => {
     if (audience.visibility === "public") return "Everyone";
     if (audience.visibility === "whisper") return "Whisper to " + audience.recipientUserIds.map((id) => props.memberNames.get(id) ?? id).join(", ") + " · Moderators can read";
@@ -599,7 +619,8 @@ export function ChatComposer(props: ComposerProps) {
     : props.chatDraftStatus === "restored" ? "Public draft restored · Review before sending"
     : props.chatDraftStatus === "saved" ? "Public draft saved on this device"
     : props.chatDraftStatus === "failed" || props.chatDraftStatus === "conflict" ? "Draft only in this tab. Check before closing." : "";
-  const hint = [replyTarget || notice ? replyHint : "", preview ? inlineHint : ""].filter(Boolean).join(" ");
+  const voiceAudience = replyAudience ?? commandAudience;
+  const hint = [replyTarget || notice ? replyHint : "", preview ? inlineHint : "", speaker && !picking ? speakerHint : ""].filter(Boolean).join(" ");
   const sending = submitStatus === "Sending...";
   const submit = async (mode?: "inline") => {
     if (blocked || sending || (mode && (!preview || "error" in preview))) return;
@@ -629,9 +650,25 @@ export function ChatComposer(props: ComposerProps) {
           </div>
         </div>
       )}
+      {picking ? <ChatSpeakerPicker options={speakerOptions!} disabled={sending} choose={chooseSpeaker} />
+        : speaker && <div className="chat-speaker-preview">
+          <div id={speakerHint} role={speaker.error ? "alert" : "status"}>
+            {speaker.error || <>
+              <strong>As <bdi>{speaker.name}</bdi></strong> · {voiceAudience ? "error" in voiceAudience ? "Check audience" : audienceLabel(voiceAudience) : "Everyone"}
+              <small>One message · Your account name stays visible.</small>
+            </>}
+          </div>
+          <button type="button" className="icon-button" disabled={sending} aria-label="Clear speaker" title="Clear speaker" onClick={() => chooseSpeaker()}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>}
       <div className="chat-composer-row">
-        <MessageSquare size={16} />
+        {canChoose ? <button type="button" className="icon-button chat-speaker-button" title="Speak as a character"
+          disabled={sending} aria-label="Speak as a character" aria-expanded={picking} onClick={() => props.pickSpeaker?.(!picking)}>
+          <Drama size={17} aria-hidden="true" />
+        </button> : <MessageSquare size={16} />}
         <textarea
+          ref={messageInput}
           id={props.inputId}
           aria-label="Chat message"
           aria-describedby={hint || undefined}
@@ -659,7 +696,8 @@ export function ChatComposer(props: ComposerProps) {
           {!("error" in preview) && <button type="button" className="ghost-button small" aria-keyshortcuts="Control+Enter"
             disabled={sending} onClick={() => void submit("inline")}><Dices size={14} aria-hidden="true" /> Roll and send</button>}
         </div>
-      ) : draftHint && props.chatDraftStatus !== "saved" ? <p className="chat-draft-status" role="status">{draftHint}</p>
+      ) : (speaker || picking) && !(commandAudience && "error" in commandAudience) ? null
+        : draftHint && props.chatDraftStatus !== "saved" ? <p className="chat-draft-status" role="status">{draftHint}</p>
         : <p className="chat-command-reference">{draftHint || "/roll /r /gmroll /gm /w /me /ooc /macro"}</p>}
     </form>
   );

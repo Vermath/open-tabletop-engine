@@ -31,6 +31,27 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("table outbox", () => {
+  it("keeps a queued speaker reference and recipient on reload and stops on a rejected revision", async () => {
+    const { instance, state, send } = harness();
+    const tab = instance();
+    const stop = tab.start();
+    const speakAs = { actorId: "hero", expectedActorUpdatedAt: "2026-09-01T00:00:00.000Z" };
+    const data = { ...whisper.data, speakAs };
+    await tab.post({ kind: "chat", data }, options("speaker"));
+    stop();
+    const key = [...memory.keys()][0]!;
+    const [stored] = JSON.parse(memory.get(key)!);
+    memory.set(key, JSON.stringify([stored, { ...stored, data: { ...data, speakAs: { actorId: "hero" } } }]));
+    const reopened = instance();
+    expect(reopened.snapshot().items).toHaveLength(1);
+    state.online = true;
+    send.mockRejectedValueOnce(new Error("The character changed."));
+    await reopened.retry();
+    expect(send.mock.calls[0]![0]).toMatchObject({ data, ...options("speaker") });
+    expect(reopened.snapshot()).toMatchObject({ error: "The character changed.", items: [{ data }] });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("preserves literal vs inline intent and the exact private audience over a reload", async () => {
     const { instance, state, send } = harness();
     const tab = instance();

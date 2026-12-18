@@ -12,7 +12,7 @@ import { validDoorAccess } from "./door-offers.js";
 import { pairedLink, validArchivedLevels } from "./scene-levels.js";
 import type { AudioTrack, MapAsset, Scene } from "@open-tabletop/core";
 import { createHash } from "node:crypto";
-import { sceneGridTypes, emptyState, matchesInlineRoll, validMacroInvitation, type Actor, type CampaignArchive, type EngineState, type Item } from "@open-tabletop/core";
+import { sceneGridTypes, emptyState, matchesInlineRoll, validMacroInvitation, validSpeakerName, type Actor, type CampaignArchive, type EngineState, type Item } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID, validateDnd5eSrdActor, validateDnd5eSrdItem } from "@open-tabletop/system-sdk";
 import { assertDeclarativeArchiveSystemRequirements, DeclarativeArchiveDependencyError } from "./declarative-system-archive.js";
 
@@ -308,6 +308,11 @@ export function validateCampaignArchiveShape(
   const records = data as Partial<EngineState>;
   if (records.chat?.some((message) => message.macroInvite !== undefined && !validMacroInvitation(message))) {
     return { ok: false, error: "A macro invitation must be a plain public prompt with only its macro ID and revision" };
+  }
+  if (records.chat?.some((message) => "speakAs" in message || (message.speakerName !== undefined &&
+      (!validSpeakerName(message.speakerName) || !["plain", "emote", "gm", "whisper"].includes(message.type) ||
+        message.cardDeckId || message.rollableTableId || (message.rollId && message.inlineRollAt === undefined))))) {
+    return { ok: false, error: "Character chat may include only a single-line speaker name beside the original sender" };
   }
   if (records.chat?.some((message) => message.inlineRollAt !== undefined)) {
     const rolls = new Map(records.rolls?.map((roll) => [roll.id, roll]));

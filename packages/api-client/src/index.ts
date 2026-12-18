@@ -51,6 +51,7 @@ import type {
   CampaignWebhookEventType,
   CalculationOverride,
   ChatMessage,
+  ChatSpeaker,
   Combat,
   CombatAction,
   CombatEnvironmentMechanic,
@@ -4134,6 +4135,7 @@ export class OpenTabletopClient {
       visibility?: ChatMessage["visibility"];
       recipientUserIds?: string[];
       inlineRoll?: boolean;
+      speakAs?: ChatSpeaker;
       macroInvite?: ChatMessage["macroInvite"];
       replyToMessageId?: string;
     },

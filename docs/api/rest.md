@@ -159,7 +159,7 @@ The engine retains up to 1,000 eligible idempotency responses across the server.
 - `GET|POST /api/v1/campaigns/{campaignId}/card-decks`, `POST .../{deckId}/actions` and `DELETE .../{deckId}` manage [playing cards, custom decks, private hands and shared plays](./card-decks.md).
 - `GET|POST /api/v1/campaigns/{campaignId}/rollable-tables`, `PATCH|DELETE .../{tableId}` and `POST .../{tableId}/draw` support [weighted tables, unique draws and linked results](./rollable-tables.md).
 - `PATCH|DELETE /api/v1/dice-macros/{macroId}`
-- `GET|POST /api/v1/chat/messages` supports [audience-checked replies](./chat-replies.md) and [explicit inline rolls](./inline-rolls.md). Whispers require active campaign recipients with chat access.
+- `GET|POST /api/v1/chat/messages` supports [audience-checked replies](./chat-replies.md), [one-message character names](./chat-replies.md#speak-as-a-character) and [explicit inline rolls](./inline-rolls.md). Whispers require active campaign recipients with chat access.
 - `DELETE /api/v1/chat/messages/{messageId}` requires `chat.moderate`.
 - `GET /api/v1/campaigns/{campaignId}/chat/export?format=json|ndjson` exports only chat messages visible to the caller and appends a redacted `chat.export` audit row.
 - `GET|POST /api/v1/campaigns/{campaignId}/encounters`

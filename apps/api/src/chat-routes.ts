@@ -1,4 +1,4 @@
-import { canCampaign, canReadChatMessage, canReadDiceRoll } from "./campaign-record-access.js";
+import { canCampaign, canReadChatMessage, canReadDiceRoll, canUpdateActorForUser } from "./campaign-record-access.js";
 import { activeCampaignSeat } from "./campaign-seat.js";
 import { saveCampaignRecord } from "./campaign-record-write.js";
 import { isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
@@ -7,7 +7,10 @@ import { type ListPaginationQuery, normalizeListPagination, paginateList } from 
 import type { ServerAuditLogInput } from "./server-audit.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { apiContractPolicy } from "@open-tabletop/api-contracts";
-import { allowsChatReply, createTimestamped, isMacroInvite, nowIso, validMacroInvitation, type ChatMessage, type DiceRoll, type MessageType } from "@open-tabletop/core";
+import {
+  allowsChatReply, chatSpeakerName, createTimestamped, isChatSpeaker, isMacroInvite, nowIso, validMacroInvitation,
+  type ChatMessage, type ChatSpeaker, type DiceRoll, type MessageType,
+} from "@open-tabletop/core";
 import { parseInlineRoll, renderInlineRoll } from "@open-tabletop/dice-engine";
 import { makeTableRoll, saveTableMessage } from "./table-roll.js";
 import { validateMacroTemplate } from "./dice-macro-roll.js";
@@ -84,6 +87,20 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     if (!rollLink.ok) return rollLink.reply;
     const replyToMessageId = normalizeChatReplyToMessageId(store, body.campaignId, userId, body.replyToMessageId, visibility, recipientUserIds, reply);
     if (replyToMessageId && typeof replyToMessageId !== "string") return replyToMessageId;
+    let speakerName: string | undefined;
+    const selection = body.speakAs;
+    if (selection) {
+      const seat = activeCampaignSeat(store.state, body.campaignId, userId);
+      const actor = store.state.actors.find((item) => item.campaignId === body.campaignId && item.id === selection.actorId);
+      if (seat && actor && canCampaign(store, userId, body.campaignId, "actor.read") &&
+          canCampaign(store, userId, body.campaignId, "chat.read") && canUpdateActorForUser(store, userId, actor)) {
+        speakerName = chatSpeakerName(seat.member, actor);
+      }
+      if (!actor || !speakerName) return forbidden(reply, "That character is unavailable. Choose another speaker.");
+      if (actor.updatedAt !== selection.expectedActorUpdatedAt) {
+        return conflict(reply, "The character changed. Review its current name before sending.");
+      }
+    }
     let roll: DiceRoll | undefined;
     let text: Pick<ChatMessage, "body" | "inlineRollAt"> = { body: body.body };
     const type = body.type ?? (visibility === "whisper" ? "whisper" : "plain");
@@ -101,6 +118,7 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     }
     const message = createTimestamped("msg", {
       campaignId: body.campaignId, sceneId: body.sceneId, userId, type, ...text, visibility, recipientUserIds,
+      ...(speakerName && { speakerName }),
       rollId: roll?.id ?? rollLink.rollId, replyToMessageId, macroInvite: body.macroInvite,
     }) satisfies ChatMessage;
     const invite = body.macroInvite;
@@ -131,6 +149,7 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     if (message.cardDeckId) return badRequest(reply, "Card plays cannot be edited");
     if (message.inlineRollAt !== undefined) return badRequest(reply, "Inline roll results cannot be edited");
     if (message.macroInvite) return badRequest(reply, "Macro invitations cannot be edited");
+    if (message.speakerName) return badRequest(reply, "Messages sent as a character cannot be edited");
     if (!isRecord(request.body)) return badRequest(reply, "Chat message payload must be an object");
     if (!isChatText(request.body.body)) return badRequest(reply, CHAT_MESSAGE_BODY_VALIDATION_MESSAGE);
     const before = messageAuditSummary(message);
@@ -195,6 +214,7 @@ interface ChatMessageCreateBody {
   recipientUserIds?: string[];
   rollId?: string;
   inlineRoll?: boolean;
+  speakAs?: ChatSpeaker;
   macroInvite?: ChatMessage["macroInvite"];
   replyToMessageId?: unknown;
 }
@@ -254,6 +274,15 @@ function parseChatMessageCreateBody(input: unknown, reply: FastifyReply): { ok: 
       return { ok: false, reply: badRequest(reply, "Use an inline roll in a new text message without a linked roll.") };
     }
     body.inlineRoll = input.inlineRoll;
+  }
+  if (input.speakAs !== undefined) {
+    if (!isChatSpeaker(input.speakAs) || !body.expectedUserId || !body.visibility || body.rollId ||
+      input.macroInvite !== undefined || (body.type && !["plain", "whisper", "emote", "gm"].includes(body.type)) ||
+      (body.type === "gm" && body.visibility !== "gm_only") || (body.type === "whisper" && body.visibility !== "whisper") ||
+      (body.visibility !== "whisper" && body.recipientUserIds?.length)) {
+      return { ok: false, reply: badRequest(reply, "Confirm the account, audience and character revision for this message.") };
+    }
+    body.speakAs = input.speakAs;
   }
   if (input.macroInvite !== undefined) {
     if (!isMacroInvite(input.macroInvite) || !body.expectedUserId || body.visibility !== "public" || body.inlineRoll ||
