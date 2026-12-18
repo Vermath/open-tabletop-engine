@@ -58,6 +58,9 @@ function boundCollection(container: Record<string, unknown>, key: string, limit:
 
 function latestRecords<T>(records: T[], limit: number, actionable?: (record: Record<string, unknown>) => boolean): T[] {
   if (records.length <= limit) return records;
+  // Chat and rolls usually arrive oldest first. A tied timestamp keeps
+  // the later insertion. Imports and clock changes can break this order.
+  if (!actionable && chronological(records)) return records.slice(-limit);
   const selectedIndexes = new Set(
     records
       .map((record, index) => ({ index, timestamp: recordTimestamp(record), actionable: actionable?.(recordValue(record) ?? {}) === true }))
@@ -68,6 +71,16 @@ function latestRecords<T>(records: T[], limit: number, actionable?: (record: Rec
       .map(({ index }) => index),
   );
   return records.filter((_record, index) => selectedIndexes.has(index));
+}
+
+function chronological(records: unknown[]): boolean {
+  let previous = recordTimestamp(records[0]);
+  for (let index = 1; index < records.length; index++) {
+    const timestamp = recordTimestamp(records[index]);
+    if (previous.localeCompare(timestamp) > 0) return false;
+    previous = timestamp;
+  }
+  return true;
 }
 
 function recordTimestamp(value: unknown): string {
