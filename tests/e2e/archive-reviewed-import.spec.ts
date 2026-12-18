@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page, type Request, type TestInfo } from "@playwright/test";
 import { tableApi, tableSeat } from "./table-seats.js";
 
 async function capture(page: Page, info: TestInfo, name: string) {
@@ -28,6 +28,19 @@ test("a GM reviews a full campaign copy, recovers a lost confirmation and rechec
   const apply = review.getByRole("button", { name: "Apply reviewed import" });
   const title = "Mountain wind " + randomUUID().slice(0, 7);
   const checks: Array<{ mode: string; key?: string; fingerprint?: string }> = [];
+  // A full archive can take longer to transmit than the recovery UI takes
+  // to appear. Start the UI assertions after the matching network outcome.
+  const isImport = (request: Request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/import/campaign";
+  const submit = async (action: () => Promise<void>, outcome: "ok" | "lost" | "stale" = "ok") => {
+    if (outcome === "lost") {
+      const [failed] = await Promise.all([page.waitForEvent("requestfailed", isImport), action()]);
+      expect(failed.failure()).toBeTruthy();
+      return;
+    }
+    const [response] = await Promise.all([page.waitForResponse(reply => isImport(reply.request())), action()]);
+    if (outcome === "stale") expect(response.status()).toBe(409);
+    else expect(response.ok()).toBe(true);
+  };
   let created = "";
   let loseReply = true;
   await page.route("**/api/v1/import/campaign", async (route) => {
@@ -43,16 +56,16 @@ test("a GM reviews a full campaign copy, recovers a lost confirmation and rechec
     return route.abort("connectionfailed");
   });
   try {
-    await input.setInputFiles(archiveInput(source));
+    await submit(() => input.setInputFiles(archiveInput(source)));
     await expect(review).toContainText("Will update");
     await expect(review).toContainText("camp_demo");
     await expect(review).toContainText("Replace conflicting records");
     await capture(page, info, "update");
-    await review.getByRole("button", { name: "Review independent copy" }).click();
+    await submit(() => review.getByRole("button", { name: "Review independent copy" }).click());
     await expect(review).toContainText("New independent campaign");
     await review.getByLabel("New campaign name").fill(title);
     await expect(apply).toHaveCount(0);
-    await review.getByRole("button", { name: "Review new name" }).click();
+    await submit(() => review.getByRole("button", { name: "Review new name" }).click());
     await expect(review).toContainText(title);
     await expect(apply).toBeEnabled();
     expect(checks.map((item) => item.mode)).toEqual(["dry_run", "dry_run", "dry_run"]);
@@ -60,12 +73,13 @@ test("a GM reviews a full campaign copy, recovers a lost confirmation and rechec
     await expect(apply).toBeInViewport();
     expect(await review.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     await capture(page, info, "phone");
-    await apply.click();
+    await submit(() => apply.click(), "lost");
     const recovery = page.getByLabel("Archive import recovery");
     await expect(recovery).toContainText("Retry checks the same confirmed import");
     expect(created).toBeTruthy();
     expect(created).not.toBe("camp_demo");
-    await recovery.getByRole("button", { name: "Retry import" }).click();
+    const retry = () => recovery.getByRole("button", { name: "Retry import" }).click();
+    await submit(retry);
     await page.setViewportSize({ width: 1366, height: 850 });
     await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText(title);
     expect(checks.slice(-2).map((item) => item.mode)).toEqual(["reject_conflicts", "reject_conflicts"]);
@@ -82,7 +96,7 @@ test("a GM reviews a full campaign copy, recovers a lost confirmation and rechec
     expect((await (await page.request.get(original)).json()).name).toBe("The Ember Vault");
 
     await panel.locator(".manage-category-button", { hasText: "Archives" }).click();
-    await input.setInputFiles(archiveInput(independent));
+    await submit(() => input.setInputFiles(archiveInput(independent)));
     await expect(review).toContainText("Will update");
     const scene = independent.data.scenes[0];
     const sceneUrl = tableApi + "/scenes/" + scene.id;
@@ -90,9 +104,9 @@ test("a GM reviews a full campaign copy, recovers a lost confirmation and rechec
       headers: key(), data: { expectedUpdatedAt: scene.updatedAt, name: "A later edit" },
     });
     expect(changed.ok(), await changed.text()).toBe(true);
-    await apply.click();
+    await submit(() => apply.click(), "stale");
     await expect(recovery).toContainText("Retry validates this file again");
-    await recovery.getByRole("button", { name: "Retry import" }).click();
+    await submit(retry);
     await expect(review).toContainText("Will update");
     await review.getByRole("button", { name: "Cancel" }).click();
     expect(checks.slice(-3).map((item) => item.mode)).toEqual(["dry_run", "upsert", "dry_run"]);
