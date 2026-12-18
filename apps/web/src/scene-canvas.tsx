@@ -870,8 +870,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   useEffect(closePlanner, [closePlanner, menuScope, props.activeTokenLayer, props.readOnly, props.annotationTool, props.fogBrushMode]);
 
-  const { currentKeyboardToken } = useStableHandlers({
+  const { currentKeyboardToken, currentRetryToken } = useStableHandlers({
     currentKeyboardToken: () => keyboardGesture ? undefined : selectedViewportToken,
+    currentRetryToken: (id: string) => props.readOnly || tokenFrameOverrides[id] ? undefined : boardTokenById.get(id),
   });
   const {
     renderedTokenFrame, nudgeToken, startTokenDrag, moveTokenDrag, cancelTokenDrag, finishTokenDrag,
@@ -879,7 +880,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   } = tokenInteractions({
     props, tokens, tokenPointer, activeLayerTokenIds, selectedTokenIdSet, calibrationActive, movementLocks,
     tokenFrameOverrides, setTokenFrameOverrides, pointerSelectedTokenRef, keyboardMovePendingRef, keyboardMoveFrameRef,
-    setKeyboardStatus, setKeyboardCursor, currentKeyboardToken, boardPoint, runAction: mutationAction.runAction,
+    setKeyboardStatus, setKeyboardCursor, currentKeyboardToken, currentRetryToken, boardPoint, runAction: mutationAction.runAction,
   });
 
   useLayoutEffect(() => {
