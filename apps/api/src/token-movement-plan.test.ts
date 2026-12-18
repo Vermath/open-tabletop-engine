@@ -105,7 +105,8 @@ describe("reviewed movement", () => {
     expect((await post({ ...command, changes: [otherMove] })).statusCode).toBe(403);
     expect((await post({ ...command, changes: [...command.changes, otherMove] }, gm)).statusCode).toBe(400);
     token.locked = true;
-    expect((await post(command)).statusCode).toBe(400);
+    expect((await post(command)).statusCode).toBe(403);
+    expect((await post(command, gm)).statusCode).toBe(400);
     token.locked = false;
     expect((await post({ ...command, expectedSceneUpdatedAt: "2024-01-01T00:00:00.000Z" })).statusCode).toBe(409);
     token.updatedAt = "2024-01-01T00:00:00.000Z";
@@ -124,6 +125,40 @@ describe("reviewed movement", () => {
     scene.fog = [{ id: "thin", x: 101, y: 125, radius: 3, hidden: false, mode: "hide" }];
     expect((await post(command)).statusCode).toBe(400);
     expect((await post(command, gm)).statusCode).toBe(200);
+  });
+
+  it("applies a GM lock to actor owners, direct owners, drag batches and ruler moves while preserving editor placement", async () => {
+    const companion = { ...token, actorId: undefined, ownerUserIds: [player], id: "tok_friend", x: 300 };
+    store.state.tokens.push(companion);
+    token.ownerUserIds = [];
+    token.locked = true;
+    expect(store.state.actors.find((actor) => actor.id === token.actorId)?.ownerUserId).toBe(player);
+    const patch = async (user: string, fields: object) => {
+      const response = await app.inject({
+        method: "PATCH", url: "/api/v1/tokens/" + token.id,
+        headers: { "x-user-id": user, "idempotency-key": crypto.randomUUID() },
+        payload: { expectedUpdatedAt: token.updatedAt, ...fields },
+      });
+      token = store.state.tokens[0]!;
+      return response;
+    };
+    expect((await patch(player, { x: 150 })).statusCode).toBe(403);
+    expect((await patch(player, { locked: false, x: 150 })).statusCode).toBe(403);
+    const batch = { expectedSceneUpdatedAt: scene.updatedAt, changes: [
+      { tokenId: companion.id, x: 350, y: 100, expectedUpdatedAt: companion.updatedAt },
+      { tokenId: token.id, x: 100, y: 100, expectedUpdatedAt: token.updatedAt },
+    ] };
+    const refused = await post(batch);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.body).toContain("locked");
+    expect(store.state.tokens.map((entry) => entry.x)).toEqual([50, 300]);
+    expect((await post(batch, gm)).statusCode).toBe(200);
+    expect((await patch(gm, { x: 200, ownerUserIds: [player] })).statusCode).toBe(200);
+    expect(token).toMatchObject({ locked: true, x: 200 });
+    expect((await patch(player, { y: 200 })).statusCode).toBe(403);
+    expect((await patch(gm, { locked: false })).statusCode).toBe(200);
+    expect((await patch(player, { y: 200 })).statusCode).toBe(200);
+    expect(token).toMatchObject({ locked: false, x: 200, y: 200 });
   });
 
   it("requires renewed reaction review for a visible opponent, without revealing a private one", async () => {

@@ -60,6 +60,7 @@ export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, comba
     : sceneTokens.find((token) => token.id !== selectedSourceTokenId)?.id ?? "";
   const latestRuler = [...(scene.annotations ?? [])].reverse().find((annotation) => annotation.kind === "ruler" && annotation.points.length >= 2);
   const sourceToken = sceneTokens.find((token) => token.id === selectedSourceTokenId);
+  const movementLocked = sourceToken?.locked && !canManage;
   const destination = latestRuler?.points.at(-1);
   const potentialOpportunityReactors = sourceToken && combat?.active
     ? sceneTokens.filter((token) => token.id !== sourceToken.id && token.disposition !== "neutral" && sourceToken.disposition !== "neutral" && token.disposition !== sourceToken.disposition && movementAdjacent(scene, tokenCenter(sourceToken), token))
@@ -131,7 +132,7 @@ export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, comba
   }
 
   async function moveTokenAlongLatestRuler(): Promise<void> {
-    if (!sourceToken || !destination || !measurement || !canMoveTokens) return;
+    if (!sourceToken || !destination || !measurement || !canMoveTokens || movementLocked) return;
     if (potentialOpportunityReactors.length > 0 && !opportunityReviewed) {
       setOperationStatus({ kind: "error", message: "Review potential opportunity reactions before committing movement." });
       return;
@@ -233,7 +234,8 @@ export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, comba
                   <label className="inline-check"><input type="checkbox" checked={opportunityReviewed} onChange={(event) => setOpportunityReviewed(event.target.checked)} /><span>Opportunity reactions reviewed</span></label>
                 </>
               ) : <p>No adjacent hostile token was detected at the starting position.</p>}
-              <button className="primary-button small" type="button" disabled={!canMoveTokens || busy || (potentialOpportunityReactors.length > 0 && !opportunityReviewed)} onClick={() => void moveTokenAlongLatestRuler()}>Commit reviewed move</button>
+              {movementLocked && <p>Movement locked by the GM.</p>}
+              <button className="primary-button small" type="button" disabled={!canMoveTokens || movementLocked || busy || (potentialOpportunityReactors.length > 0 && !opportunityReviewed)} onClick={() => void moveTokenAlongLatestRuler()}>Commit reviewed move</button>
             </div>
           )}
         </section>

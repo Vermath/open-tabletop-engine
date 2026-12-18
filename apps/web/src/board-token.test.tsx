@@ -128,6 +128,15 @@ describe("board token", () => {
     expect(markup).toContain('tabindex="-1"');
   });
 
+  it("leaves a GM-locked token focusable for inspection and targeting", () => {
+    const markup = render({ movementLocked: true });
+    expect(markup).toContain('title="Movement locked by the GM"');
+    expect(markup).toContain('class="token-lock"');
+    expect(markup).toContain('aria-haspopup="menu"');
+    expect(markup).not.toContain("aria-keyshortcuts");
+    expect(markup).not.toContain('tabindex="-1"');
+  });
+
   it("shows resize corners only when given handles", () => {
     expect(render()).not.toContain("token-selection-frame");
     const markup = render({ selected: true, resizeHandles: [{ id: "ne", label: "Resize from top right" }, { id: "sw", label: "Resize from bottom left" }] });

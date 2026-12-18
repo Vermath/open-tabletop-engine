@@ -22,6 +22,8 @@ The planner checks the whole token against blocking walls and closed doors. Open
 
 Other pieces can share a space. The table decides occupancy, reach, special movement, action costs and whether a character may act. During combat, leaving the vicinity of a visible enemy can prompt a review. Gridless maps leave reach entirely to the table. Ordinary dragging and ruler moves remain available for GM rulings, teleportation and exploration beyond sight.
 
+**GM locked** prevents player movement, including when a player owns the linked character. A player can still inspect or target a visible locked piece. To move a group, leave locked pieces out of the selection. A GM can reposition a locked token directly or clear **Locked** in its inspector to allow planning again.
+
 ## Integrations
 
 Send a single-token command through `moveTokens(sceneId, input, idempotencyKey)` or `POST /api/v1/scenes/{sceneId}/tokens/move`. Include `Idempotency-Key` for the entire command. To check a plan, send the scene and token revisions you reviewed, the final top-left position and a `movementPlan`. The route and waypoints use token centres in scene pixels. A one-cell move of a 50-pixel token can look like this.

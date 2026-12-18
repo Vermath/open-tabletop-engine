@@ -105,7 +105,7 @@ export function prepareTokenMoveBatchCommand(input: {
       return { ok: false, error: { kind: "not_found", message: "Token not found" } };
     }
     if (!input.canMoveToken(token)) {
-      return { ok: false, error: { kind: "forbidden", message: "Missing token ownership" } };
+      return { ok: false, error: { kind: "forbidden", message: token.locked ? "Token is locked by the GM" : "Missing token ownership" } };
     }
     if (expectedUpdatedAt !== token.updatedAt) {
       return {

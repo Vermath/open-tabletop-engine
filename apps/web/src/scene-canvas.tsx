@@ -581,6 +581,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const [tokenMoveDistances, setTokenMoveDistances] = useState<Record<string, { distancePx: number; seq: number }>>({});
   const tokens = useMemo(() => props.tokens.filter((token) => token.sceneId === props.scene.id), [props.tokens, props.scene.id]);
   const activeLayerTokenIds = useMemo(() => new Set(tokens.filter((token) => tokenLayer(token) === props.activeTokenLayer).map((token) => token.id)), [tokens, props.activeTokenLayer]);
+  const movementLocks = useMemo(() => new Set(props.canResizeToken || props.canUpdateAnnotations ? [] :
+    tokens.filter((token) => token.locked).map((token) => token.id)), [tokens, props.canResizeToken, props.canUpdateAnnotations]);
   const orderedTokens = useMemo(
     () =>
       tokens
@@ -1168,6 +1170,12 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     return { x: draft.startX + deltaX, y: draft.startY + deltaY };
   }
 
+  function selectionHasMovementLock(ids: string[]) {
+    if (!ids.some((id) => movementLocks.has(id))) return false;
+    setKeyboardStatus("The GM locked a selected token. Select an unlocked piece to move.");
+    return true;
+  }
+
   function startTokenDrag(token: Token, event: ReactPointerEvent<HTMLButtonElement>) {
     if (event.button !== 0) return;
     if (calibrationActive) return;
@@ -1181,6 +1189,10 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       selectedTokenIdSet.has(token.id) && props.selectedTokenIds.length > 1 && !event.shiftKey && !event.ctrlKey && !event.metaKey
           ? props.selectedTokenIds.filter((id) => activeLayerTokenIds.has(id))
           : [token.id];
+    if (selectionHasMovementLock(groupTokenIds)) {
+      event.stopPropagation();
+      return;
+    }
     const origins = Object.fromEntries(
       tokens
         .filter((item) => groupTokenIds.includes(item.id))
@@ -1241,7 +1253,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     setTokenDrag(null);
     // Selection may open the inspector or recenter the board; wait until pointer coordinates are final.
     if (tokens.some((token) => token.id === current.tokenId)) props.onSelect(current.tokenId, current.selectionOptions);
-    if (movedTokens.length === 0) {
+    if (movedTokens.length === 0 || selectionHasMovementLock(Object.keys(current.origins))) {
       return;
     }
     setTokenFrameOverrides((overrides) => ({
@@ -1469,6 +1481,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       selectedTokenIdSet.has(token.id) && props.selectedTokenIds.length > 1
         ? props.selectedTokenIds.filter((id) => activeLayerTokenIds.has(id))
         : [token.id];
+    if (selectionHasMovementLock(groupTokenIds)) return;
     const movedTokenFrames = tokens
       .filter((item) => groupTokenIds.includes(item.id))
       .map((item) => ({ ...item, ...renderedTokenFrame(item) }));
@@ -2095,6 +2108,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
             conditions={JSON.stringify(tokenConditionEntries)}
             readOnly={Boolean(props.readOnly)}
             canMove={props.canMoveToken}
+            movementLocked={!props.readOnly && movementLocks.has(token.id)}
             calibrationActive={calibrationActive}
             describedBy={keyboardInstructionsId}
             resizeHandles={canResize ? tokenCornerResizeHandles : undefined}

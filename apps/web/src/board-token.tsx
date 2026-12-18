@@ -74,6 +74,7 @@ export interface BoardTokenProps {
   conditions: string;
   readOnly: boolean;
   canMove: boolean;
+  movementLocked?: boolean;
   calibrationActive: boolean;
   describedBy: string;
   /** Corner handles, present only while this token can be resized. */
@@ -108,10 +109,10 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
       aria-label={`${props.layerLabel} token ${props.name}${props.elevation !== 0 ? ` at ${formatNumber(Math.abs(props.elevation))} feet ${props.elevation > 0 ? "above" : "below"} ground` : ""}${turnStateLabel ? `, ${turnStateLabel}` : ""}`}
       aria-pressed={props.selected}
       aria-describedby={[props.describedBy, conditionDescription].filter(Boolean).join(" ")}
-      aria-keyshortcuts={props.canMove ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : undefined}
+      aria-keyshortcuts={props.canMove && !props.movementLocked ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : undefined}
       tabIndex={props.calibrationActive || props.readOnly ? -1 : undefined}
       aria-disabled={props.readOnly || undefined}
-      title={props.readOnly ? props.name : !props.canMove ? "Token movement requires token.move" : "Arrow keys move; Shift moves 1 px; right-click for token actions"}
+      title={props.readOnly ? props.name : props.movementLocked ? "Movement locked by the GM" : !props.canMove ? "Token movement requires token.move" : "Arrow keys move; Shift moves 1 px; right-click for token actions"}
       onContextMenu={(event) => handlers.contextMenu(id, event)}
       onClick={(event) => handlers.click(id, event)}
       onKeyDown={props.readOnly ? undefined : (event) => handlers.keyDown(id, event)}
@@ -126,6 +127,7 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
         <span className="token-label">{props.name.slice(0, 2).toUpperCase()}</span>
       </span>
       <span className="token-nameplate" aria-hidden="true">{props.name}</span>
+      {props.movementLocked && <span className="token-lock" aria-hidden="true"><LockKeyhole size={12} /></span>}
       {props.elevation !== 0 && (
         <small className="token-elevation" aria-hidden="true" title={`${formatNumber(Math.abs(props.elevation))} feet ${props.elevation > 0 ? "above" : "below"} ground`}>
           {props.elevation > 0 ? "+" : "-"}{formatNumber(Math.abs(props.elevation))} ft

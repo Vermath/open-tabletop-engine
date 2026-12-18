@@ -5530,7 +5530,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const permission: PermissionName = moveOnly ? "token.move" : "token.update";
     const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, permission);
     if (allowed !== true) return allowed;
-    if (moved && !canMoveToken(store, userId, campaignId, token)) return forbidden(reply, "Missing token ownership");
+    if (moved && !canMoveToken(store, userId, campaignId, token)) return forbidden(reply, token.locked ? "Token is locked by the GM" : "Missing token ownership");
     if (refersToMapVideo(store, campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for token art");
     if (typeof request.body.actorId === "string" && request.body.actorId !== token.actorId) {
       const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId)!;
@@ -21414,7 +21414,9 @@ function canReadHiddenTokens(store: StateStore, userId: string, campaignId: stri
 
 function canMoveToken(store: StateStore, userId: string, campaignId: string, token: Token): boolean {
   if (canReadHiddenTokens(store, userId, campaignId)) return true;
-  if (tokenLayer(token) !== "player") return false;
+  // A GM lock takes precedence over both direct ownership and the linked
+  // character's owner. Editors retain their explicit placement controls.
+  if (token.locked || tokenLayer(token) !== "player") return false;
   return canCampaign(store, userId, campaignId, "token.move") && isTokenOwnedByUser(store, userId, token);
 }
 
