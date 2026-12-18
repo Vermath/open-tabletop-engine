@@ -87,6 +87,59 @@ beforeEach(async () => {
 afterEach(async () => { await app.close(); });
 
 describe("linked floors", () => {
+  it("keeps prior map IDs private before, during and after linking a location", async () => {
+    scene(cellar).activationHistory = [];
+    const activate = (id: string) => app.inject({
+      method: "PATCH", url: path + id, headers: { "x-user-id": gm, "idempotency-key": crypto.randomUUID() },
+      payload: { active: true, expectedUpdatedAt: scene(id).updatedAt },
+    });
+    expect((await activate(cellar)).statusCode).toBe(200);
+    const socket = new Socket();
+    const watcher = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + player, { socket });
+    const events: string[] = [];
+    watcher.on("message", (message: unknown) => {
+      const event = JSON.parse(String(message));
+      if (event.type === "scene.activated" && event.targetId === ground) events.push(String(message));
+    });
+    try {
+      expect((await activate(ground)).statusCode).toBe(200);
+      await expect.poll(() => events.length).toBe(1);
+      expect(events[0]).not.toContain(cellar);
+      expect(events[0]).not.toContain("activationHistory");
+    } finally {
+      watcher.terminate();
+      socket.destroy();
+    }
+    const check = async () => {
+      const prep = (await get(path + ground, gm)).json<Scene>();
+      expect(prep.activationHistory?.at(-1)).toMatchObject({ previousActiveSceneId: cellar, deactivatedSceneIds: [cellar] });
+      for (const response of [await get(path + ground), await get(campaign + "/scenes"), await snapshot(),
+        await get(path + ground + "/player-preview?userId=" + player, gm)]) {
+        expect(response.statusCode, response.body.slice(0, 144)).toBe(200);
+        expect(response.body).not.toContain("activationHistory");
+        expect(response.body).not.toContain(cellar);
+      }
+    };
+    await check();
+    await connectFloors();
+    await check();
+    expect((await post(ground, remove())).statusCode).toBe(200);
+    expect(scene().levels).toBeUndefined();
+    await check();
+
+    // Per-map editing rights do not grant the rest of the prep library.
+    scene().permissions = { [other]: ["scene.read", "scene.update"] };
+    const headers = { "x-user-id": other, "idempotency-key": crypto.randomUUID() };
+    const payload = { name: "The parapet", expectedUpdatedAt: scene().updatedAt };
+    for (const replay of [false, true]) {
+      const response = await app.inject({ method: "PATCH", url: path + ground, headers, payload });
+      expect(response.statusCode, response.body.slice(0, 144)).toBe(200);
+      expect(response.headers["idempotency-replayed"] === "true").toBe(replay);
+      expect(response.body).not.toContain("activationHistory");
+      expect(response.body).not.toContain(cellar);
+    }
+  });
+
   it("checks both revisions and permissions for paired endpoints and rejects ordinary scene writes and orphaned links", async () => {
     const command = connect();
     expect((await post(ground, command, player)).statusCode).toBe(403);

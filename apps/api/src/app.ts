@@ -17225,7 +17225,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     // A seat's permissions may be unchanged while a GM has since hidden
     // a token, template or other map feature referenced by the receipt.
     const sceneData = record.contentType?.includes("json") &&
-      /"(?:annotations|annotationHistory|coverOverrides|mapPins|playerAccess|walls|foregroundTiles|soundZones|sceneMix|levels)"\s*:/.test(record.responseBody);
+      /"(?:annotations|annotationHistory|coverOverrides|mapPins|playerAccess|activationHistory|walls|foregroundTiles|soundZones|sceneMix|levels)"\s*:/.test(record.responseBody);
     const creatureData = record.contentType?.includes("json") && request.routeOptions.url?.includes("/controlled-creatures");
     const undoData = request.routeOptions.url === "/api/v1/campaigns/:campaignId/dnd/rules-mutations/:mutationId/undo";
     const vitalsData = request.routeOptions.url?.endsWith("/combat-vitals");
@@ -18778,7 +18778,7 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
       return event.type === "scene.activated" && readableScene.levels ? levelRefreshEvent(event) : undefined;
     }
     if (!readableScene && !canAccessPreparedScenes(store, userId, event.campaignId)) return undefined;
-    if (scene && (Array.isArray(scene.annotations) || Array.isArray(scene.coverOverrides) || Array.isArray(scene.foregroundTiles) || scene.levels || scene.sceneMix !== undefined || scene.soundZones !== undefined || Array.isArray(scene.walls))) return redactedRealtimeEvent(event, scenePayloadForUser(store, userId, scene as Scene));
+    if (scene && (Array.isArray(scene.activationHistory) || Array.isArray(scene.annotations) || Array.isArray(scene.coverOverrides) || Array.isArray(scene.foregroundTiles) || scene.levels || scene.sceneMix !== undefined || scene.soundZones !== undefined || Array.isArray(scene.walls))) return redactedRealtimeEvent(event, scenePayloadForUser(store, userId, scene as Scene, visibilityCache));
     if (scene && "fogHistory" in scene && !canCampaign(store, userId, event.campaignId, "token.reveal")) {
       const { fogHistory: _fogHistory, ...playerScene } = scene;
       return { ...event, payload: withoutSceneEditHistory(playerScene as Scene) };
@@ -20050,6 +20050,10 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene, vi
     const { levels: _levels, activationHistory: _activations, ...visible } = result;
     const occupied = !scene.active && seatFloors(store.state, scene.campaignId, userId)?.has(scene.id);
     result = occupied ? { ...visible, occupiedLevel: true } : visible;
+  } else if (result.activationHistory && !canAccessPreparedScenes(store, userId, scene.campaignId)) {
+    // Even an unlinked map can name inaccessible floors in its activation log.
+    const { activationHistory: _activations, ...visible } = result;
+    result = visible;
   }
   if (protectSetup && result.soundZones !== undefined) {
     const { soundZones: _zones, ...visible } = result;
@@ -20127,14 +20131,14 @@ function projectSceneResponseForUser(store: StateStore, userId: string, payload:
       annotations: annotationRecords(data.annotations),
       ...(data.annotationHistory !== undefined ? { annotationHistory: annotationRecords(data.annotationHistory) } : {}),
     } as unknown as Scene) : undefined;
-    for (const key of ["walls", "levels", "soundZones", "sceneMix", "foregroundTiles", "mapPins", "annotations", "annotationHistory", "coverOverrides", "sceneEditHistory", "fogHistory"] as const) {
+    for (const key of ["walls", "levels", "soundZones", "sceneMix", "foregroundTiles", "mapPins", "annotations", "annotationHistory", "coverOverrides", "sceneEditHistory", "fogHistory", "activationHistory"] as const) {
       if (data[key] === undefined) continue;
       if (projected && key in projected) projectedData[key] = projected[key];
       else delete projectedData[key];
     }
     return { ...payload, data: projectedData };
   }
-  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.annotations) || Array.isArray(payload.coverOverrides) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels) || Array.isArray(payload.walls) || payload.soundZones !== undefined || payload.sceneMix !== undefined)) return scenePayloadForUser(store, userId, payload as unknown as Scene, readCache);
+  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.activationHistory) || Array.isArray(payload.annotations) || Array.isArray(payload.coverOverrides) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels) || Array.isArray(payload.walls) || payload.soundZones !== undefined || payload.sceneMix !== undefined)) return scenePayloadForUser(store, userId, payload as unknown as Scene, readCache);
   // Include proposal wrappers and rollback guards: their expected scenes are
   // authoritative internally, but must use the same caller projection on the wire.
   let result = payload;
