@@ -90,7 +90,7 @@ test("a GM draws a room, cuts a working door, edits shared corners and previews 
   await selectPoint(page, surface, 380, 255);
   await editor.getByLabel("Total radius").fill("300");
   await editor.getByLabel("Total radius").press("Enter");
-  await editor.getByLabel("Glow", { exact: true }).selectOption("flicker");
+  await editor.getByRole("combobox", { name: "Glow", exact: true }).selectOption("flicker");
   await expect(editor.locator(".light-polygon")).toHaveCount(2);
   await expect(editor.locator("radialGradient")).toHaveCount(2);
   await inspect(page, editor, info, "lamp");
