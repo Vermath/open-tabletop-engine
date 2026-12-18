@@ -1,6 +1,8 @@
 import type { AudioTrack } from "@open-tabletop/core";
+import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts/audio-cue";
 import { useState, type RefObject } from "react";
-import { apiDelete, apiPatch, apiPost, apiUploadAsset } from "./api.js";
+import { ApiError, apiDelete, apiPatch, apiPost, apiUploadAsset } from "./api.js";
+import { useLocalAudio } from "./use-local-audio.js";
 import { audioTrackNameFromFile } from "./audio-workspace.js";
 import type { AppendMutationAttempt } from "./append-mutation-idempotency.js";
 import { errorMessage } from "./sheet-format.js";
@@ -9,6 +11,9 @@ import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSel
 
 interface SoundboardOptions {
   campaignId: string;
+  canManage?: boolean;
+  followLive?: boolean;
+  sceneDraftDirty?: RefObject<boolean>;
   snapshotRef: SnapshotUpdates["snapshotRef"];
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   requests: Pick<WorkspaceRequests, "runWorkspaceBoundAction" | "workspaceBoundRequestIsCurrent" | "beginAppendMutation" | "completeAppendMutation">;
@@ -21,8 +26,8 @@ export function useSoundboard(options: SoundboardOptions) {
   const { campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus, reportError } = options;
   const { runWorkspaceBoundAction, workspaceBoundRequestIsCurrent, beginAppendMutation, completeAppendMutation } = requests;
   const [audioSoundboardOpen, setAudioSoundboardOpen] = useState(false);
-  const [audioMasterVolume, setAudioMasterVolume] = useState(0.8);
-  const [audioMuted, setAudioMuted] = useState(false);
+  const userId = realtimeSelectionRef.current.userId;
+  const { playback, listening } = useLocalAudio(campaignId, userId, audioSoundboardOpen, Boolean(options.canManage));
 
   function refreshAudio(campaignId: string) {
     return refresh(campaignId, realtimeSelectionRef.current.sceneId);
@@ -30,6 +35,39 @@ export function useSoundboard(options: SoundboardOptions) {
 
   function latestTrack(track: AudioTrack) {
     return snapshotRef.current.audioTracks.find((candidate) => candidate.id === track.id) ?? track;
+  }
+
+  async function applyAudioCue(command: AudioCueCommand): Promise<boolean> {
+    if (command.scene && options.sceneDraftDirty?.current) throw new Error("Save or discard pending scene edits before changing the live scene.");
+    const scope = "audio:cue:" + JSON.stringify([campaignId, userId]);
+    const attempt = beginAppendMutation(scope, command);
+    const fromScene = realtimeSelectionRef.current.sceneId;
+    let applied = false;
+    try {
+      await runWorkspaceBoundAction(
+        (request) => {
+          if (request.campaignId !== campaignId || request.userId !== userId) throw new Error("The active table changed. Reopen the soundboard.");
+          return apiPost<AudioCueResult>(`/api/v1/campaigns/${request.campaignId}/audio/cue`, command, {
+            signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey
+          });
+        },
+        async (result, request) => {
+          const canFollow = () => workspaceBoundRequestIsCurrent(request) && realtimeSelectionRef.current.sceneId === fromScene && !options.sceneDraftDirty?.current;
+          const follow = result.activated && options.followLive && canFollow() ? command.scene?.sceneId : undefined;
+          await refresh(request.campaignId, follow ?? realtimeSelectionRef.current.sceneId, { syncStatus: false, selectSceneOnLoad: follow ? canFollow : undefined });
+          if (!workspaceBoundRequestIsCurrent(request)) return;
+          completeAppendMutation(scope, attempt);
+          setStatus(result.activated ? "Scene live" : result.playing ? "Table audio updated" : "Table audio stopped");
+          applied = true;
+        }
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409 && realtimeSelectionRef.current.campaignId === campaignId && realtimeSelectionRef.current.userId === userId) {
+        await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
+      }
+      throw error;
+    }
+    return applied;
   }
 
   async function createAudioTrack(input: { name: string; url: string; kind: AudioTrack["kind"]; loop: boolean }) {
@@ -123,10 +161,9 @@ export function useSoundboard(options: SoundboardOptions) {
 
   return {
     audioSoundboardOpen, setAudioSoundboardOpen,
-    playback: { masterVolume: audioMasterVolume, muted: audioMuted },
+    playback,
     controls: {
-      onMasterVolumeChange: setAudioMasterVolume,
-      onToggleMuted: () => setAudioMuted((muted) => !muted),
+      ...listening, onCue: applyAudioCue,
       onToggleTrack: toggleAudioTrack,
       onDeleteTrack: deleteAudioTrack,
       onCreateTrack: createAudioTrack,

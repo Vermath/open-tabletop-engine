@@ -51,7 +51,7 @@ import { applyActiveSceneIdentity, applyAuthoritativeScene } from "./active-scen
 import { blankCanvasTableRoll, blankCanvasChatMessage, blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot, editBlankCanvasPin } from "./blank-canvas-demo.js";
 import { activeShortcutModal, dispatchBoardShortcut, tableShortcut } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
-import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
+import { AudioPlaybackLayer, AudioSoundboard, ListenerButton } from "./audio-workspace.js";
 import { parseChatCommand } from "./chat-command.js";
 import { useDiceMacros } from "./use-dice-macros.js";
 import { toolCommands } from "./tool-commands.js";
@@ -515,7 +515,8 @@ export function App() {
   const currentTurnCombatant = combatTurnCombatant(activeCombat, "current");
   const nextTurnCombatant = combatTurnCombatant(activeCombat, "next");
   const { audioSoundboardOpen, setAudioSoundboardOpen, playback, controls: soundboardControls } = useSoundboard({
-    campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus, reportError
+    campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus, reportError,
+    canManage: canUpdateScenes, followLive: workspaceMode === "live", sceneDraftDirty: sceneDraftDirtyRef
   });
   const {
     uiTheme, themeTitle, themeActionLabel, toggleTheme, dice3dEnabled, dice3dActionLabel, toggleDice3d,
@@ -523,7 +524,7 @@ export function App() {
   } = useProfilePreferences({
     signedInUser: snapshot.session?.user, snapshotRef, setSnapshot, realtimeSelectionRef, runAction: campaignAction.runAction, setStatus,
     sounds: {
-      ...playback, scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant,
+      muted: playback.muted, masterVolume: playback.masterVolume, scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant,
       tokens: snapshot.tokens, actors: snapshot.actors
     }
   });
@@ -4249,13 +4250,12 @@ export function App() {
             </span>
           </button>
         )}
-        {!blankCanvasDemoOpen && hasPermission("scene.update") && (
+        {!blankCanvasDemoOpen && !canUpdateScenes && <ListenerButton open={audioSoundboardOpen} muted={playback.muted} toggle={() => setAudioSoundboardOpen((open) => !open)} />}
+        {!blankCanvasDemoOpen && canUpdateScenes && (
           <button className={audioSoundboardOpen ? "ai-agent-toggle active" : "ai-agent-toggle"} type="button" onClick={() => setAudioSoundboardOpen((open) => !open)} aria-label="Soundboard" title="Soundboard" aria-expanded={audioSoundboardOpen}>
             <Music size={16} />
             <span className="ai-agent-toggle-label ai-agent-toggle-label-full">Soundboard</span>
-          <span className="ai-agent-toggle-label ai-agent-toggle-label-compact" aria-hidden="true">
-              Audio
-          </span>
+            <span className="ai-agent-toggle-label ai-agent-toggle-label-compact" aria-hidden="true">Audio</span>
           </button>
         )}
         {!blankCanvasDemoOpen && canPreviewPlayer && hasPermission("scene.update") && (
@@ -4900,10 +4900,12 @@ export function App() {
         />
       )}
       <DiceTableStage boardId={showTableWorkspace && !sceneWorkspaceHidden ? selectedScene?.id : undefined} casts={activeDiceCasts.filter((cast) => snapshot.rolls.some((roll) => roll.id === cast.rollId))} />
-      {!blankCanvasDemoOpen && <AudioPlaybackLayer tracks={snapshot.audioTracks} {...playback} />}
-      {!blankCanvasDemoOpen && hasPermission("scene.update") && <InterfaceSurface key={`audio:${campaignId}:${currentUserId}`} open={audioSoundboardOpen} render={(closing) => (
-        <AudioSoundboard closing={closing} tracks={snapshot.audioTracks} {...playback} {...soundboardControls} />
-      )} />}
+      {!blankCanvasDemoOpen && snapshotReady && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId && <>
+        <AudioPlaybackLayer key={playback.keyScope} tracks={snapshot.audioTracks} {...playback} panelOpen={audioSoundboardOpen} onToggleMuted={soundboardControls.onToggleMuted} />
+        <InterfaceSurface key={`audio:${campaignId}:${currentUserId}:${canUpdateScenes}`} open={audioSoundboardOpen} render={(closing) => (
+          <AudioSoundboard closing={closing} tracks={snapshot.audioTracks} scenes={accessibleScenes} canManage={canUpdateScenes} canActivate={hasPermission("scene.activate")} {...playback} {...soundboardControls} />
+        )} />
+      </>}
       {encounterBuilderOpen && selectedCampaign && encounterBuilderSystem && (
         <EncounterBuilderDialog
           key={`encounter-builder:${selectedCampaign.id}:${currentUserId}:${encounterBuilderSystem.id}`}

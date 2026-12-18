@@ -3425,9 +3425,11 @@ async function withAssetDeliveryUrls(assets: MapAsset[]): Promise<MapAsset[]> {
 }
 
 async function withAudioDeliveryUrls(audioTracks: AudioTrack[]): Promise<AudioTrack[]> {
-  if (tableMount) return audioTracks;
   return Promise.all(
-    audioTracks.map(async (track) => {
+    audioTracks.map(async (row) => {
+      // Only trust URLs minted for this snapshot, never a persisted or imported delivery URL.
+      const { deliveryUrl: _prior, ...track } = row as DisplayAudioTrack;
+      if (!track.playing || tableMount) return track;
       const assetId = managedAssetIdFromUrl(track.url);
       if (!assetId) return track;
       try {
@@ -3452,6 +3454,16 @@ async function mapBlobResponse(assetId: string, signal: AbortSignal, tableDispla
   });
   if (!response.ok) throw await apiErrorFromResponse(response);
   return response;
+}
+
+/** A private audition or a relay can load an authorized original without a reusable URL. */
+export async function apiAudioBlob(assetId: string, signal: AbortSignal): Promise<Blob> {
+  const response = await mapBlobResponse(assetId, signal);
+  if (!response.headers.get("content-type")?.startsWith("audio/")) {
+    await response.body?.cancel();
+    throw new Error("The audio file is unavailable.");
+  }
+  return response.blob();
 }
 
 /** Check only the engine's managed blob route, never a URL supplied by an asset record. */
