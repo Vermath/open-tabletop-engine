@@ -1934,7 +1934,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
           />
         );
       })}
-      <BoardLightingLayer width={props.scene.width} height={props.scene.height} polygons={lightPolygons} />
+      <BoardLightingLayer width={props.scene.width} height={props.scene.height} polygons={lightPolygons} lights={sceneLights} />
       <BoardDarknessLayer
         width={props.scene.width}
         height={props.scene.height}

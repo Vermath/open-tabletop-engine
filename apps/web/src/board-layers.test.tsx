@@ -55,6 +55,15 @@ describe("static board layers", () => {
     expect(invalidLight).not.toContain("other-element");
   });
 
+  it("centers each glow on its authored light and keeps the server's occlusion boundary", () => {
+    const markup = renderToStaticMarkup(<BoardLightingLayer width={1200} height={800} lights={[light("torch")]}
+      polygons={[polygon("a", { sourceId: "torch", radius: 120, color: "#77cafe" })]} />);
+    expect(markup).toContain('gradientUnits="userSpaceOnUse" cx="250" cy="100" r="120"');
+    expect(markup).toContain('stop-color="#77cafe"');
+    expect(markup).toContain('points="0,0 10.5,0 10.5,20"');
+    expect(markup).toMatch(/style="fill:url\(#[^)]+-glow-0\)/);
+  });
+
   it("masks mundane and magical darkness separately, with the senses that see through each", () => {
     const markup = renderToStaticMarkup(
       <BoardDarknessLayer width={1200} height={800} present mundane={[polygon("m")]} magical={[polygon("g")]} mundaneBypass={[polygon("dv")]} magicalBypass={[polygon("ts")]} mundaneMaskId="mask-mundane" magicalMaskId="mask-magical" />

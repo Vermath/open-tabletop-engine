@@ -1,5 +1,5 @@
 import type { Scene, VisionPolygon } from "@open-tabletop/core";
-import { memo, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import "./board-light-finish.css";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { safeLightCssColor } from "./light-color.js";
@@ -55,16 +55,33 @@ function DoorGlyph({ wall }: { wall: Wall }) {
   </g>;
 }
 
-export const BoardLightingLayer = memo(function BoardLightingLayer(props: { width: number; height: number; polygons: readonly VisionPolygon[] }) {
+/** Preserve the exact clipped polygon. Fade toward the source's true
+ * radius, independent of how much of the circle was cut off by walls. */
+export const BoardLightingLayer = memo(function BoardLightingLayer(props: {
+  width: number; height: number; polygons: readonly VisionPolygon[]; lights?: readonly Light[];
+}) {
   const feather = useId();
   boardRenderCounts.lighting += 1;
   if (props.polygons.length === 0) return null;
+  const lights = new Map(props.lights?.map((light) => [light.id, light]));
   return (
     <svg className="lighting-layer" viewBox={`0 0 ${props.width} ${props.height}`} aria-hidden="true" style={{ "--light-feather": "url(#" + feather + ")" } as CSSProperties}>
       <defs><FeatherInside id={feather} /></defs>
-      {props.polygons.map((polygon) => (
-        <polygon key={polygon.id} className={lightPolygonClassName(polygon)} points={polygonPoints(polygon)} filter={"url(#" + feather + ")"} style={{ fill: safeLightCssColor(polygon.color, polygon.lightingEffect), opacity: polygon.opacity ?? 0.22 }} />
-      ))}
+      {props.polygons.map((polygon, index) => {
+        const light = lights.get(polygon.sourceId);
+        const color = safeLightCssColor(polygon.color, polygon.lightingEffect);
+        const id = feather + "-glow-" + index;
+        const origin = light && polygon.radius && polygon.radius > 0 && Number.isFinite(light.x + light.y + polygon.radius) ? light : undefined;
+        return <Fragment key={polygon.id}>
+          {origin && <defs><radialGradient id={id} gradientUnits="userSpaceOnUse" cx={origin.x} cy={origin.y} r={polygon.radius}>
+            <stop stopColor={color} />
+            <stop offset=".5" stopColor={color} stopOpacity=".64" />
+            <stop offset="1" stopColor={color} stopOpacity=".04" />
+          </radialGradient></defs>}
+          <polygon className={lightPolygonClassName(polygon)} points={polygonPoints(polygon)} filter={"url(#" + feather + ")"}
+            style={{ fill: origin ? "url(#" + id + ")" : color, opacity: polygon.opacity ?? 0.22 }} />
+        </Fragment>;
+      })}
     </svg>
   );
 });
