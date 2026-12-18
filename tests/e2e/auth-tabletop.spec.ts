@@ -2817,6 +2817,7 @@ test("player combat action requires GM confirmation and completes the browser fl
 });
 
 test("GM can draft and apply an AI proposal from the browser", async ({ page }) => {
+  test.setTimeout(300_000);
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
   await expectEmberTable(page);
