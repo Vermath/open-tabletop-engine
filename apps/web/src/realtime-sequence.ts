@@ -3,7 +3,7 @@ import type { CampaignPresence, RealtimePresenceEnvelope } from "@open-tabletop/
 type RealtimeRecord = Record<string, unknown>;
 
 export type RealtimeSequenceDecision =
-  | { kind: "presence"; envelope: RealtimePresenceEnvelope }
+  | { kind: "presence"; envelope: RealtimePresenceEnvelope; needsRefresh: boolean }
   | { kind: "legacy"; event: unknown }
   | { kind: "duplicate"; event: unknown; sequence: number }
   | { kind: "contiguous"; event: unknown; sequence: number }
@@ -30,7 +30,14 @@ export function isRealtimePresenceEnvelope(value: unknown): value is RealtimePre
 
 export function realtimeSequenceDecision(data: unknown, lastSequence: number): RealtimeSequenceDecision {
   const event = parseRealtimePayload(data);
-  if (isRealtimePresenceEnvelope(event)) return { kind: "presence", envelope: event };
+  if (isRealtimePresenceEnvelope(event)) {
+    // The HTTP read can precede the subscription by an entire network trip.
+    // Do not advance our cursor until a fresh authorized snapshot has arrived.
+    const latest = event.eventSequence;
+    const needsRefresh = event.type === "presence.snapshot" &&
+      typeof latest === "number" && Number.isSafeInteger(latest) && latest > lastSequence;
+    return { kind: "presence", envelope: event, needsRefresh };
+  }
   const record = recordValue(event);
   const sequence = record?.sequence;
   if (typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence < 0) return { kind: "legacy", event };

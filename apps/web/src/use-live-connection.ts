@@ -81,6 +81,7 @@ export function useLiveConnection(options: LiveConnectionOptions) {
         const { envelope } = decision;
         if (envelope.campaignId === selection.current.campaignId) {
           setSnapshot((current) => updatePresenceRoster(current, envelope));
+          if (decision.needsRefresh && !resyncing) beginSync("Catching up on changes made while opening the table");
         }
         return;
       }

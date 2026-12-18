@@ -44,7 +44,16 @@ describe("realtimeSequenceDecision", () => {
 
   it("routes presence outside the persisted event sequence", () => {
     const envelope = { channel: "presence", type: "presence.updated", campaignId: "campaign-one", timestamp: "2026-07-13T00:00:01.000Z", presence: presence("user-one") } satisfies RealtimePresenceEnvelope;
-    expect(realtimeSequenceDecision(JSON.stringify(envelope), 7)).toEqual({ kind: "presence", envelope });
+    expect(realtimeSequenceDecision(JSON.stringify(envelope), 7)).toEqual({ kind: "presence", envelope, needsRefresh: false });
+  });
+
+  it("catches up after even one missed write without treating the roster as a replay", () => {
+    const roster = { channel: "presence", type: "presence.snapshot", campaignId: "campaign-one", timestamp: "2026-07-13T00:00:01.000Z", presences: [] };
+    expect(realtimeSequenceDecision({ ...roster, eventSequence: 8 }, 7)).toMatchObject({ kind: "presence", needsRefresh: true });
+    for (const eventSequence of [undefined, 7, 6, 7.5, "8", Number.MAX_SAFE_INTEGER + 1]) {
+      expect(realtimeSequenceDecision({ ...roster, eventSequence }, 7)).toMatchObject({ kind: "presence", needsRefresh: false });
+    }
+    expect(realtimeSequenceDecision({ ...roster, type: "presence.updated", eventSequence: 9 }, 7)).toMatchObject({ needsRefresh: false });
   });
 });
 

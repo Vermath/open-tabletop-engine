@@ -3749,6 +3749,7 @@ describe("api", () => {
       }),
       presenceSnapshot
     ]);
+    expect(await presenceSnapshot).toMatchObject({ type: "presence.snapshot", campaignId: campaign.id, eventSequence: initialSequence });
 
     socket.send(JSON.stringify({ type: "presence.heartbeat", sceneId: "scn_vault_entry" }));
     const heartbeat = await heartbeatUpdate;

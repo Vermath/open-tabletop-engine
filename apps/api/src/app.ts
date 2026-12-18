@@ -2672,7 +2672,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const previouslyConnected = hub.countMatching({ campaignId, userId }) > 0;
     const client: RealtimeClient = { campaignId, userId, sessionId: session?.id, connectedAt, lastSeenAt: connectedAt, activeSceneId, isOpen: () => socket.readyState === socket.OPEN, send: (data: string) => socket.send(data), close: () => socket.close() };
     hub.add(client);
-    socket.send(JSON.stringify({ channel: "presence", type: "presence.snapshot", campaignId, timestamp: connectedAt, presences: campaignPresence(campaignId, userId) } satisfies RealtimePresenceEnvelope));
+    // Take the sequence after subscribing. Any newer write will also be sent
+    // to this socket. Joining the roster never increments the campaign sequence.
+    socket.send(JSON.stringify({
+      channel: "presence", type: "presence.snapshot", campaignId, timestamp: connectedAt,
+      eventSequence: campaign?.eventSequence ?? 0, presences: campaignPresence(campaignId, userId)
+    } satisfies RealtimePresenceEnvelope));
     const joinedPresence = presenceForUser(campaignId, userId)!;
     broadcastPresence({ channel: "presence", type: previouslyConnected ? "presence.updated" : "presence.joined", campaignId, timestamp: connectedAt, presence: joinedPresence });
     socket.on("message", (raw) => {
