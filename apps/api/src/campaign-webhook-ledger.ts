@@ -1,3 +1,4 @@
+import { sortTimestampsDesc } from "./operation-summary.js";
 import { createId, nowIso, type CampaignWebhookDelivery, type CampaignWebhookEnvelopeV1, type CampaignWebhookSubscription } from "@open-tabletop/core";
 import type { StateStore } from "./store.js";
 
@@ -6,10 +7,6 @@ export const CAMPAIGN_WEBHOOK_SUBSCRIPTION_LIMIT_PER_CAMPAIGN = 25;
 export const CAMPAIGN_WEBHOOK_ROTATION_IDEMPOTENCY_RETENTION = 32;
 const CAMPAIGN_WEBHOOK_DELIVERY_RETENTION_PER_WEBHOOK = 500;
 const CAMPAIGN_WEBHOOK_DELIVERY_RETENTION_PER_CAMPAIGN = 5_000;
-
-function sortTimestampsDesc(left: { createdAt: string }, right: { createdAt: string }): number {
-  return right.createdAt.localeCompare(left.createdAt);
-}
 
 function nextRevisionTimestamp(current: string): string {
   const now = Date.now();

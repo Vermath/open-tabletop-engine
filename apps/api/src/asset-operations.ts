@@ -1,3 +1,4 @@
+import { ratio, sortTimestampsDesc } from "./operation-summary.js";
 import { envBoolean, envNumber, envText } from "./runtime-settings.js";
 import { isRecord } from "./route-input.js";
 import { errorMessage } from "./route-errors.js";
@@ -62,19 +63,6 @@ function numberFromRecord(
 
 function checksumForBuffer(body: Buffer): string {
   return `sha256:${createHash("sha256").update(body).digest("hex")}`;
-}
-
-function ratio(numerator: number, denominator: number): number {
-  return denominator > 0
-    ? Math.round((numerator / denominator) * 1000) / 1000
-    : 0;
-}
-
-function sortTimestampsDesc(
-  left: { createdAt: string },
-  right: { createdAt: string },
-): number {
-  return right.createdAt.localeCompare(left.createdAt);
 }
 
 function headerValue(value: string | string[] | undefined): string | undefined {

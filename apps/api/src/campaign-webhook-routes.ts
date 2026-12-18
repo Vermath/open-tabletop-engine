@@ -1,3 +1,4 @@
+import { sortTimestampsDesc } from "./operation-summary.js";
 import { badRequest, notFound, conflict } from "./route-errors.js";
 import { isRecord } from "./route-input.js";
 import { createHash, randomBytes } from "node:crypto";
@@ -50,10 +51,6 @@ export interface CampaignWebhookRouteDependencies {
     delivery: CampaignWebhookDelivery,
     envelope: CampaignWebhookEnvelopeV1,
   ): void;
-}
-
-function sortTimestampsDesc(left: { createdAt: string }, right: { createdAt: string }): number {
-  return right.createdAt.localeCompare(left.createdAt);
 }
 
 function opaqueHeaderText(value: string | string[] | undefined): string | undefined {

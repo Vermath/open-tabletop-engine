@@ -1,3 +1,18 @@
+import { ratio, sortTimestampsDesc } from "./operation-summary.js";
+import {
+  DEFAULT_SYSTEM_ID,
+  UnsupportedSystemCapabilityError,
+  hasSystemRuntimeCapability,
+  assertSystemRuntimeCapability,
+  characterTemplatesForSystem,
+  characterImportForSystem,
+  compendiumEntriesForSystem,
+  compendiumEntryForSystem,
+  encounterThreatsForSystem,
+  encounterPlanForSystem
+} from "./system-catalog.js";
+import { registerAdminAuditRoutes } from "./admin-audit-routes.js";
+import { registerAdminSystemRoutes } from "./admin-system-routes.js";
 import { envText, envNumber, envBoolean } from "./runtime-settings.js";
 import { createStorageBackupScheduler } from "./storage-backup-scheduler.js";
 import { registerAdminStorageRoutes } from "./admin-storage-routes.js";
@@ -248,16 +263,13 @@ import {
   dnd5eSrdAdvancementOptions,
   dnd5eSrdAdvancementSpells,
   dnd5eSrdApplyCharacterOrigins,
-  dnd5eSrdCharacterImport,
   dnd5eSrdDeathSaveChatSuffix,
   dnd5eSrdNaturalD20FromRollTerms,
   synchronizeDnd5eSrdActorCombatState,
   synchronizeDnd5eSrdCombatantActorState,
   dnd5eSrdCharacterOrigins,
-  dnd5eSrdCharacterTemplates,
-  dnd5eSrdCompendium,
   dnd5eSrdCompendiumEntry,
-  dnd5eSrdEncounterPlan,
+  dnd5eSrdEncounterThreat,
   dnd5eSrdEncounterThreats,
   dnd5eSrdEquipmentPurchase,
   dnd5eSrdInitiativeRoll,
@@ -266,21 +278,9 @@ import {
   dnd5eSrdSheet,
   genericFantasyActionFormula,
   genericFantasyAdvancementOptions,
-  genericFantasyCharacterImport,
-  genericFantasyCharacterTemplates,
-  genericFantasyCompendium,
-  genericFantasyCompendiumEntry,
-  genericFantasyEncounterPlan,
-  genericFantasyEncounterThreats,
   genericFantasyQuickRolls,
   genericFantasySheet,
   mysticNoirAdvancementOptions,
-  mysticNoirCharacterImport,
-  mysticNoirCharacterTemplates,
-  mysticNoirCompendium,
-  mysticNoirCompendiumEntry,
-  mysticNoirEncounterPlan,
-  mysticNoirEncounterThreats,
   mysticNoirQuickRolls,
   mysticNoirSheet,
   removeDnd5eSrdCondition,
@@ -290,12 +290,6 @@ import {
   resolveDnd5eSrdAction,
   resolveDnd5eSrdConcentrationDamage,
   stellarFrontiersAdvancementOptions,
-  stellarFrontiersCharacterImport,
-  stellarFrontiersCharacterTemplates,
-  stellarFrontiersCompendium,
-  stellarFrontiersCompendiumEntry,
-  stellarFrontiersEncounterPlan,
-  stellarFrontiersEncounterThreats,
   stellarFrontiersQuickRolls,
   stellarFrontiersSheet,
   spendDnd5eSrdHeroicInspiration,
@@ -307,7 +301,6 @@ import {
   type CharacterImportInput,
   type CharacterImportResult,
   type CharacterTemplate,
-  type EncounterPlan,
   type EncounterThreatSelection,
   type RulesActionResolutionResult,
   type RulesSaveOutcome,
@@ -332,7 +325,7 @@ import { dnd5eCustomMonsterActorData } from "@open-tabletop/system-sdk";
 import { DND5E_INVENTORY_METADATA_KEY, DND5E_LOOT_DATA_KEY, DND5E_MERCHANT_DATA_KEY, DND5E_MERCHANT_ITEM_TYPE, DND5E_PARTY_STASH_DATA_KEY, DND5E_PARTY_STASH_ITEM_TYPE, dnd5eAssertMerchantData, dnd5eCurrencyAdd, dnd5eCurrencyFromCopper, dnd5eCurrencyToCopper, dnd5eInventoryApplyPatch, dnd5eInventoryAssertGraph, dnd5eInventoryItemData, dnd5eInventoryItemsForOwner, dnd5eInventoryMetadata, dnd5eInventoryOwner, dnd5eInventorySummary, dnd5eInventoryTransferPlan, dnd5eInventoryWithOwner, dnd5eLootData, dnd5eMerchantData, dnd5ePartyStashData } from "@open-tabletop/system-sdk";
 import { advanceDnd5eSrdCombatRules, combatEnvironmentMechanicDue, evaluateDnd5eSrdEffectSchedules, previewDnd5eSrdSpellHelper, spendDnd5eSrdLegendaryAction, type Dnd5eSrdCombatRulesProgressionResult, type Dnd5eSrdEffectScheduleEvaluation, type Dnd5eSrdSpellHelperPreview } from "@open-tabletop/system-sdk";
 import type { GenericFantasyCompendiumEntry } from "@open-tabletop/system-sdk";
-import type { SystemCapability, SystemInstallation } from "@open-tabletop/core";
+import type { SystemInstallation } from "@open-tabletop/core";
 import type { CampaignWebhookDelivery, CampaignWebhookEnvelopeV1, CampaignWebhookEventType, CampaignWebhookSubscription } from "@open-tabletop/core";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { assetStorageKey, createAssetStorage, createAssetStorageForProvider, type AssetStorage } from "./asset-storage.js";
@@ -570,19 +563,6 @@ interface McpJsonRpcRequest {
   params?: unknown;
 }
 
-interface AdminAuditLogQuery {
-  campaignId?: string;
-  actorUserId?: string;
-  actorType?: string;
-  action?: string;
-  targetType?: string;
-  targetId?: string;
-  since?: string;
-  until?: string;
-  limit?: string | number;
-  format?: string;
-}
-
 type PluginReviewPolicyMode = "allow_unreviewed" | "require_approved";
 type CampaignPermissionTemplateId = "standard" | "player_authoring" | "ai_assisted" | "assistant_ops";
 
@@ -783,7 +763,6 @@ interface CampaignPermissionTemplate {
 }
 
 const MAX_FOG_HISTORY_ENTRIES = 100;
-const DEFAULT_SYSTEM_ID = DND_5E_SRD_SYSTEM_ID;
 const CORE_COMPATIBILITY_VERSION = "0.3.0";
 const AI_STALE_RUNNING_THREAD_MS = 15 * 60 * 1000;
 const AI_STALE_STARTED_TOOL_CALL_MS = 15 * 60 * 1000;
@@ -1073,16 +1052,6 @@ interface ProposalCreateBody extends Partial<Pick<Proposal, "title" | "summary" 
 }
 
 type AdminAuthConnectionProvider = "oidc" | "scim";
-
-class UnsupportedSystemCapabilityError extends Error {
-  constructor(
-    readonly systemId: string,
-    readonly capability: SystemCapability,
-  ) {
-    super(`System ${systemId} does not provide the ${capability} capability in this server runtime`);
-    this.name = "UnsupportedSystemCapabilityError";
-  }
-}
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const store: StateStore = options.store ?? new FileStateStore();
@@ -2148,23 +2117,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return result;
   });
 
-  app.get<{ Querystring: AdminAuditLogQuery }>("/api/v1/admin/audit-logs", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    await assetReadAudit.flush();
-    const options = normalizeAdminAuditLogQuery(request.query);
-    if ("error" in options) return badRequest(reply, options.error);
-    appendSerializedReadAudit(adminUserId, { action: "admin.auditLogs.export", targetType: "audit_log", after: { filters: options.filters, format: options.format, limit: options.limit } });
-    const auditLogs = filterAuditLogs(store.state.auditLogs, options);
-    const exportedAt = nowIso();
-    if (options.format === "ndjson") {
-      reply.header("content-type", "application/x-ndjson; charset=utf-8");
-      reply.header("content-disposition", `attachment; filename=\"opentabletop-audit-${exportedAt.replace(/[:.]/g, "-")}.ndjson\"`);
-      return auditLogs.map((entry) => JSON.stringify(entry)).join("\n") + (auditLogs.length > 0 ? "\n" : "");
-    }
-    const summary = adminAuditLogExportSummary(auditLogs, options);
-    return { exportedAt, count: auditLogs.length, filters: options.filters, summary, auditLogs };
-  });
+  registerAdminAuditRoutes(app, { ...adminRoutes, flushAssetReadAudit: assetReadAudit.flush });
 
   registerAdminStorageRoutes(app, {
     ...adminRoutes, assetStorage, uploadDir, durableMutations, operationsObservability, storageBackupScheduler,
@@ -2329,13 +2282,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return operations;
   });
 
-  app.get("/api/v1/admin/systems/operations", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const operations = adminSystemOperations(store);
-    appendSerializedReadAudit(adminUserId, { action: "admin.systemOperations.inspect", targetType: "system_operations", after: { totals: operations.totals, actionRequired: operations.actionRequired, actionReasons: operations.actionReasons } });
-    return operations;
-  });
+  registerAdminSystemRoutes(app, adminRoutes);
 
   app.get("/api/v1/admin/rendering/operations", async (request, reply) => {
     const adminUserId = requireServerAdmin(store, reply, request.headers);
@@ -9429,7 +9376,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const customItem = request.body.customMonsterItemId ? store.state.items.find((item) => item.id === request.body.customMonsterItemId && isDndCustomContentItem(item, request.params.campaignId) && item.type === "monster") : undefined;
     if (request.body.customMonsterItemId && !customItem) return notFound(reply, "Campaign custom monster not found");
     if (customItem && !canCampaign(store, userId, request.params.campaignId, "campaign.update")) return forbidden(reply, "Missing permission: campaign.update");
-    const bundledThreat = customItem ? undefined : dnd5eSrdEncounterThreats().find((item) => item.id === request.body.threatId);
+    const bundledThreat = customItem || !request.body.threatId ? undefined : dnd5eSrdEncounterThreat(request.body.threatId);
     if (!customItem && !bundledThreat) return notFound(reply, "Encounter threat not found");
     const customEntry = customItem ? dndCustomContentPayload(customItem).entry : undefined;
     const threat = customEntry ? { id: customEntry.id, systemId: customEntry.provenance.systemId, name: customEntry.name, summary: customEntry.summary, role: "custom", budget: Number(customEntry.data.xp ?? 0), challengeRating: String(customEntry.data.challengeRating ?? "0"), data: cloneRecord(customEntry.data), provenance: cloneCompendiumProvenance(customEntry.provenance) } : bundledThreat!;
@@ -9458,7 +9405,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       : undefined;
     if (customMonsterItemId && !customItem) return notFound(reply, `Encounter monster placement ${index + 1} campaign custom monster not found`);
     if (customItem && !canCampaign(store, userId, campaignId, "campaign.update")) return forbidden(reply, "Missing permission: campaign.update");
-    const bundledThreat = customItem ? undefined : dnd5eSrdEncounterThreats().find((item) => item.id === threatId);
+    const bundledThreat = customItem || !threatId ? undefined : dnd5eSrdEncounterThreat(threatId);
     if (!customItem && !bundledThreat) return notFound(reply, `Encounter monster placement ${index + 1} encounter threat not found`);
     const customEntry = customItem ? dndCustomContentPayload(customItem).entry : undefined;
     const threat = customEntry
@@ -14139,10 +14086,6 @@ function summarizeAiRuntimePosture(runtime: ReturnType<typeof aiProviderRuntimeC
   return { selectedProvider: runtime.selectedProvider, activeProvider: runtime.activeProvider, providerMismatch, retryAttempts: runtime.retryAttempts, costRatesConfigured: runtime.costRatesConfigured, costRatesComplete: runtime.costRatesComplete, invalidCostConfig: runtime.invalidCostConfig, invalidProviderThresholdConfig: runtime.invalidProviderThresholdConfig, invalidRuntimeControlConfig: runtime.invalidRuntimeControlConfig, directOpenAi: runtime.directOpenAi, codex: runtime.codex, actionRequired: actionReasons.length > 0, actionReasons, remediation };
 }
 
-function sortTimestampsDesc(left: { createdAt: string }, right: { createdAt: string }): number {
-  return right.createdAt.localeCompare(left.createdAt);
-}
-
 function sortTimestampsAsc(left: { createdAt: string }, right: { createdAt: string }): number {
   return left.createdAt.localeCompare(right.createdAt);
 }
@@ -14171,10 +14114,6 @@ function percentile(sortedValues: number[], percentileValue: number): number {
   if (sortedValues.length === 0) return 0;
   const index = Math.max(0, Math.min(sortedValues.length - 1, Math.ceil(sortedValues.length * percentileValue) - 1));
   return sortedValues[index]!;
-}
-
-function ratio(numerator: number, denominator: number): number {
-  return denominator > 0 ? Math.round((numerator / denominator) * 1000) / 1000 : 0;
 }
 
 function sumNumbers(values: Array<number | undefined>): number {
@@ -22420,12 +22359,6 @@ function adminUserInfo(store: StateStore, user: User): PublicUser & { disabled: 
   return { ...publicUser(user), disabled: isDisabledUser(user), membershipCount: store.state.members.filter((member) => member.userId === user.id).length, identityCount: store.state.identities.filter((identity) => identity.userId === user.id).length, sessionCount: store.state.sessions.filter((session) => session.userId === user.id && Date.parse(session.expiresAt) > Date.now()).length };
 }
 
-interface AdminAuditLogOptions {
-  filters: { campaignId?: string; actorUserId?: string; actorType?: AuditLog["actorType"]; action?: string; targetType?: string; targetId?: string; since?: string; until?: string };
-  limit: number;
-  format: "json" | "ndjson";
-}
-
 function workerExecutionUserId(store: StateStore, reply: FastifyReply, execution: WorkerJobExecution): string | FastifyReply {
   const userId = execution.job.createdByUserId;
   if (!userId || !isActiveUserId(store, userId)) return forbidden(reply, "Worker job creator is unavailable");
@@ -22434,76 +22367,6 @@ function workerExecutionUserId(store: StateStore, reply: FastifyReply, execution
 
 function appendRenderingAuthoringFailureAudit(store: StateStore, userId: string, input: { campaignId: string; sceneId: string; attemptedAction: string; targetType: "fog" | "wall" | "light"; targetId?: string; reason: string; message: string }): AuditLog {
   return appendServerAuditLog(store, userId, { campaignId: input.campaignId, action: "scene.renderingAuthoring.failed", targetType: input.targetType, targetId: input.targetId, after: { sceneId: input.sceneId, attemptedAction: input.attemptedAction, targetType: input.targetType, targetId: input.targetId, reason: input.reason, message: input.message } });
-}
-
-function normalizeAdminAuditLogQuery(query: AdminAuditLogQuery): AdminAuditLogOptions | { error: string } {
-  const format = query.format === undefined || query.format === "" ? "json" : query.format;
-  if (format !== "json" && format !== "ndjson") return { error: "Audit export format must be json or ndjson" };
-  const limit = normalizeAuditLogLimit(query.limit);
-  if (!limit) return { error: "Audit export limit must be an integer from 1 to 10000" };
-  const since = normalizeAuditLogDate(query.since, "since");
-  if ("error" in since) return since;
-  const until = normalizeAuditLogDate(query.until, "until");
-  if ("error" in until) return until;
-  const actorType = normalizeAuditActorType(query.actorType);
-  if (query.actorType && !actorType) return { error: "Audit actorType must be user, ai, plugin, or system" };
-
-  return { format, limit, filters: compactRecord({ campaignId: nonEmptyQueryValue(query.campaignId), actorUserId: nonEmptyQueryValue(query.actorUserId), actorType, action: nonEmptyQueryValue(query.action), targetType: nonEmptyQueryValue(query.targetType), targetId: nonEmptyQueryValue(query.targetId), since: since.value, until: until.value }) };
-}
-
-function filterAuditLogs(auditLogs: AuditLog[], options: AdminAuditLogOptions): AuditLog[] {
-  const sinceMs = options.filters.since ? Date.parse(options.filters.since) : undefined;
-  const untilMs = options.filters.until ? Date.parse(options.filters.until) : undefined;
-  return auditLogs
-    .filter((entry) => {
-      if (options.filters.campaignId !== undefined && entry.campaignId !== options.filters.campaignId) return false;
-      if (options.filters.actorUserId !== undefined && entry.actorUserId !== options.filters.actorUserId) return false;
-      if (options.filters.actorType !== undefined && entry.actorType !== options.filters.actorType) return false;
-      if (options.filters.action !== undefined && entry.action !== options.filters.action) return false;
-      if (options.filters.targetType !== undefined && entry.targetType !== options.filters.targetType) return false;
-      if (options.filters.targetId !== undefined && entry.targetId !== options.filters.targetId) return false;
-      const createdAtMs = Date.parse(entry.createdAt);
-      if (sinceMs !== undefined && createdAtMs < sinceMs) return false;
-      if (untilMs !== undefined && createdAtMs > untilMs) return false;
-      return true;
-    })
-    .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt) || right.id.localeCompare(left.id))
-    .slice(0, options.limit);
-}
-
-function adminAuditLogExportSummary(auditLogs: AuditLog[], options: AdminAuditLogOptions) {
-  const truncated = auditLogs.length >= options.limit;
-  const oldest = auditLogs.at(-1);
-  const newest = auditLogs.at(0);
-  const adminActionCount = auditLogs.filter((entry) => entry.action.startsWith("admin.")).length;
-  return {
-    actionRequired: truncated,
-    actionReasons: truncated ? ["audit_export_limit_reached"] : [],
-    remediationQueue: truncated ? [{ code: "narrow_audit_export_filters", severity: "warning" as const, action: "Narrow audit export filters by action, target type, actor, campaign, or time range before treating this sample as complete.", affectedCount: auditLogs.length, samples: oldest ? [{ oldestReturnedAt: oldest.createdAt, newestReturnedAt: newest?.createdAt, limit: options.limit, filters: options.filters }] : [] }] : [],
-    byAction: topCountEntries(
-      countBy(auditLogs, (entry) => entry.action),
-      8,
-    ),
-    byTargetType: topCountEntries(
-      countBy(auditLogs, (entry) => entry.targetType),
-      8,
-    ),
-    byActorType: topCountEntries(
-      countBy(auditLogs, (entry) => entry.actorType),
-      8,
-    ),
-    byCampaign: topCountEntries(
-      countBy(
-        auditLogs.filter((entry) => entry.campaignId),
-        (entry) => entry.campaignId ?? "unknown",
-      ),
-      8,
-    ),
-    adminActionCount,
-    oldestReturnedAt: oldest?.createdAt,
-    newestReturnedAt: newest?.createdAt,
-    truncated,
-  };
 }
 
 function isOptionalString(value: unknown): value is string | undefined {
@@ -22526,36 +22389,10 @@ function appendSystemAuditLog(store: StateStore, input: Omit<ServerAuditLogInput
   return log;
 }
 
-function normalizeAuditLogLimit(value: string | number | undefined): number | undefined {
-  if (value === undefined || (typeof value === "string" && value.trim() === "")) return 1000;
-  const limit = Number(value);
-  return Number.isInteger(limit) && limit > 0 && limit <= 10_000 ? limit : undefined;
-}
-
 function normalizeExportLimit(value: string | number | undefined, fallback: number): number {
   if (value === undefined || (typeof value === "string" && value.trim() === "")) return fallback;
   const limit = Number(value);
   return Number.isInteger(limit) && limit > 0 && limit <= 10_000 ? limit : fallback;
-}
-
-function normalizeAuditLogDate(value: string | undefined, name: string): { value?: string } | { error: string } {
-  if (value === undefined || value.trim() === "") return {};
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return { error: `Audit ${name} must be a valid ISO date` };
-  return { value: parsed.toISOString() };
-}
-
-function normalizeAuditActorType(value: string | undefined): AuditLog["actorType"] | undefined {
-  return value === "user" || value === "ai" || value === "plugin" || value === "system" ? value : undefined;
-}
-
-function nonEmptyQueryValue(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : undefined;
-}
-
-function compactRecord<T extends Record<string, unknown>>(record: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
-  return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
 }
 
 interface PublicMfaInfo {
@@ -25312,163 +25149,6 @@ function pluginReviewOperationSamples(plugins: ReturnType<typeof adminPluginRevi
     .slice(0, 5);
 }
 
-function adminSystemOperations(store: StateStore) {
-  const manifests = registeredSystems(store.state);
-  const systems = manifests.map((system) => systemOperationsSummary(store, system));
-  const issueCount = systems.reduce((total, system) => total + system.issues.length, 0);
-  const productionReadiness = systemProductionReadinessSummary(systems);
-  const productionGapCounts = systemProductionGapCounts(systems);
-  const activityOperations = systemActivityOperationsSummary(store, systems);
-  const promotionBlockers = systemPromotionBlockers(systems);
-  const actionReasons = systemOperationsActionReasons(issueCount, productionReadiness, activityOperations);
-  return { generatedAt: nowIso(), actionRequired: actionReasons.length > 0, actionReasons, totals: { installedSystemCount: manifests.length, activeCampaignCount: store.state.campaigns.length, actorCount: store.state.actors.length, itemCount: store.state.items.length, systemsWithActors: systems.filter((system) => system.usage.actorCount > 0).length, systemsWithContentIssues: systems.filter((system) => system.issues.length > 0).length, issueCount }, productionReadiness, activeSystemCounts: countBy(store.state.campaigns, (campaign) => campaign.defaultSystemId ?? DEFAULT_SYSTEM_ID), actorSystemCounts: countBy(store.state.actors, (actor) => actor.systemId), itemSystemCounts: countBy(store.state.items, (item) => item.systemId), activityOperations, productionGapCounts, promotionBlockers, remediationQueue: systemOperationsRemediationQueue(productionGapCounts, activityOperations), systems };
-}
-
-function systemOperationsActionReasons(issueCount: number, productionReadiness: ReturnType<typeof systemProductionReadinessSummary>, activityOperations: ReturnType<typeof systemActivityOperationsSummary>) {
-  return [issueCount > 0 ? "system_content_issues" : undefined, productionReadiness.actionRequired ? "non_primary_runtime_in_use" : undefined, activityOperations.nonPrimaryActivityCount > 0 ? "non_primary_runtime_recent_activity" : undefined].filter((reason): reason is string => Boolean(reason));
-}
-
-function systemOperationsSummary(store: StateStore, system: SystemManifest) {
-  const templates = hasSystemRuntimeCapability(system.id, "character-templates") ? characterTemplatesForSystem(system.id) : [];
-  const compendium = hasSystemRuntimeCapability(system.id, "compendium") ? compendiumEntriesForSystem(system.id) : [];
-  const threats = hasSystemRuntimeCapability(system.id, "encounter-builder") ? encounterThreatsForSystem(system.id) : [];
-  const activeCampaigns = store.state.campaigns.filter((campaign) => (campaign.defaultSystemId ?? DEFAULT_SYSTEM_ID) === system.id);
-  const actors = store.state.actors.filter((actor) => actor.systemId === system.id);
-  const items = store.state.items.filter((item) => item.systemId === system.id);
-  const issues = systemOperationsIssues(system, templates.length, compendium.length, threats.length);
-  const readiness = systemProductionReadiness(system.id, activeCampaigns.length, actors.length, items.length);
-  const capabilityEvidence = systemCapabilityEvidence(system.id, compendium, threats);
-  const runtimeCapabilities = system.definition?.kind === "declarative-v1" ? declarativeSystemCapabilities(structuredClone(system)) : systemRuntimeCapabilities(system.id);
-  const coverage = { characterTemplateCount: templates.length, compendiumEntryCount: compendium.length, compendiumTypeCounts: countBy([...compendium] as Array<{ type: string }>, (entry) => entry.type), conditionEntryCount: compendium.filter((entry) => entry.type === "condition").length, encounterThreatCount: threats.length, supportsOrigins: capabilityEvidence.origins.count > 0, supportsMonsterCreation: capabilityEvidence.monsterCreation.count > 0, supportsEquipmentPurchase: capabilityEvidence.equipmentPurchase.count > 0, supportsCharacterImport: runtimeCapabilities.includes("character-import"), supportsAdvancement: runtimeCapabilities.includes("advancement"), supportsRest: runtimeCapabilities.includes("rest"), supportsEncounterPlanning: threats.length > 0, supportsCompendium: compendium.length > 0, capabilityEvidence };
-  const productionCapability = systemProductionCapabilitySummary(coverage);
-  const productionGaps = systemProductionGaps(readiness, coverage, issues);
-  return { id: system.id, name: system.name, version: system.version, compatibleCore: system.compatibleCore, readiness, usage: { activeCampaignCount: activeCampaigns.length, actorCount: actors.length, itemCount: items.length, actorTypeCounts: countBy(actors, (actor) => actor.type), campaignIds: activeCampaigns.map((campaign) => campaign.id) }, manifest: { hasClientEntrypoint: Boolean(system.entrypoints.client), hasServerEntrypoint: Boolean(system.entrypoints.server), hasActorSchema: Boolean(system.schemas.actor), hasItemSchema: Boolean(system.schemas.item), permissionCount: system.permissions.length, permissions: [...system.permissions] }, coverage, productionCapability, issues, productionGaps };
-}
-
-function systemProductionCapabilitySummary(coverage: { characterTemplateCount: number; compendiumEntryCount: number; conditionEntryCount: number; encounterThreatCount: number; supportsOrigins: boolean; supportsMonsterCreation: boolean; supportsEquipmentPurchase: boolean; supportsCharacterImport: boolean; supportsAdvancement: boolean; supportsRest: boolean; supportsEncounterPlanning: boolean; supportsCompendium: boolean; capabilityEvidence?: ReturnType<typeof systemCapabilityEvidence> }) {
-  const capabilities = [
-    { code: "character_templates", label: "Character templates", supported: coverage.characterTemplateCount > 0, evidenceCount: coverage.characterTemplateCount, remediation: "Add at least one production-ready character template with starting data and items." },
-    { code: "compendium", label: "Compendium content", supported: coverage.supportsCompendium, evidenceCount: coverage.compendiumEntryCount, remediation: "Add bounded compendium entries for actions, gear, conditions, and runtime-specific resources." },
-    { code: "conditions", label: "Condition catalog", supported: coverage.conditionEntryCount > 0, evidenceCount: coverage.conditionEntryCount, remediation: "Add condition entries plus apply/remove behavior and sheet/roll integration." },
-    { code: "encounter_threats", label: "Encounter threats", supported: coverage.encounterThreatCount > 0, evidenceCount: coverage.encounterThreatCount, remediation: "Add threat or bestiary entries with encounter math metadata." },
-    { code: "origin_builder", label: "Origin builder", supported: coverage.supportsOrigins, evidenceCount: coverage.capabilityEvidence?.origins.count ?? 0, evidenceSamples: coverage.capabilityEvidence?.origins.samples ?? [], remediation: "Add guided background/species or equivalent origin choices with validation." },
-    { code: "monster_creation", label: "Monster creation", supported: coverage.supportsMonsterCreation, evidenceCount: coverage.capabilityEvidence?.monsterCreation.count ?? 0, evidenceSamples: coverage.capabilityEvidence?.monsterCreation.samples ?? [], remediation: "Wire threat entries into adversary actor creation and action quick rolls." },
-    { code: "equipment_purchase", label: "Equipment purchase", supported: coverage.supportsEquipmentPurchase, evidenceCount: coverage.capabilityEvidence?.equipmentPurchase.count ?? 0, evidenceSamples: coverage.capabilityEvidence?.equipmentPurchase.samples ?? [], remediation: "Add priced gear, currency mutation, inventory creation, and insufficient-funds checks." },
-    { code: "character_import", label: "Character import", supported: coverage.supportsCharacterImport, evidenceCount: coverage.supportsCharacterImport ? 1 : 0, remediation: "Add normalized import with compendium-backed items and conditions." },
-    { code: "advancement", label: "Advancement", supported: coverage.supportsAdvancement, evidenceCount: coverage.supportsAdvancement ? 1 : 0, remediation: "Add guided advancement options and validated level-up mutations." },
-    { code: "rest_recovery", label: "Rest recovery", supported: coverage.supportsRest, evidenceCount: coverage.supportsRest ? 1 : 0, remediation: "Add short/long rest recovery for HP and system resources." },
-    { code: "encounter_planning", label: "Encounter planning", supported: coverage.supportsEncounterPlanning, evidenceCount: coverage.supportsEncounterPlanning ? coverage.encounterThreatCount : 0, remediation: "Add party budget math, threat selection, and optional encounter persistence." },
-  ];
-  const supportedCapabilityCount = capabilities.filter((capability) => capability.supported).length;
-  return { capabilityCount: capabilities.length, supportedCapabilityCount, coverageRate: ratio(supportedCapabilityCount, capabilities.length), missingCapabilities: capabilities.filter((capability) => !capability.supported).map((capability) => ({ code: capability.code, label: capability.label, remediation: capability.remediation })), capabilities };
-}
-
-function systemActivityOperationsSummary(store: StateStore, systems: Array<{ id: string; name: string; readiness: ReturnType<typeof systemProductionReadiness> }>) {
-  const systemById = new Map(systems.map((system) => [system.id, system]));
-  const activityLogs = store.state.auditLogs.filter((log) => log.action === "system.actor.roll" || log.action === "system.actor.rest" || log.action === "system.actor.advance").sort(sortTimestampsDesc);
-  const rows = activityLogs
-    .map((log) => {
-      const after = isRecord(log.after) ? log.after : {};
-      const systemId = typeof after.systemId === "string" ? after.systemId : undefined;
-      const system = systemId ? systemById.get(systemId) : undefined;
-      return { auditLogId: log.id, action: log.action, campaignId: log.campaignId, actorUserId: log.actorUserId, systemId, systemName: system?.name, productionReady: system?.readiness.productionReady ?? false, actorId: typeof after.actorId === "string" ? after.actorId : log.targetId, actorType: typeof after.actorType === "string" ? after.actorType : undefined, rollId: typeof after.rollId === "string" ? after.rollId : undefined, label: typeof after.label === "string" ? after.label : undefined, restType: typeof after.restType === "string" ? after.restType : undefined, optionId: typeof after.optionId === "string" ? after.optionId : undefined, consumeResources: after.consumeResources === true, applyEffect: after.applyEffect === true, hasUsage: after.hasUsage === true, hasEffect: after.hasEffect === true, createdAt: log.createdAt };
-    })
-    .filter((row) => row.systemId);
-  const nonPrimaryRows = rows.filter((row) => !row.productionReady);
-  const systemsWithRecentActivity = [...new Set(nonPrimaryRows.map((row) => row.systemId).filter((systemId): systemId is string => Boolean(systemId)))];
-  return { activityCount: rows.length, nonPrimaryActivityCount: nonPrimaryRows.length, systemsWithRecentActivity, actionCounts: countBy(rows, (row) => row.action), nonPrimaryActionCounts: countBy(nonPrimaryRows, (row) => row.action), systemCounts: countBy(rows, (row) => row.systemId ?? "unknown"), nonPrimarySystemCounts: countBy(nonPrimaryRows, (row) => row.systemId ?? "unknown"), recentActivity: rows.slice(0, 12), recentNonPrimaryActivity: nonPrimaryRows.slice(0, 12) };
-}
-
-function systemCapabilityEvidence(systemId: string, compendium: ReadonlyArray<{ id: string; name: string; data?: Record<string, unknown> }>, threats: ReadonlyArray<{ id: string; name: string }>) {
-  if (systemId !== DND_5E_SRD_SYSTEM_ID) {
-    return { origins: { count: 0, samples: [] as string[] }, monsterCreation: { count: 0, samples: [] as string[] }, equipmentPurchase: { count: 0, samples: [] as string[] } };
-  }
-  const origins = dnd5eSrdCharacterOrigins();
-  const monsterCreationThreats = threats.filter((threat) => Boolean(dnd5eSrdMonsterActorData(threat.id)));
-  const purchasableEntries = compendium.filter((entry) => {
-    const data = entry.data ?? {};
-    return Number.isFinite(Number(data.costGp)) && Number(data.costGp) >= 0 && typeof data.equipmentCategory === "string";
-  });
-  return { origins: { count: origins.backgrounds.length + origins.species.length, samples: [...origins.backgrounds.slice(0, 2).map((origin) => `background:${origin.id}`), ...origins.species.slice(0, 2).map((origin) => `species:${origin.id}`)] }, monsterCreation: { count: monsterCreationThreats.length, samples: monsterCreationThreats.slice(0, 4).map((threat) => threat.id) }, equipmentPurchase: { count: purchasableEntries.length, samples: purchasableEntries.slice(0, 4).map((entry) => entry.id ?? entry.name ?? "unknown") } };
-}
-
-function systemProductionGaps(readiness: ReturnType<typeof systemProductionReadiness>, coverage: { supportsOrigins: boolean; supportsMonsterCreation: boolean; supportsEquipmentPurchase: boolean; supportsEncounterPlanning: boolean; supportsCompendium: boolean }, issues: string[]) {
-  if (readiness.productionReady) return [];
-  return [...readiness.reasons, ...issues, coverage.supportsOrigins ? undefined : "missing_origin_builder", coverage.supportsMonsterCreation ? undefined : "missing_monster_creation", coverage.supportsEquipmentPurchase ? undefined : "missing_equipment_purchase", coverage.supportsEncounterPlanning ? undefined : "missing_encounter_planning", coverage.supportsCompendium ? undefined : "missing_compendium_support"].filter((gap): gap is string => Boolean(gap));
-}
-
-function systemProductionReadiness(systemId: string, activeCampaignCount: number, actorCount: number, itemCount: number) {
-  const productionReady = systemId === DND_5E_SRD_SYSTEM_ID;
-  const used = activeCampaignCount > 0 || actorCount > 0 || itemCount > 0;
-  return { tier: productionReady ? "primary" : "demo", productionReady, actionRequired: !productionReady && used, reasons: productionReady || !used ? [] : ["non_primary_runtime_in_use"] };
-}
-
-function systemProductionReadinessSummary(systems: Array<{ id: string; readiness: ReturnType<typeof systemProductionReadiness>; usage: { activeCampaignCount: number; actorCount: number; itemCount: number } }>) {
-  const nonPrimaryInUse = systems.filter((system) => system.readiness.actionRequired);
-  return { primarySystemId: DND_5E_SRD_SYSTEM_ID, productionReadySystemCount: systems.filter((system) => system.readiness.productionReady).length, demoSystemCount: systems.filter((system) => !system.readiness.productionReady).length, nonPrimaryActiveCampaignCount: nonPrimaryInUse.reduce((total, system) => total + system.usage.activeCampaignCount, 0), nonPrimaryActorCount: nonPrimaryInUse.reduce((total, system) => total + system.usage.actorCount, 0), nonPrimaryItemCount: nonPrimaryInUse.reduce((total, system) => total + system.usage.itemCount, 0), systemsNeedingProductionDepth: nonPrimaryInUse.map((system) => system.id), actionRequired: nonPrimaryInUse.length > 0 };
-}
-
-function systemProductionGapCounts(systems: Array<{ id: string; name: string; productionGaps: string[]; usage: { activeCampaignCount: number; actorCount: number; itemCount: number } }>) {
-  const gapCounts = new Map<string, { code: string; count: number; systems: Array<{ id: string; name: string; activeCampaignCount: number; actorCount: number; itemCount: number }> }>();
-  for (const system of systems) {
-    for (const gap of system.productionGaps) {
-      const entry = gapCounts.get(gap) ?? { code: gap, count: 0, systems: [] };
-      entry.count += 1;
-      entry.systems.push({ id: system.id, name: system.name, activeCampaignCount: system.usage.activeCampaignCount, actorCount: system.usage.actorCount, itemCount: system.usage.itemCount });
-      gapCounts.set(gap, entry);
-    }
-  }
-  return [...gapCounts.values()]
-    .sort((left, right) => right.count - left.count || left.code.localeCompare(right.code))
-    .slice(0, 8)
-    .map((entry) => {
-      const detail = systemProductionGapDetail(entry.code);
-      return { ...entry, ...detail, systems: entry.systems.sort((left, right) => right.activeCampaignCount + right.actorCount + right.itemCount - (left.activeCampaignCount + left.actorCount + left.itemCount) || left.name.localeCompare(right.name)).slice(0, 4) };
-    });
-}
-
-function systemProductionGapDetail(code: string): { severity: "warning" | "critical"; message: string; remediation: string } {
-  switch (code) {
-    case "non_primary_runtime_in_use":
-      return { severity: "critical", message: "A demo rules runtime is being used by live campaign data.", remediation: "Migrate the campaign or harden that runtime to primary-system depth before treating the deployment as Roll20-class." };
-    case "missing_origin_builder":
-      return { severity: "warning", message: "The runtime does not expose guided character origin choices.", remediation: "Add background/species or equivalent origin catalogs and creation-time validation." };
-    case "missing_monster_creation":
-      return { severity: "warning", message: "The runtime cannot create adversary actors from threat or bestiary entries.", remediation: "Add threat stat blocks plus actor creation and action quick-roll wiring." };
-    case "missing_equipment_purchase":
-      return { severity: "warning", message: "The runtime lacks a first-class equipment purchase flow.", remediation: "Add priced compendium entries, currency mutation, inventory creation, and insufficient-funds checks." };
-    case "missing_encounter_planning":
-      return { severity: "warning", message: "The runtime has no encounter-planning threat budget support.", remediation: "Add threat catalogs, party budget math, and optional encounter persistence." };
-    case "missing_compendium_support":
-      return { severity: "warning", message: "The runtime lacks compendium-backed content.", remediation: "Add bounded compendium entries for actions, gear, conditions, and runtime-specific resources." };
-    default:
-      return { severity: "warning", message: "The runtime has an unresolved manifest or content issue.", remediation: "Inspect the system manifest, schemas, templates, compendium entries, and encounter threats for this gap code." };
-  }
-}
-
-function systemPromotionBlockers(systems: Array<{ id: string; name: string; readiness: ReturnType<typeof systemProductionReadiness>; usage: { activeCampaignCount: number; actorCount: number; itemCount: number }; productionGaps: string[] }>) {
-  return systems
-    .filter((system) => !system.readiness.productionReady && system.productionGaps.length > 0)
-    .map((system) => {
-      const blockers = system.productionGaps.map((gap) => ({ code: gap, ...systemProductionGapDetail(gap) }));
-      return { systemId: system.id, name: system.name, activeCampaignCount: system.usage.activeCampaignCount, actorCount: system.usage.actorCount, itemCount: system.usage.itemCount, blockerCount: blockers.length, criticalBlockerCount: blockers.filter((blocker) => blocker.severity === "critical").length, blockers };
-    })
-    .sort((left, right) => right.criticalBlockerCount - left.criticalBlockerCount || right.activeCampaignCount + right.actorCount + right.itemCount - (left.activeCampaignCount + left.actorCount + left.itemCount) || right.blockerCount - left.blockerCount || left.name.localeCompare(right.name))
-    .slice(0, 8);
-}
-
-function systemOperationsRemediationQueue(gapCounts: ReturnType<typeof systemProductionGapCounts>, activityOperations?: ReturnType<typeof systemActivityOperationsSummary>) {
-  const remediations = gapCounts.map((gap) => ({ code: gap.code, severity: gap.severity, action: gap.remediation, affectedCount: gap.count, message: gap.message, samples: gap.systems.map((system) => ({ systemId: system.id, name: system.name, activeCampaignCount: system.activeCampaignCount, actorCount: system.actorCount, itemCount: system.itemCount })) }));
-  if (activityOperations && activityOperations.nonPrimaryActivityCount > 0) {
-    remediations.push({ code: "non_primary_runtime_recent_activity", severity: "critical", action: "Review recent demo-runtime rolls, rests, and advancement before promoting or migrating those campaigns.", affectedCount: activityOperations.nonPrimaryActivityCount, message: "A demo rules runtime is actively handling recent table operations.", samples: activityOperations.recentNonPrimaryActivity.slice(0, 4).map((activity) => ({ systemId: activity.systemId ?? "unknown", name: activity.systemName ?? activity.systemId ?? "Unknown system", activeCampaignCount: activity.campaignId ? 1 : 0, actorCount: activity.actorId ? 1 : 0, itemCount: 0, action: activity.action, actorId: activity.actorId, createdAt: activity.createdAt })) });
-  }
-  return remediations.sort((left, right) => (right.severity === "critical" ? 2 : 1) - (left.severity === "critical" ? 2 : 1) || right.affectedCount - left.affectedCount || left.code.localeCompare(right.code)).slice(0, 8);
-}
-
-function systemOperationsIssues(system: SystemManifest, templateCount: number, compendiumCount: number, threatCount: number): string[] {
-  return [system.definition?.kind === "declarative-v1" || system.entrypoints.client ? undefined : "missing_client_entrypoint", system.definition?.kind === "declarative-v1" || system.entrypoints.server ? undefined : "missing_server_entrypoint", system.schemas.actor ? undefined : "missing_actor_schema", system.schemas.item ? undefined : "missing_item_schema", templateCount > 0 ? undefined : "missing_character_templates", compendiumCount > 0 ? undefined : "missing_compendium_entries", threatCount > 0 ? undefined : "missing_encounter_threats"].filter((issue): issue is string => Boolean(issue));
-}
-
 async function syncPluginRegistriesForRequest(pluginRegistry: PluginRuntimeRegistry, registryUrl: string | undefined, reply: FastifyReply) {
   const configuredRegistries = configuredPluginRegistryUrls();
   if (!configuredRegistries.length) return badRequest(reply, "No plugin registries are configured");
@@ -25713,14 +25393,6 @@ function findSystemActor(store: StateStore, campaignId: string, systemId: string
   return store.state.actors.find((actor) => actor.id === actorId && actor.campaignId === campaignId && actor.systemId === systemId);
 }
 
-function hasSystemRuntimeCapability(systemId: string, capability: SystemCapability): boolean {
-  return systemRuntimeCapabilities(systemId).includes(capability);
-}
-
-function assertSystemRuntimeCapability(systemId: string, capability: SystemCapability): void {
-  if (!hasSystemRuntimeCapability(systemId, capability)) throw new UnsupportedSystemCapabilityError(systemId, capability);
-}
-
 function systemRuntimeInfo(store: { state: Pick<EngineState, "systemInstallations"> }, system: SystemManifest, active = false, binding?: SystemManifestIdentity) {
   const installation = store.state.systemInstallations.find((entry) => entry.manifest.id === system.id && entry.manifest.version === system.version);
   const runtimeCapabilities = system.definition?.kind === "declarative-v1" ? declarativeSystemCapabilities(structuredClone(system)) : systemRuntimeCapabilities(system.id);
@@ -25900,24 +25572,6 @@ function systemRequirementsForCampaign(store: StateStore, campaignId: string): C
   });
 }
 
-function compendiumEntriesForSystem(systemId: string) {
-  if (systemId === DND_5E_SRD_SYSTEM_ID) return dnd5eSrdCompendium();
-  if (systemId === "generic-fantasy") return genericFantasyCompendium();
-  if (systemId === "stellar-frontiers") return stellarFrontiersCompendium();
-  if (systemId === "mystic-noir") return mysticNoirCompendium();
-  assertSystemRuntimeCapability(systemId, "compendium");
-  return [];
-}
-
-function compendiumEntryForSystem(systemId: string, entryId: string) {
-  if (systemId === DND_5E_SRD_SYSTEM_ID) return dnd5eSrdCompendiumEntry(entryId);
-  if (systemId === "generic-fantasy") return genericFantasyCompendiumEntry(entryId);
-  if (systemId === "stellar-frontiers") return stellarFrontiersCompendiumEntry(entryId);
-  if (systemId === "mystic-noir") return mysticNoirCompendiumEntry(entryId);
-  assertSystemRuntimeCapability(systemId, "compendium");
-  return undefined;
-}
-
 function compendiumProvenanceFromValue(value: unknown, systemId: string): CompendiumProvenance | undefined {
   if (!isRecord(value)) return undefined;
   const sourceKind = value.sourceKind;
@@ -26073,30 +25727,12 @@ function compendiumItemData(entry: CompendiumCatalogEntry, existing?: Item, over
   return { ...cloneRecord(entry.data), ...preserved, ...overrides, compendiumId: entry.id, compendiumProvenance: cloneCompendiumProvenance(entry.provenance) };
 }
 
-function characterTemplatesForSystem(systemId: string): CharacterTemplate[] {
-  if (systemId === DND_5E_SRD_SYSTEM_ID) return dnd5eSrdCharacterTemplates();
-  if (systemId === "generic-fantasy") return genericFantasyCharacterTemplates();
-  if (systemId === "stellar-frontiers") return stellarFrontiersCharacterTemplates();
-  if (systemId === "mystic-noir") return mysticNoirCharacterTemplates();
-  assertSystemRuntimeCapability(systemId, "character-templates");
-  return [];
-}
-
 function createTemplateItems(campaignId: string, actor: Actor, template: CharacterTemplate): Item[] {
   return template.items.flatMap((templateItem) => {
     const entry = compendiumEntryForSystem(template.systemId, templateItem.entryId);
     if (!entry || entry.type === "condition") return [];
     return [createTimestamped("itm", { campaignId, systemId: template.systemId, actorId: actor.id, type: entry.type, name: entry.name, data: { ...cloneRecord(entry.data), ...(templateItem.data ? cloneRecord(templateItem.data) : {}), compendiumId: entry.id, quantity: templateItem.quantity ?? 1 } }) satisfies Item];
   });
-}
-
-function characterImportForSystem(systemId: string, input: CharacterImportInput): CharacterImportResult {
-  if (systemId === DND_5E_SRD_SYSTEM_ID) return dnd5eSrdCharacterImport(input);
-  if (systemId === "generic-fantasy") return genericFantasyCharacterImport(input);
-  if (systemId === "stellar-frontiers") return stellarFrontiersCharacterImport(input);
-  if (systemId === "mystic-noir") return mysticNoirCharacterImport(input);
-  assertSystemRuntimeCapability(systemId, "character-import");
-  throw new UnsupportedSystemCapabilityError(systemId, "character-import");
 }
 
 function createImportedItems(campaignId: string, actor: Actor, imported: CharacterImportResult): Item[] {
@@ -26291,23 +25927,6 @@ function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ className?:
     selectedCountByClass.set(pool.className, selectedCount);
     return { className: pool.className, roll: rollFormula(`1${pool.size}`).total };
   });
-}
-
-function encounterThreatsForSystem(systemId: string) {
-  if (systemId === DND_5E_SRD_SYSTEM_ID) return dnd5eSrdEncounterThreats();
-  if (systemId === "stellar-frontiers") return stellarFrontiersEncounterThreats();
-  if (systemId === "mystic-noir") return mysticNoirEncounterThreats();
-  if (systemId === "generic-fantasy") return genericFantasyEncounterThreats();
-  assertSystemRuntimeCapability(systemId, "encounter-builder");
-  return [];
-}
-
-function encounterPlanForSystem(systemId: string, party: Actor[], threats: EncounterThreatSelection[]): EncounterPlan {
-  if (systemId === DND_5E_SRD_SYSTEM_ID) return dnd5eSrdEncounterPlan(party, threats);
-  if (systemId === "generic-fantasy") return genericFantasyEncounterPlan(party, threats);
-  if (systemId === "stellar-frontiers") return stellarFrontiersEncounterPlan(party, threats);
-  if (systemId === "mystic-noir") return mysticNoirEncounterPlan(party, threats);
-  throw new UnsupportedSystemCapabilityError(systemId, "encounter-builder");
 }
 
 function partyActorsForSystem(store: StateStore, campaignId: string, systemId: string, actorIds?: string[]): Actor[] {
