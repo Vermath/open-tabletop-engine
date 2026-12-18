@@ -4,27 +4,51 @@ import "@fontsource-variable/alegreya/wght.css";
 import "@fontsource-variable/figtree/wght.css";
 import "./design-tokens.css";
 import "./offline.css";
+import { NotebookEditor } from "./personal-notebook-panel.js";
+import { forgetOfflineNotebook, readOfflineNotebook } from "./offline-notebook.js";
 import { clearOfflineSheet, readOfflineSheet, type OfflineSheet } from "./offline-sheet.js";
 import { loadOutbox, outboxLimit, storeOutbox, type OutboundAction, type PendingPost } from "./table-outbox-store.js";
 
 function OfflineApp() {
   const [card, setCard] = useState(readOfflineSheet);
+  const [notebook, setNotebook] = useState(readOfflineNotebook);
+  const [editing, setEditing] = useState<string>();
   const [online, setOnline] = useState(navigator.onLine);
   const [queued, setQueued] = useState(0);
   const [error, setError] = useState("");
   useEffect(() => {
-    const refresh = () => { setCard(readOfflineSheet()); setOnline(navigator.onLine); };
+    const refresh = () => {
+      setCard(readOfflineSheet());
+      setOnline(navigator.onLine);
+      const key = readOfflineNotebook();
+      setNotebook(key);
+      setEditing(active => active === key ? active : undefined);
+    };
     const events = ["online", "offline", "storage", "pageshow"];
     events.forEach(name => window.addEventListener(name, refresh));
     return () => events.forEach(name => window.removeEventListener(name, refresh));
   }, []);
   return (
+    <>
     <main>
       <header>
         <img alt="" width={34} height={34} src="/favicon.svg" />
         <div><strong>OpenTabletop</strong><span role="status">{online ? "Online" : "Offline"}{card && queued > 0 && <> · <a className="count" href="#pending">{queued} queued</a></>}</span></div>
         <a href="/">{online ? "Return to table" : "Try again"}</a>
       </header>
+      {notebook && <section className="offline-notes" aria-label="Offline notebook">
+        <button type="button" onClick={() => {
+          const key = readOfflineNotebook();
+          setNotebook(key);
+          if (notebook === key) setEditing(key);
+        }}>My notes</button>
+        <button type="button" onClick={() => {
+          if (!forgetOfflineNotebook(notebook)) setError("Couldn’t remove the shortcut. Check your browser’s storage.");
+          setNotebook(readOfflineNotebook());
+        }}>Remove shortcut</button>
+        <p>Writing stays on this device. Removing the shortcut leaves your notes intact.</p>
+      </section>}
+      {error && <p role="alert">{error}</p>}
       {card ? <>
         <Character key={card.userId + card.campaignId + card.actorId + card.savedAt} card={card} onCount={setQueued} />
         <footer>
@@ -33,7 +57,6 @@ function OfflineApp() {
             if (clearOfflineSheet()) setCard(undefined);
             else setError("Couldn’t remove the sheet. Clear site data in your browser.");
           }}>Remove offline sheet</button>
-          {error && <p role="alert">{error}</p>}
         </footer>
       </> : <section>
         <h1>Waiting for the table</h1>
@@ -41,6 +64,8 @@ function OfflineApp() {
         <p>For next time, open your character’s Stats tab and choose <b>Offline sheet</b> to save a personal copy.</p>
       </section>}
     </main>
+    {editing && notebook === editing && <NotebookEditor key={editing} storageKey={editing} close={() => setEditing(undefined)} />}
+    </>
   );
 }
 

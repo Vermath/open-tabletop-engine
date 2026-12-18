@@ -7,7 +7,7 @@ import { personalMacroKey } from "./dice-macro-state.js";
 import { localDraftKey } from "./local-draft-storage.js";
 import { cameraLink } from "./map-camera.js";
 import { hotbarStoragePrefix } from "./personal-hotbar-state.js";
-import { notebookKey } from "./personal-notebook.js";
+import { notebookKey, offlineNotebookPointer } from "./offline-notebook.js";
 import { sessionOnlyMarker } from "./personal-notebook-store.js";
 import { tableStorageKey } from "./table-path.js";
 import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "./table-seat.js";
@@ -56,6 +56,21 @@ describe("reviewing this seat's device data", () => {
     expect(groups.reduce((total, group) => total + group.size, 0)).toBe(3 * remove.length);
     for (const group of groups) clearDeviceGroup(group, storage);
     expect([...data.keys()]).toEqual(keep);
+  });
+
+  it("only removes the offline shortcut for the notebook being cleared and detects ignored deletes", () => {
+    const notes = notebookKey(seat);
+    const { data, storage } = browser([notes]);
+    data.set(offlineNotebookPointer, notes);
+    const group = readDeviceGroups(seat, apiBase, storage)[0]!;
+    clearDeviceGroup(group, storage);
+    expect(data.size).toBe(0);
+    data.set(notes, group.copies[0]!.content);
+    const other = notebookKey({ ...seat, campaignId: "other" });
+    data.set(offlineNotebookPointer, other);
+    expect(() => clearDeviceGroup(group, { ...storage, removeItem() {} })).toThrow("did not clear");
+    clearDeviceGroup(group, storage);
+    expect(data.get(offlineNotebookPointer)).toBe(other);
   });
 
   it("respects a temporary notebook and stops before clearing a stale draft group", () => {

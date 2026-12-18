@@ -53,3 +53,18 @@ dd { font-size: var(--type-heading); font-weight: 700; }
 .rolls strong { display: block; font: var(--type-control) var(--font-mono); color: var(--teal); }
 ol { padding: 0; margin-block: 0.8rem; }
 li { padding-block: 0.4rem; border-top: 1px solid var(--line); }
+
+.offline-notes { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; }
+.offline-notes button:first-child { background: var(--accent-strong); color: var(--accent-ink); }
+.offline-notes p { flex-basis: 100%; margin: 0; }
+.personal-notebook .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.personal-notebook li { display: block; }
+.personal-notebook :is(input, textarea, select) { font: inherit; min-height: 0; color: var(--paper); }
+.personal-notebook :is(input[type="search"], textarea, select) {
+  padding: 0.6rem;
+  background: var(--surface-1);
+  border-radius: var(--radius-m);
+  border: 1px solid var(--line-strong);
+}
+.personal-notebook .icon-button { display: inline-grid; place-items: center; padding: 0; min-width: 44px; }
+.personal-notebook header { position: static; box-shadow: none; }

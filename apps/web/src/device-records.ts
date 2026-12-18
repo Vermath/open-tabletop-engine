@@ -3,8 +3,7 @@ import { deskKey } from "./audio-cues.js";
 import { palettePinKey } from "./command-palette.js";
 import { personalMacroKey } from "./dice-macro-state.js";
 import { hotbarPagePrefix, hotbarPages, hotbarSize, hotbarStoragePrefix } from "./personal-hotbar-state.js";
-import { notebookKey } from "./personal-notebook.js";
-import { sessionOnlyMarker } from "./personal-notebook-store.js";
+import { notebookKey, offlineNotebookPointer, sessionOnlyMarker } from "./offline-notebook.js";
 import { tableStorageKey } from "./table-path.js";
 import { seatStorageScope } from "./table-seat.js";
 
@@ -91,6 +90,10 @@ export function clearDeviceGroup(group: DeviceGroup, storage: DeviceStorage = lo
   group.copies.forEach(verify);
   for (const row of group.copies) {
     verify(row);
+    if (group.category === "notebook" && storage.getItem(offlineNotebookPointer) === row.key) {
+      storage.removeItem(offlineNotebookPointer);
+    }
     storage.removeItem(row.key);
+    if (storage.getItem(row.key) !== null) throw new Error("The browser did not clear all of the reviewed data.");
   }
 }

@@ -1,6 +1,6 @@
 import type { Actor, JournalEntry, Scene } from "@open-tabletop/core";
 import type { CampaignMemberInfo } from "./api.js";
-import { tableStorageKey } from "./table-path.js";
+export { notebookKey } from "./offline-notebook.js";
 
 export interface NotebookContext {
   /** Discarded with the signed-in workspace. Temporary notes never enter browser storage. */
@@ -32,10 +32,6 @@ export interface PersonalNote {
 
 export const notebookLimits = { count: 200, text: 4000, bytes: 512 * 1024 } as const;
 export const targetKey = (target: NoteLink) => target.kind + ":" + target.id;
-
-export function notebookKey({ campaignId, userId, id, createdAt, role }: CampaignMemberInfo) {
-  return tableStorageKey("otte:personal-notes:1:" + JSON.stringify([campaignId, userId, id, createdAt, role]));
-}
 
 export function notebookTargets(seat: CampaignMemberInfo, journals: JournalEntry[], actors: Actor[], scenes: NotebookContext["scenes"]) {
   const { campaignId, permissions } = seat;
@@ -118,11 +114,18 @@ function checkCount(count: number) {
   if (count > notebookLimits.count) throw new Error("A notebook can hold up to 200 entries.");
 }
 
+export function savedLink(key: string): NoteLink | undefined {
+  const separator = key.indexOf(":");
+  const kind = key.slice(0, separator);
+  const id = key.slice(separator + 1);
+  if (separator > 0 && (kind === "scene" || kind === "journal" || kind === "actor") && id && id.length <= 512) return { kind, id };
+}
+
 function parseDraft(value: unknown, notes: PersonalNote[]): NoteDraft {
   if (!record(value) || Object.keys(value).some((key) => !["text", "task", "link", "edit"].includes(key))
     || typeof value.text !== "string" || value.text.length > notebookLimits.text
     || typeof value.task !== "boolean" || typeof value.link !== "string"
-    || (value.link && !/^(actor|scene|journal):[\s\S]{1,512}$/.test(value.link))
+    || (value.link && !savedLink(value.link))
     || (value.edit !== undefined && (typeof value.edit !== "string" || !notes.some((row) => row.id === value.edit)))) {
     throw new Error("The saved draft could not be read.");
   }

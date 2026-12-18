@@ -60,13 +60,13 @@ function validSheet(value: unknown): value is OfflineSheet {
     && Array.isArray(card.rolls) && card.rolls.every(row => typeof row?.label === "string" && typeof row.formula === "string");
 }
 
-function activeUser(userId: string) {
+export function activeOfflineUser(userId: string) {
   return localStorage.getItem(tableStorageKey("otte:userId")) === userId && localStorage.getItem(tableStorageKey("otte:sessionTransport")) === "cookie";
 }
 
 export function saveOfflineSheet(card: OfflineSheet) {
   try {
-    if (!activeUser(card.userId) || !validSheet(card)) return false;
+    if (!activeOfflineUser(card.userId) || !validSheet(card)) return false;
     localStorage.setItem(key, JSON.stringify(card));
     return true;
   } catch { return false; }
@@ -77,7 +77,7 @@ export function readOfflineSheet(): OfflineSheet | undefined {
     const raw = localStorage.getItem(key);
     if (!raw) return;
     const card: unknown = JSON.parse(raw);
-    if (validSheet(card) && activeUser(card.userId)) return card;
+    if (validSheet(card) && activeOfflineUser(card.userId)) return card;
     clearOfflineSheet();
   } catch { /* No access or partial storage. */ }
 }

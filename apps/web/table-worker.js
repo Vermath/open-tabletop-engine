@@ -1,5 +1,5 @@
 // The build inserts a version and the exact offline entry graph before this file.
-// Only the public, read-only fallback and its static resources belong in Cache Storage.
+// Cache only the public offline client and its static resources. Personal data stays out of Cache Storage.
 const prefix = "otte-offline-shell:";
 const cacheName = prefix + version;
 const files = new Set(Object.keys(assets));

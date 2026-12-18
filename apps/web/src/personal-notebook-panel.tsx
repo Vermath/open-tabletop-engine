@@ -2,11 +2,12 @@ import type { Actor, JournalEntry } from "@open-tabletop/core";
 import { ArrowLeft, ArrowUpRight, HardDrive, NotebookPen, PencilLine, Pin, Search, Trash2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CampaignMemberInfo } from "./api.js";
-import { NotebookFiles } from "./personal-notebook-files.js";
+import { readOfflineNotebook } from "./offline-notebook.js";
+import { downloadNotebook, NotebookFiles } from "./personal-notebook-files.js";
 import { discardDamagedCopy, loadNotebook, saveNotebook } from "./personal-notebook-store.js";
 import {
-  matchingNotes, notebookKey, notebookLimits, notebookTargets, noteId, targetKey,
-  type NotebookContext, type NoteDraft, type NoteFilter, type NoteLink, type PersonalNote,
+  savedLink, matchingNotes, notebookKey, notebookLimits, notebookTargets, noteId, targetKey,
+  type NotebookContext, type NoteDraft, type NoteFilter, type NoteLink, type NoteTarget, type PersonalNote,
 } from "./personal-notebook.js";
 import { downloadBlob, errorMessage, formatDateTime } from "./sheet-format.js";
 import "./personal-notebook.css";
@@ -25,10 +26,21 @@ const blank: NoteDraft = { text: "", task: false, link: "" };
 const sameDraft = (a: NoteDraft, b: NoteDraft) => a.text === b.text && a.task === b.task && a.link === b.link;
 const draftOf = (row: PersonalNote) => ({ text: row.text, task: row.task, link: row.link ? targetKey(row.link) : "" });
 
-export default function PersonalNotebook({ seat, context, actors, journals, onJournal, close }: Props) {
+export default function PersonalNotebook(props: Props) {
+  const key = notebookKey(props.seat);
+  return <NotebookEditor key={key} storageKey={key} online={props} close={props.close} />;
+}
+
+export function NotebookEditor({ storageKey, online, close }: {
+  storageKey: string;
+  online?: Props;
+  close(): void;
+}) {
+  const [memory] = useState(() => new Map<string, string>());
+  const session = online?.context.session ?? memory;
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const [book, setBook] = useState(() => loadNotebook(notebookKey(seat), context.session));
+  const [book, setBook] = useState(() => loadNotebook(storageKey, session));
   const [files, setFiles] = useState(false);
   const [filter, setFilter] = useState<NoteFilter>("all");
   const [search, setSearch] = useState("");
@@ -38,7 +50,10 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
   const [changed, setChanged] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const targets = useMemo(() => notebookTargets(seat, journals, actors, context.scenes), [seat, journals, actors, context.scenes]);
+  const { seat, context, actors, journals } = online ?? {};
+  const targets = useMemo(() => seat && journals && actors && context
+    ? notebookTargets(seat, journals, actors, context.scenes) : new Map<string, NoteTarget>(),
+  [seat, journals, actors, context?.scenes]);
   const { notes, device } = book;
   const rows = matchingNotes(notes, filter, search, targets);
   const editing = notes.find((row) => row.id === draft.edit);
@@ -66,7 +81,10 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
 
   function save(next: PersonalNote[], message: string, persistent = device, nextDraft: NoteDraft | null = dirty ? draft : null) {
     try {
-      setBook(saveNotebook(context.session, book, next, persistent, nextDraft ?? undefined));
+      if (!online && (!persistent || readOfflineNotebook() !== storageKey)) {
+        throw new Error("Offline access changed. Save your draft to a file and return to the table.");
+      }
+      setBook(saveNotebook(session, book, next, persistent, nextDraft ?? undefined));
       setNotice(message);
       setError("");
       setDeleting(undefined);
@@ -94,7 +112,9 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
 
   function submit() {
     if (!dirty || !draft.text.trim()) return;
-    const reference = targets.get(draft.link);
+    // A draft can have an existing link while the table is unreachable.
+    // Retain its identifier without resolving or caching a private label.
+    const reference = targets.get(draft.link) ?? (!online ? savedLink(draft.link) : undefined);
     const now = Date.now();
     const note: PersonalNote = {
       id: editing?.id ?? noteId(), text: draft.text.trim(), task: draft.task,
@@ -115,11 +135,11 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
   }
 
   function follow(link: NoteLink) {
-    if (dirty || !targets.has(targetKey(link))) return;
+    if (!online || dirty || !targets.has(targetKey(link))) return;
     close();
-    if (link.kind === "scene") context.openScene(link.id);
-    else if (link.kind === "actor") context.openActor(link.id);
-    else onJournal(link.id);
+    if (link.kind === "scene") online.context.openScene(link.id);
+    else if (link.kind === "actor") online.context.openActor(link.id);
+    else online.onJournal(link.id);
   }
 
   function requestClose() {
@@ -133,10 +153,12 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
     <header>
       <NotebookPen size={20} aria-hidden="true" />
       <h2>{files ? "Files & storage" : "My notes"}</h2>
-      <button type="button" className="ghost-button" disabled={closing} aria-label={files ? "Back to notes" : "Files and storage"}
+      {online ? <button type="button" className="ghost-button" disabled={closing} aria-label={files ? "Back to notes" : "Files and storage"}
         onClick={() => { setNotice(""); setDeleting(undefined); if (!dirty && !unsaved) startEdit(); setFiles(!files); }}>
         {files ? <ArrowLeft size={16} aria-hidden="true" /> : <HardDrive size={16} aria-hidden="true" />} {files ? "Notes" : "Files"}
-      </button>
+      </button> : <button type="button" className="ghost-button" disabled={closing || !notes.length} onClick={() => {
+        try { downloadNotebook(notes); } catch (cause) { setError(errorMessage(cause)); }
+      }}>Save backup</button>}
       <button type="button" className="icon-button" aria-label="Close my notes" onClick={requestClose}><X size={18} /></button>
     </header>
 
@@ -155,7 +177,8 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
       {changed && <p role="alert">These notes changed in another tab. Download this copy or reopen My notes to see the latest version.</p>}
       {error && <p role="alert">{error}</p>}
       <div className="sr-only" role="status">{notice}</div>
-      {files ? <NotebookFiles book={book} save={save} changed={changed} clear={() => {
+      {!online && <p className="notebook-status">Open the live table to follow links. Backups include finished entries only.</p>}
+      {online && files ? <NotebookFiles seat={online.seat} book={book} save={save} changed={changed} clear={() => {
           if (!save([], "Notebook erased.", device, null)) return false;
           startEdit();
           return true;
@@ -196,7 +219,7 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
           <div role="group" aria-label="Filter notes">{(Object.keys(filters) as NoteFilter[]).map((id) =>
             <button key={id} type="button" className="ghost-button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{filters[id]}</button>)}</div>
         </div>}
-        {!rows.length && <p>{notes.length ? "No notes match this view." : "Add a note to start your list, or open a backup in Files."}</p>}
+        {!rows.length && <p>{notes.length ? "No notes match this view." : online ? "Add a note to start your list, or open a backup in Files." : "Add a note to start your list."}</p>}
         <ul aria-label="Personal notes">{rows.map((row) => {
           const source = row.link && targets.get(targetKey(row.link));
           return <li key={row.id} data-done={row.done || undefined} data-pinned={row.pinned || undefined}>

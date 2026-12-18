@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CampaignMemberInfo } from "./api.js";
 import { JournalPanel } from "./journal-panel.js";
+import { clearSession } from "./api.js";
+import { allowOfflineNotebook, forgetOfflineNotebook, offlineNotebookPointer, readOfflineNotebook, reconcileOfflineNotebook } from "./offline-notebook.js";
 import PersonalNotebook from "./personal-notebook-panel.js";
 import { discardDamagedCopy, loadNotebook, saveNotebook } from "./personal-notebook-store.js";
 import {
@@ -44,6 +46,58 @@ function storageFixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("personal notes stay with the signed-in seat", () => {
+  it("links just one existing notebook offline by consent, without copying personal content", () => {
+    const { saved, memory } = storageFixture();
+    saveNotebook(memory, loadNotebook(key, memory), [entry], true, { text: "Private thread", link: "", task: false });
+    expect(allowOfflineNotebook(seat)).toBe(false);
+    saved.set("otte:userId", userId);
+    saved.set("otte:sessionTransport", "cookie");
+    expect(readOfflineNotebook()).toBeUndefined();
+    expect(allowOfflineNotebook(seat)).toBe(true);
+    expect(readOfflineNotebook()).toEqual(key);
+    expect(saved.get(offlineNotebookPointer)).toEqual(key);
+    expect(Array.from(saved.values()).filter(raw => raw.includes("Private thread"))).toHaveLength(1);
+    const other = { ...seat, campaignId: "different" };
+    expect(allowOfflineNotebook(other)).toBe(true);
+    expect(forgetOfflineNotebook(key)).toBe(true);
+    expect(readOfflineNotebook()).toBe(notebookKey(other));
+    clearSession();
+    expect(saved.get(offlineNotebookPointer)).toBeUndefined();
+    expect(saved.get(key)).toContain(entry.text);
+  });
+
+  it("fails closed for session-only, stale or unrecognized offline references", () => {
+    const { saved, memory } = storageFixture();
+    saved.set("otte:userId", userId);
+    saved.set("otte:sessionTransport", "cookie");
+    for (const name of ["otte:userId", key + " ", "otte:personal-notes:1:{}", notebookKey({ ...seat, userId: "different" })]) {
+      saved.set(offlineNotebookPointer, name);
+      expect(readOfflineNotebook()).toBeUndefined();
+    }
+    expect(allowOfflineNotebook({ ...seat, permissions: ["campaign.read"] })).toBe(false);
+    expect(allowOfflineNotebook({ ...seat, active: false })).toBe(false);
+    expect(allowOfflineNotebook(seat)).toBe(true);
+    const campaigns = [{ id: campaignId }];
+    reconcileOfflineNotebook(userId, campaigns, campaignId, [seat]);
+    expect(readOfflineNotebook()).toBe(key);
+    reconcileOfflineNotebook(userId, campaigns, campaignId, [{ ...seat, id: "replacement" }]);
+    expect(readOfflineNotebook()).toBeUndefined();
+    allowOfflineNotebook(seat);
+    reconcileOfflineNotebook(userId, []);
+    expect(readOfflineNotebook()).toBeUndefined();
+    allowOfflineNotebook(seat);
+    saveNotebook(memory, loadNotebook(key, memory), [entry], false);
+    expect(readOfflineNotebook()).toBeUndefined();
+    expect(allowOfflineNotebook(seat)).toBe(false);
+    expect(saved.get(offlineNotebookPointer)).toBeUndefined();
+  });
+
+  it("does not mark an ignored browser write as saved", () => {
+    const { memory, storage } = storageFixture();
+    storage.setItem.mockImplementationOnce(() => new Map());
+    expect(() => saveNotebook(memory, loadNotebook(key, memory), [entry])).toThrow("couldn’t update");
+  });
+
   it("allows readers to take notes without giving them shared journal controls", () => {
     const context = { session: new Map(), scenes: [], openActor: vi.fn(), openScene: vi.fn() };
     const render = (member: CampaignMemberInfo) => renderToStaticMarkup(<JournalPanel campaignId={campaignId} currentUserId={userId}

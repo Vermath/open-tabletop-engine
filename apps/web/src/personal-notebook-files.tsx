@@ -1,18 +1,27 @@
 import { Download, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { downloadBlob, errorMessage } from "./sheet-format.js";
+import type { CampaignMemberInfo } from "./api.js";
+import { OfflineNotebookSetting } from "./offline-notebook-setting.js";
 import type { Notebook } from "./personal-notebook-store.js";
 import { encodeNotes, notesAsText, reviewNotebook, type PersonalNote } from "./personal-notebook.js";
 
 interface Props {
   book: Notebook;
+  seat: CampaignMemberInfo;
   changed: boolean;
   discardDamaged(): void;
   clear(): boolean;
   save(notes: PersonalNote[], message: string, device?: boolean): boolean;
 }
 
-export function NotebookFiles({ book, save, clear, changed, discardDamaged }: Props) {
+export function downloadNotebook(notes: PersonalNote[], text = false) {
+  const prefix = "my-notes-" + new Date().toISOString().slice(0, 10);
+  if (text) downloadBlob(prefix + ".txt", new Blob([notesAsText(notes)], { type: "text/plain;charset=utf-8" }));
+  else downloadBlob(prefix + ".json", new Blob([encodeNotes(notes, true)], { type: "application/json" }));
+}
+
+export function NotebookFiles({ seat, book, save, clear, changed, discardDamaged }: Props) {
   const { notes, device } = book;
   const file = useRef<HTMLInputElement>(null);
   const [checking, setChecking] = useState(false);
@@ -34,9 +43,7 @@ export function NotebookFiles({ book, save, clear, changed, discardDamaged }: Pr
 
   function download(text: boolean) {
     try {
-      const prefix = "my-notes-" + new Date().toISOString().slice(0, 10);
-      if (text) downloadBlob(prefix + ".txt", new Blob([notesAsText(notes)], { type: "text/plain;charset=utf-8" }));
-      else downloadBlob(prefix + ".json", new Blob([encodeNotes(notes, true)], { type: "application/json" }));
+      downloadNotebook(notes, text);
     } catch (cause) { setError(errorMessage(cause)); }
   }
 
@@ -75,6 +82,7 @@ export function NotebookFiles({ book, save, clear, changed, discardDamaged }: Pr
         {device ? "Use session only" : "Keep on device"}
       </button>}
     </section>
+    {device && <OfflineNotebookSetting seat={seat} disabled={computing || !!confirm} />}
     {result && <p role="status">{result}</p>}
     {error && <p role="alert">{error}</p>}
     <section>

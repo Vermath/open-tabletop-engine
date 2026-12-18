@@ -1,25 +1,18 @@
 import { useEffect, useState } from "react";
 import { CloudDownload } from "lucide-react";
-import { tableMount } from "./table-path.js";
+import { useOfflineShell } from "./use-offline-shell.js";
 import { clearOfflineSheet, personalSheet, readOfflineSheet, saveOfflineSheet, type SheetSource } from "./offline-sheet.js";
 
 export function OfflineSheetControl(source: SheetSource) {
-  const [ready, setReady] = useState(false);
+  const ready = useOfflineShell();
   const [saved, setSaved] = useState(readOfflineSheet);
   const [notice, setNotice] = useState("");
   useEffect(() => {
-    if (!import.meta.env.PROD || window.otteDesktop || tableMount || !navigator.serviceWorker) return;
-    let current = true;
-    void navigator.serviceWorker.ready.then(registration => {
-      if (current && registration.active?.scriptURL === new URL("/table-worker.js", location.href).href) setReady(true);
-    });
+    if (!ready) return;
     const refresh = () => { setSaved(readOfflineSheet()); setNotice(""); };
     window.addEventListener("storage", refresh);
-    return () => {
-      current = false;
-      window.removeEventListener("storage", refresh);
-    };
-  }, []);
+    return () => window.removeEventListener("storage", refresh);
+  }, [ready]);
   if (!ready || source.actor.ownerUserId !== source.userId || source.actor.type !== "character") return null;
   function save() {
     const card = personalSheet(source);

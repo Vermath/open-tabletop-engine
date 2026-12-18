@@ -1,3 +1,4 @@
+import { forgetOfflineNotebook, sessionOnlyMarker } from "./offline-notebook.js";
 import { decodeNotebook, encodeNotebook, type NoteDraft, type PersonalNote } from "./personal-notebook.js";
 
 export interface Notebook {
@@ -10,7 +11,7 @@ export interface Notebook {
 }
 
 // An explicit opt-out must survive reloads, even when there are no entries. It contains no writing.
-export const sessionOnlyMarker = "session-only";
+export { sessionOnlyMarker };
 
 export function loadNotebook(key: string, session: Map<string, string>): Notebook {
   const memory = session.get(key);
@@ -38,6 +39,8 @@ export function discardDamagedCopy(book: Notebook): Notebook {
   if (book.problem !== "damaged") throw new Error("There is no damaged copy to remove.");
   checkDeviceCopy(book);
   localStorage.setItem(book.key, sessionOnlyMarker);
+  if (localStorage.getItem(book.key) !== sessionOnlyMarker) throw new Error("Could not remove the unreadable copy.");
+  forgetOfflineNotebook(book.key);
   return { ...book, raw: sessionOnlyMarker, problem: undefined };
 }
 
@@ -55,6 +58,8 @@ export function saveNotebook(
     try {
       if (raw === null) localStorage.removeItem(key);
       else localStorage.setItem(key, raw);
+      if (localStorage.getItem(key) !== raw) throw new Error("Write not confirmed");
+      if (!device) forgetOfflineNotebook(key);
     } catch {
       throw new Error("The browser couldn’t update its saved copy. Your saved notes are unchanged. Check available storage.");
     }
