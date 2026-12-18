@@ -4874,7 +4874,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalizedVision = normalizeTokenVisionPatch(token, {});
     if ("error" in normalizedVision) return badRequest(reply, normalizedVision.error);
     const normalizedTabletop = normalizeTokenTabletopPatch(request.body, campaignMemberUserIds(store, campaignId));
-    if ("error" in normalizedTabletop) return badRequest(reply, normalizedTabletop.error);
+    if ("error" in normalizedTabletop) return rejectTokenTabletopPatch(reply, normalizedTabletop);
     Object.assign(token, normalizedVision.patch, normalizedLayer.patch, normalizedTabletop.patch);
     if ((token.visionEnabled || token.lamp?.lit) && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [token])) throw new SceneVisionBudgetError();
     store.state.tokens.push(token);
@@ -5029,7 +5029,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalizedVision = normalizeTokenVisionPatch(request.body, token);
     if ("error" in normalizedVision) return badRequest(reply, normalizedVision.error);
     const normalizedTabletop = normalizeTokenTabletopPatch(request.body, campaignMemberUserIds(store, campaignId));
-    if ("error" in normalizedTabletop) return badRequest(reply, normalizedTabletop.error);
+    if ("error" in normalizedTabletop) return rejectTokenTabletopPatch(reply, normalizedTabletop);
     const normalizedLayer = normalizeTokenLayerPatch(request.body);
     if ("error" in normalizedLayer) return badRequest(reply, normalizedLayer.error);
     const normalizedMove = normalizeTokenMovePatch(request.body);
@@ -16299,7 +16299,13 @@ function normalizeTokenMovePatch(body: Partial<Pick<Token, "x" | "y">>): { patch
   return { patch };
 }
 
-function normalizeTokenTabletopPatch(body: Partial<Pick<Token, "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds">>, campaignUserIds: Set<string>): { patch: Partial<Token> } | { error: string } {
+type TokenTabletopError = { error: string; code?: "invalid_request" };
+
+function rejectTokenTabletopPatch(reply: FastifyReply, { error, code }: TokenTabletopError) {
+  return code ? reply.code(400).send({ error: code, message: error }) : badRequest(reply, error);
+}
+
+function normalizeTokenTabletopPatch(body: Partial<Pick<Token, "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds">>, campaignUserIds: Set<string>): { patch: Partial<Token> } | TokenTabletopError {
   const patch: Partial<Token> = {};
   if (body.ownerUserIds !== undefined) {
     if (!Array.isArray(body.ownerUserIds)) return { error: "Token owners must be an array" };
@@ -16309,7 +16315,9 @@ function normalizeTokenTabletopPatch(body: Partial<Pick<Token, "ownerUserIds" | 
   }
   if (body.notes !== undefined) {
     if (typeof body.notes !== "string") return { error: "Token notes must be a string" };
-    patch.notes = body.notes.trim().slice(0, 2000);
+    const notes = body.notes.trim();
+    if (notes.length > 2000) return { code: "invalid_request", error: "Token notes must be at most 2000 characters after trimming whitespace." };
+    patch.notes = notes;
   }
   if (body.conditions !== undefined) {
     if (!Array.isArray(body.conditions)) return { error: "Token conditions must be an array" };

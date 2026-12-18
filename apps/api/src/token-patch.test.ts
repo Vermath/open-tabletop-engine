@@ -35,6 +35,41 @@ beforeEach(async () => {
 });
 afterEach(async () => { await app.close(); });
 
+describe("token note limits", () => {
+  it("rejects oversized edits without truncating a prior note or applying other fields", async () => {
+    const saved = await patch({ notes: "  Follow the lantern 龍  " });
+    expect(saved.json().notes).toBe("Follow the lantern 龍");
+    const before = structuredClone(token());
+    for (const notes of ["a".repeat(2001), "雪".repeat(1999) + "🔑"]) {
+      const result = await patch({ notes, actorId: null, name: "Must not change" });
+      expect(result.statusCode).toBe(400);
+      expect(result.json()).toMatchObject({ error: "invalid_request", message: expect.stringMatching(/notes.*2000/) });
+      expect(token()).toEqual(before);
+    }
+    const atLimit = "雪".repeat(1998) + "🔑";
+    expect((await patch({ notes: " \n" + atLimit + "\t " })).json().notes).toBe(atLimit);
+    expect((await patch({ notes: "   " })).json().notes).toBe("");
+  });
+
+  it("applies the same rule to creation and preserves the scene revision on rejection", async () => {
+    const scene = store.state.scenes[0]!;
+    const expectedUpdatedAt = scene.updatedAt;
+    const count = store.state.tokens.length;
+    const create = (notes: string) => app.inject({
+      method: "POST", url: "/api/v1/scenes/" + scene.id + "/tokens", headers: headers(), payload: { notes, expectedUpdatedAt },
+    });
+    const rejected = await create("🔑".repeat(1001));
+    expect(rejected.statusCode).toBe(400);
+    expect(rejected.json().error).toBe("invalid_request");
+    expect(store.state.tokens).toHaveLength(count);
+    expect(store.state.scenes[0]!.updatedAt).toBe(expectedUpdatedAt);
+    const notes = "🔑".repeat(1000);
+    const accepted = await create(" " + notes + " ");
+    expect(accepted.statusCode, accepted.body).toBe(200);
+    expect(accepted.json().notes).toBe(notes);
+  });
+});
+
 describe("token links", () => {
   it("keeps omitted fields, removes each link independently and advances same-clock revisions", async () => {
     const original = token().updatedAt;

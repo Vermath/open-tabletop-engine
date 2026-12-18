@@ -1464,6 +1464,12 @@ const stringSchema = {
   type: "string",
 };
 
+// The limit applies after trimming and counts UTF-16 code units, unlike JSON Schema maxLength.
+const tokenNotesInputSchema = {
+  type: "string",
+  description: "Token notes are trimmed before saving. The limit is 2000 UTF-16 code units after trimming. Send an empty string to clear notes.",
+};
+
 const nullableStringSchema = {
   anyOf: [stringSchema, { type: "null" }],
 };
@@ -7193,7 +7199,7 @@ const componentSchemas = {
       disposition: { type: "string", enum: ["friendly", "neutral", "hostile"] },
       imageAssetId: idSchema,
       ownerUserIds: arrayOf(idSchema),
-      notes: stringSchema,
+      notes: tokenNotesInputSchema,
       conditions: arrayOf({ type: "object", additionalProperties: true }),
       auras: arrayOf({ type: "object", additionalProperties: true }),
       metadata: { type: "object", additionalProperties: true },
@@ -7226,7 +7232,7 @@ const componentSchemas = {
       disposition: { type: "string", enum: ["friendly", "neutral", "hostile"] },
       imageAssetId: { type: ["string", "null"], minLength: 1, description: "Set campaign image art. Send null to clear the token image, or omit to keep it." },
       ownerUserIds: arrayOf(idSchema),
-      notes: stringSchema,
+      notes: tokenNotesInputSchema,
       conditions: arrayOf({ type: "object", additionalProperties: true }),
       auras: arrayOf({ type: "object", additionalProperties: true }),
       targetedByUserIds: arrayOf(idSchema),
