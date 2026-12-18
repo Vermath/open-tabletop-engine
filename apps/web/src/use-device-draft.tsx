@@ -3,9 +3,16 @@ import { openDraftCopy, type DraftWriteStatus } from "./local-draft-storage.js";
 
 export type DeviceDraftStatus = DraftWriteStatus | "restored";
 
+type Removal = "cleanup" | "discard";
 interface DraftSnapshot<T> {
   value: T;
   status: DeviceDraftStatus;
+  blockedRemoval?: { action: Removal; restored: boolean };
+}
+
+// A failed attempt to discard an unreviewed draft must never accept it.
+function isRestored(snapshot: DraftSnapshot<unknown>) {
+  return snapshot.status === "restored" || snapshot.blockedRemoval?.restored === true;
 }
 
 type Initial<T> = T | (() => T);
@@ -30,9 +37,20 @@ export function createDeviceDraft<T>(key: string | undefined, initial: Initial<T
     return copy.change(value);
   }
 
-  function publish(value: T, status: DeviceDraftStatus) {
-    current = { value, status };
+  function publish(value: T, status: DeviceDraftStatus, blockedRemoval?: DraftSnapshot<T>["blockedRemoval"]) {
+    current = blockedRemoval ? { value, status, blockedRemoval } : { value, status };
     listeners.forEach((notify) => notify());
+  }
+
+  function clear(value: T, submitted: DraftSnapshot<T>, action: Removal) {
+    // A late success must leave subsequent edits intact. A refused discard
+    // preserves the writing. A completed submission retires the form anyway.
+    if (submitted !== current) return false;
+    const status = persist(undefined);
+    const preserve = status !== "idle" && action === "discard";
+    publish(preserve ? current.value : value, status,
+      status === "idle" ? undefined : { action, restored: preserve && isRestored(current) });
+    return status === "idle";
   }
 
   return {
@@ -55,21 +73,8 @@ export function createDeviceDraft<T>(key: string | undefined, initial: Initial<T
       const value = typeof action === "function" ? (action as (previous: T) => T)(current.value) : action;
       if (!Object.is(value, current.value)) publish(value, persist(forStorage ? forStorage(value) : value));
     },
-    reset(value: T, submitted: DraftSnapshot<T>) {
-      // A late success must leave subsequent local edits intact.
-      if (submitted !== current) return false;
-      const status = persist(undefined);
-      publish(value, status);
-      return status === "idle";
-    },
-    discard(value: T, submitted: DraftSnapshot<T>) {
-      // Only close an editor after removing the reviewed copy. Leave the
-      // current writing available for export or retry on storage failure.
-      if (submitted !== current) return false;
-      const status = persist(undefined);
-      publish(status === "idle" ? value : current.value, status);
-      return status === "idle";
-    },
+    reset: (value: T, submitted: DraftSnapshot<T>) => clear(value, submitted, "cleanup"),
+    discard: (value: T, submitted: DraftSnapshot<T>) => clear(value, submitted, "discard"),
   };
 }
 
@@ -96,6 +101,7 @@ export function useDraftEditor<T>(editor: ReturnType<typeof createDeviceDraft<T>
   const snapshot = useSyncExternalStore(editor.subscribe, editor.snapshot, editor.snapshot);
   const device = useMemo(() => ({
     status: snapshot.status,
+    restored: isRestored(snapshot),
     hasStoredCopy: () => editor.hasStoredCopy(snapshot),
     reset: (next: T) => editor.reset(next, snapshot),
     discard: (next: T) => editor.discard(next, snapshot),

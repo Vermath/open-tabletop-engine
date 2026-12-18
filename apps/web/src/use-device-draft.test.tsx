@@ -117,12 +117,24 @@ it("shows a restored device value without publishing or writing on first render"
   expect(values.get(key)).toBe(before);
 });
 
+it("keeps a restored draft unreviewed through repeated blocked discards until a real edit", () => {
+  writeLocalDraft(key, "Needs review");
+  const editor = createDeviceDraft(key, "", valid);
+  window.localStorage.removeItem = () => { throw new Error("Blocked"); };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect(editor.discard("", editor.snapshot())).toBe(false);
+    expect(editor.snapshot().blockedRemoval).toEqual({ action: "discard", restored: true });
+  }
+  editor.setValue("Reviewed");
+  expect(editor.snapshot()).toEqual({ value: "Reviewed", status: "saved" });
+});
+
 it("retires an accepted submission even if local cleanup fails and reports the remaining copy", () => {
   const editor = createDeviceDraft(key, "", valid);
   editor.setValue("Published");
   window.localStorage.removeItem = () => { throw new Error("Blocked"); };
   expect(editor.reset("", editor.snapshot())).toBe(false);
-  expect(editor.snapshot()).toEqual({ value: "", status: "failed" });
+  expect(editor.snapshot()).toEqual({ value: "", status: "failed", blockedRemoval: { action: "cleanup", restored: false } });
   expect(readLocalDraft(key)).toBe("Published");
 });
 
@@ -132,7 +144,7 @@ it("leaves the writing visible when removal fails, and retries against only the 
   const remove = window.localStorage.removeItem;
   window.localStorage.removeItem = () => { throw new Error("Blocked"); };
   expect(editor.discard("", editor.snapshot())).toBe(false);
-  expect(editor.snapshot()).toEqual({ value: "Unfinished", status: "failed" });
+  expect(editor.snapshot()).toEqual({ value: "Unfinished", status: "failed", blockedRemoval: { action: "discard", restored: false } });
   expect(readLocalDraft(key)).toBe("Unfinished");
   window.localStorage.removeItem = remove;
   expect(editor.discard("", editor.snapshot())).toBe(true);
@@ -145,6 +157,6 @@ it("leaves the writing visible when removal fails, and retries against only the 
   expect(editor.snapshot().value).toBe("Local change");
   writeLocalDraft(key, "Different tab");
   expect(editor.discard("", editor.snapshot())).toBe(false);
-  expect(editor.snapshot()).toEqual({ value: "Local change", status: "conflict" });
+  expect(editor.snapshot()).toEqual({ value: "Local change", status: "conflict", blockedRemoval: { action: "discard", restored: false } });
   expect(readLocalDraft(key)).toBe("Different tab");
 });
