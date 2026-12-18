@@ -292,6 +292,59 @@ test("lights blend against the board background on mapless and letterboxed board
   await expectBlendedGlows(letterboxed);
 });
 
+test("one centered high-zoom wheel step keeps the anchor and redraws the map once", async ({ page }) => {
+  test.setTimeout(120_000);
+  await login(page);
+  await page.setViewportSize({ width: 1920, height: 1200 });
+  const { scene } = await createMapScene(page);
+  const board = await openScene(page, scene);
+  await expect(board.locator(".board-map-canvas")).toHaveAttribute("data-draws-lights");
+  const reset = page.getByRole("button", { name: /^Reset battle map zoom from / });
+  await reset.click();
+  await expect(reset).toHaveAccessibleName("Reset battle map zoom from 100%");
+  const zoomIn = page.getByRole("button", { name: "Zoom battle map in", exact: true });
+  for (let step = 0; step < 15; step += 1) await zoomIn.click();
+  await expect(reset).toHaveAccessibleName("Reset battle map zoom from 475%");
+  await (await board.elementHandle())!.waitForElementState("stable");
+
+  // Force a fresh window around the centre, independent of the last toolbar
+  // click's stretch or the initial token selection.
+  const viewport = page.locator(".scene-viewport");
+  await viewport.evaluate((view) => view.scrollTo({ left: 0, top: 0, behavior: "instant" }));
+  await expectCanvasCoversView(board);
+  const corner = (await canvasState(board))!;
+  const pointer = await viewport.evaluate((view) => {
+    const rect = view.getBoundingClientRect();
+    const map = view.querySelector(".scene-board")!.getBoundingClientRect();
+    const x = Math.round(rect.left + rect.width / 2), y = Math.round(rect.top + rect.height / 2);
+    view.scrollBy({ left: map.left + map.width / 2 - x, top: map.top + map.height / 2 - y, behavior: "instant" });
+    return { x, y };
+  });
+  await page.mouse.move(pointer.x, pointer.y);
+  await expect.poll(async () => (await canvasState(board))!.draws).toBeGreaterThan(corner.draws);
+  await expectCanvasCoversView(board);
+  const before = (await canvasState(board))!;
+  const start = (await board.boundingBox())!;
+  const u = (pointer.x - start.x) / start.width, v = (pointer.y - start.y) / start.height;
+  expect(Math.abs(u - 0.5) * start.width).toBeLessThanOrEqual(1);
+  expect(Math.abs(v - 0.5) * start.height).toBeLessThanOrEqual(1);
+
+  // At this scale the anchor moves farther than the canvas margin. A draw
+  // at the old scroll position would need a second one after anchoring.
+  await page.mouse.wheel(0, -160);
+  await expect.poll(async () => {
+    const state = (await canvasState(board))!;
+    return state.board.width > before.board.width && state.draws > before.draws &&
+      Math.abs(state.width - state.viewport.width - 2 * canvasMargin) <= 2;
+  }, { message: "full redraw after the wheel step" }).toBe(true);
+  await expectCanvasCoversView(board);
+  const end = (await board.boundingBox())!;
+  expect((end.width - start.width) * u).toBeGreaterThan(canvasMargin);
+  expect(Math.abs(end.x + u * end.width - pointer.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(end.y + v * end.height - pointer.y)).toBeLessThanOrEqual(2);
+  expect((await canvasState(board))!.draws - before.draws).toBe(1);
+});
+
 test("the canvas stays the size of the view while zooming and panning, and token moves do not redraw it", async ({ page }) => {
   test.setTimeout(120_000);
   await login(page);
