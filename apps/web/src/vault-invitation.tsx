@@ -5,6 +5,19 @@ import valen from "../../api/demo-art/previews/valen-thumbnail.webp?url";
 import sentry from "../../api/demo-art/previews/sentry-thumbnail.webp?url";
 import "./vault-invitation.css";
 
+export function VaultStage({ lazy }: { lazy?: boolean }) {
+  const loading = lazy ? "lazy" : undefined;
+  return (
+    <div className="vault-stage" aria-hidden="true">
+      <img className="vault-map" src={vault} alt="" loading={loading} />
+      <div className="vault-grid" />
+      <img className="vault-piece sentry" src={sentry} alt="" loading={loading} />
+      <img className="vault-piece mira" src={mira} alt="" loading={loading} />
+      <img className="vault-piece valen" src={valen} alt="" loading={loading} />
+    </div>
+  );
+}
+
 /** Only thumbnails belong on the welcome screen. The board loads full-size art on entry. */
 export function VaultInvitation({ onPlay }: { onPlay?: () => void }) {
   return (
@@ -12,13 +25,7 @@ export function VaultInvitation({ onPlay }: { onPlay?: () => void }) {
       <div className="entry-eyebrow"><Dices size={26} aria-hidden="true" /> OpenTabletop</div>
       {onPlay ? (
         <section className="vault-invitation" aria-labelledby="vault-title">
-          <div className="vault-stage" aria-hidden="true">
-            <img className="vault-map" src={vault} alt="" />
-            <div className="vault-grid" />
-            <img className="vault-piece sentry" src={sentry} alt="" />
-            <img className="vault-piece mira" src={mira} alt="" />
-            <img className="vault-piece valen" src={valen} alt="" />
-          </div>
+          <VaultStage />
           <div className="vault-invite-copy">
             <div className="vault-kicker">Solo adventure</div>
             <h2 id="vault-title">The Ember Vault</h2>

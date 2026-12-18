@@ -9635,20 +9635,6 @@ a:focus-visible {
   margin-top: 10px;
 }
 
-.campaign-setup-fieldset {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.campaign-setup-steps {
-  gap: 14px;
-}
-
-.campaign-setup-step-nav,
 .first-session-setup ol {
   display: grid;
   gap: 6px;
@@ -9657,11 +9643,6 @@ a:focus-visible {
   list-style: none;
 }
 
-.campaign-setup-step-nav {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.campaign-setup-step-nav button,
 .first-session-setup li button {
   width: 100%;
   border: 1px solid var(--line);
@@ -9672,66 +9653,8 @@ a:focus-visible {
   cursor: pointer;
 }
 
-.campaign-setup-step-nav button {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 6px;
-  min-height: 48px;
-  padding: 8px;
-}
-
-.campaign-setup-step-nav button > span:first-child {
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 999px;
-  background: var(--surface-1);
-}
-
-.campaign-setup-step-nav button[aria-current="step"] {
-  border-color: var(--accent-muted);
-  background: var(--accent-soft);
-}
-
-.campaign-setup-step-nav small {
-  grid-column: 2;
-  color: var(--muted);
-}
-
-.campaign-setup-step,
-.campaign-setup-advanced-fields,
-.campaign-setup-grid-fields {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-
-.campaign-setup-step h3,
 .first-session-setup h2 {
   margin: 0;
-}
-
-.campaign-setup-advanced {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  padding: 9px 10px;
-}
-
-.campaign-setup-advanced summary {
-  cursor: pointer;
-  font-weight: 650;
-}
-
-.campaign-setup-advanced-fields {
-  padding-top: 10px;
-}
-
-.campaign-setup-grid-fields {
-  margin: 0;
-  padding: 0;
-  border: 0;
 }
 
 .campaign-setup-draft-notice {
@@ -9765,10 +9688,6 @@ a:focus-visible {
 }
 
 @media (max-width: 620px) {
-  .campaign-setup-step-nav {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .campaign-setup-draft-notice {
     align-items: stretch;
     flex-direction: column;

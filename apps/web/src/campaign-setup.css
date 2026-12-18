@@ -1,0 +1,183 @@
+/* This form appears both in a full-page first-run workspace and in a narrow
+   drawer beside an existing campaign. Match the space it actually receives. */
+.create-drawer-form.campaign-setup-steps {
+  container-type: inline-size;
+  min-width: 0;
+  gap: 12px;
+  line-height: 1.4;
+}
+.setup-progress {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--type-small);
+}
+.campaign-setup-step-nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.campaign-setup-step-nav button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+  font-size: var(--type-body);
+}
+.campaign-setup-step-nav button > span {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--surface-1);
+  font-variant-numeric: tabular-nums;
+}
+.campaign-setup-step-nav button:hover,
+.campaign-setup-step-nav button[aria-current="step"] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--paper);
+}
+.campaign-setup-step-nav button[aria-current="step"] > span {
+  background: var(--accent-strong);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.campaign-setup-step-nav small { grid-column: 2; }
+.campaign-setup-fieldset, .campaign-setup-grid-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.campaign-setup-step,
+.setup-basics,
+.setup-pair,
+.campaign-setup-advanced-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  min-width: 0;
+}
+.campaign-setup-step h3 {
+  font: 650 var(--type-heading)/1.1 var(--font-display);
+  margin: 4px 0 0;
+  scroll-margin-top: 90px;
+}
+.campaign-setup-step label:not(.inline-check) {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  font-weight: 600;
+  font-size: var(--type-body);
+}
+.campaign-setup-step :is(label small, dd small, .account-summary) {
+  color: var(--muted);
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.45;
+}
+.campaign-setup-step label small { margin-left: 4px; }
+.campaign-setup-step p { margin: 0; }
+.campaign-setup-step :is(input:not([type="checkbox"]), select, textarea) {
+  min-width: 0;
+  width: 100%;
+  min-height: 40px;
+  font-weight: 400;
+}
+.campaign-setup-step textarea { min-height: 74px; }
+.campaign-setup-step .inline-check { min-height: 38px; }
+.campaign-setup-step :is(input, select, textarea):disabled { color: var(--muted); }
+.campaign-setup-step .span-full { grid-column: 1 / -1; }
+
+.setup-adventure, .setup-vault-scene {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-0);
+  overflow: hidden;
+}
+.setup-adventure[data-selected], .setup-vault-scene { border-color: var(--accent-border); }
+.setup-adventure .vault-stage {
+  width: calc(100% + 24px);
+  margin: -12px -12px -6px;
+  height: 96px;
+}
+.setup-adventure .vault-piece { max-width: 32px; }
+.setup-adventure .vault-stage::after { background: linear-gradient(transparent 45%, var(--surface-0)); }
+.setup-vault-scene { align-items: center; }
+.setup-vault-scene > div:last-child { display: grid; gap: 6px; }
+.setup-vault-scene strong { font: 650 var(--type-title)/1.2 var(--font-display); }
+.setup-vault-scene small { color: var(--accent-strong); }
+.setup-invite-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--accent-strong);
+}
+.setup-invite-note svg { flex-shrink: 0; }
+.campaign-setup-advanced {
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+}
+.campaign-setup-advanced summary { cursor: pointer; min-height: 44px; padding-block: 12px; font-weight: 600; }
+.campaign-setup-advanced-fields { padding-bottom: 12px; }
+.campaign-setup-impact { margin: 0; }
+.campaign-setup-impact > div {
+  display: grid;
+  gap: 3px 12px;
+  min-width: 0;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.campaign-setup-impact dt { color: var(--muted); }
+.campaign-setup-impact dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.campaign-setup-impact dd small { display: block; margin-top: 4px; }
+.campaign-setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.campaign-setup-actions button { min-height: 44px; white-space: normal; }
+.campaign-setup-actions .primary-button { margin-inline-start: auto; }
+@container (max-width: 420px) {
+  .campaign-setup-actions button { flex: 1 0 auto; }
+  .campaign-setup-actions .primary-button { flex-basis: 100%; }
+}
+@container (min-width: 380px) {
+  .setup-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .campaign-setup-impact > div { grid-template-columns: minmax(108px, 1fr) minmax(0, 3fr); }
+  .setup-vault-scene { grid-template-columns: minmax(0, 40%) minmax(0, 1fr); }
+}
+@container (min-width: 500px) {
+  .campaign-setup-step-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (min-width: 570px) {
+  .setup-basics { grid-template-columns: minmax(0, 1fr) minmax(224px, 36%); }
+  .setup-adventure { grid-column: 2; grid-row: 1 / span 3; align-self: stretch; align-content: start; }
+  .setup-basics label:has(textarea) { align-self: stretch; }
+  .setup-basics textarea { height: 100%; }
+}
