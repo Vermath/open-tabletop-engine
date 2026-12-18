@@ -166,6 +166,8 @@ import {
   type SceneAnnotationLayer,
   type SceneEditSnapshot,
   type SceneForegroundCommand,
+  type SceneMemoryCommand,
+  type StoredSceneMemory,
   type SceneLevelCommand,
   type SceneEditableState,
   type SceneTemplateShape,
@@ -355,7 +357,7 @@ import { RealtimeHub, type RealtimeClient } from "./realtime.js";
 import { TableCalls } from "./table-calls.js";
 import { tableCallConfig } from "./table-call-config.js";
 import { receiveTableSignal } from "./table-signals.js";
-import { castFitsScene, type MapCast } from "@open-tabletop/core";
+import { castFitsScene, isPathVisibleInSceneVision, type MapSignal } from "@open-tabletop/core";
 import { createRequestLoggerOptions, type RequestLogStream } from "./request-logging.js";
 import { FileStateStore, MemoryStateStore, demoSeedEnabled, type StateStore } from "./store.js";
 import { buildEmberVaultStarter, seedDemoPresentation } from "./demo-presentation.js";
@@ -428,6 +430,7 @@ import { rollFormulaWithFairness, verifyDiceRollRecord as verifyFairDiceRollReco
 import { applyHeroicInspirationReroll, heroicInspirationDieChoices } from "./heroic-inspiration.js";
 import { OperationsObservability, operationsMetricsEnabled } from "./operations-observability.js";
 import { containsForegroundData, foregroundContains, foregroundFitsScene, prepareForegroundEdit, projectForegroundTiles, resolveForeground, type ResolvedForeground } from "./scene-foreground.js";
+import { canManageMemory, configureMemory, memoryForScene, memorySeat, projectMemory, rememberSight, resetChangedSurface } from "./scene-memory.js";
 import { fitsLevelArea, levelOffers, seatFloors } from "./scene-levels.js";
 import { applyLevelCommand } from "./scene-level-mutations.js";
 import { detachMapPins, editMapPin, mapPinAccessMayChange, projectMapPins } from "./scene-map-pins.js";
@@ -718,7 +721,7 @@ interface CampaignOwnershipTransferBody {
   expectedUpdatedAt?: unknown;
   reason?: unknown;
 }
-type ScenePatchBody = { mapPin?: unknown; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
+type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
 type TokenPatchBody = Partial<Pick<Token, "actorId" | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked" | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "imageAssetId" | "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds" | "metadata">> & { brightVisionRadius?: number | null; dimVisionRadius?: number | null; expectedUpdatedAt?: unknown };
 type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type ItemPatchBody = Omit<Partial<Item>, "actorId" | "worldId"> & { actorId?: string | null; worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
@@ -4466,6 +4469,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       state: store.state, scene, manager,
       offers: manager ? [] : visionSnapshotForUser(store, userId, campaignId, scene).levelOffers ?? [],
       activate: (floor, at) => activateSceneForCampaignSession(store, floor, userId, at),
+      remember: (floor, travellers) => rememberSceneSight(store, floor, travellers),
     }, command);
     if ("status" in result) {
       if (result.status === 403) return forbidden(reply, result.message);
@@ -4536,7 +4540,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         const activate = requireCampaignPermission(store, reply, headers, scene.campaignId, "scene.activate");
         if (activate !== true) return activate;
       }
-      if (projected || scene.foregroundTiles?.length || scene.levels) return requireCampaignPermission(store, reply, headers, scene.campaignId, "token.reveal");
+      if (projected || scene.foregroundTiles?.length || scene.levels || memoryForScene(store.state, scene)) return requireCampaignPermission(store, reply, headers, scene.campaignId, "token.reveal");
       return true;
     },
     requesterUserId: (headers) => currentUserId(store, headers)!,
@@ -4608,6 +4612,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (!canReadSceneRecord(store, previewUserId, scene)) return forbidden(reply, "Preview user cannot read this scene");
       if (scene.foregroundTiles?.length && !canManageForeground(store, userId, campaignId)) return forbidden(reply, "Previewing another seat's foreground requires campaign.update and token.reveal");
       if (scene.levels && !canManageLevels(store, userId, campaignId)) return forbidden(reply, "Only the GM can preview a linked floor");
+      if (memoryForScene(store.state, scene) && !canManageMemory(store, userId, campaignId)) return forbidden(reply, "Only a GM can preview player discoveries");
       viewerId = previewUserId;
     }
     if (!request.query.includeTokens) return visionSnapshotForUser(store, viewerId, campaignId, scene);
@@ -4793,6 +4798,20 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
     const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
     if (allowed !== true) return allowed;
+    if (isRecord(request.body) && "mapMemory" in request.body) {
+      if (!canManageMemory(store, userId!, campaignId)) return forbidden(reply, "Only a GM can configure map memory");
+      if (Object.keys(request.body).some((key) => key !== "mapMemory" && key !== "expectedUpdatedAt")) return badRequest(reply, "Change map memory separately from other scene settings");
+      const guarded = requireSceneTacticalMutationGuard(request, reply, scene, request.body.expectedUpdatedAt, "Editing map memory");
+      if (guarded !== true) return guarded;
+      const result = configureMemory(store.state, scene, request.body.mapMemory);
+      if (result.error) return badRequest(reply, result.error);
+      scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
+      appendServerAuditLog(store, userId!, { campaignId, action: result.reset ? "scene.memory.reset" : "scene.memory.configure",
+        targetType: "scene", targetId: scene.id, before: { mode: result.previous }, after: { mode: result.mode } });
+      store.save();
+      broadcast(createEvent({ campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
+      return scene;
+    }
     if (isRecord(request.body) && "foregroundTile" in request.body) {
       if (!canManageForeground(store, userId!, campaignId)) return forbidden(reply, "Managing foreground areas requires campaign.update and token.reveal");
       if (Object.keys(request.body).some((key) => key !== "foregroundTile" && key !== "expectedUpdatedAt")) return badRequest(reply, "Edit one foreground area per request");
@@ -4865,6 +4884,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const previousBackgroundAssetId = scene.backgroundAssetId;
     if (body.folder !== undefined) scene.folder = normalizeAssetFolder(body.folder);
     Object.assign(scene, patch, { updatedAt: activatedAt });
+    resetChangedSurface(store.state, scene);
     if (Object.prototype.hasOwnProperty.call(body, "backgroundAssetId") && previousBackgroundAssetId !== requestedBackgroundAssetId) {
       resetSceneMapCalibration(scene);
     }
@@ -4903,6 +4923,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (undoState && !canManageForeground(store, userId, campaignId) && JSON.stringify(scene.foregroundTiles ?? []) !== JSON.stringify(undoState.foregroundTiles ?? [])) return forbidden(reply, "Undoing foreground edits requires campaign.update and token.reveal");
     const undone = undoSceneEdit(scene, store.state.tokens);
     if (!undone) return badRequest(reply, "No scene edits available to undo");
+    resetChangedSurface(store.state, scene);
     appendServerAuditLog(store, userId, { campaignId, action: "scene.edit.undo", targetType: "scene", targetId: scene.id, before: { snapshotId: undone.id, kind: undone.kind, at: undone.at } });
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
@@ -5496,7 +5517,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
     const movedTokens = prepared.value.changes.map(({ token, x, y }) => ({ ...token, x, y }));
     if (exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, movedTokens)) throw new SceneVisionBudgetError();
-    const committed = commitPreparedTokenMoveBatchCommand(prepared.value);
+    const committed = commitPreparedTokenMoveBatchCommand(prepared.value, (floor, travellers) => rememberSceneSight(store, floor, travellers));
     appendServerAuditLog(store, userId, {
       campaignId,
       action: "token.move.batch",
@@ -5577,7 +5598,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const candidate = { ...token, ...patch };
     const visionChanged = moved || request.body.width !== undefined || request.body.height !== undefined || Object.keys(normalizedVision.patch).length > 0;
     if (candidate.visionEnabled && visionChanged && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [candidate])) throw new SceneVisionBudgetError();
+    const displaced = moved && (candidate.x !== token.x || candidate.y !== token.y);
+    if (displaced) rememberSceneSight(store, scene, [token]);
     Object.assign(token, patch, { updatedAt: nowIso() });
+    if (displaced) rememberSceneSight(store, scene, [token]);
     store.save();
     if (scene) {
       const changesAccess = scene.levels && ["actorId", "ownerUserIds", "hidden", "layer"].some((key) => key in patch);
@@ -21303,6 +21327,7 @@ interface TokenVisibilityCache {
 
 interface CachedSceneVisibility {
   key: string;
+  memory?: StoredSceneMemory;
   activeFog: FogRegion[];
   fogPolygons: VisionPolygon[];
   hidePolygons: VisionPolygon[];
@@ -21322,6 +21347,24 @@ function visibleTokensForUser(store: StateStore, userId: string, campaignId: str
   if (canReadHiddenTokens(store, userId, campaignId) && canAccessPreparedScenes(store, userId, campaignId)) return tokens;
   const visibilityCache = cache ?? createTokenVisibilityCache();
   return tokens.filter((token) => isTokenVisibleToUser(store, userId, campaignId, token, tokens, visibilityCache));
+}
+
+function rememberSceneSight(store: StateStore, scene: Scene, travellers: Token[]) {
+  if (!store.state.sceneMemories.length) return;
+  const present = scene.active ? travellers : travellers.filter((token) => scene.levels?.arrivals?.includes(token.id));
+  if (!present.length) return;
+  const cache = createTokenVisibilityCache();
+  rememberSight(store.state, scene, present,
+    (userId) => isActiveUserId(store, userId) && !canReadHiddenTokens(store, userId, scene.campaignId) && Boolean(memorySeat(store, userId, scene)),
+    (userId, token) => isTokenOwnedByUser(store, userId, token),
+    (userId, tokens) => {
+      const visibility = sceneVisibilityForCache(store, scene, cache);
+      if ("overBudget" in visibility) return;
+      return {
+        covered: foregroundForUser(store, userId, scene, visibility)?.covered ?? [],
+        polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility, tokens), ...visibility.lightPolygons],
+      };
+    });
 }
 
 function movementContextForUser(store: StateStore, userId: string, scene: Scene) {
@@ -21366,14 +21409,28 @@ function isTokenVisibleToUser(store: StateStore, userId: string, campaignId: str
   return isScenePositionVisible(store, userId, scene, centerOfToken(token), cache, sceneTokens);
 }
 
-function mapCastAudience(store: StateStore, campaignId: string, cast: MapCast) {
+function mapCastAudience(store: StateStore, campaignId: string, cast: MapSignal) {
   const scene = store.state.scenes.find((candidate) => candidate.campaignId === campaignId && candidate.id === cast.sceneId);
   if (!scene || !castFitsScene(cast, scene)) return () => false;
   const cache = createTokenVisibilityCache();
-  return (userId: string) => canReadSceneRecord(store, userId, scene) && (
-    canReadHiddenTokens(store, userId, campaignId) ||
-    (isScenePositionVisible(store, userId, scene, cast.from, cache) && isScenePositionVisible(store, userId, scene, cast.to, cache))
-  );
+  const viewers = new Map<string, boolean>();
+  const visible = (userId: string) => {
+    if (!canReadSceneRecord(store, userId, scene)) return false;
+    if (canReadHiddenTokens(store, userId, campaignId)) return true;
+    if (cast.kind === "effect") {
+      return isScenePositionVisible(store, userId, scene, cast.from, cache) && isScenePositionVisible(store, userId, scene, cast.to, cache);
+    }
+    const visibility = sceneVisibilityForCache(store, scene, cache);
+    if ("overBudget" in visibility) return false;
+    return isPathVisibleInSceneVision(scene, cast.points, {
+      fogActive: visibility.activeFog.length > 0 || Boolean(visibility.memory),
+      polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...visibility.lightPolygons],
+    }, foregroundForUser(store, userId, scene, visibility)?.covered);
+  };
+  return (userId: string) => {
+    if (!viewers.has(userId)) viewers.set(userId, visible(userId));
+    return viewers.get(userId)!;
+  };
 }
 
 function isScenePositionVisible(store: StateStore, userId: string, scene: Scene, center: VisionPoint, cache?: TokenVisibilityCache, sceneTokens?: Token[]) {
@@ -21382,7 +21439,7 @@ function isScenePositionVisible(store: StateStore, userId: string, scene: Scene,
   if (foregroundForUser(store, userId, scene, visibility)?.covered.some((tile) => foregroundContains(tile, center))) return false;
   return isPointVisibleInSceneVision(center, {
     visibilityMode: scene.visibilityMode,
-    fogActive: visibility.activeFog.length > 0,
+    fogActive: visibility.activeFog.length > 0 || Boolean(visibility.memory),
     polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility, sceneTokens), ...visibility.lightPolygons]
   });
 }
@@ -21420,7 +21477,7 @@ function foregroundForUser(store: StateStore, userId: string, scene: Scene, visi
     (token) => Boolean(token.ownerUserIds?.some((id) => seats.has(id)) || (token.actorId && actors.has(token.actorId))),
     (point) => isPointVisibleInSceneVision(point, {
       visibilityMode: scene.visibilityMode,
-      fogActive: visibility.activeFog.length > 0,
+      fogActive: visibility.activeFog.length > 0 || Boolean(visibility.memory),
       polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...visibility.lightPolygons],
     }));
   resolved.set(userId, result);
@@ -21430,12 +21487,20 @@ function foregroundForUser(store: StateStore, userId: string, scene: Scene, visi
 function visionSnapshotForUser(store: StateStore, userId: string, campaignId: string, scene: Scene, cache?: TokenVisibilityCache): VisionSnapshot {
   const visibility = sceneVisibilityForCache(store, scene, cache);
   if ("overBudget" in visibility) throw new SceneVisionBudgetError();
-  const { activeFog, lightPolygons } = visibility;
-  const foreground = foregroundForUser(store, userId, scene, visibility)?.view;
+  const { activeFog, lightPolygons, memory, darknessPolygons } = visibility;
+  const overhead = foregroundForUser(store, userId, scene, visibility);
+  const foreground = overhead?.view;
   const base = { sceneId: scene.id, userId, ...(foreground && (foreground.entries.length || foreground.raisedTileIds.length) ? { foreground } : {}) };
-  const fogActive = !canReadHiddenTokens(store, userId, campaignId) && (scene.visibilityMode === "dynamic" || activeFog.length > 0);
-  const snapshot: VisionSnapshot = { ...base, fogActive, polygons: fogActive
+  const restricted = !canReadHiddenTokens(store, userId, campaignId);
+  const fogActive = restricted && (scene.visibilityMode === "dynamic" || activeFog.length > 0 || Boolean(memory));
+  const strict = restricted && (Boolean(memory) || darknessPolygons.length > 0);
+  const snapshot: VisionSnapshot = { ...base, fogActive, polygons: fogActive || strict
     ? [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...lightPolygons] : lightPolygons };
+  if (strict) snapshot.strictVisibility = true;
+  if (memory) {
+    const seat = restricted && isActiveUserId(store, userId) ? memorySeat(store, userId, scene) : undefined;
+    snapshot.mapMemory = projectMemory(memory, scene, seat, snapshot.polygons, overhead?.covered ?? []);
+  }
   if (scene.levels && canCampaign(store, userId, campaignId, "token.move") && canCampaign(store, userId, campaignId, "token.read")) {
     const offers = levelOffers(store.state, scene, snapshot);
     if (offers.length) snapshot.levelOffers = offers;
@@ -21471,7 +21536,7 @@ function sceneVisibilityForCache(store: StateStore, scene: Scene, cache?: TokenV
   if (cached?.key === key) return cached;
   const visibility = exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id)
     ? { key, overBudget: true as const }
-    : computeSceneVisibility(scene, key);
+    : { ...computeSceneVisibility(scene, key), memory: memoryForScene(store.state, scene) };
   cache?.scenes.set(scene.id, visibility);
   return visibility;
 }
@@ -25816,6 +25881,7 @@ function removeCampaignRecords(store: StateStore, campaignId: string): void {
   store.state.scimGroupRoleMappings = store.state.scimGroupRoleMappings.filter((item) => item.campaignId !== campaignId);
   store.state.worlds = store.state.worlds.filter((item) => item.campaignId !== campaignId);
   store.state.scenes = store.state.scenes.filter((item) => item.campaignId !== campaignId);
+  store.state.sceneMemories = store.state.sceneMemories.filter((item) => item.campaignId !== campaignId);
   store.state.assets = store.state.assets.filter((item) => item.campaignId !== campaignId);
   store.state.tokens = store.state.tokens.filter((item) => !sceneIds.has(item.sceneId));
   store.state.actors = store.state.actors.filter((item) => item.campaignId !== campaignId);
@@ -25853,6 +25919,7 @@ function removeSceneRecords(store: StateStore, sceneId: string): void {
   const tokenIds = new Set(store.state.tokens.filter((token) => token.sceneId === sceneId).map((token) => token.id));
 
   store.state.scenes = store.state.scenes.filter((item) => item.id !== sceneId);
+  store.state.sceneMemories = store.state.sceneMemories.filter((item) => item.sceneId !== sceneId);
   store.state.tokens = store.state.tokens.filter((item) => item.sceneId !== sceneId);
   store.state.chat = store.state.chat.filter((item) => item.sceneId !== sceneId);
   store.state.fogPresets = store.state.fogPresets.filter((item) => item.sourceSceneId !== sceneId);
@@ -26293,7 +26360,7 @@ function pluginTokenMoveBridgeFailure(failure: TokenMoveBatchCommandFailure): Pl
 
 function commitPluginBridgeTokenMoves(store: StateStore, campaignId: string, plugin: LoadedPlugin, tokenMoves: PreparedPluginBridgeTokenMove[], trigger: PluginBridgeTrigger): EngineEvent[] {
   return tokenMoves.map(({ requestId, prepared }) => {
-    const committed = commitPreparedTokenMoveBatchCommand(prepared);
+    const committed = commitPreparedTokenMoveBatchCommand(prepared, (floor, travellers) => rememberSceneSight(store, floor, travellers));
     store.state.auditLogs.push(createTimestamped("audit", {
       campaignId,
       actorUserId: plugin.id,

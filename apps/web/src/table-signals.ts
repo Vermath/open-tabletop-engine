@@ -54,9 +54,12 @@ export function createTableSignals(campaignId: string, userId: string, status: (
     },
     send(signal: TableSignal) {
       if (state.aim) update({ aim: undefined });
-      if (state.muted) return false;
+      if (state.muted) {
+        if (signal.kind === "sketch") status("Unmute party sketches to draw on the map.");
+        return false;
+      }
       if (send?.(signal)) return true;
-      status("Reconnect to send reactions or effects.");
+      status("Reconnect to send reactions, effects or sketches.");
       return false;
     },
     receive(value: unknown, resyncing = false): boolean {
@@ -65,7 +68,7 @@ export function createTableSignals(campaignId: string, userId: string, status: (
       if (data.channel !== "table.signal" && data.channel !== "table.signal.rejected") return false;
       if (data.campaignId !== campaignId || !state.connected || resyncing || state.muted) return true;
       if (data.channel === "table.signal.rejected") {
-        status(data.reason === "wait" ? "Take a beat between reactions." : "Choose a visible spot on the map or check your table permissions.");
+        status(data.reason === "wait" ? "Take a beat before the next mark, reaction or effect." : "Keep the whole mark in view or check your table permissions.");
         return true;
       }
       const { id, displayName, userId: sender } = data;

@@ -76,6 +76,7 @@ interface TableShortcutState {
   commandPaletteOpen: boolean;
   canReadScene: boolean;
   canUpdateScene: boolean;
+  canSketch?: boolean;
 }
 
 const readTools = { r: "ruler", c: "measure-circle", o: "measure-cone", p: "ping" } as const;
@@ -96,6 +97,7 @@ export function tableShortcut(event: BoardKeyboardEventLike, state: TableShortcu
   if (key === "f") return "focus";
   if (key === "v") return "select";
   if (state.canReadScene && Object.hasOwn(readTools, key)) return readTools[key as keyof typeof readTools];
+  if (state.canSketch && state.canReadScene && state.workspaceMode === "live" && key === "d") return "drawing";
   if (state.canUpdateScene && Object.hasOwn(editTools, key)) return editTools[key as keyof typeof editTools];
 }
 

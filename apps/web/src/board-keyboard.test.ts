@@ -111,6 +111,9 @@ describe("modal shortcut isolation", () => {
     expect(tableShortcut(event({ key: "c" }), table)).toBe("measure-circle");
     expect(tableShortcut(event({ key: "c" }), { ...table, canReadScene: false })).toBeUndefined();
     expect(tableShortcut(event({ key: "a" }), { ...table, canUpdateScene: false })).toBeUndefined();
+    expect(tableShortcut(event({ key: "d" }), { ...table, canUpdateScene: false })).toBeUndefined();
+    expect(tableShortcut(event({ key: "d" }), { ...table, canUpdateScene: false, canSketch: true })).toBe("drawing");
+    expect(tableShortcut(event({ key: "d" }), { ...table, canUpdateScene: false, canSketch: true, workspaceMode: "prep" })).toBeUndefined();
     expect(tableShortcut(event({ key: "v" }), { ...table, workspaceMode: "manage" })).toBeUndefined();
     expect(tableShortcut(event({ key: "r", target: { tagName: "INPUT" } }), table)).toBeUndefined();
     expect(tableShortcut({ key: "r", isComposing: true }, table)).toBeUndefined();

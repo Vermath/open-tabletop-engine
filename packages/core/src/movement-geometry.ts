@@ -67,32 +67,27 @@ function bounds<T extends { points: VisionPoint[] }>(polygon: T) {
  * complexity. A clipped search never supplies a route through unchecked cells. */
 export class MovementComplexityLimit extends Error {}
 
-export function movementGeometry(scene: Scene, token: Footprint, vision?: MovementVision) {
-  const walls = scene.walls.filter(wallBlocksMovement);
-  const terrain = (scene.difficultTerrain ?? []).map(bounds);
-  const roofs = vision ? (scene.foregroundTiles ?? []).filter((tile) => tile.audience === "players" &&
-    tile.kind !== "cue" && !tile.lifted && !vision.foreground?.raisedTileIds.includes(tile.id)) : [];
+function segmentBounds(a: VisionPoint, b: VisionPoint) {
+  // Bounds include the half-pixel tolerance of isPointInsideVisionPolygon.
+  return (box: ReturnType<typeof bounds>) => box.left <= Math.max(a.x, b.x) + 0.5 &&
+    box.right >= Math.min(a.x, b.x) - 0.5 && box.top <= Math.max(a.y, b.y) + 0.5 && box.bottom >= Math.min(a.y, b.y) - 0.5;
+}
+
+function sightCheck(
+  scene: Pick<Scene, "visibilityMode">, vision: MovementVision | undefined,
+  roofs: readonly SceneForegroundTile[], spend: (work: number) => void,
+) {
   const sight = (vision?.polygons ?? []).filter((polygon) =>
     scene.visibilityMode === "dynamic" || polygon.source !== "light" || polygon.lightingEffect === "darkness").map(bounds);
-  const units = scene.gridType === "gridless" ? {} : scene;
-  let remaining = 8_000_000;
-
-  function spend(work: number) {
-    if ((remaining -= work) < 0) throw new MovementComplexityLimit();
-  }
-
-  function step(a: VisionPoint, b: VisionPoint) {
-    spend(1 + walls.length + roofs.length + sight.length + terrain.length);
-    if (walls.some((wall) => movementHitsWall(a, b, token, wall)) || roofs.some((roof) => underRoof(a, b, roof))) return;
-    // Bounds include the half-pixel tolerance of isPointInsideVisionPolygon.
-    const overlaps = (box: ReturnType<typeof bounds>) => box.left <= Math.max(a.x, b.x) + 0.5 &&
-      box.right >= Math.min(a.x, b.x) - 0.5 && box.top <= Math.max(a.y, b.y) + 0.5 && box.bottom >= Math.min(a.y, b.y) - 0.5;
+  return (a: VisionPoint, b: VisionPoint): boolean => {
+    spend(roofs.length + sight.length);
+    if (roofs.some((roof) => underRoof(a, b, roof))) return false;
     if (vision && (vision.fogActive || sight.length || scene.visibilityMode === "dynamic")) {
-      const polygons = sight.filter(overlaps).map((box) => box.polygon);
+      const polygons = sight.filter(segmentBounds(a, b)).map((box) => box.polygon);
       const options = { visibilityMode: scene.visibilityMode, fogActive: vision.fogActive, polygons };
       const vertices = polygons.reduce((sum, polygon) => sum + polygon.points.length, 0);
       spend(vertices * 3);
-      if (!isPointVisibleInSceneVision(b, options)) return;
+      if (!isPointVisibleInSceneVision(b, options)) return false;
       // Polygon crossings partition the entire segment into intervals with
       // fixed sight. Endpoint sampling alone would skip thin strips of fog.
       const cuts = [0, 1];
@@ -107,10 +102,48 @@ export function movementGeometry(scene: Scene, token: Footprint, vision?: Moveme
         if (cuts[index] === cuts[index - 1]) continue;
         const t = (cuts[index]! + cuts[index - 1]!) / 2;
         spend(vertices);
-        if (!isPointVisibleInSceneVision({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }, options)) return;
+        if (!isPointVisibleInSceneVision({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }, options)) return false;
       }
     }
-    const regions = terrain.filter(overlaps).map((box) => box.polygon);
+    return true;
+  };
+}
+
+/** Check the entire path, including its first point. A complex path must
+ * never be partially disclosed when the visibility budget is exhausted. */
+export function isPathVisibleInSceneVision(
+  scene: Pick<Scene, "visibilityMode">, points: readonly VisionPoint[],
+  vision: MovementVision, roofs: readonly SceneForegroundTile[] = [],
+): boolean {
+  let remaining = 1_000_000;
+  const visible = sightCheck(scene, vision, roofs, (work) => {
+    if ((remaining -= work) < 0) throw new MovementComplexityLimit();
+  });
+  try {
+    return points.length > 0 && points.every((point, index) => visible(points[index - 1] ?? point, point));
+  } catch (error) {
+    if (error instanceof MovementComplexityLimit) return false;
+    throw error;
+  }
+}
+
+export function movementGeometry(scene: Scene, token: Footprint, vision?: MovementVision) {
+  const walls = scene.walls.filter(wallBlocksMovement);
+  const terrain = (scene.difficultTerrain ?? []).map(bounds);
+  const roofs = vision ? (scene.foregroundTiles ?? []).filter((tile) => tile.audience === "players" &&
+    tile.kind !== "cue" && !tile.lifted && !vision.foreground?.raisedTileIds.includes(tile.id)) : [];
+  const units = scene.gridType === "gridless" ? {} : scene;
+  let remaining = 8_000_000;
+
+  function spend(work: number) {
+    if ((remaining -= work) < 0) throw new MovementComplexityLimit();
+  }
+
+  const visible = sightCheck(scene, vision, roofs, spend);
+  function step(a: VisionPoint, b: VisionPoint) {
+    spend(1 + walls.length + terrain.length);
+    if (walls.some((wall) => movementHitsWall(a, b, token, wall)) || !visible(a, b)) return;
+    const regions = terrain.filter(segmentBounds(a, b)).map((box) => box.polygon);
     const edges = regions.reduce((sum, region) => sum + region.points.length, 0);
     // In the worst case, every edge splits the segment and each sub-segment
     // must be checked against every polygon, including overlapping terrain.

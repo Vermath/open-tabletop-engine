@@ -1,4 +1,5 @@
 import { campaignCharacterClaimRoster } from "./character-claims.js";
+import { configureMemory, memoryForScene } from "./scene-memory.js";
 import { restoreCardDeck } from "./card-deck.js";
 import { TABLE_CLOCK_LIMIT } from "./table-tools.js";
 import { retireSharedDates } from "./table-schedule.js";
@@ -1501,6 +1502,13 @@ export function archiveWithoutConflicts(archive: CampaignArchive, conflicts: Arr
 }
 
 export function mergeArchive(state: EngineState, archive: CampaignArchive): Record<keyof EngineState, number> {
+  // A replacement may reuse IDs and dimensions with different artwork.
+  // Retain this host's visibility mode, but discard past discoveries.
+  if (state.sceneMemories.length) {
+    for (const scene of archive.data.scenes) {
+      if (memoryForScene(state, scene)) configureMemory(state, scene, { reset: true });
+    }
+  }
   if (archive.data.campaignSessions?.length && state.tableTools.some((entry) => entry.schedules?.length)) {
     const dates = new Map(state.campaignSessions.map((session) => [session.id, session.scheduledFor]));
     retireSharedDates(state, archive.data.campaignSessions.filter((incoming) => incoming.status !== "planned"
@@ -1583,6 +1591,7 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     fogPresets: upsertRecords(state.fogPresets, archive.data.fogPresets ?? []),
     partyRollRequests: 0,
     tableTools: 0,
+    sceneMemories: 0,
     tableClocks: upsertRecords(state.tableClocks, archive.data.tableClocks ?? []),
     campaignWebhooks: 0,
     campaignWebhookDeliveries: 0,

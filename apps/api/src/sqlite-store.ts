@@ -89,6 +89,7 @@ const stateCollections = [
   "rolls",
   "partyRollRequests",
   "tableTools",
+  "sceneMemories",
   "tableClocks",
   "diceMacros",
   "rollableTables",

@@ -33,6 +33,7 @@ export function emptyState(): EngineState {
     chat: [],
     partyRollRequests: [],
     tableTools: [],
+    sceneMemories: [],
     tableClocks: [],
     rolls: [],
     diceMacros: [],
@@ -337,6 +338,7 @@ export function makeArchive(state: EngineState, campaignId: string): CampaignArc
     // Live player prompts are bound to the original table and its memberships.
     partyRollRequests: [],
     tableTools: [],
+    sceneMemories: [],
     tableClocks: state.tableClocks.filter((item) => item.campaignId === campaignId),
     rolls: state.rolls.filter((item) => item.campaignId === campaignId),
     rollableTables: state.rollableTables.filter((item) => item.campaignId === campaignId),

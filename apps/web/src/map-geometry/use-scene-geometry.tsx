@@ -7,7 +7,7 @@ import { TraceMapControl } from "../map-trace/control.js";
 import type { TracePatch } from "../map-trace/draft.js";
 import { saveMapTrace } from "../map-trace/save.js";
 import type { WorkspaceRequests } from "../use-workspace-requests.js";
-import type { Geometry, Selection } from "./edit.js";
+import type { Selection } from "./edit.js";
 
 const Editor = lazy(() => import("./dialog.js"));
 
@@ -27,8 +27,9 @@ interface Options {
   setStatus(message: string): void;
 }
 
+type LocalMap = Pick<Scene, "walls" | "lights" | "annotations">;
 export interface LocalGeometry {
-  commit(scene: Scene, patch: Partial<Geometry>): void;
+  commit(scene: Scene, patch: Partial<LocalMap>): void;
   undo(scene: Scene): void;
 }
 
@@ -43,7 +44,7 @@ export function useSceneGeometry(options: Options) {
   }, [canEdit, scope, session]);
   const view = scope + (options.live ? ":live" : ":prep");
   const [preference, setPreference] = useState<{ view: string; shown: boolean }>();
-  const previous = useRef<{ scope: string; before: Geometry; after: Geometry } | undefined>(undefined);
+  const previous = useRef<{ scope: string; before: LocalMap; after: LocalMap } | undefined>(undefined);
   const selection = selected && selected.type !== "annotation" ? selected : undefined;
   const shown = canEdit && preference?.view === view ? preference.shown
     : options.live && scene?.backgroundAssetId ? false : undefined;
@@ -56,14 +57,15 @@ export function useSceneGeometry(options: Options) {
   const localGeometry: LocalGeometry | undefined = local ? {
     commit(base, patch) {
       if (!canEdit || scene?.id !== base.id || scene.updatedAt !== base.updatedAt) throw new Error("The scene changed. Review the latest map.");
-      const after = { walls: patch.walls ?? scene.walls, lights: patch.lights ?? scene.lights };
-      previous.current = { scope, before: { walls: scene.walls, lights: scene.lights }, after };
+      const before = { walls: scene.walls, lights: scene.lights, annotations: scene.annotations };
+      const after = { ...before, ...patch };
+      previous.current = { scope, before, after };
       applySceneToSnapshot({ ...scene, ...after, updatedAt: new Date().toISOString() });
     },
     undo(current) {
       const last = previous.current;
-      if (!canEdit || last?.scope !== scope || last.after.walls !== current.walls || last.after.lights !== current.lights) {
-        setStatus("No local wall or light edit to undo.");
+      if (!canEdit || last?.scope !== scope || last.after.walls !== current.walls || last.after.lights !== current.lights || last.after.annotations !== current.annotations) {
+        setStatus("No local map edit to undo.");
         return;
       }
       previous.current = undefined;

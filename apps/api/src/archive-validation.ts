@@ -255,6 +255,9 @@ export function validateCampaignArchiveShape(
     if (collection === "tableTools" && records.length > 0) {
       return { ok: false, error: "Live table tools and ballots belong to the original table" };
     }
+    if (collection === "sceneMemories" && records.length > 0) {
+      return { ok: false, error: "Map memories belong to the original table" };
+    }
     if (collection === "campaignArchiveImportOperations" && records.length > 0) {
       return { ok: false, error: "Campaign archive operational recovery data is not portable" };
     }

@@ -1323,14 +1323,17 @@ export function App() {
     selected: selectedOverlay, clearSelection: () => setSelectedOverlay(null), applySceneToSnapshot, runWorkspaceBoundAction, setStatus
   });
   const {
-    objects: sceneObjects, fogBrushMode, setFogBrushMode, annotationTool, setAnnotationTool, setAnnotationPanelOpen,
+    objects: sceneObjects, fogBrushMode, setFogBrushMode, annotationTool, setAnnotationTool, setAnnotationPanelOpen, drawing, canSketch,
     visibleAnnotationLayers, templateShape, setAnnotationLayerVisible, toggleAnnotationTool, createSceneAnnotation,
     deleteLatestAnnotation, deleteSceneAnnotation, moveSceneAnnotation, toggleFogBrush, paintFogStroke,
-    revealFog, hideFog, revealFogPolygon, undoFog, undoSceneEdit, showFogHistory, sampleVisionPoint,
+    revealFog, hideFog, revealFogPolygon, undoFog, undoSceneEdit, showFogHistory, openMapMemory, sampleVisionPoint,
     saveFogPreset, applyFogPreset, deleteFogPreset, renderFogPanel, renderAnnotationPanel
   } = useSceneTools({
     selectedScene, selectedToken, selectedCurrentAnnotations, campaignId, sceneId, currentUserId,
     localGeometry: geometry.localGeometry,
+    disableMapMemory: playerPreview.open || blankCanvasDemoOpen,
+    sketchTable: workspaceMode === "live" && !playerPreview.open && !blankCanvasDemoOpen && (selectedScene?.active || selectedScene?.occupiedLevel)
+      && hasPermission("scene.read") && hasPermission("chat.write") && hasPermission("chat.read") ? tableSignals : undefined,
     snapshotRef, snapshot, realtimeSelectionRef, requests, refresh, hasPermission, applySceneToSnapshot,
     setQuietStatus, setStatus, reportError,
     closeCalibration() { setGridCalibrationOpen(false); setGridCalibrationPoints([]); }
@@ -1366,7 +1369,7 @@ export function App() {
     const modal = activeShortcutModal();
     const action = tableShortcut(event, {
       previewOpen: playerPreview.open, modal, workspaceMode, commandPaletteOpen,
-      canReadScene: hasPermission("scene.read"), canUpdateScene: hasPermission("scene.update")
+      canReadScene: hasPermission("scene.read"), canUpdateScene: hasPermission("scene.update"), canSketch
     });
     if (action === "escape") {
       if (shortcutOverlayOpen) setShortcutOverlayOpen(false);
@@ -4526,11 +4529,12 @@ export function App() {
             )}
             {sceneSwitchTarget && <progress aria-label="Loading selected scene" className="scene-switch-progress" />}
             {geometry.dialog}
-            <Toolbar key={`${workspaceMode}-${tab}`} onSelectTool={selectCanvasTool} onCreateToken={async () => { await createToken(); }} onStartCombat={openCombatSetup} onRevealFog={revealFog} onHideFog={hideFog} onRevealFogPolygon={revealFogPolygon} onToggleFogBrush={toggleFogBrush} onToggleAnnotationTool={toggleAnnotationTool} onDeleteLatestAnnotation={deleteLatestAnnotation} onUndoScene={undoSceneEdit} onUndoFog={undoFog} onShowFogHistory={showFogHistory} onSampleVisionPoint={sampleVisionPoint} onSaveFogPreset={saveFogPreset} onApplyFogPreset={applyFogPreset} onDeleteFogPreset={deleteFogPreset} onCyclePlayerVisionPreview={playerPreview.show} onEditGeometry={geometry.open} onActionError={(error) => reportError(error)} canCreateToken={hasPermission("token.create")} canManageCombat={hasPermission("combat.manage")} canRevealFog={hasPermission("token.reveal")} canPreviewPlayerVision={Boolean(selectedScene && canPreviewPlayer && playerPreview.players.length > 0)} playerVisionPreviewLabel={playerPreview.open ? playerPreview.playerName : undefined} activeFogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} activeAnnotationTool={annotationTool} hasFogPresets={snapshot.fogPresets.length > 0} canUpdateScene={hasPermission("scene.update")} canAnnotate={hasPermission("scene.read")} />
+            <Toolbar key={`${workspaceMode}-${tab}`} onSelectTool={selectCanvasTool} onCreateToken={async () => { await createToken(); }} onStartCombat={openCombatSetup} onRevealFog={revealFog} onHideFog={hideFog} onRevealFogPolygon={revealFogPolygon} onToggleFogBrush={toggleFogBrush} onToggleAnnotationTool={toggleAnnotationTool} onDeleteLatestAnnotation={deleteLatestAnnotation} onUndoScene={undoSceneEdit} onUndoFog={undoFog} onShowFogHistory={showFogHistory} onMapMemory={openMapMemory} onSampleVisionPoint={sampleVisionPoint} onSaveFogPreset={saveFogPreset} onApplyFogPreset={applyFogPreset} onDeleteFogPreset={deleteFogPreset} onCyclePlayerVisionPreview={playerPreview.show} onEditGeometry={geometry.open} onActionError={(error) => reportError(error)} canCreateToken={hasPermission("token.create")} canManageCombat={hasPermission("combat.manage")} canRevealFog={hasPermission("token.reveal")} canPreviewPlayerVision={Boolean(selectedScene && canPreviewPlayer && playerPreview.players.length > 0)} playerVisionPreviewLabel={playerPreview.open ? playerPreview.playerName : undefined} activeFogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} activeAnnotationTool={annotationTool} hasFogPresets={snapshot.fogPresets.length > 0} canUpdateScene={hasPermission("scene.update")} canAnnotate={hasPermission("scene.read")} canSketch={canSketch} />
             <div className="map-play-surface">
               {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
               {selectedScene ? <LiveSceneCanvas
                 showGeometry={geometry.shown}
+                drawing={annotationTool === "drawing" ? drawing : undefined} onEraseDrawing={deleteSceneAnnotation}
                 combatActive={Boolean(activeCombat)}
                 tableSignals={workspaceMode === "live" && !sceneWorkspaceHidden && liveMember?.permissions.includes("chat.read") ? tableSignals : undefined}
                 {...(!blankCanvasDemoOpen && !playerPreview.open && sceneLevelControls({ requests, refresh, selectScene, createScene, hasPermission, scenes: orderedScenes, currentSceneId: () => realtimeSelectionRef.current.sceneId }))}

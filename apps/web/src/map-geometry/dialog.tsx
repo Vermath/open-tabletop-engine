@@ -218,7 +218,7 @@ export default function GeometryDialog(props: EditorProps) {
       </> : <>
         <div role="status">
           {error || review.message ? <p className="trace-warning">{error || review.message}</p>
-            : <><strong>{count} barriers · {doors} doors · {geometry.lights.length} lights</strong>
+            : <><strong>{count} {count === 1 ? "barrier" : "barriers"} · {doors} {doors === 1 ? "door" : "doors"} · {geometry.lights.length} {geometry.lights.length === 1 ? "light" : "lights"}</strong>
               <p>{review.patch ? "Save all changes as one scene edit." : "Changes stay private until saved."}</p></>}
         </div>
         <div className="trace-actions">

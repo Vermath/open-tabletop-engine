@@ -137,6 +137,7 @@ import type {
   Scene,
   SceneLevelCommand,
   SceneLevelResult,
+  SceneMemoryCommand,
   SceneAnnotation,
   SceneAnnotationKind,
   SceneDuplicationRequest,
@@ -3439,6 +3440,7 @@ export class OpenTabletopClient {
       backgroundAssetId?: string | null;
       mapPin?: NonNullable<Scene["mapPins"]>[number] | { remove: string };
       foregroundTile?: NonNullable<Scene["foregroundTiles"]>[number] | { remove: string };
+      mapMemory?: SceneMemoryCommand;
       expectedUpdatedAt: string;
     },
     idempotencyKey: string,

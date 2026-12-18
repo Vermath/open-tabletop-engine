@@ -9,6 +9,7 @@ const player = "usr_demo_player";
 const sceneId = "scn_vault_entry";
 const effect = { kind: "effect", sceneId, effect: "bloom", from: { x: 540, y: 360 }, to: { x: 590, y: 330 } };
 const reaction = { kind: "reaction", reaction: "idea" };
+const sketch = { kind: "sketch", sceneId, points: [effect.from, effect.to], color: "#6bdac0" };
 
 describe("live table signals", () => {
   const close: (() => void)[] = [];
@@ -58,6 +59,44 @@ describe("live table signals", () => {
     host.send(effect);
     await expect.poll(() => late.received.length).toBe(1);
     expect(late.received[0]?.signal).toEqual(effect);
+  });
+
+  it("sends a player's sketch to viewers, never persisting, relaying text, or replaying", async () => {
+    const host = await seat(gm);
+    const member = await seat(player);
+    const original = JSON.stringify(store.state);
+    member.send({ ...sketch, label: "Hidden", displayName: "Fake" });
+    await expect.poll(() => host.received.length).toBe(1);
+    expect(host.received[0]?.signal).toEqual(sketch);
+    expect(host.received[0]?.userId).toBe(player);
+    expect(member.received).toEqual(host.received);
+    member.send(sketch);
+    await expect.poll(() => member.rejected).toEqual(["wait"]);
+    expect(JSON.stringify(store.state)).toBe(original);
+    const late = await seat(player);
+    host.send(reaction);
+    await expect.poll(() => late.received.length).toBe(1);
+    expect(late.received[0]?.signal).toEqual(reaction);
+  });
+
+  it.each(["middle", "start", "thin strip", "draft"] as const)("blocks a sketch with a hidden %s in both directions", async (test) => {
+    const scene = store.state.scenes.find(({ id }) => id === sceneId)!;
+    const points = [effect.from, effect.to];
+    if (test === "middle") points.splice(1, 0, { x: 10, y: 10 });
+    if (test === "start") points[0] = { x: 10, y: 10 };
+    if (test === "draft") scene.active = false;
+    if (test === "thin strip") scene.fog.push({
+      id: "strip", shape: "polygon", mode: "hide", hidden: false, x: 550, y: 350, radius: 30,
+      points: [{ x: 550, y: 320 }, { x: 551, y: 320 }, { x: 551, y: 360 }, { x: 550, y: 360 }],
+    });
+    const host = await seat(gm);
+    const member = await seat(player);
+    host.send({ ...sketch, points });
+    await expect.poll(() => host.received.length).toBe(1);
+    member.send({ ...sketch, points });
+    await expect.poll(() => member.rejected).toEqual(["unavailable"]);
+    expect(member.received).toEqual([]);
+    expect(host.received).toHaveLength(1);
   });
 
   it("checks both ends of the ray against the sender's and audience's view", async () => {

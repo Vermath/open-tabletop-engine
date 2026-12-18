@@ -4,6 +4,29 @@ import { createTableSignals } from "./table-signals.js";
 const signal = { kind: "reaction", reaction: "cheer" } as const;
 const envelope = { channel: "table.signal", campaignId: "camp", id: "id", userId: "somebody", displayName: "Luz", signal };
 describe("one-shot controls", () => {
+  it("delivers only echoed marks and clears them on mute without queuing a resend", () => {
+    const table = createTableSignals("camp", "user", vi.fn());
+    const listener = vi.fn();
+    const send = vi.fn(() => true);
+    const sketch = { kind: "sketch", sceneId: "s", points: [{ x: 4, y: 4 }, { x: 6, y: 8 }], color: "#abcdef" } as const;
+    const message = { ...envelope, signal: { ...sketch, points: [...sketch.points] } };
+    table.subscribe(listener);
+    table.connect(send);
+    table.send(message.signal);
+    expect(listener).not.toHaveBeenCalled();
+    table.receive({ ...message, signal: { ...sketch, color: "red" } });
+    table.receive({ ...message, campaignId: "other" });
+    table.receive(message, true);
+    expect(listener).not.toHaveBeenCalled();
+    table.receive(message);
+    table.mute(true);
+    expect(table.send(message.signal)).toBe(false);
+    table.receive(message);
+    table.mute(false);
+    expect(listener.mock.calls).toEqual([[message], [null]]);
+    expect(send).toHaveBeenCalledExactlyOnceWith(message.signal);
+  });
+
   it("never queues feedback through a reconnect, resync, mute or new identity", () => {
     const status = vi.fn();
     const table = createTableSignals("camp", "user", status);

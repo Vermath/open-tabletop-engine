@@ -6306,6 +6306,13 @@ const componentSchemas = {
     additionalProperties: false,
     properties: {
       expectedUpdatedAt: dateTimeSchema,
+      mapMemory: {
+        description: "GM only. Configure or reset exploration for this table. Send only mapMemory and expectedUpdatedAt with an Idempotency-Key. A change of mode clears discoveries.",
+        oneOf: [
+          { type: "object", additionalProperties: false, required: ["mode"], properties: { mode: { type: "string", enum: ["off", "individual", "party"] } } },
+          { type: "object", additionalProperties: false, required: ["reset"], properties: { reset: { type: "boolean", enum: [true] } } },
+        ],
+      },
       foregroundTile: {
         description: "GM only. Upsert one overhead tile or remove one by ID. Send only foregroundTile and expectedUpdatedAt with an Idempotency-Key. An image requires imageAssetId and a cue requires entryText.",
         oneOf: [schemaRef("SceneForegroundTile"), { type: "object", additionalProperties: false, required: ["remove"], properties: { remove: idSchema } }],
@@ -6581,6 +6588,27 @@ const componentSchemas = {
       magical: { type: "boolean" },
     },
   },
+  SceneMemoryView: {
+    type: "object",
+    additionalProperties: false,
+    required: ["mode", "sceneUpdatedAt", "generation"],
+    properties: {
+      mode: { type: "string", enum: ["individual", "party"] },
+      generation: idSchema,
+      sceneUpdatedAt: dateTimeSchema,
+      mask: {
+        type: "object",
+        additionalProperties: false,
+        description: "Past discovery of static map artwork only. Live sight still governs tokens, movement and actions.",
+        required: ["columns", "rows", "cells"],
+        properties: {
+          columns: { type: "integer", minimum: 1, maximum: 256 },
+          rows: { type: "integer", minimum: 1, maximum: 256 },
+          cells: { type: "string", maxLength: 10924, description: "Base64 row-major bit set with the least significant bit first." },
+        },
+      },
+    },
+  },
   VisionSnapshot: {
     type: "object",
     additionalProperties: true,
@@ -6596,6 +6624,8 @@ const componentSchemas = {
       foreground: schemaRef("SceneForegroundView"),
       visibleForegroundAssets: arrayOf(schemaRef("MapAsset")),
       levelOffers: arrayOf(schemaRef("SceneLevelOffer")),
+      mapMemory: schemaRef("SceneMemoryView"),
+      strictVisibility: { type: "boolean" },
     },
   },
   VisionPointSample: {

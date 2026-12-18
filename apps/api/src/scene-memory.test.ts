@@ -1,0 +1,237 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  isPointVisibleInSceneVision, makeArchive, seedState, type SceneMemoryCommand, type SceneMemoryView, type VisionSnapshot,
+} from "@open-tabletop/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildApp } from "./app.js";
+import { mergeArchive } from "./archive-operations.js";
+import { validateCampaignArchiveShape } from "./archive-validation.js";
+import { SqliteStateStore } from "./sqlite-store.js";
+import { FileStateStore, MemoryStateStore, type StateStore } from "./store.js";
+
+const gm = "usr_demo_gm", player = "usr_demo_player", scout = "usr_demo_scout";
+const sceneId = "scn_vault_entry", hero = "tok_valen";
+const map = "/api/v1/scenes/" + sceneId;
+const campaign = "/api/v1/campaigns/camp_demo";
+function fixture() {
+  const state = seedState();
+  state.users.push({ ...state.users.find((row) => row.id === player)!, id: scout, email: "scout@example.test" });
+  state.members.push({ ...state.members.find((row) => row.userId === player)!, id: "mem_scout", userId: scout });
+  state.organizationMembers.push({ ...state.organizationMembers.find((row) => row.userId === player)!, id: "orgmem_scout", userId: scout });
+  Object.assign(state.scenes[0]!, { width: 800, height: 500, walls: [], fog: [], lights: [], visibilityMode: "fog" });
+  const token = state.tokens[0]!;
+  Object.assign(token, { x: 75, y: 75, visionRadius: 80 });
+  state.tokens.push(
+    { ...token, id: "scout", name: "Scout", actorId: undefined, ownerUserIds: [scout], x: 625, y: 325 },
+    { ...token, id: "gatekeeper", name: "Gatekeeper", actorId: undefined, ownerUserIds: [], x: 110, visionEnabled: false },
+  );
+  return state;
+}
+
+let store: StateStore;
+let app: Awaited<ReturnType<typeof buildApp>>;
+const launch = async (state: StateStore) => {
+  store = state;
+  app = await buildApp({ store, requestLogStream: { write() {} } });
+  await app.ready();
+};
+const scene = () => store.state.scenes.find((row) => row.id === sceneId)!;
+const piece = () => store.state.tokens.find((row) => row.id === hero)!;
+const get = (url: string, userId = player) => app.inject({ url, headers: { "x-user-id": userId } });
+const command = (method: "PATCH" | "POST", url: string, payload: object, userId = gm, key: string = crypto.randomUUID()) =>
+  app.inject({ method, url, payload, headers: { "x-user-id": userId, "idempotency-key": key } });
+const setting = (mapMemory: SceneMemoryCommand, userId = gm) =>
+  command("PATCH", map, { expectedUpdatedAt: scene().updatedAt, mapMemory }, userId);
+const change = async (mapMemory: SceneMemoryCommand) => {
+  const response = await setting(mapMemory);
+  expect(response.statusCode, response.body).toBe(200);
+};
+const movement = (x: number) => ({ expectedSceneUpdatedAt: scene().updatedAt,
+  changes: [{ tokenId: hero, x, y: 75, expectedUpdatedAt: piece().updatedAt }] });
+const move = async (x: number) => {
+  const response = await command("POST", map + "/tokens/move", movement(x), player);
+  expect(response.statusCode, response.body).toBe(200);
+  expect(response.body).not.toMatch(/mapMemory|masks|sceneMemories/);
+  return response.json().undo;
+};
+const view = async (userId = player) => {
+  const response = await get(map + "/vision?includeTokens=true", userId);
+  expect(response.statusCode, response.body).toBe(200);
+  return response.json<VisionSnapshot>();
+};
+function discovered(memory: SceneMemoryView | undefined, x: number, y = 100) {
+  const mask = memory?.mask;
+  if (!mask) return false;
+  const index = Math.floor(x * mask.columns / scene().width) + Math.floor(y * mask.rows / scene().height) * mask.columns;
+  return Boolean(Buffer.from(mask.cells, "base64")[index >> 3]! & (1 << (index & 7)));
+}
+
+describe("map discovery at the live table", () => {
+  beforeEach(() => launch(new MemoryStateStore(fixture())));
+  afterEach(async () => { await app.close(); });
+
+  it("defaults off and requires a GM, a current revision and an idempotent standalone command", async () => {
+    expect((await view()).fogActive).toBe(false);
+    await move(125);
+    expect(store.state.sceneMemories).toEqual([]);
+    const payload = { expectedUpdatedAt: scene().updatedAt, mapMemory: { mode: "individual" } };
+    expect((await setting({ mode: "party" }, player)).statusCode).toBe(403);
+    expect((await setting({ reset: true })).statusCode).toBe(400);
+    expect((await command("PATCH", map, { ...payload, name: "Other" })).statusCode).toBe(400);
+    expect((await command("PATCH", map, { ...payload, mapMemory: { mode: "individual", masks: [] } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "PATCH", url: map, payload, headers: { "x-user-id": gm } })).statusCode).toBe(400);
+    const first = await command("PATCH", map, payload, gm, "enable-map-memory");
+    expect(first.statusCode, first.body).toBe(200);
+    const generation = store.state.sceneMemories[0]!.id;
+    expect((await command("PATCH", map, payload)).statusCode).toBe(409);
+    expect((await command("PATCH", map, payload, gm, "enable-map-memory")).headers["idempotency-replayed"]).toBe("true");
+    expect(store.state.sceneMemories[0]!.id).toBe(generation);
+    expect((await view()).mapMemory?.mask).toBeUndefined();
+  });
+
+  it("discovers both committed endpoints only for their owner and keeps live tokens and actions gated by current vision", async () => {
+    await change({ mode: "individual" });
+    expect((await view()).visibleTokens?.some((token) => token.id === "gatekeeper")).toBe(true);
+    const stale = movement(640);
+    const undo = await move(325);
+    expect((await command("POST", map + "/tokens/move", stale, player)).statusCode).toBe(409);
+    const after = await view();
+    expect(after).toMatchObject({ fogActive: true, strictVisibility: true, mapMemory: { mode: "individual" } });
+    expect([100, 225, 350, 665].map((x) => discovered(after.mapMemory, x))).toEqual([true, false, true, false]);
+    expect(isPointVisibleInSceneVision({ x: 100, y: 100 }, after)).toBe(false);
+    expect(after.visibleTokens?.map((row) => row.id)).toEqual([hero]);
+    const target = await command("POST", "/api/v1/tokens/gatekeeper/target", {
+      targeted: true, expectedUpdatedAt: store.state.tokens.find((token) => token.id === "gatekeeper")!.updatedAt,
+    }, player);
+    expect(target.statusCode, target.body).toBe(404);
+    expect((await view(scout)).mapMemory?.mask).toBeUndefined();
+    expect((await view(gm)).mapMemory?.mask).toBeUndefined();
+    expect((await get(map, player)).body).not.toContain(after.mapMemory!.mask!.cells);
+    expect(JSON.stringify(store.state.auditLogs)).not.toContain(after.mapMemory!.mask!.cells);
+    const before = structuredClone(store.state.sceneMemories);
+    const preview = await get(map + "/player-preview?userId=" + player + "&projection=activation", gm);
+    expect(preview.statusCode, preview.body).toBe(200);
+    expect(preview.json().snapshot.vision.mapMemory).toEqual(after.mapMemory);
+    expect((await get(map + "/vision?previewUserId=" + player, scout)).statusCode).toBe(403);
+    expect(store.state.sceneMemories).toEqual(before);
+    expect((await command("POST", map + "/tokens/move", undo, player)).statusCode).toBe(200);
+    expect(piece().x).toBe(75);
+    expect(discovered((await view()).mapMemory, 350)).toBe(true);
+    store.state.members.find((row) => row.userId === player)!.id = "mem_rejoined";
+    expect((await view()).mapMemory?.mask).toBeUndefined();
+  });
+
+  it("shares just the party map and starts blank after any mode change, reset, resizing or undoing that resize", async () => {
+    await change({ mode: "individual" });
+    await move(225);
+    await change({ mode: "party" });
+    expect((await view()).mapMemory?.mask).toBeUndefined();
+    const patch = await command("PATCH", "/api/v1/tokens/" + hero, { x: 425, y: 75, expectedUpdatedAt: piece().updatedAt }, player);
+    expect(patch.statusCode, patch.body).toBe(200);
+    const shared = await view(scout);
+    expect([100, 250, 450].map((x) => discovered(shared.mapMemory, x))).toEqual([false, true, true]);
+    expect(shared.visibleTokens?.map((row) => row.id)).toEqual(["scout"]);
+    expect(shared.mapMemory).toEqual((await view()).mapMemory);
+    expect(JSON.stringify(shared.mapMemory)).not.toContain(player);
+    const reset = { mapMemory: { reset: true }, expectedUpdatedAt: scene().updatedAt };
+    expect((await command("PATCH", map, reset, gm, "forget-the-map")).statusCode).toBe(200);
+    expect((await view(scout)).mapMemory?.mask).toBeUndefined();
+    await move(525);
+    expect((await command("PATCH", map, reset, gm, "forget-the-map")).headers["idempotency-replayed"]).toBe("true");
+    expect(discovered((await view(scout)).mapMemory, 550)).toBe(true);
+    const resize = await command("PATCH", map, { width: 810, expectedUpdatedAt: scene().updatedAt });
+    expect(resize.statusCode, resize.body).toBe(200);
+    expect((await view()).mapMemory?.mask).toBeUndefined();
+    await move(625);
+    const undo = await command("POST", map + "/undo", { expectedUpdatedAt: scene().updatedAt });
+    expect(undo.statusCode, undo.body).toBe(200);
+    expect((await view()).mapMemory?.mask).toBeUndefined();
+    await change({ mode: "off" });
+    expect((await view()).fogActive).toBe(false);
+    expect(store.state.sceneMemories).toEqual([]);
+  });
+
+  it("respects typed darkvision, magical darkness and closed doors both with and without authored fog", async () => {
+    scene().lights = [{ id: "night", x: 100, y: 100, kind: "darkness", radius: 70, color: "#101514" }];
+    piece().senses = [{ type: "darkvision", range: 90 }];
+    const initial = await view();
+    expect(initial).toMatchObject({ fogActive: false, strictVisibility: true });
+    expect(initial.polygons.some((polygon) => polygon.senseType === "darkvision")).toBe(true);
+    expect(isPointVisibleInSceneVision({ x: 135, y: 100 }, initial)).toBe(true);
+    scene().lights[0]!.magical = true;
+    const magical = await view();
+    expect(magical.visibleTokens?.find((row) => row.id === "gatekeeper")).toBeUndefined();
+    expect(isPointVisibleInSceneVision({ x: 135, y: 100 }, magical)).toBe(false);
+    scene().visibilityMode = "dynamic";
+    scene().walls = [{ id: "door", x1: 390, y1: 0, x2: 390, y2: 500, blocksVision: true, kind: "door", open: false }];
+    await change({ mode: "individual" });
+    await move(325);
+    const memory = (await view()).mapMemory;
+    expect([100, 350, 415].map((x) => discovered(memory, x))).toEqual([false, true, false]);
+    scene().fog = [{ id: "secret", x: 350, y: 100, radius: 20, mode: "hide", hidden: false }];
+    expect(discovered((await view()).mapMemory, 350)).toBe(false);
+    scene().fog = [];
+    await move(525);
+    scene().foregroundTiles = [{ id: "cover", kind: "canopy", x: 300, y: 50, width: 100, height: 100,
+      audience: "players", label: "Roof", shape: "rectangle" }];
+    expect(discovered((await view()).mapMemory, 350)).toBe(false);
+  });
+
+  it("omits personal memories from campaign exports, rejects injected records and clears old maps on restore", async () => {
+    await change({ mode: "party" });
+    await move(325);
+    const archive = makeArchive(store.state, scene().campaignId);
+    expect(archive.data.sceneMemories).toEqual([]);
+    const valid = () => validateCampaignArchiveShape(archive, { maxAssetBytes: 10_000_000 });
+    expect(valid()).toMatchObject({ ok: true });
+    archive.data.sceneMemories.push(store.state.sceneMemories[0]!);
+    expect(valid()).toMatchObject({ ok: false, error: expect.stringMatching(/original table/) });
+    archive.data.sceneMemories = [];
+    mergeArchive(store.state, archive);
+    expect((await view()).mapMemory).toMatchObject({ mode: "party" });
+    expect((await view()).mapMemory?.mask).toBeUndefined();
+  });
+});
+
+describe("host upgrades and restart", () => {
+  it.each(["json", "sqlite"])("upgrades an existing %s store with no memory rows, then restores only the right seat", async (format) => {
+    const dir = mkdtempSync(join(tmpdir(), "otte-exploration-"));
+    const path = join(dir, "state." + format);
+    const open = () => format === "json" ? new FileStateStore(path) : new SqliteStateStore(path, { seedDemo: false });
+    const stop = async () => {
+      await app.close();
+      store.flush?.();
+      if (store instanceof SqliteStateStore) store.close();
+    };
+    try {
+      if (format === "json") {
+        const { sceneMemories: _old, ...legacy } = fixture();
+        writeFileSync(path, JSON.stringify(legacy));
+      } else {
+        const legacy = new SqliteStateStore(path, { seedDemo: false });
+        legacy.replace(fixture(), { flush: true });
+        legacy.close();
+      }
+      await launch(open());
+      expect(store.state.sceneMemories).toEqual([]);
+      expect((await view()).mapMemory).toBeUndefined();
+      await change({ mode: "individual" });
+      await move(325);
+      const remembered = (await view()).mapMemory;
+      expect(remembered?.mask).toBeDefined();
+      await stop();
+      await launch(open());
+      expect((await view()).mapMemory).toEqual(remembered);
+      expect((await view(scout)).mapMemory?.mask).toBeUndefined();
+      await change({ mode: "off" });
+      await stop();
+      await launch(open());
+      expect((await view()).mapMemory).toBeUndefined();
+    } finally {
+      await stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

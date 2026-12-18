@@ -49,13 +49,15 @@ export function computeTokenVisionPolygons(scene: Pick<Scene, "width" | "height"
   const brightRadius = normalizedLightRadius(token.brightVisionRadius);
   const outerRadius = Math.max(dimRadius, brightRadius ?? 0);
   if (!token.visionEnabled) return [];
-  const typedSensePolygons = computeTypedSensePolygons(scene, token, token.senses ?? []);
-  if (outerRadius <= 0) return typedSensePolygons;
+  const includeSenses = (base: VisionPolygon[]) => token.senses?.length
+    ? [...base, ...computeTypedSensePolygons(scene, token, token.senses, base)] : base;
+  if (outerRadius <= 0) return includeSenses([]);
   if (!brightRadius || brightRadius >= dimRadius) {
-    return [...[computeTokenVisionPolygon(scene, token)].filter((polygon): polygon is VisionPolygon => Boolean(polygon)), ...typedSensePolygons];
+    const normal = computeTokenVisionPolygon(scene, token);
+    return includeSenses(normal ? [normal] : []);
   }
   const origin = tokenCenter(token);
-  return [
+  return includeSenses([
     {
       id: `vision_${token.id}_dim`,
       source: "token",
@@ -73,17 +75,27 @@ export function computeTokenVisionPolygons(scene: Pick<Scene, "width" | "height"
       lightLevel: "bright",
       senseType: "normal",
       points: computeVisibilityPolygon(scene, origin, brightRadius)
-    },
-    ...typedSensePolygons
-  ];
+    }
+  ]);
 }
 
 function computeTypedSensePolygons(
   scene: Pick<Scene, "width" | "height" | "walls">,
   token: Pick<Token, "id" | "x" | "y" | "width" | "height">,
-  senses: readonly TokenSense[]
+  senses: readonly TokenSense[],
+  base: readonly VisionPolygon[],
 ): VisionPolygon[] {
   const origin = tokenCenter(token);
+  // Every sense on one token uses the same walls and origin. Reuse these
+  // rays for equal ranges while keeping independent sense labels and rules.
+  const rays = new Map(base.map((polygon) => [polygon.radius, polygon.points]));
+  function pointsAt(radius: number) {
+    const known = rays.get(radius);
+    if (known) return known;
+    const points = computeVisibilityPolygon(scene, origin, radius);
+    rays.set(radius, points);
+    return points;
+  }
   return senses
     .filter((sense) => normalizedLightRadius(sense.range) !== undefined)
     .map((sense) => ({
@@ -92,7 +104,7 @@ function computeTypedSensePolygons(
       sourceId: token.id,
       radius: sense.range,
       senseType: sense.type,
-      points: computeVisibilityPolygon(scene, origin, sense.range)
+      points: pointsAt(sense.range)
     }));
 }
 

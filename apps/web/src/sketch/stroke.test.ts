@@ -1,0 +1,78 @@
+import { maxSketchPoints, parseTableSignal, seedState, type SceneAnnotation, type VisionPoint } from "@open-tabletop/core";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { DrawingPalette } from "./palette.js";
+import { DrawingStroke } from "./marks.js";
+import { appendInk, drawingUnderPoint, sketchPath, type DrawingStyle } from "./stroke.js";
+
+const map = { ...seedState().scenes[0]!, width: 805, height: 603, gridType: "square" as const, gridSize: 50, gridOrigin: { x: 13.5, y: 6.25 } };
+const brush: DrawingStyle = { shape: "ink", color: "#34d399", temporary: false, snap: false, label: "Cross here" };
+const a = { x: 121.25, y: 41.5 }, b = { x: 198, y: 100 };
+const mark: SceneAnnotation = {
+  id: "line", sceneId: map.id, kind: "drawing", color: brush.color, points: [a, b], createdByUserId: "gm", createdAt: "", updatedAt: "",
+};
+
+describe("tactical drawing paths", () => {
+  it("keeps the first point, sharp bends and destination on a long freehand drag", () => {
+    let points: VisionPoint[] = [];
+    for (let i = 0; i < 1024; i++) {
+      points = appendInk(points, { x: 15 + i * .75, y: i === 100 ? 475 : 110 + 32 * Math.sin(i * .19) });
+      expect(points.length).toBeLessThanOrEqual(256);
+    }
+    for (const shape of ["ink", "route"] as const) {
+      const path = sketchPath(map, points, { ...brush, shape });
+      expect(path.length).toBeLessThanOrEqual(maxSketchPoints);
+      expect(path[0]).toEqual(points[0]);
+      expect(path.at(-1)).toEqual(points.at(-1));
+      expect(path).toContainEqual({ x: 90, y: 475 });
+      expect(parseTableSignal({ kind: "sketch", sceneId: map.id, color: brush.color, points: path })).toBeDefined();
+    }
+  });
+
+  it("preserves unrounded coordinates and snaps controls only on request", () => {
+    expect(sketchPath(map, [a, b], brush)).toEqual([a, b]);
+    expect(sketchPath(map, [a, b], { ...brush, snap: true, shape: "box" })).toEqual([
+      { x: 113.5, y: 56.25 }, { x: 213.5, y: 56.25 }, { x: 213.5, y: 106.25 },
+      { x: 113.5, y: 106.25 }, { x: 113.5, y: 56.25 },
+    ]);
+    const arrow = sketchPath(map, [a, b], { ...brush, shape: "arrow", snap: true });
+    expect(arrow.at(-1)).toEqual({ x: 213.5, y: 106.25 });
+    expect(arrow[2]!.x).not.toEqual(arrow[3]!.x);
+    expect(sketchPath({ ...map, gridType: "gridless" }, [a, b], { ...brush, snap: true })).toEqual([a, b]);
+  });
+
+  it.each(["square", "hex-flat", "isometric", "dimetric", "hex-pointy", "gridless"] as const)("keeps %s generated vertices on the scene", (gridType) => {
+    for (const shape of ["ring", "box", "arrow", "ink", "route"] as const) {
+      const points = sketchPath({ ...map, gridType }, [a, { x: 1800, y: -50 }], { ...brush, shape, snap: true });
+      for (const p of points) expect(p.x >= 0 && p.y >= 0 && p.x <= map.width && p.y <= map.height).toBe(true);
+      if (shape === "ring" || shape === "box") expect(points[0]).toEqual(points.at(-1));
+      expect(parseTableSignal({ kind: "sketch", sceneId: map.id, color: brush.color, points })).toBeDefined();
+    }
+  });
+
+  it("picks the closest visible stroke and breaks ties in paint order, never touching templates", () => {
+    const p = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const marks: SceneAnnotation[] = [mark, { ...mark, id: "last" }, { ...mark, id: "template", kind: "template" }];
+    expect(drawingUnderPoint(marks, p, 1)?.id).toBe("last");
+    expect(drawingUnderPoint(marks, { x: p.x + 12, y: p.y }, 1)?.id).toBe("last");
+    expect(drawingUnderPoint(marks, { x: p.x + 12, y: p.y }, .25)).toBeUndefined();
+    expect(drawingUnderPoint(marks.slice(2), p, 1)).toBeUndefined();
+  });
+
+  it("uses a single anchor for labels, escapes text and suppresses the legacy generic label", () => {
+    const points = sketchPath(map, [b], { ...brush, shape: "label" });
+    expect(points).toEqual([b, b]);
+    const svg = (label: string) => renderToStaticMarkup(createElement(DrawingStroke, { scene: map, pixel: 1, label, points, color: brush.color }));
+    expect(svg("Drawing")).not.toContain("<text");
+    expect(svg("<script>")).toContain("&lt;script&gt;");
+  });
+
+  it("offers temporary marks without character, text, eraser or persistent layer actions to players", () => {
+    const panel = renderToStaticMarkup(createElement(DrawingPalette, {
+      style: { ...brush, temporary: true }, canSave: false, grid: true, onChange: () => {},
+    }));
+    expect(panel).toContain("Route");
+    expect(panel).not.toMatch(/Erase|Map label|Save to map|Cross here/);
+  });
+});

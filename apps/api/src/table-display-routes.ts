@@ -121,8 +121,8 @@ function displayBoard<TCache>(source: Scene, dependencies: DisplayDependencies<T
   const scene = displayScene(dependencies.scenePayloadForUser(observer, userId, source));
   const sceneTokens = observer.state.tokens.filter((token) => token.sceneId === scene.id);
   const tokens = dependencies.visibleTokensForUser(observer, userId, scene.campaignId, sceneTokens, cache).map(displayToken);
-  const { fogActive, polygons, foreground } = dependencies.visionSnapshotForUser(observer, userId, scene.campaignId, source, cache);
-  const vision = { sceneId: scene.id, userId: "table-display", fogActive, polygons, foreground };
+  const { fogActive, polygons, foreground, strictVisibility } = dependencies.visionSnapshotForUser(observer, userId, scene.campaignId, source, cache);
+  const vision = { sceneId: scene.id, userId: "table-display", fogActive, polygons, foreground, strictVisibility };
   const required = new Set([scene.backgroundAssetId, ...tokens.map((token) => token.imageAssetId),
     ...(scene.foregroundTiles ?? []).map((tile) => tile.imageAssetId)]);
   const assets = observer.state.assets.filter((asset) => asset.campaignId === scene.campaignId && required.has(asset.id)

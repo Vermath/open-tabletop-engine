@@ -174,6 +174,34 @@ describe("linked floors", () => {
     expect(store.state.auditLogs.filter(({ action }) => action === "scene.levels.travel")).toHaveLength(2);
   });
 
+  it("retains separate private discoveries after leaving, restoring a link and revisiting its floor", async () => {
+    for (const floor of [ground, cellar]) {
+      const result = await app.inject({ method: "PATCH", url: path + floor,
+        headers: { "x-user-id": gm, "idempotency-key": crypto.randomUUID() },
+        payload: { expectedUpdatedAt: scene(floor).updatedAt, mapMemory: { mode: "individual" } } });
+      expect(result.statusCode, result.body).toBe(200);
+    }
+    await connectFloors();
+    const cross = async (floor: string) => {
+      const result = await post(floor, travel([hero], floor), player);
+      expect(result.statusCode, result.body).toBe(200);
+      return (await snapshot()).json().vision as VisionSnapshot;
+    };
+    const first = await cross(ground);
+    expect(first.sceneId).toBe(cellar);
+    expect(first.mapMemory?.mask).toBeDefined();
+    expect((await get(path + cellar + "/vision", other)).statusCode).toBe(404);
+    const back = await cross(cellar);
+    expect(back.mapMemory?.mask).toBeDefined();
+    expect(back.mapMemory?.generation).not.toBe(first.mapMemory?.generation);
+    expect((await post(ground, remove())).statusCode).toBe(200);
+    expect((await get(path + cellar + "/vision", player)).statusCode).toBe(404);
+    await connectFloors();
+    const returned = await cross(ground);
+    expect(returned.mapMemory?.mask).toEqual(first.mapMemory?.mask);
+    expect((await snapshot(other)).json().vision.mapMemory.mask).toBeUndefined();
+  });
+
   it("does not reveal or permit a crossing when a token is locked, hidden, in fog, in the dark or moved after selection", async () => {
     await connectFloors();
     const vision = async () => (await get(path + ground + "/vision")).json<VisionSnapshot>();

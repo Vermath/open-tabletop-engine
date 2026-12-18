@@ -1015,6 +1015,8 @@ function deleteSceneWithDomainSemantics(
   state.fogPresets = writableCollection(state, "fogPresets", copied).filter(
     (item) => item.sourceSceneId !== scene.id,
   );
+  // Exploration is host-local and never belongs in a proposal inverse.
+  state.sceneMemories = state.sceneMemories.filter((item) => item.sceneId !== scene.id);
   state.campaignSessions = writableCollection(
     state,
     "campaignSessions",

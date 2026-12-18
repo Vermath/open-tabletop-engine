@@ -32,6 +32,7 @@ function SignalToasts({ table, sceneId }: { table: TableSignals; sceneId?: strin
     }
     const stop = table.subscribe((message) => {
       if (!message) { clear(); setItems([]); return; }
+      if (message.signal.kind === "sketch") return;
       if (message.signal.kind === "effect" && message.signal.sceneId !== sceneId) return;
       setItems((prev) => [...prev.slice(-2), message]);
       const id = window.setTimeout(() => {
@@ -45,6 +46,7 @@ function SignalToasts({ table, sceneId }: { table: TableSignals; sceneId?: strin
 
   return createPortal(<div className="signal-toasts" aria-live="polite" aria-relevant="additions">
     {items.map(({ id, displayName, signal }) => {
+      if (signal.kind === "sketch") return null;
       const [Icon, , description, color] = signal.kind === "reaction" ? reactions[signal.reaction]
         : [...casts[signal.effect], "casts " + casts[signal.effect][1], castColors[signal.effect][1]] as const;
       return <div key={id} style={tint(color)}><Icon size={24} aria-hidden="true"/>
@@ -100,7 +102,7 @@ export function TableEffects({ table, canSend, sceneId, showMap }: Props) {
       </div>
       <p>{!connected ? "Reconnect to use reactions and effects." : !canSend ? "Your role can watch, but can't send reactions or effects."
         : !sceneId ? "Open a scene to cast an effect." : "Tap for a burst or drag to aim. Only people who can see both points see the cast. Effects never change the game."}</p>
-      <label><input type="checkbox" checked={muted} onChange={(event) => table.mute(event.target.checked)}/> Hide reactions and effects for me</label>
+      <label><input type="checkbox" checked={muted} onChange={(event) => table.mute(event.target.checked)}/> Hide reactions, effects and sketches for me</label>
     </dialog>
     {typeof document !== "undefined" && <SignalToasts key={sceneId} table={table} sceneId={sceneId}/>}
   </>;

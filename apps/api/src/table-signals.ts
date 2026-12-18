@@ -1,11 +1,11 @@
-import { createId, parseTableSignal, tableSignalCooldownMs, type LiveTableSignal, type MapCast } from "@open-tabletop/core";
+import { createId, parseTableSignal, tableSignalCooldownMs, type LiveTableSignal, type MapSignal } from "@open-tabletop/core";
 import type { RealtimeClient, RealtimeHub } from "./realtime.js";
 
 interface SignalPolicy {
   authorized(client: RealtimeClient): boolean;
   allowed(userId: string, campaignId: string, permission: "chat.write" | "chat.read"): boolean;
   name(campaignId: string, userId: string): string | undefined;
-  castAudience(campaignId: string, cast: MapCast): (userId: string) => boolean;
+  castAudience(campaignId: string, cast: MapSignal): (userId: string) => boolean;
 }
 
 /** Project a one-shot signal directly to open sockets. Nothing enters event replay. */
@@ -24,7 +24,7 @@ export function receiveTableSignal(hub: RealtimeHub, policy: SignalPolicy, sende
   if (seats.some((seat) => (seat.nextSignalAt ?? 0) > now)) return reject("wait");
   for (const seat of seats) seat.nextSignalAt = now + tableSignalCooldownMs;
   const displayName = policy.name(campaignId, userId);
-  const audience = signal.kind === "effect" ? policy.castAudience(campaignId, signal) : undefined;
+  const audience = signal.kind === "reaction" ? undefined : policy.castAudience(campaignId, signal);
   if (!displayName || (audience && !audience(userId))) return reject("unavailable");
   const body = JSON.stringify({ channel: "table.signal", campaignId, id: createId("fx"), userId, displayName, signal } satisfies LiveTableSignal);
   for (const seat of hub.clientsMatching({ campaignId })) {

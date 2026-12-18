@@ -714,6 +714,35 @@ export interface VisionPolygon {
   magical?: boolean;
 }
 
+/** Exploration remembers map artwork only. Live visibility governs tokens and interactions. */
+export type SceneMemoryMode = "individual" | "party";
+export type SceneMemoryCommand = { mode: SceneMemoryMode | "off" } | { reset: true };
+
+export interface SceneMemoryMask {
+  columns: number;
+  rows: number;
+  /** Base64 bit set, row-major, least significant bit first. */
+  cells: string;
+}
+
+export interface SceneMemoryView {
+  mode: SceneMemoryMode;
+  sceneUpdatedAt: Timestamps["updatedAt"];
+  /** Opaque identity changes on reset. No source token or seat IDs are sent. */
+  generation: ID;
+  mask?: SceneMemoryMask;
+}
+
+/** Host-only discovery data stays with the original campaign membership. */
+export interface StoredSceneMemory extends Timestamps {
+  id: ID;
+  campaignId: ID;
+  sceneId: ID;
+  surface: string;
+  mode: SceneMemoryMode;
+  masks: Array<SceneMemoryMask & { userId?: ID; memberId?: ID }>;
+}
+
 export interface VisionSnapshot {
   sceneId: ID;
   userId: ID;
@@ -725,12 +754,15 @@ export interface VisionSnapshot {
   foreground?: SceneForegroundView;
   visibleForegroundAssets?: MapAsset[];
   levelOffers?: SceneLevelOffer[];
+  mapMemory?: SceneMemoryView;
+  /** Render authored fog and magical darkness with an opaque live-sight mask. */
+  strictVisibility?: boolean;
 }
 
 /** Active map as seen by an observer with no owned tokens, without workspace or character data. */
 export interface TableDisplayBoard {
   scene: Scene;
-  vision: Pick<VisionSnapshot, "sceneId" | "userId" | "fogActive" | "polygons" | "foreground">;
+  vision: Pick<VisionSnapshot, "sceneId" | "userId" | "fogActive" | "polygons" | "foreground" | "strictVisibility">;
   tokens: Token[];
   assets: MapAsset[];
   /** Only references combatants with a visible token on this map. */
@@ -3503,6 +3535,7 @@ export interface EngineState {
   rolls: DiceRoll[];
   partyRollRequests: StoredPartyRollRequest[];
   tableTools: StoredTableTools[];
+  sceneMemories: StoredSceneMemory[];
   tableClocks: TableClock[];
   diceMacros: DiceMacro[];
   rollableTables: RollableTable[];

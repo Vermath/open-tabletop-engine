@@ -4,6 +4,8 @@ import type { Actor, FogMode, MapAsset, Scene, SceneAnnotation, SceneAnnotationK
 import { assetBlobUrl } from "./api.js";
 import { isMapVideoMimeType, isSceneWeather } from "@open-tabletop/core";
 import { MapEffects } from "./map-effects.js";
+import { DrawingStroke, PartySketches } from "./sketch/marks.js";
+import { appendInk, drawingUnderPoint, sketchPath, type DrawingStyle } from "./sketch/stroke.js";
 import type { TableSignals } from "./table-signals.js";
 import { AnimatedMap } from "./animated-map.js";
 import { mapHasMotion, useBoardMotionPaused } from "./scene-motion.js";
@@ -23,6 +25,7 @@ import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { hasTokenDropData, readTokenDropData, type TokenDropPayload } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { DynamicVisibilityMask } from "./scene-visibility-mask.js";
+import { useMapMemory } from "./scene-memory-view.js";
 import { anchorScrollDelta, exceedsPanThreshold, scrollKeepingViewCentre, pinchZoom, pointerDistance, pointerMidpoint, wheelEventZoomsMap, wheelZoomFactor, zoomAnchorAt, type ViewportPoint, type ZoomAnchor } from "./map-viewport-gestures.js";
 import { TokenContextMenu, tokenContextMenuActions } from "./token-context-menu.js";
 import { DeferredPanel, LazyMovementPlanner } from "./deferred-panels.js";
@@ -248,8 +251,8 @@ export function isKeyboardFogGestureKind(kind: KeyboardBoardGesture["kind"]): ki
 export function movedKeyboardGesture(gesture: KeyboardBoardGesture, point: VisionPoint): KeyboardBoardGesture {
   if (gesture.complete) return gesture;
   const first = gesture.points[0] ?? point;
-  const freehand = gesture.kind === "drawing" || isKeyboardFogGestureKind(gesture.kind);
-  return { ...gesture, points: freehand ? [...gesture.points, point] : [first, point] };
+  if (gesture.kind === "drawing") return { ...gesture, points: appendInk(gesture.points, point) };
+  return { ...gesture, points: isKeyboardFogGestureKind(gesture.kind) ? [...gesture.points, point] : [first, point] };
 }
 
 export async function runAnnouncedSceneCanvasMutation(
@@ -553,7 +556,7 @@ export const tokenResizeHandles: Array<{ id: TokenResizeHandle; label: string }>
 export const tokenCornerResizeHandles = tokenResizeHandles.filter((handle) => handle.id.length === 2);
 
 
-export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & { showGeometry?: boolean; tableSignals?: TableSignals; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibrationPoints?: VisionPoint[]; onCalibrationPoint?(point: VisionPoint): void; templateShape: SceneTemplateShape; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
+export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & { showGeometry?: boolean; tableSignals?: TableSignals; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibrationPoints?: VisionPoint[]; onCalibrationPoint?(point: VisionPoint): void; templateShape: SceneTemplateShape; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
   boardRenderCounts.scene += 1;
   const [showTokenNames, setShowTokenNames] = useState(false);
   useEffect(() => {
@@ -663,6 +666,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   );
   // A reconciled snapshot arrives as new objects even when nothing changed; keep the old references then, so the memoised layers below skip.
   const vision = useStructurallyStable(props.vision?.sceneId === props.scene.id ? props.vision : undefined);
+  const memory = useMapMemory(props.scene, vision, Boolean(props.readOnly || props.visionPreviewLabel));
   const sceneWalls = useStructurallyStable(props.scene.walls);
   const compactGeometry = !geometryShown(props.scene, props.showGeometry);
   const [pinSelection, selectPin] = useState<PinSelection>();
@@ -684,6 +688,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     ? props.displayDimensions
     : battleMapBoardDimensions(props.scene, viewportSize, props.zoom),
     [props.readOnly, props.displayDimensions, props.scene.height, props.scene.width, props.zoom, viewportSize.height, viewportSize.width]);
+  const drawingPixel = boardDimensions.width > 0 ? props.scene.width / boardDimensions.width : 1;
   const boardStyle = {
     aspectRatio: `${props.scene.width} / ${props.scene.height}`,
     width: `${boardDimensions.width}px`,
@@ -725,7 +730,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     setFogStroke(null);
     setAnnotationDraft(null);
     setAnnotationMoveDraft(null);
-  }, [calibrationActive, props.annotationTool, props.fogBrushMode]);
+  }, [calibrationActive, props.annotationTool, props.fogBrushMode, props.drawing?.shape, props.drawing?.temporary, props.scene.id, props.boardCurrentUserId]);
 
   useEffect(() => {
     if (!selectedViewportToken || keyboardGesture) return;
@@ -1379,12 +1384,37 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     void mutationAction.runAction(`${current.mode === "reveal" ? "Reveal" : "Hide"} fog stroke`, () => props.onFogStroke(current.mode, points));
   }
 
+  function renderDraft(draft: AnnotationDraft) {
+    const style = props.drawing;
+    if (draft.kind !== "drawing" || !style) {
+      return <SceneAnnotationShape annotation={draftAnnotation(draft, props.templateShape, props.scene)} scene={props.scene} />;
+    }
+    if (style.shape === "eraser") {
+      const cursor = draft.points.at(-1)!;
+      const target = drawingUnderPoint(renderedAnnotations, cursor, drawingPixel);
+      return <>
+        {target && <DrawingStroke scene={props.scene} pixel={drawingPixel} points={target.points} label={target.label} color={target.color} erase />}
+        <circle cx={cursor.x} cy={cursor.y} r={drawingPixel * 10} fill="none" stroke="var(--red)" strokeWidth={drawingPixel * 2} />
+      </>;
+    }
+    return <DrawingStroke scene={props.scene} pixel={drawingPixel} points={sketchPath(props.scene, draft.points, style)}
+      color={style.color} label={style.temporary ? undefined : style.label.trim()} />;
+  }
+
+  function eraseDrawing(point: VisionPoint) {
+    const erase = props.onEraseDrawing;
+    if (!erase || !props.canUpdateAnnotations || props.drawing?.temporary) return;
+    const target = drawingUnderPoint(renderedAnnotations, point, drawingPixel);
+    if (!target) { setKeyboardStatus("No saved drawing here"); return; }
+    void mutationAction.runAction("Erase drawing", () => erase(target));
+  }
+
   function appendAnnotationDraftPoint(clientX: number, clientY: number, pointerId: number) {
     const current = annotationDraftRef.current;
     if (!current || current.pointerId !== pointerId) return;
     const point = annotationDraftPoint(current.kind, clientX, clientY);
     if (!point) return;
-    const points = current.kind === "drawing" ? appendStrokePoint(current.points, point, props.scene.gridSize) : [current.points[0]!, point];
+    const points = current.kind === "drawing" ? appendInk(current.points, point) : [current.points[0]!, point];
     const next = { ...current, points };
     annotationDraftRef.current = next;
     setAnnotationDraft(next);
@@ -1394,11 +1424,15 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     const current = annotationDraftRef.current;
     if (!current || current.pointerId !== pointerId) return;
     const point = annotationDraftPoint(current.kind, clientX, clientY);
-    const points = point ? (current.kind === "drawing" ? appendStrokePoint(current.points, point, props.scene.gridSize) : [current.points[0]!, point]) : current.points;
+    const points = point ? (current.kind === "drawing" ? appendInk(current.points, point) : [current.points[0]!, point]) : current.points;
     annotationDraftRef.current = null;
     setAnnotationDraft(null);
     const kind = current.kind;
     if (isTransientMeasurementTool(kind)) return;
+    if (kind === "drawing" && props.drawing?.shape === "eraser") {
+      if (point && isClientPointInsideBoard(clientX, clientY)) eraseDrawing(point);
+      return;
+    }
     const radius = kind === "template" && points.length >= 2 ? templateSpan(props.scene, props.templateShape, points[0]!, points[1]!) : undefined;
     void mutationAction.runAction(`Create ${titleCaseLabel(kind)}`, () => props.onAnnotationCreate(kind, points, radius));
   }
@@ -1577,6 +1611,14 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       return;
     }
     if (!gestureKind) return;
+    if (gestureKind === "drawing") {
+      if (event.repeat) return;
+      if (props.drawing?.shape === "eraser") { eraseDrawing(keyboardCursor); return; }
+      if (props.drawing?.shape === "label") {
+        void mutationAction.runAction("Place label", () => props.onAnnotationCreate("drawing", [keyboardCursor]));
+        return;
+      }
+    }
     if (gestureKind === "ping") {
       showLocalPing(keyboardCursor);
       void mutationAction.runAction("Place keyboard ping", () => runAnnouncedSceneCanvasMutation(
@@ -1793,6 +1835,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
           return;
         }
         if (props.annotationTool) {
+          if (event.button !== 0 || annotationDraftRef.current) return;
           event.currentTarget.setPointerCapture(event.pointerId);
           tokenDragRef.current = null;
           setTokenDrag(null);
@@ -1953,7 +1996,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       {(renderedAnnotations.length > 0 || localPings.length > 0) && (
         <svg className="annotation-layer" viewBox={`0 0 ${props.scene.width} ${props.scene.height}`} aria-label="Scene annotations">
           {renderedAnnotations.map((annotation) => (
-            <SceneAnnotationShape key={annotation.id} annotation={annotation} scene={props.scene} />
+            <SceneAnnotationShape key={annotation.id} annotation={annotation} scene={props.scene} pixel={drawingPixel} />
           ))}
           {localPings.map((ping) => (
             <SceneAnnotationShape
@@ -1973,6 +2016,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
           ))}
         </svg>
       )}
+      {props.tableSignals && !props.readOnly && <PartySketches key={"sketch:" + props.scene.id} scene={props.scene}
+        table={props.tableSignals} pixel={drawingPixel} still={motionPaused} />}
       {props.canUpdateAnnotations && !calibrationActive && !props.fogBrushMode && !props.annotationTool && renderedAnnotations.length > 0 && (
         <div className="annotation-handles" aria-label="Annotation drag handles">
           {renderedAnnotations.flatMap((annotation) =>
@@ -2028,8 +2073,10 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       )}
       <SceneForegroundLayer width={props.scene.width} height={props.scene.height} tiles={props.scene.foregroundTiles}
         raised={vision?.foreground?.raisedTileIds} images={tokenImageAssets} fog={Boolean(vision?.fogActive)} editing={Boolean(props.onSaveForeground)} />
-      {vision?.fogActive && props.scene.visibilityMode === "dynamic" && <DynamicVisibilityMask scene={props.scene} vision={vision} />}
-      {vision?.fogActive && props.scene.visibilityMode !== "dynamic" && (
+      {vision && (vision.strictVisibility || (vision.fogActive && props.scene.visibilityMode === "dynamic")) &&
+        <DynamicVisibilityMask scene={props.scene} vision={vision} ground={memory.ground}
+          art={memory.ground && props.backgroundAsset?.mimeType.startsWith("image/") ? assetBlobUrl(props.backgroundAsset) : undefined} />}
+      {vision?.fogActive && !vision.strictVisibility && props.scene.visibilityMode !== "dynamic" && (
         <BoardVisionMaskLayer width={props.scene.width} height={props.scene.height} maskId={maskId} revealed={revealedPolygons} hidden={hiddenPolygons} />
       )}
       {fogStroke && (
@@ -2044,12 +2091,12 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       )}
       {annotationDraft && (
         <svg className="annotation-layer draft" viewBox={`0 0 ${props.scene.width} ${props.scene.height}`} aria-hidden="true">
-          <SceneAnnotationShape annotation={draftAnnotation(annotationDraft, props.templateShape, props.scene)} scene={props.scene} />
+          {renderDraft(annotationDraft)}
         </svg>
       )}
       {keyboardGesture && !isKeyboardFogGestureKind(keyboardGesture.kind) && (
         <svg className={`annotation-layer draft keyboard-preview ${keyboardGesture.complete ? "complete" : ""}`} viewBox={`0 0 ${props.scene.width} ${props.scene.height}`} aria-hidden="true">
-          <SceneAnnotationShape annotation={draftAnnotation({ pointerId: -1, kind: keyboardGesture.kind, points: keyboardGesture.points }, props.templateShape, props.scene)} scene={props.scene} />
+          {renderDraft({ pointerId: -1, kind: keyboardGesture.kind, points: keyboardGesture.points })}
         </svg>
       )}
       {!props.readOnly && keyboardCursorVisible && (
@@ -2184,7 +2231,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         vision={plannerRole === "player" ? vision : undefined} combatActive={props.combatActive}
         arrowDelta={boardArrowDelta} onPersist={props.onTokenMovePersist} onClose={closePlanner} />
     </DeferredPanel>}
-    {!props.readOnly && (selectedMover || props.onSavePin || props.onSaveForeground || (props.onLevelCommand && (props.levelScenes || Boolean(vision?.levelOffers?.length)))) && <div className="scene-canvas-tools">
+    {!props.readOnly && (memory.button || selectedMover || props.onSavePin || props.onSaveForeground || (props.onLevelCommand && (props.levelScenes || Boolean(vision?.levelOffers?.length)))) && <div className="scene-canvas-tools">
       {props.onSavePin && <button className="ghost-button scene-pin-tools" type="button" aria-label="Place map pin" title="Place map pin" onClick={() => selectPin({ kind: "add" })}>
         <MapPin size={16} aria-hidden="true" /><span>Place map pin</span>
       </button>}
@@ -2192,6 +2239,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         images={tokenImageAssets} onSave={props.onSaveForeground} />}
       {props.onLevelCommand && <SceneLevelTools key={"levels:" + props.scene.id + ":" + props.boardCurrentUserId} {...props}
         onLevelCommand={props.onLevelCommand} offers={vision?.levelOffers} />}
+      {memory.button}
       {selectedMover && <button className="ghost-button movement-launch" type="button" aria-label="Plan move" title={"Plan move for " + selectedMover.name}
         onClick={() => planFor(selectedMover.id)}><Footprints size={16} aria-hidden="true" /><span>Plan move</span></button>}
     </div>}
@@ -2200,7 +2248,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 }
 
 
-export function SceneAnnotationShape(props: { annotation: SceneAnnotation; scene: Scene }) {
+export function SceneAnnotationShape(props: { annotation: SceneAnnotation; scene: Scene; pixel?: number }) {
   const annotation = props.annotation;
   const [first, second] = annotation.points;
   if (!first) return null;
@@ -2253,11 +2301,7 @@ export function SceneAnnotationShape(props: { annotation: SceneAnnotation; scene
     );
   }
   if (annotation.kind === "drawing") {
-    return (
-      <g className="scene-annotation drawing" style={{ color }}>
-        <polyline points={annotation.points.map((point) => `${point.x},${point.y}`).join(" ")} />
-      </g>
-    );
+    return <DrawingStroke scene={props.scene} pixel={props.pixel ?? 1} color={color} points={annotation.points} label={annotation.label} />;
   }
   if (!second) return null;
   return (
@@ -2466,7 +2510,7 @@ export function MapSelectionStatus(props: { selectedCount: number; onClear(): vo
 }
 
 
-export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAction; onStartCombat: ToolAction; onRevealFog: ToolAction; onHideFog: ToolAction; onRevealFogPolygon: ToolAction; onToggleFogBrush(mode: FogMode): void; onToggleAnnotationTool(kind: ActiveAnnotationTool): void; onDeleteLatestAnnotation: ToolAction; onUndoScene: ToolAction; onUndoFog: ToolAction; onShowFogHistory: ToolAction; onSampleVisionPoint: ToolAction; onSaveFogPreset: ToolAction; onApplyFogPreset: ToolAction; onDeleteFogPreset: ToolAction; onCyclePlayerVisionPreview: ToolAction; onEditGeometry?: ToolAction; onActionError(error: unknown): void; canCreateToken: boolean; canManageCombat: boolean; canRevealFog: boolean; canPreviewPlayerVision: boolean; playerVisionPreviewLabel?: string; activeFogBrushMode: FogMode | null; activeAnnotationTool: AnnotationTool; hasFogPresets: boolean; canUpdateScene: boolean; canAnnotate: boolean }) {
+export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAction; onStartCombat: ToolAction; onRevealFog: ToolAction; onHideFog: ToolAction; onRevealFogPolygon: ToolAction; onToggleFogBrush(mode: FogMode): void; onToggleAnnotationTool(kind: ActiveAnnotationTool): void; onDeleteLatestAnnotation: ToolAction; onUndoScene: ToolAction; onUndoFog: ToolAction; onShowFogHistory: ToolAction; onMapMemory?: ToolAction; onSampleVisionPoint: ToolAction; onSaveFogPreset: ToolAction; onApplyFogPreset: ToolAction; onDeleteFogPreset: ToolAction; onCyclePlayerVisionPreview: ToolAction; onEditGeometry?: ToolAction; onActionError(error: unknown): void; canCreateToken: boolean; canManageCombat: boolean; canRevealFog: boolean; canPreviewPlayerVision: boolean; playerVisionPreviewLabel?: string; activeFogBrushMode: FogMode | null; activeAnnotationTool: AnnotationTool; hasFogPresets: boolean; canUpdateScene: boolean; canAnnotate: boolean; canSketch?: boolean }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const advancedToolsRef = useRef<HTMLDetailsElement>(null);
   const closeAdvancedTools = () => setAdvancedOpen(false);
@@ -2520,6 +2564,12 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
         <button className={`tool ${props.activeAnnotationTool === "ping" ? "active" : ""}`} title="Ping - point everyone here (P)" data-tooltip="Ping · P" aria-label="Ping" aria-pressed={props.activeAnnotationTool === "ping"} onClick={() => props.onToggleAnnotationTool("ping")} disabled={!props.canAnnotate}>
           <MapPin size={17} />
         </button>
+        {props.canSketch && !props.canUpdateScene && (
+          <button className={`tool ${props.activeAnnotationTool === "drawing" ? "active" : ""}`} title="Party sketch (D)" data-tooltip="Sketch · D" aria-label="Party sketch"
+            aria-pressed={props.activeAnnotationTool === "drawing"} onClick={() => props.onToggleAnnotationTool("drawing")}>
+            <PencilLine size={17} />
+          </button>
+        )}
       </div>
       {(props.canRevealFog || props.canUpdateScene) && (
         <div className="toolbar-group" role="group" aria-label="Create and reveal">
@@ -2596,6 +2646,10 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
             {props.canRevealFog && (
               <>
                 <div className="tool-more-heading">Fog and vision</div>
+                {props.onMapMemory && <button className="ghost-button" type="button" aria-haspopup="dialog"
+                  onClick={() => runToolAction(props.onMapMemory!, { closeAdvanced: true })}>
+                  <MapIcon size={15} /> Map memory
+                </button>}
                 <button className="ghost-button" type="button" onClick={() => runToolAction(props.onHideFog, { closeAdvanced: true })}>
                   <Eraser size={15} /> Hide fog
                 </button>

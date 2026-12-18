@@ -13,6 +13,7 @@ interface LevelContext {
   manager: boolean;
   offers: SceneLevelOffer[];
   activate(scene: Scene, at: string): void;
+  remember?(scene: Scene, travellers: Token[]): void;
 }
 
 type Failure = { status: 400 | 403 | 409; message: string };
@@ -169,6 +170,7 @@ function transfer(context: LevelContext, command: Extract<SceneLevelCommand, { a
     if (!undo || undo.tokens.some((item) => item.id === token.id && item.admitted)) admitted.add(token.id);
     else admitted.delete(token.id);
   }
+  context.remember?.(from, travellers);
   from.levels = { links: from.levels.links, arrivals: from.levels.arrivals?.filter((id) => !ids.has(id)), undo: record };
   to.levels = { links: to.levels.links, arrivals: [...admitted], undo: record };
   from.updatedAt = to.updatedAt = at;
@@ -177,6 +179,7 @@ function transfer(context: LevelContext, command: Extract<SceneLevelCommand, { a
   detachMapReferences(from, ids, at, record);
   if (undo) restoreMapReferences(to, state.tokens, at, undo);
   if (activate) context.activate(to, at);
+  context.remember?.(to, moves);
   return {
     result: { action: command.action, movedCount: moves.length },
     before: { sceneId: from.id, tokens: previous },
