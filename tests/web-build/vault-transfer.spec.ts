@@ -37,6 +37,8 @@ test("the anonymous adventure exports a playable campaign without touching a ser
   await expect(download).toBeDisabled();
   await manage.getByRole("button", { name: "Save in this tab" }).click();
   await expect(download).toBeEnabled();
+  await expect(page.locator(".dice-table-stage")).toHaveCSS("visibility", "hidden");
+  await expect(page.locator(".toast-stack .toast")).toHaveCount(0);
   await capture(page, info, "download-table");
   const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
   expect(file.suggestedFilename()).toBe("Moonlit-Trial.ottx.json");

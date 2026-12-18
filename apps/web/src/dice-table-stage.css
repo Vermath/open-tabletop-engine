@@ -1,3 +1,5 @@
+/* Leave the dice renderer mounted without painting over the full-screen editor. */
+.rail-manage ~ .dice-table-stage { visibility: hidden; }
 .dice-table-stage {
   position: fixed;
   z-index: 110;

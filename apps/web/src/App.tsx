@@ -538,7 +538,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     interfaceSounds, toggleInterfaceSounds, playInterfaceCue, saveProfilePreferences
   } = useProfilePreferences({
     signedInUser: snapshot.session?.user, localDemo: blankCanvasDemoOpen,
-    snapshotRef, setSnapshot, realtimeSelectionRef, runAction: campaignAction.runAction, setStatus,
+    snapshotRef, setSnapshot, realtimeSelectionRef, runAction: campaignAction.runAction, setStatus: blankCanvasDemoOpen ? setQuietStatus : setStatus,
     sounds: {
       muted: playback.muted, masterVolume: playback.masterVolume, scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant,
       tokens: snapshot.tokens, actors: snapshot.actors
@@ -1567,7 +1567,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const { renderCampaignSettings } = useCampaignSettings({
     openEncounter: openSavedEncounter, demoAssets: blankCanvasDemoOpen ? blankCanvasAssetUrlsRef.current : undefined,
     selectedCampaign, sceneId, snapshotRef, setSnapshot, realtimeSelectionRef, runSharedMutation,
-    refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus
+    refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus: blankCanvasDemoOpen ? setQuietStatus : setStatus
   });
 
   const { createScene, renderSceneCreation } = useSceneCreation({
@@ -3719,7 +3719,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       className="global-action-failure"
     />
     <main className="shell" aria-label="OpenTabletop workspace" aria-busy={realtimeUiState === "syncing"} inert={realtimeUiState === "syncing" ? true : undefined} data-table-focus={tableFocusMode ? "true" : undefined}>
-      <aside className={`rail rail-${workspaceMode} ${workspaceMode === "manage" ? "rail-manage" : "rail-play"}`}>
+      <aside className={`rail rail-${workspaceMode}${workspaceMode === "manage" ? "" : " rail-play"}`}>
         <div className="brand-block">
           <div>
             <div className="brand">OpenTabletop</div>

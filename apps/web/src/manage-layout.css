@@ -101,3 +101,18 @@
 @media (max-width: 360px) {
   .manage-category-button em { display: none; }
 }
+
+.manage-card-grid .demo-copy {
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--type-body);
+  line-height: 1.45;
+}
+.demo-copy header { display: flex; align-items: center; gap: 14px; }
+.demo-copy header img { width: min(30%, 88px); height: 80px; object-fit: cover; border-radius: var(--radius-s); }
+.demo-copy header span { color: var(--muted); font-size: var(--type-small); }
+.demo-copy h2 { font: 600 var(--type-heading)/1.2 var(--font-display); margin: 0 0 4px; }
+.demo-copy p { margin: 0; max-width: 64ch; }
+.demo-copy p:not([role]) { color: var(--muted); }
+.demo-copy p strong { color: var(--paper); font-weight: 500; }

@@ -188,7 +188,7 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
         <div className="section-title">Local campaign</div>
         {editor}
       </form>
-      <DemoCopyCard snapshotRef={snapshotRef} blobs={demoAssets} dirty={dirty}/>
+      <DemoCopyCard snapshotRef={snapshotRef} snapshot={snapshot} blobs={demoAssets} dirty={dirty} />
     </>;
 
     const campaignDeleteImpact = {

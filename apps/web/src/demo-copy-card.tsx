@@ -3,9 +3,12 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Snapshot } from "./api.js";
 import { downloadBlob, errorMessage, formatStorageBytes } from "./sheet-format.js";
 
-export function DemoCopyCard({ snapshotRef, blobs, dirty }: {
+export function DemoCopyCard({ snapshotRef, snapshot, blobs, dirty }: {
+  snapshot: Pick<Snapshot, "scenes" | "actors" | "assets">;
   snapshotRef: RefObject<Snapshot>; blobs: ReadonlySet<string>; dirty: boolean;
 }) {
+  const coverId = (snapshot.scenes.find(scene => scene.active) ?? snapshot.scenes[0])?.backgroundAssetId;
+  const cover = snapshot.assets.find(asset => asset.id === coverId && asset.mimeType.startsWith("image/"));
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
@@ -18,11 +21,11 @@ export function DemoCopyCard({ snapshotRef, blobs, dirty }: {
     setBusy(true);
     setFailure("");
     setMessage("");
-    const snapshot = snapshotRef.current;
+    const saved = snapshotRef.current;
     try {
       const { demoArchiveFile } = await import("./demo-archive.js");
       task.signal.throwIfAborted();
-      const { file, name } = await demoArchiveFile(snapshot, blobs, task.signal);
+      const { file, name } = await demoArchiveFile(saved, blobs, task.signal);
       if (task.signal.aborted) return;
       downloadBlob(name, file);
       setMessage("Download started for " + name + " (" + formatStorageBytes(file.size) + ").");
@@ -35,12 +38,15 @@ export function DemoCopyCard({ snapshotRef, blobs, dirty }: {
   }
 
   return <section className="account-box demo-copy" aria-label="Take your table with you">
-    <div className="section-title">Keep this table</div>
-    <h2>Take your table with you</h2>
-    <p className="account-summary">Download a private campaign with your maps, artwork, tokens and characters.
-      Chat, dice history and your demo profile stay in this tab.</p>
-    <p className="account-summary">After you sign in, open Manage → Archives and import this file as a new campaign.
-      The guided adventure only runs in the demo.</p>
+    <header>
+      {cover && <img src={cover.url} alt="" loading="lazy" width={88} height={80} />}
+      <div>
+        <h2>Take your table with you</h2>
+        <span>{snapshot.scenes.length} {snapshot.scenes.length === 1 ? "scene" : "scenes"} · {snapshot.actors.length} {snapshot.actors.length === 1 ? "actor" : "actors"} · {snapshot.assets.length} {snapshot.assets.length === 1 ? "asset" : "assets"}</span>
+      </div>
+    </header>
+    <p>Keep your map, tokens, characters and artwork in a private campaign file. The guide, chat, dice history and profile stay in this tab.</p>
+    <p>After signing in, import the file under <strong>Manage → Archives</strong> or when you set up your first campaign.</p>
     <button type="button" className="primary-button wide" disabled={busy || dirty} onClick={() => void save()}>
       {busy ? <RefreshCw size={16} className="spin"/> : <Download size={16}/>}
       {busy ? "Packing artwork…" : "Download campaign"}</button>
