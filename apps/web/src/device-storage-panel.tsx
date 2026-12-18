@@ -54,6 +54,10 @@ export function DeviceStoragePanel({ seat, apiBase, campaignName }: Props) {
     setNotice("");
     try {
       clearDeviceGroup(group);
+      // Native storage notifications only reach other tabs. Update this tab's open tools too.
+      for (const { key } of group.copies) {
+        window.dispatchEvent(new StorageEvent("storage", { key, newValue: null, storageArea: localStorage }));
+      }
       setReview(undefined);
       refresh();
       setNotice(deviceCategories[group.category] + " cleared. Reload open tables before editing again.");

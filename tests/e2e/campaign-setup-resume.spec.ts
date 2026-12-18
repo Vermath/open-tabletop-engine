@@ -23,6 +23,8 @@ async function openCampaignDraft(page: Page) {
 }
 
 test("campaign setup survives reload and sign-out without crossing users", async ({ page }) => {
+  // Includes three logins and a cold load of each campaign and account panel.
+  test.setTimeout(90_000);
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
   await expectEmberTable(page);
