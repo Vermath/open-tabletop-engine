@@ -121,6 +121,7 @@ for (const viewport of viewportCases) {
     });
 
     test(`demo GM can reach core tabletop rails on a ${viewport.label} viewport`, async ({ page }) => {
+      test.slow(); // Map, chat, prep, token movement, deletion and a second account.
       await page.goto("/");
 
       await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
@@ -239,6 +240,7 @@ for (const viewport of viewportCases) {
       await page.getByRole("region", { name: "Manage workspace panel" }).getByRole("button", { name: "Close", exact: true }).click();
       await expect(page.locator(".topbar")).toContainText("The Ember Vault");
       await page.reload();
+      await expectEmberTable(page);
       await expect(page.locator(".topbar")).toContainText("The Ember Vault");
       await expect(page.getByRole("heading", { name: "No campaign" })).toHaveCount(0);
     });
