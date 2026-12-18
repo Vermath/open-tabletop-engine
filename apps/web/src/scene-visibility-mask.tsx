@@ -1,7 +1,7 @@
 import { visionSenseBypassesAmbientDarkness } from "@open-tabletop/core";
 import type { Scene, VisionSnapshot } from "@open-tabletop/core";
 import { memo, useId } from "react";
-import { polygonPoints as points } from "./board-layers.js";
+import { FogChangeOverlay, polygonPoints as points } from "./board-layers.js";
 import { RememberedMap, type RememberedGround } from "./scene-memory-view.js";
 
 /** SVG composition matches isPointVisibleInSceneVision without exposing unlit map pixels. */
@@ -54,5 +54,7 @@ export const DynamicVisibilityMask = memo(function DynamicVisibilityMask({ scene
       <rect {...bounds} fill="#05080c" />
       {ground && <RememberedMap id={"memory-" + id} width={scene.width} height={scene.height} ground={ground} art={art} />}
     </g>
+    {!dynamic && vision.fogActive && <FogChangeOverlay key={scene.id} width={scene.width} height={scene.height}
+      maskId={fogMaskId} revealed={[...sight, ...revealed]} hidden={hidden} />}
   </svg>;
 });
