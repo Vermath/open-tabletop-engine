@@ -1,6 +1,5 @@
 import { adapterDefaults, afterImportPreview, emptyImportDraft, importEntry, importKinds, queueImportEntry, storedImportDraft, validImportDraft } from "./content-import-draft.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
-import { useDraftDiscard } from "./editor-draft-discard.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 import { EmptyState } from "./workspace-states.js";
 import { foundryAdapterId, type ContentImportBatch, type ContentImportEntityKind, type ContentImportSource, type MapAsset, type Scene } from "@open-tabletop/core";
 import { Boxes, Check, ChevronDown, ChevronRight, Download, Eye, FileText, Image as ImageIcon, MapPin, Plus, RefreshCw, RotateCcw, Trash2, Upload, X } from "lucide-react";
@@ -62,7 +61,6 @@ export function ContentImportPanel(props: {
   const [importSelections, setImportSelections] = useState<Record<string, string[]>>({});
   const [draft, setDraft, device] = useDeviceDraft(props.draftKey, emptyImportDraft, validImportDraft, storedImportDraft);
   const emptyQueue = { ...draft, queued: [] };
-  const removal = useDraftDiscard(device, draft, emptyQueue);
   const { kind, name, body, queued: draftEntities, adapter: adapterPresetId, sourceName: adapterSourceName, config: adapterConfig } = draft;
   const change = (values: Partial<typeof draft>) => setDraft((previous) => ({ ...previous, ...values }));
   const [worldOpen, setWorldOpen] = useState(false);
@@ -164,7 +162,7 @@ export function ContentImportPanel(props: {
     change(adapterDefaults(id));
   }
   function removeQueuedEntry(index: number) {
-    if (draftEntities.length === 1 && !storedImportDraft(emptyQueue)) removal.discard();
+    if (draftEntities.length === 1 && !storedImportDraft(emptyQueue)) device.discard(emptyQueue);
     else change({ queued: draftEntities.filter((_, position) => position !== index) });
   }
   function setAssetSelected(assetId: string, selected: boolean) {
@@ -610,7 +608,7 @@ export function ContentImportPanel(props: {
             }}
           >
         {props.draftKey && <div className="admin-actions">
-          {removal.notice ?? <DeviceDraftNotice status={device.status} />}
+          {device.notice}
           <small>Text drafts stay on this device. Reattach files and re-enter source URLs after reopening.</small>
         </div>}
         <section className="operator-section compact" aria-label="Content import adapter setup">

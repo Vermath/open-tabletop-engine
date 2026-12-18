@@ -20,7 +20,7 @@ test("the soundboard keeps a draft on failed Back and retries cleanup without re
   await blockNextDraftRemoval(page, "audio-cue");
   await button(panel, "Back to cues").click();
   await expect(name).toHaveValue("Unfinished music");
-  await expect(panel).toContainText("Could not update the draft on this device");
+  await expect(panel).toContainText("Couldn’t remove the draft from this device");
   expect(await stored()).toContain("Unfinished music");
   await button(panel, "Back to cues").click();
   await expect(name).toHaveCount(0);

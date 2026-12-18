@@ -107,7 +107,7 @@ it("warns about unavailable storage and quota without making the editor unusable
 it("shows a restored device value without publishing or writing on first render", () => {
   function Editor() {
     const [value, , device] = useDeviceDraft(key, "", valid);
-    return <><span>{value}</span><DeviceDraftNotice status={device.status} /></>;
+    return <><span>{value}</span>{device.notice}</>;
   }
   writeLocalDraft(key, "Pending");
   const before = values.get(key);

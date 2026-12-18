@@ -8,7 +8,6 @@ import type { CampaignMemberInfo } from "./api.js";
 import { cueInput, playlistInput, saveAudioDesk, useAudioEdit, type AudioEdit, type LibraryChange } from "./audio-edit-draft.js";
 import { useDevicePreference } from "./device-preference.js";
 import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "./table-seat.js";
-import { DeviceDraftNotice } from "./use-device-draft.js";
 import {
   allSounds, audioCommand, audioKinds, cueDetails, cueFromPlayback, isCue, isPlaylist, kindNames, maxLocalCues,
   maxPlaylists, maxSteps, playTrackCommand, previewCue, readAudioDesk, starterCues, type AudioDesk, type Playlist, type TableCue,
@@ -148,11 +147,11 @@ function CueEditor({ controller, editor, cue, save, remove }: {
   </div>;
 }
 
-function EditNotice({ editor }: { editor: Pick<AudioEdit<TableCue>, "changed" | "status" | "full"> }) {
+function EditNotice({ editor }: { editor: Pick<AudioEdit<TableCue>, "changed" | "notice" | "full"> }) {
   return <>
     {editor.full ? <small role="alert">This library is full. Remove a saved entry before adding another.</small> :
       editor.changed && <small role="alert">The original changed on this device. Save a copy to keep your edits.</small>}
-    <DeviceDraftNotice status={editor.status} />
+    {editor.notice}
   </>;
 }
 

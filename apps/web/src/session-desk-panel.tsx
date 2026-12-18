@@ -14,7 +14,7 @@ import { mutationReceipt } from "./shared-mutation.js";
 import { validSessionPlan, type DeviceSessionPlan } from "./session-plan-draft.js";
 import { deviceTimeZone } from "./table-schedule-time.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 
 export { sessionReportAllowed } from "./session-report.js";
@@ -553,7 +553,7 @@ export function SessionEditor(props: {
         {props.onCheck && <button type="button" className="ghost-button" aria-haspopup="dialog" disabled={props.busy}
           onClick={() => props.onCheck?.(validActivateSceneId, dirty)}><ClipboardCheck size={15} aria-hidden="true" /> Check table</button>}
       </div>
-      <DeviceDraftNotice status={device.status} />
+      {device.notice}
       {zoneChanged && <div className="lore-load-state error editor-conflict" role="alert">
         <span>This draft used {local.timeZone}. Review the time before saving in {timeZone}.</span>
         <button className="ghost-button small" type="button" disabled={props.busy} onClick={() => setDraft((current) => current, true)}>

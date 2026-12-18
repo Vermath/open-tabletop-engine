@@ -99,14 +99,30 @@ export function useDeviceDraft<T>(key: string | undefined, initial: Initial<T>, 
  * original conflict checks even while that editor's module is loading. */
 export function useDraftEditor<T>(editor: ReturnType<typeof createDeviceDraft<T>>) {
   const snapshot = useSyncExternalStore(editor.subscribe, editor.snapshot, editor.snapshot);
-  const device = useMemo(() => ({
-    status: snapshot.status,
-    restored: isRestored(snapshot),
-    hasStoredCopy: () => editor.hasStoredCopy(snapshot),
-    reset: (next: T) => editor.reset(next, snapshot),
-    discard: (next: T) => editor.discard(next, snapshot),
-  }), [editor, snapshot]);
+  const device = useMemo(() => {
+    const failure = snapshot.blockedRemoval && removalNotice(snapshot.blockedRemoval.action, snapshot.status);
+    return {
+      status: snapshot.status,
+      restored: isRestored(snapshot),
+      removalNotice: failure,
+      notice: failure ?? <DeviceDraftNotice status={snapshot.status} />,
+      hasStoredCopy: () => editor.hasStoredCopy(snapshot),
+      reset: (next: T) => editor.reset(next, snapshot),
+      discard: (next: T) => editor.discard(next, snapshot),
+    };
+  }, [editor, snapshot]);
   return [snapshot.value, editor.setValue, device] as const;
+}
+
+function removalNotice(action: Removal, status: DeviceDraftStatus) {
+  if (action === "cleanup") return <small role="alert" className="creator-error">
+    A draft may still be on this device. Review it before submitting again.
+  </small>;
+  return <small role="alert" className="creator-error">
+    {status === "conflict"
+      ? "Couldn’t discard the draft because the device copy changed. Copy your edits before reloading to review the other version."
+      : "Couldn’t remove the draft from this device. Your edits are still here. Check browser storage and try again."}
+  </small>;
 }
 
 export function DeviceDraftNotice({ status }: { status: DeviceDraftStatus }) {

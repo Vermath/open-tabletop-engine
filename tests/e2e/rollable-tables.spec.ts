@@ -316,7 +316,7 @@ test("an unfinished table edit stays on this device and never replaces another G
     // A blocked local erase must not replace the writing in the open editor.
     await blockNextDraftRemoval(page, "table", id);
     await button("Load latest table").click();
-    await expect(panel.getByRole("alert")).toContainText("Could not update the draft on this device");
+    await expect(panel.getByRole("alert")).toContainText("Couldn’t remove the draft from this device");
     await expect(result).toHaveValue("An old coin");
     await button("Load latest table").click();
     await expect(panel.getByLabel("Table name")).toHaveValue(name + " revised");

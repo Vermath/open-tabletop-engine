@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import { apiDelete, apiPatch, apiPost, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { campaignSettingsKey, campaignTextDraft, editCampaignSettings, validCampaignText, type CampaignSettingsDraft, type CampaignSettingsEdits } from "./campaign-settings-draft.js";
 import { activeTableSeat } from "./table-seat.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 import type { InspectorTab } from "./workspace-navigation.js";
 import { DemoCopyCard } from "./demo-copy-card.js";
 import { LibraryCopyControl } from "./library-copy-control.js";
@@ -203,7 +203,7 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
             <option value="public">Public</option>
           </select>
         </label>}
-        {draftKey && <DeviceDraftNotice status={device.status} />}
+        {draftKey && device.notice}
         {stale && <>
           <div role="alert" className="account-summary">
             Campaign settings changed. Review the latest version before saving.

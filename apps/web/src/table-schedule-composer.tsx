@@ -3,7 +3,7 @@ import { CalendarDays, Plus, X } from "lucide-react";
 import { useId, useMemo } from "react";
 import type { CampaignSessionInfo } from "./api.js";
 import { deviceTimeZone, localDay, localMinute, localTime, matchingInstants, timeZones, weekLater } from "./table-schedule-time.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 
 interface Option { local: string; instant?: string }
 interface DateDraft { revision: string; label: string; duration: string; zone: string; options: Option[] }
@@ -77,7 +77,7 @@ export function ScheduleComposer({ session, now, draftKey, busy, onSend, onClose
     }}>
       <div className="table-tools-stack">
         <p>Share one time for RSVPs or several to ask when people can play. Only the public name and times go to the table.</p>
-        <DeviceDraftNotice status={device.status} />
+        {device.notice}
         <label>Public name<input value={label} required maxLength={60} disabled={busy} onChange={(event) => setDraft({ ...draft, label: event.target.value })} /></label>
         <div className="table-date-settings">
           <label>Time zone<select value={zone} disabled={busy} onChange={(event) => {

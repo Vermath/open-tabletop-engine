@@ -12,7 +12,7 @@ import {
 } from "./dice-macro-state.js";
 import { activeHotbarPage, hotbarPagePrefix, readHotbar, writeHotbar, type HotbarPage } from "./personal-hotbar-state.js";
 import { errorMessage } from "./sheet-format.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 import "./dice-macro.css";
 
 interface PanelProps {
@@ -223,7 +223,7 @@ export function DiceMacroPanel(props: PanelProps) {
             await props.onInvite!(current, prompt);
             props.onClose();
           })} />}
-        {screen.kind === "edit" && !draftMissing && <DeviceDraftNotice status={device.status} />}
+        {screen.kind === "edit" && !draftMissing && device.notice}
         {screen.kind === "edit" && <DiceMacroEditor {...props} screen={screen} edits={edits} onChange={(values) => { setEdits(values); setDraftMissing(false); setDiscard(undefined); setError(""); }}
           onSave={(update) => void act(async () => {
             await props.onSave(update);

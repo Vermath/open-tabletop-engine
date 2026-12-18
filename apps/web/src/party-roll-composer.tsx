@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { apiGet } from "./api.js";
 import { emptyPartyRoll, partyRollDraft, partyRules, reviewedRecipient, reviewPartyRoll, type PartyRollDraft } from "./party-roll-state.js";
 import { errorMessage } from "./sheet-format.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 
 interface Props {
   draftKey?: string;
@@ -94,6 +94,6 @@ export function PartyRollComposer({ draftKey, path, busy, onSend }: Props) {
       {draft.key && <button type="button" className="ghost-button small" disabled={busy}
         onClick={() => device.discard(emptyPartyRoll())}>Discard draft</button>}
     </div>
-    <DeviceDraftNotice status={device.status} />
+    {device.notice}
   </form>;
 }

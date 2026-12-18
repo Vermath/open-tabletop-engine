@@ -1,10 +1,9 @@
 import type { Token } from "@open-tabletop/core";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CampaignMemberInfo } from "./api.js";
-import { useDraftDiscard } from "./editor-draft-discard.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
 import type { UpdateInspector } from "./token-inspector-state.js";
-import { createDeviceDraft, DeviceDraftNotice, keepSavedDraft, useDraftEditor } from "./use-device-draft.js";
+import { createDeviceDraft, keepSavedDraft, useDraftEditor } from "./use-device-draft.js";
 
 const sharedLimit = 2_000;
 const draftLimit = 20_000;
@@ -79,7 +78,6 @@ export function TokenNotesEditor({ token, canEdit, seat, drafts, demo, update }:
   const key = canEdit && !demo ? tokenNotesKey(seat, token) : undefined;
   const editor = useMemo(() => openTokenNotes(key, drafts), [key, drafts]);
   const [draft, setDraft, device] = useDraftEditor(editor);
-  const removal = useDraftDiscard(device, draft, undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
@@ -122,7 +120,7 @@ export function TokenNotesEditor({ token, canEdit, seat, drafts, demo, update }:
       disabled={!canEdit} readOnly={busy} value={text} onChange={event => edit(event.target.value)} />
     <small id={hint}>{demo ? "Only in this demo tab." : "Table members who can see this token can read its saved notes. Notes stay off the projector. For private writing, use Journal → My notes."}</small>
     {canEdit && <>
-      {removal.notice ?? <DeviceDraftNotice status={device.status} />}
+      {device.notice}
       {over > 0 && <small role="alert" className="creator-error">Remove {over.toLocaleString()} {over === 1 ? "character" : "characters"} to save on the token. The limit is 2,000 characters.</small>}
       {error && <small role="alert" className="creator-error">{error}</small>}
       {draft && stale && <div className="token-note-review">
@@ -136,7 +134,7 @@ export function TokenNotesEditor({ token, canEdit, seat, drafts, demo, update }:
             onClick={() => void save()}>{busy ? "Saving…" : text.trim() ? "Save token notes" : "Clear token notes"}</button>}
         <button type="button" className="ghost-button" disabled={busy}
           onClick={() => {
-            if (!removal.discard()) return;
+            if (!device.discard(undefined)) return;
             setError("");
             input.current?.focus();
           }}>

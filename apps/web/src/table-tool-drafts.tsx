@@ -1,7 +1,7 @@
 import type { TableClock } from "@open-tabletop/api-contracts";
 import { localDraftKeyForSeat } from "./table-seat.js";
 import type { TableToolControls } from "./table-tools-common.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 
 type ActivityKind = "table-poll" | "table-timer" | "table-clock";
 
@@ -23,7 +23,7 @@ export function useTableDraft<T extends object>(key: string | undefined, initial
     },
     reset,
     notice: <>
-      <DeviceDraftNotice status={device.status} />
+      {device.notice}
       {saved && <button type="button" disabled={busy} className="ghost-button" onClick={() => {
         if (!busy && device.discard(undefined)) afterDiscard?.();
       }}>Discard draft</button>}

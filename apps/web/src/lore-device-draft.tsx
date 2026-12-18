@@ -2,10 +2,9 @@ import type { PermissionName, Visibility } from "@open-tabletop/core";
 import { useState } from "react";
 import type { CampaignMemberInfo } from "./api.js";
 import { DraftPersistenceNotice } from "./draft-persistence-notice.js";
-import { useDraftDiscard } from "./editor-draft-discard.js";
 import { inspectLocalDraft, removeLocalDraft } from "./local-draft-storage.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 import { loreCreateAttempt, validCreateRevision, type RecoverableCreate } from "./lore-create-attempt.js";
 
 type LoreSubject = "Journal" | "Journal edit" | "Handout";
@@ -51,7 +50,6 @@ export function useLoreDraft<T extends Audience>(options: LoreOptions<T>) {
   const key = localDraftKeyForSeat(kind, canReadPrivate ? member : undefined, ...(recordId ? [recordId] : []));
   const [local, setLocal, device] = useDeviceDraft<RecoverableCreate<T> | undefined>(
     key, undefined, (value): value is RecoverableCreate<T> => !!read(value) && validCreateRevision(value));
-  const removal = useDraftDiscard(device, local, undefined);
   const creation = loreCreateAttempt<T>(local, initial, setLocal, subject === "Handout" && recordId === "new", busy);
   const [dismissed, setDismissed] = useState("");
   const prior = key && !local && device.status === "idle" && dismissed !== key ? legacyDraft(options) : undefined;
@@ -73,14 +71,14 @@ export function useLoreDraft<T extends Audience>(options: LoreOptions<T>) {
       <button type="button" className="ghost-button" disabled={busy} onClick={recover}>Recover for review</button>
       <button type="button" className="ghost-button" disabled={busy} onClick={() => setDismissed(key!)}>Skip for now</button>
     </div>
-  </details> : status === "conflict" ? <DeviceDraftNotice status={status} />
+  </details> : status === "conflict" ? device.notice
     : <DraftPersistenceNotice subject={subject} status={status} />;
   return {
     draft: local ?? initial,
     touched: !!local,
     showEditor: !!prior || !!local,
     creation,
-    notice: <>{removal.notice ?? notice}{creation.notice}</>,
+    notice: <>{device.removalNotice ?? notice}{creation.notice}</>,
     update(edit: (current: T) => T) {
       if (busy || creation.pending) return;
       setLocal((current) => {
@@ -91,6 +89,6 @@ export function useLoreDraft<T extends Audience>(options: LoreOptions<T>) {
       });
     },
     reset: () => device.reset(undefined),
-    discard: removal.discard,
+    discard: () => device.discard(undefined),
   };
 }

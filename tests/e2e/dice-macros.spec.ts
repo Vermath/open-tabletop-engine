@@ -64,7 +64,7 @@ test("repair preserves the original file and a missing draft cannot close a macr
   await button(page, "Back to macros").click();
   await button(page, "Discard").click();
   await expect(title).toHaveValue("Retry discard");
-  await expect(form).toContainText("Could not update the draft on this device");
+  await expect(form).toContainText("Couldn’t remove the draft from this device");
   await button(page, "Discard").click();
   await button(page, "New macro").click();
   await expect(title).toHaveValue("");

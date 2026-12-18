@@ -12,7 +12,6 @@ import { TablePreview } from "./rollable-table-preview.js";
 import { tableStarters } from "./rollable-table-starters.js";
 import { errorMessage } from "./sheet-format.js";
 import { downloadPreset, maxPresetBytes, readPresetFile } from "./tabular-preset.js";
-import { DeviceDraftNotice } from "./use-device-draft.js";
 import "./rollable-table-editor.css";
 
 interface EditorProps {
@@ -201,7 +200,7 @@ export default function TableEditor({ active, readOnly, draftKey, source, links,
           <div className="rollable-scroll rollable-edit">
             {results ? <>
               {device.status !== "idle" && <div className="rollable-hint">
-                <DeviceDraftNotice status={device.status} />
+                {device.notice}
                 {!pending && device.status !== "conflict" && <button type="button" className="ghost-button" onClick={() => { if (device.discard()) close(); }}>Discard draft</button>}
               </div>}
               {undo && <div className="rollable-hint" role="status">Draft updated<button type="button" className="ghost-button" onClick={() => {

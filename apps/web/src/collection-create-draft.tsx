@@ -84,7 +84,7 @@ export function useCollectionDraft<T extends object>(scope: string | undefined, 
   const editing = isEdit<T>(value);
   const draft = pending || editing ? value.input : value;
   return {
-    draft, pending, status: device.status, stale: editing && value.expectedUpdatedAt !== source?.updatedAt,
+    draft, pending, notice: device.notice, status: device.status, stale: editing && value.expectedUpdatedAt !== source?.updatedAt,
     setDraft: (next: T) => current.update(value, next),
     prepare: () => current.prepare(value),
     prepareEdit: () => current.prepareEdit(value),

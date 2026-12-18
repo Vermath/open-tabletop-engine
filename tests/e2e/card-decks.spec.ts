@@ -355,7 +355,7 @@ test("a GM resumes deck edits on reload and clears only confirmed saves or delet
     await expect(gm.button("Replace draft cards")).toBeEnabled();
     await blockNextClear();
     await gm.button("Discard draft").click();
-    await expect(gm.dialog.getByRole("alert")).toContainText("Could not update the draft on this device");
+    await expect(gm.dialog.getByRole("alert")).toContainText("Couldn’t remove the draft from this device");
     await expect(gm.dialog.getByRole("spinbutton", { name: "Copies" })).toHaveValue("");
     expect(await stored()).toMatchObject({ input: { contents: { cards: [{ ...card, text: newText, copies: 0 }] } } });
     await gm.button("Discard draft").click();

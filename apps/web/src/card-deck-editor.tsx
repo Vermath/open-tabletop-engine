@@ -8,7 +8,6 @@ import { CardPresetExport, CardPresetImport } from "./card-deck-import.js";
 import { maxCards, validCard } from "./card-deck-preset.js";
 import { storyCards } from "./card-deck-stories.js";
 import { CreateRecovery, useCollectionDraft } from "./collection-create-draft.js";
-import { DeviceDraftNotice } from "./use-device-draft.js";
 
 const backNames: Record<CardBack, string> = { indigo: "Indigo", crimson: "Crimson", jade: "Jade", slate: "Slate" };
 const emptyCard: CustomCard = { name: "", symbol: "star", copies: 1 };
@@ -160,7 +159,7 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
       <fieldset className="deck-flow" disabled={busy || deleting || pending}>
         <label>Deck name<input type="text" readOnly={readOnly} value={name} onChange={(event) => update({ name: event.target.value })} maxLength={80} required /></label>
         {device.status !== "idle" && <div className="deck-line">
-          <DeviceDraftNotice status={device.status} />
+          {device.notice}
           {source && (readOnly || device.status === "failed") && <button className="ghost-button" type="button"
             onClick={() => downloadBlob("card-deck-draft.json", new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" }))}>Download draft JSON</button>}
           {!pending && !conflict && <button className="ghost-button" type="button" onClick={() => { if (device.discard()) cancel(); }}>Discard draft</button>}

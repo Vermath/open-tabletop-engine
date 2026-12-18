@@ -2,8 +2,7 @@ import type { Encounter } from "@open-tabletop/core";
 import { useMemo, useState } from "react";
 import { plainBuilderText } from "./builder-device-draft.js";
 import { loreCreateAttempt as recoverableCreateAttempt, validCreateRevision, type RecoverableCreate } from "./lore-create-attempt.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
-import { useDraftDiscard } from "./editor-draft-discard.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 
 export interface EncounterFields {
   name: string;
@@ -57,7 +56,6 @@ export function useEncounterDraft(options: {
   const { draftKey, actorIds, threats, catalogReady, saved, busy, canSave } = options;
   const [local, setLocal, device] = useDeviceDraft<EncounterDraft | undefined>(draftKey, undefined, validEncounterDraft,
     (value) => validEncounterDraft(value) ? value : undefined);
-  const removal = useDraftDiscard(device, local, undefined);
   const [reviewed, setReviewed] = useState(!local);
   const [confirming, setConfirming] = useState(false);
   const [edit, setEdit] = useState<EncounterFields>();
@@ -97,10 +95,10 @@ export function useEncounterDraft(options: {
     <span>Unavailable choices · {missingActors} party {missingActors === 1 ? "member" : "members"} and {missingThreats} threat {missingThreats === 1 ? "type" : "types"}. Check the roster before continuing.</span>;
   const recovery = confirming ? <div className="encounter-draft" role="group" aria-label="Discard encounter draft">
     <span>Discard this unsaved composition on this device? Saved encounters stay at the table.</span>
-    {removal.notice}
+    {device.removalNotice}
     <button type="button" className="ghost-button small" onClick={() => setConfirming(false)}>Keep draft</button>
     <button type="button" className="danger-button small" disabled={busy} onClick={() => {
-      if (!removal.discard()) return;
+      if (!device.discard(undefined)) return;
       setReviewed(true);
       setConfirming(false);
     }}>Confirm discard</button>
@@ -115,7 +113,7 @@ export function useEncounterDraft(options: {
   const notice = exceeds ? <small role="alert">Select up to 100 party members and 100 threat types.</small>
     : !saved && draftKey && !review && !confirming && (local && !validEncounterDraft(local)
       ? <small role="status">Autosave paused. Use plain text without links.</small>
-      : <DeviceDraftNotice status={device.status} />);
+      : device.notice);
   return { fields, locked, open, change, recovery, discard, notice, creating, hasLocal: !!local,
     ready: catalogReady && !confirming && !review && !missing && !exceeds };
 }

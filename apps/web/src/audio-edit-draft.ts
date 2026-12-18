@@ -75,7 +75,7 @@ export function useAudioEdit<T extends Named>(key: string | undefined, check: In
   const changed = originalChanged(base, current);
   return {
     value: draft?.value ?? opened, status: cleanup ? "idle" as const : device.status, begin, changed, cleanup,
-    draftKey: draft ? key : undefined,
+    notice: cleanup ? null : device.notice, draftKey: draft ? key : undefined,
     full: (!base || changed) && current.length >= limit,
     update(value: T) {
       if (completed) setCompleted(undefined);

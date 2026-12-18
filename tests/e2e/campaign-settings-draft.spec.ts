@@ -57,7 +57,7 @@ test("two browsers keep unpublished campaign text separate and review a remote c
     await expect(first.save).toBeDisabled();
     await blockNextDraftRemoval(page, "campaign-settings");
     await page.getByRole("button", { name: "Discard draft and load latest" }).click();
-    await expect(page.getByText(/Could not update the draft on this device/)).toBeVisible();
+    await expect(page.getByText(/Couldn’t remove the draft from this device/)).toBeVisible();
     await expect(first.name).toHaveValue(name);
     await expect(first.save).toBeDisabled();
     await first.keep.click();

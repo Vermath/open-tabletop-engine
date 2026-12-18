@@ -6,7 +6,7 @@ import { downloadSessionCalendar } from "./table-schedule-calendar.js";
 import { deviceTimeZone, durationLabel, localDay, localTime } from "./table-schedule-time.js";
 import { nextSharedDate } from "./table-tools-state.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
-import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 import "./table-schedule.css";
 
 const choices: ScheduleAnswer[] = ["yes", "maybe", "no"];
@@ -73,7 +73,7 @@ function MyReply({ schedule, busy, send, now, seat }: Pick<TableToolControls, "b
   return <div className="table-tools-stack">
     <DateHeading schedule={schedule} />
     {!closed && <p>GMs see your name and reply. Other members see totals.</p>}
-    <DeviceDraftNotice status={device.status} />
+    {device.notice}
     {!closed && !confirmed && <div className="table-tools-buttons">
       {(["yes", "no"] as const).map((choice) => <button key={choice} type="button" className="ghost-button" disabled={disabled}
         onClick={() => setDraft({ revision, answers: times.map(() => choice) })}>{titles[choice]} to all</button>)}

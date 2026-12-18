@@ -1,6 +1,5 @@
 import type { Scene } from "@open-tabletop/core";
 import { useState } from "react";
-import { useDraftDiscard } from "../editor-draft-discard.js";
 import { createDeviceDraft, useDraftEditor } from "../use-device-draft.js";
 import { geometryDraft, recoverGeometry, validGeometryDraft, type GeometryDraft } from "./draft.js";
 import type { Change, Geometry, Selection } from "./edit.js";
@@ -30,7 +29,6 @@ export type GeometryEditor = ReturnType<typeof openGeometryDraft>;
 export function useGeometryHistory(scene: Scene, selection?: Selection, key?: string, incoming?: GeometryEditor) {
   const [editor] = useState(() => incoming && incoming.key === key ? incoming : openGeometryDraft(key));
   const [draft, save, device] = useDraftEditor(editor);
-  const removal = useDraftDiscard(device, draft, null);
   const [history, set] = useState<History>(() => {
     const { base, local, blocked } = recoverGeometry(scene, draft);
     return { ...start(base, selection, local), blocked };
@@ -54,7 +52,7 @@ export function useGeometryHistory(scene: Scene, selection?: Selection, key?: st
     status: history.unsafe ? "failed" as const : device.status,
     hasStoredCopy: () => !history.unsafe && device.hasStoredCopy(),
     clear: () => device.reset(null),
-    discard: removal.discard, notice: removal.notice,
+    discard: () => device.discard(null), notice: device.removalNotice,
     commit: (change: Change) => record({ base, edits: [...edits.slice(-47), change], redo: [] }),
     undo: () => record({ base, edits: edits.slice(0, -1), redo: [...redo, current] }),
     restore: () => record({ base, edits: [...edits, redo.at(-1)!], redo: redo.slice(0, -1) }),
@@ -62,7 +60,7 @@ export function useGeometryHistory(scene: Scene, selection?: Selection, key?: st
       if (local) record(start(scene, undefined, local));
       else {
         // Replace the undo stack only after the reviewed draft is gone.
-        if (!removal.discard()) return false;
+        if (!device.discard(null)) return false;
         set(start(scene));
       }
       return true;
