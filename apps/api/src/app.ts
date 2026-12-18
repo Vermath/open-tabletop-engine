@@ -62,6 +62,8 @@ import {
   redactedActorPayload,
   actorPayloadForUser,
   visibleItemsForUser,
+  listedItemForUser,
+  inventoryEventForUser,
   canReadItemPrivateData,
   canReadItemPrivateDataById,
   itemPayloadForUser,
@@ -5578,8 +5580,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const allowed = requireCampaignPermission(store, reply, request.headers, item.campaignId, "actor.read");
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
-    if (!visibleItemsForUser(store, userId, item.campaignId).some((candidate) => candidate.id === item.id)) return notFound(reply, "Item not found");
-    return itemPayloadForUser(store, userId, item);
+    return listedItemForUser(store, userId, item) ?? notFound(reply, "Item not found");
   });
 
   app.patch<{ Params: { itemId: string }; Body: ItemPatchBody }>("/api/v1/items/:itemId", async (request, reply) => {
@@ -20354,13 +20355,7 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
     if (canReadActorPrivateData(store, userId, actor.campaignId, actor)) return event;
     return redactedRealtimeEvent(event, redactedActorPayload(actor));
   }
-  if (event.type.startsWith("item.")) {
-    if (!canCampaign(store, userId, event.campaignId, "actor.read")) return undefined;
-    const payload = isRecord(event.payload) ? (event.payload as unknown as Item) : undefined;
-    const item = store.state.items.find((candidate) => candidate.id === event.targetId && candidate.campaignId === event.campaignId) ?? payload;
-    if (!item || !visibleItemsForUser(store, userId, event.campaignId).some((candidate) => candidate.id === item.id)) return undefined;
-    return redactedRealtimeEvent(event, itemPayloadForUser(store, userId, item));
-  }
+  if (event.type.startsWith("item.")) return inventoryEventForUser(store, userId, event);
   if (event.type.startsWith("encounter.")) {
     const payload = isRecord(event.payload) ? (event.payload as unknown as Encounter & { previouslyActive?: boolean }) : undefined;
     const encounter = store.state.encounters.find((item) => item.id === event.targetId && item.campaignId === event.campaignId) ?? payload;

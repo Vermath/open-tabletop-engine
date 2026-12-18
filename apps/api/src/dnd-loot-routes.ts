@@ -1,4 +1,9 @@
-import { canCampaign, canUpdateActorForUser, actorPayloadForUser } from "./campaign-record-access.js";
+import {
+  canCampaign,
+  canUpdateActorForUser,
+  actorPayloadForUser,
+  itemPayloadForUser,
+} from "./campaign-record-access.js";
 import { normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { badRequest, forbidden, notFound, conflict } from "./route-errors.js";
 import { requireExpectedRevision } from "./resource-revision.js";
@@ -89,7 +94,7 @@ export function registerDndLootRoutes(app: FastifyInstance, dependencies: LootRo
       const stashRevision = requireInventoryRevision(
         reply,
         "item",
-        stash,
+        itemPayloadForUser(store, userId, stash),
         request.body?.expectedStashUpdatedAt,
         "Party stash",
       );
@@ -237,7 +242,7 @@ export function registerDndLootRoutes(app: FastifyInstance, dependencies: LootRo
       const itemRevision = requireInventoryRevision(
         reply,
         "item",
-        item,
+        itemPayloadForUser(store, userId, item),
         request.body?.expectedUpdatedAt,
         "Loot item",
       );
@@ -245,7 +250,7 @@ export function registerDndLootRoutes(app: FastifyInstance, dependencies: LootRo
       const stashRevision = requireInventoryRevision(
         reply,
         "item",
-        stash,
+        itemPayloadForUser(store, userId, stash),
         request.body?.expectedStashUpdatedAt,
         "Party stash",
       );
@@ -325,7 +330,7 @@ export function registerDndLootRoutes(app: FastifyInstance, dependencies: LootRo
       const itemRevision = requireInventoryRevision(
         reply,
         "item",
-        item,
+        itemPayloadForUser(store, userId, item),
         request.body?.expectedUpdatedAt,
         "Loot item",
       );
@@ -333,7 +338,7 @@ export function registerDndLootRoutes(app: FastifyInstance, dependencies: LootRo
       const stashRevision = requireInventoryRevision(
         reply,
         "item",
-        stash,
+        itemPayloadForUser(store, userId, stash),
         request.body?.expectedStashUpdatedAt,
         "Party stash",
       );

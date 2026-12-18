@@ -5,6 +5,7 @@ import {
   type Actor,
   type ChatMessage,
   type DiceRoll,
+  type EngineEvent,
   type Encounter,
   type Handout,
   type Item,
@@ -13,6 +14,10 @@ import {
   type PermissionName,
   type Scene
 } from "@open-tabletop/core";
+import {
+  DND_5E_SRD_SYSTEM_ID, DND5E_LOOT_DATA_KEY, DND5E_MERCHANT_DATA_KEY, DND5E_PARTY_STASH_ITEM_TYPE
+} from "@open-tabletop/system-sdk";
+import { isRecord } from "./route-input.js";
 import type { StateStore } from "./store.js";
 import { seatFloors } from "./scene-levels.js";
 
@@ -85,6 +90,24 @@ export function actorPayloadForUser(store: StateStore, userId: string, actor: Ac
   return canReadActorPrivateData(store, userId, actor.campaignId, actor) ? actor : redactedActorPayload(actor);
 }
 
+// A public stash or shop can still contain private fields. Omit them from a
+// copy, including on older records with incomplete or unrecognized metadata.
+function sharedInventoryItem(item: Item, userId: string, canManage: boolean): Item {
+  if (canManage || item.systemId !== DND_5E_SRD_SYSTEM_ID) return item;
+  let data = item.data;
+  const merchant = data[DND5E_MERCHANT_DATA_KEY];
+  if (isRecord(merchant) && Object.hasOwn(merchant, "currency")) {
+    const { currency: _cash, ...publicMerchant } = merchant;
+    data = { ...data, [DND5E_MERCHANT_DATA_KEY]: publicMerchant };
+  }
+  const loot = data[DND5E_LOOT_DATA_KEY];
+  if (isRecord(loot) && Object.hasOwn(loot, "claimedByUserId") && loot.claimedByUserId !== userId) {
+    const { claimedByUserId: _claimant, ...publicLoot } = loot;
+    data = { ...data, [DND5E_LOOT_DATA_KEY]: publicLoot };
+  }
+  return data === item.data ? item : { ...item, data };
+}
+
 export function visibleItemsForUser(store: StateStore, userId: string, campaignId: string): Item[] {
   // Resolve each parent once. Keep dangling and cross-campaign attachments
   // out of listings even for callers with campaign-wide private access.
@@ -95,9 +118,39 @@ export function visibleItemsForUser(store: StateStore, userId: string, campaignI
       visibleActors.set(actor.id, allActors || actorGrantsPrivateRead(actor, userId));
     }
   }
-  return store.state.items.filter((item) =>
-    item.campaignId === campaignId && (!item.actorId || visibleActors.get(item.actorId) === true)
-  );
+  const canManage = canCampaign(store, userId, campaignId, "campaign.update");
+  const result: Item[] = [];
+  for (const item of store.state.items) {
+    if (item.campaignId !== campaignId || (item.actorId && !visibleActors.get(item.actorId))) continue;
+    result.push(sharedInventoryItem(item, userId, canManage));
+  }
+  return result;
+}
+
+/** Match the listing's parent check for one current item without building the whole inventory. */
+export function listedItemForUser(store: StateStore, userId: string, item: Item): Item | undefined {
+  if (item.actorId) {
+    const actor = store.state.actors.find((entry) => entry.id === item.actorId && entry.campaignId === item.campaignId);
+    if (!actor || !canReadActorPrivateData(store, userId, item.campaignId, actor)) return undefined;
+  }
+  return sharedInventoryItem(item, userId, canCampaign(store, userId, item.campaignId, "campaign.update"));
+}
+
+export function inventoryEventForUser(store: StateStore, userId: string, event: EngineEvent): EngineEvent | undefined {
+  if (!canCampaign(store, userId, event.campaignId, "actor.read")) return undefined;
+  const id = event.targetId ?? (isRecord(event.payload) ? event.payload.id : undefined);
+  const current = store.state.items.find((candidate) => candidate.id === id && candidate.campaignId === event.campaignId);
+  const payload = current && listedItemForUser(store, userId, current);
+  if (!payload) return undefined;
+  // A claim also advances its stash revision. The envelope on either event
+  // must not identify a claimant whose user ID was removed from the item.
+  const claimRelated = payload.systemId === DND_5E_SRD_SYSTEM_ID &&
+    (payload.type === DND5E_PARTY_STASH_ITEM_TYPE || isRecord(payload.data[DND5E_LOOT_DATA_KEY]));
+  if (claimRelated && event.actorUserId !== userId && !canCampaign(store, userId, event.campaignId, "campaign.update")) {
+    const { actorUserId: _actor, ...anonymous } = event;
+    return { ...anonymous, payload };
+  }
+  return { ...event, payload };
 }
 
 export function canReadItemPrivateData(store: StateStore, userId: string, campaignId: string, item: Item): boolean {
@@ -111,7 +164,7 @@ export function canReadItemPrivateDataById(store: StateStore, userId: string, ca
 
 export function itemPayloadForUser(store: StateStore, userId: string, item: Item, actorIds: Array<string | undefined> = [item.actorId]): Item & { redacted?: true } {
   const hiddenActor = actorIds.filter((actorId): actorId is string => typeof actorId === "string").some((actorId) => !canReadActorPrivateDataById(store, userId, item.campaignId, actorId));
-  if (!hiddenActor) return item;
+  if (!hiddenActor) return sharedInventoryItem(item, userId, canCampaign(store, userId, item.campaignId, "campaign.update"));
   return { ...item, name: "Redacted item", type: "redacted", data: {}, redacted: true };
 }
 
@@ -168,7 +221,9 @@ export function journalLinkTargetVisibleToUser(store: StateStore, userId: string
     const scene = store.state.scenes.find((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
     return Boolean(scene && canReadSceneRecord(store, userId, scene));
   }
-  return canCampaign(store, userId, campaignId, "actor.read") && visibleItemsForUser(store, userId, campaignId).some((candidate) => candidate.id === targetId);
+  if (!canCampaign(store, userId, campaignId, "actor.read")) return false;
+  const item = store.state.items.find((candidate) => candidate.id === targetId && candidate.campaignId === campaignId);
+  return Boolean(item && listedItemForUser(store, userId, item));
 }
 
 export function journalPayloadForUser(store: StateStore, userId: string, rawJournal: JournalEntry): JournalEntry {

@@ -3,6 +3,7 @@ import {
   canReadActorPrivateData,
   canUpdateActorForUser,
   actorPayloadForUser,
+  itemPayloadForUser,
 } from "./campaign-record-access.js";
 import { isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { badRequest, forbidden, notFound, conflict } from "./route-errors.js";
@@ -54,6 +55,7 @@ import { cloneRecord } from "./stable-json.js";
 import { broadcastActorUpdated, saveCampaignRecord } from "./campaign-record-write.js";
 import {
   activeInventoryUser,
+  inventoryOwnerForUser,
   dndInventoryActor,
   requireInventoryRevision,
   campaignDndPartyStash,
@@ -156,14 +158,12 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         targetType: "item",
         after: { name, capacityLb, updatedAt: stash.updatedAt },
       });
-      return reply
-        .code(201)
-        .send({
-          partyStash: stash,
-          summary: dnd5eInventorySummary({ kind: "party_stash", stashId: stash.id }, store.state.items, {
-            capacityLb,
-          }),
-        });
+      return reply.code(201).send({
+        partyStash: stash,
+        summary: dnd5eInventorySummary({ kind: "party_stash", stashId: stash.id }, store.state.items, {
+          capacityLb,
+        }),
+      });
     },
   );
 
@@ -214,14 +214,12 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
           tracksCurrency: Boolean(normalized.value.currency),
         },
       });
-      return reply
-        .code(201)
-        .send({
-          merchant,
-          warnings: normalized.value.currency
-            ? []
-            : ["Merchant liquidity is manual; purchases and sales will not track merchant cash"],
-        });
+      return reply.code(201).send({
+        merchant,
+        warnings: normalized.value.currency
+          ? []
+          : ["Merchant liquidity is manual; purchases and sales will not track merchant cash"],
+      });
     },
   );
 
@@ -246,7 +244,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       const merchantRevision = requireInventoryRevision(
         reply,
         "item",
-        merchant,
+        itemPayloadForUser(store, userId, merchant),
         request.body?.expectedUpdatedAt,
         "Merchant",
       );
@@ -319,7 +317,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       const itemRevision = requireInventoryRevision(
         reply,
         "item",
-        item,
+        itemPayloadForUser(store, userId, item),
         request.body?.expectedUpdatedAt,
         "Item",
       );
@@ -384,8 +382,8 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         }),
       );
       return {
-        item,
-        owner: ownerResource,
+        item: itemPayloadForUser(store, userId, item),
+        owner: inventoryOwnerForUser(store, userId, owner, ownerResource),
         summary: dnd5eInventorySummary(
           owner,
           store.state.items,
@@ -445,7 +443,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       const itemRevision = requireInventoryRevision(
         reply,
         "item",
-        item,
+        itemPayloadForUser(store, userId, item),
         request.body?.expectedUpdatedAt,
         "Item",
       );
@@ -530,9 +528,12 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       return {
         sourceOwner,
         destinationOwner,
-        movedItems: plan.movedItemIds.map((id) => store.state.items.find((candidate) => candidate.id === id)!),
-        source: sourceResource,
-        destination: destinationResource,
+        movedItems: plan.movedItemIds.map((id) => {
+          const moved = store.state.items.find((candidate) => candidate.id === id)!;
+          return itemPayloadForUser(store, userId, moved);
+        }),
+        source: inventoryOwnerForUser(store, userId, sourceOwner, sourceResource),
+        destination: inventoryOwnerForUser(store, userId, destinationOwner, destinationResource),
       };
     },
   );
@@ -570,7 +571,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       const weaponRevision = requireInventoryRevision(
         reply,
         "item",
-        weapon,
+        itemPayloadForUser(store, userId, weapon),
         request.body?.expectedUpdatedAt,
         "Weapon",
       );
@@ -578,7 +579,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       const ammunitionRevision = requireInventoryRevision(
         reply,
         "item",
-        ammunition,
+        itemPayloadForUser(store, userId, ammunition),
         request.body?.expectedAmmunitionUpdatedAt,
         "Ammunition",
       );
@@ -645,8 +646,8 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       );
       return {
         actor: actorPayloadForUser(store, userId, actor),
-        weapon,
-        ammunition,
+        weapon: itemPayloadForUser(store, userId, weapon),
+        ammunition: itemPayloadForUser(store, userId, ammunition),
         consumed: amount,
         remaining: currentQuantity - amount,
       };
@@ -679,7 +680,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       const merchantRevision = requireInventoryRevision(
         reply,
         "item",
-        merchant,
+        itemPayloadForUser(store, userId, merchant),
         request.body?.expectedMerchantUpdatedAt,
         "Merchant",
       );
@@ -796,15 +797,16 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
           payload: purchasedItem,
         }),
       );
+      const visibleActor = actorPayloadForUser(store, userId, actor);
       return {
-        actor: actorPayloadForUser(store, userId, actor),
-        merchant,
-        item: purchasedItem,
+        actor: visibleActor,
+        merchant: itemPayloadForUser(store, userId, merchant),
+        item: itemPayloadForUser(store, userId, purchasedItem),
         purchase: {
           quantity,
           unitPriceGp: catalogEntry.unitPriceGp,
           totalPriceGp: totalCopper / 100,
-          currency: actor.data.currency,
+          currency: visibleActor.data.currency,
         },
         warnings: merchantData.currency
           ? []
@@ -849,7 +851,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       const merchantRevision = requireInventoryRevision(
         reply,
         "item",
-        merchant,
+        itemPayloadForUser(store, userId, merchant),
         request.body?.expectedMerchantUpdatedAt,
         "Merchant",
       );
@@ -857,7 +859,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       const itemRevision = requireInventoryRevision(
         reply,
         "item",
-        item,
+        itemPayloadForUser(store, userId, item),
         request.body?.expectedItemUpdatedAt,
         "Item",
       );
@@ -959,11 +961,12 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
           payload: item,
         }),
       );
+      const visibleActor = actorPayloadForUser(store, userId, actor);
       return {
-        actor: actorPayloadForUser(store, userId, actor),
-        merchant,
-        item,
-        sale: { quantity, unitPriceGp, totalPriceGp: totalCopper / 100, currency: actor.data.currency },
+        actor: visibleActor,
+        merchant: itemPayloadForUser(store, userId, merchant),
+        item: itemPayloadForUser(store, userId, item),
+        sale: { quantity, unitPriceGp, totalPriceGp: totalCopper / 100, currency: visibleActor.data.currency },
         warnings: [
           ...(!merchantData.currency
             ? ["Merchant liquidity is manual; actor proceeds were still credited"]

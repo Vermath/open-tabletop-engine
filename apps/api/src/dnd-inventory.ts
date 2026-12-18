@@ -1,4 +1,10 @@
-import { canCampaign, canUpdateActorForUser, actorPayloadForUser } from "./campaign-record-access.js";
+import {
+  canCampaign,
+  canUpdateActorForUser,
+  actorPayloadForUser,
+  itemPayloadForUser,
+  visibleItemsForUser,
+} from "./campaign-record-access.js";
 import { isRecord, normalizeNonEmptyString } from "./route-input.js";
 import { requireExpectedRevision } from "./resource-revision.js";
 import type {
@@ -12,8 +18,6 @@ import type {
 import {
   DND_5E_SRD_SYSTEM_ID,
   DND5E_INVENTORY_METADATA_KEY,
-  DND5E_LOOT_DATA_KEY,
-  DND5E_MERCHANT_DATA_KEY,
   DND5E_PARTY_STASH_ITEM_TYPE,
   dnd5eAssertMerchantData,
   dnd5eCurrencyFromCopper,
@@ -141,6 +145,17 @@ export function canUpdateDndInventoryOwner(
   return canUpdateActorForUser(store, userId, resource as Actor);
 }
 
+export function inventoryOwnerForUser(
+  store: StateStore,
+  userId: string,
+  owner: Dnd5eInventoryOwnerRef,
+  resource: Actor | Item,
+) {
+  return owner.kind === "actor"
+    ? actorPayloadForUser(store, userId, resource as Actor)
+    : itemPayloadForUser(store, userId, resource as Item);
+}
+
 export function dndInventoryOwnerRevisionGuard(
   store: StateStore,
   reply: FastifyReply,
@@ -150,15 +165,13 @@ export function dndInventoryOwnerRevisionGuard(
   expectedUpdatedAt: unknown,
   label: string,
 ): true | FastifyReply {
-  return owner.kind === "actor"
-    ? requireInventoryRevision(
-        reply,
-        "actor",
-        actorPayloadForUser(store, userId, resource as Actor),
-        expectedUpdatedAt,
-        label,
-      )
-    : requireInventoryRevision(reply, "item", resource, expectedUpdatedAt, label);
+  return requireInventoryRevision(
+    reply,
+    owner.kind === "actor" ? "actor" : "item",
+    inventoryOwnerForUser(store, userId, owner, resource),
+    expectedUpdatedAt,
+    label,
+  );
 }
 
 /** The caller resolves and checks private access to the requested actor before listing. */
@@ -173,18 +186,10 @@ export function dndInventoryOverview(
   const stashData = stash ? dnd5ePartyStashData(stash) : undefined;
   const actorOwner = actor ? ({ kind: "actor", actorId: actor.id } as const) : undefined;
   const stashOwner = stash ? ({ kind: "party_stash", stashId: stash.id } as const) : undefined;
-  const actorItems = actorOwner ? dnd5eInventoryItemsForOwner(store.state.items, actorOwner) : [];
-  const stashItems = stashOwner ? dnd5eInventoryItemsForOwner(store.state.items, stashOwner) : [];
-  const lootItems = stashItems.filter((item) => Boolean(dnd5eLootData(item)));
-  const canManageCampaign = canCampaign(store, userId, campaignId, "campaign.update");
-  const merchants = campaignDndMerchants(store, campaignId).map((merchant) => {
-    const data = dnd5eMerchantData(merchant);
-    if (canManageCampaign || !data?.currency) return merchant;
-    return {
-      ...merchant,
-      data: { ...merchant.data, [DND5E_MERCHANT_DATA_KEY]: { ...data, currency: undefined } },
-    };
-  });
+  const items = visibleItemsForUser(store, userId, campaignId);
+  const actorItems = actorOwner ? dnd5eInventoryItemsForOwner(items, actorOwner) : [];
+  const stashItems = stashOwner ? dnd5eInventoryItemsForOwner(items, stashOwner) : [];
+  const merchants = campaignDndMerchants(store, campaignId);
   return {
     campaignId,
     campaignUpdatedAt: campaign?.updatedAt ?? "",
@@ -192,28 +197,20 @@ export function dndInventoryOverview(
     ...(actor && actorOwner
       ? {
           actor: actorPayloadForUser(store, userId, actor),
-          actorSummary: dnd5eInventorySummary(actorOwner, store.state.items, { actor }),
+          actorSummary: dnd5eInventorySummary(actorOwner, actorItems, { actor }),
         }
       : {}),
     ...(stash
       ? {
           partyStash: stash,
           partyStashItems: stashItems,
-          partyStashSummary: dnd5eInventorySummary(stashOwner!, store.state.items, {
+          partyStashSummary: dnd5eInventorySummary(stashOwner!, stashItems, {
             capacityLb: stashData?.capacityLb,
           }),
         }
       : { partyStashItems: [] }),
-    merchants,
-    lootItems: lootItems.map((item) => {
-      const loot = dnd5eLootData(item);
-      if (!loot) return item;
-      if (loot.claimedByUserId === userId || canManageCampaign) return item;
-      return {
-        ...item,
-        data: { ...item.data, [DND5E_LOOT_DATA_KEY]: { ...loot, claimedByUserId: undefined } },
-      };
-    }),
+    merchants: merchants.map((item) => itemPayloadForUser(store, userId, item)),
+    lootItems: stashItems.filter((item) => Boolean(dnd5eLootData(item))),
     warnings: [
       ...(!stash ? ["The campaign has no party stash yet"] : []),
       ...merchants
