@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { selectInspectorPanel } from "./inspector-navigation.js";
+import { expectReadablePrimaryHover, selectInspectorPanel } from "./inspector-navigation.js";
 import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
 
 const collection = tableApi + "/campaigns/camp_demo/card-decks";
@@ -194,6 +194,7 @@ test("a phone player and GM privately trade only the offered cards after a fresh
     await expect(player.dialog).not.toContainText(hand[1].face.name);
     await expect(gm.hand.first()).toHaveAttribute("aria-label", hand[0].face.name);
     await checkWidth(player.dialog);
+    await expectReadablePrimaryHover(player.button("Accept trade"));
     await capture(peer, info, "trade-review-phone");
     await player.button("Accept trade").click();
     await expect(player.hand.first()).toHaveAttribute("aria-label", hand[0].face.name);

@@ -18,3 +18,29 @@ export async function selectInspectorPanel(page: Page, name: string | RegExp) {
 export function abilityRoll(stats: Locator, ability: string, action: "check" | "saving throw") {
   return stats.getByRole("button", { name: new RegExp("^Roll " + ability + " " + action + "\\b") });
 }
+
+/** Chat launchers use a translucent hover fill. Nested primary actions need a solid fill. */
+export async function expectReadablePrimaryHover(button: Locator) {
+  await expect(button).toBeEnabled();
+  await button.hover();
+  const { hovered, color, background } = await button.evaluate(async (element) => {
+    const transitions = element.getAnimations().filter((animation) => animation instanceof CSSTransition);
+    await Promise.allSettled(transitions.map((animation) => animation.finished));
+    const style = getComputedStyle(element);
+    return { hovered: element.matches(":hover"), color: style.color, background: style.backgroundColor };
+  });
+  expect(hovered).toBe(true);
+  function luminance(value: string) {
+    const match = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(value);
+    if (!match) throw new Error("Expected an opaque primary button color, got " + value);
+    const channel = (part: string) => {
+      const c = Number(part) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(match[1]!) + 0.7152 * channel(match[2]!) + 0.0722 * channel(match[3]!);
+  }
+  const text = luminance(color);
+  const fill = luminance(background);
+  const ratio = (Math.max(text, fill) + 0.05) / (Math.min(text, fill) + 0.05);
+  expect(ratio, `Hovered label ${color} on ${background}`).toBeGreaterThanOrEqual(4.5);
+}

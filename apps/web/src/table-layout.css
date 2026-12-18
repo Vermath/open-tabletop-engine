@@ -279,7 +279,8 @@
 }
 .chat-rail .rollable-tables:not([open]) > summary { display: list-item; }
 .chat-rail .chat-collections > button svg { color: var(--accent-strong); }
-.chat-rail .chat-collections :is(button, summary):hover { background: var(--accent-soft); }
+.chat-rail .chat-collections > button:hover,
+.chat-rail .chat-collections > .rollable-tables > summary:hover { background: var(--accent-soft); }
 .chat-rail :is(.chat-collections, .chat-presence-disclosure) :is(button, summary):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;

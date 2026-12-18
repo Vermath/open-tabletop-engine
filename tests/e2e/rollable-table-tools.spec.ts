@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { selectInspectorPanel } from "./inspector-navigation.js";
+import { expectReadablePrimaryHover, selectInspectorPanel } from "./inspector-navigation.js";
 import { tableApi, tableSeat } from "./table-seats.js";
 
 async function tables(page: Page, seat: "gm" | "player") {
@@ -153,6 +153,7 @@ test("on a phone, repair die ranges before replacing a draft and undo the import
   await expect(gm.dialog).toContainText("Roll 3–5 · Weight 3");
   await evidence(page, gm.dialog, info, "tables-phone-odds");
   await gm.button("Close table").click();
+  await expectReadablePrimaryHover(gm.button("Draw GM only"));
   await gm.button("Draw GM only").click();
   await expect(gm.results.filter({ hasText: name })).toBeInViewport({ ratio: .5 });
   if (process.env.OTTE_E2E_EVIDENCE === "true") await page.screenshot({ path: info.outputPath("tables-phone-draw.png"), animations: "disabled" });
