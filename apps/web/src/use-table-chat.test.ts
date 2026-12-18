@@ -5,6 +5,7 @@ import { blankCanvasChatMessage, blankCanvasTableRoll, createBlankCanvasDemoSnap
 import { newCreationKey } from "./creation-receipt.js";
 import type { MacroControls } from "./dice-macro-state.js";
 import type { TableOutbox } from "./table-outbox.js";
+import { useChatMessageEdit } from "./use-chat-message-edit.js";
 import { useTableChat } from "./use-table-chat.js";
 import { useWorkspaceRequests } from "./use-workspace-requests.js";
 
@@ -67,8 +68,12 @@ function table(local = false, device = false) {
     if (reply) rail.onReplyToMessage(reply);
     return render().rail;
   }
+  function edit() {
+    const { rail } = render();
+    return useChatMessageEdit(snapshotRef.current.chat[0]!, rail.onEditMessage);
+  }
   return {
-    campaignId, userId, first, second, selection, render, draft, refreshTable, post, status, reveal, invalidate, macroDesk,
+    campaignId, userId, first, second, selection, render, draft, edit, refreshTable, post, status, reveal, invalidate, macroDesk,
     snapshot: () => snapshotRef.current, abort: () => requests.abortWorkspaceRequests()
   };
 }
@@ -672,7 +677,63 @@ describe("table chat actions", () => {
     expect(t.post).toHaveBeenCalledOnce();
   });
 
-  it("guards edits, deletions and moderation with the newest revision and separate stable retry keys", async () => {
+  it("keeps typing during a delayed whisper edit separate from the composer and off this device", async () => {
+    const storage = deviceStorage();
+    const t = table(false, true);
+    t.first.visibility = "whisper";
+    t.first.recipientUserIds = ["owl"];
+    t.draft("unfinished public draft");
+    const before = [...storage];
+    const saved = { ...t.first, body: "hidden door", updatedAt: new Date(Date.parse(t.first.updatedAt) + 1).toISOString() };
+    const final = { ...saved, body: "hidden door upstairs", updatedAt: new Date(Date.parse(saved.updatedAt) + 1).toISOString() };
+    let release!: (message: ChatMessage) => void;
+    const patch = vi.spyOn(api, "apiPatch").mockImplementationOnce(() => new Promise<ChatMessage>((resolve) => { release = resolve; }))
+      .mockResolvedValueOnce(final);
+    t.edit().open();
+    t.edit().change(saved.body);
+    const pending = t.edit().save();
+    t.edit().change(final.body);
+    t.edit().cancel();
+    await t.edit().save();
+    expect(t.edit().draft).toMatchObject({ saving: true, body: final.body });
+    release(saved);
+    await pending;
+    expect(t.edit().draft).toMatchObject({ original: saved, body: final.body, status: expect.stringContaining("unsaved") });
+    expect(patch).toHaveBeenCalledOnce();
+    await t.edit().save();
+    expect(patch.mock.calls[1]![1]).toEqual({ body: final.body, expectedUpdatedAt: saved.updatedAt });
+    expect(t.edit().draft).toBeUndefined();
+    expect(t.render().rail.command).toBe("unfinished public draft");
+    expect([...storage]).toEqual(before);
+    expect(t.post).not.toHaveBeenCalled();
+  });
+
+  it("requires explicit review after a stale edit and preserves text if a retry fails or cannot be verified", async () => {
+    const t = table();
+    const newer = { ...t.first, body: "another tab", updatedAt: new Date(Date.parse(t.first.updatedAt) + 1).toISOString() };
+    const patch = vi.spyOn(api, "apiPatch").mockImplementationOnce(async () => {
+      t.snapshot().chat[0] = newer;
+      throw new api.ApiError("conflict", 409, { code: "stale_write" }, "");
+    }).mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({ ...newer, body: "different" });
+    t.edit().open();
+    t.edit().change("my notes");
+    await t.edit().save();
+    expect(t.edit()).toMatchObject({ stale: true, canSave: false, draft: { original: t.first, body: "my notes" } });
+    await t.edit().save();
+    t.edit().keep();
+    expect(patch).toHaveBeenCalledOnce();
+    expect(t.edit()).toMatchObject({ canSave: true, draft: { original: newer, body: "my notes" } });
+    await t.edit().save();
+    expect(t.edit().draft).toMatchObject({ body: "my notes", status: expect.stringContaining("Offline") });
+    await t.edit().save();
+    expect(t.edit().draft).toMatchObject({ body: "my notes", status: expect.stringContaining("confirm") });
+    expect(t.snapshot().chat[0]).toBe(newer);
+    t.snapshot().chat[0] = { ...newer, visibility: "gm_only" };
+    t.edit().keep();
+    expect(t.edit()).toMatchObject({ stale: true, canReview: false, canSave: false, draft: { body: "my notes" } });
+  });
+
+  it("pins edits to the reviewed revision and uses separate stable keys for deletion and moderation", async () => {
     const t = table();
     const { rail } = t.render();
     const latest = { ...t.first, updatedAt: "2026-12-20T00:00:00.000Z" };
@@ -681,8 +742,10 @@ describe("table chat actions", () => {
     const patch = vi.spyOn(api, "apiPatch").mockRejectedValueOnce(new Error("late")).mockResolvedValue(edited);
     const remove = vi.spyOn(api, "apiDelete").mockResolvedValue(edited);
     await expect(rail.onEditMessage({ ...t.first, userId: "other" }, "edited")).rejects.toThrow("your own");
-    await expect(rail.onEditMessage(t.first, "edited")).rejects.toThrow("late");
-    await rail.onEditMessage(t.first, "edited");
+    await expect(rail.onEditMessage(t.first, "edited")).rejects.toThrow("changed");
+    expect(patch).not.toHaveBeenCalled();
+    await expect(rail.onEditMessage(latest, "edited")).rejects.toThrow("late");
+    await rail.onEditMessage(latest, "edited");
     expect(t.snapshot().chat[0]).toBe(edited);
     const key = patch.mock.calls[0]![2]!.idempotencyKey;
     expect(key).toMatch(/^shared:chat:edit:one:/);

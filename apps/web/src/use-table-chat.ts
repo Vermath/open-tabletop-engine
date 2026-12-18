@@ -17,6 +17,7 @@ import { plainDraft, tableControlsKey, tableDraftKey, useDiceFormulas, validChat
 import type { TableOutbox } from "./table-outbox.js";
 import type { OutboundAction } from "./table-outbox-store.js";
 import { activeTableSeat } from "./table-seat.js";
+import { sameEditRevision, sameEditTarget } from "./use-chat-message-edit.js";
 import { useDeviceDraft } from "./use-device-draft.js";
 import type { SnapshotUpdates, WorkspaceRequests } from "./use-workspace-requests.js";
 import type { ChatExportFormat, ChatModerationResolution } from "./workspace-types.js";
@@ -231,6 +232,10 @@ export function useTableChat(options: TableChatOptions) {
     if (change.kind === "edit" && message.inlineRollAt !== undefined) throw new Error("Inline roll results cannot be edited.");
     if (change.kind === "edit" && message.macroInvite) throw new Error("Macro invitations cannot be edited.");
     if (change.kind === "edit" && message.speakerName) throw new Error("Messages sent as a character cannot be edited.");
+    const live = snapshotRef.current.chat.find((item) => item.id === message.id);
+    if (change.kind === "edit" && (!live || !sameEditRevision(live, message))) {
+      throw new Error("This message changed. Review the latest text before saving.");
+    }
     const marked = change.kind === "moderate" ? "marked " + titleCaseLabel(change.moderationStatus) : undefined;
     if (demo) {
       const updatedAt = new Date().toISOString();
@@ -243,9 +248,11 @@ export function useTableChat(options: TableChatOptions) {
           : current.chat.filter((item) => item.id !== message.id)
       }));
       setStatus("Demo message " + (marked ?? (change.kind === "delete" ? "deleted locally" : "edited locally")));
-      return;
+      return change.kind === "edit" ? { ...message, ...patch, updatedAt } : undefined;
     }
-    const latest = snapshotRef.current.chat.find((item) => item.id === message.id) ?? message;
+    // Edits always use the revision reviewed in the editor, even if chat refreshes.
+    const latest = change.kind === "edit" ? message : live ?? message;
+    let saved: ChatMessage | undefined;
     const path = "/api/v1/chat/messages/" + encodeURIComponent(message.id);
     const scope = `chat:${change.kind}:${message.id}`;
     await runWorkspaceBoundAction(({ controller }) => {
@@ -260,7 +267,13 @@ export function useTableChat(options: TableChatOptions) {
       });
     }, async (updated) => {
       if (change.kind === "edit") {
-        if (updated.id !== message.id || updated.campaignId !== campaignId || updated.userId !== currentUserId) return;
+        if (!updated || !sameEditTarget(updated, message) || updated.body !== change.body
+          || !(Date.parse(updated.updatedAt) > Date.parse(message.updatedAt))) return;
+        const current = snapshotRef.current.chat.find((item) => item.id === message.id);
+        if (!current || (!sameEditRevision(current, message) && !sameEditRevision(current, updated))) {
+          throw new Error("The message changed again. Review the latest text before saving.");
+        }
+        saved = updated;
         setSnapshot((current) => ({ ...current, chat: current.chat.map((item) =>
           item.id === updated.id && item.updatedAt <= updated.updatedAt ? updated : item) }));
         return setStatus("Message edited");
@@ -268,6 +281,8 @@ export function useTableChat(options: TableChatOptions) {
       setStatus("Chat message " + (marked ?? "deleted"));
       await refreshTable(change.kind === "delete");
     });
+    if (change.kind === "edit" && !saved) throw new Error("Couldn't confirm this edit. Check the saved message before retrying.");
+    return saved;
   }
 
   async function exportChatHistory(format: ChatExportFormat) {
@@ -308,8 +323,8 @@ export function useTableChat(options: TableChatOptions) {
     onClearReply: () => updateComposer({ replyId: "" }),
     onRollDice: rollDice, onSaveDiceFormula: saveCurrentDiceFormula, onSubmitCommand: submitChatCommand,
     onEditMessage: (message, body) => changeMessage(message, { kind: "edit", body }),
-    onDeleteMessage: (message) => changeMessage(message, { kind: "delete" }),
-    onModerateMessage: (message, moderationStatus) => changeMessage(message, { kind: "moderate", moderationStatus }),
+    onDeleteMessage: async (message) => { await changeMessage(message, { kind: "delete" }); },
+    onModerateMessage: async (message, moderationStatus) => { await changeMessage(message, { kind: "moderate", moderationStatus }); },
     async onCardDeckMutation(mutation, onApplied?: (deckId: string) => void) {
       requireCampaign();
       const creation = mutation.kind === "create" ? mutation.creation : undefined;

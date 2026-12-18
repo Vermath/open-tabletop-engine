@@ -22,6 +22,7 @@ import type { TableMutation } from "./rollable-table-actions.js";
 import type { MutateCardDeck } from "./card-deck-actions.js";
 import { ChatLogLauncher } from "./chat-log-launcher.js";
 import { chatBodyError, chatBodyLimit, chatDraftLimit, parseChatCommand } from "./chat-command.js";
+import { useChatMessageEdit, type EditChatMessage } from "./use-chat-message-edit.js";
 import { canReceiveWhisper, chatMemberNames, whisperNames, type ChatAudience } from "./chat-recipient.js";
 import type { WhisperSettings } from "./chat-whisper-dialog.js";
 import { ChatSpeakerPicker, type ChatVoiceProps } from "./chat-speaker.js";
@@ -78,7 +79,7 @@ export type ChatRailProps = ChatVoiceProps & {
   onClearReply(): void;
   currentUserId: string;
   onReplyToMessage(message: ChatMessage): void;
-  onEditMessage(message: ChatMessage, body: string): Promise<void>;
+  onEditMessage: EditChatMessage;
   onDeleteMessage(message: ChatMessage): Promise<void>;
   onModerateMessage(message: ChatMessage, status: "open" | "follow_up" | "reviewed"): Promise<void>;
   canModerate: boolean;
@@ -334,7 +335,7 @@ function CampaignChatRail(props: ChatRailProps) {
         </div>
         {diceActionStatus && <p className="chat-action-status chat-dice-status" role="alert">{diceActionStatus}</p>}
       </form>
-      <div className="chat-rail-stream" aria-label="Chat messages" role="region" tabIndex={0} ref={streamRef} onScroll={(event) => {
+      <div key={"stream:" + props.currentUserId} className="chat-rail-stream" aria-label="Chat messages" role="region" tabIndex={0} ref={streamRef} onScroll={(event) => {
         const follows = chatStreamIsNearBottom(event.currentTarget);
         setFollowingLatest(follows);
         if (follows) setUnseenMessageCount(0);
@@ -349,7 +350,7 @@ function CampaignChatRail(props: ChatRailProps) {
               rollConcealed={message.rollId ? props.concealedRollIds.has(message.rollId) : false}
               macroTools={message.macroInvite ? macros : undefined} onDamageRoll={props.onDamageRoll}
               currentUserId={props.currentUserId} reviewFormula={message.rollId ? macros?.reviewFormula : undefined}
-              canEdit={message.userId === props.currentUserId && !message.rollableTableId && !message.rollId && message.type !== "roll"}
+              canEdit={props.canWrite !== false && message.userId === props.currentUserId && !message.rollableTableId && !message.rollId && message.type !== "roll"}
               canModerate={props.canModerate} onReplyToMessage={props.onReplyToMessage} onEditMessage={props.onEditMessage}
               onDeleteMessage={props.onDeleteMessage} onModerateMessage={props.onModerateMessage} />
           ))
@@ -383,9 +384,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
   onReplyToMessage?: ChatRailProps["onReplyToMessage"]; onEditMessage?: ChatRailProps["onEditMessage"];
   onDeleteMessage?: ChatRailProps["onDeleteMessage"]; onModerateMessage?: ChatRailProps["onModerateMessage"];
 }) {
-  const [editing, setEditing] = useState(false);
-  const [editBody, setEditBody] = useState(props.message.body);
-  const [editStatus, setEditStatus] = useState("");
+  const edit = useChatMessageEdit(props.message, props.canEdit ? props.onEditMessage : undefined);
   const [deleteConfirmation, setDeleteConfirmation] = useState(false);
   const [moderationStatus, setModerationStatus] = useState("");
   const messageKind = props.roll || props.message.rollId || props.message.type === "roll" ? "roll" : props.message.type;
@@ -414,8 +413,8 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
         </div>
         <span className="chat-message-actions">
           {props.onReplyToMessage && !props.rollConcealed && <button className="chat-message-action" type="button" aria-label={`Reply to message from ${author}`} title="Reply" onClick={() => props.onReplyToMessage?.(props.message)}><Reply size={15} /></button>}
-          {props.canEdit && !props.message.cardDeckId && !props.message.macroInvite && !props.message.speakerName && !editing && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={() => { setEditBody(props.message.body); setEditing(true); }}><PencilLine size={15} /></button>}
-          {props.canModerate && (props.onDeleteMessage || props.onModerateMessage) && (
+          {props.canEdit && !props.message.cardDeckId && !props.message.macroInvite && !props.message.speakerName && !edit.draft && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={edit.open}><PencilLine size={15} /></button>}
+          {!edit.draft && props.canModerate && (props.onDeleteMessage || props.onModerateMessage) && (
             <ActionMenu label={"More actions for message from " + author} className="chat-message-action" onDismiss={() => setDeleteConfirmation(false)} trigger={<MoreHorizontal size={14} aria-hidden="true" />}>
               {(close) => <>
                 {props.canModerate && props.onDeleteMessage && <button className="ghost-button small danger" type="button" role="menuitem" onClick={() => {
@@ -450,19 +449,23 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
           <span>{replyMessage.body.slice(0, 96)}</span>
         </div>
       )}
-      {editing ? (
+      {edit.draft ? (
         <form className="chat-edit-form" aria-label="Edit chat message" onSubmit={(event) => {
           event.preventDefault();
-          const body = editBody.trim();
-          if (!body || !props.onEditMessage) return;
-          setEditStatus("Saving");
-          props.onEditMessage(props.message, body).then(() => { setEditing(false); setEditStatus(""); }).catch((error) => setEditStatus(`Save failed: ${errorMessage(error)}`));
+          void edit.save();
         }}>
-          <textarea aria-label="Edited chat message" value={editBody} rows={3} onChange={(event) => setEditBody(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setEditing(false); setEditBody(props.message.body); } }} />
+          <textarea aria-label="Edited chat message" value={edit.draft.body} rows={3} onChange={(event) => edit.change(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); edit.cancel(); } }} />
+          {edit.stale && <div>
+            <p role="status">{edit.canReview ? "This message changed. Review the latest text before continuing." : "The audience changed. Copy your edit before closing."}</p>
+            <p className="chat-body">{props.message.body}</p>
+            {edit.canReview && <button className="ghost-button small" type="button" onClick={edit.keep}>Keep my text</button>}
+          </div>}
           <div className="button-row wrap">
-            <button className="ghost-button small" type="submit" disabled={!editBody.trim() || editBody.trim() === props.message.body}><Save size={12} /> Save</button>
-            <button className="ghost-button small" type="button" onClick={() => { setEditing(false); setEditBody(props.message.body); setEditStatus(""); }}><X size={12} /> Cancel</button>
-            {editStatus && <span role="status">{editStatus}</span>}
+            <button className="ghost-button small" type="submit" disabled={!edit.canSave}><Save size={12} /> Save</button>
+            <button className="ghost-button small" type="button" disabled={edit.draft.saving} onClick={edit.cancel}><X size={12} /> Cancel</button>
+            {!props.canEdit ? <span role="status">Editing is no longer allowed. Copy your text before closing.</span>
+              : !edit.stale && edit.draft.status && <span role="status">{edit.draft.status}</span>}
           </div>
         </form>
       ) : props.roll ? (
