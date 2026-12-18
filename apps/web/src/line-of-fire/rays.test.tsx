@@ -68,6 +68,8 @@ describe("line of fire", () => {
 
   it("uses the board ruler and shows raw pixels for gridless play", () => {
     expect(rangeTo(scene, origin, target)).toEqual({ distance: 20, unit: "ft" });
+    const flying = { ...target, elevation: 15 };
+    expect(rangeTo(scene, origin, flying)).toEqual({ distance: 20, unit: "ft" });
     expect(rangeTo({ ...scene, gridType: "gridless" }, origin, target)).toEqual({ distance: 200, unit: "px" });
   });
 

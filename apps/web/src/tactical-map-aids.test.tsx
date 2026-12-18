@@ -89,6 +89,7 @@ describe("TacticalMapAids", () => {
     const risk = (x: number) => savedRulerReview(scene, [{ x: 500, y: 100 }, { x, y: 125 }], source, visible).move?.reactions;
     expect(risk(225)).toEqual([]);
     expect(risk(25)).toEqual([foe]);
+    expect(savedRulerReview(scene, [{ x: 25, y: 125 }], { ...source, elevation: 20 }, visible).move?.reactions).toEqual([]);
   });
 
   it("keeps rectangle math and source-target cover lookup pure", () => {

@@ -30,6 +30,8 @@ The browser remembers the last reusable drawing shape, ink, snap option, annotat
 
 Private browsing, clearing site data or an unavailable storage quota can remove local work. If the editor reports a storage conflict or failure, keep it open until you save the changes you want.
 
+**Ruler** remembers **Snap** and your choice of flat ruler or **3D range** for this seat on this device. The token pair, coordinates and measurements stay private and disappear when you close the ruler.
+
 ## Temporary activity
 
 Pings, party sketches, pointer trails, unshared ruler waypoints and previews expire or close with their editing session. Erasing, redrawing, text waiting to be placed, template damage and rolls, and the contents of an unsaved photo import are never restored as ready-to-send actions. The saved campaign records are unchanged until you approve a shared edit.

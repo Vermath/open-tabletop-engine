@@ -1,5 +1,5 @@
 import {
-  distanceToSegment, gridPathLength, sceneGridSize, segmentIntersectionParameter, tokenCenter,
+  distanceToSegment, measureTokenRange, segmentIntersectionParameter, tokenCenter,
   wallBlocksMovement, wallBlocksSightFrom, wallBlocksVision,
   type Scene, type Token, type VisionPoint, type Wall,
 } from "@open-tabletop/core";
@@ -70,8 +70,7 @@ export function checkFire(scene: Pick<Scene, "walls">, origin: VisionPoint, targ
 }
 
 export function rangeTo(scene: Pick<Scene, "gridType" | "gridSize" | "gridOrigin">, origin: VisionPoint, target: Frame) {
-  const pixels = gridPathLength(scene, origin, tokenCenter(target));
-  return scene.gridType === "gridless"
-    ? { distance: pixels, unit: "px" }
-    : { distance: pixels * 5 / sceneGridSize(scene), unit: "ft" };
+  // Area templates use a point origin and the horizontal measurement only.
+  const { distance, unit } = measureTokenRange(scene, { ...origin, width: 0, height: 0 }, target);
+  return { distance, unit };
 }

@@ -1,8 +1,10 @@
 import { movementGeometry, MovementComplexityLimit, type MovementVision } from "./movement-geometry.js";
+import { FEET_PER_CELL, tokenElevation } from "./tactical.js";
 import { gridCellAt, gridCellCenter, gridNeighbors, gridPathLength, isHexGrid, isProjectedGrid, sceneGridOrigin, sceneGridSize, type GridCell } from "./scene-grid.js";
 import type { Scene, Token, TokenMovementPlan, VisionPoint } from "./types.js";
 
 const EPSILON = 1e-8;
+const REACH_CELLS = 1.5;
 const MAX_CELLS = 4096;
 export const MAX_MOVEMENT_STOPS = 6;
 export const MAX_MOVEMENT_POINTS = 256;
@@ -101,7 +103,7 @@ function tokenLattice(scene: Scene, token: Pick<Token, "width" | "height">): Mov
  * used to infer the presence of hidden pieces. */
 export function movementRange(
   scene: Scene,
-  token: Pick<Token, "x" | "y" | "width" | "height"> & Partial<Pick<Token, "id" | "disposition">>,
+  token: Pick<Token, "x" | "y" | "width" | "height" | "elevation"> & Partial<Pick<Token, "id" | "disposition">>,
   settings: Pick<TokenMovementPlan, "budget" | "dash" | "via" | "avoidReactions">,
   vision?: MovementVision,
   combatTokens?: readonly Token[],
@@ -128,7 +130,7 @@ export function movementRange(
   let opponents: Token[] | undefined;
   if (settings.avoidReactions) {
     if (free || !combatTokens || !token.id || !token.disposition) return empty("Avoiding reactions requires a current combat grid.");
-    opponents = movementOpponents(scene, { id: token.id, disposition: token.disposition }, combatTokens);
+    opponents = movementOpponents(scene, { id: token.id, disposition: token.disposition, elevation: token.elevation }, combatTokens);
   }
   const geometry = movementGeometry(scene, token, vision);
   function extend(previous: SearchNode, center: VisionPoint, cell: GridCell): SearchNode | undefined {
@@ -244,18 +246,22 @@ export function movementRange(
 export function movementAdjacent(scene: MovementGrid, center: VisionPoint, candidate: Token): boolean {
   if (scene.gridType === "gridless" || scene.gridSize <= 0) return false;
   const other = { x: candidate.x + candidate.width / 2, y: candidate.y + candidate.height / 2 };
-  if (isProjectedGrid(scene.gridType)) return gridPathLength(scene, center, other) <= scene.gridSize * 1.5;
-  return Math.max(Math.abs(center.x - other.x), Math.abs(center.y - other.y)) <= scene.gridSize * 1.5;
+  if (isProjectedGrid(scene.gridType)) return gridPathLength(scene, center, other) <= scene.gridSize * REACH_CELLS;
+  return Math.max(Math.abs(center.x - other.x), Math.abs(center.y - other.y)) <= scene.gridSize * REACH_CELLS;
 }
 
-/** Pass only the tokens visible to the current seat. */
-export function movementOpponents(scene: Scene, mover: Pick<Token, "id" | "disposition">, visible: readonly Token[]): Token[] {
+/** Pass only the tokens visible to the current seat. A planned move retains
+ * elevation, so test vertical adjacency once before searching the grid. */
+export function movementOpponents(scene: Scene, mover: Pick<Token, "id" | "disposition" | "elevation">, visible: readonly Token[]): Token[] {
   if (mover.disposition === "neutral" || scene.gridType === "gridless") return [];
+  const height = tokenElevation(mover);
   return visible.filter((token) => token.id !== mover.id && token.sceneId === scene.id && (token.layer ?? "player") === "player" &&
-    token.disposition !== "neutral" && token.disposition !== mover.disposition);
+    token.disposition !== "neutral" && token.disposition !== mover.disposition &&
+    Math.abs(height - tokenElevation(token)) <= FEET_PER_CELL * REACH_CELLS);
 }
 
-/** Return the endpoint index of the first step that leaves reach. */
+/** Return the first step leaving a horizontally adjacent opponent.
+ * Use movementOpponents first for visibility, disposition and height. */
 export function firstReactionExit(scene: Scene, points: VisionPoint[], foe: Token): number | undefined {
   if (points.length < 2) return;
   let adjacent = movementAdjacent(scene, points[0]!, foe);

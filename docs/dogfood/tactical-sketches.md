@@ -19,6 +19,14 @@ Choose **Ruler** or press **R**. Drag for a quick measurement that disappears wh
 
 Older maps and integrations may also have a saved ruler. Under **Layers** → **Terrain & cover**, **Measure saved ruler** shows its distance separately from the cost to move your chosen figure to its endpoint. The latter starts at the figure and keeps it inside the map. If the map or figure changes, review again. **Commit reviewed move** moves the piece directly. Use **Plan move** to route around obstacles.
 
+## Measure between different heights
+
+When two visible tokens on the player layer have different elevations, choose **Ruler → 3D range** before pinning a route. Your selected piece starts as the origin if it’s available. Tap another piece to set the target, Shift-tap to set the origin, or drag between them. The **From** and **To** lists also work for pieces stacked in the same spot.
+
+For example, a raven 15 feet across the map and 20 feet above your scout is 25 feet away in a straight line. The side view shows the slope. The distance uses token centers and the calibrated grid. **Token heights** on gridless maps keeps pixels and feet separate. Walls, terrain and weapon rules still need a separate check.
+
+With the board focused, use arrows to cycle targets or Shift and arrows to cycle origins. Enter swaps the two. Escape returns to the flat ruler. Distances update as pieces move, and the line disappears if a piece leaves your view. Only you see this comparison.
+
 ## Share a route with the party
 
 1. Open **Live Table** and the live map. Players choose **Party sketch**. GMs choose **Drawing** and then **Party · 12s**. Press **D** to open drawing settings from the board.

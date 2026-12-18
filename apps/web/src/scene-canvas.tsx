@@ -1724,6 +1724,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     </div>
     {measuringRoute && boardRef.current && <WaypointRuler ref={ruler}
       key={[menuScope, props.scene.backgroundAssetId, props.scene.width, props.scene.height, props.canShareRuler].join(":")}
+      tokens={props.visionPreviewLabel ? undefined : paintedTokens} selected={props.selectedTokenId}
+      seat={props.visionPreviewLabel ? undefined : authorSeat}
       scene={props.scene} board={boardRef.current} pixel={drawingPixel} pointer={stroke}
       origin={keyboardCursor} announce={setKeyboardStatus}
       table={props.canShareRuler && !props.visionPreviewLabel && props.tableSignals?.userId === props.boardCurrentUserId ? props.tableSignals : undefined} />}

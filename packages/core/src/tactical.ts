@@ -1,7 +1,28 @@
-import { gridPathLength } from "./scene-grid.js";
-import type { GridType, DifficultTerrainRegion, ScenePathMeasurement, VisionPoint } from "./types.js";
+import { gridPathLength, sceneGridSize } from "./scene-grid.js";
+import type { GridType, DifficultTerrainRegion, Scene, ScenePathMeasurement, Token, VisionPoint } from "./types.js";
+import { tokenCenter } from "./vision.js";
 
 const EPSILON = 1e-9;
+export const FEET_PER_CELL = 5;
+
+export function tokenElevation(piece: Pick<Token, "elevation">): number {
+  const height = piece.elevation;
+  return typeof height === "number" && Number.isFinite(height) ? height : 0;
+}
+
+type RangeFrame = Pick<Token, "x" | "y" | "width" | "height" | "elevation">;
+
+/** The horizontal leg uses the same calibrated metric as the ruler.
+ * A gridless picture has no known ratio between map pixels and world feet. */
+export function measureTokenRange(
+  scene: Pick<Scene, "gridType" | "gridSize" | "gridOrigin">, from: RangeFrame, to: RangeFrame,
+) {
+  const pixels = gridPathLength(scene, tokenCenter(from), tokenCenter(to));
+  const rise = tokenElevation(to) - tokenElevation(from);
+  if (scene.gridType === "gridless") return { distance: pixels, unit: "px" as const, rise, direct: undefined };
+  const distance = pixels * FEET_PER_CELL / sceneGridSize(scene);
+  return { distance, unit: "ft" as const, rise, direct: Math.hypot(distance, rise) };
+}
 
 export interface ScenePathMeasurementOptions {
   /** Scene-space units per grid square. Omit to keep results in scene units. */
@@ -78,7 +99,7 @@ export function scenePathDistances(
   }
 
   const scale = options.gridSize && options.gridSize > 0
-    ? (options.distancePerGrid ?? 5) / options.gridSize
+    ? (options.distancePerGrid ?? FEET_PER_CELL) / options.gridSize
     : 1;
   return { normalDistance: normalSceneDistance * scale, difficultTerrainDistance: difficultSceneDistance * scale };
 }

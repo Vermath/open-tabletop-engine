@@ -1,7 +1,12 @@
-import { maxSketchPoints, sketchDurationSeconds, type Scene, type VisionPoint } from "@open-tabletop/core";
-import { Grid2X2, Send, Undo2, X } from "lucide-react";
-import { useImperativeHandle, useMemo, useState, useSyncExternalStore, type Ref } from "react";
+import { maxSketchPoints, sketchDurationSeconds, type Scene, type Token, type VisionPoint } from "@open-tabletop/core";
+import { Grid2X2, MoveVertical, Send, Undo2, X } from "lucide-react";
+import { lazy, useImperativeHandle, useMemo, useState, useSyncExternalStore, type Ref } from "react";
 import { createPortal } from "react-dom";
+import type { CampaignMemberInfo } from "../api.js";
+import { DeferredPanel } from "../deferred-panels.js";
+import { useDevicePreference } from "../device-preference.js";
+import { devicePreferenceKeyForSeat } from "../table-seat.js";
+import { rangePieces, startingPair } from "./range.js";
 import { annotationColor, type BoardStroke } from "../board-drawing.js";
 import type { createPointerFrame } from "../board-pointer-frame.js";
 import type { TableSignals } from "../table-signals.js";
@@ -16,6 +21,9 @@ export interface RulerActions {
 
 interface RulerProps {
   ref: Ref<RulerActions>;
+  seat?: CampaignMemberInfo;
+  tokens?: Token[];
+  selected?: string;
   board: HTMLElement;
   scene: Scene;
   origin: VisionPoint;
@@ -26,6 +34,13 @@ interface RulerProps {
 }
 
 const ink = annotationColor("ruler");
+const HeightRuler = lazy(() => import("./height.js"));
+const preferences = { snap: false, compare: false };
+export function validRulerPreferences(value: unknown): value is typeof preferences {
+  if (!value || typeof value !== "object") return false;
+  const { snap, compare } = value as typeof preferences;
+  return typeof snap === "boolean" && typeof compare === "boolean" && Object.keys(value).length === 2;
+}
 
 /** Only the SVG subscribes to pointer motion. All pinned legs are measured
  * once until one of them, the grid, or the terrain changes. */
@@ -62,8 +77,35 @@ function ShareRoute({ table, points, scene, announce }: Required<Pick<RulerProps
 
 /** This component exists only for the active ruler. The board keeps
  * pointer capture and pinch cancellation, including during a pinned leg. */
-export function WaypointRuler({ ref, board, scene, pointer, pixel, origin, announce, table }: RulerProps) {
-  const [route, set] = useState(emptyRoute);
+export function WaypointRuler(props: RulerProps) {
+  const { seat, scene, tokens, selected, board, announce } = props;
+  const key = seat?.campaignId === scene.campaignId && seat.permissions.includes("scene.read") ?
+    devicePreferenceKeyForSeat("ruler", seat) : undefined;
+  const [options, setOptions] = useDevicePreference(key, preferences, validRulerPreferences);
+  const pieces = useMemo(() => rangePieces(scene.id, tokens ?? []), [scene.id, tokens]);
+  const available = startingPair(pieces, selected);
+  // Do not interrupt a pinned route if a flying token comes into view.
+  const [comparison, setComparison] = useState(() => options.compare ? available : undefined);
+  function switchMode(compare: boolean) {
+    setComparison(compare ? available : undefined);
+    setOptions({ ...options, compare });
+    board.focus({ preventScroll: true });
+    announce(compare ? "Token range. Arrows change the target, Shift arrows change the origin, Enter swaps them. Escape returns to the flat ruler." : "Flat ruler");
+  }
+  if (options.compare && comparison && tokens) return <DeferredPanel label="token range">
+    <HeightRuler ref={props.ref} board={board} pixel={props.pixel} scene={scene} pieces={pieces} start={comparison}
+      close={() => switchMode(false)} announce={announce} />
+  </DeferredPanel>;
+  return <FlatRuler {...props} snap={options.snap} onSnap={(snap) => setOptions({ compare: false, snap })}
+    onCompare={available ? () => switchMode(true) : undefined} />;
+}
+
+function FlatRuler({ ref, board, scene, pointer, pixel, origin, announce, table, snap, onSnap, onCompare }: RulerProps & {
+  snap: boolean; onSnap(value: boolean): void; onCompare?(): void;
+}) {
+  const [rawRoute, set] = useState(emptyRoute);
+  const snapped = snap && scene.gridType !== "gridless";
+  const route = rawRoute.snap === snapped ? rawRoute : { ...rawRoute, snap: snapped };
   const points = placedPoints(scene, route);
   const full = route.pins.length >= maxSketchPoints;
   const focus = () => board.focus({ preventScroll: true });
@@ -97,6 +139,12 @@ export function WaypointRuler({ ref, board, scene, pointer, pixel, origin, annou
 
   return <>
     {createPortal(<RulerPicture scene={scene} pixel={pixel} pointer={pointer} route={route} />, board)}
+    {!points.length && onCompare && <div className="ruler-waypoints">
+      <button type="button" className="ghost-button height-start" onClick={onCompare}
+        title="Measure between visible tokens, including their elevation">
+        <MoveVertical size={16} aria-hidden="true" />{scene.gridType === "gridless" ? "Token heights" : "3D range"}
+      </button>
+    </div>}
     {!!points.length && <div className="ruler-waypoints" role="group" aria-label="Ruler waypoints"
       onKeyDown={(event) => {
         if (!["Backspace", "Delete", "Escape"].includes(event.key)) return;
@@ -107,7 +155,7 @@ export function WaypointRuler({ ref, board, scene, pointer, pixel, origin, annou
       }}>
       <strong>{full ? "Route full" : points.length === 1 ? "Tap next point" : points.length + " points"}</strong>
       {scene.gridType !== "gridless" && <button type="button" aria-label="Snap route to grid" title="Snap route to grid"
-        className="ghost-button" aria-pressed={route.snap} onClick={() => { update({ ...route, snap: !route.snap }); focus(); }}>
+        className="ghost-button" aria-pressed={route.snap} onClick={() => { onSnap(!route.snap); update({ ...route, snap: !route.snap }); focus(); }}>
         <Grid2X2 size={16} aria-hidden="true" /><span>Snap</span>
       </button>}
       <button type="button" className="ghost-button" aria-label="Undo waypoint" title="Undo waypoint (Backspace)"

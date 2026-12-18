@@ -1,7 +1,8 @@
-import { tokenCenter, type Token } from "@open-tabletop/core";
+import { measureTokenRange, tokenCenter, type Token } from "@open-tabletop/core";
 import { ArrowLeftRight, Eye, Focus, ScanEye, Shield, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { describeRange } from "../ruler/range.js";
 import { assetBlobUrl } from "../api.js";
 import { formatNumber, titleCaseLabel } from "../sheet-format.js";
 import type { FireOptions } from "./control.js";
@@ -30,7 +31,9 @@ export default function FireDialog({ scene, reviewer, tokens, request, launcher,
     [scene.walls, origin, area, pieces, focus]);
   const line = target && review?.lines.get(target.id);
   const blocked = request.kind === "template" ? review?.blocked.filter((id) => !request.omitted.includes(id)) : undefined;
-  const range = target && origin && rangeTo(scene, origin, target);
+  const pair = target && source && measureTokenRange(scene, source, target);
+  const range = pair ?? (target && origin && rangeTo(scene, origin, target));
+  const height = pair?.rise ? describeRange(pair) : undefined;
   const manual = sceneCoverOverrideBetween(scene, sourceId, targetId);
   const barriers = new Set(line?.rays.flatMap((ray) => {
     const wall = ray[mode]?.wall;
@@ -98,14 +101,15 @@ export default function FireDialog({ scene, reviewer, tokens, request, launcher,
             <ArrowLeftRight size={15} aria-hidden="true" />Swap direction
           </button>}
           <div className="fire-summary" role="status">
-            <strong>{formatNumber(range.distance)} {range.unit} to center</strong>
+            {height ? <><strong>{height.title}</strong><span>{height.detail}</span></>
+              : <strong>{formatNumber(range.distance)} {range.unit} to center</strong>}
             <span data-mode="physical">{line.physical} of 5 physical paths clear</span>
             <span data-mode="sight">{line.sight} of 5 sight lines clear</span>
             {barriers.size > 0 && <p>First obstacles · {[...barriers].join(", ")}</p>}
             {review.onWall && <p>Origin lies on a barrier. Review the starting side manually.</p>}
           </div>
           {manual && <p className="fire-manual"><strong>GM ruling · {coverLevelLabel(manual.level)}</strong> {manual.note}</p>}
-          <p>Five samples to the center and inset corners. Physical paths use movement barriers. Sight checks walls and windows. Check narrow gaps, creatures, height, light and fog separately.</p>
+          <p>Five samples to the center and inset corners. Physical paths use movement barriers. Sight checks walls and windows. Traces follow the flat map. Check wall height, narrow gaps, creatures, light and fog separately.</p>
           {scene.visibilityMode === "dynamic" && scene.daylight && <p>
             {scene.daylight === "night" ? "At night, ordinary sight needs a light." : "Daylight illuminates this scene."} Use the sentry preview to check a token’s actual view.
           </p>}
