@@ -85,6 +85,19 @@ describe("movement cost and reach", () => {
     }
   });
 
+  it.each([[2, 2], [2, 1], [3, 2]])("aligns the edges of %i × %i square-grid footprints through exact-width passages", (cols, rows) => {
+    const origin = { x: -12.25, y: 9.5 };
+    const size = 39.5;
+    const mover = { ...token, x: origin.x + size, y: origin.y + size, width: cols * size, height: rows * size };
+    const walls = [mover.y, mover.y + mover.height].map((y, i) => ({ ...wall, id: String(i), x1: 0, x2: 500, y1: y, y2: y }));
+    const map = { ...scene, gridOrigin: origin, gridSize: size, walls };
+    const range = movementRange(map, mover, { ...options, budget: 5 });
+    const from = { x: mover.x + mover.width / 2, y: mover.y + mover.height / 2 };
+    const next = { x: from.x + size, y: from.y };
+    expect(range.routeTo({ x: next.x + 4, y: next.y - 5 })).toMatchObject({ points: [from, next], cost: 5 });
+    expect(range.routeTo({ x: next.x, y: next.y + size })).toBeUndefined();
+  });
+
   it("keeps exact off-grid starts and exact free-map stops, including direct lines and wall detours", () => {
     const off = movementRange(scene, { ...token, x: 52 }, options);
     expect(off.routeTo(start)).toMatchObject({ cost: 0.2, points: [{ x: 77, y: 125 }, start] });

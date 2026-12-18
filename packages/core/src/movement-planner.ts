@@ -1,5 +1,5 @@
 import { movementGeometry, MovementComplexityLimit, type MovementVision } from "./movement-geometry.js";
-import { gridCellAt, gridCellCenter, gridNeighbors, gridPathLength, isHexGrid, isProjectedGrid, type GridCell } from "./scene-grid.js";
+import { gridCellAt, gridCellCenter, gridNeighbors, gridPathLength, isHexGrid, isProjectedGrid, sceneGridOrigin, sceneGridSize, type GridCell } from "./scene-grid.js";
 import type { Scene, Token, TokenMovementPlan, VisionPoint } from "./types.js";
 
 const EPSILON = 1e-8;
@@ -81,6 +81,20 @@ function cellKey(cell: GridCell) {
   return cell.q + "," + cell.r;
 }
 
+// Square drag snapping aligns whole-cell footprints by their edges. For
+// example, the centre of a 2 × 1 miniature sits halfway along a grid line.
+function tokenLattice(scene: Scene, token: Pick<Token, "width" | "height">): MovementGrid {
+  const { gridType, gridSize, gridOrigin } = scene;
+  if (gridType !== "square") return { gridType, gridSize, gridOrigin };
+  const offset = sceneGridOrigin(scene);
+  const size = sceneGridSize(scene);
+  const shift = (length: number) => {
+    const cells = Math.round(length / size);
+    return cells > 0 && Math.abs(length - cells * size) <= .01 ? (length - size) / 2 : 0;
+  };
+  return { gridType, gridSize, gridOrigin: { x: offset.x + shift(token.width), y: offset.y + shift(token.height) } };
+}
+
 /** Build a least-cost tree once per allowance or stop. Hover and keyboard
  * previews reuse it. The caller supplies the current seat's sight, or omits
  * vision only when entitled to see the entire map. No token occupancy data is
@@ -102,7 +116,7 @@ export function movementRange(
   const spacing = Math.max(2, Math.min(token.width, token.height) / 2, allowance / 28);
   const grid: MovementGrid = free
     ? { gridType: "square", gridSize: spacing, gridOrigin: { x: start.x - spacing / 2, y: start.y - spacing / 2 } }
-    : { gridType: scene.gridType, gridSize: scene.gridSize, gridOrigin: scene.gridOrigin };
+    : tokenLattice(scene, token);
   let source: SearchNode = {
     center: start, cell: gridCellAt(grid, start), cost: 0, difficult: false, difficultDistance: 0, depth: 1,
   };
