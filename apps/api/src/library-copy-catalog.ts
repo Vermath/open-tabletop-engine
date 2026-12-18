@@ -25,6 +25,7 @@ export type CopySource =
 
 export const libraryKey = ({ kind, id }: LibraryReference) => kind + ":" + id;
 const describe = ({ id, name, updatedAt }: Campaign): LibraryCampaign => ({ id, name, updatedAt });
+const counted = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
 const sourceGrants: PermissionName[] = [
   "campaign.read", "campaign.update", "scene.read", "journal.read", "journal.readSecret", "handout.read", "handout.readSecret",
 ];
@@ -90,7 +91,7 @@ export function libraryCatalog(
     if (row.difficultTerrain?.length || row.annotations.length) omissions.push("Terrain and annotations omitted");
     const dependencies: LibraryDependency[] = (row.mapPins ?? []).map((pin) => ({ kind: pin.targetType, id: pin.targetId, relation: "pin" }));
     if (row.backgroundAssetId) dependencies.unshift({ kind: "image", id: row.backgroundAssetId, relation: "background" });
-    add({ kind: "scene", row }, row.name, `${row.width} × ${row.height} · ${row.walls.length} walls · ${row.lights.length} lights`, dependencies, omissions);
+    add({ kind: "scene", row }, row.name, `${row.width} × ${row.height} · ${counted(row.walls.length, "wall")} · ${counted(row.lights.length, "light")}`, dependencies, omissions);
   }
   for (const row of state.journals) {
     if (row.campaignId !== source.id || !canReadJournalEntry(store, userId, row)) continue;
@@ -103,22 +104,22 @@ export function libraryCatalog(
       }
     }
     const omissions = links.length > dependencies.filter((item) => item.relation === "journal link").length ? ["Character, item or encounter links omitted"] : [];
-    add({ kind: "journal", row }, row.title, row.kind === "folder" ? "Folder only" : `${row.body.length} characters`, dependencies, omissions);
+    add({ kind: "journal", row }, row.title, row.kind === "folder" ? "Folder only" : counted(row.body.length, "character"), dependencies, omissions);
   }
   for (const row of state.handouts) {
     if (row.campaignId !== source.id || !canReadHandout(store, userId, row)) continue;
-    add({ kind: "handout", row }, row.title, `${row.body.length} characters · ${row.assetIds.length} attachments`,
+    add({ kind: "handout", row }, row.title, `${counted(row.body.length, "character")} · ${counted(row.assetIds.length, "attachment")}`,
       row.assetIds.map((id) => ({ kind: "image", id, relation: "attachment" })));
   }
   for (const row of state.rollableTables) {
     if (row.campaignId !== source.id) continue;
     if (!validatedTable(row)) { catalog.unavailable++; continue; }
-    add({ kind: "table", row }, row.name, `${row.entries.length} weighted entries · ${row.category}`);
+    add({ kind: "table", row }, row.name, `${counted(row.entries.length, "weighted result")} · ${row.category}`);
   }
   for (const row of state.cardDecks) {
     if (row.campaignId !== source.id) continue;
     if (!readCardDeckInput(row.input)) { catalog.unavailable++; continue; }
-    add({ kind: "deck", row }, row.input.name, `${cardFaces(row.input.contents).length} cards · ${row.input.contents.kind}`);
+    add({ kind: "deck", row }, row.input.name, `${counted(cardFaces(row.input.contents).length, "card")} · ${row.input.contents.kind}`);
   }
   for (const row of state.assets) {
     if (row.campaignId !== source.id) continue;

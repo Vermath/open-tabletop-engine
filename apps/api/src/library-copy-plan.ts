@@ -110,15 +110,16 @@ function reviewText(source: CopySource, selected: Set<string>) {
     case "handout": return source.row.body;
     case "deck": {
       const definition = source.row.input.contents;
-      return definition.kind === "standard" ? (definition.jokers ? "52 cards and two jokers" : "52 cards") :
+      const faces = definition.kind === "standard" ? (definition.jokers ? "52 cards and two jokers" : "52 cards") :
         definition.cards.map((card) => [card.copies + " × " + card.name, card.symbol, card.text].filter(Boolean).join(" · ")).join("\n");
+      return `Card back · ${source.row.input.back}\n${faces}`;
     }
     case "table": return source.row.entries.map((entry) => entry.weight + " × " + entry.text).join("\n");
     case "image": return "New image file with embedded metadata removed.";
     case "scene": {
       const { row } = source;
       const pins = (row.mapPins ?? []).flatMap((pin) =>
-        selected.has(pin.targetType + ":" + pin.targetId) ? ["GM pin · " + pin.label] : []);
+        selected.has(pin.targetType + ":" + pin.targetId) ? [`GM pin · ${pin.label} (${pin.x}, ${pin.y})`] : []);
       return [`${row.gridType} · ${row.gridSize} px · ${row.visibilityMode ?? "fog"}`, ...pins].join("\n");
     }
   }

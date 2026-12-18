@@ -57,7 +57,7 @@
   gap: var(--space-4);
 }
 .library-way > div { display: flex; align-items: center; gap: var(--space-3); }
-.library-way small { text-transform: uppercase; letter-spacing: .08em; }
+.library-way small { flex: none; white-space: nowrap; text-transform: uppercase; letter-spacing: .08em; }
 .library-way strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .library-way > svg { color: var(--brass); }
 .library-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }

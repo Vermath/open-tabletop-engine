@@ -159,6 +159,9 @@ describe("cross-campaign library copy", () => {
     const { plan, approved } = await review(["scn_old", "jnl_old", "hnd_old", "deck_old", "tbl_old", assetId]);
     expect(store.state.idempotencyRecords).toHaveLength(ledger);
     expect(plan.items[0]).toMatchObject({ name: "Vault Entry (2)", linked: 2, omitted: 1 });
+    expect(plan.items[0]!.details).toContain("GM pin · Landing (25, 25)");
+    expect(plan.items[0]!.details).not.toContain("Unchosen plot");
+    expect(plan.items[3]!.details).toContain("Card back · ");
     expect(plan.items[1]).toMatchObject({ linked: 2, omitted: 0 });
     expect(plan.items[1]!.details).toContain("Selected journal body");
     for (const notice of ["South Quay", "R. Stone", "CC BY 4.0", "Coast Survey", "https://example.org/terms"]) expect(plan.credits.body).toContain(notice);
@@ -233,7 +236,7 @@ describe("cross-campaign library copy", () => {
   });
 
   it("checks selection, permission, explicit consent and exact content again on commit", async () => {
-    const { store, source, draft, review, preview, copy, clue, post } = await setup();
+    const { store, source, draft, review, preview, copy, clue, scene, post } = await setup();
     const input = await draft(["hnd_old"]);
     expect((await preview({ ...input, selection: [...input.selection, ...input.selection] })).statusCode).toBe(400);
     expect((await preview({ ...input, credit: " " })).statusCode).toBe(400);
@@ -246,6 +249,9 @@ describe("cross-campaign library copy", () => {
     expect((await post(url, approved)).statusCode).toBe(400);
     clue().body = "Changed at the same revision";
     expect((await copy(approved)).statusCode).toBe(409);
+    const map = (await review(["scn_old", "hnd_old"])).approved;
+    scene().mapPins![0]!.x++;
+    expect((await copy(map)).statusCode).toBe(409);
     const fresh = (await review(["hnd_old"])).approved;
     source().updatedAt = "2099-01-01T00:00:00.000Z";
     expect((await copy(fresh)).statusCode).toBe(409);
