@@ -1147,9 +1147,11 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
         aria-busy={creating || undefined}
         aria-label="Character creator"
         tabIndex={-1}
-        onInputCapture={() => setDraftTouched(true)}
-        onClickCapture={(event) => {
-          if (event.target instanceof Element && event.target.closest(".creator-card")) setDraftTouched(true);
+        // Run after the field handler. Updating this controlled form during
+        // input capture can restore the old value before the first change.
+        onChange={() => setDraftTouched(true)}
+        onClick={(event) => {
+          if (event.target instanceof Element && event.target.closest(".creator-card, .segmented-control button")) setDraftTouched(true);
         }}
       >
         <header className="creator-header">

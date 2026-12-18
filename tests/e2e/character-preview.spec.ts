@@ -20,12 +20,17 @@ test("a template character stays local through resume without a D&D preview", as
     const input = creator.getByRole("textbox", { name: "Character name" });
     await open.click();
     await creator.getByRole("button", { name: "Next" }).click();
+    // Keep the default template. The first edit is a single paste, before
+    // any other action marks the form as touched.
     await input.fill(draft);
+    await expect(input).toHaveValue(draft);
     await expect(creator.getByRole("status")).toHaveText("Draft saved in this browser.");
     await page.reload();
     await expectCurrentCampaign(page, name);
     await open.click();
-    await page.getByRole("button", { name: "Resume saved draft" }).click();
+    const recovery = page.getByRole("dialog", { name: "Recover character draft?" });
+    await expect(recovery).toContainText(draft);
+    await recovery.getByRole("button", { name: "Resume saved draft" }).click();
     await expect(input).toHaveValue(draft);
     await page.clock.fastForward(500); // Include the debounced preview window.
     expect(sent).toEqual([]);

@@ -611,7 +611,7 @@ describe("discarding unpublished builder content", () => {
       templates: [{ id: "fighter", name: "Fighter", summary: "A martial class", systemId: "dnd-5e-srd", actorType: "character", items: [] }],
     })));
     if (reason === "empty") vi.spyOn(window.localStorage, "setItem").mockImplementationOnce(() => { throw new Error("Quota"); });
-    call(field(view(), "Character creator"), "onInputCapture");
+    call(field(view(), "Character creator"), "onChange");
     const discard = button(view(), "Discard draft");
     const prior = window.localStorage.getItem(key);
     if (reason === "conflict") writeLocalDraft(key, "Other tab");
