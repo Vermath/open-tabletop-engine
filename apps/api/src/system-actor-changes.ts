@@ -9,14 +9,22 @@ import { appendServerAuditLog, type ServerAuditLogInput } from "./server-audit.j
 import { createEvent, type Actor, type Item } from "@open-tabletop/core";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
+import type { PreparedPreviewReader } from "./prepared-preview.js";
 import type { AuthenticatedCampaignRoutes } from "./campaign-route-types.js";
 
 export type ActorEditRoutes = Pick<AuthenticatedCampaignRoutes, "store" | "broadcast" | "requireUser">;
+export interface ReviewedActorRoutes extends ActorEditRoutes {
+  readPreparedPreview: PreparedPreviewReader;
+}
+
 export type SystemActorParams = { campaignId: string; systemId: string; actorId: string };
 
-export interface ActorEditor {
+export interface ActorMutation {
   actor: Actor;
   userId: string;
+}
+
+export interface ActorEditor extends ActorMutation {
   privateDataVisible: boolean;
 }
 
@@ -33,7 +41,7 @@ export function requireSystemActorEditor(
   return { actor, userId, privateDataVisible: canReadActorPrivateData(store, userId, actor.campaignId, actor) };
 }
 
-export function staleActorRevision(store: StateStore, reply: FastifyReply, { actor, userId }: ActorEditor, expectedUpdatedAt: string) {
+export function staleActorRevision(store: StateStore, reply: FastifyReply, { actor, userId }: ActorMutation, expectedUpdatedAt: string) {
   return staleWriteConflict(reply, {
     resourceType: "actor",
     resourceId: actor.id,
@@ -71,7 +79,7 @@ export function prepareActorCondition(
 /** The actor revision and optional owned item are one write, followed by ordered events. */
 export function saveActorChange(
   { store, broadcast }: Pick<ActorEditRoutes, "store" | "broadcast">,
-  { actor, userId }: ActorEditor,
+  { actor, userId }: ActorMutation,
   audit: Pick<ServerAuditLogInput, "action" | "before" | "after">,
   change?: { item: Item; event: "item.created" | "item.updated" },
 ) {
