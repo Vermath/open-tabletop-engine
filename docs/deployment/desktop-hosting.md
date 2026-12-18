@@ -43,7 +43,15 @@ While Internet Sharing is connected, **Copy scene link**, **Copy character link*
 
 Each shared link opens a separate notebook for a remote player. Before a planned stop, let players [save a backup and any unfinished text](../api/device-storage.md#before-joining-a-new-link-or-changing-roles). Players can review a backup on the next link. **Stop** remains immediate and leaves device copies alone. A player with the live table still open can try **My notes → Files** in that tab before reloading. An unavailable invite page explains what to do without echoing the invitation.
 
-The relay limits requests per source IP in each one-minute window. Direct downloads of fingerprinted client scripts, styles and fonts have a separate limit of 1,024 requests. They do not consume the 120 requests available for table actions and other traffic. The per-table limits on simultaneous transfers, bytes and sockets still apply to every transfer. If you update a self-hosted relay, update the Worker as well as the desktop app.
+When several players share an internet connection, they also share per-IP limits. Each one-minute window has three independent allowances.
+
+| Requests | Limit per IP |
+| --- | ---: |
+| Direct downloads of fingerprinted client scripts, styles and fonts | 1,024 |
+| Campaign snapshot, call state, character claims, transfers and worlds (GET or HEAD only) | 120 |
+| All other traffic, including sign-in, invites, WebSocket connections, chat and table actions | 120 |
+
+This lets players rejoin without using their group’s remaining moves to refresh the table. Limits on simultaneous transfers, bytes, sockets and the host API still apply. Update a self-hosted Worker along with the desktop app to get these limits and preserve text WebSocket frames. The web client also reads events from older relays.
 
 The desktop validates the assigned public address against the configured relay origin and table slug. Browser requests for the page, assets, API and WebSocket stay under `/t/{slug}/`. The tunnel checks a supplied browser origin before translating it for the local web server. It scopes session cookies to the publication path and preserves HttpOnly and Secure protections on HTTPS. A public deployment requires HTTPS.
 

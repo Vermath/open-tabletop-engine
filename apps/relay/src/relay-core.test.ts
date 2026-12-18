@@ -38,7 +38,7 @@ describe("relay core", () => {
     expect(vi.isFakeTimers()).toBe(false);
   });
 
-  it("keeps client downloads bounded without spending the allowance for chat or gameplay", async () => {
+  it("keeps client downloads and sync reads bounded without spending the allowance for chat or gameplay", async () => {
     const env = { TABLE_TUNNEL: {
       idFromName: (name: string) => name,
       get: () => ({ fetch: () => new Response(null, { status: 204 }) })
@@ -55,7 +55,19 @@ describe("relay core", () => {
     const capped = await send("/assets/App-4tq0PLeP.js");
     expect(capped.status).toBe(429);
     expect(Number(capped.headers.get("retry-after"))).toBeGreaterThan(0);
+    const sync = ["snapshot?sceneId=dock", "call", "character-claims", "character-transfers", "worlds"];
+    const campaign = "/api/v1/campaigns/cmp_winter-123/";
+    for (let i = 0; i < relayLimits.maxSyncReadsPerWindow; i++) {
+      expect((await send(campaign + sync[i % sync.length], i % 3 ? "GET" : "HEAD")).status).toBe(204);
+    }
+    expect((await send(campaign + "snapshot")).status).toBe(429);
+    expect((await send("/api/v1/campaigns/other/worlds")).status).toBe(429);
     const other = [
+      await send(campaign + "snapshot", "POST"),
+      await send(campaign + "call", "GET", { upgrade: "websocket" }),
+      await send(campaign + "call/extra"),
+      await send(campaign + "invites"),
+      await send("/api/v1/auth/session?include=workspace"),
       await send("/assets/App-4tq0PLeP.js", "POST"),
       await send("/assets/App-4tq0PLeP.js", "GET", { upgrade: "websocket" }),
       await send("/api/v1/assets/App-4tq0PLeP.js"),
@@ -75,6 +87,12 @@ describe("relay core", () => {
     expect(page.status).toBe(429);
     expect(Number(page.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(await page.text()).toContain("Too many requests");
+    const freshAddress = { "cf-connecting-ip": "192.0.2.11" };
+    for (let i = 0; i < relayLimits.maxRequestsPerWindow; i++) {
+      expect((await send("/api/v1/health", "GET", freshAddress)).status).toBe(204);
+    }
+    expect((await send("/api/v1/auth/session", "GET", freshAddress)).status).toBe(429);
+    expect((await send(campaign + "snapshot", "GET", freshAddress)).status).toBe(204);
   });
 
   it("rate-limits noisy relay callers by bounded time window", () => {
