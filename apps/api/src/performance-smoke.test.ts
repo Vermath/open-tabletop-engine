@@ -6,7 +6,9 @@ import { MemoryStateStore } from "./store.js";
 
 const gmHeaders = { "x-user-id": "usr_demo_gm" };
 
-describe("performance smoke", () => {
+// Keep the operation budgets below independent of fixture setup, four socket
+// handshakes and teardown. The combined operation budgets already exceed 5 s.
+describe("performance smoke", { timeout: 20_000 }, () => {
   it("keeps large tabletop reads, exports, compendium lookup, and realtime fanout within smoke budgets", async () => {
     type RealtimeTestSocket = {
       onopen: (() => void) | null;
@@ -89,7 +91,8 @@ describe("performance smoke", () => {
   });
 });
 
-describe("performance soak", () => {
+// Six timed cycles plus warmup can exceed Vitest's default per-test timeout.
+describe("performance soak", { timeout: 35_000 }, () => {
   it("keeps repeated large tabletop reads and exports inside soak budgets", async () => {
     const store = new MemoryStateStore();
     seedLargeCampaignSurface(store, { tokenCount: 400, chatCount: 700, journalCount: 120 });
