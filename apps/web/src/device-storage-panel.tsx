@@ -4,12 +4,43 @@ import type { CampaignMemberInfo } from "./api.js";
 import { clearDeviceGroup, deviceCategories, readDeviceGroups, type DeviceGroup } from "./device-records.js";
 import { usePaletteTarget } from "./palette-launch.js";
 import { formatStorageBytes } from "./sheet-format.js";
+import { inspectSiteStorage, requestSiteStorage, type SiteStorageState } from "./site-storage.js";
 import "./device-storage.css";
 
 interface Props {
   seat: CampaignMemberInfo;
   apiBase: string;
   campaignName: string;
+}
+
+function SiteStorageChoice() {
+  const [policy, setPolicy] = useState<SiteStorageState | "pending">();
+  useEffect(() => {
+    let active = true;
+    void inspectSiteStorage().then((state) => { if (active) setPolicy(state); });
+    return () => { active = false; };
+  }, []);
+
+  function request() {
+    if (policy !== "standard") return;
+    setPolicy("pending");
+    void requestSiteStorage().then(setPolicy);
+  }
+
+  if (!policy || policy === "unsupported") return null;
+  return <section className="device-retention" aria-label="Site storage">
+    <strong>Keep site data</strong>
+    <p aria-live="polite">
+      {policy === "protected" ? "This browser has granted persistent storage for this site."
+        : policy === "declined" ? "The browser declined. Your current data is unchanged."
+        : policy === "unavailable" ? "This browser could not confirm how long it will keep site data."
+        : policy === "pending" ? "Waiting for the browser…"
+        : "When space runs low, your browser may remove local data. Ask it to keep data for all tables on this site."}
+    </p>
+    {(policy === "standard" || policy === "pending") &&
+      <button className="ghost-button" type="button" disabled={policy === "pending"} onClick={request}>Ask browser to keep data</button>}
+    <small>Clearing browser data can still erase local work. Save a backup of important notes.</small>
+  </section>;
 }
 
 export function DeviceStoragePanel({ seat, apiBase, campaignName }: Props) {
@@ -91,6 +122,7 @@ export function DeviceStoragePanel({ seat, apiBase, campaignName }: Props) {
         </div>;
       })}
     </>}
+    {open && groups && !review && <SiteStorageChoice />}
     {review && <div className="device-confirm" role="group" aria-label="Confirm local removal">
       <strong>Clear {deviceCategories[review.category]} from this device?</strong>
       <p>This cannot be undone. Shared records and downloaded files stay intact.</p>

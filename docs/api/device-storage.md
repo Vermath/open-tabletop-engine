@@ -9,6 +9,8 @@ To share something, create a journal entry, handout or message and choose its au
 | What you do | Where it lives | What happens next |
 | --- | --- | --- |
 | Write in My notes | Browser storage for this campaign seat | Reopen on this device. Follow links only while the linked records are visible to you. |
+| Start a campaign | This browser, for your account, organization and starting campaign | Resume within seven days. After creation, matching progress can also be resumed in the new campaign. One-time invite links are excluded. |
+| Choose Step away | This browser, for your current seat | Catch up uses the saved position on your return. It only shows activity you can still access. |
 | Draft a character, journal, handout or session plan | Browser storage for this seat | Review it on return. The table changes only when you submit. |
 | Prepare a scene, edit a wall or light, place a sound, or sketch a passage | Browser storage for eligible editors | The editor checks the current scene before applying saved work. Recovering an edit never activates the map for players. |
 | Pan, zoom, save a view, pin tools, set up a hotbar or write personal macros | This browser, scoped to a table, account or seat | Different players can arrange the same table differently. Rolling a macro submits the roll to the server. |
@@ -32,6 +34,7 @@ An offline sheet is separate and optional. On a character you own, choose **Stat
 
 - **My notes → Files → Save backup** downloads finished entries as plain JSON. **Save text** makes a readable copy. Both omit drafts and table links. Finish a note first if you want it included. Review an imported backup before merging.
 - **Manage → Account → On this device** shows the storage used by recognized categories for the current seat. Clearing a category asks for confirmation and checks that the reviewed contents have not changed. It leaves campaign data and downloaded files intact. Reload other open tables after clearing.
+- Where supported, **Manage → Account → On this device → Ask browser to keep data** requests persistent storage for the whole site. It can reduce automatic removal when disk space is low. A browser may decline. You can still clear data, and a full device can still prevent saves. The browser makes this decision locally.
 - **My notes → Files → Use session only** removes the saved notebook after confirmation. This choice is remembered. Writing then lasts only until reload, sign-out or closing the tab. This switch applies only to My notes.
 - Browser storage is unencrypted. Anyone who uses your browser profile could inspect it. Use a separate profile on shared computers. Private browsing, browser cleanup, changing to a different host address or a newly issued seat can make local work unavailable. Neither a campaign archive nor the host's backups contain these personal device copies.
 - If the browser blocks a save or another tab edits the notebook, keep the editor open. **Save draft file** downloads your current writing. Review the other copy before continuing. A browser cannot guarantee recovery after storage eviction.

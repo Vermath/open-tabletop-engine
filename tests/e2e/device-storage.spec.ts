@@ -42,6 +42,40 @@ test("a player can review and clear only their own local notebook, preserving ed
   expect(await page.evaluate((name) => [localStorage.getItem(name), localStorage.getItem(name + "-other")], key)).toEqual([null, "other account"]);
 });
 
+test("site storage protection only asks on an explicit choice and reflects the browser's answer", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "storage", { configurable: true, value: {
+      persisted: async () => sessionStorage.getItem("testPermission") === "granted",
+      persist: async () => {
+        const answer = sessionStorage.getItem("testPermission") === "denied";
+        sessionStorage.setItem("testPermission", answer ? "granted" : "denied");
+        return answer;
+      },
+    } });
+  });
+  await tableSeat(page, "player");
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  const summary = page.locator("#device-storage summary");
+  await summary.click();
+  const policy = page.getByRole("region", { name: "Site storage" });
+  const ask = policy.getByRole("button", { name: "Ask browser to keep data" });
+  await expect(ask).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("testPermission"))).toBeNull();
+  await ask.click();
+  await expect(policy).toContainText("The browser declined");
+  await summary.click();
+  await expect(policy).toHaveCount(0);
+  await summary.click();
+  await ask.click();
+  await expect(policy).toContainText("has granted persistent storage");
+  await summary.click();
+  await expect(policy).toHaveCount(0);
+  await summary.click();
+  await expect(policy).toContainText("has granted persistent storage");
+  await expect(ask).toHaveCount(0);
+});
+
 test("play preferences stay on this device while public display names still go to the table", async ({ page }) => {
   test.setTimeout(90_000);
   await tableSeat(page, "player");
