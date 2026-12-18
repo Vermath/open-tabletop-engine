@@ -1,6 +1,6 @@
 import type { CampaignPresence, RealtimePresenceEnvelope } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
-import { applyPresenceEnvelope, realtimeSequenceDecision } from "./realtime-sequence.js";
+import { applyPresenceEnvelope, realtimeSequenceDecision, updatePresenceRoster } from "./realtime-sequence.js";
 
 const presence = (userId: string, displayName = userId): CampaignPresence => ({
   campaignId: "campaign-one",
@@ -59,5 +59,38 @@ describe("applyPresenceEnvelope", () => {
 
     const left = { ...updated, type: "presence.left" } satisfies RealtimePresenceEnvelope;
     expect(applyPresenceEnvelope(current, left).map((item) => item.userId)).toEqual(["user-one"]);
+  });
+});
+
+describe("updatePresenceRoster", () => {
+  const current = { presences: [presence("user-one")], scenes: ["scene-one"] };
+  const timestamp = "2026-07-13T00:00:16.000Z";
+  const heartbeat = {
+    channel: "presence", type: "presence.updated", campaignId: "campaign-one", timestamp,
+    presence: { ...presence("user-one"), lastSeenAt: timestamp }
+  } satisfies RealtimePresenceEnvelope;
+
+  it("keeps the rendered table stable for timestamp-only heartbeats while raw events retain the timestamp", () => {
+    expect(updatePresenceRoster(current, heartbeat)).toBe(current);
+    expect(current.presences[0]?.lastSeenAt).toBe("2026-07-13T00:00:01.000Z");
+    expect(applyPresenceEnvelope(current.presences, heartbeat)).toEqual([heartbeat.presence]);
+  });
+
+  it.each([
+    { displayName: "New name" }, { role: "gm" }, { connectionCount: 2 }, { connectedAt: timestamp },
+    { activeSceneIds: ["scene-two"] }, { activeSceneIds: ["scene-one", "scene-two"] }, { activeSceneIds: [] }
+  ])("keeps changes reported by a heartbeat %j", (change) => {
+    const participant = { ...heartbeat.presence, ...change };
+    const result = updatePresenceRoster(current, { ...heartbeat, presence: participant });
+    expect(result.presences).toEqual([participant]);
+    expect(result.scenes).toBe(current.scenes);
+  });
+
+  it("applies full snapshots, joins, newly seen participants and departures", () => {
+    const snapshot = { channel: "presence", type: "presence.snapshot", campaignId: "campaign-one", timestamp, presences: [heartbeat.presence] } satisfies RealtimePresenceEnvelope;
+    expect(updatePresenceRoster(current, snapshot).presences).toEqual(snapshot.presences);
+    expect(updatePresenceRoster(current, { ...heartbeat, type: "presence.joined" }).presences).toEqual(snapshot.presences);
+    expect(updatePresenceRoster({ presences: [] as CampaignPresence[] }, heartbeat).presences).toEqual(snapshot.presences);
+    expect(updatePresenceRoster(current, { ...heartbeat, type: "presence.left" }).presences).toEqual([]);
   });
 });

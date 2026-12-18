@@ -3,7 +3,7 @@ import type { Snapshot } from "./api.js";
 import type { usePlayerPresentation } from "./presentation.js";
 import { realtimeReconnectDelayMs, startRealtimeConnection, type RealtimeUiState } from "./realtime-connection.js";
 import { createRealtimeHandlers, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
-import { applyPresenceEnvelope, parseRealtimePayload, realtimeSequenceDecision } from "./realtime-sequence.js";
+import { parseRealtimePayload, realtimeSequenceDecision, updatePresenceRoster } from "./realtime-sequence.js";
 import { errorMessage, formatDuration } from "./sheet-format.js";
 import { tableCallLink } from "./table-call/link.js";
 import { createTableSignals } from "./table-signals.js";
@@ -80,7 +80,7 @@ export function useLiveConnection(options: LiveConnectionOptions) {
       if (decision.kind === "presence") {
         const { envelope } = decision;
         if (envelope.campaignId === selection.current.campaignId) {
-          setSnapshot((current) => ({ ...current, presences: applyPresenceEnvelope(current.presences, envelope) }));
+          setSnapshot((current) => updatePresenceRoster(current, envelope));
         }
         return;
       }
