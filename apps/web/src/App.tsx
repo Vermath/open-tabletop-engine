@@ -2927,7 +2927,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     snapshot, currentUserId, campaignId, workspace: workspaceMode, sceneId: selectedScene?.id ?? "", sceneSwitchTarget,
     actorId: selectedActor?.id === selectedActorId ? selectedActorId : undefined, tab, inspectorVisible,
     accessibleScenes, canUsePrepWorkspace, canUseAiStudioWorkspace,
-    blocked: () => blockCampaignSetupNavigation("following a link") || blockUnsavedSceneDraft("following a link"),
+    // Same-document Back and Forward skip the notebook's beforeunload warning.
+    blocked: () => Boolean(document.querySelector("dialog[open][data-unsaved-notebook]"))
+      || blockCampaignSetupNavigation("following a link") || blockUnsavedSceneDraft("following a link"),
     denied: () => pushToast("This link is unavailable or you don’t have access.", "error"),
     selectCampaign(next) {
       selectWorkspaceContext(next);

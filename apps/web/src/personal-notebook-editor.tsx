@@ -334,7 +334,7 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
     </div>
   </dialog>;
 
-  return <dialog className="personal-notebook" ref={dialog} aria-label="My notes" aria-modal="true"
+  return <dialog className="personal-notebook" ref={dialog} aria-label="My notes" aria-modal="true" data-unsaved-notebook={unsaved || undefined}
     onCancel={(event) => { event.preventDefault(); cancelPrompt(); }}
     onKeyDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
     <header>
@@ -356,7 +356,8 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
       <button type="button" className="ghost-button" onClick={confirmDiscard}>{prompt === "close" ? "Discard and close" : "Discard"}</button>
     </div>}
     <div className="notebook-body" inert={!!prompt || undefined}>
-      <p className="notebook-status" id={storageHint}>{storageMessage} Nothing is shared with the table.</p>
+      <p className="notebook-status" id={storageHint}>{storageMessage} Nothing is shared with the table.
+        {unsaved && online && " Close My notes before using Back or Forward."}</p>
       {book.problem && <p role="alert">{book.problem === "damaged"
         ? "The saved notebook could not be read. Its contents are untouched. You can still take temporary notes."
         : "Browser storage is unavailable. You can still take temporary notes."}</p>}
