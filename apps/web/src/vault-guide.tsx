@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import type { Scene, Token } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
 import { isVaultDemoActor, vaultDemoChecks } from "./ember-vault-actors.js";
-import { vaultCrossing, vaultObjective, vaultProgress, type VaultCheck } from "./vault-challenge.js";
+import { vaultCrossing, vaultFrame, vaultObjective, vaultProgress, type VaultCheck } from "./vault-challenge.js";
 import "./vault-guide.css";
 
 const markers = { gate: LockKeyhole, sentry: Swords, key: KeyRound, move: Footprints, sealed: LockKeyhole, recovered: Check };
@@ -25,6 +25,7 @@ function VaultMarker({ scene, objective }: { scene: Scene; objective: ReturnType
 
 /** Keep the markers registered to the actual board through pan, zoom and scene changes. */
 export function useVaultAdventure(scene: Scene | undefined, { tokens, rolls }: Pick<Snapshot, "tokens" | "rolls">) {
+  const [collapsed, setCollapsed] = useState(false);
   return useMemo(() => {
     if (!scene) return;
     const progress = vaultProgress(rolls);
@@ -37,8 +38,9 @@ export function useVaultAdventure(scene: Scene | undefined, { tokens, rolls }: P
     const from = hero && { x: hero.x + hero.width / 2, y: hero.y + hero.height / 2 };
     const objective = vaultObjective(receipts.length, misses === 2, from, crossing);
     const overlay = <VaultMarker key={objective.icon} scene={scene} objective={objective} />;
-    return { scene, ...progress, last, finished, party, hero, crossing, overlay };
-  }, [scene, tokens, rolls]);
+    const frame = collapsed ? undefined : vaultFrame(objective, scene.width);
+    return { scene, ...progress, last, finished, party, hero, crossing, overlay, frame, collapsed, setCollapsed };
+  }, [scene, tokens, rolls, collapsed]);
 }
 
 interface VaultGuideProps {
@@ -54,7 +56,7 @@ interface VaultGuideProps {
 }
 
 export function VaultGuide({ adventure, snapshot, select, roll, move, openDoor, reset, showLog, reportError }: VaultGuideProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  const { collapsed, setCollapsed } = adventure;
   const [confirm, setConfirm] = useState(false);
   const { scene, title, choices, misses, receipts, last, finished, door, party, hero, crossing } = adventure;
   const label = last ? `${last.hero.name} rolled ${last.total} · ${last.hit ? "Success" : "Miss"}` : "Two misses seal the vault";

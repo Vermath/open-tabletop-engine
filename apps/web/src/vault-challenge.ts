@@ -62,3 +62,14 @@ export function vaultObjective(step: number, sealed: boolean, from?: Point, to?:
   if (step === 1) return { icon: "sentry", at: { x: 1350, y: 826 } } as const;
   return { icon: step === 2 ? "key" : "recovered", at: ward } as const;
 }
+
+/** Fit the full corridor in portrait, including the whole route on both
+ * crossings. A wide viewport already has room for the complete floor. */
+export function vaultFrame(goal: ReturnType<typeof vaultObjective>, sceneWidth: number) {
+  const xs = (goal.route ?? [goal.at]).map(point => point.x);
+  const first = Math.min(...xs);
+  const last = Math.max(...xs);
+  const width = Math.min(sceneWidth, Math.max(1260, last - first + 480));
+  const left = Math.max(0, Math.min((first + last - width) / 2, sceneWidth - width));
+  return { key: goal.icon, left: left / sceneWidth, top: 0, width: width / sceneWidth, height: 1 };
+}

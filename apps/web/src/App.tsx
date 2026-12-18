@@ -4080,7 +4080,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             <div className="map-play-surface">
               {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
               {selectedScene ? <LiveSceneCanvas
-                {...lampTools.props} boardOverlay={adventure?.overlay}
+                {...lampTools.props} boardOverlay={adventure?.overlay} boardFrame={adventure?.frame}
                 showGeometry={geometry.shown}
                 drawing={annotationTool === "drawing" ? drawing : undefined} onEraseDrawing={deleteSceneAnnotation}
                 combatActive={Boolean(activeCombat)}

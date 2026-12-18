@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { vaultCrossing, vaultObjective, vaultProgress } from "./vault-challenge.js";
+import { vaultCrossing, vaultFrame, vaultObjective, vaultProgress } from "./vault-challenge.js";
 
 describe("local Ember Key challenge", () => {
   it("reconstructs exactly the three adventure checks while ignoring unrelated and repeated rolls", () => {
@@ -38,6 +38,20 @@ describe("local Ember Key challenge", () => {
     expect(vaultObjective(2, false, { x: 1300, y: 1200 }, north).route?.map(point => point.y)).toEqual([1200, 472, 300]);
     expect(vaultObjective(2, true).icon).toBe("sealed");
     expect(vaultObjective(3, false).icon).toBe("recovered");
+  });
+
+  it("centres the corridor first, then frames all turns through the gates to the ward", () => {
+    const width = 2800;
+    const hall = vaultFrame(vaultObjective(0, false), width);
+    expect(hall.width).toBeLessThan(.5);
+    const trip = vaultObjective(2, false, { x: 1310, y: 1780 }, { x: 2250, y: 250 });
+    const focus = vaultFrame(trip, width);
+    for (const point of trip.route!) {
+      expect(point.x).toBeGreaterThan(width * focus.left);
+      expect(point.x).toBeLessThan(width * (focus.left + focus.width));
+    }
+    const ward = vaultFrame(vaultObjective(2, false), width);
+    expect(ward.left + ward.width).toBe(1);
   });
 
   it("permits free dragging and never asks to move a hero back through a doorway they crossed", () => {
