@@ -44,6 +44,7 @@ function directReadSideEffects(handlerSource: string): string[] {
     [/\bappendAssetDeliveryAuditLog\s*\(/, "direct asset-audit mutation"],
     [/\bsaveCampaignRecord\s*\(/, "campaign record mutation"],
     [/\bsaveCharacter\s*\(/, "character creation"],
+    [/\b(?:saveActorChange|applyCompendiumItem)\s*\(/, "actor or item mutation"],
     [/\b(?:createContentItem|advanceCampaignAggregateRevision)\s*\(/, "content revision"],
     [/\b(?:appendAudit|saveAdminJob)\s*\(/, "direct administration mutation"],
     [/\bappendServerAuditLog\s*\(/, "direct server-audit mutation"]

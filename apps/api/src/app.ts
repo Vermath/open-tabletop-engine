@@ -1,3 +1,5 @@
+import { registerActorCompendiumRoutes } from "./actor-compendium-routes.js";
+import { registerActorConditionRoutes } from "./actor-condition-routes.js";
 import { registerCompendiumRoutes, registerCustomContentRoutes } from "./compendium-routes.js";
 import { findSystemActor, campaignActorOwnerUserId } from "./system-actor-access.js";
 import { systemRuntimeInfo, registeredSystemDetails } from "./system-details.js";
@@ -21,19 +23,11 @@ import {
 import { sanitizeReturnTo, passwordResetUrl, passwordResetTtlMs, sessionTtlDays } from "./auth-links.js";
 import { broadcastActorUpdated } from "./campaign-record-write.js";
 import {
-  compendiumProvenanceFromValue,
   cloneCompendiumProvenance,
   isDndCustomContentItem,
   dndCustomContentPayload,
   campaignCompendiumEntries,
   campaignCompendiumEntry,
-  isGenericFantasyCompendiumCatalogEntry,
-  compendiumConflictChoice,
-  actorCompendiumItem,
-  compendiumItemConflict,
-  actorHasCompendiumCondition,
-  actorConditionProvenance,
-  withActorConditionProvenance,
   compendiumItemData
 } from "./campaign-compendium.js";
 import { registerDndInventoryRoutes } from "./dnd-inventory-routes.js";
@@ -47,14 +41,12 @@ import {
   hasSystemRuntimeCapability,
   characterTemplatesForSystem,
   compendiumEntriesForSystem,
-  compendiumEntryForSystem,
   encounterThreatsForSystem,
   encounterPlanForSystem,
   systemQuickRolls,
   systemActionFormula,
   useSystemAction,
   applySystemCondition,
-  removeSystemCondition,
   advancementOptionsForActor,
   applySystemAdvancement,
   applySystemRest
@@ -269,7 +261,6 @@ import type {
   CombatEnvironmentMechanicSchedule,
   CombatEnvironmentMechanicTiming,
   CompendiumCatalogEntry,
-  CompendiumConflict,
   CompendiumProvenance,
   RulesEffectScheduleTiming
 } from "@open-tabletop/core";
@@ -315,7 +306,6 @@ import {
   dnd5eSrdCompendiumEntry,
   dnd5eSrdEncounterThreat,
   dnd5eSrdEncounterThreats,
-  dnd5eSrdEquipmentPurchase,
   dnd5eSrdInitiativeRoll,
   dnd5eSrdMonsterActorData,
   resolveDnd5eSrdAction,
@@ -352,7 +342,6 @@ import { DND_5E_SRD_VERSION } from "@open-tabletop/system-sdk";
 import { dnd5eSrdInitiativeMode } from "@open-tabletop/system-sdk";
 import { previewDnd5eSrdSpellPreparation } from "@open-tabletop/system-sdk";
 import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration, type Dnd5eSrdEffectLifecycleResult } from "@open-tabletop/system-sdk";
-import { applyDnd5eSrdAttunement, dnd5eSrdAttunementPrerequisite, dnd5eSrdAttunementState } from "@open-tabletop/system-sdk";
 import type { SystemManifest } from "@open-tabletop/system-sdk";
 import { dnd5eSrdCalculationExplanation } from "@open-tabletop/system-sdk";
 import { dnd5eCustomMonsterActorData } from "@open-tabletop/system-sdk";
@@ -380,7 +369,7 @@ import { campaignArchiveAssetMaxFiles, campaignArchiveEmbeddedAssetMaxBytes, cam
 import { CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE, CampaignArchiveStreamError, ParsedCampaignArchiveStream, assertCampaignArchiveStreamExportSize, createCampaignArchiveStream, isParsedCampaignArchiveStream, parseCampaignArchiveStream } from "./archive-stream.js";
 import { extractPdfTextPages, parsePdfContentImportEntities, pdfContentImportPagePrompt, type PdfTextExtractor, type PdfTextPage } from "./pdf-content-import.js";
 import { PluginPackageError, loadPluginRegistry, pluginPackageIdentityChecksum, type LoadedPlugin, type PluginBridgeRequest, type PluginChatCommandResult, type PluginCommandTokenContext, type PluginInventoryWarning, type PluginRuntimeRegistry } from "./plugin-runtime.js";
-import { findRegisteredSystem, isBundledSystem, registeredSystems } from "./registries.js";
+import { findRegisteredSystem, registeredSystems } from "./registries.js";
 import type { CampaignArchiveSystemRequirement } from "@open-tabletop/core";
 import { assertDeclarativeArchiveDependencies, declarativeArchiveSystemRequirement, DeclarativeArchiveDependencyError } from "./declarative-system-archive.js";
 import { DeclarativeRuntimeError } from "./declarative-system-runtime.js";
@@ -8750,227 +8739,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   registerDndMonsterVariantRoutes(app, contentRoutes);
   registerCustomContentRoutes(app, contentRoutes);
 
-  app.post<{ Params: { campaignId: string; systemId: string; actorId: string }; Body: { entryId?: string; expectedUpdatedAt?: unknown; conflictChoice?: unknown } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/compendium", async (request, reply) => {
-    const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
-    if (!actor) return notFound(reply, "System actor not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Adding a compendium entry requires an Idempotency-Key header");
-    const body = request.body ?? {};
-    const expectedUpdatedAt = normalizeNonEmptyString(body.expectedUpdatedAt);
-    if (!expectedUpdatedAt || !Number.isFinite(Date.parse(expectedUpdatedAt))) return badRequest(reply, "expectedUpdatedAt must be a valid date-time");
-    if (expectedUpdatedAt !== actor.updatedAt) {
-      return staleWriteConflict(reply, { resourceType: "actor", resourceId: actor.id, expectedUpdatedAt, currentUpdatedAt: actor.updatedAt, current: actorPayloadForUser(store, userId, actor) });
-    }
-    const requestedChoice = compendiumConflictChoice(body.conflictChoice);
-    if (body.conflictChoice !== undefined && !requestedChoice) return badRequest(reply, "Unknown compendium conflictChoice");
-    const entry = campaignCompendiumEntry(store, request.params.campaignId, request.params.systemId, body.entryId ?? "", canCampaign(store, userId, actor.campaignId, "campaign.update"));
-    if (!entry) return notFound(reply, "Compendium entry not found");
-    const existingItem = entry.type === "condition" ? undefined : actorCompendiumItem(store, actor, entry.id);
-    const existingCondition = entry.type === "condition" && actorHasCompendiumCondition(actor, entry.id);
-    const existingConditionProvenance = existingCondition ? actorConditionProvenance(actor, entry.id) : undefined;
-    const itemConflict = existingItem ? compendiumItemConflict(existingItem, entry, ["keep_existing", "replace_existing"]) : undefined;
-    const conditionConflict: CompendiumConflict | undefined = existingCondition ? { kind: existingConditionProvenance?.contentVersion === entry.provenance.contentVersion ? "exact_duplicate" : "version_conflict", entryId: entry.id, requestedVersion: entry.provenance.contentVersion, ...(existingConditionProvenance ? { existingVersion: existingConditionProvenance.contentVersion } : {}), choices: ["keep_existing", "replace_existing"] } : undefined;
-    const entryConflict = itemConflict ?? conditionConflict;
-    if (entryConflict && !requestedChoice) return compendiumConflictResponse(reply, entryConflict, entry);
-    if (entryConflict && requestedChoice && !entryConflict.choices.includes(requestedChoice)) return compendiumConflictResponse(reply, entryConflict, entry);
-    if (!entryConflict && requestedChoice) return badRequest(reply, "conflictChoice is only valid when resolving an existing compendium entry");
-    const privateDataVisible = canReadActorPrivateData(store, userId, actor.campaignId, actor);
-    if (entryConflict && requestedChoice === "keep_existing") {
-      return { entry, resolution: "kept_existing", actor: actorPayloadForUser(store, userId, actor), ...(existingItem ? { item: itemPayloadForUser(store, userId, existingItem) } : {}), ...(privateDataVisible ? { sheet: systemSheetForStore(store, actor, actorItems(store, actor)) } : {}) };
-    }
-    const reviewedUpdatedAt = actor.updatedAt;
-    const changedAt = nextRevisionTimestamp(actor.updatedAt);
-    if (entry.type === "condition") {
-      const conditionActor = entryConflict ? { ...actor, data: removeSystemCondition(actor, entry.id) } : actor;
-      actor.data = withActorConditionProvenance(applySystemCondition(conditionActor, entry.id, changedAt), entry);
-      actor.updatedAt = changedAt;
-      appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: entryConflict ? "actor.compendiumConditionReplaced" : "actor.compendiumConditionAdded", targetType: "actor", targetId: actor.id, before: { updatedAt: reviewedUpdatedAt }, after: { updatedAt: changedAt, entryId: entry.id, contentVersion: entry.provenance.contentVersion } });
-      store.save();
-      broadcastActorUpdated(broadcast, actor);
-      return { entry, resolution: entryConflict ? "replaced_existing" : "added", actor: actorPayloadForUser(store, userId, actor), ...(privateDataVisible ? { sheet: systemSheetForStore(store, actor, actorItems(store, actor)) } : {}) };
-    }
-    const item = existingItem ?? (createTimestamped("itm", { campaignId: request.params.campaignId, systemId: request.params.systemId, actorId: actor.id, type: entry.type, name: entry.name, data: compendiumItemData(entry) }) satisfies Item);
-    if (existingItem) {
-      existingItem.type = entry.type;
-      existingItem.name = entry.name;
-      existingItem.data = compendiumItemData(entry, existingItem);
-      existingItem.updatedAt = changedAt;
-    } else {
-      store.state.items.push(item);
-    }
-    actor.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: existingItem ? "actor.compendiumItemReplaced" : "actor.compendiumItemAdded", targetType: "item", targetId: item.id, before: existingItem ? { updatedAt: reviewedUpdatedAt, contentVersion: entryConflict?.existingVersion } : undefined, after: { actorId: actor.id, entryId: entry.id, contentVersion: entry.provenance.contentVersion, updatedAt: item.updatedAt } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    broadcast(createEvent({ campaignId: item.campaignId, type: existingItem ? "item.updated" : "item.created", actorUserId: userId, targetId: item.id, payload: item }));
-    return { entry, resolution: existingItem ? "replaced_existing" : "added", actor: actorPayloadForUser(store, userId, actor), item: itemPayloadForUser(store, userId, item), ...(privateDataVisible ? { sheet: systemSheetForStore(store, actor, actorItems(store, actor)) } : {}) };
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string; actorId: string }; Body: { entryId?: string; quantity?: number; expectedUpdatedAt?: unknown; conflictChoice?: unknown } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/purchase", async (request, reply) => {
-    const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
-    if (!actor) return notFound(reply, "System actor not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Purchasing compendium equipment requires an Idempotency-Key header");
-    const body = request.body ?? {};
-    const expectedUpdatedAt = normalizeNonEmptyString(body.expectedUpdatedAt);
-    if (!expectedUpdatedAt || !Number.isFinite(Date.parse(expectedUpdatedAt))) return badRequest(reply, "expectedUpdatedAt must be a valid date-time");
-    if (expectedUpdatedAt !== actor.updatedAt) {
-      return staleWriteConflict(reply, { resourceType: "actor", resourceId: actor.id, expectedUpdatedAt, currentUpdatedAt: actor.updatedAt, current: actorPayloadForUser(store, userId, actor) });
-    }
-    const requestedChoice = compendiumConflictChoice(body.conflictChoice);
-    if (body.conflictChoice !== undefined && !requestedChoice) return badRequest(reply, "Unknown compendium conflictChoice");
-    if (!isBundledSystem(request.params.systemId)) throw new UnsupportedSystemCapabilityError(request.params.systemId, "compendium");
-    if (request.params.systemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Equipment purchasing is only available for D&D 5.5e SRD actors");
-    const entry = campaignCompendiumEntry(store, request.params.campaignId, request.params.systemId, body.entryId ?? "", canCampaign(store, userId, actor.campaignId, "campaign.update"));
-    if (!entry) return notFound(reply, "Compendium entry not found");
-    if (!isGenericFantasyCompendiumCatalogEntry(entry)) return badRequest(reply, "Compendium entry is not compatible with D&D equipment purchasing");
-    const existingItem = actorCompendiumItem(store, actor, entry.id);
-    const entryConflict = existingItem ? compendiumItemConflict(existingItem, entry, compendiumProvenanceFromValue(existingItem.data.compendiumProvenance, existingItem.systemId)?.contentVersion === entry.provenance.contentVersion ? ["keep_existing", "merge_existing"] : ["keep_existing", "replace_existing"]) : undefined;
-    if (entryConflict && !requestedChoice) return compendiumConflictResponse(reply, entryConflict, entry);
-    if (entryConflict && requestedChoice && !entryConflict.choices.includes(requestedChoice)) return compendiumConflictResponse(reply, entryConflict, entry);
-    if (!entryConflict && requestedChoice) return badRequest(reply, "conflictChoice is only valid when resolving an existing compendium entry");
-    const privateDataVisible = canReadActorPrivateData(store, userId, actor.campaignId, actor);
-    if (entryConflict && requestedChoice === "keep_existing" && existingItem) {
-      const unitCostGp = typeof entry.data.costGp === "number" && Number.isFinite(entry.data.costGp) ? entry.data.costGp : 0;
-      return { entry, resolution: "kept_existing", purchase: { systemId: actor.systemId, actorId: actor.id, entryId: entry.id, quantity: 0, unitCostGp, totalCostGp: 0, keptExisting: true, ...(privateDataVisible && isRecord(actor.data.currency) ? { currency: cloneRecord(actor.data.currency) } : {}) }, actor: actorPayloadForUser(store, userId, actor), item: itemPayloadForUser(store, userId, existingItem), ...(privateDataVisible ? { sheet: systemSheetForStore(store, actor, actorItems(store, actor)) } : {}) };
-    }
-    let purchase: ReturnType<typeof dnd5eSrdEquipmentPurchase>;
-    try {
-      purchase = dnd5eSrdEquipmentPurchase(actor, entry, body.quantity);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Equipment purchase failed";
-      const privateMessage = canReadActorPrivateData(store, userId, actor.campaignId, actor) ? message : message.startsWith("Insufficient currency") ? "Insufficient currency" : "Equipment purchase failed";
-      return message.startsWith("Insufficient currency") ? conflict(reply, privateMessage) : badRequest(reply, privateMessage);
-    }
-    const reviewedUpdatedAt = actor.updatedAt;
-    const changedAt = nextRevisionTimestamp(actor.updatedAt);
-    actor.data = purchase.data;
-    actor.updatedAt = changedAt;
-    const currentQuantity = existingItem && typeof existingItem.data.quantity === "number" && Number.isFinite(existingItem.data.quantity) ? Math.max(0, Math.floor(existingItem.data.quantity)) : 0;
-    const currentPurchasedForGp = existingItem && typeof existingItem.data.purchasedForGp === "number" && Number.isFinite(existingItem.data.purchasedForGp) ? Math.max(0, existingItem.data.purchasedForGp) : 0;
-    const item = existingItem ?? (createTimestamped("itm", { campaignId: request.params.campaignId, systemId: request.params.systemId, actorId: actor.id, type: entry.type, name: entry.name, data: compendiumItemData(entry, undefined, { quantity: purchase.quantity, purchasedForGp: purchase.totalCostGp }) }) satisfies Item);
-    if (existingItem) {
-      const replacesExisting = requestedChoice === "replace_existing";
-      existingItem.type = entry.type;
-      existingItem.name = entry.name;
-      existingItem.data = compendiumItemData(entry, existingItem, { quantity: replacesExisting ? purchase.quantity : currentQuantity + purchase.quantity, purchasedForGp: replacesExisting ? purchase.totalCostGp : currentPurchasedForGp + purchase.totalCostGp });
-      existingItem.updatedAt = changedAt;
-    } else {
-      store.state.items.push(item);
-    }
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: existingItem ? (requestedChoice === "replace_existing" ? "actor.compendiumEquipmentReplaced" : "actor.compendiumEquipmentMerged") : "actor.compendiumEquipmentPurchased", targetType: "item", targetId: item.id, before: { actorUpdatedAt: reviewedUpdatedAt, quantity: currentQuantity, contentVersion: entryConflict?.existingVersion }, after: { actorUpdatedAt: changedAt, entryId: entry.id, quantity: item.data.quantity, totalCostGp: purchase.totalCostGp, contentVersion: entry.provenance.contentVersion } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    broadcast(createEvent({ campaignId: item.campaignId, type: existingItem ? "item.updated" : "item.created", actorUserId: userId, targetId: item.id, payload: item }));
-    return { entry, resolution: existingItem ? (requestedChoice === "replace_existing" ? "replaced_existing" : "merged_existing") : "purchased", purchase: privateDataVisible ? { ...purchase, itemData: cloneRecord(item.data) } : { systemId: purchase.systemId, actorId: purchase.actorId, entryId: purchase.entryId, quantity: purchase.quantity, unitCostGp: purchase.unitCostGp, totalCostGp: purchase.totalCostGp }, actor: actorPayloadForUser(store, userId, actor), item: itemPayloadForUser(store, userId, item), ...(privateDataVisible ? { sheet: systemSheetForStore(store, actor, actorItems(store, actor)) } : {}) };
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string; actorId: string }; Body: { conditionId?: string; level?: unknown; expectedUpdatedAt?: unknown; overrideReason?: unknown } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/conditions", async (request, reply) => {
-    const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
-    if (!actor) return notFound(reply, "System actor not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    const idempotencyKey = opaqueHeaderText(request.headers["idempotency-key"]);
-    if (!idempotencyKey) return badRequest(reply, "Applying a condition requires an Idempotency-Key header");
-    const body = request.body ?? {};
-    if (typeof body.expectedUpdatedAt !== "string" || !body.expectedUpdatedAt.trim()) {
-      return badRequest(reply, "Condition expectedUpdatedAt is required");
-    }
-    if (body.expectedUpdatedAt !== actor.updatedAt) {
-      return staleWriteConflict(reply, { resourceType: "actor", resourceId: actor.id, expectedUpdatedAt: body.expectedUpdatedAt, currentUpdatedAt: actor.updatedAt, current: actorPayloadForUser(store, userId, actor) });
-    }
-    const entry = compendiumEntryForSystem(request.params.systemId, body.conditionId ?? "");
-    if (!entry || entry.type !== "condition") return notFound(reply, "Condition not found");
-    if (body.overrideReason !== undefined && typeof body.overrideReason !== "string") return badRequest(reply, "Condition overrideReason must be a string");
-    const overrideReason = typeof body.overrideReason === "string" ? body.overrideReason.trim() : "";
-    if (body.overrideReason !== undefined && !overrideReason) return badRequest(reply, "Condition overrideReason cannot be empty");
-    if (overrideReason && !canCampaign(store, userId, actor.campaignId, "actor.update")) {
-      return forbidden(reply, "Only a campaign actor manager can override condition immunity");
-    }
-    const reviewedUpdatedAt = actor.updatedAt;
-    const changedAt = nextRevisionTimestamp(actor.updatedAt);
-    try {
-      actor.data = applySystemCondition(actor, entry.id, changedAt, { level: body.level, items: actorItems(store, actor), ...(overrideReason ? { overrideReason } : {}) });
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Condition application failed");
-    }
-    actor.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "actor.conditionApplied", targetType: "actor", targetId: actor.id, before: { updatedAt: reviewedUpdatedAt }, after: { updatedAt: changedAt, conditionId: entry.id, ...(overrideReason ? { overrideReason } : {}) } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    const privateDataVisible = canReadActorPrivateData(store, userId, actor.campaignId, actor);
-    return { entry, actor: actorPayloadForUser(store, userId, actor), ...(privateDataVisible ? { sheet: systemSheetForStore(store, actor, actorItems(store, actor)) } : {}) };
-  });
-
-  app.delete<{ Params: { campaignId: string; systemId: string; actorId: string; conditionId: string }; Querystring: { expectedUpdatedAt?: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/conditions/:conditionId", async (request, reply) => {
-    const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
-    if (!actor) return notFound(reply, "System actor not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    if (typeof request.query.expectedUpdatedAt !== "string" || !request.query.expectedUpdatedAt.trim()) {
-      return badRequest(reply, "Condition expectedUpdatedAt is required");
-    }
-    if (request.query.expectedUpdatedAt !== actor.updatedAt) {
-      return staleWriteConflict(reply, { resourceType: "actor", resourceId: actor.id, expectedUpdatedAt: request.query.expectedUpdatedAt, currentUpdatedAt: actor.updatedAt, current: actorPayloadForUser(store, userId, actor) });
-    }
-    const reviewedUpdatedAt = actor.updatedAt;
-    actor.data = removeSystemCondition(actor, request.params.conditionId);
-    actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "actor.conditionRemoved", targetType: "actor", targetId: actor.id, before: { updatedAt: reviewedUpdatedAt, conditionId: request.params.conditionId }, after: { updatedAt: actor.updatedAt } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    const privateDataVisible = canReadActorPrivateData(store, userId, actor.campaignId, actor);
-    return { actor: actorPayloadForUser(store, userId, actor), ...(privateDataVisible ? { sheet: systemSheetForStore(store, actor, actorItems(store, actor)) } : {}) };
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string; actorId: string }; Body: { itemId?: unknown; attuned?: unknown; expectedUpdatedAt?: unknown; overrideReason?: unknown; breakCurse?: unknown } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/attunement", async (request, reply) => {
-    const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
-    if (!actor) return notFound(reply, "System actor not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    if (actor.systemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Attunement is currently available only for the D&D 5.5e SRD system");
-    const body = request.body ?? {};
-    if (typeof body.itemId !== "string" || !body.itemId.trim()) return badRequest(reply, "Attunement itemId is required");
-    if (typeof body.attuned !== "boolean") return badRequest(reply, "Attunement attuned must be true or false");
-    if (typeof body.expectedUpdatedAt !== "string" || !body.expectedUpdatedAt.trim()) return badRequest(reply, "Attunement expectedUpdatedAt is required");
-    if (body.overrideReason !== undefined && typeof body.overrideReason !== "string") return badRequest(reply, "Attunement overrideReason must be a string");
-    if (body.breakCurse !== undefined && typeof body.breakCurse !== "boolean") return badRequest(reply, "Attunement breakCurse must be true or false");
-    if (body.breakCurse === true && body.attuned) return badRequest(reply, "Breaking a curse is available only while unattuning an item");
-    if (body.expectedUpdatedAt !== actor.updatedAt) {
-      return staleWriteConflict(reply, { resourceType: "actor", resourceId: actor.id, expectedUpdatedAt: body.expectedUpdatedAt, currentUpdatedAt: actor.updatedAt, current: actorPayloadForUser(store, userId, actor) });
-    }
-    const itemId = body.itemId.trim();
-    const item = store.state.items.find((candidate) => candidate.id === itemId && candidate.actorId === actor.id && candidate.campaignId === actor.campaignId && candidate.systemId === actor.systemId);
-    if (!item) return badRequest(reply, "Attunement item must exist and belong to this actor");
-    const overrideReason = typeof body.overrideReason === "string" ? body.overrideReason.trim() : "";
-    if (body.overrideReason !== undefined && !overrideReason) return badRequest(reply, "Attunement overrideReason cannot be empty");
-    if (body.breakCurse === true && !overrideReason) return badRequest(reply, "Breaking a cursed attunement requires a documented overrideReason");
-    if ((overrideReason || body.breakCurse === true) && !canCampaign(store, userId, actor.campaignId, "actor.update")) {
-      return forbidden(reply, body.breakCurse === true ? "Only a campaign actor manager can record a broken curse" : "Only a campaign actor manager can override the attunement limit");
-    }
-    const before = cloneRecord(actor.data);
-    const previousUpdatedAt = actor.updatedAt;
-    try {
-      actor.data = applyDnd5eSrdAttunement(actor, item, body.attuned, { ...(overrideReason ? { overrideReason } : {}), ...(body.breakCurse === true ? { breakCurse: true } : {}) });
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Attunement change failed");
-    }
-    actor.updatedAt = nextRevisionTimestamp(previousUpdatedAt);
-    const attunement = dnd5eSrdAttunementState(actor);
-    const prerequisite = dnd5eSrdAttunementPrerequisite(actor, item);
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: body.attuned ? "actor.itemAttuned" : "actor.itemUnattuned", targetType: "actor", targetId: actor.id, before, after: { data: cloneRecord(actor.data), itemId: item.id, attuned: body.attuned, attunement, ...(overrideReason ? { overrideReason } : {}), ...(body.breakCurse === true ? { breakCurse: true } : {}) } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    const privateDataVisible = canReadActorPrivateData(store, userId, actor.campaignId, actor);
-    return { actor: actorPayloadForUser(store, userId, actor), item: itemPayloadForUser(store, userId, item), ...(privateDataVisible ? { attunement, prerequisite, sheet: systemSheetForStore(store, actor, actorItems(store, actor)) } : {}) };
-  });
+  registerActorCompendiumRoutes(app, contentRoutes);
+  registerActorConditionRoutes(app, contentRoutes);
 
   app.get<{ Params: { campaignId: string; systemId: string; actorId: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/calculation-explanation", async (request, reply): Promise<ActorCalculationExplanation | FastifyReply> => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
@@ -23798,10 +23568,6 @@ function dndManagedDataBoundaryError<T extends Record<string, unknown>>(
   const blocking = result.issues.find((entry) => !allowReviewedRulesOverride || !entry.code.startsWith("rules."));
   if (!blocking) return undefined;
   return `D&D ${result.source.entityKind} ${result.source.entityId || "(unknown)"} schema ${result.source.schemaVersion} validation failed at ${blocking.path || "/"} (${blocking.code}): ${blocking.message}`;
-}
-
-function compendiumConflictResponse(reply: FastifyReply, conflictState: CompendiumConflict, entry: CompendiumCatalogEntry): FastifyReply {
-  return reply.code(409).send({ error: "conflict", code: "compendium_conflict", message: conflictState.kind === "exact_duplicate" ? `${entry.name} at content version ${conflictState.requestedVersion} is already present. Choose how to resolve the exact duplicate.` : `${entry.name} conflicts with a different imported content version. Choose whether to keep or replace the existing entry.`, conflict: conflictState, entry });
 }
 
 function requireCombatMechanicMutationGuard(request: FastifyRequest, reply: FastifyReply, combat: Combat, expectedUpdatedAtValue: unknown, operation: string): true | FastifyReply {

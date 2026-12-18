@@ -273,35 +273,40 @@ export function compendiumConflictChoice(value: unknown): CompendiumConflictChoi
     : undefined;
 }
 
-export function actorCompendiumItem(store: StateStore, actor: Actor, entryId: string): Item | undefined {
-  return actorItems(store, actor).find((item) => item.data.compendiumId === entryId);
-}
-
-export function compendiumItemConflict(
-  item: Item,
+/** Attachments can replace an existing entry. Only matching purchased versions can stack. */
+export function currentCompendiumEntry(
+  store: StateStore,
+  actor: Actor,
   entry: CompendiumCatalogEntry,
-  choices: CompendiumConflictChoice[],
-): CompendiumConflict {
-  const existingProvenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, item.systemId);
-  const existingVersion = existingProvenance?.contentVersion;
-  return {
-    kind: existingVersion === entry.provenance.contentVersion ? "exact_duplicate" : "version_conflict",
+  operation: "attach" | "purchase",
+): { existingItem?: Item; entryConflict?: CompendiumConflict } {
+  const condition = operation === "attach" && entry.type === "condition";
+  const existingItem = condition ? undefined : actorItems(store, actor).find((item) => item.data.compendiumId === entry.id);
+  if (!existingItem && !(condition && actorHasCompendiumCondition(actor, entry.id))) return {};
+  const provenance = existingItem
+    ? compendiumProvenanceFromValue(existingItem.data.compendiumProvenance, existingItem.systemId)
+    : actorConditionProvenance(actor, entry.id);
+  const existingVersion = provenance?.contentVersion;
+  const exact = existingVersion === entry.provenance.contentVersion;
+  const entryConflict: CompendiumConflict = {
+    kind: exact ? "exact_duplicate" : "version_conflict",
     entryId: entry.id,
     requestedVersion: entry.provenance.contentVersion,
     ...(existingVersion ? { existingVersion } : {}),
-    existingItemId: item.id,
-    choices,
+    ...(existingItem ? { existingItemId: existingItem.id } : {}),
+    choices: ["keep_existing", operation === "purchase" && exact ? "merge_existing" : "replace_existing"],
   };
+  return { existingItem, entryConflict };
 }
 
-export function actorHasCompendiumCondition(actor: Actor, conditionId: string): boolean {
+function actorHasCompendiumCondition(actor: Actor, conditionId: string): boolean {
   if (!Array.isArray(actor.data.conditions)) return false;
   return actor.data.conditions.some(
     (condition) => condition === conditionId || (isRecord(condition) && condition.id === conditionId),
   );
 }
 
-export function actorConditionProvenance(actor: Actor, conditionId: string): CompendiumProvenance | undefined {
+function actorConditionProvenance(actor: Actor, conditionId: string): CompendiumProvenance | undefined {
   const records = isRecord(actor.data.compendiumConditionProvenance)
     ? actor.data.compendiumConditionProvenance
     : {};
