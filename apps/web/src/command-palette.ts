@@ -7,16 +7,21 @@ export interface PaletteCommand {
   hint?: string;
   keywords?: string;
   open?: () => void;
+  formula?: string;
+  // Commands that change the current editor must check for unsaved scene edits.
+  navigates?: boolean;
 }
 
 export function campaignRecordPaletteCommands(input: {
   actors: ReadonlyArray<{ id: string; name: string }>;
   journals: ReadonlyArray<{ id: string; title: string; tags: string[] }>;
   includeJournals: boolean;
+  openActor?(id: string): void;
+  openJournal?(id: string): void;
 }): PaletteCommand[] {
   return [
-    ...input.actors.map((actor) => ({ id: `actor:${actor.id}`, label: `Select actor: ${actor.name}`, section: "Actors", keywords: "character npc token sheet select focus" })),
-    ...(input.includeJournals ? input.journals.map((journal) => ({ id: `journal:${journal.id}`, label: `Open journal: ${journal.title}`, section: "Journal", hint: journal.tags[0], keywords: "note entry log lore" })) : [])
+    ...input.actors.map((actor) => ({ id: `actor:${actor.id}`, label: `Select actor: ${actor.name}`, section: "Actors", keywords: "character npc token sheet select focus", navigates: true, open: () => input.openActor?.(actor.id) })),
+    ...(input.includeJournals ? input.journals.map((journal) => ({ id: `journal:${journal.id}`, label: `Open journal: ${journal.title}`, section: "Journal", hint: journal.tags[0], keywords: "note entry log lore", navigates: true, open: () => input.openJournal?.(journal.id) })) : [])
   ];
 }
 
@@ -105,5 +110,5 @@ export function paletteResults(commands: readonly PaletteCommand[], query: strin
   const formula = paletteDiceFormula(query);
   if (!formula) return matches;
   const id = "roll:" + formula;
-  return [{ id, label: "Roll " + formula, section: "Dice", hint: audience }, ...matches.filter((command) => command.id !== id)];
+  return [{ id, formula, label: "Roll " + formula, section: "Dice", hint: audience }, ...matches.filter((command) => command.id !== id)];
 }

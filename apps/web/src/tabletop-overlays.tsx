@@ -1,4 +1,8 @@
-import { Pin, RefreshCw, Search, X } from "lucide-react";
+import {
+  BookOpen, Boxes, Brain, BrickWall, Castle, Clock, Dices, Eye, FileText, Focus, Globe2, Headphones,
+  Keyboard, Map as MapIcon, MessageSquare, Music, Phone, Pin, RefreshCw, ScrollText, Search,
+  Settings2, Sparkles, Swords, Upload, UserPlus, Users, X, type LucideIcon,
+} from "lucide-react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { initialStoredId, persistStoredId } from "./startup-state.js";
@@ -13,7 +17,7 @@ interface CommandPaletteProps {
   commands: PaletteCommand[];
   pinKey: string;
   rollAudience?: RollAudience;
-  onRun(commandId: string): void;
+  onRun(command: PaletteCommand): void;
   onClose(): void;
 }
 
@@ -22,6 +26,15 @@ export function CommandPalette({ open, ...props }: CommandPaletteProps & { open:
   return mounted ? <CommandPaletteContents key={props.pinKey} {...props} closing={closing} /> : null;
 }
 
+const toolIcons: Record<string, LucideIcon> = {
+  actors: Users, combat: Swords, chat: MessageSquare, compendium: BookOpen, handouts: FileText,
+  journal: ScrollText, sessions: Clock, worlds: Globe2, memory: Brain, content: Upload, plugins: Boxes,
+  dungeon: Castle, geometry: BrickWall, "map-memory": Eye, "create-actor": UserPlus, "import-actor": Upload,
+  "import-map": MapIcon, soundboard: Music, listening: Headphones, call: Phone, focus: Focus, shortcuts: Keyboard,
+};
+const sectionIcons: Record<string, LucideIcon> = {
+  Campaigns: Globe2, Dice: Dices, Scenes: MapIcon, Journal: ScrollText, Actors: Users, Workspace: Boxes, Actions: Settings2,
+};
 const pageSize = 60;
 function CommandPaletteContents(props: CommandPaletteProps & { closing: boolean }) {
   const [query, setQuery] = useState("");
@@ -53,7 +66,7 @@ function CommandPaletteContents(props: CommandPaletteProps & { closing: boolean 
   }
   function select(command: PaletteCommand) {
     if (props.closing) return;
-    if (!pinMode) return props.onRun(command.id);
+    if (!pinMode) return props.onRun(command);
     const next = pins.includes(command.id) ? pins.filter((id) => id !== command.id) : [command.id, ...pins];
     persistStoredId(props.pinKey, JSON.stringify(next));
     setPins(next);
@@ -112,6 +125,7 @@ function CommandPaletteContents(props: CommandPaletteProps & { closing: boolean 
           }}>
           {results.slice(0, count).map((command, index) => {
             const pinned = pins.includes(command.id);
+            const Icon = pinMode ? Pin : toolIcons[command.id.slice(5)] ?? sectionIcons[command.section] ?? Sparkles;
             return (
               <button
                 key={command.id} type="button" role="option" id={optionId(index)} tabIndex={-1}
@@ -123,10 +137,11 @@ function CommandPaletteContents(props: CommandPaletteProps & { closing: boolean 
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => select(command)}
               >
-                {(pinMode || pinned) && <Pin size={15} aria-hidden="true" className={pinned ? "palette-pinned" : undefined} />}
+                <Icon size={16} aria-hidden="true" className={pinMode && pinned ? "palette-pinned" : undefined} />
                 <span className="command-palette-item-label">{command.label}</span>
                 {command.hint && <small>{command.hint}</small>}
-                {!pinMode && <span className="command-palette-item-section">{command.section}</span>}
+                {!pinMode && pinned && <Pin size={13} aria-label="Pinned" className="palette-pinned" />}
+                {!pinMode && !section && command.section !== "Tools" && <span className="command-palette-item-section">{command.section}</span>}
               </button>
             );
           })}

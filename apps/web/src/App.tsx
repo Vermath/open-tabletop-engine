@@ -55,8 +55,8 @@ import { RailUtilityButton } from "./rail-utility-button.js";
 import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
 import { parseChatCommand } from "./chat-command.js";
 import { useDiceMacros } from "./use-dice-macros.js";
-import { toolCommands } from "./tool-commands.js";
-import { campaignRecordPaletteCommands, palettePinKey, type PaletteCommand } from "./command-palette.js";
+import { workspaceCommands } from "./tool-commands.js";
+import { palettePinKey, type PaletteCommand } from "./command-palette.js";
 import type { DesktopStatus } from "./desktop-api.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
 import { useTableOutbox } from "./use-table-outbox.js";
@@ -3916,131 +3916,65 @@ export function App() {
   };
   const rollAudience = hasPermission("dice.roll") && diceVisibility !== "whisper"
     ? diceVisibility === "public" ? "Public" : "GM only" : undefined;
-  const buildPaletteCommands = (): PaletteCommand[] => {
-    const commands = toolCommands({
-      mode: workspaceMode, prep: canUsePrepWorkspace, local: blankCanvasDemoOpen, hasPermission,
-      focused: tableFocusMode, shortcuts: () => setShortcutOverlayOpen(true),
+  const openMapTool = (open?: () => void) => open && (() => {
+    if (workspaceMode !== "live" && workspaceMode !== "prep" && !selectWorkspaceMode("prep")) return;
+    showScene();
+    open();
+  });
+  function buildPaletteCommands() {
+    const commands = workspaceCommands({
+      mode: workspaceMode, prep: canUsePrepWorkspace, local: blankCanvasDemoOpen, hasPermission, campaignId, snapshot,
+      scenes: accessibleScenes, workspaces: workspaceModeOptions, switchMode: selectWorkspaceMode,
+      themeActionLabel, toggleTheme, dice3dActionLabel, toggleDice3d, focused: tableFocusMode,
       focus: workspaceMode === "live" && selectedScene && window.matchMedia("(min-width: 1041px)").matches ? toggleTableFocusMode : undefined,
+      shortcuts: () => setShortcutOverlayOpen(true), soundboard: () => setAudioSoundboardOpen(true),
+      dungeon: dungeon.open, geometry: openMapTool(geometry.open), mapMemory: openMapTool(openMapMemory),
+      createCharacter: () => void openCharacterCreator(),
+      importCharacter: supportsCharacterFiles(activeSystemId) ? () => setCharacterImportOpen(true) : undefined,
+      importMap: () => setUniversalVttImportOpen(true),
+      macros: macroDesk.palette, formulas: savedDiceFormulas, rollAudience,
+      runMacro: (id) => void macroDesk.runPalette(id).catch(reportError),
       showPanel(mode, next) {
         if (workspaceMode !== mode && !selectWorkspaceMode(mode)) return;
         liveLayout.setFullPanel(false);
         selectInspectorTab(next);
       },
-      dungeon: dungeon.open,
-      geometry: geometry.open && (() => {
-        if (workspaceMode !== "live" && workspaceMode !== "prep" && !selectWorkspaceMode("prep")) return;
-        showScene();
-        geometry.open?.();
-      }),
-      createCharacter: () => void openCharacterCreator(),
-      importCharacter: supportsCharacterFiles(activeSystemId) ? () => setCharacterImportOpen(true) : undefined,
-      importMap: () => setUniversalVttImportOpen(true),
-      soundboard: () => setAudioSoundboardOpen(true),
+      openScene(id) {
+        const destination = sceneSelectionDestination(workspaceMode, canManageScenes);
+        if (!selectScene(id)) return;
+        if (destination.manageCategory) setManageCategory(destination.manageCategory);
+        if (destination.workspaceMode !== workspaceMode) selectWorkspaceMode(destination.workspaceMode);
+      },
+      switchCampaign(id) {
+        selectWorkspaceContext(id, "");
+        if (!blankCanvasDemoOpen) void refresh(id, "").catch(reportError);
+      },
+      openActor(id) {
+        if (workspaceMode !== "live" && workspaceMode !== "prep") setWorkspaceMode("live");
+        selectActor(id);
+      },
+      openJournal(id) {
+        setWorkspaceMode(canUsePrepWorkspace ? "prep" : "live");
+        selectJournal(id);
+        selectInspectorTab("journal");
+      },
+      openEncounter() {
+        if (canUsePrepWorkspace) setWorkspaceMode("prep");
+        setCampaignSearchFocus(undefined);
+        setEncounterBuilderOpen(true);
+      },
     });
-    for (const mode of workspaceModeOptions) {
-      commands.push({ id: `workspace:${mode.id}`, label: `Go to ${mode.label}`, section: "Workspace", keywords: "workspace mode switch view" });
-    }
-    if (canUseAiAgent) commands.push({ id: "action:ai-agent", label: aiAgentOpen ? "Close AI Agent" : "Open AI Agent", section: "Actions", keywords: "assistant bot help" });
-    commands.push({ id: "action:campaign-search", label: "Search this campaign", section: "Actions", keywords: "find anything world scene actor item journal handout encounter canon chat roll" });
-    if (hasPermission("combat.manage")) commands.push({ id: "action:encounter-builder", label: "Open Encounter Builder", section: "Actions", keywords: "prep combat monsters difficulty initiative" });
-    commands.push({ id: "action:theme", label: themeActionLabel, section: "Actions", keywords: "appearance midnight ember dark colors look" });
-    commands.push({ id: "action:dice3d", label: dice3dActionLabel, section: "Actions", keywords: "dice animation roll tray three text only" });
-    for (const scene of accessibleScenes) {
-      commands.push({ id: `scene:${scene.id}`, label: `Open scene: ${scene.name}`, section: "Scenes", hint: scene.folder || undefined, keywords: "map board jump" });
-    }
-    commands.push(...campaignRecordPaletteCommands({ actors: snapshot.actors, journals: snapshot.journals, includeJournals: canUsePrepWorkspace }));
-    for (const campaign of snapshot.campaigns) {
-      if (campaign.id !== campaignId) commands.push({ id: `campaign:${campaign.id}`, label: `Switch campaign: ${campaign.name}`, section: "Campaigns", keywords: "game world table" });
-    }
-    if (hasPermission("dice.roll")) {
-      commands.push(...macroDesk.palette());
-      const formulas = [...new Set(savedDiceFormulas)];
-      for (const formula of formulas) {
-        const review = formula.includes("@") || /^\/gmroll\s/i.test(formula);
-        if (rollAudience && (!review || !blankCanvasDemoOpen)) commands.push({ id: `roll:${formula}`, label: `Roll ${formula}`, section: "Dice", hint: review ? "Review" : rollAudience, keywords: "dice roll" });
-      }
-    }
+    if (canUseAiAgent) commands.push({ id: "action:ai-agent", label: aiAgentOpen ? "Close AI Agent" : "Open AI Agent", section: "Actions", keywords: "assistant bot help", open: () => setAiAgentOpen((open) => !open) });
     return commands;
-  };
+  }
   const paletteCommands = commandPaletteOpen ? buildPaletteCommands() : [];
-  const runPaletteCommand = (commandId: string) => {
+  const runPaletteCommand = (command: PaletteCommand) => {
     setCommandPaletteOpen(false);
-    if (blockCampaignSetupNavigation("using another workspace command")) return;
-    if (commandId.startsWith("tool:")) {
-      if (!sceneEditorNavigationBlocked()) paletteCommands.find((command) => command.id === commandId)?.open?.();
-      return;
-    }
-    if (commandId.startsWith("workspace:")) {
-      selectWorkspaceMode(commandId.slice("workspace:".length) as WorkspaceMode);
-      return;
-    }
-    if (commandId.startsWith("scene:")) {
-      const destination = sceneSelectionDestination(workspaceMode, canManageScenes);
-      if (!selectScene(commandId.slice("scene:".length))) return;
-      if (destination.manageCategory) setManageCategory(destination.manageCategory);
-      if (destination.workspaceMode !== workspaceMode) selectWorkspaceMode(destination.workspaceMode);
-      return;
-    }
-    if (commandId.startsWith("campaign:")) {
-      if (sceneEditorNavigationBlocked()) return;
-      const nextCampaignId = commandId.slice("campaign:".length);
-      selectWorkspaceContext(nextCampaignId, "");
-      if (!blankCanvasDemoOpen) refresh(nextCampaignId, "").catch((error) => reportError(error));
-      return;
-    }
-    if (commandId === "macros" || commandId.startsWith("macro:")) {
-      void macroDesk.runPalette(commandId).catch(reportError);
-      return;
-    }
-    if (commandId.startsWith("roll:")) {
-      if (!rollAudience) return;
-      const formula = commandId.slice("roll:".length);
-      setDiceFormula(formula);
-      rollDice(formula).catch((error) => reportError(error));
-      return;
-    }
-    if (commandId.startsWith("actor:")) {
-      if (sceneEditorNavigationBlocked()) return;
-      const actorId = commandId.slice("actor:".length);
-      const token = snapshot.tokens.find((item) => item.actorId === actorId && item.sceneId === selectedScene?.id) ?? snapshot.tokens.find((item) => item.actorId === actorId);
-      if (token) {
-        if (token.sceneId !== sceneId) setSceneId(token.sceneId);
-        selectSingleToken(token.id);
-      } else selectActor(actorId);
-      if (workspaceMode === "manage") setWorkspaceMode("live");
-      selectInspectorTab("actors");
-      return;
-    }
-    if (commandId.startsWith("journal:")) {
-      if (sceneEditorNavigationBlocked()) return;
-      setWorkspaceMode(canUsePrepWorkspace ? "prep" : "live");
-      selectJournal(commandId.slice("journal:".length));
-      selectInspectorTab("journal");
-      return;
-    }
-    if (commandId === "action:ai-agent") {
-      if (!canUseAiAgent) return;
-      setAiAgentOpen((open) => !open);
-      return;
-    }
-    if (commandId === "action:campaign-search") {
-      if (workspaceMode !== "live" && workspaceMode !== "prep") setWorkspaceMode("live");
-      selectInspectorTab("search");
-      return;
-    }
-    if (commandId === "action:encounter-builder") {
-      if (canUsePrepWorkspace) setWorkspaceMode("prep");
-      setCampaignSearchFocus(undefined);
-      setEncounterBuilderOpen(true);
-      return;
-    }
-    if (commandId === "action:dice3d") {
-      toggleDice3d();
-      return;
-    }
-    if (commandId === "action:theme") {
-      toggleTheme();
-    }
+    if (blockCampaignSetupNavigation("using another workspace command") || (command.navigates && sceneEditorNavigationBlocked())) return;
+    if (rollAudience && command.formula) {
+      setDiceFormula(command.formula);
+      void rollDice(command.formula).catch(reportError);
+    } else command.open?.();
   };
   const campaignSystemName = snapshot.systems.find((system) => system.id === selectedCampaign?.defaultSystemId)?.name ?? selectedCampaign?.defaultSystemId ?? "No system";
   const showTableWorkspace = workspaceMode === "live" || workspaceMode === "prep";
