@@ -4243,7 +4243,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (duplicate) {
       let mapCalibrationReset = false;
       if (scene) {
-        mapCalibrationReset = assignSceneBackgroundAsset(scene, duplicate.id);
+        mapCalibrationReset = assignSceneBackgroundAsset(store, scene, duplicate.id);
         scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
       }
       appendServerAuditLog(store, userId, { campaignId: duplicate.campaignId, action: "asset.uploadDeduplicated", targetType: "asset", targetId: duplicate.id, after: { ...assetAuditSummary(duplicate), checksum, incomingName: sourceName, sceneId: scene?.id, setAsBackground: Boolean(scene), mapCalibrationReset } });
@@ -4255,7 +4255,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (persisted.quotaExceeded) return reply.code(413).send(persisted.quotaExceeded);
     const { asset, renditionWarnings } = persisted;
 
-    const mapCalibrationReset = scene ? assignSceneBackgroundAsset(scene, asset.id) : false;
+    const mapCalibrationReset = scene ? assignSceneBackgroundAsset(store, scene, asset.id) : false;
     if (scene) scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
 
     appendServerAuditLog(store, userId, { campaignId: asset.campaignId, action: "asset.upload", targetType: "asset", targetId: asset.id, after: { ...assetAuditSummary(asset), sceneId: scene?.id, setAsBackground: Boolean(scene), mapCalibrationReset, renditionWarnings } });
@@ -4961,6 +4961,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const appliedAt = nowIso();
     const before = { backgroundAssetId: targetScene.backgroundAssetId, fogCount: targetScene.fog.length, wallCount: targetScene.walls.length, lightCount: targetScene.lights.length, annotationCount: targetScene.annotations?.length ?? 0, appliedTokenCount: targetTokens.length };
     if (aiEditScene.backgroundAssetId) targetScene.backgroundAssetId = aiEditScene.backgroundAssetId;
+    resetChangedSurface(store.state, targetScene);
     if (aiEditScene.fog.length > 0) targetScene.fog = cloneJsonValue(aiEditScene.fog) as FogRegion[];
     if (aiEditScene.walls.length > 0) targetScene.walls = cloneJsonValue(aiEditScene.walls) as Wall[];
     if (aiEditScene.lights.length > 0) targetScene.lights = cloneJsonValue(aiEditScene.lights) as LightSource[];
@@ -24009,10 +24010,11 @@ function canSetSceneBackground(store: StateStore, userId: string, campaignId: st
     && asset.sizeBytes > 0 && asset.sizeBytes <= mapVideoLimits.bytes && asset.url === `/api/v1/assets/${asset.id}/blob`;
 }
 
-function assignSceneBackgroundAsset(scene: Scene, backgroundAssetId: string): boolean {
+function assignSceneBackgroundAsset(store: StateStore, scene: Scene, backgroundAssetId: string): boolean {
   if (scene.backgroundAssetId === backgroundAssetId) return false;
   scene.backgroundAssetId = backgroundAssetId;
   resetSceneMapCalibration(scene);
+  resetChangedSurface(store.state, scene);
   return true;
 }
 

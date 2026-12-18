@@ -2075,7 +2075,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         raised={vision?.foreground?.raisedTileIds} images={tokenImageAssets} fog={Boolean(vision?.fogActive)} editing={Boolean(props.onSaveForeground)} />
       {vision && (vision.strictVisibility || (vision.fogActive && props.scene.visibilityMode === "dynamic")) &&
         <DynamicVisibilityMask scene={props.scene} vision={vision} ground={memory.ground}
-          art={memory.ground && props.backgroundAsset?.mimeType.startsWith("image/") ? assetBlobUrl(props.backgroundAsset) : undefined} />}
+          art={memory.ground && props.backgroundAsset?.id === props.scene.backgroundAssetId && props.backgroundAsset?.mimeType.startsWith("image/") &&
+            !props.backgroundAsset.image?.animated ? assetBlobUrl(props.backgroundAsset) : undefined} />}
       {vision?.fogActive && !vision.strictVisibility && props.scene.visibilityMode !== "dynamic" && (
         <BoardVisionMaskLayer width={props.scene.width} height={props.scene.height} maskId={maskId} revealed={revealedPolygons} hidden={hiddenPolygons} />
       )}

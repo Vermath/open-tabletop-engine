@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   isPointVisibleInSceneVision, makeArchive, seedState, type SceneMemoryCommand, type SceneMemoryView, type VisionSnapshot,
 } from "@open-tabletop/core";
+import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { mergeArchive } from "./archive-operations.js";
@@ -32,9 +33,9 @@ function fixture() {
 
 let store: StateStore;
 let app: Awaited<ReturnType<typeof buildApp>>;
-const launch = async (state: StateStore) => {
+const launch = async (state: StateStore, uploadDir?: string) => {
   store = state;
-  app = await buildApp({ store, requestLogStream: { write() {} } });
+  app = await buildApp({ store, uploadDir, requestLogStream: { write() {} } });
   await app.ready();
 };
 const scene = () => store.state.scenes.find((row) => row.id === sceneId)!;
@@ -135,6 +136,12 @@ describe("map discovery at the live table", () => {
     expect(shared.visibleTokens?.map((row) => row.id)).toEqual(["scout"]);
     expect(shared.mapMemory).toEqual((await view()).mapMemory);
     expect(JSON.stringify(shared.mapMemory)).not.toContain(player);
+    const display = await get(campaign + "/table-display", gm);
+    expect(display.statusCode, display.body).toBe(200);
+    expect(display.json().board.vision).toMatchObject({ strictVisibility: true, fogActive: true });
+    expect(display.json().board.tokens).toEqual([]);
+    expect(display.body).not.toContain("mapMemory");
+    expect(display.body).not.toContain(shared.mapMemory!.mask!.cells);
     const reset = { mapMemory: { reset: true }, expectedUpdatedAt: scene().updatedAt };
     expect((await command("PATCH", map, reset, gm, "forget-the-map")).statusCode).toBe(200);
     expect((await view(scout)).mapMemory?.mask).toBeUndefined();
@@ -196,6 +203,46 @@ describe("map discovery at the live table", () => {
 });
 
 describe("host upgrades and restart", () => {
+  it("resets discovery on map uploads, including switching back to cached art, but preserves it for identical art", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "otte-memory-upload-"));
+    const upload = async (background: string) => {
+      const payload = await sharp({ create: { width: 8, height: 5, channels: 3, background } }).png().toBuffer();
+      const response = await app.inject({
+        method: "POST", url: campaign + "/assets/upload?sceneId=" + sceneId +
+          "&setAsBackground=true&expectedSceneUpdatedAt=" + encodeURIComponent(scene().updatedAt),
+        headers: { "x-user-id": gm, "content-type": "image/png", "x-asset-name": "charted.png", "idempotency-key": crypto.randomUUID() },
+        payload,
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json().deduplicated;
+    };
+    try {
+      await launch(new MemoryStateStore(fixture()), dir);
+      await change({ mode: "individual" });
+      await move(325);
+      const initial = (await view()).mapMemory;
+      expect(initial?.mask).toBeDefined();
+      expect(await upload("#ffffff")).toBe(false);
+      const next = (await view()).mapMemory;
+      expect(next?.mask).toBeUndefined();
+      expect(next?.generation).not.toBe(initial?.generation);
+      await move(525);
+      const again = (await view()).mapMemory;
+      expect(again?.mask).toBeDefined();
+      expect(await upload("#ffffff")).toBe(true);
+      expect((await view()).mapMemory?.mask).toEqual(again?.mask);
+      expect(await upload("#000000")).toBe(false);
+      expect((await view()).mapMemory?.mask).toBeUndefined();
+      await move(325);
+      expect((await view()).mapMemory?.mask).toBeDefined();
+      expect(await upload("#ffffff")).toBe(true);
+      expect((await view()).mapMemory?.mask).toBeUndefined();
+    } finally {
+      await app.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it.each(["json", "sqlite"])("upgrades an existing %s store with no memory rows, then restores only the right seat", async (format) => {
     const dir = mkdtempSync(join(tmpdir(), "otte-exploration-"));
     const path = join(dir, "state." + format);
