@@ -196,15 +196,14 @@ export function NotebookEditor({ storageKey, online, close }: {
 
   function submit() {
     if (changed || tooLong || !dirty || !draft.text.trim()) return;
-    // A draft can have an existing link while the table is unreachable.
-    // Retain its identifier without resolving or caching a private label.
-    const reference = targets.get(draft.link) ?? (!online ? savedLink(draft.link) : undefined);
+    // A target may disappear mid-edit. Resolve names and navigation only from
+    // this seat's visible targets, keeping the selected reference in the note.
     const now = Date.now();
     const note: PersonalNote = {
       id: editing?.id ?? noteId(), text: draft.text.trim(), task: draft.task,
       done: !!editing?.done && draft.task, pinned: !!editing?.pinned,
       createdAt: editing?.createdAt ?? now, updatedAt: Math.max(editing?.updatedAt ?? 0, now),
-      link: reference ? { kind: reference.kind, id: reference.id } : draft.link ? editing?.link : undefined,
+      link: savedLink(draft.link),
     };
     if (!save([note, ...notes.filter((row) => row.id !== note.id)], editing ? "Changes saved." : draft.task ? "Task added." : "Note added.", device, null)) return;
     startEdit();
