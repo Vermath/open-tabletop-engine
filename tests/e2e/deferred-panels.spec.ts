@@ -17,6 +17,8 @@ async function openServerAdmin(page: Page) {
 }
 
 test("a deferred workspace reports loading, survives one chunk failure, and reloads the authenticated campaign", async ({ page }) => {
+  // Two cold page loads plus an intentionally failed administration chunk.
+  test.slow();
   await loginAsDemoGm(page);
 
   let releaseChunk!: () => void;
@@ -40,6 +42,6 @@ test("a deferred workspace reports loading, survives one chunk failure, and relo
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   await openServerAdmin(page);
-  await expect(page.locator(".admin-panel")).toBeVisible();
+  await expect(page.locator(".admin-panel")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Demo GM", { exact: true }).first()).toBeVisible();
 });
