@@ -65,6 +65,7 @@ describe("GET read-side-effect contract", () => {
     expect(new Set(readSideEffectInventory).size).toBe(26);
     expect(readSideEffectInventory.filter((path) => !byPath.has(path))).toEqual([]);
     expect(getRoutes.filter((route) => route.sourceName === "calculation-override-routes.ts").map((route) => route.path)).toEqual([
+      "/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/calculation-explanation",
       "/api/v1/campaigns/:campaignId/actors/:actorId/calculation-overrides",
     ]);
 

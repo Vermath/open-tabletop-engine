@@ -251,7 +251,6 @@ import { rollFormula } from "@open-tabletop/dice-engine";
 import { revertProposal, validWallSight, wallBlocksSightFrom, wallBlocksVision } from "@open-tabletop/core";
 import { WEB_API_COMPATIBILITY_VERSION } from "@open-tabletop/core";
 import type {
-  ActorCalculationExplanation,
   AiCampaignPolicy,
   AiCitation,
   AiContextScope,
@@ -343,7 +342,6 @@ import { dnd5eSrdInitiativeMode } from "@open-tabletop/system-sdk";
 import { previewDnd5eSrdSpellPreparation } from "@open-tabletop/system-sdk";
 import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration, type Dnd5eSrdEffectLifecycleResult } from "@open-tabletop/system-sdk";
 import type { SystemManifest } from "@open-tabletop/system-sdk";
-import { dnd5eSrdCalculationExplanation } from "@open-tabletop/system-sdk";
 import { dnd5eCustomMonsterActorData } from "@open-tabletop/system-sdk";
 import {
   DND5E_INVENTORY_METADATA_KEY,
@@ -409,7 +407,7 @@ import { DND_CHARACTER_REVIEW_DATA_KEY, dndCharacterIsApproved, dndCharacterRevi
 import { migrateDnd5eSrdStoredArmorClassIntent } from "./dnd-armor-class-intent.js";
 import { campaignWebhookEnvelope, campaignWebhookEnvelopeFromDelivery, campaignWebhookEventTypes, campaignWebhookSignedRequest, createCampaignWebhookTransport, isCampaignWebhookEventType, type CampaignWebhookTransport, type CampaignWebhookTransportResult } from "./campaign-webhooks.js";
 import { oidcJsonRequest } from "./oidc-http-security.js";
-import { applyCalculationOverrides, registerCalculationOverrideRoutes } from "./calculation-override-routes.js";
+import { registerCalculationOverrideRoutes } from "./calculation-override-routes.js";
 import { applyDnd5eSrdCalculationOverridesToRolls, dnd5eSrdActionKind, type Dnd5eSrdCalculationOverrideContext } from "@open-tabletop/system-sdk";
 import { assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo, campaignAssetStorageInfo, createAssetCleanupScheduler, defaultAssetLifecycle, deleteStoredAssetObjects, isAssetDeliverable, isLocalhostRuntimeUrl, isValidAssetSignature, normalizeAssetLifecycleStatus, normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDecodeURIComponent, safeDownloadFileName, scanUploadedAsset, severityRank, signedAssetCacheControl, signedAssetDelivery, sourceStorageForAsset } from "./asset-operations.js";
 import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
@@ -8744,33 +8742,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   registerActorCompendiumRoutes(app, contentRoutes);
   registerActorConditionRoutes(app, contentRoutes);
 
-  app.get<{ Params: { campaignId: string; systemId: string; actorId: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/calculation-explanation", async (request, reply): Promise<ActorCalculationExplanation | FastifyReply> => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
-    if (!actor) return notFound(reply, "System actor not found");
-    if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
-    if (actor.systemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Calculation explanations are currently available only for the D&D 5.5e SRD system");
-    return applyCalculationOverrides(
-      dnd5eSrdCalculationExplanation(actor, actorItems(store, actor)),
-      store.state.calculationOverrides.filter((override) => override.actorId === actor.id && override.campaignId === actor.campaignId),
-    );
-  });
-
-  registerCalculationOverrideRoutes(app, {
-    store,
-    requireCampaignPermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
-    requireUser: (reply, headers) => requireUser(store, reply, headers),
-    currentUserId: (headers) => currentUserId(store, headers),
-    canReadActorPrivateData: (userId, campaignId, actor) => canReadActorPrivateData(store, userId, campaignId, actor),
-    appendAudit: (userId, input) => {
-      appendServerAuditLog(store, userId, input);
-    },
-    broadcastActorUpdated: (actor) => broadcastActorUpdated(broadcast, actor),
-    nextRevisionTimestamp,
-  });
+  registerCalculationOverrideRoutes(app, contentRoutes);
 
   app.get<{ Params: { campaignId: string; systemId: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/controlled-creatures", async (request, reply) => {
     if (request.params.systemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Controlled-creature lifecycles are D&D 5.5e-specific");
