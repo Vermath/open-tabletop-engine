@@ -369,11 +369,15 @@ export function dnd5eSrdRageDamageBonusForRoll(actor: Actor, items: readonly Ite
   const item = items.find((candidate) => itemBelongsToActor(actor, candidate) && (
     rollId === `item-${candidate.id}-damage` || rollId === `item-${candidate.id}-versatile-damage`
   ));
-  if (!item) return 0;
+  return item && dnd5eSrdIsRageWeapon(item) ? effect.damageBonus : 0;
+}
+
+/** Item eligibility only. The caller checks ownership, active Rage and damage roll kind. */
+export function dnd5eSrdIsRageWeapon(item: Item): boolean {
   const data = record(item.data);
   const weapon = text(data.category)?.toLowerCase() === "weapon" || text(data.equipmentCategory)?.toLowerCase() === "weapon";
   const ability = (text(data.ability) ?? "strength").toLowerCase();
-  return weapon && ability === "strength" ? effect.damageBonus : 0;
+  return weapon && ability === "strength";
 }
 
 export function dnd5eSrdRageActionBlock(

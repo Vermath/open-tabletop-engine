@@ -1,6 +1,6 @@
 import type { Actor, Item } from "@open-tabletop/api-contracts";
 import { describe, expect, it } from "vitest";
-import { dnd5eSrdActionRolls } from "./index.js";
+import { dnd5eSrdActionRolls, startDnd5eSrdRage } from "./index.js";
 
 const updatedAt = "2026-11-17T00:00:00.000Z";
 
@@ -51,5 +51,56 @@ describe("D&D 5e SRD action roll scaling", () => {
     const rolls = dnd5eSrdActionRolls(actor("Fighter"), weapons(6000));
     expect(rolls).toHaveLength(18000);
     expect(performance.now() - startedAt).toBeLessThan(2000);
+  });
+});
+
+describe("D&D 5e SRD action roll isolation", () => {
+  it("preserves attack, effect and damage order while isolating each roll's source lists", () => {
+    const fighter = actor("Fighter", { level: 15, subclass: "Champion", conditions: [{ id: "poisoned" }] });
+    const spell = { ...item("spark", { spellAttack: true, spellcastingAbility: "intelligence", damageFormula: "1d6" }), type: "spell" };
+    const inventory = [item("ward", { concentration: true }), ...weapons(2), spell];
+    const inputs = structuredClone([fighter, inventory]);
+    const rolls = dnd5eSrdActionRolls(fighter, inventory);
+    expect(rolls.map(({ id }) => id)).toEqual([
+      "item-weapon-0-attack", "item-weapon-1-attack", "spell-spark-attack", "item-ward-effect",
+      "item-weapon-0-damage", "item-weapon-0-versatile-damage", "item-weapon-1-damage", "item-weapon-1-versatile-damage", "spell-spark-damage",
+    ]);
+    const [first, second, spark] = rolls.map((roll) => roll.metadata!);
+    expect(first).toMatchObject({ conditionSources: ["poisoned"], criticalRange: { minimumD20: 18 } });
+    for (const attack of [second!, spark!]) {
+      expect(attack.conditionSources).toEqual(first!.conditionSources);
+      expect(attack.conditionSources).not.toBe(first!.conditionSources);
+      expect(attack.disadvantageSources).not.toBe(first!.disadvantageSources);
+    }
+    expect(second!.criticalRange).not.toBe(first!.criticalRange);
+    expect(spark!.criticalRange).toBeUndefined();
+    expect([fighter, inventory]).toEqual(inputs);
+  });
+
+  it("recomputes actor and inventory grants after edits, including lost attunement", () => {
+    const wizard = actor("Wizard", { conditions: [{ id: "poisoned" }] });
+    const guide = item("guide", { category: "gear", weaponProficiencies: ["martial"] });
+    const inventory = [...weapons(1, { weaponCategory: "martial" }), guide];
+    expect(dnd5eSrdActionRolls(wizard, inventory)[0]).toMatchObject({ formula: "2d20kl1+6" });
+    wizard.data.conditions = [];
+    guide.data.requiresAttunement = true;
+    expect(dnd5eSrdActionRolls(wizard, inventory)[0]).toMatchObject({ formula: "1d20+3", metadata: { proficient: false } });
+    wizard.data.class = "Fighter";
+    wizard.data.subclass = "Champion";
+    expect(dnd5eSrdActionRolls(wizard, inventory)[0]).toMatchObject({ formula: "1d20+6", metadata: { criticalHitOn: "19-20" } });
+  });
+
+  it("applies Rage only to primary and versatile Strength damage while it is active", () => {
+    const barbarian = actor("Barbarian", { resources: { rage: { current: 2, max: 3, recovery: "long" } } });
+    const resting = barbarian.data;
+    const inventory = [
+      ...weapons(1, { secondaryDamageFormula: "1d4" }),
+      item("bow", { category: "weapon", ability: "dexterity", damage: "1d6" }),
+    ];
+    barbarian.data = startDnd5eSrdRage({ actor: barbarian, now: updatedAt }).data;
+    const boosted = () => dnd5eSrdActionRolls(barbarian, inventory).filter((roll) => roll.metadata?.rageDamageBonus);
+    expect(boosted().map((roll) => roll.id)).toEqual(["item-weapon-0-damage", "item-weapon-0-versatile-damage"]);
+    barbarian.data = resting;
+    expect(boosted()).toEqual([]);
   });
 });
