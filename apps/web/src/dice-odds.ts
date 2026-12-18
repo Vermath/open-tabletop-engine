@@ -15,10 +15,14 @@ export function previewDice(formula: string): DicePreview {
   }
 }
 
+function splitCommand(formula: string) {
+  const prefix = formula.match(/^\/(?:roll|r|gmroll)\s+/i)?.[0] ?? "";
+  return { prefix, body: formula.slice(prefix.length).replace(/\s+/g, "") };
+}
+
 /** Only rewrite a recognized leading d20 check. Preserve every subsequent term. */
 export function d20Choices(formula: string) {
-  const prefix = formula.match(/^\/(?:roll|r|gmroll)\s+/i)?.[0] ?? "";
-  const body = formula.slice(prefix.length).replace(/\s+/g, "");
+  const { prefix, body } = splitCommand(formula);
   let first;
   try { [first] = parseFormula(formula); } catch { return; }
   if (first?.type !== "die" || first.sides !== 20 || first.sign === -1 || first.explode || first.reroll) return;
@@ -30,10 +34,20 @@ export function d20Choices(formula: string) {
   return { mode, normal: prefix + "1d20" + suffix, advantage: prefix + "adv" + suffix, disadvantage: prefix + "dis" + suffix };
 }
 
+export function formulaExamples(formula: string) {
+  const { prefix } = splitCommand(formula);
+  return [
+    { label: "d20+5", value: prefix + "1d20+5" },
+    { label: "2d6", value: prefix + "2d6" },
+    { label: "4d6 drop low", value: prefix + "4d6dl1" }
+  ];
+}
+
 export function suggestedComparison(formula: string): string {
   const choices = d20Choices(formula);
   if (choices) return choices.mode === "normal" ? choices.advantage : choices.normal;
-  return formula.trim() === "2d6" ? "1d12" : "2d6";
+  const { prefix, body } = splitCommand(formula);
+  return prefix + (body.toLowerCase() === "2d6" ? "1d12" : "2d6");
 }
 
 export function suggestedTarget(formula: string, distribution?: DiceDistribution) {
@@ -95,22 +109,24 @@ export function meetsGoal(total: number, target: number, comparison: DiceCompari
 /** Group long distributions only for drawing. The exact counts remain available for each total. */
 export function histogram(distribution: DiceDistribution, target: number, comparison: DiceComparison) {
   const { min, counts } = distribution;
-  const width = Math.min(counts.length, 60);
-  const columns = Array.from({ length: width }, (_, column) => {
-    const start = Math.floor(column * counts.length / width);
-    const end = Math.floor((column + 1) * counts.length / width);
+  const perColumn = Math.ceil(counts.length / 60);
+  const columns = Array.from({ length: Math.ceil(counts.length / perColumn) }, (_, column) => {
+    const start = column * perColumn;
+    const end = Math.min(start + perColumn, counts.length);
     let mass = 0n;
     let selected = 0n;
     for (let i = start; i < end; i++) {
       mass += counts[i]!;
       if (meetsGoal(min + i, target, comparison)) selected += counts[i]!;
     }
-    return { low: min + start, high: min + end - 1, mass, selected };
+    return { low: min + start, high: min + (end - 1), width: end - start, mass, selected };
   });
-  const peak = columns.reduce((max, bar) => bar.mass > max ? bar.mass : max, 0n);
+  // Normalize by bin width so a uniform percentile die stays flat. The
+  // shorter final group occupies proportionally less space on the x axis.
+  const peak = columns.reduce((max, bar) => bar.mass * BigInt(max.width) > max.mass * BigInt(bar.width) ? bar : max);
   return columns.map((bar) => ({
     ...bar,
-    height: Number(roundedRatio(bar.mass, peak, 10_000n)) / 100,
+    height: Number(roundedRatio(bar.mass * BigInt(peak.width), peak.mass * BigInt(bar.width), 10_000n)) / 100,
     highlight: bar.mass ? Number(roundedRatio(bar.selected, bar.mass, 10_000n)) / 100 : 0,
   }));
 }

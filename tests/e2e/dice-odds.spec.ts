@@ -38,7 +38,7 @@ test("a GM compares advantage, moves the target with arrows and deliberately rol
   await dialog.getByRole("button", { name: "Compare", exact: true }).click();
   await expect(dialog.getByLabel("Formula B", { exact: true })).toHaveValue("adv+5");
   await expect(b.getByText("79.75%", { exact: true })).toBeVisible();
-  await expect(dialog.getByText("B is 24.75 percentage points higher than A.")).toBeVisible();
+  await expect(dialog.getByText("B is 24.75 percentage points higher than A.", { exact: true })).toBeVisible();
   await capture(page, info, "advantage-comparison");
   await a.getByRole("slider").press("ArrowRight");
   await expect(target).toHaveValue("16");
@@ -116,7 +116,7 @@ test.describe("touch dice odds", () => {
     await capture(page, info, "phone-odds");
     await dialog.getByRole("button", { name: "Compare", exact: true }).tap();
     await expect(dialog.getByLabel("Formula B", { exact: true })).toHaveValue("1d12");
-    await expect(dialog.getByText("B is 8.33 percentage points lower than A.")).toBeVisible();
+    await expect(dialog.getByText("B is 8.33 percentage points lower than A.", { exact: true })).toBeVisible();
     await expect.poll(() => dialog.evaluate((element) => [element, element.querySelector(".odds-content")!]
       .every((node) => node.scrollWidth <= node.clientWidth))).toBe(true);
     await capture(page, info, "phone-compare");

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hashStableJson } from "./stable-json.js";
 import type { CharacterExport, CharacterFile, CharacterImportDraft, CharacterImportPreview } from "@open-tabletop/api-contracts";
 import { createTimestamped, projectCharacterDraft, type Actor, type Item } from "@open-tabletop/core";
 import type { CharacterImportInput, CharacterImportResult } from "@open-tabletop/system-sdk";
@@ -75,14 +75,6 @@ function compareFields(source: CharacterImportDraft, result: CharacterFile): Cha
   }));
 }
 
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]));
-  }
-  return value;
-}
-
 /** Build the exact actor and inventory used by commit. A rehearsal touches no campaign records. */
 export function prepareCharacterImport(
   runtime: ImportRuntime, campaignId: string, systemId: string, ownerUserId: string | undefined, input: CharacterImportInput, reviewed: boolean,
@@ -128,7 +120,7 @@ export function prepareCharacterImport(
   const warnings = [...imported.warnings];
   if (omitted.length) warnings.push("Some unrecognized fields were left out of the character.");
   const fields = compareFields(source, file);
-  const reviewHash = createHash("sha256").update(JSON.stringify(canonical({ campaignId, source, file, warnings }))).digest("hex");
+  const reviewHash = hashStableJson({ campaignId, source, file, warnings });
   const preview: CharacterImportPreview = { file, warnings, fields, reviewHash };
   return { actor, items, imported, preview };
 }
