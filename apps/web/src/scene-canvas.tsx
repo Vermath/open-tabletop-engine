@@ -28,7 +28,7 @@ import { SceneWeatherLayer } from "./scene-weather.js";
 import { DaylightTint } from "./scene-daylight.js";
 import { BrickWall, ChevronLeft, ChevronRight, Circle, Crosshair, Eraser, Eye, Grip, Image as ImageIcon, Layers, Map as MapIcon, MapPin, Paintbrush, PencilLine, Pentagon, Plus, Ruler, Swords, Trash2, Triangle, X, ZoomIn, ZoomOut, RefreshCw, Hand, RotateCcw, Boxes, ScrollText } from "lucide-react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { boardRenderCounts } from "./board-render-counts.js";
 import type { BoardTokenFrameChange, UndoBoardMove } from "./board-history.js";
@@ -305,6 +305,54 @@ export function sceneMapImageKey(asset: MapAsset, scene: Pick<Scene, "campaignId
   return scope + (verified && asset.checksum ? asset.url : assetBlobUrl(asset));
 }
 
+/** Only these fading labels need a follow-up render after a move. */
+const TokenMoveDistances = memo(function TokenMoveDistances({ scene, orderedTokens, plannedIds }: {
+  scene: Scene;
+  orderedTokens: Token[];
+  plannedIds: string[];
+}) {
+  const previousSceneTokensRef = useRef<Token[]>([]);
+  const tokenMoveSeqRef = useRef(0);
+  const [tokenMoveDistances, setTokenMoveDistances] = useState<Record<string, { distancePx: number; seq: number }>>({});
+
+  useEffect(() => {
+    const previous = previousSceneTokensRef.current;
+    previousSceneTokensRef.current = orderedTokens;
+    if (previous.length === 0) return;
+    const movements = computeTokenMovements(previous, orderedTokens, { minDistancePx: Math.max(2, scene.gridSize * 0.1) });
+    if (movements.length === 0) return;
+    setTokenMoveDistances((current) => {
+      const next = { ...current };
+      for (const movement of movements) {
+        // The planner displays the actual route cost. A straight-line
+        // measurement here would contradict a detour or difficult terrain.
+        if (plannedIds.includes(movement.tokenId)) { delete next[movement.tokenId]; continue; }
+        tokenMoveSeqRef.current += 1;
+        next[movement.tokenId] = { distancePx: gridPathLength(scene, movement.from, movement.to), seq: tokenMoveSeqRef.current };
+      }
+      return next;
+    });
+  }, [orderedTokens, scene.gridSize, scene.gridType, scene.gridOrigin, plannedIds]);
+
+  return orderedTokens.map((token) => {
+    const moveDistance = tokenMoveDistances[token.id];
+    if (!moveDistance) return null;
+    const frame = tokenFrame(token);
+    const centerX = frame.x + frame.width / 2;
+    const centerY = frame.y + frame.height / 2;
+    return (
+      <span
+        key={`${token.id}-move-${moveDistance.seq}`}
+        className="token-move-distance"
+        style={{ left: `${(centerX / scene.width) * 100}%`, top: `${(centerY / scene.height) * 100}%` }}
+        aria-hidden="true"
+      >
+        {scene.gridType === "gridless" ? "Manual distance" : formatGridDistance(moveDistance.distancePx, scene.gridSize)}
+      </span>
+    );
+  });
+});
+
 export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & DoorProps & { deviceSeat?: CampaignMemberInfo; boardOverlay?: React.ReactNode; boardFrame?: BoardFrame; showGeometry?: boolean; tableSignals?: TableSignals; canShareRuler?: boolean; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibration?: GridAlignment; templateShape: SceneTemplateShape; templateBrush?: TemplateBrush; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onBoardImages?: BoardImages; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean | "reveal"): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
   boardRenderCounts.scene += 1;
   const [showTokenNames, setShowTokenNames] = useState(false);
@@ -341,12 +389,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const viewportRef = useRef<HTMLDivElement>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const [viewportSize, setViewportSize] = useState<SceneViewportSize>({ width: 960, height: 640 });
-  const previousSceneTokensRef = useRef<Token[]>([]);
-  const tokenMoveSeqRef = useRef(0);
   const [plannedIds, setPlannedIds] = useState<string[]>([]);
   const planner = plannedIds[0];
   const planFor = useCallback((id?: string) => setPlannedIds(id ? [id] : []), []);
-  const [tokenMoveDistances, setTokenMoveDistances] = useState<Record<string, { distancePx: number; seq: number }>>({});
   const tokens = useMemo(() => props.tokens.filter((token) => token.sceneId === props.scene.id), [props.tokens, props.scene.id]);
   const activeLayerTokenIds = useMemo(() => new Set(tokens.filter((token) => tokenLayer(token) === props.activeTokenLayer).map((token) => token.id)), [tokens, props.activeTokenLayer]);
   const movementLocks = useMemo(() => new Set(props.canResizeToken || props.canUpdateAnnotations ? [] :
@@ -501,25 +546,6 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     if (!selectedViewportToken || keyboardGesture) return;
     setKeyboardCursor(tokenCenter(selectedViewportToken));
   }, [keyboardGesture, selectedViewportToken]);
-
-  useEffect(() => {
-    const previous = previousSceneTokensRef.current;
-    previousSceneTokensRef.current = orderedTokens;
-    if (previous.length === 0) return;
-    const movements = computeTokenMovements(previous, orderedTokens, { minDistancePx: Math.max(2, props.scene.gridSize * 0.1) });
-    if (movements.length === 0) return;
-    setTokenMoveDistances((current) => {
-      const next = { ...current };
-      for (const movement of movements) {
-        // The planner displays the actual route cost. A straight-line
-        // measurement here would contradict a detour or difficult terrain.
-        if (plannedIds.includes(movement.tokenId)) { delete next[movement.tokenId]; continue; }
-        tokenMoveSeqRef.current += 1;
-        next[movement.tokenId] = { distancePx: gridPathLength(props.scene, movement.from, movement.to), seq: tokenMoveSeqRef.current };
-      }
-      return next;
-    });
-  }, [orderedTokens, props.scene.gridSize, props.scene.gridType, props.scene.gridOrigin, plannedIds]);
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -1685,23 +1711,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
           />
         );
       })}
-      {orderedTokens.map((token) => {
-        const moveDistance = tokenMoveDistances[token.id];
-        if (!moveDistance) return null;
-        const frame = tokenFrame(token);
-        const centerX = frame.x + frame.width / 2;
-        const centerY = frame.y + frame.height / 2;
-        return (
-          <span
-            key={`${token.id}-move-${moveDistance.seq}`}
-            className="token-move-distance"
-            style={{ left: `${(centerX / props.scene.width) * 100}%`, top: `${(centerY / props.scene.height) * 100}%` }}
-            aria-hidden="true"
-          >
-            {props.scene.gridType === "gridless" ? "Manual distance" : formatGridDistance(moveDistance.distancePx, props.scene.gridSize)}
-          </span>
-        );
-      })}
+      <TokenMoveDistances scene={props.scene} orderedTokens={orderedTokens} plannedIds={plannedIds} />
       {props.boardOverlay}
       {props.tableSignals && <MapEffects key={"effects:" + props.scene.id} table={props.tableSignals} scene={props.scene} still={motionPaused}/>}
       </div>
