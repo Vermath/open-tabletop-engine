@@ -30,7 +30,7 @@
 .dice-odds :is(input, button, select) { font: inherit; min-width: 0; min-height: 36px; }
 .dice-odds :is(input:not([type="range"]), select) { border-color: var(--line-strong); background-color: var(--surface-0); padding-inline: 10px; }
 .dice-odds button { cursor: pointer; transition: none; }
-.dice-odds button:disabled { opacity: 0.65; cursor: not-allowed; }
+.dice-odds button:disabled { background: var(--surface-1); border-color: var(--line); color: var(--muted); opacity: 1; cursor: not-allowed; }
 .dice-odds :is(button, summary, input):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .dice-odds .ghost-button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-strong); }
 .odds-content { display: grid; gap: 13px; padding: 16px 18px; overflow: auto; overscroll-behavior: contain; }
@@ -91,6 +91,7 @@
 .odds-target .icon-button:hover { border-color: var(--line-strong); }
 .odds-announcement { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 .odds-difference { color: var(--paper); text-align: center; font-weight: 600; }
+.odds-difference > span { display: none; }
 .odds-card {
   padding: 13px 15px 9px;
   min-width: 0;
@@ -187,6 +188,10 @@
   .dice-odds footer > div { width: 100%; }
   .dice-odds footer button { flex: 1; }
   .odds-content, .odds-lanes { gap: 10px; }
+  .odds-difference { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+  .odds-difference > span { display: block; font-size: var(--type-title); color: var(--accent-strong); }
+  .odds-difference > span + span { color: var(--teal); }
+  .odds-difference p { grid-column: 1 / -1; font-size: var(--type-small); }
   .odds-histogram { height: 106px; }
 }
 @media (max-width: 360px) {

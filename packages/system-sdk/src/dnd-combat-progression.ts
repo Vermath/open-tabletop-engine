@@ -348,10 +348,9 @@ export function dnd5eSrdNaturalD20FromRollTerms(terms: ReadonlyArray<unknown>): 
   for (const term of terms) {
     const record = recordValue(term);
     if (record.type !== "die" || record.sides !== 20) continue;
-    const kept = Array.isArray(record.kept) ? record.kept.filter((value): value is number => typeof value === "number") : [];
-    if (kept.length === 1) return kept[0];
-    const results = Array.isArray(record.results) ? record.results.filter((value): value is number => typeof value === "number") : [];
-    return results.length === 1 ? results[0] : undefined;
+    // Older records may omit kept. An explicit empty array means every die was dropped.
+    const kept = record.kept ?? record.results;
+    return Array.isArray(kept) && kept.length === 1 && typeof kept[0] === "number" ? kept[0] : undefined;
   }
   return undefined;
 }

@@ -219,7 +219,7 @@ function CampaignChatRail(props: ChatRailProps) {
         </div>
         <div className="dice-formula-guidance">
           <p role="status" aria-live="polite">{diceFormulaRangeLabel(props.diceFormula)}</p>
-          {!props.docked && !trayHidden && <DiceOddsLauncher key={props.currentUserId} formula={props.diceFormula} onApply={props.setDiceFormula} />}
+          {!props.docked && !trayHidden && <DiceOddsLauncher key={JSON.stringify([props.campaignId, props.currentUserId])} formula={props.diceFormula} onApply={props.setDiceFormula} />}
           <details>
             <summary>Dice notation</summary>
             <p><code>NdS</code> dice, <code>d%</code> percentile, <code>+/-</code> modifiers, <code>kh/kl/dh/dl</code> keep or drop, <code>rN</code> reroll a face, <code>!</code> explode, and <code>adv/dis</code> advantage or disadvantage.</p>

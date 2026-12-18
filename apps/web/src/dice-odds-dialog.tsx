@@ -1,7 +1,7 @@
 import { diceChance, type DiceComparison, type DiceDistribution } from "@open-tabletop/dice-engine";
 import { ChartColumn, ChevronLeft, ChevronRight, Columns2, Minus, Plus, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { compareChances, d20Choices, fraction, histogram, meanLabel, meetsGoal, percent, previewDice, readTarget, suggestedComparison, suggestedTarget } from "./dice-odds.js";
+import { compareChances, d20Choices, formulaExamples, fraction, histogram, meanLabel, meetsGoal, percent, previewDice, readTarget, suggestedComparison, suggestedTarget } from "./dice-odds.js";
 import "./dice-odds.css";
 
 type Lane = "A" | "B";
@@ -22,7 +22,7 @@ function FormulaEditor({ lane, formula, error, setFormula }: {
   const choices = d20Choices(formula);
   const examples = choices
     ? [{ label: "Normal", value: choices.normal }, { label: "Advantage", value: choices.advantage }, { label: "Disadvantage", value: choices.disadvantage }]
-    : [{ label: "d20+5", value: "1d20+5" }, { label: "2d6", value: "2d6" }, { label: "4d6 drop low", value: "4d6dl1" }];
+    : formulaExamples(formula);
   return (
     <section className="odds-editor" data-lane={lane}>
       <label>
@@ -96,7 +96,7 @@ function OddsChart(props: ChartProps) {
       </div>
       <div className="odds-fraction">{exact.length <= 25 ? `${exact} exact chance` : "See the exact fraction below"}</div>
       <div className="odds-histogram" data-dense={columns.length > 36 || undefined}>
-        {columns.map((bar) => <div className="odds-bin" key={bar.low} aria-hidden="true">
+        {columns.map((bar) => <div className="odds-bin" key={bar.low} style={{ flexGrow: bar.width }} aria-hidden="true">
           <div className="odds-bar" style={{ height: `${bar.height}%` }} data-positive={Boolean(bar.mass)}>
             <span style={{ height: `${bar.highlight}%` }} data-positive={Boolean(bar.selected)} />
           </div>
@@ -159,7 +159,10 @@ export default function DiceOddsDialog({ initialFormula, onApply, onClose }: {
       onCancel={(event) => { event.preventDefault(); onClose(); }}>
       <header>
         <h2 id="dice-odds-title"><ChartColumn size={21} aria-hidden="true" /> Dice odds</h2>
-        <button type="button" className="ghost-button small" aria-pressed={comparing} onClick={() => setSecond(comparing ? undefined : suggestedComparison(formula))}>
+        <button type="button" className="ghost-button small" aria-pressed={comparing} onClick={() => {
+          if (!comparing && a.distribution) setEditedTarget(text);
+          setSecond(comparing ? undefined : suggestedComparison(formula));
+        }}>
           <Columns2 size={15} /> Compare
         </button>
         <button type="button" className="icon-button" aria-label="Close dice odds" onClick={onClose}><X size={17} /></button>
@@ -184,7 +187,11 @@ export default function DiceOddsDialog({ initialFormula, onApply, onClose }: {
           </div>
           <span role="status" className="odds-announcement" aria-live="polite">{target === undefined ? "" : `${comparisons[comparison]} ${target}. ${summary}`}</span>
           {target === undefined ? <p className="odds-problem" role="alert">Enter a whole number for the target.</p> : <>
-            {difference && <p className="odds-difference">{difference}</p>}
+            {difference && chanceA && chanceB && <div className="odds-difference">
+              <span aria-hidden="true">A · {percent(chanceA)}</span>
+              <span aria-hidden="true">B · {percent(chanceB)}</span>
+              <p>{difference}</p>
+            </div>}
             <div className="odds-lanes">
               {a.distribution && <OddsChart key={`a:${formula}`} lane="A" distribution={a.distribution} comparison={comparison} target={target} setTarget={setTarget} />}
               {b?.distribution && <OddsChart key={`b:${second}`} lane="B" distribution={b.distribution} comparison={comparison} target={target} setTarget={setTarget} />}

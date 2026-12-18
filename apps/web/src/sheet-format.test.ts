@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { formatDateTime, formatNumber } from "./sheet-format.js";
+import { formatDateTime, formatNumber, formatRollTermDetail, rollTermTotal } from "./sheet-format.js";
+
+describe("roll breakdown", () => {
+  it("distinguishes dropping all the dice from legacy results without a kept field", () => {
+    const die = { type: "die" as const, sides: 20, count: 1, results: [20] };
+    expect(rollTermTotal(die)).toBe(20);
+    expect(rollTermTotal({ ...die, sign: -1 })).toBe(-20);
+    expect(rollTermTotal({ ...die, kept: [] })).toBe(0);
+    expect(rollTermTotal({ ...die, kept: [], sign: -1 })).toBe(0);
+    expect(formatRollTermDetail({ ...die, kept: [] })).toBe("rolled 20 - kept none");
+    expect(formatRollTermDetail(die)).toBe("rolled 20");
+  });
+});
 
 describe("reusable locale formatters", () => {
   it.each([0, -0, 1, -42, 1_234_567, -1_234_567.89, 0.0001, 1.2345, Number.MAX_SAFE_INTEGER, NaN, Infinity, -Infinity, undefined])("preserves number formatting for %s", (value) => {

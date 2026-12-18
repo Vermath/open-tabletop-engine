@@ -14,6 +14,7 @@ Before joining, check the [supported browser statement](./supported-browsers.md)
 - Use the scene tabs for the current scene.
 - Move only your owned token.
 - Roll from the dice bar or from actor actions when available.
+- Use **Chat → Odds** to [compare dice formulas](./dice-odds.md) privately before rolling.
 - Use chat for table-visible messages.
 - Check Journal for public handouts and recap entries.
 

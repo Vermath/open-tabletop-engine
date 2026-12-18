@@ -62,6 +62,12 @@ Open **Live**. Have the invited player open the same campaign using their own ac
 
 If a player cannot move a token, check its owner, lock, visibility, and active scene before changing their campaign role. Invite roles and character/token ownership are separate settings.
 
+## Set a difficulty
+
+Enter `1d20+5` in the **Chat** dice tray and open **Odds**. At a target of **15**, the chance of rolling at least that total is **55%**. Choose **Compare** to see how advantage changes it to **79.75%**. Drag the target on the chart or use the arrow keys to try another difficulty.
+
+The [dice odds guide](./dice-odds.md) explains comparisons, exact totals and supported formulas. Close the dialog to leave your tray unchanged, or use a formula in the tray and roll separately.
+
 ## Bookmark and share a view
 
 Use **Back** and **Forward** to revisit a campaign, scene, inspector panel or record. Select a journal title to focus that entry. Bookmark the resulting address to return to it later. Save or discard pending Scene Manager changes before navigating away.

@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { diceChance, probabilityDistribution } from "@open-tabletop/dice-engine";
 import DiceOddsDialog from "./dice-odds-dialog.js";
-import { compareChances, d20Choices, fraction, histogram, meanLabel, percent, previewDice, readTarget, suggestedComparison, suggestedTarget } from "./dice-odds.js";
+import { compareChances, d20Choices, formulaExamples, fraction, histogram, meanLabel, percent, previewDice, readTarget, suggestedComparison, suggestedTarget } from "./dice-odds.js";
 
 describe("dice odds explorer", () => {
   it("offers one-click variants without dropping bonuses or secondary dice", () => {
@@ -14,6 +14,8 @@ describe("dice odds explorer", () => {
     expect(suggestedComparison("1d20+5")).toBe("adv+5");
     expect(suggestedComparison("dis-4")).toBe("1d20-4");
     expect(suggestedComparison("2d6")).toBe("1d12");
+    expect(suggestedComparison("/gmroll 2D6")).toBe("/gmroll 1d12");
+    expect(formulaExamples("/gmroll d6!").every(({ value }) => value.startsWith("/gmroll "))).toBe(true);
     for (const formula of ["2d20", "1d20r1", "-d20", "d20!", "2d20kh0", "bad", "d6+1d20"]) {
       expect(d20Choices(formula)).toBeUndefined();
     }
@@ -50,12 +52,19 @@ describe("dice odds explorer", () => {
   it.each(["atLeast", "atMost", "exactly"] as const)("preserves all outcomes when grouping a histogram for %s", (comparison) => {
     const distribution = probabilityDistribution("100d6-1d4");
     const bars = histogram(distribution, 342, comparison);
-    expect(bars).toHaveLength(60);
+    expect(bars.length).toBeLessThanOrEqual(60);
     expect(bars[0]?.low).toBe(distribution.min);
     expect(bars.at(-1)?.high).toBe(distribution.max);
     expect(bars.reduce((sum, bar) => sum + bar.mass, 0n)).toBe(distribution.outcomes);
     expect(bars.reduce((sum, bar) => sum + bar.selected, 0n)).toBe(diceChance(distribution, 342, comparison).favorable);
     expect(bars.every((bar) => bar.height >= 0 && bar.height <= 100 && bar.highlight >= 0 && bar.highlight <= 100)).toBe(true);
+  });
+
+  it.each(["d%", "1d101", "1d1000"])("keeps %s uniform when binning many totals", (formula) => {
+    const distribution = probabilityDistribution(formula);
+    const bars = histogram(distribution, 25, "atLeast");
+    expect(bars.every((bar) => bar.height === 100)).toBe(true);
+    expect(bars.reduce((sum, bar) => sum + bar.width, 0)).toBe(distribution.counts.length);
   });
 
   it("shows an explicit bounded error and keeps the normal roller outside the dialog", () => {
