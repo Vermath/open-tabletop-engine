@@ -46,3 +46,7 @@ export function booleanFromRecord(record: Record<string, unknown>, key: string):
 export function stringFromRecord(record: Record<string, unknown>, key: string): string | undefined {
   return normalizeNonEmptyString(record[key]);
 }
+
+export function isStringRecord(value: unknown): value is Record<string, string> {
+  return isRecord(value) && Object.values(value).every((entry) => typeof entry === "string");
+}

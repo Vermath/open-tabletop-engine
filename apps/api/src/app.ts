@@ -1,3 +1,4 @@
+import { registerCharacterReviewRoutes } from "./character-review-routes.js";
 import { registerActorCompendiumRoutes } from "./actor-compendium-routes.js";
 import { registerActorConditionRoutes } from "./actor-condition-routes.js";
 import { registerCompendiumRoutes, registerCustomContentRoutes } from "./compendium-routes.js";
@@ -99,11 +100,11 @@ import { registerAudioRoutes } from "./audio-routes.js";
 import { mapAmbienceForUser, zonesError } from "./map-ambience.js";
 import { validSoundZones } from "@open-tabletop/core";
 import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
-import { clampNumber, numberFromRecord, booleanFromRecord, stringFromRecord, isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
+import { isStringRecord, clampNumber, numberFromRecord, booleanFromRecord, stringFromRecord, isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
 import { cloneJsonValue, cloneRecord, stableJson, hashStableJson } from "./stable-json.js";
 import { matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
 import { badRequest, unauthorized, forbidden, notFound, conflict, errorMessage, storageRecoveryBusy } from "./route-errors.js";
-import { requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
+import { ownedItemRevisionMismatch, requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
 import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
 import { type ServerAuditLogInput, appendServerAuditLog } from "./server-audit.js";
 import { campaignCharacterClaimRoster, characterClaimOption } from "./character-claims.js";
@@ -269,7 +270,6 @@ import type {
 import type { CampaignRulesProfile, CharacterTransfer, UserPreferences } from "@open-tabletop/core";
 import type { CalculationOverride, WorldRecord, WorldRelation } from "@open-tabletop/core";
 import type { DndControlledCreatureActionHandoff, DndControlledCreatureCommandRequest, DndControlledCreatureConcentrationEndRequest, DndControlledCreatureConfirmRequest, DndControlledCreatureCreatePrefill, DndControlledCreatureCreateRequest, DndControlledCreatureEndRequest, DndControlledCreatureMutationResult, DndControlledCreaturePreview, DndControlledCreatureRecord, DndControlledCreatureRevisionSet } from "@open-tabletop/core";
-import type { DndCharacterReviewDecisionRequest, DndCharacterReviewEntry, DndCharacterReviewListResponse, DndCharacterReviewPolicyUpdateRequest, DndCharacterReviewState, DndCharacterReviewSubmitRequest } from "@open-tabletop/core";
 import type { Dnd5eSrdCombatantSyncMutationResult, Dnd5eSrdCombatVitalsMutationResult, Dnd5eSrdCombatVitalsRequest, Dnd5eSrdCriticalOutcome, Dnd5eSrdPendingAdvancement, DndRulesMutation } from "@open-tabletop/core";
 import type { Dnd5eLootData } from "@open-tabletop/core";
 import type { Dnd5eSrdSpellPreparationApplyRequest, Dnd5eSrdSpellPreparationMutationResult, Dnd5eSrdSpellPreparationPreviewRequest, Dnd5eSrdSpellPreparationPreviewResponse } from "@open-tabletop/core";
@@ -406,7 +406,7 @@ import { normalizeOperatorTargetSetHash, operatorTargetSetHash } from "./operato
 import { aiProviderConfiguration, aiRetentionExpiresAt, annotateAiToolOutput, normalizeAiCampaignPolicyInput, resolveAiInstallationPolicy, resolveEffectiveAiPolicy, validateAiContextScopes } from "./ai-safety.js";
 import { measureScenePath, type CoverLevel, type DifficultTerrainRegion, type SceneCoverOverride, type ScenePathMeasurement } from "@open-tabletop/core";
 import { buildDndControlledCreaturePreview, commandDndControlledCreature, confirmDndControlledCreature, controlledCreatureConcentrationReplacementActors, controlledCreatureLifecycleRevisions, controlledCreatureRevisionMismatch, dndControlledCreatureEntries, emptyDndControlledCreatureRevisions, endDndControlledCreatureRecord, mergeDndControlledCreatureRevisions, type ControlledCreatureRevisionMismatch } from "./dnd-controlled-creatures.js";
-import { DND_CHARACTER_REVIEW_DATA_KEY, dndCharacterIsApproved, dndCharacterReviewEntry, dndCharacterReviewFingerprint, dndCharacterReviewPolicy, dndCharacterReviewValidation, readDndCharacterReview } from "./dnd-character-review.js";
+import { DND_CHARACTER_REVIEW_DATA_KEY, dndCharacterIsApproved } from "./dnd-character-review.js";
 import { migrateDnd5eSrdStoredArmorClassIntent } from "./dnd-armor-class-intent.js";
 import { campaignWebhookEnvelope, campaignWebhookEnvelopeFromDelivery, campaignWebhookEventTypes, campaignWebhookSignedRequest, createCampaignWebhookTransport, isCampaignWebhookEventType, type CampaignWebhookTransport, type CampaignWebhookTransportResult } from "./campaign-webhooks.js";
 import { oidcJsonRequest } from "./oidc-http-security.js";
@@ -9004,104 +9004,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return controlledCreatureMutationPayload(store, userId, combined);
   });
 
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/dnd/character-reviews", async (request, reply): Promise<DndCharacterReviewListResponse | FastifyReply> => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    return {
-      policy: dndCharacterReviewPolicy(campaign),
-      campaignUpdatedAt: campaign.updatedAt,
-      entries: store.state.actors
-        .filter((actor) => actor.campaignId === campaign.id && actor.systemId === DND_5E_SRD_SYSTEM_ID && actor.type.toLowerCase() === "character")
-        .filter((actor) => canReadActorPrivateData(store, userId, campaign.id, actor))
-        .sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id))
-        .map((actor) => characterReviewEntryPayload(store, userId, dndCharacterReviewEntry(actor, actorItems(store, actor)))),
-    };
-  });
-
-  app.patch<{ Params: { campaignId: string }; Body: DndCharacterReviewPolicyUpdateRequest }>("/api/v1/campaigns/:campaignId/dnd/character-review-policy", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Character review policy changes require an Idempotency-Key header");
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    if (request.body?.mode !== "optional" && request.body?.mode !== "required") return badRequest(reply, "Character review policy mode must be optional or required");
-    if (typeof request.body.expectedCampaignUpdatedAt !== "string" || !request.body.expectedCampaignUpdatedAt.trim()) return badRequest(reply, "expectedCampaignUpdatedAt is required");
-    if (request.body.expectedCampaignUpdatedAt !== campaign.updatedAt) return staleWriteConflict(reply, { resourceType: "campaign", resourceId: campaign.id, expectedUpdatedAt: request.body.expectedCampaignUpdatedAt, currentUpdatedAt: campaign.updatedAt, current: campaign });
-    const before = campaign.characterReviewPolicy ? structuredClone(campaign.characterReviewPolicy) : { mode: "optional", configured: false };
-    campaign.updatedAt = nextRevisionTimestamp(campaign.updatedAt);
-    campaign.characterReviewPolicy = { mode: request.body.mode, updatedAt: campaign.updatedAt, updatedByUserId: userId };
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "campaign.characterReviewPolicyUpdated", targetType: "campaign", targetId: campaign.id, before, after: campaign.characterReviewPolicy });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: campaign }));
-    return { policy: dndCharacterReviewPolicy(campaign), campaignUpdatedAt: campaign.updatedAt };
-  });
-
-  app.post<{ Params: { campaignId: string; actorId: string }; Body: DndCharacterReviewSubmitRequest }>("/api/v1/campaigns/:campaignId/dnd/character-reviews/:actorId/submit", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Character review submission requires an Idempotency-Key header");
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, request.params.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    const actor = store.state.actors.find((candidate) => candidate.id === request.params.actorId && candidate.campaignId === request.params.campaignId);
-    if (!actor || actor.systemId !== DND_5E_SRD_SYSTEM_ID || actor.type.toLowerCase() !== "character") return notFound(reply, "D&D character not found");
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Only the character owner or an actor editor can submit this character");
-    if (typeof request.body?.expectedActorUpdatedAt !== "string" || !isStringRecord(request.body?.expectedItemUpdatedAt)) return badRequest(reply, "Character and item revisions are required");
-    if (request.body.expectedActorUpdatedAt !== actor.updatedAt) return staleWriteConflict(reply, { resourceType: "actor", resourceId: actor.id, expectedUpdatedAt: request.body.expectedActorUpdatedAt, currentUpdatedAt: actor.updatedAt, current: actorPayloadForUser(store, userId, actor) });
-    const items = actorItems(store, actor);
-    const itemMismatch = characterReviewItemRevisionMismatch(items, request.body.expectedItemUpdatedAt);
-    if (itemMismatch) return reply.code(409).send({ error: "conflict", code: "stale_write", message: `${itemMismatch.name} changed before review submission. Reload and submit again.`, resourceType: "item", resourceId: itemMismatch.id, expectedUpdatedAt: request.body.expectedItemUpdatedAt[itemMismatch.id], currentUpdatedAt: itemMismatch.updatedAt });
-    const now = nowIso();
-    const previous = readDndCharacterReview(actor);
-    const validation = dndCharacterReviewValidation(actor, items);
-    const review: DndCharacterReviewState = { version: 1, id: previous?.id ?? createId("crv"), status: "submitted", fingerprint: dndCharacterReviewFingerprint(actor, items), submittedAt: now, submittedByUserId: userId, validation };
-    actor.data = { ...structuredClone(actor.data), [DND_CHARACTER_REVIEW_DATA_KEY]: review };
-    actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "actor.characterReviewSubmitted", targetType: "actor", targetId: actor.id, before: previous ? { status: previous.status, fingerprint: previous.fingerprint } : { status: "not_submitted" }, after: { status: review.status, fingerprint: review.fingerprint, errors: validation.errors, warnings: validation.warnings } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    return characterReviewEntryPayload(store, userId, dndCharacterReviewEntry(actor, items));
-  });
-
-  app.post<{ Params: { campaignId: string; actorId: string }; Body: DndCharacterReviewDecisionRequest }>("/api/v1/campaigns/:campaignId/dnd/character-reviews/:actorId/decision", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Character review decisions require an Idempotency-Key header");
-    const actor = store.state.actors.find((candidate) => candidate.id === request.params.actorId && candidate.campaignId === request.params.campaignId);
-    if (!actor || actor.systemId !== DND_5E_SRD_SYSTEM_ID || actor.type.toLowerCase() !== "character") return notFound(reply, "D&D character not found");
-    const body = request.body ?? ({} as DndCharacterReviewDecisionRequest);
-    if (body.action !== "approve" && body.action !== "request_changes") return badRequest(reply, "Decision action must be approve or request_changes");
-    if (typeof body.expectedActorUpdatedAt !== "string" || typeof body.expectedFingerprint !== "string") return badRequest(reply, "Decision actor revision and submitted fingerprint are required");
-    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
-    if (body.reason !== undefined && typeof body.reason !== "string") return badRequest(reply, "Decision reason must be a string");
-    if (reason.length > 1000) return badRequest(reply, "Decision reason must be 1000 characters or fewer");
-    const overrideValidation = body.action === "approve" && body.overrideValidation === true;
-    if (body.action === "request_changes" && !reason) return badRequest(reply, "A reason is required when requesting changes");
-    if (overrideValidation && !reason) return badRequest(reply, "A reason is required when overriding validation errors");
-    if (body.expectedActorUpdatedAt !== actor.updatedAt) return staleWriteConflict(reply, { resourceType: "actor", resourceId: actor.id, expectedUpdatedAt: body.expectedActorUpdatedAt, currentUpdatedAt: actor.updatedAt, current: actorPayloadForUser(store, userId, actor) });
-    const review = readDndCharacterReview(actor);
-    if (!review || review.status !== "submitted") return conflict(reply, "Character must have a current submitted review");
-    const items = actorItems(store, actor);
-    const fingerprint = dndCharacterReviewFingerprint(actor, items);
-    if (body.expectedFingerprint !== review.fingerprint || fingerprint !== review.fingerprint) return reply.code(409).send({ error: "conflict", code: "stale_character_review", message: "The character changed after submission. Ask the owner to review and submit again.", expectedFingerprint: body.expectedFingerprint, submittedFingerprint: review.fingerprint, currentFingerprint: fingerprint });
-    const validation = dndCharacterReviewValidation(actor, items);
-    if (body.action === "approve" && validation.errors > 0 && !overrideValidation) return conflict(reply, "Validation errors block approval unless the DM records an override reason");
-    const now = nowIso();
-    const next: DndCharacterReviewState = { ...review, status: body.action === "approve" ? "approved" : "changes_requested", validation, decision: { status: body.action === "approve" ? "approved" : "changes_requested", decidedAt: now, decidedByUserId: userId, ...(reason ? { reason } : {}), overrideValidation } };
-    actor.data = { ...structuredClone(actor.data), [DND_CHARACTER_REVIEW_DATA_KEY]: next };
-    actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: body.action === "approve" ? "actor.characterReviewApproved" : "actor.characterReviewChangesRequested", targetType: "actor", targetId: actor.id, before: { status: review.status, fingerprint: review.fingerprint }, after: { status: next.status, fingerprint: next.fingerprint, overrideValidation, reason: reason || undefined, errors: validation.errors, warnings: validation.warnings } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    return characterReviewEntryPayload(store, userId, dndCharacterReviewEntry(actor, items));
-  });
+  registerCharacterReviewRoutes(app, contentRoutes);
 
   app.get<{ Params: { campaignId: string; systemId: string; actorId: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/rules-validation", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
@@ -9457,7 +9360,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return conflict(reply, "An active combat now includes a typed-damage target; preview the damage again");
     }
     const items = targets.flatMap((target) => actorItems(store, target));
-    const itemMismatch = characterReviewItemRevisionMismatch(items, preparation.itemUpdatedAt);
+    const itemMismatch = ownedItemRevisionMismatch(items, preparation.itemUpdatedAt);
     if (itemMismatch) return conflict(reply, `${itemMismatch.name} changed after typed damage was reviewed; preview again`);
     const preparedRequest = preparation.request;
     if (!isTypedDamageRequest(preparedRequest) || preparedRequest.successfulConcentrationSaves?.some((save) => !targetIds.includes(save.actorId))) {
@@ -9614,7 +9517,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return staleWriteConflict(reply, { resourceType: "actor", resourceId: actor.id, expectedUpdatedAt: body.expectedActorUpdatedAt, currentUpdatedAt: actor.updatedAt, current: actorPayloadForUser(store, userId, actor) });
     }
     const spellItems = actorItems(store, actor).filter((item) => item.type === "spell");
-    const itemMismatch = characterReviewItemRevisionMismatch(spellItems, body.expectedItemUpdatedAt);
+    const itemMismatch = ownedItemRevisionMismatch(spellItems, body.expectedItemUpdatedAt);
     if (itemMismatch) {
       return reply.code(409).send({ error: "conflict", code: "stale_write", message: `${itemMismatch.name} changed before the preparation preview. Reload and preview again.`, resourceType: "item", resourceId: itemMismatch.id, expectedUpdatedAt: body.expectedItemUpdatedAt[itemMismatch.id], currentUpdatedAt: itemMismatch.updatedAt });
     }
@@ -9642,7 +9545,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return staleWriteConflict(reply, { resourceType: "actor", resourceId: actor.id, expectedUpdatedAt: body.expectedActorUpdatedAt, currentUpdatedAt: actor.updatedAt, current: actorPayloadForUser(store, userId, actor) });
     }
     const spellItems = actorItems(store, actor).filter((item) => item.type === "spell");
-    const itemMismatch = characterReviewItemRevisionMismatch(spellItems, body.expectedItemUpdatedAt);
+    const itemMismatch = ownedItemRevisionMismatch(spellItems, body.expectedItemUpdatedAt);
     if (itemMismatch) {
       return reply.code(409).send({ error: "conflict", code: "stale_write", message: `${itemMismatch.name} changed before spell preparation was applied. Reload and preview again.`, resourceType: "item", resourceId: itemMismatch.id, expectedUpdatedAt: body.expectedItemUpdatedAt[itemMismatch.id], currentUpdatedAt: itemMismatch.updatedAt });
     }
@@ -9662,7 +9565,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!isRecord(storedPreview) || storedPreview.status !== "ready" || storedPreview.actorId !== actor.id || storedPreview.preparedPreviewKey !== body.preparedPreviewKey || (storedPreview.timing !== "long-rest" && storedPreview.timing !== "class-level") || !Array.isArray(storedPreview.selectedSpellIds) || storedPreview.selectedSpellIds.some((itemId) => typeof itemId !== "string") || typeof storedPreview.actorUpdatedAt !== "string" || !isStringRecord(storedPreview.itemUpdatedAt)) {
       return conflict(reply, "Spell preparation is not ready to apply; preview the changes again");
     }
-    if (storedPreview.actorUpdatedAt !== body.expectedActorUpdatedAt || characterReviewItemRevisionMismatch(spellItems, storedPreview.itemUpdatedAt)) {
+    if (storedPreview.actorUpdatedAt !== body.expectedActorUpdatedAt || ownedItemRevisionMismatch(spellItems, storedPreview.itemUpdatedAt)) {
       return conflict(reply, "Spell-preparation revisions no longer match the reviewed preview; preview the changes again");
     }
 
@@ -9849,7 +9752,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           return conflict(reply, "Prepared spell choices do not match the reviewed advancement; preview the advancement again");
         }
         const spellItems = actorItems(store, actor).filter((item) => item.type === "spell");
-        const itemMismatch = characterReviewItemRevisionMismatch(spellItems, preparation.itemUpdatedAt);
+        const itemMismatch = ownedItemRevisionMismatch(spellItems, preparation.itemUpdatedAt);
         if (itemMismatch) {
           return reply.code(409).send({ error: "conflict", code: "stale_write", message: `${itemMismatch.name} changed after spell advancement was reviewed; preview the advancement again.`, resourceType: "item", resourceId: itemMismatch.id, expectedUpdatedAt: preparation.itemUpdatedAt[itemMismatch.id], currentUpdatedAt: itemMismatch.updatedAt });
         }
@@ -23836,23 +23739,6 @@ function actorForCombatant(store: StateStore, campaignId: string, combatant: Pic
 function dndCharacterApprovalConflict(campaign: Campaign, actor: Actor, items: Item[], action: string): { error: "conflict"; code: "character_approval_required"; message: string; actorId: string } | undefined {
   if (dndCharacterIsApproved(campaign, actor, items)) return undefined;
   return { error: "conflict", code: "character_approval_required", message: `${actor.name} must have a current DM approval before ${action} while character approval is required.`, actorId: actor.id };
-}
-
-function characterReviewEntryPayload(store: StateStore, userId: string, entry: DndCharacterReviewEntry): DndCharacterReviewEntry {
-  return { ...entry, actor: actorPayloadForUser(store, userId, entry.actor) };
-}
-
-function characterReviewItemRevisionMismatch(items: Item[], expected: Record<string, string>): { id: string; name: string; updatedAt?: string } | undefined {
-  for (const item of items) {
-    if (expected[item.id] !== item.updatedAt) return { id: item.id, name: item.name, updatedAt: item.updatedAt };
-  }
-  const currentIds = new Set(items.map((item) => item.id));
-  const removedId = Object.keys(expected).find((id) => !currentIds.has(id));
-  return removedId ? { id: removedId, name: "An attached item" } : undefined;
-}
-
-function isStringRecord(value: unknown): value is Record<string, string> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value) && Object.values(value).every((entry) => typeof entry === "string"));
 }
 
 function dnd5eSrdSpellAdvancementPlanFromValue(value: unknown): Dnd5eSrdSpellAdvancementPlan | undefined {

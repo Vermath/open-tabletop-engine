@@ -1,4 +1,4 @@
-import type { Campaign } from "@open-tabletop/core";
+import type { Campaign, Item } from "@open-tabletop/core";
 import type { FastifyReply } from "fastify";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest } from "./route-errors.js";
@@ -50,4 +50,18 @@ export function advanceCampaignAggregateRevision(store: StateStore, campaignId: 
   const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId);
   if (campaign) campaign.updatedAt = nextRevisionTimestamp(campaign.updatedAt);
   return campaign;
+}
+
+/** Compare all current revisions, including items added or removed since the preview. */
+export function ownedItemRevisionMismatch(
+  items: readonly Item[],
+  expected: Record<string, string>
+): { id: string; name: string; updatedAt?: string } | undefined {
+  const currentIds = new Set<string>();
+  for (const item of items) {
+    currentIds.add(item.id);
+    if (expected[item.id] !== item.updatedAt) return { id: item.id, name: item.name, updatedAt: item.updatedAt };
+  }
+  const removedId = Object.keys(expected).find((id) => !currentIds.has(id));
+  return removedId ? { id: removedId, name: "An attached item" } : undefined;
 }
