@@ -12235,6 +12235,7 @@ describe("api", () => {
       { method: "POST", url: "/api/v1/scenes/scn_vault_entry/undo" },
       { method: "PATCH", url: "/api/v1/scenes/scn_vault_entry", payload: { name: "No Auth Scene Rename" } },
       { method: "POST", url: "/api/v1/scenes/scn_vault_entry/annotations", payload: { kind: "drawing", points: [{ x: 300, y: 300 }] } },
+      { method: "PATCH", url: "/api/v1/scenes/scn_vault_entry/annotations", payload: { annotationIds: ["ann_auth_matrix"], action: "move", delta: { x: 2, y: 0 } } },
       { method: "PATCH", url: "/api/v1/scenes/scn_vault_entry/annotations/ann_auth_matrix", payload: { label: "No Auth" } },
       { method: "DELETE", url: "/api/v1/scenes/scn_vault_entry/annotations/ann_auth_matrix" },
       { method: "POST", url: "/api/v1/scenes/scn_vault_entry/fog", payload: { x: 300, y: 300, radius: 40 } },
