@@ -69,14 +69,16 @@ function useFileChecks(files: MapAsset[]) {
   return { checked, issues, busy, error, verify };
 }
 
-function SceneReview({ scene, seats, context, session, ...actions }: Actions & {
+function SceneReview({ scene, seats, context, session, preferredUserId, onSelect, ...actions }: Actions & {
   scene: Scene;
   seats: CheckSeat[];
   context: SessionCheckContext;
   session?: CampaignSessionInfo;
+  preferredUserId: string;
+  onSelect(userId: string): void;
 }) {
   const { source } = context;
-  const { select, userId, reports, report, board } = useSessionChecks(scene, seats, context.viewerId);
+  const { select, userId, reports, report, board } = useSessionChecks(scene, seats, context.viewerId, preferredUserId);
   const current = seats.find((row) => row.member.userId === userId);
   const detail = useRef<HTMLElement>(null);
   const plan = checkSessionLinks(source, scene.campaignId, session);
@@ -87,7 +89,6 @@ function SceneReview({ scene, seats, context, session, ...actions }: Actions & {
   const result = report?.result;
   const auth = current?.member;
   const online = seats.filter((item) => item.online).length;
-  const selectedActor = current?.sheets[0];
 
   return <>
     <div className="session-check-summary" role="status">
@@ -110,6 +111,7 @@ function SceneReview({ scene, seats, context, session, ...actions }: Actions & {
             return <button key={id} type="button" aria-pressed={id === userId} data-review={!!count || !!row?.error || undefined}
               onClick={() => {
                 select(id);
+                onSelect(id);
                 detail.current?.scrollIntoView({ block: "nearest" });
               }}>
               <strong>{seat.member.user.displayName}</strong>
@@ -137,12 +139,12 @@ function SceneReview({ scene, seats, context, session, ...actions }: Actions & {
             <div><dt>Sight sources</dt><dd>{result.sight}</dd></div>
           </>}
         </dl>}
-        {auth.role === "player" && <div className="session-check-row">
-          <span>{current.sheets.length ? current.sheets.map((actor) => actor.name).join(", ") : "No assigned sheet"}</span>
-          {selectedActor && <button type="button" className="ghost-button" disabled={actions.unsaved}
-            onClick={() => actions.open({ kind: "actor", actorId: selectedActor.id })}>
-            <UserRound size={14} aria-hidden="true" /> Open sheet
-          </button>}
+        {auth.role === "player" && <div className="session-check-sheets">
+          {current.sheets.length ? current.sheets.map((actor) => <button key={actor.id} type="button"
+            className="ghost-button" disabled={actions.unsaved} aria-label={"Open sheet for " + actor.name}
+            onClick={() => actions.open({ kind: "actor", actorId: actor.id })}>
+            <UserRound size={14} aria-hidden="true" /> {actor.name} <ArrowUpRight size={13} aria-hidden="true" />
+          </button>) : <small>No assigned sheet</small>}
         </div>}
         {result && <Findings rows={result.findings} {...actions} />}
       </section>
@@ -152,7 +154,8 @@ function SceneReview({ scene, seats, context, session, ...actions }: Actions & {
         <div>
           <h3><FileImage size={16} aria-hidden="true" /> Map files and links</h3>
           <p>{media.references} media {media.references === 1 ? "reference" : "references"}
-            {!!session && " · " + session.sceneIds.length + " linked maps · " + session.encounterIds.length + " linked encounters"}</p>
+            {!!session && " · " + session.sceneIds.length + (session.sceneIds.length === 1 ? " linked map" : " linked maps")
+              + " · " + session.encounterIds.length + (session.encounterIds.length === 1 ? " linked encounter" : " linked encounters")}</p>
           {!!media.managed.length && <small role="status">Tested {files.checked} of {media.managed.length} managed files</small>}
         </div>
         {files.checked < media.managed.length && <button type="button" className="ghost-button" disabled={files.busy} onClick={() => void files.verify()}>
@@ -168,6 +171,7 @@ function SceneReview({ scene, seats, context, session, ...actions }: Actions & {
 export function SessionCheckPanel({ campaignId, context, session, preferredSceneId, unsaved, onClose }: PanelProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [selection, setSelection] = useState("");
+  const [userId, setUserId] = useState("");
   const [run, setRun] = useState(0);
   const [error, setError] = useState("");
   const scenes = checkScenes(context.source, campaignId, preferredSceneId, session);
@@ -215,7 +219,7 @@ export function SessionCheckPanel({ campaignId, context, session, preferredScene
           : "Previewing this map as active. Players stay on the live map."}</p>
         {unsaved && <p>Checking the saved plan. Save your draft before opening other tools.</p>}
         <SceneReview key={checkRevision(context, scene, seats) + ":" + run} scene={scene} context={context} seats={seats}
-          session={session} open={open} unsaved={unsaved} />
+          preferredUserId={userId} onSelect={setUserId} session={session} open={open} unsaved={unsaved} />
       </> : <p>Choose a scene in Manage to preview player seats.</p>}
     </div>
     {error && <p className="session-check-error" role="alert">{error}</p>}

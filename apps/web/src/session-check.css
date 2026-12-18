@@ -72,6 +72,9 @@
 .session-check-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.25fr); gap: 14px; }
 .session-check-seats, .session-check-seat, .session-check-resources { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 10px; }
 .session-check-seat { min-width: 0; }
+.session-check-sheets { display: flex; flex-wrap: wrap; gap: 6px; }
+.session-check-sheets button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+.session-check-sheets svg { flex: none; }
 .session-check-list { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); max-height: 24rem; overflow: auto; padding: 3px; }
 .session-check-list button {
   display: grid;
@@ -110,7 +113,7 @@
 }
 .session-check-placeholder { display: grid; align-content: center; justify-items: center; gap: 10px; text-align: center; padding: var(--check-pad); }
 .session-check-placeholder svg { color: var(--accent-strong); }
-.session-check-map .scene-viewport { width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; overflow: auto; overscroll-behavior: auto; }
+.session-check-map .scene-viewport { padding: 0; overflow: auto; scrollbar-gutter: auto; overscroll-behavior: auto; }
 .session-check-map .scene-board { margin: auto; }
 .session-check-map-tools { display: flex; justify-content: center; gap: 6px; }
 .session-check-counts {

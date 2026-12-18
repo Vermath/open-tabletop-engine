@@ -38,7 +38,7 @@ export interface SceneMedia {
 
 export function checkScenes(source: SessionCheckSource, campaignId: string, preferred?: string, session?: CampaignSessionInfo): Scene[] {
   const scenes = source.scenes.filter((scene) => scene.campaignId === campaignId);
-  const linked = new Set(session?.sceneIds);
+  const linked = new Set(session?.campaignId === campaignId ? session.sceneIds : []);
   const rank = (scene: Scene) => scene.id === preferred ? 0 : linked.has(scene.id) ? 1 : scene.active ? 2 : 3;
   return scenes.sort((a, b) => rank(a) - rank(b) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
 }
@@ -73,7 +73,7 @@ function owns(token: Token, owner: string, actors: Map<string, Actor>) {
 }
 
 export function checkSeats(source: SessionCheckSource, scene: Scene): CheckSeat[] {
-  const members = source.members.filter((row) => row.campaignId === scene.campaignId && row.active
+  const members = source.members.filter((row) => row.campaignId === scene.campaignId && row.active && row.user.id === row.userId
     && (row.role === "player" || row.role === "observer"));
   const pieces = source.tokens.filter((item) => item.sceneId === scene.id && item.layer !== "map");
   const actors = new Map(source.actors.filter((item) => item.campaignId === scene.campaignId).map((item) => [item.id, item]));
@@ -143,9 +143,9 @@ export function checkSeat(seat: CheckSeat, scene: Scene, board: PlayerPreviewSna
       title: "No sight source", detail: "Dynamic lighting needs an owned token with vision enabled and a positive range.",
       action: "Inspect map", target,
     });
-  } else if (vision?.fogActive && !controlled.some((token) =>
+  } else if (vision && (dynamic || vision.fogActive) && !controlled.some((token) =>
     isPointVisibleInSceneVision({ x: token.x + token.width / 2, y: token.y + token.height / 2 }, {
-      visibilityMode: scene.visibilityMode, fogActive: true, polygons: vision.polygons,
+      visibilityMode: scene.visibilityMode, fogActive: vision.fogActive, polygons: vision.polygons,
     }))) {
     findings.push({
       title: "Starting positions obscured",

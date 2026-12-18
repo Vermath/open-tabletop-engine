@@ -1,5 +1,5 @@
 import type { PermissionName, TokenLayer } from "@open-tabletop/core";
-import type { Snapshot } from "./api.js";
+import { getSessionTransportEpoch, type Snapshot } from "./api.js";
 
 export type SessionCheckSource = Pick<Snapshot, "actors" | "assets" | "tokens" | "presences" | "members" | "scenes" | "encounters" | "tableTools">;
 
@@ -36,12 +36,16 @@ interface Navigation {
 export function sessionCheckContext(nav: Navigation): SessionCheckContext | undefined {
   const { snapshot: source, campaignId, currentUserId } = nav;
   const permissions: PermissionName[] = ["scene.update", "scene.activate", "actor.readPrivate", "token.reveal", "campaign.update"];
+  const scope = source.membershipScope;
   if (nav.blankCanvasDemoOpen || source.session?.user.id !== currentUserId || !permissions.every(nav.hasPermission)
-    || !source.members.some((member) => member.active && member.campaignId === campaignId && member.userId === currentUserId)) return;
+    || scope?.campaignId !== campaignId || scope.userId !== currentUserId || scope.sessionEpoch !== getSessionTransportEpoch()
+    || !source.members.some((member) => member.active && member.campaignId === campaignId
+      && member.userId === currentUserId && member.user.id === currentUserId)) return;
   return {
     source,
     viewerId: currentUserId,
     open(target) {
+      if (scope.sessionEpoch !== getSessionTransportEpoch()) return false;
       if (target.kind === "people") return nav.selectWorkspaceMode("manage") && nav.selectManageCategory("people");
       if (target.kind === "assets") {
         if (!nav.selectWorkspaceMode("prep")) return false;

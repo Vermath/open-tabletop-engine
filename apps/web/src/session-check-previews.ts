@@ -31,7 +31,7 @@ export function validatedBoard(context: PlayerPreviewContext, data: PlayerPrevie
   const scene = board.scenes[0];
   if (board.scenes.length !== 1 || !scene?.active || scene.campaignId !== context.campaignId
     || board.vision?.userId !== context.userId || board.vision.sceneId !== scene.id
-    || board.tokens.some((item) => item.sceneId !== scene.id)
+    || board.tokens.some((item) => item.sceneId !== scene.id || item.hidden || item.layer === "gm")
     || board.actors.some((item) => item.campaignId !== context.campaignId)
     || board.assets.some((item) => item.campaignId !== context.campaignId)
     || board.chat.length || board.handouts.length || board.combats.length) {
@@ -64,8 +64,9 @@ export async function runSeatChecks(
 
 /** The parent keys this hook's component by checkRevision. Keep only the selected
  * seat's map in memory and retain inexpensive counts and findings for the others. */
-export function useSessionChecks(scene: Scene, seats: CheckSeat[], viewerId: string) {
-  const [userId, setUserId] = useState(seats[0]?.member.userId ?? "");
+export function useSessionChecks(scene: Scene, seats: CheckSeat[], viewerId: string, preferredUserId: string) {
+  const [userId, setUserId] = useState(() => seats.find((row) => row.member.userId === preferredUserId)?.member.userId
+    ?? seats[0]?.member.userId ?? "");
   const [reports, setReports] = useState<Map<string, SeatReport>>(new Map());
   const [board, setBoard] = useState<CheckBoard>();
   const selected = useRef(userId);

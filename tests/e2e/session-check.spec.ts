@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import type { Scene, Token } from "../../packages/core/src/types.js";
+import type { MapAsset, Scene, Token } from "../../packages/core/src/types.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { tableApi, tableSeat } from "./table-seats.js";
 
@@ -20,12 +21,17 @@ test("a GM checks an inactive session map through a real seat and resolves movem
     return response.json();
   }
   const title = "The observatory " + randomUUID().slice(0, 6);
-  const original = await current("scn_vault_entry");
+  const upload = await request.post(campaign + "/assets/upload", {
+    headers: { ...headers(), "content-type": "image/webp", "x-asset-name": "observatory.webp" },
+    data: readFileSync("apps/api/demo-art/ember-vault.webp"),
+  });
+  expect(upload.ok(), await upload.text()).toBe(true);
+  const { asset, deduplicated } = await upload.json() as { asset: MapAsset; deduplicated?: boolean };
   const root = await request.get(campaign, { headers: gm });
   const created = await request.post(campaign + "/scenes", {
     headers: headers(),
     data: { name: title, active: false, width: 800, height: 600, gridType: "square", gridSize: 50,
-      visibilityMode: "dynamic", backgroundAssetId: original.backgroundAssetId, expectedUpdatedAt: (await root.json()).updatedAt },
+      visibilityMode: "dynamic", backgroundAssetId: asset.id, expectedUpdatedAt: (await root.json()).updatedAt },
   });
   expect(created.ok(), await created.text()).toBe(true);
   const scene: Scene = await created.json();
@@ -92,13 +98,15 @@ test("a GM checks an inactive session map through a real seat and resolves movem
     await expect(board).toBeVisible();
     await expect(dialog).not.toContainText("Movement locked");
     await expect(dialog).not.toContainText("No sight source");
-    if (original.backgroundAssetId) {
-      await dialog.getByRole("button", { name: "Test files" }).click();
-      await expect(dialog).toContainText("Tested 1 of 1");
-      await expect(dialog).not.toContainText("couldn’t deliver");
-    }
+    const check = page.waitForResponse((result) => result.request().method() === "HEAD" && result.url().endsWith(asset.url));
+    await dialog.getByRole("button", { name: "Test files" }).click();
+    expect((await check).ok()).toBe(true);
+    await expect(dialog).toContainText("Tested 1 of 1");
+    await expect(dialog).not.toContainText("couldn’t deliver");
     await capture(page, "table-check-after");
     await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => dialog.locator(".scene-viewport").evaluate((element) =>
+      element.scrollWidth <= element.clientWidth + 1 && element.scrollHeight <= element.clientHeight + 1)).toBe(true);
     await capture(page, "table-check-phone");
     expect(await dialog.evaluate((node) => [node, ...node.querySelectorAll(".session-check-scroll,.session-check-seat")]
       .every((element) => element.scrollWidth <= element.clientWidth + 1))).toBe(true);
@@ -115,5 +123,11 @@ test("a GM checks an inactive session map through a real seat and resolves movem
     }
     const deleted = await request.delete(sceneUrl(scene.id), { headers: headers(), params: { expectedUpdatedAt: (await current(scene.id)).updatedAt } });
     expect(deleted.ok(), await deleted.text()).toBe(true);
+    if (!deduplicated) {
+      const removed = await request.patch(tableApi + "/assets/" + asset.id + "/lifecycle", {
+        headers: headers(), data: { status: "deleted", expectedUpdatedAt: asset.updatedAt },
+      });
+      expect(removed.ok(), await removed.text()).toBe(true);
+    }
   }
 });
