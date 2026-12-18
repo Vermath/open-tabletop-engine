@@ -1,4 +1,4 @@
-import type { Token } from "@open-tabletop/core";
+import type { Token, VisionPoint } from "@open-tabletop/core";
 import { describe, expect, it, vi } from "vitest";
 import { scenePointFromClient } from "./board-geometry.js";
 import type { TokenFrame, TokenFrameOverrides } from "./board-token-geometry.js";
@@ -34,7 +34,12 @@ function harness(tokens = [token("hero")], selectedTokenIds: string[] = []) {
     boardRef: { current: { getBoundingClientRect: () => ({ ...rect }), clientWidth: rect.width, clientHeight: rect.height } },
     viewportRef: { current: { clientWidth: 400, clientHeight: 300, scrollWidth: 1000, scrollHeight: 800, scrollTo } },
     selectedViewportToken: tokens[0],
-    setKeyboardCursor: vi.fn(), keyboardMovePendingRef: { current: false },
+    currentKeyboardToken(): Token | undefined { return scope.selectedViewportToken; },
+    keyboardCursor: { x: 0, y: 0 } as VisionPoint,
+    setKeyboardCursor(point: VisionPoint | ((current: VisionPoint) => VisionPoint)): void {
+      scope.keyboardCursor = typeof point === "function" ? point(scope.keyboardCursor) : point;
+    },
+    keyboardMovePendingRef: { current: false },
     runAction(_label: string, action: () => Promise<void>) { pending.push(action()); },
     clock: { requestAnimationFrame(callback: () => void) { frames.push(callback); return frames.length; }, cancelAnimationFrame: vi.fn() },
     boardPoint(x: number, y: number, options?: { clamp?: boolean }) {
@@ -118,7 +123,7 @@ describe("pointer selection and viewport layout", () => {
     board.onTokenMovePersist.mockRejectedValueOnce(new Error("offline"));
     board.nudgeToken(first, { x: 120, y: 0 });
     expect(board.scope.keyboardMovePendingRef.current).toBe(true);
-    expect(board.scope.setKeyboardCursor).toHaveBeenCalledWith({ x: 85, y: 35 });
+    expect(board.scope.keyboardCursor).toEqual({ x: 85, y: 35 });
     expect(board.scope.tokenFrameOverrides.first?.x).toBe(60);
     expect(board.scope.tokenFrameOverrides.second?.x).toBe(950);
     expect(board.onTokenMovePersist).toHaveBeenCalledExactlyOnceWith([
@@ -128,7 +133,28 @@ describe("pointer selection and viewport layout", () => {
     await expect(board.flush()).rejects.toThrow("offline");
     expect(board.scope.keyboardMovePendingRef.current).toBe(false);
     expect(board.scope.tokenFrameOverrides).toEqual({});
+    expect(board.scope.keyboardCursor).toEqual({ x: 35, y: 35 });
     expect(board.scope.setKeyboardStatus).toHaveBeenLastCalledWith(expect.stringContaining("Use Retry"));
+  });
+
+  it("restores the current token centre when the nudge was rejected after a remote change", async () => {
+    const board = harness([token("hero", 100, 100)], ["hero"]);
+    board.onTokenMovePersist.mockRejectedValueOnce(new Error("conflict"));
+    board.nudgeToken(board.tokens[0]!, { x: 50, y: 0 });
+    board.scope.selectedViewportToken = token("hero", 120, 160);
+    await expect(board.flush()).rejects.toThrow("conflict");
+    expect(board.scope.keyboardCursor).toEqual({ x: 145, y: 185 });
+  });
+
+  it.each(["selection", "gesture"] as const)("leaves a later %s alone when an earlier keyboard nudge fails", async (change) => {
+    const board = harness([token("hero", 100, 100), token("second", 150, 100)], ["hero"]);
+    board.onTokenMovePersist.mockRejectedValueOnce(new Error("offline"));
+    board.nudgeToken(board.tokens[0]!, { x: 50, y: 0 });
+    if (change === "selection") board.scope.selectedViewportToken = board.tokens[1];
+    else board.scope.setKeyboardCursor({ x: 175, y: 125 }); // Same location, new gesture.
+    const later = board.scope.keyboardCursor;
+    await expect(board.flush()).rejects.toThrow("offline");
+    expect(board.scope.keyboardCursor).toBe(later);
   });
 
   it("preserves a later speculative frame if an earlier move fails", async () => {

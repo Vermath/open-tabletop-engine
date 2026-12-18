@@ -863,13 +863,16 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   useEffect(closePlanner, [closePlanner, menuScope, props.activeTokenLayer, props.readOnly, props.annotationTool, props.fogBrushMode]);
 
+  const { currentKeyboardToken } = useStableHandlers({
+    currentKeyboardToken: () => keyboardGesture ? undefined : selectedViewportToken,
+  });
   const {
     renderedTokenFrame, nudgeToken, startTokenDrag, moveTokenDrag, cancelTokenDrag, finishTokenDrag,
     startTokenResize, moveTokenResize, cancelTokenResize, finishTokenResize,
   } = tokenInteractions({
     props, tokens, tokenPointer, activeLayerTokenIds, selectedTokenIdSet, calibrationActive, movementLocks,
     tokenFrameOverrides, setTokenFrameOverrides, pointerSelectedTokenRef, keyboardMovePendingRef,
-    setKeyboardStatus, setKeyboardCursor, boardPoint, runAction: mutationAction.runAction,
+    setKeyboardStatus, setKeyboardCursor, currentKeyboardToken, boardPoint, runAction: mutationAction.runAction,
   });
 
   useLayoutEffect(() => {
