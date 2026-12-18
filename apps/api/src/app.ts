@@ -1,3 +1,25 @@
+import { broadcastActorUpdated } from "./campaign-record-write.js";
+import {
+  compendiumProvenanceFromValue,
+  cloneCompendiumProvenance,
+  isDndCustomContentItem,
+  dndCustomContentPayload,
+  dndCustomContentAuditSummary,
+  campaignCompendiumEntries,
+  filteredCampaignCompendiumEntries,
+  compendiumProvenanceSummary,
+  campaignCompendiumEntry,
+  isGenericFantasyCompendiumCatalogEntry,
+  compendiumConflictChoice,
+  actorCompendiumItem,
+  compendiumItemConflict,
+  actorHasCompendiumCondition,
+  actorConditionProvenance,
+  withActorConditionProvenance,
+  compendiumItemData
+} from "./campaign-compendium.js";
+import { registerDndInventoryRoutes } from "./dnd-inventory-routes.js";
+import { registerDndLootRoutes } from "./dnd-loot-routes.js";
 import { ratio, sortTimestampsDesc } from "./operation-summary.js";
 import {
   DEFAULT_SYSTEM_ID,
@@ -26,6 +48,7 @@ import { registerChatRoutes } from "./chat-routes.js";
 import { registerJournalRoutes } from "./journal-routes.js";
 import { registerHandoutRoutes } from "./handout-routes.js";
 import {
+  actorItems,
   canCampaign,
   campaignMemberUserIds,
   canAccessPreparedScenes,
@@ -54,7 +77,7 @@ import {
 import { registerAudioRoutes } from "./audio-routes.js";
 import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
 import { isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
-import { stableJson, hashStableJson } from "./stable-json.js";
+import { cloneRecord, stableJson, hashStableJson } from "./stable-json.js";
 import { matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
 import { badRequest, unauthorized, forbidden, notFound, conflict, errorMessage, storageRecoveryBusy } from "./route-errors.js";
 import { requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
@@ -211,13 +234,29 @@ import { comparePluginVersions, isPluginEventType, pluginCoreCompatibility, plug
 import { rollFormula } from "@open-tabletop/dice-engine";
 import { revertProposal, wallBlocksVision } from "@open-tabletop/core";
 import { CURRENT_CAMPAIGN_ARCHIVE_VERSION, SUPPORTED_CAMPAIGN_ARCHIVE_VERSIONS, WEB_API_COMPATIBILITY_VERSION, orderCampaignCompatibilityIssues, summarizeCampaignCompatibility } from "@open-tabletop/core";
-import type { ActorCalculationExplanation, AiCampaignPolicy, AiCitation, AiContextScope, AiSourceReference, CampaignCompatibilityIssue, CampaignCompatibilityReport, CombatEnvironmentMechanic, CombatEnvironmentMechanicKind, CombatEnvironmentMechanicSchedule, CombatEnvironmentMechanicTiming, CompendiumCatalogEntry, CompendiumConflict, CompendiumConflictChoice, CompendiumProvenance, CompendiumProvenanceSummary, RulesEffectScheduleTiming } from "@open-tabletop/core";
+import type {
+  ActorCalculationExplanation,
+  AiCampaignPolicy,
+  AiCitation,
+  AiContextScope,
+  AiSourceReference,
+  CampaignCompatibilityIssue,
+  CampaignCompatibilityReport,
+  CombatEnvironmentMechanic,
+  CombatEnvironmentMechanicKind,
+  CombatEnvironmentMechanicSchedule,
+  CombatEnvironmentMechanicTiming,
+  CompendiumCatalogEntry,
+  CompendiumConflict,
+  CompendiumProvenance,
+  RulesEffectScheduleTiming
+} from "@open-tabletop/core";
 import type { CampaignRulesProfile, CharacterTransfer, UserPreferences } from "@open-tabletop/core";
 import type { CalculationOverride, WorldRecord, WorldRelation } from "@open-tabletop/core";
 import type { DndControlledCreatureActionHandoff, DndControlledCreatureCommandRequest, DndControlledCreatureConcentrationEndRequest, DndControlledCreatureConfirmRequest, DndControlledCreatureCreatePrefill, DndControlledCreatureCreateRequest, DndControlledCreatureEndRequest, DndControlledCreatureMutationResult, DndControlledCreaturePreview, DndControlledCreatureRecord, DndControlledCreatureRevisionSet } from "@open-tabletop/core";
 import type { DndCharacterReviewDecisionRequest, DndCharacterReviewEntry, DndCharacterReviewListResponse, DndCharacterReviewPolicyUpdateRequest, DndCharacterReviewState, DndCharacterReviewSubmitRequest } from "@open-tabletop/core";
 import type { Dnd5eSrdCombatantSyncMutationResult, Dnd5eSrdCombatVitalsMutationResult, Dnd5eSrdCombatVitalsRequest, Dnd5eSrdCriticalOutcome, Dnd5eSrdPendingAdvancement, DndRulesMutation } from "@open-tabletop/core";
-import type { Dnd5eInventoryMetadata, Dnd5eInventoryOwnerRef, Dnd5eLootData, Dnd5eMerchantCatalogEntry, Dnd5eMerchantData, Dnd5ePartyStashData } from "@open-tabletop/core";
+import type { Dnd5eLootData } from "@open-tabletop/core";
 import type { Dnd5eSrdSpellPreparationApplyRequest, Dnd5eSrdSpellPreparationMutationResult, Dnd5eSrdSpellPreparationPreviewRequest, Dnd5eSrdSpellPreparationPreviewResponse } from "@open-tabletop/core";
 import {
   DND_5E_SRD_DEATH_SAVE_ROLL_ID,
@@ -317,11 +356,17 @@ import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration, type Dnd5eSrd
 import { applyDnd5eSrdAttunement, dnd5eSrdAttunementPrerequisite, dnd5eSrdAttunementState } from "@open-tabletop/system-sdk";
 import { SystemManifestValidationError, validateSystemManifest, type SystemManifest } from "@open-tabletop/system-sdk";
 import { DND_5E_SRD_ACTOR_SCHEMA_VERSION, DND_5E_SRD_ITEM_SCHEMA_VERSION, OPEN_TABLETOP_CORE_VERSION, dnd5eSrdCalculationExplanation, systemCoreCompatibility } from "@open-tabletop/system-sdk";
-import { buildDndCustomContent, DND_CUSTOM_CONTENT_KINDS, type DndCustomContentDraft } from "@open-tabletop/system-sdk";
+import { buildDndCustomContent, type DndCustomContentDraft } from "@open-tabletop/system-sdk";
 import { dnd5eCustomMonsterActorData } from "@open-tabletop/system-sdk";
-import { DND5E_INVENTORY_METADATA_KEY, DND5E_LOOT_DATA_KEY, DND5E_MERCHANT_DATA_KEY, DND5E_MERCHANT_ITEM_TYPE, DND5E_PARTY_STASH_DATA_KEY, DND5E_PARTY_STASH_ITEM_TYPE, dnd5eAssertMerchantData, dnd5eCurrencyAdd, dnd5eCurrencyFromCopper, dnd5eCurrencyToCopper, dnd5eInventoryApplyPatch, dnd5eInventoryAssertGraph, dnd5eInventoryItemData, dnd5eInventoryItemsForOwner, dnd5eInventoryMetadata, dnd5eInventoryOwner, dnd5eInventorySummary, dnd5eInventoryTransferPlan, dnd5eInventoryWithOwner, dnd5eLootData, dnd5eMerchantData, dnd5ePartyStashData } from "@open-tabletop/system-sdk";
+import {
+  DND5E_INVENTORY_METADATA_KEY,
+  DND5E_LOOT_DATA_KEY,
+  DND5E_MERCHANT_DATA_KEY,
+  DND5E_PARTY_STASH_DATA_KEY,
+  dnd5eInventoryItemData,
+  dnd5eLootData
+} from "@open-tabletop/system-sdk";
 import { advanceDnd5eSrdCombatRules, combatEnvironmentMechanicDue, evaluateDnd5eSrdEffectSchedules, previewDnd5eSrdSpellHelper, spendDnd5eSrdLegendaryAction, type Dnd5eSrdCombatRulesProgressionResult, type Dnd5eSrdEffectScheduleEvaluation, type Dnd5eSrdSpellHelperPreview } from "@open-tabletop/system-sdk";
-import type { GenericFantasyCompendiumEntry } from "@open-tabletop/system-sdk";
 import type { SystemInstallation } from "@open-tabletop/core";
 import type { CampaignWebhookDelivery, CampaignWebhookEnvelopeV1, CampaignWebhookEventType, CampaignWebhookSubscription } from "@open-tabletop/core";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
@@ -403,7 +448,6 @@ import { visibleCardDecks } from "./card-deck.js";
 import { registerCampaignSessionRoutes } from "./campaign-session-routes.js";
 import { registerCampaignWebhookRoutes } from "./campaign-webhook-routes.js";
 import { CAMPAIGN_WEBHOOK_QUEUE_MAX_PENDING_DELIVERIES, CAMPAIGN_WEBHOOK_SUBSCRIPTION_LIMIT_PER_CAMPAIGN, createCampaignWebhookDelivery, pruneCampaignWebhookCampaignLedger, pruneCampaignWebhookDeliveryLedger, pruneCampaignWebhookLedgers } from "./campaign-webhook-ledger.js";
-import type { DndCombatLootCreateBody, DndInventoryAmmunitionBody, DndInventoryItemPatchBody, DndInventoryTransferBody, DndLootAssignmentBody, DndLootClaimBody, DndMerchantCommerceBody, DndMerchantMutationBody, DndPartyStashCreateBody } from "./dnd-inventory-route-types.js";
 import {
   clearSessionCookieHeader,
   cookieSessionBearerMarker,
@@ -5631,493 +5675,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return item;
   });
 
-  app.get<{ Params: { campaignId: string }; Querystring: { actorId?: string } }>("/api/v1/campaigns/:campaignId/dnd/inventory", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    const actorId = normalizeNonEmptyString(request.query.actorId);
-    if (actorId) {
-      const actor = store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === request.params.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID);
-      if (!actor) return notFound(reply, "D&D actor not found");
-      if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
-    }
-    return dndInventoryOverview(store, userId, request.params.campaignId, actorId);
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: DndPartyStashCreateBody }>("/api/v1/campaigns/:campaignId/dnd/party-stash", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Creating a party stash requires an Idempotency-Key header");
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    const campaignRevision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: request.body?.expectedCampaignUpdatedAt, current: campaign, label: "Campaign" });
-    if (campaignRevision !== true) return campaignRevision;
-    if (campaignDndPartyStash(store, campaign.id)) return conflict(reply, "This campaign already has a party stash");
-    const name = request.body?.name === undefined ? "Party Stash" : normalizeNonEmptyString(request.body.name);
-    if (!name || name.length > 120) return badRequest(reply, "name must be 1 to 120 characters");
-    const capacityLb = request.body?.capacityLb === undefined || request.body.capacityLb === null ? undefined : Number(request.body.capacityLb);
-    if (capacityLb !== undefined && (!Number.isFinite(capacityLb) || capacityLb <= 0 || capacityLb > 10_000_000)) return badRequest(reply, "capacityLb must be greater than 0 and no more than 10000000");
-    if (request.body?.currency !== undefined && !isRecord(request.body.currency)) return badRequest(reply, "currency must be an object");
-    const stashData: Dnd5ePartyStashData = { version: 1, name, ...(capacityLb !== undefined ? { capacityLb } : {}), currency: dnd5eCurrencyFromCopper(dnd5eCurrencyToCopper(request.body?.currency)) };
-    const stash = createTimestamped("itm", { campaignId: campaign.id, systemId: DND_5E_SRD_SYSTEM_ID, type: DND5E_PARTY_STASH_ITEM_TYPE, name, data: { [DND5E_PARTY_STASH_DATA_KEY]: stashData } }) satisfies Item;
-    const changedAt = nextRevisionTimestamp(campaign.updatedAt);
-    campaign.updatedAt = changedAt;
-    store.state.items.push(stash);
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "dnd.partyStashCreated", targetType: "item", targetId: stash.id, after: { name, capacityLb, updatedAt: stash.updatedAt } });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "item.created", actorUserId: userId, targetId: stash.id, payload: stash }));
-    return reply.code(201).send({ partyStash: stash, summary: dnd5eInventorySummary({ kind: "party_stash", stashId: stash.id }, store.state.items, { capacityLb }) });
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: DndMerchantMutationBody }>("/api/v1/campaigns/:campaignId/dnd/merchants", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Creating a merchant requires an Idempotency-Key header");
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    const campaignRevision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: request.body?.expectedCampaignUpdatedAt, current: campaign, label: "Campaign" });
-    if (campaignRevision !== true) return campaignRevision;
-    const normalized = normalizeDndMerchantMutation(store, campaign.id, request.body ?? {});
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const merchant = createTimestamped("itm", { campaignId: campaign.id, systemId: DND_5E_SRD_SYSTEM_ID, type: DND5E_MERCHANT_ITEM_TYPE, name: normalized.value.name, data: { [DND5E_MERCHANT_DATA_KEY]: normalized.value } }) satisfies Item;
-    campaign.updatedAt = nextRevisionTimestamp(campaign.updatedAt);
-    store.state.items.push(merchant);
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "dnd.merchantCreated", targetType: "item", targetId: merchant.id, after: { name: merchant.name, catalogEntries: normalized.value.catalog.length, tracksCurrency: Boolean(normalized.value.currency) } });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "item.created", actorUserId: userId, targetId: merchant.id, payload: merchant }));
-    return reply.code(201).send({ merchant, warnings: normalized.value.currency ? [] : ["Merchant liquidity is manual; purchases and sales will not track merchant cash"] });
-  });
-
-  app.patch<{ Params: { campaignId: string; merchantId: string }; Body: DndMerchantMutationBody }>("/api/v1/campaigns/:campaignId/dnd/merchants/:merchantId", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Updating a merchant requires an Idempotency-Key header");
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
-    const merchant = campaignDndMerchants(store, request.params.campaignId).find((candidate) => candidate.id === request.params.merchantId);
-    if (!campaign || !merchant) return notFound(reply, "Merchant not found");
-    const merchantRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: merchant.id, currentUpdatedAt: merchant.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: merchant, label: "Merchant" });
-    if (merchantRevision !== true) return merchantRevision;
-    const campaignRevision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: request.body?.expectedCampaignUpdatedAt, current: campaign, label: "Campaign" });
-    if (campaignRevision !== true) return campaignRevision;
-    const current = dnd5eMerchantData(merchant)!;
-    const normalized = normalizeDndMerchantMutation(store, campaign.id, request.body ?? {}, current);
-    if (!normalized.ok) return badRequest(reply, normalized.error);
-    const before = { updatedAt: merchant.updatedAt, catalogEntries: current.catalog.length, tracksCurrency: Boolean(current.currency) };
-    const changedAt = nextRevisionTimestamp([campaign.updatedAt, merchant.updatedAt].sort().at(-1)!);
-    merchant.name = normalized.value.name;
-    merchant.data = { ...merchant.data, [DND5E_MERCHANT_DATA_KEY]: normalized.value };
-    merchant.updatedAt = changedAt;
-    campaign.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "dnd.merchantUpdated", targetType: "item", targetId: merchant.id, before, after: { updatedAt: changedAt, catalogEntries: normalized.value.catalog.length, tracksCurrency: Boolean(normalized.value.currency) } });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "item.updated", actorUserId: userId, targetId: merchant.id, payload: merchant }));
-    return { merchant, warnings: normalized.value.currency ? [] : ["Merchant liquidity is manual; purchases and sales will not track merchant cash"] };
-  });
-
-  app.patch<{ Params: { campaignId: string; itemId: string }; Body: DndInventoryItemPatchBody }>("/api/v1/campaigns/:campaignId/dnd/inventory/items/:itemId", async (request, reply) => {
-    const item = store.state.items.find((candidate) => candidate.id === request.params.itemId && candidate.campaignId === request.params.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID);
-    if (!item) return notFound(reply, "Inventory item not found");
-    const owner = dnd5eInventoryOwner(item);
-    if (!owner) return badRequest(reply, "Item is not in an actor inventory or party stash");
-    const ownerResource = dndInventoryOwnerResource(store, item.campaignId, owner);
-    if (!ownerResource) return conflict(reply, "Inventory owner no longer exists");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, item.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canUpdateDndInventoryOwner(store, userId, owner, ownerResource)) return forbidden(reply, owner.kind === "actor" ? "Missing permission: actor.update" : "Missing permission: campaign.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Updating inventory requires an Idempotency-Key header");
-    const itemRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: item.id, currentUpdatedAt: item.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: item, label: "Item" });
-    if (itemRevision !== true) return itemRevision;
-    const ownerRevision = dndInventoryOwnerRevisionGuard(store, reply, userId, owner, ownerResource, request.body?.expectedOwnerUpdatedAt, "Inventory owner");
-    if (ownerRevision !== true) return ownerRevision;
-    let candidate: Item;
-    try {
-      candidate = dnd5eInventoryApplyPatch(item, request.body ?? {});
-      const candidateItems = store.state.items.map((current) => (current.id === item.id ? candidate : current));
-      if (dnd5eInventoryMetadata(candidate).quantity === 0 && candidateItems.some((current) => dnd5eInventoryMetadata(current).parentItemId === candidate.id)) throw new Error("A container with contents cannot have zero quantity");
-      dnd5eInventoryAssertGraph(dnd5eInventoryItemsForOwner(candidateItems, owner));
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Invalid inventory update");
-    }
-    const changedAt = nextRevisionTimestamp([item.updatedAt, ownerResource.updatedAt].sort().at(-1)!);
-    const before = dnd5eInventoryMetadata(item);
-    item.data = candidate.data;
-    item.updatedAt = changedAt;
-    ownerResource.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "dnd.inventoryItemUpdated", targetType: "item", targetId: item.id, before, after: dnd5eInventoryMetadata(item) });
-    store.save();
-    if (owner.kind === "actor") broadcastActorUpdated(broadcast, ownerResource as Actor);
-    else broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: ownerResource.id, payload: ownerResource }));
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
-    return { item, owner: ownerResource, summary: dnd5eInventorySummary(owner, store.state.items, owner.kind === "actor" ? { actor: ownerResource as Actor } : { capacityLb: dnd5ePartyStashData(ownerResource as Item)?.capacityLb }) };
-  });
-
-  app.post<{ Params: { campaignId: string; itemId: string }; Body: DndInventoryTransferBody }>("/api/v1/campaigns/:campaignId/dnd/inventory/items/:itemId/transfer", async (request, reply) => {
-    const item = store.state.items.find((candidate) => candidate.id === request.params.itemId && candidate.campaignId === request.params.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID);
-    if (!item) return notFound(reply, "Inventory item not found");
-    const sourceOwner = dnd5eInventoryOwner(item);
-    const destinationOwner = dndInventoryOwnerRef(request.body?.destination);
-    if (!sourceOwner || !destinationOwner) return badRequest(reply, "A valid source and destination inventory are required");
-    const sourceResource = dndInventoryOwnerResource(store, item.campaignId, sourceOwner);
-    const destinationResource = dndInventoryOwnerResource(store, item.campaignId, destinationOwner);
-    if (!sourceResource || !destinationResource) return notFound(reply, "Inventory source or destination not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, item.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    const canUpdateSource = canUpdateDndInventoryOwner(store, userId, sourceOwner, sourceResource);
-    const canUpdateDestination = destinationOwner.kind === "actor" ? canUpdateActorForUser(store, userId, destinationResource as Actor) : sourceOwner.kind === "actor" ? canUpdateSource : canCampaign(store, userId, item.campaignId, "campaign.update");
-    if (!canUpdateSource) return forbidden(reply, sourceOwner.kind === "actor" ? "Missing permission: actor.update" : "Missing permission: campaign.update");
-    if (sourceOwner.kind === "party_stash" && !canCampaign(store, userId, item.campaignId, "campaign.update")) return forbidden(reply, "Missing permission: campaign.update");
-    if (!canUpdateDestination) return forbidden(reply, destinationOwner.kind === "actor" ? "Missing permission: actor.update" : "Missing permission: campaign.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Transferring inventory requires an Idempotency-Key header");
-    const itemRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: item.id, currentUpdatedAt: item.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: item, label: "Item" });
-    if (itemRevision !== true) return itemRevision;
-    const sourceRevision = dndInventoryOwnerRevisionGuard(store, reply, userId, sourceOwner, sourceResource, request.body?.expectedSourceUpdatedAt, "Source inventory");
-    if (sourceRevision !== true) return sourceRevision;
-    const destinationRevision = dndInventoryOwnerRevisionGuard(store, reply, userId, destinationOwner, destinationResource, request.body?.expectedDestinationUpdatedAt, "Destination inventory");
-    if (destinationRevision !== true) return destinationRevision;
-    const quantity = Number(request.body?.quantity ?? 1);
-    const changedAt = nextRevisionTimestamp([item.updatedAt, sourceResource.updatedAt, destinationResource.updatedAt].sort().at(-1)!);
-    let plan: ReturnType<typeof dnd5eInventoryTransferPlan>;
-    try {
-      plan = dnd5eInventoryTransferPlan(store.state.items, item.id, quantity, destinationOwner, { id: createId("itm"), createdAt: changedAt, updatedAt: changedAt });
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Inventory transfer failed");
-    }
-    for (const update of plan.updatedItems) {
-      const current = store.state.items.find((candidate) => candidate.id === update.id)!;
-      current.actorId = update.actorId;
-      current.data = update.data;
-      current.updatedAt = changedAt;
-    }
-    if (plan.createdItem) store.state.items.push(plan.createdItem);
-    sourceResource.updatedAt = changedAt;
-    destinationResource.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "dnd.inventoryTransferred", targetType: "item", targetId: item.id, before: { owner: sourceOwner, quantity }, after: { owner: destinationOwner, quantity, movedItemIds: plan.movedItemIds } });
-    store.save();
-    for (const resource of [sourceResource, destinationResource]) {
-      if ("permissions" in resource) broadcastActorUpdated(broadcast, resource);
-      else broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: resource.id, payload: resource }));
-    }
-    for (const movedItemId of plan.movedItemIds) {
-      const moved = store.state.items.find((candidate) => candidate.id === movedItemId)!;
-      broadcast(createEvent({ campaignId: item.campaignId, type: movedItemId === plan.createdItem?.id ? "item.created" : "item.updated", actorUserId: userId, targetId: movedItemId, payload: moved }));
-    }
-    return { sourceOwner, destinationOwner, movedItems: plan.movedItemIds.map((id) => store.state.items.find((candidate) => candidate.id === id)!), source: sourceResource, destination: destinationResource };
-  });
-
-  app.post<{ Params: { campaignId: string; weaponItemId: string }; Body: DndInventoryAmmunitionBody }>("/api/v1/campaigns/:campaignId/dnd/inventory/items/:weaponItemId/consume-ammunition", async (request, reply) => {
-    const weapon = store.state.items.find((candidate) => candidate.id === request.params.weaponItemId && candidate.campaignId === request.params.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID);
-    if (!weapon) return notFound(reply, "Weapon item not found");
-    const owner = dnd5eInventoryOwner(weapon);
-    if (!owner || owner.kind !== "actor") return badRequest(reply, "Ammunition can only be consumed for an actor-owned weapon");
-    const actor = dndInventoryOwnerResource(store, weapon.campaignId, owner) as Actor | undefined;
-    if (!actor) return notFound(reply, "Weapon actor not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, actor.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Consuming ammunition requires an Idempotency-Key header");
-    const ammunitionItemId = normalizeNonEmptyString(request.body?.ammunitionItemId) ?? dnd5eInventoryMetadata(weapon).ammunitionSourceItemId;
-    const ammunition = ammunitionItemId ? store.state.items.find((candidate) => candidate.id === ammunitionItemId && candidate.campaignId === weapon.campaignId) : undefined;
-    if (!ammunition) return notFound(reply, "Linked ammunition item not found");
-    const weaponRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: weapon.id, currentUpdatedAt: weapon.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: weapon, label: "Weapon" });
-    if (weaponRevision !== true) return weaponRevision;
-    const ammunitionRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: ammunition.id, currentUpdatedAt: ammunition.updatedAt, expectedUpdatedAt: request.body?.expectedAmmunitionUpdatedAt, current: ammunition, label: "Ammunition" });
-    if (ammunitionRevision !== true) return ammunitionRevision;
-    const actorRevision = requireExpectedRevision(reply, { resourceType: "actor", resourceId: actor.id, currentUpdatedAt: actor.updatedAt, expectedUpdatedAt: request.body?.expectedActorUpdatedAt, current: actorPayloadForUser(store, userId, actor), label: "Actor" });
-    if (actorRevision !== true) return actorRevision;
-    const amount = Number(request.body?.amount ?? 1);
-    const currentQuantity = dnd5eInventoryMetadata(ammunition).quantity;
-    if (!Number.isInteger(amount) || amount < 1 || amount > currentQuantity) return conflict(reply, `Ammunition quantity is ${currentQuantity}; cannot consume ${amount}`);
-    let nextWeapon: Item;
-    let nextAmmunition: Item;
-    try {
-      nextWeapon = dnd5eInventoryApplyPatch(weapon, { ammunitionSourceItemId: ammunition.id });
-      nextAmmunition = dnd5eInventoryApplyPatch(ammunition, { quantity: currentQuantity - amount });
-      const candidateItems = store.state.items.map((item) => (item.id === weapon.id ? nextWeapon : item.id === ammunition.id ? nextAmmunition : item));
-      dnd5eInventoryAssertGraph(dnd5eInventoryItemsForOwner(candidateItems, owner));
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Invalid ammunition link");
-    }
-    const changedAt = nextRevisionTimestamp([weapon.updatedAt, ammunition.updatedAt, actor.updatedAt].sort().at(-1)!);
-    weapon.data = nextWeapon.data;
-    weapon.updatedAt = changedAt;
-    ammunition.data = nextAmmunition.data;
-    ammunition.updatedAt = changedAt;
-    actor.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "dnd.ammunitionConsumed", targetType: "item", targetId: ammunition.id, before: { quantity: currentQuantity }, after: { quantity: currentQuantity - amount, amount, weaponItemId: weapon.id } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "item.updated", actorUserId: userId, targetId: weapon.id, payload: weapon }));
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "item.updated", actorUserId: userId, targetId: ammunition.id, payload: ammunition }));
-    return { actor: actorPayloadForUser(store, userId, actor), weapon, ammunition, consumed: amount, remaining: currentQuantity - amount };
-  });
-
-  app.post<{ Params: { campaignId: string; merchantId: string }; Body: DndMerchantCommerceBody }>("/api/v1/campaigns/:campaignId/dnd/merchants/:merchantId/buy", async (request, reply) => {
-    const merchant = campaignDndMerchants(store, request.params.campaignId).find((candidate) => candidate.id === request.params.merchantId);
-    const actorId = normalizeNonEmptyString(request.body?.actorId);
-    const actor = actorId ? store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === request.params.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID) : undefined;
-    if (!merchant || !actor) return notFound(reply, "Merchant or D&D actor not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, actor.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canCampaign(store, userId, actor.campaignId, "actor.read")) return forbidden(reply, "Missing permission: actor.read");
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Merchant purchases require an Idempotency-Key header");
-    const actorRevision = requireExpectedRevision(reply, { resourceType: "actor", resourceId: actor.id, currentUpdatedAt: actor.updatedAt, expectedUpdatedAt: request.body?.expectedActorUpdatedAt, current: actorPayloadForUser(store, userId, actor), label: "Actor" });
-    if (actorRevision !== true) return actorRevision;
-    const merchantRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: merchant.id, currentUpdatedAt: merchant.updatedAt, expectedUpdatedAt: request.body?.expectedMerchantUpdatedAt, current: merchant, label: "Merchant" });
-    if (merchantRevision !== true) return merchantRevision;
-    const merchantData = dnd5eMerchantData(merchant)!;
-    const catalogEntryId = normalizeNonEmptyString(request.body?.catalogEntryId);
-    const catalogEntry = merchantData.catalog.find((entry) => entry.id === catalogEntryId);
-    if (!catalogEntry) return notFound(reply, "Merchant catalog entry not found");
-    const quantity = Number(request.body?.quantity ?? 1);
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) return badRequest(reply, "quantity must be an integer from 1 to 99");
-    if (catalogEntry.availableQuantity !== undefined && catalogEntry.availableQuantity < quantity) return conflict(reply, `Merchant stock is ${catalogEntry.availableQuantity}`);
-    const totalCopper = Math.round(catalogEntry.unitPriceGp * 100) * quantity;
-    if (dnd5eCurrencyToCopper(actor.data.currency) < totalCopper) return conflict(reply, "Insufficient currency");
-    const nextActorData = { ...actor.data, currency: dnd5eCurrencyAdd(actor.data.currency, -totalCopper) };
-    const nextMerchantData: Dnd5eMerchantData = { ...merchantData, ...(merchantData.currency ? { currency: dnd5eCurrencyAdd(merchantData.currency, totalCopper) } : {}), catalog: merchantData.catalog.map((entry) => (entry.id === catalogEntry.id && entry.availableQuantity !== undefined ? { ...entry, availableQuantity: entry.availableQuantity - quantity } : entry)) };
-    const existing = store.state.items.find((item) => item.actorId === actor.id && item.data.merchantId === merchant.id && item.data.merchantCatalogEntryId === catalogEntry.id && !dnd5eInventoryMetadata(item).container);
-    const changedAt = nextRevisionTimestamp([actor.updatedAt, merchant.updatedAt, existing?.updatedAt ?? ""].sort().at(-1)!);
-    const createdItem = createTimestamped("itm", { campaignId: actor.campaignId, systemId: actor.systemId, actorId: actor.id, type: catalogEntry.type, name: catalogEntry.name, data: dndMerchantCatalogItemData(merchant, catalogEntry, quantity) }) satisfies Item;
-    let candidatePurchasedItem: Item = createdItem;
-    if (existing) {
-      const currentQuantity = dnd5eInventoryMetadata(existing).quantity;
-      const next = dnd5eInventoryApplyPatch(existing, { quantity: currentQuantity + quantity });
-      candidatePurchasedItem = { ...existing, data: { ...next.data, purchasedForGp: Number(existing.data.purchasedForGp ?? 0) + totalCopper / 100 }, updatedAt: changedAt };
-    }
-    try {
-      const candidateItems = existing ? store.state.items.map((item) => (item.id === existing.id ? candidatePurchasedItem : item)) : [...store.state.items, candidatePurchasedItem];
-      dnd5eInventoryAssertGraph(dnd5eInventoryItemsForOwner(candidateItems, { kind: "actor", actorId: actor.id }));
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Purchased item would make inventory invalid");
-    }
-    actor.data = nextActorData;
-    actor.updatedAt = changedAt;
-    merchant.data = { ...merchant.data, [DND5E_MERCHANT_DATA_KEY]: nextMerchantData };
-    merchant.updatedAt = changedAt;
-    if (existing) {
-      existing.data = candidatePurchasedItem.data;
-      existing.updatedAt = changedAt;
-    } else {
-      candidatePurchasedItem.updatedAt = changedAt;
-      store.state.items.push(candidatePurchasedItem);
-    }
-    const purchasedItem = existing ?? candidatePurchasedItem;
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "dnd.merchantPurchase", targetType: "item", targetId: purchasedItem.id, before: { actorUpdatedAt: request.body?.expectedActorUpdatedAt, merchantUpdatedAt: request.body?.expectedMerchantUpdatedAt }, after: { actorId: actor.id, merchantId: merchant.id, catalogEntryId: catalogEntry.id, quantity, totalGp: totalCopper / 100 } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "item.updated", actorUserId: userId, targetId: merchant.id, payload: merchant }));
-    broadcast(createEvent({ campaignId: actor.campaignId, type: existing ? "item.updated" : "item.created", actorUserId: userId, targetId: purchasedItem.id, payload: purchasedItem }));
-    return { actor: actorPayloadForUser(store, userId, actor), merchant, item: purchasedItem, purchase: { quantity, unitPriceGp: catalogEntry.unitPriceGp, totalPriceGp: totalCopper / 100, currency: actor.data.currency }, warnings: merchantData.currency ? [] : ["Merchant cash is not tracked; actor payment was still deducted"] };
-  });
-
-  app.post<{ Params: { campaignId: string; merchantId: string }; Body: DndMerchantCommerceBody }>("/api/v1/campaigns/:campaignId/dnd/merchants/:merchantId/sell", async (request, reply) => {
-    const merchant = campaignDndMerchants(store, request.params.campaignId).find((candidate) => candidate.id === request.params.merchantId);
-    const actorId = normalizeNonEmptyString(request.body?.actorId);
-    const itemId = normalizeNonEmptyString(request.body?.itemId);
-    const actor = actorId ? store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === request.params.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID) : undefined;
-    const item = itemId ? store.state.items.find((candidate) => candidate.id === itemId && candidate.actorId === actor?.id && candidate.campaignId === request.params.campaignId) : undefined;
-    if (!merchant || !actor || !item) return notFound(reply, "Merchant, D&D actor, or inventory item not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, actor.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canCampaign(store, userId, actor.campaignId, "actor.read")) return forbidden(reply, "Missing permission: actor.read");
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Merchant sales require an Idempotency-Key header");
-    const actorRevision = requireExpectedRevision(reply, { resourceType: "actor", resourceId: actor.id, currentUpdatedAt: actor.updatedAt, expectedUpdatedAt: request.body?.expectedActorUpdatedAt, current: actorPayloadForUser(store, userId, actor), label: "Actor" });
-    if (actorRevision !== true) return actorRevision;
-    const merchantRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: merchant.id, currentUpdatedAt: merchant.updatedAt, expectedUpdatedAt: request.body?.expectedMerchantUpdatedAt, current: merchant, label: "Merchant" });
-    if (merchantRevision !== true) return merchantRevision;
-    const itemRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: item.id, currentUpdatedAt: item.updatedAt, expectedUpdatedAt: request.body?.expectedItemUpdatedAt, current: item, label: "Item" });
-    if (itemRevision !== true) return itemRevision;
-    const metadata = dnd5eInventoryMetadata(item);
-    const quantity = Number(request.body?.quantity ?? 1);
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > metadata.quantity) return badRequest(reply, `quantity must be an integer from 1 to ${metadata.quantity}`);
-    if (metadata.container || store.state.items.some((candidate) => dnd5eInventoryMetadata(candidate).parentItemId === item.id)) return badRequest(reply, "Containers and their contents require manual GM sale handling");
-    const merchantData = dnd5eMerchantData(merchant)!;
-    const catalogEntry = dndMerchantCatalogEntryForSoldItem(merchant, merchantData, item);
-    const baseCostGp = typeof item.data.costGp === "number" && Number.isFinite(item.data.costGp) && item.data.costGp >= 0 ? item.data.costGp : 0;
-    const unitPriceGp = catalogEntry?.sellPriceGp ?? (catalogEntry?.unitPriceGp ?? baseCostGp) * merchantData.buybackRate;
-    const totalCopper = Math.round(unitPriceGp * 100 * quantity);
-    if (merchantData.currency && dnd5eCurrencyToCopper(merchantData.currency) < totalCopper) return conflict(reply, "Merchant has insufficient tracked currency");
-    const nextItem = dnd5eInventoryApplyPatch(item, { quantity: metadata.quantity - quantity });
-    const resaleData = cloneRecord(item.data);
-    delete resaleData[DND5E_INVENTORY_METADATA_KEY];
-    delete resaleData[DND5E_LOOT_DATA_KEY];
-    const resaleEntry: Dnd5eMerchantCatalogEntry = catalogEntry ?? { id: `resale-${item.id}`.slice(0, 80), name: item.name, type: item.type, unitPriceGp: baseCostGp, availableQuantity: 0, ...(normalizeNonEmptyString(item.data.compendiumId) ? { compendiumEntryId: normalizeNonEmptyString(item.data.compendiumId)! } : {}), data: resaleData };
-    const nextMerchantData: Dnd5eMerchantData = { ...merchantData, ...(merchantData.currency ? { currency: dnd5eCurrencyAdd(merchantData.currency, -totalCopper) } : {}), catalog: catalogEntry ? merchantData.catalog.map((entry) => (entry.id === catalogEntry.id ? { ...entry, availableQuantity: (entry.availableQuantity ?? 0) + quantity } : entry)) : [...merchantData.catalog, { ...resaleEntry, availableQuantity: quantity }] };
-    try {
-      dnd5eAssertMerchantData(nextMerchantData);
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Merchant catalog cannot accept sold item");
-    }
-    const changedAt = nextRevisionTimestamp([actor.updatedAt, merchant.updatedAt, item.updatedAt].sort().at(-1)!);
-    actor.data = { ...actor.data, currency: dnd5eCurrencyAdd(actor.data.currency, totalCopper) };
-    actor.updatedAt = changedAt;
-    merchant.data = { ...merchant.data, [DND5E_MERCHANT_DATA_KEY]: nextMerchantData };
-    merchant.updatedAt = changedAt;
-    item.data = { ...nextItem.data, ...(metadata.quantity - quantity === 0 ? { equipped: false } : {}) };
-    item.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "dnd.merchantSale", targetType: "item", targetId: item.id, before: { quantity: metadata.quantity }, after: { actorId: actor.id, merchantId: merchant.id, quantity: metadata.quantity - quantity, soldQuantity: quantity, totalGp: totalCopper / 100 } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "item.updated", actorUserId: userId, targetId: merchant.id, payload: merchant }));
-    broadcast(createEvent({ campaignId: actor.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
-    return { actor: actorPayloadForUser(store, userId, actor), merchant, item, sale: { quantity, unitPriceGp, totalPriceGp: totalCopper / 100, currency: actor.data.currency }, warnings: [...(!merchantData.currency ? ["Merchant liquidity is manual; actor proceeds were still credited"] : []), ...(baseCostGp === 0 && catalogEntry?.sellPriceGp === undefined ? ["No item cost was available, so this sale used a zero GP manual price"] : [])] };
-  });
-
-  app.post<{ Params: { combatId: string }; Body: DndCombatLootCreateBody }>("/api/v1/combats/:combatId/dnd/loot", async (request, reply) => {
-    const combat = store.state.combats.find((candidate) => candidate.id === request.params.combatId);
-    if (!combat) return notFound(reply, "Combat not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, combat.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canCampaign(store, userId, combat.campaignId, "combat.manage")) return forbidden(reply, "Missing permission: combat.manage");
-    if (!canCampaign(store, userId, combat.campaignId, "campaign.update")) return forbidden(reply, "Missing permission: campaign.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Recording combat loot requires an Idempotency-Key header");
-    const stashId = normalizeNonEmptyString(request.body?.stashId);
-    const stash = campaignDndPartyStash(store, combat.campaignId, stashId);
-    if (!stash) return notFound(reply, "Party stash not found");
-    const combatRevision = requireExpectedRevision(reply, { resourceType: "combat", resourceId: combat.id, currentUpdatedAt: combat.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: combatPayloadForUser(store, userId, combat), label: "Combat" });
-    if (combatRevision !== true) return combatRevision;
-    const stashRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: stash.id, currentUpdatedAt: stash.updatedAt, expectedUpdatedAt: request.body?.expectedStashUpdatedAt, current: stash, label: "Party stash" });
-    if (stashRevision !== true) return stashRevision;
-    const drafts = dndLootItemDrafts(store, combat.campaignId, request.body?.items);
-    if (!drafts.ok) return badRequest(reply, drafts.error);
-    const note = request.body?.note === undefined ? undefined : typeof request.body.note === "string" && request.body.note.trim().length <= 500 ? request.body.note.trim() || undefined : null;
-    if (note === null) return badRequest(reply, "note must be a string of 500 characters or fewer");
-    const reward: CombatReward = createTimestamped("rwd", { campaignId: combat.campaignId, combatId: combat.id, awardedByUserId: userId, recipientActorIds: [], totalXp: 0, xpPerActor: 0, unallocatedXp: 0, totalGp: 0, gpPerActor: 0, unallocatedGp: 0, loot: drafts.value.map((draft) => draft.name), ...(note ? { note } : {}) });
-    const changedAt = nextRevisionTimestamp([combat.updatedAt, stash.updatedAt].sort().at(-1)!);
-    const lootItems = drafts.value.map((draft) => {
-      const item = createTimestamped("itm", { campaignId: combat.campaignId, systemId: DND_5E_SRD_SYSTEM_ID, type: draft.type, name: draft.name, data: { ...draft.data, quantity: draft.quantity, weightLb: draft.weightLb, [DND5E_INVENTORY_METADATA_KEY]: { version: 1, quantity: draft.quantity, weightLb: draft.weightLb, storage: { kind: "party_stash", stashId: stash.id }, ...(draft.containerCapacityLb !== undefined ? { container: { capacityLb: draft.containerCapacityLb } } : {}) } satisfies Dnd5eInventoryMetadata, [DND5E_LOOT_DATA_KEY]: { version: 1, combatId: combat.id, rewardId: reward.id, status: "available" } satisfies Dnd5eLootData } }) satisfies Item;
-      item.updatedAt = changedAt;
-      return item;
-    });
-    try {
-      dnd5eInventoryAssertGraph([...dnd5eInventoryItemsForOwner(store.state.items, { kind: "party_stash", stashId: stash.id }), ...lootItems]);
-    } catch (error) {
-      return badRequest(reply, error instanceof Error ? error.message : "Loot would make the party stash invalid");
-    }
-    reward.lootItemIds = lootItems.map((item) => item.id);
-    reward.updatedAt = changedAt;
-    combat.rewards = [...(combat.rewards ?? []), reward];
-    combat.updatedAt = changedAt;
-    stash.updatedAt = changedAt;
-    store.state.items.push(...lootItems);
-    appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "dnd.combatLootRecorded", targetType: "combat", targetId: combat.id, before: { updatedAt: combatRevision }, after: { updatedAt: changedAt, rewardId: reward.id, stashId: stash.id, lootItemIds: reward.lootItemIds } });
-    store.save();
-    broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
-    broadcast(createEvent({ campaignId: combat.campaignId, type: "item.updated", actorUserId: userId, targetId: stash.id, payload: stash }));
-    for (const item of lootItems) broadcast(createEvent({ campaignId: combat.campaignId, type: "item.created", actorUserId: userId, targetId: item.id, payload: item }));
-    return reply.code(201).send({ combat: combatPayloadForUser(store, userId, combat), partyStash: stash, reward, lootItems });
-  });
-
-  app.post<{ Params: { campaignId: string; itemId: string }; Body: DndLootClaimBody }>("/api/v1/campaigns/:campaignId/dnd/loot/:itemId/claim", async (request, reply) => {
-    const item = store.state.items.find((candidate) => candidate.id === request.params.itemId && candidate.campaignId === request.params.campaignId);
-    const loot = item ? dnd5eLootData(item) : undefined;
-    const owner = item ? dnd5eInventoryOwner(item) : undefined;
-    const stash = owner?.kind === "party_stash" ? campaignDndPartyStash(store, item!.campaignId, owner.stashId) : undefined;
-    const actorId = normalizeNonEmptyString(request.body?.actorId);
-    const actor = actorId ? store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === request.params.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID) : undefined;
-    if (!item || !loot || !stash || !actor) return notFound(reply, "Available loot item, party stash, or actor not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, item.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!canCampaign(store, userId, item.campaignId, "actor.read")) return forbidden(reply, "Missing permission: actor.read");
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Claiming loot requires an Idempotency-Key header");
-    if (loot.status !== "available") return conflict(reply, loot.status === "claimed" ? "Loot is already claimed" : "Loot is already assigned");
-    const itemRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: item.id, currentUpdatedAt: item.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: item, label: "Loot item" });
-    if (itemRevision !== true) return itemRevision;
-    const stashRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: stash.id, currentUpdatedAt: stash.updatedAt, expectedUpdatedAt: request.body?.expectedStashUpdatedAt, current: stash, label: "Party stash" });
-    if (stashRevision !== true) return stashRevision;
-    const actorRevision = requireExpectedRevision(reply, { resourceType: "actor", resourceId: actor.id, currentUpdatedAt: actor.updatedAt, expectedUpdatedAt: request.body?.expectedActorUpdatedAt, current: actorPayloadForUser(store, userId, actor), label: "Actor" });
-    if (actorRevision !== true) return actorRevision;
-    const changedAt = nextRevisionTimestamp([item.updatedAt, stash.updatedAt, actor.updatedAt].sort().at(-1)!);
-    const nextLoot: Dnd5eLootData = { ...loot, status: "claimed", claimedByUserId: userId, claimedForActorId: actor.id };
-    item.data = { ...item.data, [DND5E_LOOT_DATA_KEY]: nextLoot };
-    item.updatedAt = changedAt;
-    stash.updatedAt = changedAt;
-    actor.updatedAt = changedAt;
-    appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "dnd.lootClaimed", targetType: "item", targetId: item.id, before: { status: loot.status }, after: { status: nextLoot.status, actorId: actor.id } });
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: stash.id, payload: stash }));
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
-    return { item, partyStash: stash, actor: actorPayloadForUser(store, userId, actor), claim: nextLoot };
-  });
-
-  app.post<{ Params: { campaignId: string; itemId: string }; Body: DndLootAssignmentBody }>("/api/v1/campaigns/:campaignId/dnd/loot/:itemId/assignment", async (request, reply) => {
-    const item = store.state.items.find((candidate) => candidate.id === request.params.itemId && candidate.campaignId === request.params.campaignId);
-    const loot = item ? dnd5eLootData(item) : undefined;
-    const owner = item ? dnd5eInventoryOwner(item) : undefined;
-    const stash = owner?.kind === "party_stash" ? campaignDndPartyStash(store, item!.campaignId, owner.stashId) : undefined;
-    if (!item || !loot || !stash) return notFound(reply, "Claimed loot item or party stash not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const activeOrganization = requireCampaignActiveOrganization(store, reply, request.headers, userId, item.campaignId);
-    if (activeOrganization !== true) return activeOrganization;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Assigning or releasing loot requires an Idempotency-Key header");
-    const action = request.body?.action;
-    if (action !== "assign" && action !== "release") return badRequest(reply, "action must be assign or release");
-    const canManage = canCampaign(store, userId, item.campaignId, "campaign.update") && canCampaign(store, userId, item.campaignId, "combat.manage");
-    if (action === "assign" && !canManage) return forbidden(reply, "Missing permissions: campaign.update and combat.manage");
-    if (action === "release" && !canManage && loot.claimedByUserId !== userId) return forbidden(reply, "Only the claimant or a campaign manager can release this claim");
-    const itemRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: item.id, currentUpdatedAt: item.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: item, label: "Loot item" });
-    if (itemRevision !== true) return itemRevision;
-    const stashRevision = requireExpectedRevision(reply, { resourceType: "item", resourceId: stash.id, currentUpdatedAt: stash.updatedAt, expectedUpdatedAt: request.body?.expectedStashUpdatedAt, current: stash, label: "Party stash" });
-    if (stashRevision !== true) return stashRevision;
-    const actorId = action === "assign" ? normalizeNonEmptyString(request.body?.actorId) : loot.claimedForActorId;
-    const actor = actorId ? store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === item.campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID) : undefined;
-    if (!actor) return notFound(reply, "Loot destination actor not found");
-    if (action === "assign" && !canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    const actorRevision = requireExpectedRevision(reply, { resourceType: "actor", resourceId: actor.id, currentUpdatedAt: actor.updatedAt, expectedUpdatedAt: request.body?.expectedActorUpdatedAt, current: actorPayloadForUser(store, userId, actor), label: "Actor" });
-    if (actorRevision !== true) return actorRevision;
-    if (action === "assign" && loot.status === "assigned") return conflict(reply, "Loot is already assigned");
-    if (action === "release" && loot.status !== "claimed") return conflict(reply, "Only a claimed loot item can be released");
-    const changedAt = nextRevisionTimestamp([item.updatedAt, stash.updatedAt, actor.updatedAt].sort().at(-1)!);
-    if (action === "assign") {
-      const nextLoot: Dnd5eLootData = { ...loot, status: "assigned", assignedByUserId: userId, assignedToActorId: actor.id, assignedAt: changedAt };
-      const moved = dnd5eInventoryWithOwner(item, { kind: "actor", actorId: actor.id }, { clearParent: true });
-      item.actorId = moved.actorId;
-      item.data = { ...moved.data, [DND5E_LOOT_DATA_KEY]: nextLoot };
-      appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "dnd.lootAssigned", targetType: "item", targetId: item.id, before: { status: loot.status, claimedForActorId: loot.claimedForActorId }, after: { status: nextLoot.status, actorId: actor.id } });
-    } else {
-      const nextLoot: Dnd5eLootData = { version: 1, combatId: loot.combatId, rewardId: loot.rewardId, status: "available" };
-      item.data = { ...item.data, [DND5E_LOOT_DATA_KEY]: nextLoot };
-      appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "dnd.lootClaimReleased", targetType: "item", targetId: item.id, before: { status: loot.status, actorId: actor.id }, after: { status: nextLoot.status } });
-    }
-    item.updatedAt = changedAt;
-    stash.updatedAt = changedAt;
-    actor.updatedAt = changedAt;
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: stash.id, payload: stash }));
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
-    return { item, partyStash: stash, actor: actorPayloadForUser(store, userId, actor), loot: dnd5eLootData(item) };
-  });
-
-  registerJournalRoutes(app, {
-    store, broadcast, requireCampaignPermission, currentUserId, requireUser,
-    requireCampaignActiveOrganization, requireCampaignPermissionForUser
-  });
+  const contentRoutes = {
+    store, broadcast, requireCampaignPermission, currentUserId, requireUser, requireCampaignActiveOrganization
+  };
+  registerDndInventoryRoutes(app, contentRoutes);
+  registerDndLootRoutes(app, { ...contentRoutes, combatPayloadForUser });
+  registerJournalRoutes(app, { ...contentRoutes, requireCampaignPermissionForUser });
 
   app.post<{ Params: { campaignId: string }; Body: PresentContentRequest }>("/api/v1/campaigns/:campaignId/presentations", async (request, reply) => {
     const { campaignId } = request.params;
@@ -6165,9 +5728,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { deliveredUserIds: [...delivered] };
   });
 
-  registerHandoutRoutes(app, {
-    store, broadcast, requireCampaignPermission, currentUserId, requireUser, requireCampaignActiveOrganization
-  });
+  registerHandoutRoutes(app, contentRoutes);
 
   const diceRoutes = { store, broadcast, requireCampaignPermission, currentUserId, requireUser };
   registerDiceRoutes(app, diceRoutes);
@@ -25363,161 +24924,6 @@ function systemRequirementsForCampaign(store: StateStore, campaignId: string): C
   });
 }
 
-function compendiumProvenanceFromValue(value: unknown, systemId: string): CompendiumProvenance | undefined {
-  if (!isRecord(value)) return undefined;
-  const sourceKind = value.sourceKind;
-  if (sourceKind !== "srd" && sourceKind !== "bundled" && sourceKind !== "user") return undefined;
-  const sourceName = normalizeNonEmptyString(value.sourceName);
-  const sourceVersion = normalizeNonEmptyString(value.sourceVersion);
-  const contentVersion = normalizeNonEmptyString(value.contentVersion);
-  const provenanceSystemId = normalizeNonEmptyString(value.systemId);
-  const systemVersion = normalizeNonEmptyString(value.systemVersion);
-  const rulesVersion = normalizeNonEmptyString(value.rulesVersion);
-  if (!sourceName || !sourceVersion || !contentVersion || provenanceSystemId !== systemId || !systemVersion || !rulesVersion) return undefined;
-  if (!isRecord(value.license)) return undefined;
-  const licenseName = normalizeNonEmptyString(value.license.name);
-  const usage = value.license.usage;
-  if (!licenseName || (usage !== "srd" && usage !== "open" && usage !== "user_provided" && usage !== "private_home_game")) return undefined;
-  const licenseUrl = value.license.url === undefined ? undefined : normalizeNonEmptyString(value.license.url);
-  const attribution = value.license.attribution === undefined ? undefined : normalizeNonEmptyString(value.license.attribution);
-  if ((value.license.url !== undefined && !licenseUrl) || (value.license.attribution !== undefined && !attribution)) return undefined;
-  return { sourceKind, sourceName, sourceVersion, contentVersion, systemId, systemVersion, rulesVersion, license: { name: licenseName, usage, ...(licenseUrl ? { url: licenseUrl } : {}), ...(attribution ? { attribution } : {}) } };
-}
-
-function cloneCompendiumProvenance(provenance: CompendiumProvenance): CompendiumProvenance {
-  return { ...provenance, license: { ...provenance.license } };
-}
-
-function campaignHomebrewCompendiumEntries(store: StateStore, campaignId: string, systemId: string): CompendiumCatalogEntry[] {
-  return store.state.items.flatMap((item) => {
-    if (item.campaignId !== campaignId || item.systemId !== systemId || item.actorId !== undefined) return [];
-    const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, systemId);
-    if (!provenance || provenance.sourceKind !== "user") return [];
-    const data = cloneRecord(item.data);
-    delete data.compendiumProvenance;
-    const summary = normalizeNonEmptyString(data.summary) ?? `Campaign-owned ${item.type} with user-supplied provenance.`;
-    return [{ id: `campaign-item:${item.id}`, type: item.type, name: item.name, summary, data, provenance: cloneCompendiumProvenance(provenance) }];
-  });
-}
-
-function isDndCustomContentItem(item: Item, campaignId: string): boolean {
-  if (item.campaignId !== campaignId || item.systemId !== DND_5E_SRD_SYSTEM_ID || item.actorId !== undefined) return false;
-  if (!DND_CUSTOM_CONTENT_KINDS.includes(item.type as (typeof DND_CUSTOM_CONTENT_KINDS)[number])) return false;
-  if (item.data.customContentKind !== item.type || item.data.builderSchemaVersion !== "1.0.0") return false;
-  const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, item.systemId);
-  return provenance?.sourceKind === "user";
-}
-
-function dndCustomContentPayload(item: Item) {
-  const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, item.systemId)!;
-  const data = cloneRecord(item.data);
-  delete data.compendiumProvenance;
-  const summary = normalizeNonEmptyString(data.summary) ?? `Campaign-owned ${item.type}.`;
-  const draftData = cloneRecord(data);
-  delete draftData.summary;
-  delete draftData.customContentKind;
-  delete draftData.builderSchemaVersion;
-  delete draftData.monsterVariant;
-  return { item: { ...item, data: cloneRecord(item.data) }, entry: { id: `campaign-item:${item.id}`, type: item.type, name: item.name, summary, data, provenance: cloneCompendiumProvenance(provenance) } satisfies CompendiumCatalogEntry, draft: { kind: item.type, name: item.name, summary, sourceName: provenance.sourceName, sourceVersion: provenance.sourceVersion, contentVersion: provenance.contentVersion, license: { ...provenance.license }, data: draftData } };
-}
-
-function dndCustomContentAuditSummary(item: Item): Record<string, unknown> {
-  const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, item.systemId);
-  return { kind: item.type, name: item.name, updatedAt: item.updatedAt, contentVersion: provenance?.contentVersion, sourceName: provenance?.sourceName, licenseUsage: provenance?.license.usage };
-}
-
-function cloneCatalogEntry(entry: CompendiumCatalogEntry): CompendiumCatalogEntry {
-  return { ...entry, data: cloneRecord(entry.data), provenance: cloneCompendiumProvenance(entry.provenance) };
-}
-
-function campaignCompendiumEntries(store: StateStore, campaignId: string, systemId: string, includeCampaignHomebrew = false): CompendiumCatalogEntry[] {
-  const bundled = hasSystemRuntimeCapability(systemId, "compendium") ? compendiumEntriesForSystem(systemId) : [];
-  const homebrew = includeCampaignHomebrew ? campaignHomebrewCompendiumEntries(store, campaignId, systemId) : [];
-  return [...bundled, ...homebrew].map(cloneCatalogEntry).sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
-}
-
-function filteredCampaignCompendiumEntries(entries: CompendiumCatalogEntry[], query: { q?: string; type?: string; types?: string }): CompendiumCatalogEntry[] {
-  const search = query.q?.trim().toLocaleLowerCase().slice(0, 160) ?? "";
-  const requestedTypes = new Set(
-    [query.type, query.types]
-      .flatMap((value) => value?.split(",") ?? [])
-      .map((value) => value.trim().toLocaleLowerCase())
-      .filter(Boolean),
-  );
-  return entries.filter((entry) => {
-    if (requestedTypes.size > 0 && !requestedTypes.has(entry.type.toLocaleLowerCase())) return false;
-    if (!search) return true;
-    return `${entry.name} ${entry.summary} ${entry.type} ${entry.provenance.sourceName}`.toLocaleLowerCase().includes(search);
-  });
-}
-
-function compendiumProvenanceSummary(allEntries: CompendiumCatalogEntry[], filteredEntries: CompendiumCatalogEntry[]): CompendiumProvenanceSummary {
-  const types: Record<string, number> = {};
-  for (const entry of allEntries) types[entry.type] = (types[entry.type] ?? 0) + 1;
-  const sources = new Map<string, CompendiumProvenanceSummary["sources"][number]>();
-  for (const entry of filteredEntries) {
-    const provenance = entry.provenance;
-    const key = stableJson([provenance.sourceKind, provenance.sourceName, provenance.sourceVersion, provenance.contentVersion, provenance.license]);
-    const existing = sources.get(key);
-    if (existing) existing.entryCount += 1;
-    else {
-      sources.set(key, { sourceKind: provenance.sourceKind, sourceName: provenance.sourceName, sourceVersion: provenance.sourceVersion, contentVersion: provenance.contentVersion, license: { ...provenance.license }, entryCount: 1 });
-    }
-  }
-  return { totalEntries: allEntries.length, filteredEntries: filteredEntries.length, types: Object.fromEntries(Object.entries(types).sort(([left], [right]) => left.localeCompare(right))), sources: [...sources.values()].sort((left, right) => left.sourceName.localeCompare(right.sourceName) || left.contentVersion.localeCompare(right.contentVersion)) };
-}
-
-function campaignCompendiumEntry(store: StateStore, campaignId: string, systemId: string, entryId: string, includeCampaignHomebrew = false): CompendiumCatalogEntry | undefined {
-  // User-supplied entries live under campaign-item:. A canonical spell grant
-  // should not rebuild and sort the entire catalog for each prepared spell.
-  if (systemId === DND_5E_SRD_SYSTEM_ID && typeof entryId === "string" && !entryId.startsWith("campaign-item:")) {
-    if (!hasSystemRuntimeCapability(systemId, "compendium")) return undefined;
-    const entry = dnd5eSrdCompendiumEntry(entryId);
-    return entry && cloneCatalogEntry(entry);
-  }
-  return campaignCompendiumEntries(store, campaignId, systemId, includeCampaignHomebrew).find((entry) => entry.id === entryId);
-}
-
-function isGenericFantasyCompendiumCatalogEntry(entry: CompendiumCatalogEntry): entry is GenericFantasyCompendiumEntry {
-  return entry.type === "item" || entry.type === "spell" || entry.type === "condition";
-}
-
-function compendiumConflictChoice(value: unknown): CompendiumConflictChoice | undefined {
-  return value === "keep_existing" || value === "replace_existing" || value === "merge_existing" ? value : undefined;
-}
-
-function actorCompendiumItem(store: StateStore, actor: Actor, entryId: string): Item | undefined {
-  return actorItems(store, actor).find((item) => item.data.compendiumId === entryId);
-}
-
-function compendiumItemConflict(item: Item, entry: CompendiumCatalogEntry, choices: CompendiumConflictChoice[]): CompendiumConflict {
-  const existingProvenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, item.systemId);
-  const existingVersion = existingProvenance?.contentVersion;
-  return { kind: existingVersion === entry.provenance.contentVersion ? "exact_duplicate" : "version_conflict", entryId: entry.id, requestedVersion: entry.provenance.contentVersion, ...(existingVersion ? { existingVersion } : {}), existingItemId: item.id, choices };
-}
-
-function actorHasCompendiumCondition(actor: Actor, conditionId: string): boolean {
-  if (!Array.isArray(actor.data.conditions)) return false;
-  return actor.data.conditions.some((condition) => condition === conditionId || (isRecord(condition) && condition.id === conditionId));
-}
-
-function actorConditionProvenance(actor: Actor, conditionId: string): CompendiumProvenance | undefined {
-  const records = isRecord(actor.data.compendiumConditionProvenance) ? actor.data.compendiumConditionProvenance : {};
-  return compendiumProvenanceFromValue(records[conditionId], actor.systemId);
-}
-
-function withActorConditionProvenance(data: Record<string, unknown>, entry: CompendiumCatalogEntry): Record<string, unknown> {
-  const records = isRecord(data.compendiumConditionProvenance) ? cloneRecord(data.compendiumConditionProvenance) : {};
-  records[entry.id] = cloneCompendiumProvenance(entry.provenance);
-  return { ...data, compendiumConditionProvenance: records };
-}
-
-function compendiumItemData(entry: CompendiumCatalogEntry, existing?: Item, overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  const preservedKeys = ["quantity", "equipped", "attuned", "prepared", "uses", "charges", "purchasedForGp"] as const;
-  const preserved = existing ? Object.fromEntries(preservedKeys.flatMap((key) => (existing.data[key] === undefined ? [] : [[key, existing.data[key]]]))) : {};
-  return { ...cloneRecord(entry.data), ...preserved, ...overrides, compendiumId: entry.id, compendiumProvenance: cloneCompendiumProvenance(entry.provenance) };
-}
-
 function createTemplateItems(campaignId: string, actor: Actor, template: CharacterTemplate): Item[] {
   return template.items.flatMap((templateItem) => {
     const entry = compendiumEntryForSystem(template.systemId, templateItem.entryId);
@@ -25725,18 +25131,8 @@ function partyActorsForSystem(store: StateStore, campaignId: string, systemId: s
   return store.state.actors.filter((actor) => actor.campaignId === campaignId && actor.systemId === systemId && actor.type === "character" && (!selectedIds || selectedIds.has(actor.id)));
 }
 
-// JSON round-trip, not structuredClone: also canonicalizes (drops undefined members)
-// so stored state stays byte-comparable with HTTP JSON bodies in stableJson diffs.
-function cloneRecord(value: Record<string, unknown>): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
-}
-
 function titleCase(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-function actorItems(store: StateStore, actor: Actor): Item[] {
-  return store.state.items.filter((item) => item.actorId === actor.id && item.campaignId === actor.campaignId);
 }
 
 function boundedDeathSaveCount(value: unknown): number {
@@ -25846,10 +25242,6 @@ function restoreActorResource(resources: Record<string, unknown>, resourceKey: s
   const max = Number(currentResource.max ?? Number.POSITIVE_INFINITY);
   const nextCurrent = Number.isFinite(max) ? Math.min(max, current + 1) : current + 1;
   resources[resourceKey] = { ...currentResource, current: nextCurrent };
-}
-
-function broadcastActorUpdated(broadcast: (event: EngineEvent) => void, actor: Actor): void {
-  broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.updated", targetId: actor.id, payload: actor }));
 }
 
 function truthyQuery(value: string | undefined): boolean {
@@ -26173,155 +25565,6 @@ function dndManagedDataBoundaryError<T extends Record<string, unknown>>(
 
 function compendiumConflictResponse(reply: FastifyReply, conflictState: CompendiumConflict, entry: CompendiumCatalogEntry): FastifyReply {
   return reply.code(409).send({ error: "conflict", code: "compendium_conflict", message: conflictState.kind === "exact_duplicate" ? `${entry.name} at content version ${conflictState.requestedVersion} is already present. Choose how to resolve the exact duplicate.` : `${entry.name} conflicts with a different imported content version. Choose whether to keep or replace the existing entry.`, conflict: conflictState, entry });
-}
-
-function campaignDndPartyStash(store: StateStore, campaignId: string, stashId?: string): Item | undefined {
-  return store.state.items.find((item) => item.campaignId === campaignId && item.systemId === DND_5E_SRD_SYSTEM_ID && item.type === DND5E_PARTY_STASH_ITEM_TYPE && (!stashId || item.id === stashId) && Boolean(dnd5ePartyStashData(item)));
-}
-
-function campaignDndMerchants(store: StateStore, campaignId: string): Item[] {
-  return store.state.items.filter((item) => item.campaignId === campaignId && item.systemId === DND_5E_SRD_SYSTEM_ID && Boolean(dnd5eMerchantData(item)));
-}
-
-function dndInventoryOwnerRef(value: unknown): Dnd5eInventoryOwnerRef | undefined {
-  if (!isRecord(value)) return undefined;
-  if (value.kind === "actor") {
-    const actorId = normalizeNonEmptyString(value.actorId);
-    return actorId ? { kind: "actor", actorId } : undefined;
-  }
-  if (value.kind === "party_stash") {
-    const stashId = normalizeNonEmptyString(value.stashId);
-    return stashId ? { kind: "party_stash", stashId } : undefined;
-  }
-  return undefined;
-}
-
-function dndInventoryOwnerResource(store: StateStore, campaignId: string, owner: Dnd5eInventoryOwnerRef): Actor | Item | undefined {
-  return owner.kind === "actor" ? store.state.actors.find((actor) => actor.id === owner.actorId && actor.campaignId === campaignId && actor.systemId === DND_5E_SRD_SYSTEM_ID) : campaignDndPartyStash(store, campaignId, owner.stashId);
-}
-
-function canUpdateDndInventoryOwner(store: StateStore, userId: string, owner: Dnd5eInventoryOwnerRef, resource: Actor | Item): boolean {
-  if (owner.kind === "party_stash") return canCampaign(store, userId, resource.campaignId, "campaign.update");
-  return canUpdateActorForUser(store, userId, resource as Actor);
-}
-
-function dndInventoryOwnerRevisionGuard(store: StateStore, reply: FastifyReply, userId: string, owner: Dnd5eInventoryOwnerRef, resource: Actor | Item, expectedUpdatedAt: unknown, label: string): true | FastifyReply {
-  return requireExpectedRevision(reply, { resourceType: owner.kind === "actor" ? "actor" : "item", resourceId: resource.id, currentUpdatedAt: resource.updatedAt, expectedUpdatedAt, current: owner.kind === "actor" ? actorPayloadForUser(store, userId, resource as Actor) : resource, label });
-}
-
-function dndInventoryOverview(store: StateStore, userId: string, campaignId: string, actorId?: string): Record<string, unknown> {
-  const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId);
-  const actor = actorId ? store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === campaignId && candidate.systemId === DND_5E_SRD_SYSTEM_ID) : undefined;
-  const canReadActor = actor ? canReadActorPrivateData(store, userId, campaignId, actor) : false;
-  const stash = campaignDndPartyStash(store, campaignId);
-  const stashData = stash ? dnd5ePartyStashData(stash) : undefined;
-  const actorOwner = actor ? ({ kind: "actor", actorId: actor.id } as const) : undefined;
-  const stashOwner = stash ? ({ kind: "party_stash", stashId: stash.id } as const) : undefined;
-  const actorItems = actor && canReadActor ? dnd5eInventoryItemsForOwner(store.state.items, actorOwner!) : [];
-  const stashItems = stashOwner ? dnd5eInventoryItemsForOwner(store.state.items, stashOwner) : [];
-  const lootItems = stashItems.filter((item) => Boolean(dnd5eLootData(item)));
-  const canManageCampaign = canCampaign(store, userId, campaignId, "campaign.update");
-  const merchants = campaignDndMerchants(store, campaignId).map((merchant) => {
-    const data = dnd5eMerchantData(merchant);
-    if (canManageCampaign || !data?.currency) return merchant;
-    return { ...merchant, data: { ...merchant.data, [DND5E_MERCHANT_DATA_KEY]: { ...data, currency: undefined } } };
-  });
-  return {
-    campaignId,
-    campaignUpdatedAt: campaign?.updatedAt ?? "",
-    actorItems,
-    ...(actor && canReadActor ? { actor: actorPayloadForUser(store, userId, actor), actorSummary: dnd5eInventorySummary(actorOwner!, store.state.items, { actor }) } : {}),
-    ...(stash ? { partyStash: stash, partyStashItems: stashItems, partyStashSummary: dnd5eInventorySummary(stashOwner!, store.state.items, { capacityLb: stashData?.capacityLb }) } : { partyStashItems: [] }),
-    merchants,
-    lootItems: lootItems.map((item) => {
-      const loot = dnd5eLootData(item);
-      if (!loot) return item;
-      if (loot.claimedByUserId === userId || canCampaign(store, userId, campaignId, "campaign.update")) return item;
-      return { ...item, data: { ...item.data, [DND5E_LOOT_DATA_KEY]: { ...loot, claimedByUserId: undefined } } };
-    }),
-    warnings: [...(actor && !canReadActor ? ["Actor inventory is private"] : []), ...(!stash ? ["The campaign has no party stash yet"] : []), ...merchants.filter((merchant) => dnd5eMerchantData(merchant)?.currency === undefined).map((merchant) => `${merchant.name} uses manual merchant liquidity`)],
-  };
-}
-
-function normalizeDndMerchantCatalog(store: StateStore, campaignId: string, value: unknown): { ok: true; value: Dnd5eMerchantCatalogEntry[] } | { ok: false; error: string } {
-  if (!Array.isArray(value)) return { ok: false, error: "catalog must be an array" };
-  const catalog: Dnd5eMerchantCatalogEntry[] = [];
-  for (const raw of value) {
-    if (!isRecord(raw)) return { ok: false, error: "catalog entries must be objects" };
-    const compendiumEntryId = normalizeNonEmptyString(raw.compendiumEntryId);
-    const compendium = compendiumEntryId ? campaignCompendiumEntry(store, campaignId, DND_5E_SRD_SYSTEM_ID, compendiumEntryId, true) : undefined;
-    if (compendiumEntryId && (!compendium || !isGenericFantasyCompendiumCatalogEntry(compendium) || compendium.type === "condition")) {
-      return { ok: false, error: `Unknown purchasable compendium entry: ${compendiumEntryId}` };
-    }
-    const id = normalizeNonEmptyString(raw.id) ?? compendiumEntryId;
-    const name = normalizeNonEmptyString(raw.name) ?? compendium?.name;
-    const type = normalizeNonEmptyString(raw.type) ?? compendium?.type;
-    const defaultPrice = compendium && typeof compendium.data.costGp === "number" ? compendium.data.costGp : undefined;
-    const unitPriceGp = typeof raw.unitPriceGp === "number" ? raw.unitPriceGp : defaultPrice;
-    const sellPriceGp = typeof raw.sellPriceGp === "number" ? raw.sellPriceGp : undefined;
-    const availableQuantity = raw.availableQuantity === undefined ? undefined : Number(raw.availableQuantity);
-    if (!id || !name || !type || unitPriceGp === undefined) return { ok: false, error: "Each catalog entry needs id, name, type, and unitPriceGp" };
-    catalog.push({ id, name, type, unitPriceGp, ...(sellPriceGp !== undefined ? { sellPriceGp } : {}), ...(availableQuantity !== undefined ? { availableQuantity } : {}), ...(compendiumEntryId ? { compendiumEntryId } : {}), data: compendium ? compendiumItemData(compendium) : cloneRecord(isRecord(raw.data) ? raw.data : {}) });
-  }
-  try {
-    dnd5eAssertMerchantData({ version: 1, name: "Validation", description: "", buybackRate: 0.5, catalog });
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "Invalid merchant catalog" };
-  }
-  return { ok: true, value: catalog };
-}
-
-function normalizeDndMerchantMutation(store: StateStore, campaignId: string, body: DndMerchantMutationBody, current?: Dnd5eMerchantData): { ok: true; value: Dnd5eMerchantData } | { ok: false; error: string } {
-  const name = body.name === undefined ? (current?.name ?? "Merchant") : normalizeNonEmptyString(body.name);
-  if (!name) return { ok: false, error: "name must be a non-empty string" };
-  const description = body.description === undefined ? (current?.description ?? "") : typeof body.description === "string" ? body.description.trim() : undefined;
-  if (description === undefined) return { ok: false, error: "description must be a string" };
-  const buybackRate = body.buybackRate === undefined ? (current?.buybackRate ?? 0.5) : typeof body.buybackRate === "number" ? body.buybackRate : Number.NaN;
-  const catalogResult = body.catalog === undefined ? { ok: true as const, value: current?.catalog ?? [] } : normalizeDndMerchantCatalog(store, campaignId, body.catalog);
-  if (!catalogResult.ok) return catalogResult;
-  const currency = body.currency === undefined ? current?.currency : body.currency === null ? undefined : isRecord(body.currency) ? dnd5eCurrencyFromCopper(dnd5eCurrencyToCopper(body.currency)) : null;
-  if (currency === null) return { ok: false, error: "currency must be an object or null" };
-  const data: Dnd5eMerchantData = { version: 1, name, description, buybackRate, ...(currency ? { currency } : {}), catalog: catalogResult.value };
-  try {
-    dnd5eAssertMerchantData(data);
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "Invalid merchant" };
-  }
-  return { ok: true, value: data };
-}
-
-function dndMerchantCatalogItemData(merchant: Item, entry: Dnd5eMerchantCatalogEntry, quantity: number): Record<string, unknown> {
-  return { ...entry.data, quantity, merchantId: merchant.id, merchantCatalogEntryId: entry.id, purchasedForGp: (Math.round(entry.unitPriceGp * 100) * quantity) / 100, [DND5E_INVENTORY_METADATA_KEY]: { version: 1, quantity, weightLb: typeof entry.data.weightLb === "number" && Number.isFinite(entry.data.weightLb) && entry.data.weightLb >= 0 ? entry.data.weightLb : 0 } satisfies Dnd5eInventoryMetadata };
-}
-
-function dndMerchantCatalogEntryForSoldItem(merchantItem: Item, merchant: Dnd5eMerchantData, item: Item): Dnd5eMerchantCatalogEntry | undefined {
-  const compendiumId = normalizeNonEmptyString(item.data.compendiumId);
-  const sourceMerchantId = normalizeNonEmptyString(item.data.merchantId);
-  const sourceEntryId = normalizeNonEmptyString(item.data.merchantCatalogEntryId);
-  return merchant.catalog.find((entry) => (sourceMerchantId === merchantItem.id && sourceEntryId && entry.id === sourceEntryId) || (compendiumId && entry.compendiumEntryId === compendiumId));
-}
-
-function dndLootItemDrafts(store: StateStore, campaignId: string, value: unknown): { ok: true; value: Array<{ name: string; type: string; quantity: number; weightLb: number; containerCapacityLb?: number; data: Record<string, unknown> }> } | { ok: false; error: string } {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 50) return { ok: false, error: "items must contain 1 to 50 loot entries" };
-  const drafts = [];
-  for (const raw of value) {
-    if (!isRecord(raw)) return { ok: false, error: "Loot entries must be objects" };
-    const compendiumEntryId = normalizeNonEmptyString(raw.compendiumEntryId);
-    const compendium = compendiumEntryId ? campaignCompendiumEntry(store, campaignId, DND_5E_SRD_SYSTEM_ID, compendiumEntryId, true) : undefined;
-    if (compendiumEntryId && (!compendium || !isGenericFantasyCompendiumCatalogEntry(compendium) || compendium.type === "condition")) return { ok: false, error: `Unknown loot compendium entry: ${compendiumEntryId}` };
-    const name = normalizeNonEmptyString(raw.name) ?? compendium?.name;
-    const type = normalizeNonEmptyString(raw.type) ?? compendium?.type ?? "gear";
-    const quantity = raw.quantity === undefined ? 1 : Number(raw.quantity);
-    const sourceData = compendium ? compendiumItemData(compendium) : cloneRecord(isRecord(raw.data) ? raw.data : {});
-    const weightLb = raw.weightLb === undefined ? Number(sourceData.weightLb ?? 0) : Number(raw.weightLb);
-    const containerCapacityLb = raw.containerCapacityLb === undefined ? (typeof sourceData.capacityLb === "number" ? sourceData.capacityLb : undefined) : Number(raw.containerCapacityLb);
-    if (!name || name.length > 160) return { ok: false, error: "Loot names must be 1 to 160 characters" };
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999_999) return { ok: false, error: "Loot quantity must be an integer from 1 to 999999" };
-    if (!Number.isFinite(weightLb) || weightLb < 0 || weightLb > 1_000_000) return { ok: false, error: "Loot weightLb must be from 0 to 1000000" };
-    if (containerCapacityLb !== undefined && (!Number.isFinite(containerCapacityLb) || containerCapacityLb <= 0 || containerCapacityLb > 1_000_000)) return { ok: false, error: "Loot containerCapacityLb must be greater than 0 and no more than 1000000" };
-    drafts.push({ name, type, quantity, weightLb, ...(containerCapacityLb !== undefined ? { containerCapacityLb } : {}), data: sourceData });
-  }
-  return { ok: true, value: drafts };
 }
 
 function requireCombatMechanicMutationGuard(request: FastifyRequest, reply: FastifyReply, combat: Combat, expectedUpdatedAtValue: unknown, operation: string): true | FastifyReply {

@@ -196,3 +196,7 @@ export function canReadDiceRoll(store: StateStore, userId: string, roll: DiceRol
   }
   return canModerate || canCampaign(store, userId, roll.campaignId, "journal.readSecret") || canCampaign(store, userId, roll.campaignId, "ai.readGmMemory");
 }
+
+export function actorItems(store: StateStore, actor: Actor): Item[] {
+  return store.state.items.filter((item) => item.actorId === actor.id && item.campaignId === actor.campaignId);
+}

@@ -31,3 +31,8 @@ export function protocolJson(value: unknown): string {
     .map(([key, nested]) => `${JSON.stringify(key)}:${protocolJson(nested)}`)
     .join(",")}}`;
 }
+
+/** Preserve JSON transport semantics, including omission of undefined object keys. */
+export function cloneRecord(value: Record<string, unknown>): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
+}

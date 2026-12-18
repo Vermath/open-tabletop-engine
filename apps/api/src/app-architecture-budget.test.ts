@@ -6,6 +6,8 @@ const campaignSessionRoutesSource = readFileSync(new URL("./campaign-session-rou
 const campaignWebhookRoutesSource = readFileSync(new URL("./campaign-webhook-routes.ts", import.meta.url), "utf8");
 const campaignWebhookLedgerSource = readFileSync(new URL("./campaign-webhook-ledger.ts", import.meta.url), "utf8");
 const sceneDelegationRoutesSource = readFileSync(new URL("./scene-delegation-routes.ts", import.meta.url), "utf8");
+const dndInventoryRoutesSource = readFileSync(new URL("./dnd-inventory-routes.ts", import.meta.url), "utf8");
+const dndLootRoutesSource = readFileSync(new URL("./dnd-loot-routes.ts", import.meta.url), "utf8");
 const dndInventoryRouteTypesSource = readFileSync(new URL("./dnd-inventory-route-types.ts", import.meta.url), "utf8");
 const adminIdentityRoutesSource = readFileSync(new URL("./admin-identity-routes.ts", import.meta.url), "utf8");
 const scimRoutesSource = readFileSync(new URL("./scim-routes.ts", import.meta.url), "utf8");
@@ -22,7 +24,7 @@ describe("API composition-root architecture budget", () => {
 
   it("keeps app.ts below the composition root budget", () => {
     const lineCount = appSource.split(/\r?\n/).length;
-    expect(lineCount).toBeLessThanOrEqual(27_300);
+    expect(lineCount).toBeLessThanOrEqual(26_400);
   });
 
   it.each(routeSources.filter(({ name }) => name.endsWith("-routes.ts")))(
@@ -62,7 +64,13 @@ describe("API composition-root architecture budget", () => {
   });
 
   it("keeps D&D inventory and commerce request contracts out of the composition root", () => {
-    expect(appSource).toContain('from "./dnd-inventory-route-types.js"');
+    expect(appSource).toContain('from "./dnd-inventory-routes.js"');
+    expect(appSource).toContain('from "./dnd-loot-routes.js"');
+    expect(appSource).not.toContain('from "./dnd-inventory-route-types.js"');
+    for (const source of [dndInventoryRoutesSource, dndLootRoutesSource]) {
+      expect(source).toContain('from "./dnd-inventory-route-types.js"');
+      expect(source).not.toMatch(/\/api\/v1\/(?:ai|agent)\//);
+    }
     expect(appSource).not.toContain("interface DndInventoryItemPatchBody");
     expect(dndInventoryRouteTypesSource).toContain("export interface DndInventoryItemPatchBody");
     expect(dndInventoryRouteTypesSource).toContain("export interface DndMerchantCommerceBody");
