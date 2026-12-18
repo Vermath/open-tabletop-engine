@@ -261,6 +261,17 @@ export function canReadHandout(store: StateStore, userId: string, rawHandout: Ha
     (sharedWithReader(store, userId, handout) || canCampaign(store, userId, handout.campaignId, "handout.readSecret"));
 }
 
+/** Other seats' opens are private to handout managers. Use after the audience check. */
+export function handoutPayloadForUser(store: StateStore, userId: string, entry: Handout) {
+  const handout = normalizeHandout(entry);
+  if (handout.readByUserIds.length) {
+    const report = canCampaign(store, userId, entry.campaignId, "handout.update");
+    handout.readByUserIds = handout.readByUserIds.filter((reader) =>
+      reader === userId || (report && canReadHandout(store, reader, handout)));
+  }
+  return handout;
+}
+
 export function canReadJournalEntry(store: StateStore, userId: string, journal: JournalEntry): boolean {
   return canCampaign(store, userId, journal.campaignId, "journal.read") &&
     (sharedWithReader(store, userId, journal) || canCampaign(store, userId, journal.campaignId, "journal.readSecret"));

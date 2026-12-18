@@ -8172,7 +8172,7 @@ const componentSchemas = {
       visibleToActorIds: arrayOf(idSchema),
       assetIds: arrayOf(idSchema),
       tags: arrayOf(stringSchema),
-      readByUserIds: arrayOf(idSchema),
+      readByUserIds: { ...arrayOf(idSchema), readOnly: true, description: "Current edition opens. Other readers are visible only to handout managers." },
       createdBy: idSchema,
       updatedBy: idSchema,
     },
@@ -8192,7 +8192,6 @@ const componentSchemas = {
       visibleToActorIds: arrayOf(idSchema),
       assetIds: arrayOf(idSchema),
       tags: arrayOf(stringSchema),
-      readByUserIds: arrayOf(idSchema),
     },
   },
   HandoutPatchRequest: {
@@ -8211,7 +8210,6 @@ const componentSchemas = {
       visibleToActorIds: arrayOf(idSchema),
       assetIds: arrayOf(idSchema),
       tags: arrayOf(stringSchema),
-      readByUserIds: arrayOf(idSchema),
     },
   },
   CombatEnvironmentMechanicSchedule: {
@@ -17920,7 +17918,9 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/handouts/{handoutId}/read": {
+    requestBody: optionalJsonRequestBody({ type: "object", additionalProperties: false, properties: { expectedUpdatedAt: dateTimeSchema } }),
     responses: {
+      "409": jsonResponse("The handout has changed since it was opened", schemaRef("ErrorResponse")),
       "200": jsonResponse(
         "Marked handout read for the caller",
         schemaRef("Handout"),

@@ -109,6 +109,7 @@ import {
   canReadEncounter,
   encounterPayloadForUser,
   canReadHandout,
+  handoutPayloadForUser,
   canReadJournalEntry,
   characterAudienceChange,
   journalLinkTargetVisibleToUser,
@@ -18591,7 +18592,7 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
   if (event.type.startsWith("handout.")) {
     const payload = isRecord(event.payload) ? (event.payload as unknown as Handout) : undefined;
     const handout = store.state.handouts.find((item) => item.id === event.targetId && item.campaignId === event.campaignId) ?? payload;
-    return handout && canReadHandout(store, userId, handout) ? redactedRealtimeEvent(event, normalizeHandout(handout)) : undefined;
+    return handout && canReadHandout(store, userId, handout) ? redactedRealtimeEvent(event, handoutPayloadForUser(store, userId, handout)) : undefined;
   }
   if (event.type.startsWith("asset.")) {
     const asset = assetFromRealtimeEvent(store, event);
@@ -19792,7 +19793,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
       : [],
     items: canActor ? visibleItemsForUser(store, userId, campaignId) : [],
     journals: canJournal ? store.state.journals.filter((entry) => entry.campaignId === campaignId && canReadJournalEntry(store, userId, entry)).map((entry) => journalPayloadForUser(store, userId, entry)) : [],
-    handouts: canHandout ? store.state.handouts.filter((handout) => handout.campaignId === campaignId && canReadHandout(store, userId, handout)).map((handout) => normalizeHandout(handout)) : [],
+    handouts: canHandout ? store.state.handouts.filter((handout) => handout.campaignId === campaignId && canReadHandout(store, userId, handout)).map((handout) => handoutPayloadForUser(store, userId, handout)) : [],
     chat: canChat ? store.state.chat.filter((message) => message.campaignId === campaignId && canReadChatMessage(store, userId, message)) : [],
     rolls: canChat ? store.state.rolls.filter((roll) => roll.campaignId === campaignId && canReadDiceRoll(store, userId, roll, linkedMessagesByRollId.get(roll.id))) : [],
     rollableTables: canDice || canManage ? visibleRollableTables(store.state.rollableTables, campaignId, canManage) : [],

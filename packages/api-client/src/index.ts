@@ -4078,7 +4078,7 @@ export class OpenTabletopClient {
 
   async createHandout(
     campaignId: string,
-    input: Partial<Handout> & { expectedUpdatedAt: string },
+    input: Omit<Partial<Handout>, "readByUserIds"> & { expectedUpdatedAt: string },
     idempotencyKey: string,
   ): Promise<Handout> {
     return this.post(routes.handouts(campaignId), input, {
@@ -4092,7 +4092,7 @@ export class OpenTabletopClient {
 
   async updateHandout(
     handoutId: string,
-    input: Omit<Partial<Handout>, "worldId"> & {
+    input: Omit<Partial<Handout>, "worldId" | "readByUserIds"> & {
       worldId?: string | null;
       expectedUpdatedAt: string;
     },
@@ -4103,8 +4103,8 @@ export class OpenTabletopClient {
     });
   }
 
-  async markHandoutRead(handoutId: string): Promise<Handout> {
-    return this.post(routes.handoutRead(handoutId), {});
+  async markHandoutRead(handoutId: string, expectedUpdatedAt?: string): Promise<Handout> {
+    return this.post(routes.handoutRead(handoutId), { expectedUpdatedAt });
   }
 
   async deleteHandout(

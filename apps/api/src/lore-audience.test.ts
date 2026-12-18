@@ -54,6 +54,47 @@ function expectAnonymousRefresh(event: EngineEvent, id: string) {
   expect(JSON.stringify(event)).not.toContain(id);
 }
 
+it("keeps opens specific to the reader and current edition, including during retries and audience edits", async () => {
+  const { create, get, patch, events, app, store, close } = await harness();
+  try {
+    const { id, url, updatedAt } = await create("handouts", { visibility: "public", readByUserIds: [player] });
+    const opens = () => store.state.handouts.find((entry) => entry.id === id)?.readByUserIds;
+    const acknowledge = (user: string, expectedUpdatedAt: string, extra?: object) => app.inject({
+      method: "POST", url: url + "/read", headers: { "x-user-id": user, "idempotency-key": "repeat-read" },
+      payload: { expectedUpdatedAt, ...extra }
+    });
+    expect(opens()).toEqual([]);
+    expect((await acknowledge(player, updatedAt, { userId: gm })).statusCode).toBe(400);
+    expect((await acknowledge(gm, updatedAt)).json().readByUserIds).toEqual([gm]);
+    await expect.poll(() => events("handout.updated").length).toBe(1);
+    expect(events("handout.updated")[0]!).not.toHaveProperty("actorUserId");
+    expect(events("handout.updated")[0]?.payload).toMatchObject({ readByUserIds: [] });
+    expect((await get(url)).json().readByUserIds).toEqual([]);
+    expect((await get(campaign + "/snapshot")).json().handouts).toContainEqual(expect.objectContaining({ id, readByUserIds: [] }));
+    expect((await acknowledge(player, updatedAt)).json().readByUserIds).toEqual([player]);
+    expect((await acknowledge(player, updatedAt)).json().readByUserIds).toEqual([player]);
+    expect(opens()).toEqual([gm, player]);
+    const filed = await patch(url, updatedAt, { tags: ["letter"], readByUserIds: [] });
+    expect(filed.readByUserIds).toEqual([gm, player]);
+    const revised = await patch(url, filed.updatedAt, { title: "Letter 2", readByUserIds: [gm, player] });
+    expect(opens()).toEqual([]);
+    expect((await acknowledge(player, filed.updatedAt)).statusCode).toBe(409);
+    expect(opens()).toEqual([]);
+    expect((await acknowledge(player, revised.updatedAt)).statusCode).toBe(200);
+    expect(opens()).toEqual([player]);
+    const privateCopy = await patch(url, revised.updatedAt, { visibility: "gm_only" });
+    expect(opens()).toEqual([]);
+    expect((await acknowledge(player, revised.updatedAt)).statusCode).toBe(404);
+    const reshared = await patch(url, privateCopy.updatedAt, targeted);
+    expect(reshared.readByUserIds).toEqual([]);
+    expect((await acknowledge(player, reshared.updatedAt)).statusCode).toBe(200);
+    await patch(url, reshared.updatedAt, { body: "The second edition" });
+    expect(opens()).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
 it.each(["journal", "handouts"] as const)("invalidates unpinned %s access without disclosing private revisions, then projects a fresh grant", async (resource) => {
   const { create, get, read, patch, events, app, headers, close } = await harness();
   const updated = () => events(resource === "journal" ? "journal.updated" : "handout.updated");

@@ -1,4 +1,4 @@
-import { campaignMemberUserIds, canReadHandout } from "./campaign-record-access.js";
+import { campaignMemberUserIds, canReadHandout, handoutPayloadForUser } from "./campaign-record-access.js";
 import { isRecord, normalizeBoundedText, normalizedStringIds } from "./route-input.js";
 import { badRequest, notFound, conflict } from "./route-errors.js";
 import { advanceCampaignAggregateRevision } from "./resource-revision.js";
@@ -30,7 +30,7 @@ export function registerHandoutRoutes(app: FastifyInstance, dependencies: Conten
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "handout.read");
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
-    return store.state.handouts.filter((handout) => handout.campaignId === request.params.campaignId && canReadHandout(store, userId, handout)).map((handout) => normalizeHandout(handout));
+    return store.state.handouts.filter((handout) => handout.campaignId === request.params.campaignId && canReadHandout(store, userId, handout)).map((handout) => handoutPayloadForUser(store, userId, handout));
   });
 
   app.post<{ Params: { campaignId: string }; Body: Partial<Handout> }>("/api/v1/campaigns/:campaignId/handouts", async (request, reply) => {
@@ -44,7 +44,7 @@ export function registerHandoutRoutes(app: FastifyInstance, dependencies: Conten
       campaignId: request.params.campaignId,
       title: value.title!, body: value.body!, visibility: value.visibility!, worldId: value.worldId,
       visibleToUserIds: value.visibleToUserIds ?? [], visibleToActorIds: value.visibleToActorIds ?? [],
-      assetIds: value.assetIds ?? [], tags: value.tags ?? [], readByUserIds: value.readByUserIds ?? [],
+      assetIds: value.assetIds ?? [], tags: value.tags ?? [], readByUserIds: [],
       createdBy: userId, updatedBy: userId
     }) satisfies Handout);
     store.state.handouts.push(handout);
@@ -59,7 +59,7 @@ export function registerHandoutRoutes(app: FastifyInstance, dependencies: Conten
 
   app.get<{ Params: { handoutId: string } }>("/api/v1/handouts/:handoutId", async (request, reply) => {
     const reader = readHandout(request.params.handoutId, request.headers, reply);
-    return "handout" in reader ? reader.handout : reader;
+    return "handout" in reader ? handoutPayloadForUser(store, reader.userId, reader.handout) : reader;
   });
 
   app.patch<{ Params: { handoutId: string }; Body: HandoutPatchBody }>("/api/v1/handouts/:handoutId", async (request, reply) => {
@@ -76,26 +76,39 @@ export function registerHandoutRoutes(app: FastifyInstance, dependencies: Conten
     const userId = currentUserId(store, request.headers)!;
     const before = normalizeHandout(existing);
     const updated = normalizeHandout({ ...existing, ...normalized.value, updatedBy: userId, updatedAt: nextRevisionTimestamp(existing.updatedAt) });
+    // A different edition needs a fresh open. Filing and tag edits alone do
+    // not make readers acknowledge the same content twice.
+    const changed = before.title !== updated.title || before.body !== updated.body
+      || before.assetIds.length !== updated.assetIds.length || before.assetIds.some((id, i) => id !== updated.assetIds[i]);
+    updated.readByUserIds = changed ? [] : before.readByUserIds.filter((reader) => canReadHandout(store, reader, updated));
     store.state.handouts[index] = updated;
     saveCampaignRecord(dependencies, userId, updated, {
       action: "handout.update", targetType: "handout", event: "handout.updated",
       refreshFor: (reader) => canReadHandout(store, reader, before) && !canReadHandout(store, reader, updated),
       before, after: updated
     });
-    return updated;
+    return handoutPayloadForUser(store, userId, updated);
   });
 
-  app.post<{ Params: { handoutId: string } }>("/api/v1/handouts/:handoutId/read", async (request, reply) => {
+  app.post<{ Params: { handoutId: string }; Body: { expectedUpdatedAt?: string } }>("/api/v1/handouts/:handoutId/read", async (request, reply) => {
     const reader = readHandout(request.params.handoutId, request.headers, reply);
     if (!("handout" in reader)) return reader;
     const { index, handout, userId } = reader;
+    if (request.body !== undefined && (!isRecord(request.body) || Object.keys(request.body).some((key) => key !== "expectedUpdatedAt"))) {
+      return badRequest(reply, "Only the opened handout revision can be supplied");
+    }
+    const expected = request.body?.expectedUpdatedAt;
+    if (expected !== undefined) {
+      if (typeof expected !== "string" || !Number.isFinite(Date.parse(expected))) return badRequest(reply, "Invalid handout revision");
+      if (expected !== handout.updatedAt) return conflict(reply, "The handout changed. Open the latest edition before marking it read.");
+    }
     if (!handout.readByUserIds.includes(userId)) {
       handout.readByUserIds.push(userId);
       store.state.handouts[index] = handout;
       store.save();
-      broadcast(createEvent({ campaignId: handout.campaignId, type: "handout.updated", actorUserId: userId, targetId: handout.id, payload: handout }));
+      broadcast(createEvent({ campaignId: handout.campaignId, type: "handout.updated", targetId: handout.id, payload: handout }));
     }
-    return handout;
+    return handoutPayloadForUser(store, userId, handout);
   });
 
   app.delete<{ Params: { handoutId: string } }>("/api/v1/handouts/:handoutId", async (request, reply) => {
@@ -112,11 +125,11 @@ export function registerHandoutRoutes(app: FastifyInstance, dependencies: Conten
     store.save();
     for (const scene of pinScenes) broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", targetId: scene.id, payload: scene }));
     broadcast(createEvent({ campaignId: handout.campaignId, type: "handout.deleted", actorUserId: userId, targetId: handout.id, payload: handout }));
-    return handout;
+    return handoutPayloadForUser(store, userId, handout);
   });
 }
 
-type HandoutPatchBody = Partial<Pick<Handout, "title" | "body" | "visibility" | "visibleToUserIds" | "visibleToActorIds" | "assetIds" | "tags" | "readByUserIds">> & { worldId?: string | null; expectedUpdatedAt?: string };
+type HandoutPatchBody = Partial<Pick<Handout, "title" | "body" | "visibility" | "visibleToUserIds" | "visibleToActorIds" | "assetIds" | "tags">> & { worldId?: string | null; expectedUpdatedAt?: string };
 
 const VISIBILITIES = ["gm_only", "public", "specific_players", "specific_characters"] as const satisfies readonly Visibility[];
 
@@ -150,7 +163,6 @@ function normalizeHandoutPatch(store: StateStore, campaignId: string, rawBody: u
     ["visibleToActorIds", 200],
     ["assetIds", 200],
     ["tags", 100],
-    ["readByUserIds", 200],
   ] as const) {
     if (!create && !(field in rawBody)) continue;
     const ids = normalizedStringIds(rawBody[field], maxItems);
@@ -158,7 +170,7 @@ function normalizeHandoutPatch(store: StateStore, campaignId: string, rawBody: u
     (patch[field] as string[] | undefined) = ids;
   }
   const campaignUsers = campaignMemberUserIds(store, campaignId);
-  if (patch.visibleToUserIds?.some((id) => !campaignUsers.has(id)) || patch.readByUserIds?.some((id) => !campaignUsers.has(id))) {
+  if (patch.visibleToUserIds?.some((id) => !campaignUsers.has(id))) {
     return { ok: false, error: "Handout user IDs must reference campaign members" };
   }
   if (patch.visibleToActorIds?.some((id) => !store.state.actors.some((actor) => actor.id === id && actor.campaignId === campaignId))) {
