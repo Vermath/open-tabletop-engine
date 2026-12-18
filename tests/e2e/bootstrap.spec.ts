@@ -1,3 +1,4 @@
+import { expectCurrentCampaign } from "./table-seats.js";
 import { Buffer } from "node:buffer";
 import { createHmac } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -72,12 +73,6 @@ async function openManageCategory(page: Page, categoryName: string) {
   await expect(panel).toBeVisible();
   await panel.locator(".manage-category-button", { hasText: categoryName }).click();
   return panel;
-}
-
-async function expectCurrentCampaign(page: Page, name: string) {
-  const currentCampaign = page.getByLabel("Current campaign", { exact: true });
-  await expect(currentCampaign).toBeVisible();
-  await expect(currentCampaign).toHaveText(name);
 }
 
 async function openCreateDrawer(root: Locator, label: string) {
