@@ -1,6 +1,6 @@
 import {
   tableRuleHistoryLimit, tableRuleLimit, type TableRule, type TableRuleDraft, type TableRuleEvent, type TableRules,
-} from "@open-tabletop/api-contracts";
+} from "@open-tabletop/api-contracts/table-rules";
 import {
   ArrowLeft, ChartPie, ChevronRight, DoorOpen, Footprints, History, Map, MousePointer2, Pause, Play, Plus,
   ShieldAlert, Swords, X,

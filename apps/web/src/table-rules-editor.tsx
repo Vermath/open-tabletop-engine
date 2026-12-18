@@ -1,4 +1,5 @@
-import { tableRuleSounds, tableSounds, type TableRuleDraft, type TableRuleEffects, type TableRuleTrigger } from "@open-tabletop/api-contracts";
+import { tableSounds } from "@open-tabletop/api-contracts/audio-cue";
+import { tableRuleSounds, type TableRuleDraft, type TableRuleEffects, type TableRuleTrigger } from "@open-tabletop/api-contracts/table-rules";
 import { ArrowLeft, ArrowRight, LockKeyhole, UsersRound } from "lucide-react";
 import { useState } from "react";
 import { chooseTrigger, mapTrigger, ruleDraft, ruleProblem, ruleTriggers, type RuleSources } from "./table-rules-state.js";
