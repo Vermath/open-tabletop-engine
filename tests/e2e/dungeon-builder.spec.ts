@@ -19,6 +19,45 @@ async function checkPreview(page: Page, dialog: Locator, info: TestInfo, name: s
   if (process.env.OTTE_E2E_EVIDENCE === "true") await page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" });
 }
 
+test("Prep keeps the dungeon launcher alongside scene filters and first in tab order", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1366, height: 840 });
+  await tableSeat(page, "gm");
+  await page.getByRole("button", { name: "Prep", exact: true }).click();
+  const show = page.getByRole("button", { name: "Show scene", exact: true });
+  if (await show.isVisible()) await show.click();
+  const tools = page.locator(".scene-management-disclosure");
+  const summary = tools.locator(":scope > summary");
+  const launcher = tools.getByRole("button", { name: "Build dungeon" });
+  const folder = tools.getByRole("combobox", { name: "Scene folder filter" });
+  await summary.press("Enter");
+  await expect(launcher).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(launcher).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(folder).toBeFocused();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1366, 1440, 1200, 1024, 390, 320]) {
+    await page.setViewportSize({ width, height: 840 });
+    for (const control of [summary, launcher, folder, tools.getByLabel("Scene search")]) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+    }
+    if (width >= 1366) {
+      const actions = page.locator(".prep-primary-actions");
+      const first = (await actions.getByRole("button").first().boundingBox())!;
+      expect((await actions.boundingBox())!.height).toBeLessThan(first.height * 1.5);
+    }
+    if (width >= 1200) {
+      const button = (await launcher.boundingBox())!;
+      const select = (await folder.boundingBox())!;
+      expect(button.x + button.width).toBeLessThan(select.x);
+      expect(Math.abs(button.y - select.y)).toBeLessThan(button.height / 2);
+    }
+    if (process.env.OTTE_E2E_EVIDENCE === "true" && [1366, 390].includes(width)) {
+      await page.screenshot({ path: info.outputPath("prep-" + width + ".png"), animations: "disabled" });
+    }
+  }
+});
+
 test("generate a keyed dungeon, export safe art, recover a lost confirmation and play an editable door", async ({ page, request }, info) => {
   test.setTimeout(135_000);
   await page.setViewportSize({ width: 1450, height: 940 });
