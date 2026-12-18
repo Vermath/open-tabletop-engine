@@ -470,6 +470,29 @@ async function submitChatCommand(page: Page, command: string) {
   await page.getByRole("button", { name: "Send chat command" }).click();
 }
 
+// The connection indicator can replace a transient roll status. Follow the
+// acknowledged roll all the way to the viewer's matching, revealed result.
+async function expectChatRoll(sender: Page, viewer: Page, formula: string, visibility: "public" | "gm_only" = "public") {
+  const responsePromise = sender.waitForResponse((response) =>
+    response.request().method() === "POST"
+    && new URL(response.url()).pathname === "/api/v1/dice/roll"
+    && response.request().postDataJSON().formula === formula,
+  );
+  await submitChatCommand(sender, (visibility === "gm_only" ? "/gmroll " : "/roll ") + formula);
+  const roll = await expectJsonResponse<DiceRoll>(await responsePromise);
+  expect(roll).toMatchObject({ formula, visibility });
+  const messages = await expectJsonResponse<ChatMessage[]>(await viewer.request.get(
+    `${apiBaseUrl}/api/v1/chat/messages?campaignId=camp_demo`, { headers: gmApiHeaders },
+  ));
+  const message = messages.find((candidate) => candidate.rollId === roll.id);
+  expect(message).toBeDefined();
+  await openInspectorPanel(viewer, "Chat");
+  const visibleMessage = viewer.locator(`[id="campaign-search-chat-${encodeURIComponent(message!.id)}"]`);
+  await expect(visibleMessage.getByRole("button", {
+    name: `Table roll: rolled ${roll.formula} for ${roll.total}. Toggle breakdown.`, exact: true,
+  })).toBeVisible({ timeout: 15_000 });
+}
+
 async function loginDemoSession(page: Page, userId: "usr_demo_gm" | "usr_demo_player") {
   await page.goto("/");
   await page.evaluate(
@@ -1310,8 +1333,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await closeManage(page);
 
   await expect(page.getByRole("button", { name: "Add token" })).toBeVisible();
-  await submitChatCommand(page, "/roll 1d20+5");
-  await expect(page.getByRole("status").filter({ hasText: /^Rolled \d+$/ })).toBeVisible();
+  await expectChatRoll(page, page, "1d20+5");
   await openInspectorPanel(page, "Actors");
   await page.getByRole("tabpanel", { name: "Actors" }).getByRole("tab", { name: "Compendium", exact: true }).click();
   const compendiumBrowser = page.locator('[aria-label="Actor compendium browser"]');
@@ -1540,8 +1562,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await expect(page.locator(".scene-annotation")).toHaveCount(0);
   await deleteNewestTokenByName(page, "AOE Target");
-  await submitChatCommand(page, "/roll 1d20");
-  await expect(page.getByRole("status").filter({ hasText: /^Rolled \d+$/ })).toBeVisible();
+  await expectChatRoll(page, page, "1d20");
   await submitChatCommand(page, "E2E moderation checkpoint");
   await submitChatCommand(page, "/gm E2E GM moderation checkpoint");
   await submitChatCommand(page, "E2E threaded reply");
@@ -4323,31 +4344,8 @@ test("player can accept an invite from a private browser session", async ({ brow
     await openInspectorPanel(page, "Chat");
     await expect(page.locator('[aria-label="Chat messages"]')).toContainText("Realtime player whisper");
 
-    // Realtime connection updates can replace the transient "Rolled" status.
-    // Match each acknowledged roll ID to its durable chat result instead.
-    for (const expected of [
-      { command: "/roll 1d20+1", formula: "1d20+1", visibility: "public", viewer: privatePage },
-      { command: "/gmroll 1d20+2", formula: "1d20+2", visibility: "gm_only", viewer: page },
-    ]) {
-      const responsePromise = privatePage.waitForResponse((response) =>
-        response.request().method() === "POST"
-        && new URL(response.url()).pathname === "/api/v1/dice/roll"
-        && response.request().postDataJSON().formula === expected.formula,
-      );
-      await submitChatCommand(privatePage, expected.command);
-      const roll = await expectJsonResponse<DiceRoll>(await responsePromise);
-      expect(roll).toMatchObject({ formula: expected.formula, visibility: expected.visibility });
-      const messages = await expectJsonResponse<ChatMessage[]>(await page.request.get(
-        `${apiBaseUrl}/api/v1/chat/messages?campaignId=camp_demo`, { headers: gmApiHeaders },
-      ));
-      const message = messages.find((candidate) => candidate.rollId === roll.id);
-      expect(message).toBeDefined();
-      await openInspectorPanel(expected.viewer, "Chat");
-      const visibleMessage = expected.viewer.locator(`[id="campaign-search-chat-${encodeURIComponent(message!.id)}"]`);
-      await expect(visibleMessage.getByRole("button", {
-        name: `Table roll: rolled ${roll.formula} for ${roll.total}. Toggle breakdown.`, exact: true,
-      })).toBeVisible();
-    }
+    await expectChatRoll(privatePage, privatePage, "1d20+1");
+    await expectChatRoll(privatePage, page, "1d20+2", "gm_only");
     const playerRolls = await privatePage.evaluate(async ({ apiBaseUrl }) => {
       const response = await fetch(`${apiBaseUrl}/api/v1/campaigns/camp_demo/rolls`, {
         credentials: "include"

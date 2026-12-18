@@ -39,6 +39,7 @@ for (const viewport of [
     await page.setViewportSize(viewport);
     await page.goto("/");
     await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+    await expectEmberTable(page);
     const tabs = page.getByRole("tablist", { name: "Inspector panels" });
     await expect(tabs.getByRole("tab", { name: "Actors" })).toBeVisible();
     const more = page.getByRole("button", { name: "More inspector panels" });

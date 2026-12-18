@@ -350,6 +350,10 @@ test("GM shortcuts stay private in pinned chat, keyboard, offline retry, roll hi
     expect(await (await page.request.get(campaign + "/dice-macros")).text()).not.toContain(personal);
 
     await launch(player);
+    await expect(dialog(player).getByRole("searchbox", { name: "Search macros" })).toBeVisible({ timeout: 15_000 });
+    const library = await player.request.get(campaign + "/dice-macros");
+    expect(library.ok(), await library.text()).toBe(true);
+    for (const secret of [name, formula, personal, "1d6+574"]) expect(await library.text()).not.toContain(secret);
     await expect(dialog(player)).not.toContainText(name);
     await expect(dialog(player)).not.toContainText(personal);
     await button(player, "Close dice macros").click();
