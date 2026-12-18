@@ -1,6 +1,6 @@
 import type { GridType, MapAsset, Scene } from "@open-tabletop/core";
 import { Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { apiPost } from "./api.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { normalizeSceneSizeValue, normalizeSceneGridSize, sceneDimensionsFromCells, type SceneSizePreset } from "./scene-size.js";
@@ -103,10 +103,11 @@ export function useSceneCreation(options: SceneCreationOptions) {
     await refresh(request.campaignId, scene.id);
   }
 
-  function renderSceneCreation(campaignMapAssets: MapAsset[], reportError: (error: unknown) => void) {
+  function renderSceneCreation(campaignMapAssets: MapAsset[], reportError: (error: unknown) => void, builder?: ReactNode) {
     return (
       <details className="account-box create-drawer">
         <summary><Plus size={15} /> New scene</summary>
+        {builder}
         <form
           className="create-drawer-form"
           onSubmit={(event) => {

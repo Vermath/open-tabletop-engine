@@ -75,6 +75,8 @@ import { SceneAtmosphere } from "./scene-atmosphere.js";
 import { newPreparedSceneMapPayload, readSceneMapDimensions, reviewSceneMapPreparation, sceneMapBackgroundPayload, setPreparedSceneMap, uploadPreparedSceneMap, useSceneMapPreparation } from "./scene-map-preparation.js";
 import { appendGridCalibrationPoint, GridCalibrationPanel, type GridCalibrationResult } from "./grid-calibration.js";
 import { TraceMapControl } from "./map-trace/control.js";
+import { roomKeyPermissions } from "@open-tabletop/core";
+import { DungeonLauncher } from "./dungeon/control.js";
 import { saveMapTrace } from "./map-trace/save.js";
 import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { SceneDelegationPanel } from "./scene-delegation-panel.js";
@@ -3987,6 +3989,21 @@ export function App() {
   const sceneWorkspaceHidden = showTableWorkspace && ((contentWorkspace && !prepScenePreview) || shortPhone || phonePanel) && inspectorVisible;
   const showSceneTabs = workspaceMode !== "manage" && !sceneWorkspaceHidden;
   const showScenePrepControls = workspaceMode === "prep" && !sceneWorkspaceHidden;
+  const dungeonBuilder = selectedCampaign && hasPermission("scene.create") && <DungeonLauncher
+    key={`dungeon:${campaignId}:${currentUserId}:${getSessionTransportEpoch()}`}
+    campaign={selectedCampaign} disabled={sceneEditDirty} local={blankCanvasDemoOpen}
+    canWriteKey={roomKeyPermissions.every(hasPermission)}
+    onCreated={(result, localKey) => {
+      if (result.scene.campaignId !== realtimeSelectionRef.current.campaignId) return;
+      if (blankCanvasDemoOpen) {
+        blankCanvasAssetUrlsRef.current.add(result.asset.url);
+        if (localKey) setSnapshot((current) => ({ ...current, journals: [...current.journals, localKey] }));
+      }
+      finishUniversalVttImport(result);
+      setStatus(`${result.scene.name} ready in Prep${result.scene.mapPins?.length ? " · Private room key saved" : ""}`);
+      if (!blankCanvasDemoOpen) void refresh(campaignId, result.scene.id, { syncStatus: false }).catch(reportError);
+    }}
+  />;
   const showSceneSelectionControls = (workspaceMode === "prep" && sceneManagementOpen) || (workspaceMode === "manage" && activeManageCategory === "scenes");
   const canSelectPrepScenes = showSceneSelectionControls && hasPermission("scene.update");
   const canQuickCreateScene = workspaceMode === "prep" && hasPermission("scene.create");
@@ -4335,7 +4352,7 @@ export function App() {
                   mode: "manage", sceneEditDirty, reportError, selectScene, canSelectPrepScenes,
                   assets: snapshot.assets, importMap: blankCanvasDemoOpen ? undefined : () => setUniversalVttImportOpen(true)
                 })}
-                {hasPermission("scene.create") && renderSceneCreation(campaignMapAssets, reportError)}
+                {hasPermission("scene.create") && renderSceneCreation(campaignMapAssets, reportError, dungeonBuilder)}
                 {renderSceneEditor({ snapshot, activeScene, selectedMapAsset, campaignMapAssets, annotationExpiryNow, reportError })}
                 {selectedScene && hasPermission("scene.update") && (
                   <SceneDelegationPanel
@@ -4431,6 +4448,7 @@ export function App() {
                 {visibleScenes.length < accessibleScenes.length && <span>{formatNumber(visibleScenes.length)} shown</span>}
                 <ChevronDown size={14} aria-hidden="true" />
               </summary>
+              {showScenePrepControls && dungeonBuilder}
               {renderSceneFilters({ mode: "prep", sceneEditDirty, reportError })}
             </details>
           </div>

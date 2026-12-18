@@ -2,6 +2,9 @@ import { gridMetrics, isProjectedGrid, sceneGridSize, type Actor, type Scene, ty
 import { Users } from "lucide-react";
 import { useMemo } from "react";
 import { useStructurallyStable } from "./board-render-stability.js";
+import { dungeonSoftware } from "./dungeon/format.js";
+
+type StagingMap = Pick<Scene, "width" | "height" | "gridSize" | "gridType" | "gridOrigin" | "mapPins"> & Partial<Pick<Scene, "metadata">>;
 
 export interface PartyTokenPlacement {
   actorId: string;
@@ -50,7 +53,7 @@ interface TokenRectangle {
  * a party member while filling a new map.
  */
 export function planMissingPartyTokenPlacements(
-  scene: Pick<Scene, "id" | "width" | "height" | "gridSize" | "gridType" | "gridOrigin">,
+  scene: Pick<Scene, "id"> & StagingMap,
   partyActors: readonly Pick<Actor, "id" | "name">[],
   tokens: readonly Token[]
 ): PartyTokenPlacementPlan {
@@ -137,7 +140,7 @@ export function ScenePartyPlacementControl({
   busy = false,
   onPlaceMissingParty,
 }: {
-  scene?: Pick<Scene, "id" | "name" | "width" | "height" | "gridSize" | "gridType" | "gridOrigin">;
+  scene?: Pick<Scene, "id" | "name"> & StagingMap;
   partyActors: readonly Actor[];
   tokens: readonly Token[];
   canCreateToken: boolean;
@@ -195,12 +198,16 @@ function uniqueActors<T extends Pick<Actor, "id">>(actors: readonly T[]): T[] {
  * blocked interval. The work depends on pieces on the map, never its area.
  */
 function stagingSpace(
-  scene: Pick<Scene, "width" | "height" | "gridSize" | "gridType" | "gridOrigin">,
+  scene: StagingMap,
   occupied: readonly TokenRectangle[],
   size: number
 ): TokenRectangle | undefined {
   const { center, repeat } = gridMetrics(scene);
-  const target = { x: scene.width * .35 - size / 2, y: scene.height * .65 - size / 2 };
+  const source = scene.metadata?.universalVtt;
+  const entrance = source && typeof source === "object" && "software" in source && source.software === dungeonSoftware
+    ? scene.mapPins?.find((pin) => pin.audience === "gm" && pin.targetType === "journal" && pin.label.startsWith("1. "))
+    : undefined;
+  const target = { x: (entrance?.x ?? scene.width * .35) - size / 2, y: (entrance?.y ?? scene.height * .65) - size / 2 };
   let best: TokenRectangle | undefined;
   let distance = Infinity;
   for (const phase of isProjectedGrid(scene.gridType) ? [0, .5] : [0]) {
