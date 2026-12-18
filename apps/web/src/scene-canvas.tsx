@@ -690,10 +690,14 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     setTokenMenu(null);
   }, [props.scene.id, props.zoom, props.readOnly]);
 
+  function tokenButton(tokenId: string) {
+    return boardRef.current?.querySelector<HTMLElement>(`[data-token-id="${CSS.escape(tokenId)}"]`) ?? null;
+  }
+
   function openTokenMenu(tokenId: string, position: ViewportPoint) {
     if (props.readOnly || calibrationActive) return;
     tokenPointer.clear();
-    tokenMenuOpenerRef.current = boardRef.current?.querySelector<HTMLElement>(`[data-token-id="${CSS.escape(tokenId)}"]`) ?? null;
+    tokenMenuOpenerRef.current = tokenButton(tokenId);
     setTokenMenu({ tokenId, x: position.x, y: position.y });
   }
 
@@ -860,7 +864,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     if (plan) planFor(token.id);
     else {
       props.onSelect(token.id);
-      boardRef.current?.querySelector<HTMLElement>(`[data-token-id="${CSS.escape(token.id)}"]`)?.focus({ preventScroll: true });
+      tokenButton(token.id)?.focus({ preventScroll: true });
     }
   }
 
@@ -1362,11 +1366,22 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     }
   });
 
+  // Both actions remove the focused button. Let the next arrow key move the
+  // current selection without pulling the camera back to an old selection.
+  function resumeOnBoard(action: () => void) {
+    return () => {
+      const token = currentKeyboardToken();
+      const button = token && tokenButton(token.id);
+      (button ?? boardRef.current)?.focus({ preventScroll: true });
+      action();
+    };
+  }
+
   return (<>
     <RetryableActionNotice
       operation={mutationAction.operation}
-      onRetry={mutationAction.retryAction ? () => void mutationAction.retryAction?.() : undefined}
-      onDismiss={mutationAction.clearAction}
+      onRetry={mutationAction.retryAction && resumeOnBoard(mutationAction.retryAction)}
+      onDismiss={resumeOnBoard(mutationAction.clearAction)}
       className="scene-action-failure"
     />
     <div

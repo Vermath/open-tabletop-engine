@@ -336,6 +336,13 @@ a[href]:focus-visible,
   border-color: color-mix(in srgb, var(--red) 65%, transparent);
 }
 
+@media (pointer: coarse), (max-width: 900px) {
+  .scene-action-failure .admin-actions .ghost-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .scene-action-failure[role="status"] {
   pointer-events: none;
   animation: scene-update-delay 250ms step-end;
