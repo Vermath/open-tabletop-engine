@@ -5,7 +5,8 @@ import { actorActionOptions } from "./actor-sheet-data.js";
 import { actorActionTargetLabel, scopedActorActionTargetIds } from "./action-preview-state.js";
 import { useHotbarSheets } from "./hotbar-actor-sheets.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
-import { canUseHotbarActor, hotbarAttackTarget, hotbarKeyIndex, readHotbar, validHotbarFormula, type HotbarPin } from "./personal-hotbar-state.js";
+import { canUseHotbarActor, hotbarAttackTarget, hotbarChange, hotbarKeyIndex, readHotbar, validHotbarFormula, writeHotbar, type HotbarPin } from "./personal-hotbar-state.js";
+import { macroPin, privateMacro, type MacroControls } from "./dice-macro-state.js";
 import type { ActorActionCommitOptions } from "./workspace-types.js";
 import "./personal-hotbar.css";
 
@@ -21,6 +22,7 @@ interface Props {
   items: Item[];
   savedFormulas: string[];
   macros: DiceMacro[];
+  macroTools?: MacroControls;
   tables: RollableTable[];
   onDrawTable(tableId: string, visibility: RollableTable["visibility"]): Promise<void>;
   permissions: PermissionName[];
@@ -33,7 +35,7 @@ interface Props {
 export function PersonalHotbar(props: Props) {
   const [pins, setPins] = useState(() => readHotbar(props.storagePrefix));
   const [editIndex, setEditIndex] = useState<number>();
-  const [source, setSource] = useState<HotbarPin["kind"]>("actor");
+  const [source, setSource] = useState<HotbarPin["kind"] | "personal">("actor");
   const [actorId, setActorId] = useState("");
   const [rollId, setRollId] = useState("");
   const [formula, setFormula] = useState("");
@@ -47,7 +49,7 @@ export function PersonalHotbar(props: Props) {
   const dialog = useModalAccessibility<HTMLDivElement>(() => setEditIndex(undefined), { enabled: editIndex !== undefined });
   const canRoll = props.permissions.includes("dice.roll");
   const actors = props.actors.filter((actor) => actor.campaignId === props.campaignId && canUseHotbarActor(actor, props.userId, props.permissions));
-  const macros = props.macros.filter((macro) => canRoll && macro.campaignId === props.campaignId && (macro.visibility === "public" || props.permissions.includes("campaign.update")));
+  const macros = (props.macroTools?.entries ?? []).filter((macro) => canRoll && macro.scope === (source === "personal" ? "device" : "campaign"));
   const canManage = props.permissions.includes("campaign.update");
   const tables = props.tables.filter((table) => canRoll && props.permissions.includes("chat.write") && table.campaignId === props.campaignId && (table.visibility === "public" || canManage));
   const pickedTable = tables.find((table) => table.id === tableId) ?? tables[0];
@@ -71,14 +73,14 @@ export function PersonalHotbar(props: Props) {
     if (!canRoll) return;
     if (source === "actor" && pickingActor && pickedRoll) return { kind: "actor", actorId: pickingActor.id, rollId: pickedRoll.id };
     if (source === "table" && pickedTable) return { kind: "table", tableId: pickedTable.id, visibility: pickedTable.visibility === "gm_only" ? "gm_only" : canManage ? drawAudience : "public" };
-    if (source === "macro" && pickedMacro) return { kind: "macro", macroId: pickedMacro.id };
+    if ((source === "macro" || source === "personal") && pickedMacro) return macroPin(pickedMacro);
     if (source === "formula" && validHotbarFormula(formula.trim())) return { kind: "formula", formula: formula.trim() };
   }
 
   function edit(index: number) {
     const pin = pins[index];
     setEditIndex(index);
-    setSource(pin?.kind ?? (actors.length ? "actor" : "formula"));
+    setSource(pin?.kind === "macro" && pin.personal ? "personal" : pin?.kind ?? (actors.length ? "actor" : "formula"));
     setActorId(pin?.kind === "actor" ? pin.actorId : props.selectedActorId ?? "");
     setRollId(pin?.kind === "actor" ? pin.rollId : "");
     setTableId(pin?.kind === "table" ? pin.tableId : "");
@@ -89,10 +91,7 @@ export function PersonalHotbar(props: Props) {
   function save(pin?: HotbarPin) {
     if (editIndex === undefined) return;
     try {
-      const key = props.storagePrefix + editIndex;
-      if (pin) window.localStorage.setItem(key, JSON.stringify(pin));
-      else window.localStorage.removeItem(key);
-      setPins(readHotbar(props.storagePrefix));
+      writeHotbar(props.storagePrefix, editIndex, pin);
       setEditIndex(undefined);
     } catch {
       props.onError(new Error("Your browser could not save this hotbar slot."));
@@ -102,8 +101,12 @@ export function PersonalHotbar(props: Props) {
     function reload(event: StorageEvent) {
       if (!event.key || event.key.startsWith(props.storagePrefix)) setPins(readHotbar(props.storagePrefix));
     }
+    function reloadLocal(event: Event) {
+      if ((event as CustomEvent<string>).detail === props.storagePrefix) setPins(readHotbar(props.storagePrefix));
+    }
     window.addEventListener("storage", reload);
-    return () => window.removeEventListener("storage", reload);
+    window.addEventListener(hotbarChange, reloadLocal);
+    return () => { window.removeEventListener("storage", reload); window.removeEventListener(hotbarChange, reloadLocal); };
   }, [props.storagePrefix]);
   useEffect(() => {
     if (editIndex !== undefined) return;
@@ -127,8 +130,10 @@ export function PersonalHotbar(props: Props) {
       return { label: table.name, detail: pin.visibility === "gm_only" ? "GM only" : "Public", run: () => props.onDrawTable(table.id, pin.visibility) };
     }
     if (pin.kind === "macro") {
-      const macro = macros.find((candidate) => candidate.id === pin.macroId);
-      if (macro) return { label: macro.name, run: () => props.onDiceRoll(macro.formula) };
+      const tools = props.macroTools;
+      const macro = tools?.entries.find((item) => item.id === pin.macroId && item.scope === (pin.personal ? "device" : "campaign"));
+      if (tools && macro) return { label: macro.name, detail: pin.privateOnly || privateMacro(macro) ? "GM only" : undefined,
+        run: () => tools.run(macro, pin.privateOnly) };
       return;
     }
     const actor = actors.find((candidate) => candidate.id === pin.actorId);
@@ -186,8 +191,9 @@ export function PersonalHotbar(props: Props) {
       <div className="modal-dialog hotbar-editor" role="dialog" aria-modal="true" aria-label="Edit hotbar" ref={dialog} tabIndex={-1}>
         <div className="operator-heading"><h2>Edit hotbar</h2><button className="icon-button" aria-label="Close hotbar editor" onClick={() => setEditIndex(undefined)}><X size={16} /></button></div>
         <label>Slot<select value={editIndex} onChange={(event) => edit(Number(event.target.value))}>{pins.map((_, index) => <option key={index} value={index}>{index + 1}</option>)}</select></label>
-        <label>Shortcut type<select value={source} onChange={(event) => setSource(event.target.value as HotbarPin["kind"])}>
-          <option value="actor">Actor action</option><option value="formula">Dice formula</option><option value="macro">Campaign dice macro</option><option value="table">Rollable table</option>
+        <label>Shortcut type<select value={source} onChange={(event) => setSource(event.target.value as typeof source)}>
+          <option value="actor">Actor action</option><option value="formula">Dice formula</option><option value="macro">Campaign dice macro</option>
+          <option value="personal">Personal macro</option><option value="table">Rollable table</option>
         </select></label>
         {source === "actor" && <>
           <label>Actor<select value={pickingActor?.id ?? ""} onChange={(event) => { setActorId(event.target.value); setRollId(""); }}>{actors.map((actor) => <option key={actor.id} value={actor.id}>{actor.name}</option>)}</select></label>
@@ -204,7 +210,10 @@ export function PersonalHotbar(props: Props) {
             {pickedTable.visibility === "public" && <option value="public">Public</option>}{canManage && <option value="gm_only">GM only</option>}
           </select></label>}
         </>}
-        {source === "macro" && <label>Campaign dice macro<select value={pickedMacro?.id ?? ""} onChange={(event) => setMacroId(event.target.value)}>{macros.map((macro) => <option key={macro.id} value={macro.id}>{macro.name} · {macro.formula}</option>)}</select>{!macros.length && <span>No campaign dice macros available.</span>}</label>}
+        {(source === "macro" || source === "personal") && <label>{source === "personal" ? "Personal macro" : "Campaign dice macro"}
+          <select value={pickedMacro?.id ?? ""} onChange={(event) => setMacroId(event.target.value)}>
+            {macros.map((macro) => <option key={macro.id} value={macro.id}>{macro.name} · {macro.formula}{privateMacro(macro) && " · GM only"}</option>)}
+          </select>{!macros.length && <span>Save a macro from Chat first.</span>}</label>}
         <div className="button-row">
           <button type="button" className="primary-button" disabled={!draftPin()} onClick={() => save(draftPin())}>Pin to slot {editIndex + 1}</button>
           {pins[editIndex] && <button type="button" className="ghost-button" onClick={() => save()}>Clear slot</button>}

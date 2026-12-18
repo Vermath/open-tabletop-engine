@@ -27,6 +27,7 @@ export function recapRolls(snapshot: RecapSources, visibility: Visibility): Dice
     if (!visible(message.visibility) || !standalone(message)) blocked.add(message.rollId);
   }
   const eligible = new Set(snapshot.rolls.filter((roll) => visible(roll.visibility) && !blocked.has(roll.id)
+    && (visibility === "gm_only" || !/^\/(?:gmroll|gr)\s/i.test(roll.formula.trim()))
     && (!snapshot.history?.collections.chat?.truncated || linked.has(roll.id))).map((roll) => roll.id));
   return snapshot.rolls.filter((roll) => {
     if (!eligible.has(roll.id)) return false;

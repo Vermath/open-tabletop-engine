@@ -53,6 +53,7 @@ import { activeShortcutModal, dispatchBoardShortcut, tableShortcut } from "./boa
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
 import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
 import { parseChatCommand } from "./chat-command.js";
+import { useDiceMacros } from "./use-dice-macros.js";
 import { campaignRecordPaletteCommands, type PaletteCommand } from "./command-palette.js";
 import type { DesktopStatus } from "./desktop-api.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
@@ -122,7 +123,7 @@ import { DiceTableStage } from "./dice-table-stage.js";
 import { CommandPalette, KeyboardShortcutDialog, RealtimeSyncGuard, ToastStack } from "./tabletop-overlays.js";
 import { FirstSessionSetupChecklist, type FirstSessionSetupStep } from "./campaign-setup-steps.js";
 import { closeWorkspaceDialogState, isInspectorTabAllowed, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
-import { initialSavedDiceFormulas, initialStoredId, initialStoredPanelFlag, persistSavedDiceFormulas, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
+import { initialSavedDiceFormulas, initialStoredId, initialStoredPanelFlag, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, openCodexAuthPrompt, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { InitiativeStrip } from "./initiative-strip.js";
@@ -1424,6 +1425,13 @@ export function App() {
     isCurrent: () => workspaceRequestIsCurrent(campaignId, currentUserId),
     playCue: () => playInterfaceCue("dice"), setStatus, setQuietStatus,
   });
+  const macroDesk = useDiceMacros({
+    enabled: snapshotReady && !blankCanvasDemoOpen && !playerPreview.open,
+    campaignId, userId: currentUserId, snapshot, selectedActorId: selectedActor?.id, diceFormula, diceVisibility,
+    outbox, workspaceRequestIsCurrent, beginAppendMutation, completeAppendMutation, runWorkspaceBoundAction,
+    setStatus, setRollStatusAfterDiceReveal,
+    refresh: () => refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }),
+  });
 
 
   useEffect(() => {
@@ -2374,6 +2382,10 @@ export function App() {
 
   async function rollDice(formulaOverride?: string) {
     const formula = typeof formulaOverride === "string" && formulaOverride.trim() ? formulaOverride.trim() : diceFormula;
+    if (!blankCanvasDemoOpen && (formula.includes("@") || /^\/gmroll\s/i.test(formula.trim()))) {
+      if (!macroDesk.controls) throw new Error("Macros are unavailable for this seat.");
+      return macroDesk.controls.reviewFormula(formula, diceVisibility);
+    }
     if (blankCanvasDemoOpen) {
       const roll = createBlankCanvasDemoRoll(formula, diceVisibility, "Table roll");
       const message = createBlankCanvasDemoChatMessage({ body: formula, type: "roll", visibility: diceVisibility, recipientUserIds: [], rollId: roll.id });
@@ -2590,29 +2602,8 @@ export function App() {
       setStatus(`Saved ${formula} for this demo tab`);
       return;
     }
-    if (hasPermission("campaign.update")) {
-      const existing = snapshot.diceMacros.find((macro) => macro.formula === formula);
-      if (existing) {
-        setStatus(`Campaign macro already saved: ${existing.name}`);
-        return;
-      }
-      const payload = {
-        name: formula,
-        formula,
-        visibility: "public"
-      };
-      const attemptScope = "dice-macro:create";
-      const attempt = beginAppendMutation(attemptScope, { campaignId, ...payload });
-      await apiPost(`/api/v1/campaigns/${campaignId}/dice-macros`, payload, { idempotencyKey: attempt.idempotencyKey });
-      completeAppendMutation(attemptScope, attempt);
-      setStatus(`Shared campaign macro ${formula}`);
-      await refresh();
-      return;
-    }
-    const next = [formula, ...savedDiceFormulas.filter((item) => item !== formula)].slice(0, 12);
-    setSavedDiceFormulas(next);
-    persistSavedDiceFormulas(next);
-    setStatus(`Saved ${formula}`);
+    if (!macroDesk.controls) throw new Error("Macros are unavailable for this seat.");
+    macroDesk.controls.create();
   }
 
   function resolveChatRecipient(query?: string): string | undefined {
@@ -2629,7 +2620,19 @@ export function App() {
       setStatus(parsed.message);
       return;
     }
+    if (parsed.kind === "macro") {
+      macroDesk.command(parsed.query);
+      setChatBody("");
+      return;
+    }
     if (parsed.kind === "roll") {
+      if (!blankCanvasDemoOpen && parsed.formula.includes("@")) {
+        if (!macroDesk.controls) throw new Error("Macros are unavailable for this seat.");
+        return macroDesk.controls.reviewFormula(parsed.formula, parsed.visibility, () => {
+          setChatBody((current) => current === submittedBody ? "" : current);
+          setChatReplyToMessageId((current) => current === submittedReplyToMessageId ? "" : current);
+        });
+      }
       if (blankCanvasDemoOpen) {
         const roll = createBlankCanvasDemoRoll(parsed.formula, parsed.visibility, "Table roll");
         const message = createBlankCanvasDemoChatMessage({ body: parsed.formula, type: "roll", visibility: parsed.visibility, recipientUserIds: [], rollId: roll.id, replyToMessageId: chatReplyTarget?.id });
@@ -3907,7 +3910,8 @@ export function App() {
       if (campaign.id !== campaignId) commands.push({ id: `campaign:${campaign.id}`, label: `Switch campaign: ${campaign.name}`, section: "Campaigns", keywords: "game world table" });
     }
     if (hasPermission("dice.roll")) {
-      const formulas = [...new Set([...snapshot.diceMacros.map((macro) => macro.formula), ...savedDiceFormulas])];
+      commands.push(...macroDesk.palette());
+      const formulas = [...new Set(savedDiceFormulas)];
       for (const formula of formulas) {
         commands.push({ id: `roll:${formula}`, label: `Roll ${formula}`, section: "Dice", keywords: "dice roll" });
       }
@@ -3934,6 +3938,10 @@ export function App() {
       const nextCampaignId = commandId.slice("campaign:".length);
       selectWorkspaceContext(nextCampaignId, "");
       if (!blankCanvasDemoOpen) refresh(nextCampaignId, "").catch((error) => reportError(error));
+      return;
+    }
+    if (commandId === "macros" || commandId.startsWith("macro:")) {
+      void macroDesk.runPalette(commandId).catch(reportError);
       return;
     }
     if (commandId.startsWith("roll:")) {
@@ -4039,6 +4047,7 @@ export function App() {
     outbox={liveMember ? outbox : undefined}
     onExportHistory={liveMember?.permissions.includes("chat.read") ? exportChatHistory : undefined}
     cardDecks={liveMember ? snapshot.cardDecks : undefined}
+    macroTools={macroDesk.controls}
     onCardDeckMutation={mutateCardDeck}
     docked={liveLayout.docked}
     onPin={liveLayout.canPin ? () => {
@@ -4543,6 +4552,7 @@ export function App() {
               {workspaceMode === "live" && !sceneWorkspaceHidden && !playerPreview.open && !blankCanvasDemoOpen && selectedScene?.campaignId === campaignId && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId &&
                 <PersonalHotbar key={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} storagePrefix={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} campaignId={campaignId} userId={currentUserId}
                   actors={snapshot.actors} selectedActorId={selectedActor?.id} sceneId={selectedScene.id} tokens={snapshot.tokens} selectedTokenId={selectedToken?.id} items={snapshot.items} permissions={currentMember.permissions} savedFormulas={savedDiceFormulas} macros={snapshot.diceMacros} tables={snapshot.rollableTables ?? []} onDrawTable={(tableId, visibility) => mutateRollableTable({ kind: "draw", tableId, visibility })}
+                  macroTools={macroDesk.controls}
                   onDiceRoll={rollDice} onActorRoll={commitActorAction} onError={reportError} onDeclarativeRoll={(sheet, rollId) => runWorkspaceBoundAction(
                     (request) => rollDeclarativeActor(prepareDeclarativeRoll(request.campaignId, sheet, rollId, crypto.randomUUID()), request.controller.signal),
                     (result) => { applyActorToSnapshot(result.actor); setStatus(`${result.quickRoll.label}: ${result.roll.total}`); })} />}
@@ -4898,6 +4908,7 @@ export function App() {
           }}
         />
       )}
+      {macroDesk.panel}
       <CommandPalette open={commandPaletteOpen} commands={paletteCommands} onRun={runPaletteCommand} onClose={() => setCommandPaletteOpen(false)} />
       {renderAdvancementModal(canUpdateSelectedActor)}
       {combatSetupOpen && selectedScene && !activeCombat && (

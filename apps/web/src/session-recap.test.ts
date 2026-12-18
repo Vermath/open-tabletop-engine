@@ -119,7 +119,8 @@ describe("session recap", () => {
     const snapshot = {
       campaignSessions: [{ id: "private-reference", title: "Private plan", number: 1, status: "live", startedAt: createdAt }],
       journals: [{ visibility: "gm_only", tags: ["recap"], createdAt: "2026-07-17T11:59:00.000Z" }],
-      rolls: [roll, ...["whisper", "gm_only", undefined].map((visibility) => ({ ...roll, id: String(visibility), visibility, total: 90, formula: "Private roll" }))],
+      rolls: [roll, { ...roll, id: "legacy", formula: "/gmroll 1d20+77", total: 85 },
+        ...["whisper", "gm_only", undefined].map((visibility) => ({ ...roll, id: String(visibility), visibility, total: 90, formula: "Private roll" }))],
       chat: [
         chat,
         { ...chat, body: "Private reply", replyToMessageId: "whisper" },
@@ -138,6 +139,7 @@ describe("session recap", () => {
     const payload = sessionRecapJournalPayload(snapshot, audience, now, "private-reference");
     expect(JSON.stringify(payload)).not.toMatch(/private|Current party|## Combat/i);
     expect(payload.body).toContain("1d20 = 15");
+    expect(payload.body).not.toContain("1d20+77");
     expect(payload.body).toContain("Natural 20s: 0");
     expect(payload.body).toContain("The vault opened.");
     expect(sessionRecapJournalPayload(snapshot, audience, now).body).toContain("The vault opened.");
