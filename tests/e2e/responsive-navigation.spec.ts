@@ -31,6 +31,7 @@ for (const viewport of [
   { width: 320, height: 740 },
   { width: 390, height: 844 },
   { width: 820, height: 1180 },
+  { width: 1024, height: 768 },
   { width: 1280, height: 900 },
 ]) {
   test(`navigation labels fit and remain reachable at ${viewport.width}px`, async ({ page }) => {
@@ -42,8 +43,9 @@ for (const viewport of [
     await expect(page.getByRole("button", { name: "More inspector panels" })).toBeVisible();
     await expect.poll(() => tabs.getByRole("tab").evaluateAll((items) => new Set(items.map((item) => item.getBoundingClientRect().top)).size)).toBe(1);
     await expectUnclippedLabels(tabs.getByRole("tab"));
-    if (viewport.width <= 640) {
-      const railControls = page.locator(".workspace-mode-switcher button, .rail > .ai-agent-toggle, .rail > .rail-utility");
+    if (viewport.width <= 1040) {
+      const railControls = page.locator(".workspace-mode-switcher button:visible, .rail-tools-toggle, .rail > .rail-utility");
+      await expect(railControls).toHaveCount(6);
       await expectUnclippedLabels(railControls);
       const unreachable = await railControls.evaluateAll((controls) => controls.flatMap((control) => {
         const box = control.getBoundingClientRect();
@@ -53,6 +55,14 @@ for (const viewport of [
           : [];
       }));
       expect(unreachable).toEqual([]);
+      const tools = page.getByRole("button", { name: "Tools", exact: true });
+      await tools.click();
+      const cast = page.getByRole("button", { name: "Table display", exact: true });
+      await expect(cast).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "AI Agent", exact: true })).toBeInViewport({ ratio: 1 });
+      await cast.press("Escape");
+      await expect(tools).toBeFocused();
+      await expect(cast).toBeHidden();
     }
     await tabs.getByRole("tab", { name: "Actors", exact: true }).focus();
     await page.keyboard.press("End");

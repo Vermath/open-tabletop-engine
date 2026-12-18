@@ -50,6 +50,7 @@ import { blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneI
 import { activeShortcutModal, dispatchBoardShortcut, tableShortcut } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
 import { RailUtilityButton } from "./rail-utility-button.js";
+import { RailTools } from "./rail-tools.js";
 import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
 import { useTableChat } from "./use-table-chat.js";
 import { useDiceMacros } from "./use-dice-macros.js";
@@ -3865,6 +3866,18 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
 
 
+  const quickActions = (
+    <div className="rail-quick-actions">
+      {snapshot.session?.user && <button className="icon-button" type="button" aria-label={interfaceSounds.enabled ? "Mute interface sounds" : "Unmute interface sounds"} aria-pressed={interfaceSounds.enabled} onClick={toggleInterfaceSounds}><Music size={15} aria-hidden="true" /></button>}
+      <button className="icon-button" type="button" title="Command palette (Ctrl+K)" aria-label="Open command palette" onClick={() => setCommandPaletteOpen(true)}>
+        <Search size={15} />
+      </button>
+      <button className="icon-button" type="button" title={themeTitle} aria-label="Switch color theme" onClick={toggleTheme}>
+        {uiTheme === "midnight" ? <Moon size={15} /> : <Flame size={15} />}
+      </button>
+    </div>
+  );
+
   return (
     <>
     {reviewDialog}
@@ -3883,15 +3896,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           <div>
             <div className="brand">OpenTabletop</div>
           </div>
-          <div className="rail-quick-actions">
-            {snapshot.session?.user && <button className="icon-button" type="button" aria-label={interfaceSounds.enabled ? "Mute interface sounds" : "Unmute interface sounds"} aria-pressed={interfaceSounds.enabled} onClick={toggleInterfaceSounds}><Music size={15} aria-hidden="true" /></button>}
-            <button className="icon-button" type="button" title="Command palette (Ctrl+K)" aria-label="Open command palette" onClick={() => setCommandPaletteOpen(true)}>
-              <Search size={15} />
-            </button>
-            <button className="icon-button" type="button" title={themeTitle} aria-label="Switch color theme" onClick={toggleTheme}>
-              {uiTheme === "midnight" ? <Moon size={15} /> : <Flame size={15} />}
-            </button>
-          </div>
+          {quickActions}
         </div>
         {blankCanvasDemoOpen && (
           <section className="demo-mode-banner" aria-label="Demo mode">
@@ -3972,24 +3977,26 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {desktopRelay?.lastError && <p className="desktop-host-error">{desktopRelay.lastError}</p>}
           </section>
         )}
-        {canUseAiAgent && (
-          <button ref={aiAgentToggleRef} className={aiAgentOpen ? "ai-agent-toggle active" : "ai-agent-toggle"} type="button" onClick={() => aiAgentOpen ? closeAiAgent() : openAiAgent()} aria-label="AI Agent" title="AI Agent" aria-expanded={aiAgentOpen}>
-            <Bot size={16} />
-            <span className="ai-agent-toggle-label ai-agent-toggle-label-full">AI Agent</span>
-            <span className="ai-agent-toggle-label ai-agent-toggle-label-compact" aria-hidden="true">
-              AI
-            </span>
-          </button>
-        )}
         {!blankCanvasDemoOpen && <RailUtilityButton label={canUpdateScenes ? "Soundboard" : "Table audio"} compact="Audio" icon={<Music size={16} />} open={audioSoundboardOpen}
           title={playback.muted ? "Audio muted on this device" : undefined} onClick={() => setAudioSoundboardOpen((open) => !open)} />}
-        {!blankCanvasDemoOpen && canPreviewPlayer && hasPermission("scene.update") && (
-          <TableDisplayControls campaignId={campaignId} viewerId={currentUserId} revision={snapshot} visible={showTableWorkspace && !playerPreview.open} />
-        )}
-        <CampaignCallControl key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} campaignId={campaignId} />
-        {liveMember && hasPermission("chat.read") && hasPermission("chat.write") && (
-          <NativeCallControl key={`native:${campaignId}:${currentUserId}:${sessionTransportEpoch}`} link={callLink} campaign={selectedCampaign?.name ?? "This table"} />
-        )}
+        <RailTools quickActions={quickActions}>
+          {canUseAiAgent && (
+            <button ref={aiAgentToggleRef} className={aiAgentOpen ? "ai-agent-toggle active" : "ai-agent-toggle"} type="button" onClick={() => aiAgentOpen ? closeAiAgent() : openAiAgent()} aria-label="AI Agent" title="AI Agent" aria-expanded={aiAgentOpen}>
+              <Bot size={16} />
+              <span className="ai-agent-toggle-label ai-agent-toggle-label-full">AI Agent</span>
+              <span className="ai-agent-toggle-label ai-agent-toggle-label-compact" aria-hidden="true">
+                AI
+              </span>
+            </button>
+          )}
+          {!blankCanvasDemoOpen && canPreviewPlayer && hasPermission("scene.update") && (
+            <TableDisplayControls campaignId={campaignId} viewerId={currentUserId} revision={snapshot} visible={showTableWorkspace && !playerPreview.open} />
+          )}
+          <CampaignCallControl key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} campaignId={campaignId} />
+          {liveMember && hasPermission("chat.read") && hasPermission("chat.write") && (
+            <NativeCallControl key={`native:${campaignId}:${currentUserId}:${sessionTransportEpoch}`} link={callLink} campaign={selectedCampaign?.name ?? "This table"} />
+          )}
+        </RailTools>
         {showTableWorkspace && <>
         <section className="party-rail" aria-label="Party">
           <div className="operator-heading">
