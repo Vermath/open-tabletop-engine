@@ -42,7 +42,7 @@ import { anchorScrollDelta, exceedsPanThreshold, scrollKeepingViewCentre, create
 import { TokenContextMenu, tokenContextMenuActions } from "./token-context-menu.js";
 import { DeferredPanel, LazyMovementPlanner } from "./deferred-panels.js";
 import { planningSeat } from "./movement-controls.js";
-import { finderZoom, TokenFinder } from "./token-finder.js";
+import { finderZoom, raiseStackedPiece, TokenFinder } from "./token-finder.js";
 import { BoardActions, useBoardDisclosure } from "./board-actions.js";
 import { Footprints } from "lucide-react";
 import { useInterfacePresence } from "./interface-presence.js";
@@ -339,6 +339,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const auraTokens = useMemo(() => orderedTokens.filter((token) => token.auras?.length), [orderedTokens]);
   const selectedTokenIdSet = useMemo(() => new Set(props.selectedTokenIds), [props.selectedTokenIds]);
   const selectedViewportToken = boardTokenById.get(props.selectedTokenId);
+  const stackTop = props.readOnly || props.visionPreviewLabel ? undefined : boardTokenById.get(planner ?? props.selectedTokenId);
+  const paintedTokens = useMemo(() => raiseStackedPiece(orderedTokens, stackTop), [orderedTokens, stackTop]);
   const [keyboardCursor, setKeyboardCursor] = useState<VisionPoint>(() => ({ x: Math.round(props.scene.width / 2), y: Math.round(props.scene.height / 2) }));
   const [keyboardGesture, setKeyboardGesture] = useState<KeyboardBoardGesture | null>(null);
   const [keyboardCursorVisible, setKeyboardCursorVisible] = useState(false);
@@ -1623,7 +1625,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
           />
         );
       })()}
-      {orderedTokens.map((token) => {
+      {paintedTokens.map((token) => {
         const position = tokenPosition(props.scene, renderedTokenFrame(token));
         const motion = tokenMotion?.includes(token.id) ? tokenMotion : undefined;
         const tokenImageAsset = token.imageAssetId ? tokenImageAssets.get(token.imageAssetId) : undefined;

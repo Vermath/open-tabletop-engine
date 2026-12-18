@@ -81,6 +81,11 @@ test("a tablet player can find a stacked token and move it with taps at overview
   await expect(piece).toBeFocused();
   await expect(piece).toHaveAttribute("aria-pressed", "true");
   await expect.poll(async () => (await piece.boundingBox())!.width).toBeGreaterThan(width * 1.5);
+  await reachable(piece, 32);
+  await page.keyboard.press("Shift+F10");
+  await expect(page.getByRole("menuitem", { name: "Plan move" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(piece).toBeFocused();
 
   const moves: TokenMoveBatchRequest[] = [];
   page.on("request", (event) => {

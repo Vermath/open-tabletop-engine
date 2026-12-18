@@ -37,6 +37,27 @@ export function compactTargets(tokens: Token[], pixel: number, gridSize: number)
   return false;
 }
 
+/** Raise the chosen piece through its own stack. Keep every other board
+ * position, hidden piece, layer and keyboard group in the same order. */
+export function raiseStackedPiece(tokens: Token[], chosen?: Token): Token[] {
+  if (!chosen || chosen.hidden) return tokens;
+  let slot = tokens.indexOf(chosen);
+  if (slot < 0) return tokens;
+  const center = tokenCenter(chosen);
+  let result = tokens;
+  for (let i = slot + 1; i < tokens.length; ++i) {
+    const other = tokens[i]!;
+    if (other.hidden || (other.layer ?? "player") !== (chosen.layer ?? "player")) continue;
+    const point = tokenCenter(other);
+    if (point.x !== center.x || point.y !== center.y) continue;
+    if (result === tokens) result = tokens.slice();
+    result[slot] = other;
+    result[i] = chosen;
+    slot = i;
+  }
+  return result;
+}
+
 /** Aim for a comfortable touch target without shrinking a view the user already enlarged. */
 export function finderZoom(scene: Pick<Scene, "gridSize">, token: Token, pixel: number, zoom: number) {
   const size = Math.min(token.width, token.height) * tokenVisualScaleFor(token, scene.gridSize);

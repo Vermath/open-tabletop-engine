@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { movementSteps } from "./movement-controls.js";
 import { boardArrowDelta } from "./scene-canvas.js";
-import { compactTargets, findableTokens, finderZoom, TokenPicker } from "./token-finder.js";
+import { compactTargets, findableTokens, finderZoom, raiseStackedPiece, TokenPicker } from "./token-finder.js";
 
 const state = seedState();
 const scene = { ...state.scenes[0]!, width: 800, height: 600, gridSize: 50 };
@@ -24,6 +24,16 @@ describe("finding and moving small tokens", () => {
     expect(compactTargets([token, other], 1, scene.gridSize)).toBe(true);
     expect(finderZoom(scene, token, 2, 1)).toBe(2.5);
     expect(finderZoom(scene, token, .3, 4)).toBe(4);
+  });
+
+  it("raises only the same stack without changing visibility, layers, other tabs or finder order", () => {
+    const under = { ...token, id: "map", layer: "map" as const };
+    const hidden = { ...token, id: "hidden", hidden: true };
+    const apart = { ...token, id: "apart", x: token.x + 10 };
+    const tokens = [under, token, apart, other, hidden, locked];
+    expect(raiseStackedPiece(tokens, token)).toEqual([under, other, apart, locked, hidden, token]);
+    expect(tokens).toEqual([under, token, apart, other, hidden, locked]);
+    for (const unaltered of [undefined, under, hidden, apart, locked]) expect(raiseStackedPiece(tokens, unaltered)).toBe(tokens);
   });
 
   it("uses the current seat's projected visible pieces, including a newer vision-only refresh", () => {
