@@ -1,6 +1,6 @@
 import type { Actor, Token } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
-import { actorForSelection, adversaryActorsForSceneBoard } from "./actor-rails";
+import { actorForSelection, actorRoster, rosterVitals } from "./actor-rails";
 
 function actor(input: Partial<Actor> & Pick<Actor, "id" | "name">): Actor {
   const { id, name, ...rest } = input;
@@ -102,13 +102,37 @@ describe("actor rails", () => {
       token({ id: "tok_ally", sceneId: "scn_current", name: "Friendly Ally", actorId: "act_ally", disposition: "friendly" })
     ];
 
-    expect(adversaryActorsForSceneBoard(actors, tokens, "scn_current").map((item) => item.name)).toEqual(["Scene Goblin", "Scene Bandit", "Hostile Guard"]);
+    expect(actorRoster(actors, tokens, "scn_current", []).adversaryActors.map((item) => item.name)).toEqual(["Scene Goblin", "Scene Bandit", "Hostile Guard"]);
+  });
+
+  it("uses only current board tokens for the roster, and keeps off-scene enemies out of the party", () => {
+    const heroes = [actor({ id: "hero", name: "Hero" }), actor({ id: "enemy", name: "Orc" })];
+    const pieces = [
+      token({ id: "other", actorId: "hero", sceneId: "elsewhere", name: "Old", imageAssetId: "old" }),
+      token({ id: "stone", actorId: "hero", sceneId: "here", name: "Statue", layer: "map" }),
+      token({ id: "current", actorId: "hero", sceneId: "here", name: "Hero", imageAssetId: "art" }),
+      token({ id: "orc", actorId: "enemy", sceneId: "elsewhere", name: "Orc", disposition: "hostile" }),
+    ];
+    const roster = actorRoster(heroes, pieces, "here", []);
+    expect(roster.placed.get("hero")?.imageAssetId).toBe("art");
+    expect(roster.partyActors).toEqual([heroes[0]]);
+    expect(roster.adversaryActors).toEqual([]);
+  });
+
+  it("limits health indicators to the owner, assigned controller or combat manager", () => {
+    const hero = actor({ id: "hero", name: "Val", ownerUserId: "owner", data: { hp: { current: 4, max: 12 } } });
+    const piece = token({ id: "piece", actorId: hero.id, name: "Val", sceneId: "here", ownerUserIds: ["controller"] });
+    for (const user of ["owner", "controller"]) expect(rosterVitals(hero, piece, user, false)?.ratio).toBe(1 / 3);
+    expect(rosterVitals(hero, piece, "viewer", false)).toBeUndefined();
+    expect(rosterVitals(hero, piece, "gm", true)).toEqual({ current: 4, max: 12, ratio: 1 / 3 });
+    expect(rosterVitals({ ...hero, data: {} }, piece, "gm", true)).toBeUndefined();
+    expect(rosterVitals({ ...hero, data: { hp: { current: 4, max: 0 } } }, piece, "gm", true)).toBeUndefined();
   });
 
   it("shows no adversaries when there is no selected scene", () => {
     const actors = [actor({ id: "act_goblin", name: "Scene Goblin", type: "monster" })];
     const tokens = [token({ id: "tok_goblin", sceneId: "scn_current", name: "Scene Goblin", actorId: "act_goblin", disposition: "hostile" })];
 
-    expect(adversaryActorsForSceneBoard(actors, tokens, undefined)).toEqual([]);
+    expect(actorRoster(actors, tokens, undefined, []).adversaryActors).toEqual([]);
   });
 });

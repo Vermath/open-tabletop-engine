@@ -15888,7 +15888,22 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
 .party-rail .operator-heading > span { color: var(--muted); font-size: var(--type-small); }
 .party-rail .operator-heading .icon-button { width: 28px; min-width: 28px; height: 28px; min-height: 28px; border: 0; background: transparent; }
 .party-list { gap: 3px; }
-.party-row { grid-template-columns: 30px minmax(0, 1fr); gap: 9px; min-height: 44px; padding: 6px 7px; border: 0; }
+.party-row { grid-template-columns: 34px minmax(0, 1fr) auto; gap: 9px; min-height: 46px; padding: 6px 7px; border: 0; }
+.party-row .party-label { min-width: 0; }
+.party-row .party-avatar { position: relative; width: 32px; height: 32px; }
+.party-row .party-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; background: var(--surface-2); object-fit: cover; border-radius: 50%; }
+.party-row .party-health {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: conic-gradient(var(--health-color, var(--green)) var(--health), var(--line) 0);
+  mask: radial-gradient(closest-side, transparent calc(100% - 2px), black calc(100% - 1px));
+}
+.party-row .party-health[data-low] { --health-color: var(--red); }
+.party-row[draggable="true"] { cursor: grab; }
+.party-row[draggable="true"]:active { cursor: grabbing; }
+.party-row[draggable="true"] > svg { color: var(--muted); }
+.party-row > svg.party-turn { color: var(--accent-strong); }
 .party-row:hover { transform: none; }
 .party-row.selected { background: var(--accent-soft); }
 .party-avatar { width: 30px; height: 30px; font-size: var(--type-small); font-family: var(--font-sans); background: var(--surface-2); }

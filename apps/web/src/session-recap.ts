@@ -1,6 +1,6 @@
 import type { Visibility } from "@open-tabletop/core";
 import type { CampaignSessionInfo, Snapshot } from "./api.js";
-import { isAdversaryActor } from "./actor-rails.js";
+import { campaignParty } from "./actor-rails.js";
 import { keptD20s, partialRecapHistory, recapChat, recapRolls, recapRollText } from "./session-recap-sources.js";
 import { formatDateTime, formatNumber, numericValue, recordValue } from "./sheet-format.js";
 
@@ -88,7 +88,7 @@ export function generateSessionRecapBody(snapshot: SessionRecapSnapshot, windowS
     sections.push(["## Combat", ...combatLines].join("\n"));
   }
 
-  const partyActors = visibility !== "gm_only" ? [] : snapshot.actors.filter((actor) => !isAdversaryActor(actor, snapshot.tokens));
+  const partyActors = visibility !== "gm_only" ? [] : campaignParty(snapshot.actors, snapshot.tokens);
   if (partyActors.length > 0) {
     const partyLines = partyActors.map((actor) => {
       const hp = recordValue(actor.data.hp);

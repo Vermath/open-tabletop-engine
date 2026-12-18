@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+const rosterSource = readFileSync(resolve(__dirname, "actor-rail-list.tsx"), "utf8");
 const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8");
 const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
 const recordsSource = readFileSync(resolve(__dirname, "use-actor-records.ts"), "utf8");
@@ -19,8 +20,9 @@ describe("loot flow", () => {
 
   it("lets party and adversary rail rows accept item drops", () => {
     expect(tokenDragSource).toContain("itemDropMime");
-    expect(appSource).toContain("onDrop={(event) => giveDroppedItemToActor(event, actor)}");
-    expect(appSource).toContain("partyDropTargetActorId");
+    expect(appSource.match(/<ActorRailList /g)).toHaveLength(2);
+    expect(rosterSource).toContain("onDrop={(event) => giveDroppedItemToActor(event, actor)}");
+    expect(rosterSource).toContain("partyDropTargetActorId");
   });
 
   it("provides a give-to fallback per loadout item", () => {

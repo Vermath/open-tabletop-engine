@@ -1,4 +1,4 @@
-import type { Item, Token, TokenLayer } from "@open-tabletop/core";
+import type { Actor, Item, Token, TokenLayer } from "@open-tabletop/core";
 
 
 export interface TokenDropPayload {
@@ -23,6 +23,11 @@ export function writeTokenDropData(dataTransfer: DataTransfer, payload: TokenDro
   dataTransfer.setData("text/plain", payload.name);
 }
 
+
+export function startActorDrag(data: DataTransfer, actor: Actor, preview?: string, imageAssetId?: string) {
+  writeTokenDropData(data, { type: "actor", id: actor.id, actorId: actor.id, name: actor.name, disposition: "friendly", imageAssetId });
+  setTokenDropPreview(data, actor.name, preview);
+}
 
 export function setTokenDropPreview(dataTransfer: DataTransfer, label: string, imageUrl?: string): void {
   const preview = document.createElement("div");

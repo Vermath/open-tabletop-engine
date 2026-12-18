@@ -32,7 +32,7 @@ test("character and journal links restore the inspector and support manual copy 
   await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
   await tableSeat(page, "gm");
   const origin = new URL(page.url()).origin;
-  await page.getByRole("region", { name: "Party" }).getByRole("button", { name: "VA Valen Ash Fighter", exact: true }).click();
+  await page.getByRole("region", { name: "Party" }).getByRole("button", { name: "Valen Ash Fighter", exact: true }).click();
   await expect(page).toHaveURL(/\/actor\/act_valen$/);
   await page.getByRole("button", { name: "Copy character link", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Copy character link" });

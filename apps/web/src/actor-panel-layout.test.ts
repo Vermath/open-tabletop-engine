@@ -20,7 +20,7 @@ describe("actor panel layout", () => {
 
   it("keeps party and adversary rails separate and scrollable", () => {
     expect(appSource).toContain('aria-label="Adversaries"');
-    expect(appSource).toContain("isAdversaryActor");
+    expect(appSource).toContain("actorRoster(snapshot.actors, snapshot.tokens");
     expect(stylesSource).toContain(".party-rail.adversary-rail");
     expect(stylesSource).toContain("max-height: min(34svh, 320px);");
     expect(stylesSource).toContain("overflow: auto;");

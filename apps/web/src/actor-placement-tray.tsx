@@ -2,7 +2,7 @@ import type { Actor } from "@open-tabletop/core";
 import { Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatNumber } from "./sheet-format.js";
-import { setTokenDropPreview, writeTokenDropData } from "./token-drag.js";
+import { startActorDrag } from "./token-drag.js";
 
 export function filterActorPlacementActors(actors: Actor[], search: string): Actor[] {
   const normalizedSearch = search.trim().toLocaleLowerCase();
@@ -51,10 +51,7 @@ export function ActorPlacementTray({
             title={canCreateToken ? "Click to place in the party staging area, or drag to an exact board position" : "Requires token.create"}
             disabled={!canCreateToken}
             onClick={() => onPlaceActor(actor)}
-            onDragStart={(event) => {
-              writeTokenDropData(event.dataTransfer, { type: "actor", id: actor.id, actorId: actor.id, name: actor.name, disposition: "friendly" });
-              setTokenDropPreview(event.dataTransfer, actor.name);
-            }}
+            onDragStart={(event) => startActorDrag(event.dataTransfer, actor)}
           >
             <Users size={14} />
             <span>{actor.name}</span>

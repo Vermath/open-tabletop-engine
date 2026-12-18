@@ -1,7 +1,7 @@
 import type { Actor, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, DiceRoll, PermissionName, Scene, Token, Dnd5eSrdCombatantSyncMutationResult, DndRulesMutationUndoDescriptor } from "@open-tabletop/core";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ApiError, apiDelete, apiPatch, apiPost } from "./api.js";
-import { isAdversaryActor } from "./actor-rails.js";
+import { campaignParty } from "./actor-rails.js";
 import { combatRosterPatch, nextCombatTurnPosition } from "./combat-panel.js";
 import { recordLegendaryActionSpend } from "./legendary-action-client.js";
 import { combatTurnAdvanceRetryIsSafe, staleWriteCurrentCombat } from "./combat-conflict.js";
@@ -277,7 +277,7 @@ export function useCombatSession(options: CombatSessionOptions) {
     const current = snapshotRef.current;
     const combat = current.combats.find((candidate) => candidate.active);
     if (!combat) throw new Error("Start combat before recording encounter rewards");
-    const party = current.actors.filter((actor) => !isAdversaryActor(actor, current.tokens));
+    const party = campaignParty(current.actors, current.tokens);
     const awardsCurrency = (input.totalXp ?? 0) > 0 || (input.totalGp ?? 0) > 0;
     if (awardsCurrency && party.length === 0) throw new Error("No party actors to award rewards");
     const actorRevisions = party.map((actor): [string, string] => [actor.id, actor.updatedAt]);

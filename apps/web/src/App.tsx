@@ -43,7 +43,8 @@ import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, u
 import type { UniversalVttImportResult } from "./api.js";
 import { LazyUniversalVttImportPanel } from "./deferred-panels.js";
 import { ApiError, apiAnalyzePdfContentImport, apiChatExport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
-import { actorForSelection, adversaryActorsForSceneBoard, isAdversaryActor } from "./actor-rails.js";
+import { actorForSelection, actorRoster, campaignParty } from "./actor-rails.js";
+import { ActorRailList } from "./actor-rail-list.js";
 import { assetThumbnailUrl } from "./api.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
 import { applyActiveSceneIdentity, applyAuthoritativeScene } from "./active-scene-state.js";
@@ -112,7 +113,7 @@ import { usePlayerPreview } from "./player-preview.js";
 import { PlayerPreviewPanel } from "./player-preview-panel.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
 import { actorHitPoints, actorSaveFormula, adjustedTemplateDamage, appendActorCondition } from "./actor-sheet-data.js";
-import { actorRailSubtitle, downloadBlob, errorMessage, formatNumber, formatStorageBytes, recordValue, slugId, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
+import { downloadBlob, errorMessage, formatNumber, formatStorageBytes, recordValue, slugId, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
 import { setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { isStaleWriteError, sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -500,8 +501,9 @@ export function App() {
   useLayoutEffect(() => { sceneDraftDirtyRef.current = hasUnsavedSceneDraft; }, [hasUnsavedSceneDraft]);
   const activeSystemId = snapshot.systems.find((system) => system.active)?.id ?? selectedCampaign?.defaultSystemId;
   const selectedActor = actorForSelection(snapshot.actors, selectedActorId, selectedToken, activeSystemId);
-  const adversaryActors = adversaryActorsForSceneBoard(snapshot.actors, snapshot.tokens, selectedScene?.id);
-  const partyActors = snapshot.actors.filter((actor) => !isAdversaryActor(actor, snapshot.tokens));
+  const roster = useMemo(() => actorRoster(snapshot.actors, snapshot.tokens, selectedScene?.id, snapshot.assets),
+    [snapshot.actors, snapshot.tokens, selectedScene?.id, snapshot.assets]);
+  const { partyActors, adversaryActors } = roster;
   const {
     journalLinkTargets, applyJournalToSnapshot, createJournal, updateJournal, deleteJournal, reviewJournalCanon, generateSessionRecap
   } = useJournalActions({
@@ -1398,14 +1400,12 @@ export function App() {
     nextLevelXp: xpProgress?.nextLevelXp, setLastDndRulesUndo, setStatus, reportError,
     onDeleted: (nextActorId) => selectSingleToken("", nextActorId)
   });
-  const {
-    updateItemData, changeActorAttunement, assignItemToActor, partyDropTargetActorId,
-    handleRailItemDragOver, handleRailItemDragLeave, giveDroppedItemToActor
-  } = useInventoryActions({
+  const inventory = useInventoryActions({
     snapshot, snapshotRef, selectedActor, canUpdateSelectedActor, hasPermission,
     runWorkspaceBoundAction, records: actorRecords, setStatus, reportError
   });
 
+  const { updateItemData, changeActorAttunement, assignItemToActor } = inventory;
   const outbox = useTableOutbox({
     campaignId, userId: currentUserId, epoch: sessionTransportEpoch, setStatus,
     ready: snapshotReady && !blankCanvasDemoOpen && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId,
@@ -3983,14 +3983,23 @@ export function App() {
     }
   };
   const campaignSystemName = snapshot.systems.find((system) => system.id === selectedCampaign?.defaultSystemId)?.name ?? selectedCampaign?.defaultSystemId ?? "No system";
-  const workspaceEyebrow = workspaceMode === "ai" ? "AI Studio" : workspaceMode === "prep" ? ["Prep", selectedScene?.name].filter(Boolean).join(" · ") : workspaceMode === "manage" ? manageWorkspaceEyebrow : campaignSystemName;
-  const workspaceHeading = workspaceMode === "manage" ? (visibleManageCategories.find((category) => category.id === activeManageCategory)?.label ?? manageWorkspaceHeading) : workspaceMode === "live" ? (selectedScene?.name ?? "Your live table") : workspaceMode === "prep" ? inspectorPanelNames[tab] : "AI Studio";
   const showTableWorkspace = workspaceMode === "live" || workspaceMode === "prep";
   const contentWorkspace = workspaceMode === "prep" && ["sessions", "worlds", "handouts", "journal", "memory", "search", "compendium", "plugins"].includes(tab);
   const phonePanel = liveLayout.panelOnly && workspaceModeOptions.length === 2 && inspectorVisible;
   const sceneWorkspaceHidden = showTableWorkspace && ((contentWorkspace && !prepScenePreview) || shortPhone || phonePanel) && inspectorVisible;
   const showSceneTabs = workspaceMode !== "manage" && !sceneWorkspaceHidden;
   const showScenePrepControls = workspaceMode === "prep" && !sceneWorkspaceHidden;
+  const prepOnMap = workspaceMode === "prep" && !sceneWorkspaceHidden && selectedScene;
+  const workspaceEyebrow = workspaceMode === "ai" ? "AI Studio" : workspaceMode === "manage" ? manageWorkspaceEyebrow
+    : workspaceMode === "prep" ? ["Prep", prepOnMap ? inspectorVisible && inspectorPanelNames[tab] : selectedScene?.name].filter(Boolean).join(" · ") : campaignSystemName;
+  const workspaceHeading = workspaceMode === "manage" ? (visibleManageCategories.find((category) => category.id === activeManageCategory)?.label ?? manageWorkspaceHeading)
+    : workspaceMode === "ai" ? "AI Studio" : workspaceMode === "live" ? selectedScene?.name ?? "Your live table"
+    : prepOnMap ? prepOnMap.name : inspectorPanelNames[tab];
+  const rosterControls = {
+    roster, inventory, selectActor, selectedId: selectedActor?.id, turnActorId: currentTurnCombatant?.actorId, viewerId: currentUserId,
+    manageCombat: hasPermission("combat.manage"),
+    allowPlacement: Boolean(selectedScene && !sceneWorkspaceHidden && !playerPreview.open && !gridCalibrationOpen && !annotationTool && !fogBrushMode && hasPermission("token.create")),
+  };
   const geometryScope = currentUserId + ":" + selectedScene?.id;
   const canEditGeometry = hasPermission("scene.update") && !playerPreview.open;
   const showGeometry = canEditGeometry && geometryPreference?.scope === geometryScope ? geometryPreference.shown : undefined;
@@ -4235,63 +4244,25 @@ export function App() {
               <span>{formatNumber(partyActors.length)} actors</span>
             )}
           </div>
-          <div className="party-list">
-            {partyActors.map((actor) => (
-              <button
-                className={`${actor.id === selectedActor?.id ? "party-row selected" : "party-row"}${partyDropTargetActorId === actor.id ? " drop-target" : ""}`}
-                key={actor.id}
-                type="button"
-                onDragEnter={(event) => handleRailItemDragOver(event, actor)}
-                onDragOver={(event) => handleRailItemDragOver(event, actor)}
-                onDragLeave={(event) => handleRailItemDragLeave(event, actor)}
-                onDrop={(event) => giveDroppedItemToActor(event, actor)}
-                onClick={() => selectActor(actor.id)}
-              >
-                <span className="party-avatar">{actor.name.slice(0, 2).toUpperCase()}</span>
-                <span>
-                  <strong>{actor.name}</strong>
-                  <small>{actorRailSubtitle(actor)}</small>
-                </span>
-              </button>
-            ))}
-            {partyActors.length === 0 && (
-              <div className="party-empty-state">
-                <p className="account-summary">No party actors yet.</p>
-                {hasPermission("actor.create") && (
-                  <button className="ghost-button small" type="button" aria-label="Open character creator from party rail" onClick={() => void openCharacterCreator()}>
-                    <UserPlus size={14} /> Open character creator
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
+          <ActorRailList {...rosterControls}>
+            <div className="party-empty-state">
+              <p className="account-summary">No party actors yet.</p>
+              {hasPermission("actor.create") && (
+                <button className="ghost-button small" type="button" aria-label="Open character creator from party rail" onClick={() => void openCharacterCreator()}>
+                  <UserPlus size={14} /> Open character creator
+                </button>
+              )}
+            </div>
+          </ActorRailList>
         </section>
         <section className="party-rail adversary-rail" aria-label="Adversaries">
           <div className="operator-heading">
             <div className="section-title">Adversaries</div>
             <span>{formatNumber(adversaryActors.length)} actors</span>
           </div>
-          <div className="party-list">
-            {adversaryActors.map((actor) => (
-              <button
-                className={`${actor.id === selectedActor?.id ? "party-row selected adversary" : "party-row adversary"}${partyDropTargetActorId === actor.id ? " drop-target" : ""}`}
-                key={actor.id}
-                type="button"
-                onDragEnter={(event) => handleRailItemDragOver(event, actor)}
-                onDragOver={(event) => handleRailItemDragOver(event, actor)}
-                onDragLeave={(event) => handleRailItemDragLeave(event, actor)}
-                onDrop={(event) => giveDroppedItemToActor(event, actor)}
-                onClick={() => selectActor(actor.id)}
-              >
-                <span className="party-avatar adversary-avatar">{actor.name.slice(0, 2).toUpperCase()}</span>
-                <span>
-                  <strong>{actor.name}</strong>
-                  <small>{actorRailSubtitle(actor)}</small>
-                </span>
-              </button>
-            ))}
-            {adversaryActors.length === 0 && <EmptyState icon={<Swords size={17} />} text={hasPermission("actor.create") ? "No adversaries yet." : "No visible adversaries."} action={hasPermission("actor.create") ? { label: "Add from compendium", run: () => selectInspectorTab("compendium") } : undefined} />}
-          </div>
+          <ActorRailList {...rosterControls} adversaries>
+            <EmptyState icon={<Swords size={17} />} text={hasPermission("actor.create") ? "No adversaries yet." : "No visible adversaries."} action={hasPermission("actor.create") ? { label: "Add from compendium", run: () => selectInspectorTab("compendium") } : undefined} />
+          </ActorRailList>
         </section>
         </>}
         <section className="rail-admin" hidden={workspaceMode !== "manage"} aria-label="Manage workspace panel">
@@ -4432,7 +4403,7 @@ export function App() {
                   <Swords size={14} /> Encounters
                 </button>
               )}
-              <ScenePartyPlacementControl scene={selectedScene} partyActors={partyActors} tokens={snapshot.tokens} canCreateToken={hasPermission("token.create")} busy={campaignAction.operation?.kind === "pending"} onPlaceMissingParty={(placementAttemptId) => { if (!selectedScene) return; showScene(); const current = snapshotRef.current; const targetScene = current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene; void campaignAction.runAction(`Place missing party on ${targetScene.name}`, () => runWorkspaceBoundAction((request) => placeMissingPartyTokens({ scene: targetScene, partyActors: current.actors.filter((actor) => !isAdversaryActor(actor, current.tokens)), tokens: current.tokens, placementAttemptId, createToken: (options) => createToken(options, request) }), ({ placed, sceneName }) => setStatus(placed === 0 ? `Every party actor already has a token on ${sceneName}` : `Placed ${placed} missing party ${placed === 1 ? "token" : "tokens"} on ${sceneName}`))); }} />
+              <ScenePartyPlacementControl scene={selectedScene} partyActors={partyActors} tokens={snapshot.tokens} canCreateToken={hasPermission("token.create")} busy={campaignAction.operation?.kind === "pending"} onPlaceMissingParty={(placementAttemptId) => { if (!selectedScene) return; showScene(); const current = snapshotRef.current; const targetScene = current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene; void campaignAction.runAction(`Place missing party on ${targetScene.name}`, () => runWorkspaceBoundAction((request) => placeMissingPartyTokens({ scene: targetScene, partyActors: campaignParty(current.actors, current.tokens), tokens: current.tokens, placementAttemptId, createToken: (options) => createToken(options, request) }), ({ placed, sceneName }) => setStatus(placed === 0 ? `Every party actor already has a token on ${sceneName}` : `Placed ${placed} missing party ${placed === 1 ? "token" : "tokens"} on ${sceneName}`))); }} />
               {selectedScene && selectedScene.gridType !== "gridless" && hasPermission("scene.update") && (
                 <button className={gridCalibrationOpen ? "ghost-button active" : "ghost-button"} type="button" aria-expanded={gridCalibrationOpen} onClick={() => { const next = !gridCalibrationOpen; setGridCalibrationOpen(next); setGridCalibrationPoints([]); if (next) { showScene(); setFogBrushMode(null); setAnnotationTool(null); setAnnotationPanelOpen(false); } }}>
                   <Crosshair size={14} /> Calibrate grid

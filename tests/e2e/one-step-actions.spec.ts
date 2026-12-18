@@ -10,7 +10,7 @@ async function openValenActions(page: Page) {
   await expect(page.locator(".scene-board")).toBeVisible();
   await page.locator("#inspector-tab-actors").click();
   // Exact name: an earlier test in a full run leaves a "Valen Ash Copy" beside the seeded character.
-  await page.getByRole("region", { name: "Party" }).getByRole("button", { name: "VA Valen Ash Fighter", exact: true }).click();
+  await page.getByRole("region", { name: "Party" }).getByRole("button", { name: "Valen Ash Fighter", exact: true }).click();
   await expect(page.locator(".inspector").getByRole("heading", { name: "Valen Ash" })).toBeVisible();
   await page.getByRole("tab", { name: "Actions" }).click();
   const sheet = page.getByRole("region", { name: "Actor action sheet" });
