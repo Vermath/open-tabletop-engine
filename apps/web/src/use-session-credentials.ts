@@ -5,8 +5,8 @@ import { SessionCredentialCommitQueue } from "./session-credential-commit.js";
 
 /** Serialize credential activation across sign-in, invitations and password changes. */
 export function useSessionCredentials() {
-  const [sessionToken, setSessionToken] = useState(getSessionToken());
-  const [sessionTransportEpoch, setSessionTransportEpoch] = useState(getSessionTransportEpoch());
+  const [sessionToken, setSessionToken] = useState(getSessionToken);
+  const [sessionTransportEpoch, setSessionTransportEpoch] = useState(getSessionTransportEpoch);
   function syncSessionTransportState() {
     setSessionToken(getSessionToken());
     setSessionTransportEpoch(getSessionTransportEpoch());

@@ -24,8 +24,7 @@ import { useCampaignSettings } from "./use-campaign-settings.js";
 import { useCampaignSetup } from "./use-campaign-setup.js";
 import { useCampaignPeople } from "./use-campaign-people.js";
 import { useAccountSettings } from "./use-account-settings.js";
-import { useSessionCredentials } from "./use-session-credentials.js";
-import { useSessionEntry } from "./use-session-entry.js";
+import { apiOfflineStatus, type SessionEntry, type SessionLaunch } from "./use-session-entry.js";
 import { useCampaignArchives } from "./use-campaign-archives.js";
 import { useWorkspaceAdmin } from "./use-workspace-admin.js";
 import { useWorkspaceRequests } from "./use-workspace-requests.js";
@@ -261,7 +260,7 @@ function initialAiAgentPanelPosition(): FloatingPanelPosition {
   };
 }
 
-export function App() {
+export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLaunch }) {
   boardRenderCounts.app += 1;
   const sceneMapPreparation = useSceneMapPreparation();
   const [snapshot, setSnapshot] = useState<Snapshot>({
@@ -300,17 +299,17 @@ export function App() {
     characterTemplates: []
   });
   const [currentUserId, setCurrentUserId] = useState(getSessionUserId());
-  const credentials = useSessionCredentials();
+  const { credentials, status, setStatus } = entry;
   const {
     sessionToken, setSessionToken, sessionTransportEpoch, syncSessionTransportState,
     sessionSwitchSeqRef, sessionSwitchAbortRef, sessionCredentialCommitQueueRef,
     invalidatePendingSessionSwitch, commitDeferredCredential
   } = credentials;
   const [snapshotReady, setSnapshotReady] = useState(false);
-  const [campaignId, setCampaignId] = useState(() => initialStoredId("otte:selectedCampaignId", "camp_demo"));
+  const [campaignId, setCampaignId] = useState(() => launch.campaignId ?? initialStoredId("otte:selectedCampaignId", "camp_demo"));
   const [sceneSwitchTarget, setSceneSwitchTarget] = useState("");
   const sceneSwitchRef = useRef<{ sceneId: string; worldId?: string }>(undefined);
-  const [sceneId, setSceneId] = useState(() => initialStoredId("otte:selectedSceneId", "scn_vault_entry"));
+  const [sceneId, setSceneId] = useState(() => launch.sceneId ?? initialStoredId("otte:selectedSceneId", "scn_vault_entry"));
   const monsterPlacementAttempts = useRef<PlacementAttempts>(new Map());
   const [gridCalibrationOpen, setGridCalibrationOpen] = useState(false);
   const [gridCalibrationPoints, setGridCalibrationPoints] = useState<VisionPoint[]>([]);
@@ -330,7 +329,6 @@ export function App() {
   const [manageCategory, setManageCategory] = useState<ManageCategoryId>("campaign");
   const [characterTransferRevision, setCharacterTransferRevision] = useState(0);
   const [characterTransferPendingCount, setCharacterTransferPendingCount] = useState(0);
-  const [status, setStatus] = useState("Loading campaign");
   const notifications = useStatusToasts({ status, setStatus, ready: snapshotReady, suppressedStatus: blankCanvasDemoNotice });
   const { toasts, pushToast, dismissToast, dismissActionableToasts, setQuietStatus, reportError } = notifications;
   const campaignAction = useRetryableAction(`${campaignId}:${currentUserId}`);
@@ -1051,7 +1049,7 @@ export function App() {
   });
 
   const {
-    newCampaignSystemId, isCreatingCampaignSetup, campaignSetupRecoveryPending,
+    isCreatingCampaignSetup, campaignSetupRecoveryPending,
     blockCampaignSetupNavigation, invalidateCampaignSetupProgress, resetCampaignSetupDraft,
     leaveCampaignSetup, renderCampaignSetup
   } = useCampaignSetup({
@@ -1149,11 +1147,43 @@ export function App() {
 
   const {
     authRequired, setAuthRequired, setAuthMode, setAuthStatus, setBootstrapRequired, publicRegistration,
-    ssoEnabled, startSso, cancelInviteAcceptance, renderSessionEntry, renderJoinDrawer
-  } = useSessionEntry({
-    credentials, requests, campaignId, sceneId, newCampaignSystemId, blankCanvasDemoOpen,
-    setStatus, setSnapshotReady, refresh, selectWorkspaceContext, resetWorkspaceNavigation, requireInteractiveSignIn
-  });
+    ssoEnabled, startSso, cancelInviteAcceptance, screen: sessionEntry, renderJoinDrawer
+  } = entry;
+
+  // A single transition for sign-in, invitation, recovery and returning players.
+  // Live scene and identity changes go through the normal workspace selectors.
+  useLayoutEffect(() => {
+    if (launch.kind === "blank") {
+      startBlankCanvasDemo();
+      return;
+    }
+    const nextCampaign = launch.campaignId ?? campaignId;
+    const nextScene = launch.sceneId ?? sceneId;
+    const userId = getSessionUserId();
+    if (launch.kind !== "restore") {
+      setSnapshotReady(false);
+      if (launch.kind === "bootstrap") resetWorkspaceNavigation("prep", "content");
+      else resetWorkspaceNavigation();
+      if (launch.kind === "demo") {
+        setStatelessDemoApiMode(false);
+        setBlankCanvasDemoOpen(false);
+        restoreSeededSelection();
+      }
+    }
+    selectWorkspaceContext(nextCampaign, nextScene, userId);
+    let cancelled = false;
+    void refresh(nextCampaign, nextScene).catch((error) => {
+      if (cancelled || !workspaceRequestIsCurrent(nextCampaign, userId)) return;
+      if (isSessionAuthError(error)) {
+        requireInteractiveSignIn(publicRegistration ? "Session expired - sign in again to continue." : "Session expired - use an invite link or sign in to continue.");
+        return;
+      }
+      const message = errorMessage(error);
+      if (launch.kind === "restore") setStatus(apiOfflineStatus(message));
+      else setStatus(`Campaign load failed: ${message}`);
+    });
+    return () => { cancelled = true; };
+  }, [launch]);
 
   useEffect(() => {
     if (!desktopAvailable || !window.otteDesktop) return;
@@ -1572,8 +1602,6 @@ export function App() {
   }
 
   function startBlankCanvasDemo() {
-    cancelInviteAcceptance();
-    sessionCredentialCommitQueueRef.current.invalidate();
     revokeBlankCanvasAssetUrls();
     const snapshot = createBlankCanvasDemoSnapshot();
     blankCanvasDemoIdRef.current = 0;
@@ -1624,30 +1652,6 @@ export function App() {
     setAiAgentMessages(initialAiAgentMessages(aiAgentHistoryStorageKey(restoredCampaignId, restoredUserId)));
     setStatus("Sign in required");
     setAuthStatus(publicRegistration ? "" : "Sign in or use an invite link to join the beta");
-  }
-
-  async function startDemoGmSession() {
-    cancelInviteAcceptance();
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await loginSession("usr_demo_gm", { persist: false });
-    const committed = await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      setStatelessDemoApiMode(false);
-      setBlankCanvasDemoOpen(false);
-      resetWorkspaceNavigation();
-      selectWorkspaceContext("camp_demo", "scn_vault_entry", login.user.id);
-      setAuthRequired(false);
-      setAuthStatus("Seeded demo signed in");
-      setSnapshotReady(false);
-      restoreSeededSelection();
-      setStatus("Seeded demo signed in");
-    });
-    if (!committed) return;
-    try {
-      await refresh("camp_demo");
-    } catch (error) {
-      setStatus(`Campaign load failed: ${errorMessage(error)}`);
-      throw error;
-    }
   }
 
   async function submitLogout() {
@@ -3734,7 +3738,6 @@ export function App() {
     await refresh(campaignId, sceneId);
   }
 
-  const sessionEntry = renderSessionEntry({ startBlankCanvasDemo, startDemoGmSession });
   const { selectedJournalId, selectJournal } = useWorkspaceHistory({
     ready: snapshotReady && !sessionEntry && !blankCanvasDemoOpen, signedOut: authRequired && !blankCanvasDemoOpen,
     snapshot, currentUserId, campaignId, workspace: workspaceMode, sceneId: selectedScene?.id ?? "", sceneSwitchTarget,

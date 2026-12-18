@@ -654,7 +654,7 @@ describe("desktop layout regressions", () => {
   it("shows an actionable offline startup state instead of a stale loading headline", () => {
     expect(sessionEntrySource).toContain("function apiOfflineStatus(detail?: unknown): string");
     expect(sessionEntrySource).toContain('const suffix = message ? `: ${message}` : "";');
-    expect(sessionEntrySource).toContain("setStatus(apiOfflineStatus(message));");
+    expect(appSource).toContain("setStatus(apiOfflineStatus(message));");
     expect(sessionEntrySource).toContain("setStatus(apiOfflineStatus(error));");
     const startup = readFileSync(resolve(__dirname, "workspace-states.tsx"), "utf8");
     expect(appSource).toContain("<WorkspaceLoading status={status} />");

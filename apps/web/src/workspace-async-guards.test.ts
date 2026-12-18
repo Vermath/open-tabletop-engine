@@ -174,9 +174,11 @@ describe("workspace-bound async operations", () => {
     expect(appSource).toContain("if (!login || !requestIsCurrent()) return;");
     const switchBody = appSource.slice(appSource.indexOf("async function switchSession"), appSource.indexOf("function nextBlankCanvasDemoId"));
     expect(switchBody).toContain("commitDeferredCredential(login, credentialTicket, requestIsCurrent");
-    const demoBody = appSource.slice(appSource.indexOf("async function startDemoGmSession"), appSource.indexOf("async function submitLogout"));
+    const demoBody = sessionEntrySource.slice(sessionEntrySource.indexOf("async function startDemoGmSession"), sessionEntrySource.indexOf("function startBlankCanvasDemo"));
     expect(demoBody).toContain('loginSession("usr_demo_gm", { persist: false })');
-    expect(demoBody.indexOf("commitDeferredCredential(login")).toBeLessThan(demoBody.indexOf("setBlankCanvasDemoOpen(false)"));
+    expect(demoBody.indexOf("commitDeferredCredential(login")).toBeGreaterThan(0);
+    expect(demoBody.indexOf("commitDeferredCredential(login")).toBeLessThan(demoBody.indexOf('setLaunch({ kind: "demo"'));
+    expect(appSource).toContain('if (launch.kind === "demo")');
   });
 
   it("invalidates pending credential work on logout and identity changes", () => {
@@ -209,7 +211,7 @@ describe("workspace-bound async operations", () => {
   it("commits an accepted invite session before loading the invited campaign", () => {
     const body = sessionEntrySource.slice(sessionEntrySource.indexOf("async function acceptInvite()"), sessionEntrySource.indexOf("function renderSessionEntry"));
     expect(body.indexOf("await commitDeferredCredential(result")).toBeGreaterThanOrEqual(0);
-    expect(body.indexOf("await commitDeferredCredential(result")).toBeLessThan(body.indexOf('await refresh(result.campaign.id, "")'));
+    expect(body.indexOf("await commitDeferredCredential(result")).toBeLessThan(body.indexOf('setLaunch({ kind: "invite", campaignId: result.campaign.id, sceneId: "" })'));
   });
 
   it("clears account secrets and scopes MFA completions to the active session", () => {

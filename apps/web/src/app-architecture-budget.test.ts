@@ -14,8 +14,6 @@ const workspaceModules = [
   ["use-workspace-requests.ts", "useWorkspaceRequests"],
   ["use-workspace-admin.tsx", "useWorkspaceAdmin"],
   ["use-campaign-archives.tsx", "useCampaignArchives"],
-  ["use-session-credentials.ts", "useSessionCredentials"],
-  ["use-session-entry.tsx", "useSessionEntry"],
   ["use-account-settings.tsx", "useAccountSettings"],
   ["use-campaign-people.tsx", "useCampaignPeople"],
   ["use-campaign-setup.tsx", "useCampaignSetup"],
@@ -46,6 +44,17 @@ const workspaceModules = [
 describe("App shell architecture budget", () => {
   it("keeps the application shell below the decomposition budget", () => {
     expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(5_266);
+  });
+
+  it("keeps entry and authentication independent of the live tabletop", () => {
+    const root = source("session-root.tsx");
+    expect(root).toContain('() => import("./App.js")');
+    expect(root).toContain("useSessionEntry()");
+    expect(source("main.tsx")).toContain("<SessionRoot />");
+    expect(source("use-session-entry.tsx")).toContain("useSessionCredentials()");
+    for (const file of ["main.tsx", "session-root.tsx", "use-session-entry.tsx", "use-session-credentials.ts"]) {
+      expect(source(file)).not.toMatch(/from ["']\.\/(?:App|scene-canvas|use-workspace-requests)(?:\.js)?["']/);
+    }
   });
 
   it.each(workspaceModules)("keeps %s independent of the shell", (file, entry) => {

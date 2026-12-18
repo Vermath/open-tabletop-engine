@@ -1,19 +1,16 @@
 import { Check, ChevronLeft, ChevronRight, Dices, KeyRound, LockKeyhole, Mail, Map as MapIcon, Send, Shield, UserPlus, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { acceptInviteSession, ApiError, bootstrapOwnerSession, confirmPasswordResetSession, consumeSsoRedirect, getSessionToken, loadBootstrapStatus, loadOidcConfig, loginPasswordSession, registerSession, requestPasswordReset, startOidcLogin } from "./api.js";
+import { acceptInviteSession, ApiError, bootstrapOwnerSession, confirmPasswordResetSession, consumeSsoRedirect, getSessionToken, loadBootstrapStatus, loadOidcConfig, loginSession, loginPasswordSession, registerSession, requestPasswordReset, startOidcLogin } from "./api.js";
 import { seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./blank-canvas-demo.js";
-import { type InspectorTab } from "./workspace-navigation.js";
-import { errorMessage } from "./sheet-format.js";
 import { InvitePreview } from "./invite-preview.js";
 import { clearJoinUrl, clearResetUrl, initialInviteToken, initialResetMode, initialResetToken, mfaCredential } from "./startup-state.js";
-import { isSessionAuthError } from "./ai-agent-event-utils.js";
-import { type WorkspaceMode } from "./workspace-types.js";
 import { baseUrl as apiBase } from "./api.js";
 import { tableMount } from "./table-path.js";
-import type { SessionCredentials } from "./use-session-credentials.js";
-import type { RefreshWorkspace, SelectWorkspace, WorkspaceRequests } from "./use-workspace-requests.js";
+import { useSessionCredentials } from "./use-session-credentials.js";
+import { useAppendMutations } from "./use-append-mutations.js";
+import { defaultCampaignSetupDraft } from "./campaign-setup-state.js";
 
-function apiOfflineStatus(detail?: unknown): string {
+export function apiOfflineStatus(detail?: unknown): string {
   if (import.meta.env.PROD) {
     if (window.otteDesktop) return "Table unavailable. Restart the desktop host and try again.";
     if (tableMount) return "Table unavailable. Check your connection and ask the host whether the table is still shared.";
@@ -24,34 +21,20 @@ function apiOfflineStatus(detail?: unknown): string {
   return `API offline at ${apiBase || "http://127.0.0.1:4000"}${suffix}. Start it with pnpm --filter @open-tabletop/api dev.`;
 }
 
-interface SessionEntryOptions {
-  credentials: Pick<SessionCredentials, "sessionCredentialCommitQueueRef" | "commitDeferredCredential" | "syncSessionTransportState">;
-  requests: Pick<WorkspaceRequests, "beginAppendMutation" | "completeAppendMutation">;
-  campaignId: string;
-  sceneId: string;
-  newCampaignSystemId: string;
-  blankCanvasDemoOpen: boolean;
-  setStatus(text: string): void;
-  setSnapshotReady(ready: boolean): void;
-  refresh: RefreshWorkspace;
-  selectWorkspaceContext: SelectWorkspace;
-  resetWorkspaceNavigation(mode?: WorkspaceMode, nextTab?: InspectorTab): void;
-  requireInteractiveSignIn(message: string): void;
+export interface SessionLaunch {
+  kind: "restore" | "login" | "register" | "reset" | "bootstrap" | "invite" | "demo" | "blank";
+  campaignId?: string;
+  sceneId?: string;
 }
 
-interface DemoActions {
-  startBlankCanvasDemo(): void;
-  startDemoGmSession(): Promise<void>;
-}
-
-/** The entry screen and the People drawer share one cancellable invite attempt. */
-export function useSessionEntry(options: SessionEntryOptions) {
-  const {
-    credentials, requests, campaignId, sceneId, newCampaignSystemId, blankCanvasDemoOpen,
-    setStatus, setSnapshotReady, refresh, selectWorkspaceContext, resetWorkspaceNavigation, requireInteractiveSignIn
-  } = options;
+/** The entry screen and the People drawer share one cancellable invite attempt.
+ * Only a committed credential (or an explicit local demo) can launch the workspace. */
+export function useSessionEntry() {
+  const [launch, setLaunch] = useState<SessionLaunch>();
+  const [status, setStatus] = useState("Loading campaign");
+  const credentials = useSessionCredentials();
   const { sessionCredentialCommitQueueRef, commitDeferredCredential, syncSessionTransportState } = credentials;
-  const { beginAppendMutation, completeAppendMutation } = requests;
+  const { beginAppendMutation, completeAppendMutation } = useAppendMutations();
   const inviteAcceptAbortRef = useRef<AbortController | null>(null);
   const inviteAcceptSequenceRef = useRef(0);
   const inviteAcceptBusyRef = useRef(false);
@@ -98,7 +81,7 @@ export function useSessionEntry(options: SessionEntryOptions) {
   useEffect(() => () => { inviteAcceptAbortRef.current?.abort(); }, []);
 
   useEffect(() => {
-    if (blankCanvasDemoOpen || resetMode) return;
+    if (launch || resetMode) return;
     let cancelled = false;
     loadBootstrapStatus()
       .then(async (bootstrap) => {
@@ -115,25 +98,14 @@ export function useSessionEntry(options: SessionEntryOptions) {
           .catch(() => setSsoEnabled(false));
         const ssoUserId = await consumeSsoRedirect();
         if (cancelled) return;
-        if (ssoUserId) {
-          selectWorkspaceContext(campaignId, sceneId, ssoUserId);
-          syncSessionTransportState();
-        }
+        if (ssoUserId) syncSessionTransportState();
         if (!ssoUserId && !getSessionToken()) {
           setAuthRequired(true);
           setStatus("Sign in required");
           setAuthStatus(bootstrap.publicRegistration ? "" : "Sign in or use an invite link to join the beta");
           return;
         }
-        refresh().catch((error) => {
-          if (cancelled) return;
-          const message = errorMessage(error);
-          if (isSessionAuthError(error)) {
-            requireInteractiveSignIn(bootstrap.publicRegistration ? "Session expired - sign in again to continue." : "Session expired - use an invite link or sign in to continue.");
-            return;
-          }
-          setStatus(apiOfflineStatus(message));
-        });
+        setLaunch({ kind: "restore" });
       })
       .catch((error) => {
         if (!cancelled) setStatus(apiOfflineStatus(error));
@@ -141,7 +113,7 @@ export function useSessionEntry(options: SessionEntryOptions) {
     return () => {
       cancelled = true;
     };
-  }, [blankCanvasDemoOpen, resetMode]);
+  }, [launch, resetMode]);
 
   useEffect(() => {
     if (!publicRegistration && authMode === "register") setAuthMode("login");
@@ -155,23 +127,14 @@ export function useSessionEntry(options: SessionEntryOptions) {
       password: loginPassword,
       ...mfaCredential(loginMfaCode)
     }, { persist: false });
-    const committed = await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      resetWorkspaceNavigation();
-      selectWorkspaceContext(campaignId, sceneId, login.user.id);
+    await commitDeferredCredential(login, credentialTicket, () => true, () => {
+      setLaunch({ kind: "login" });
       setAuthRequired(false);
       setLoginPassword("");
       setLoginMfaCode("");
       setAuthStatus("Signed in");
-      setSnapshotReady(false);
       setStatus("Signed in");
     });
-    if (!committed) return;
-    try {
-      await refresh();
-    } catch (error) {
-      setStatus(`Campaign load failed: ${errorMessage(error)}`);
-      throw error;
-    }
   }
 
   async function submitRegister() {
@@ -182,22 +145,13 @@ export function useSessionEntry(options: SessionEntryOptions) {
       displayName: registerName.trim(),
       password: registerPassword
     }, { persist: false });
-    const committed = await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      resetWorkspaceNavigation();
-      selectWorkspaceContext(campaignId, sceneId, login.user.id);
+    await commitDeferredCredential(login, credentialTicket, () => true, () => {
+      setLaunch({ kind: "register" });
       setAuthRequired(false);
       setRegisterPassword("");
       setAuthStatus("Account created");
-      setSnapshotReady(false);
       setStatus("Account created");
     });
-    if (!committed) return;
-    try {
-      await refresh();
-    } catch (error) {
-      setStatus(`Campaign load failed: ${errorMessage(error)}`);
-      throw error;
-    }
   }
 
   async function startSso() {
@@ -220,20 +174,16 @@ export function useSessionEntry(options: SessionEntryOptions) {
       token: resetToken.trim(),
       password: resetPassword
     }, { persist: false });
-    const committed = await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      resetWorkspaceNavigation();
-      selectWorkspaceContext(campaignId, sceneId, login.user.id);
+    await commitDeferredCredential(login, credentialTicket, () => true, () => {
+      setLaunch({ kind: "reset" });
       setResetToken("");
       setResetPassword("");
       setResetPasswordConfirm("");
       setResetMode(false);
       setAuthRequired(false);
       clearResetUrl();
-      setSnapshotReady(false);
       setStatus("Password reset complete");
     });
-    if (!committed) return;
-    await refresh();
   }
 
   async function submitBootstrapOwner() {
@@ -243,20 +193,16 @@ export function useSessionEntry(options: SessionEntryOptions) {
       displayName: bootstrapName.trim(),
       password: bootstrapPassword,
       campaignName: bootstrapCampaignName.trim(),
-      defaultSystemId: newCampaignSystemId
+      defaultSystemId: defaultCampaignSetupDraft().systemId
     }, { persist: false });
-    const committed = await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      resetWorkspaceNavigation("prep", "content");
-      selectWorkspaceContext(login.campaign.id, login.scene.id, login.user.id);
+    await commitDeferredCredential(login, credentialTicket, () => true, () => {
+      setLaunch({ kind: "bootstrap", campaignId: login.campaign.id, sceneId: login.scene.id });
       setBootstrapPassword("");
       setBootstrapRequired(false);
       setAuthRequired(false);
-      setSnapshotReady(false);
       setBootstrapStatus("Owner account ready");
       setStatus("Owner setup complete");
     });
-    if (!committed) return;
-    await refresh(login.campaign.id, login.scene.id);
   }
 
   async function acceptInvite() {
@@ -294,9 +240,8 @@ export function useSessionEntry(options: SessionEntryOptions) {
         throw error;
       }
       if (requestSequence !== inviteAcceptSequenceRef.current) return;
-      const committed = await commitDeferredCredential(result, credentialTicket, () => !controller.signal.aborted && requestSequence === inviteAcceptSequenceRef.current, () => {
-        resetWorkspaceNavigation();
-        selectWorkspaceContext(result.campaign.id, "", result.user.id);
+      await commitDeferredCredential(result, credentialTicket, () => !controller.signal.aborted && requestSequence === inviteAcceptSequenceRef.current, () => {
+        setLaunch({ kind: "invite", campaignId: result.campaign.id, sceneId: "" });
         setAuthRequired(false);
         setJoinToken("");
         setJoinFormOpen(false);
@@ -306,11 +251,8 @@ export function useSessionEntry(options: SessionEntryOptions) {
         setJoinMfaCode("");
         setJoinMfaRequired(false);
         clearJoinUrl();
-        setSnapshotReady(false);
         setStatus("Invite accepted");
       });
-      if (!committed) return;
-      await refresh(result.campaign.id, "");
     } finally {
       if (inviteAcceptAbortRef.current === controller) inviteAcceptAbortRef.current = null;
       if (requestSequence === inviteAcceptSequenceRef.current) {
@@ -320,7 +262,26 @@ export function useSessionEntry(options: SessionEntryOptions) {
     }
   }
 
-  function renderSessionEntry({ startBlankCanvasDemo, startDemoGmSession }: DemoActions) {
+  async function startDemoGmSession() {
+    cancelInviteAcceptance();
+    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
+    const login = await loginSession("usr_demo_gm", { persist: false });
+    await commitDeferredCredential(login, credentialTicket, () => true, () => {
+      setAuthRequired(false);
+      setAuthStatus("Seeded demo signed in");
+      setStatus("Seeded demo signed in");
+      setLaunch({ kind: "demo", campaignId: "camp_demo", sceneId: "scn_vault_entry" });
+    });
+  }
+
+  function startBlankCanvasDemo() {
+    cancelInviteAcceptance();
+    sessionCredentialCommitQueueRef.current.invalidate();
+    setAuthRequired(false);
+    setLaunch({ kind: "blank" });
+  }
+
+  function renderSessionEntry() {
     if (resetMode) {
       return (
         <main className="auth-shell">
@@ -623,6 +584,9 @@ export function useSessionEntry(options: SessionEntryOptions) {
 
   return {
     authRequired, setAuthRequired, setAuthMode, setAuthStatus, setBootstrapRequired, publicRegistration,
-    ssoEnabled, startSso, cancelInviteAcceptance, renderSessionEntry, renderJoinDrawer
+    credentials, launch, status, setStatus, screen: renderSessionEntry(),
+    ssoEnabled, startSso, cancelInviteAcceptance, renderJoinDrawer
   };
 }
+
+export type SessionEntry = ReturnType<typeof useSessionEntry>;

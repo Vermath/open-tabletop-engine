@@ -2,7 +2,7 @@ import { useRef, type Dispatch, type RefObject, type SetStateAction } from "reac
 import type { Snapshot } from "./api.js";
 import { workspaceSelectionMatches } from "./realtime-refresh.js";
 import { settleWorkspaceBoundAction, type WorkspaceBoundRequest, type WorkspaceRequestIdentity } from "./workspace-bound-action.js";
-import { appendMutationAttemptForIntent, appendMutationFingerprint, type AppendMutationAttempt } from "./append-mutation-idempotency.js";
+import { useAppendMutations } from "./use-append-mutations.js";
 import { isStaleWriteError, staleDraftPreservedMessage } from "./shared-mutation.js";
 
 export type WorkspaceSelection = WorkspaceRequestIdentity & { sceneId: string };
@@ -26,7 +26,7 @@ export function useWorkspaceRequests(
   refresh: RefreshWorkspace
 ) {
   const workspaceAbortControllersRef = useRef<Set<AbortController>>(new Set());
-  const appendMutationAttemptsRef = useRef(new Map<string, AppendMutationAttempt>());
+  const { beginAppendMutation, completeAppendMutation } = useAppendMutations();
 
   function abortWorkspaceRequests() {
     for (const controller of workspaceAbortControllersRef.current) controller.abort();
@@ -60,16 +60,6 @@ export function useWorkspaceRequests(
       campaignUpdatedAt: snapshotRef.current.campaigns.find((candidate) => candidate.id === realtimeSelectionRef.current.campaignId)?.updatedAt ?? "",
       controller
     };
-  }
-
-  function beginAppendMutation(scope: string, intent: unknown): AppendMutationAttempt {
-    const attempt = appendMutationAttemptForIntent(appendMutationAttemptsRef.current.get(scope), scope, appendMutationFingerprint(intent), () => window.crypto.randomUUID());
-    appendMutationAttemptsRef.current.set(scope, attempt);
-    return attempt;
-  }
-
-  function completeAppendMutation(scope: string, attempt: AppendMutationAttempt) {
-    if (appendMutationAttemptsRef.current.get(scope)?.idempotencyKey === attempt.idempotencyKey) appendMutationAttemptsRef.current.delete(scope);
   }
 
   function workspaceBoundRequestIsCurrent(request: WorkspaceBoundRequest): boolean {

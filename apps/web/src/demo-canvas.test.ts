@@ -88,7 +88,8 @@ describe("blank canvas demo", () => {
 
   it("enters stateless demo mode through the existing app experience", () => {
     expect(appSource).toContain("startBlankCanvasDemo");
-    expect(appSource).toContain("renderSessionEntry({ startBlankCanvasDemo, startDemoGmSession })");
+    expect(sessionEntrySource).toContain('setLaunch({ kind: "blank" })');
+    expect(appSource).toContain('if (launch.kind === "blank")');
     expect(sessionEntrySource).toContain("Try Blank Canvas");
     expect(sessionEntrySource).not.toContain("Demo GM");
     expect(sessionEntrySource).not.toContain('switchSession("usr_demo_gm")');

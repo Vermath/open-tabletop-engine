@@ -408,7 +408,7 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
   }
 
   return {
-    newCampaignSystemId, isCreatingCampaignSetup, campaignSetupRecoveryPending,
+    isCreatingCampaignSetup, campaignSetupRecoveryPending,
     blockCampaignSetupNavigation, invalidateCampaignSetupProgress, resetCampaignSetupDraft,
     leaveCampaignSetup, renderCampaignSetup
   };
