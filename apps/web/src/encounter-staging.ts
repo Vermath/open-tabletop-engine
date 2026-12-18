@@ -24,20 +24,26 @@ export interface EncounterStagingPlan {
 type Slot = Pick<Token, "x" | "y" | "width" | "height">;
 
 /** Visit a bounded region of the actual scene lattice, with the most suitable
- * cells for a formation first. Gridless scenes get local rows around the mark. */
+ * cells for a formation first. Gridless scenes keep room for every full slot. */
 function formationSlots(scene: Scene, tokens: Token[], formation: Formation, count: number): Slot[] {
   if (!count) return [];
   const size = sceneGridSize(scene);
   const point = { x: scene.width * formation.anchor.x, y: scene.height * formation.anchor.y };
   const grid = scene.gridType === "gridless"
-    ? { ...scene, gridOrigin: { x: point.x - size / 2, y: point.y - size / 2 } } : scene;
+    ? { ...scene, gridOrigin: { x: (scene.width % size) / 2, y: (scene.height % size) / 2 } } : scene;
   const { center, q, r } = gridMetrics(grid);
   const start = gridCellAt(grid, point);
+  // An even-sized board puts its midpoint between two cells. Pick one lane
+  // before scoring a row or column so it stays a single line when space allows.
+  if (formation.shape === "column") point.x = center.x + q.x * start.q + r.x * start.r;
+  if (formation.shape === "rank") point.y = center.y + q.y * start.q + r.y * start.r;
   const radius = Math.min(112, Math.ceil(2 * Math.max(scene.width, scene.height) / size) + 1);
   const candidates: Array<{ x: number; y: number; distance: number }> = [];
   const stretch = Math.max(3, count);
-  for (let i = start.q - radius; i <= start.q + radius; i++) {
-    for (let j = start.r - radius; j <= start.r + radius; j++) {
+  for (let column = -radius; column <= radius; column++) {
+    const i = start.q + column;
+    for (let row = -radius; row <= radius; row++) {
+      const j = start.r + row;
       const x = center.x + i * q.x + j * r.x - size / 2;
       const y = center.y + i * q.y + j * r.y - size / 2;
       if (x < -1e-7 || y < -1e-7 || x + size > scene.width + 1e-7 || y + size > scene.height + 1e-7) continue;
