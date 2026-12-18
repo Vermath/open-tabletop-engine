@@ -29,6 +29,36 @@ function fighter(id: string, data: Record<string, unknown> = {}): Actor {
 }
 
 describe("D&D advancement subclass catalog", () => {
+  it("does not prompt early for a hidden duplicate of an offered subclass", async () => {
+    const store = new MemoryStateStore();
+    const actor = fighter("act_duplicate_subclass", {
+      level: 1,
+      classes: [{ className: "Fighter", level: 1 }],
+      dnd5eCustomSubclasses: [{
+        id: "CHAMPION",
+        type: "subclass",
+        name: "Zeta Champion",
+        data: {
+          customContentKind: "subclass", builderSchemaVersion: "1.0.0", parentClass: "Fighter", selectionLevel: 2,
+          features: [{ level: 2, name: "Early feature" }]
+        },
+        provenance: { sourceKind: "user", systemId: "dnd-5e-srd" }
+      }]
+    });
+    store.state.actors.push(actor);
+    const app = await buildApp({ store });
+    try {
+      const response = await app.inject({ method: "GET", url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${actor.id}/advancement`, headers });
+      expect(response.statusCode, response.body).toBe(200);
+      const body = response.json();
+      expect(body).toMatchObject({ nextClassLevel: 2, requiresSubclass: false });
+      expect(body.subclassOptions.filter((entry: { id: string }) => entry.id.toLowerCase() === "champion"))
+        .toEqual([expect.objectContaining({ id: "champion", selectionLevel: 3 })]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("returns typed standard and actor-attached subclass choices at the selection level", async () => {
     const store = new MemoryStateStore();
     const actor = fighter("act_subclass_catalog", {

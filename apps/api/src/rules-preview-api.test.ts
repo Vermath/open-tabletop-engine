@@ -215,11 +215,19 @@ describe("D&D validation and rules preview API", () => {
       expect(store.state.idempotencyRecords.some((record) => record.key === previewKey)).toBe(true);
 
       const commitHeaders = { ...gmHeaders, "idempotency-key": "advancement-commit:prepared-roll" };
-      const commitPayload = { expectedUpdatedAt: fighter.updatedAt, preparedPreviewKey: previewKey };
+      const commitPayload = {
+        expectedUpdatedAt: fighter.updatedAt, preparedPreviewKey: previewKey,
+        // Fighter level two has no feat choice. Ignore unreviewed commit fields in both the sheet and audit.
+        featId: "ability-score-improvement", abilityChoices: { strength: 2 }
+      };
       const committed = await app.inject({ method: "POST", url: `${route}/advance`, headers: commitHeaders, payload: commitPayload });
       expect(committed.statusCode).toBe(200);
       expect(committed.json().actor.data).toEqual(preview.json().proposedData);
       expect(committed.json().advancementRoll.total).toBe(preview.json().preparation.advancementRoll.total);
+      const after = store.state.auditLogs.find((entry) => entry.action === "system.actor.advance" && entry.targetId === fighter.id)!.after;
+      expect(after).toMatchObject({ classLevel: 2, hitPointMode: "roll", preparedPreviewKey: previewKey });
+      expect(after).not.toHaveProperty("featId");
+      expect(after).not.toHaveProperty("abilityChoices");
 
       const replay = await app.inject({ method: "POST", url: `${route}/advance`, headers: commitHeaders, payload: commitPayload });
       expect(replay.statusCode).toBe(200);

@@ -1,3 +1,5 @@
+import { dnd5eSrdAdvancementPath, dnd5eSrdNumber, dnd5eSrdServerRestHitDice } from "./actor-advancement.js";
+import { registerActorProgressionRoutes } from "./actor-progression-routes.js";
 import { registerSpellPreparationRoutes } from "./spell-preparation-routes.js";
 import { actorReviewReplayDenial } from "./actor-review-access.js";
 import {
@@ -49,8 +51,6 @@ import {
   isDndCustomContentItem,
   dndCustomContentPayload,
   campaignCompendiumEntries,
-  campaignCompendiumEntry,
-  compendiumItemData
 } from "./campaign-compendium.js";
 import { registerDndInventoryRoutes } from "./dnd-inventory-routes.js";
 import { registerDndLootRoutes } from "./dnd-loot-routes.js";
@@ -70,8 +70,6 @@ import {
   useSystemAction,
   applySystemCondition,
   advancementOptionsForActor,
-  applySystemAdvancement,
-  applySystemRest
 } from "./system-catalog.js";
 import { registerAdminAuditRoutes } from "./admin-audit-routes.js";
 import { registerAdminSystemRoutes } from "./admin-system-routes.js";
@@ -121,7 +119,7 @@ import { registerAudioRoutes } from "./audio-routes.js";
 import { mapAmbienceForUser, zonesError } from "./map-ambience.js";
 import { validSoundZones } from "@open-tabletop/core";
 import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
-import { isStringRecord, clampNumber, numberFromRecord, booleanFromRecord, stringFromRecord, isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
+import { stringArrayValue, isStringRecord, clampNumber, numberFromRecord, booleanFromRecord, stringFromRecord, isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
 import { cloneJsonValue, cloneRecord, stableJson, hashStableJson } from "./stable-json.js";
 import { matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
 import { badRequest, unauthorized, forbidden, notFound, conflict, errorMessage, storageRecoveryBusy } from "./route-errors.js";
@@ -283,7 +281,6 @@ import type {
   CombatEnvironmentMechanicKind,
   CombatEnvironmentMechanicSchedule,
   CombatEnvironmentMechanicTiming,
-  CompendiumCatalogEntry,
   CompendiumProvenance,
   RulesEffectScheduleTiming
 } from "@open-tabletop/core";
@@ -298,27 +295,11 @@ import {
   DND_5E_SRD_DEATH_SAVE_ROLL_ID,
   DND_5E_SRD_TACTICAL_MIND_ROLL_ID,
   DND_5E_SRD_SYSTEM_ID,
-  applyDnd5eSrdAdvancement,
   applyDnd5eSrdCombatVitals,
-  applyDnd5eSrdFeat,
-  applyDnd5eSrdMulticlassLevel,
-  dnd5eSrdAdvancementClassName,
-  dnd5eSrdAdvancementEligibleFeats,
-  dnd5eSrdAdvancementFeatEligibility,
-  dnd5eSrdAdvancementFeatGrant,
-  dnd5eSrdCanMulticlassInto,
   dnd5eSrdClassHitDieSize,
-  dnd5eSrdSubclassOptionsForActor,
   dndControlledCreatureActionHandoff,
   dndControlledCreatureHandoffWithPreparation,
-  dnd5eSrdGeneralFeats,
   grantDnd5eSrdHeroicInspiration,
-  dnd5eSrdHitDicePools,
-  dnd5eSrdMulticlassPrerequisites,
-  dnd5eSrdWeaponMasteryChoiceCount,
-  dnd5eSrdWeaponMasteryEligibleWeaponIds,
-  dnd5eSrdXpProgress,
-  dnd5eSrdAdvancementSpells,
   dnd5eSrdDeathSaveChatSuffix,
   dnd5eSrdNaturalD20FromRollTerms,
   synchronizeDnd5eSrdActorCombatState,
@@ -339,13 +320,8 @@ import {
   type RulesSaveOutcome,
   type Dnd5eSrdTacticalMindCheck,
   type SystemActionUseResult,
-  type SystemRestOptions,
-  type SystemRestResult,
-  type SystemRestType,
 } from "@open-tabletop/system-sdk";
 import {
-  dnd5eSrdClassSpellGrantData,
-  dnd5eSrdSpellcastingClassProfile,
   parseDnd5eSrdActorManagedData,
   parseDnd5eSrdItemManagedData,
   previewDnd5eSrdActorRepairs,
@@ -356,9 +332,7 @@ import {
   type Dnd5eSrdAdvancementPreviewRequest,
   type Dnd5eSrdManagedDataParseResult,
   type Dnd5eSrdRestPreviewRequest,
-  type Dnd5eSrdSpellAdvancementPlan
 } from "@open-tabletop/system-sdk";
-import { DND_5E_SRD_VERSION } from "@open-tabletop/system-sdk";
 import { dnd5eSrdInitiativeMode } from "@open-tabletop/system-sdk";
 import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration } from "@open-tabletop/system-sdk";
 import type { SystemManifest } from "@open-tabletop/system-sdk";
@@ -9210,376 +9184,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const reviewedActors = { store, broadcast, requireUser, readPreparedPreview };
   registerSpellPreparationRoutes(app, reviewedActors);
 
-  app.get<{ Params: { campaignId: string; systemId: string; actorId: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/advancement", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
-    if (!actor) return notFound(reply, "System actor not found");
-    if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
-    const options = advancementOptionsForActor(actor);
-    if (actor.systemId !== DND_5E_SRD_SYSTEM_ID) return { actorId: actor.id, options };
-    const pendingAdvancement = store.state.pendingAdvancements.find((candidate) => candidate.actorId === actor.id);
-    const primaryPath = dnd5eSrdAdvancementPath(actor);
-    const featContext = { nextClassLevel: primaryPath.nextClassLevel, nextCharacterLevel: Math.max(1, Math.floor(dnd5eSrdNumber(actor.data.level, 1))) + 1 };
-    const multiclassOptions = Object.keys(dnd5eSrdMulticlassPrerequisites).map((className) => {
-      const eligibility = dnd5eSrdCanMulticlassInto(actor, className);
-      const path = dnd5eSrdAdvancementPath(actor, className);
-      const storedSubclasses = isRecord(actor.data.subclasses) ? actor.data.subclasses : {};
-      const selectedSubclass = Object.entries(storedSubclasses).find(([storedClassName]) => storedClassName.toLowerCase() === className.toLowerCase())?.[1]
-        ?? ((normalizeNonEmptyString(actor.data.class)?.toLowerCase() ?? "") === className.toLowerCase() ? actor.data.subclass : undefined);
-      const requiresSubclass = !normalizeNonEmptyString(selectedSubclass) && dnd5eSrdSubclassOptionsForActor(actor, className).some((option) => path.nextClassLevel >= option.selectionLevel);
-      return { className, eligible: eligibility.eligible, reasons: eligibility.reasons, nextClassLevel: path.nextClassLevel, grantsFeat: path.grantsFeat, requiresSubclass, weaponMastery: dnd5eSrdAdvancementWeaponMasteryInfo(actor, path.className, path.nextClassLevel) };
-    });
-    const advancementPaths = [
-      { className: primaryPath.className, nextClassLevel: primaryPath.nextClassLevel },
-      ...multiclassOptions.filter((option) => option.eligible).map(({ className, nextClassLevel }) => ({ className, nextClassLevel }))
-    ].filter((path, index, paths) => paths.findIndex((candidate) => candidate.className.toLowerCase() === path.className.toLowerCase()) === index);
-    const subclassOptions = advancementPaths.flatMap((path) => dnd5eSrdSubclassOptionsForActor(actor, path.className).map((option) => ({
-      id: option.id,
-      name: option.name,
-      className: option.className,
-      selectionLevel: option.selectionLevel,
-      ...(option.summary ? { summary: option.summary } : {}),
-      featureNames: [...new Set(option.features.flatMap((feature) => [...feature.names]))],
-      ...(option.alwaysPreparedSpells?.length ? { alwaysPreparedSpells: [...option.alwaysPreparedSpells] } : {})
-    }))).filter((option, index, options) => options.findIndex((candidate) => candidate.className.toLowerCase() === option.className.toLowerCase() && candidate.id.toLowerCase() === option.id.toLowerCase()) === index);
-    const selectedPrimarySubclass = Object.entries(isRecord(actor.data.subclasses) ? actor.data.subclasses : {}).find(([className]) => className.toLowerCase() === primaryPath.className.toLowerCase())?.[1]
-      ?? ((normalizeNonEmptyString(actor.data.class)?.toLowerCase() ?? "") === primaryPath.className.toLowerCase() ? actor.data.subclass : undefined);
-    const requiresSubclass = !normalizeNonEmptyString(selectedPrimarySubclass) && subclassOptions.some((option) => option.className.toLowerCase() === primaryPath.className.toLowerCase() && primaryPath.nextClassLevel >= option.selectionLevel);
-    const spellAdvancementPaths = advancementPaths.flatMap((path) => {
-      const profile = dnd5eSrdSpellcastingClassProfile(path.className, path.nextClassLevel);
-      if (!profile) return [];
-      return [{
-        className: profile.className,
-        nextClassLevel: profile.classLevel,
-        spellcastingAbility: profile.spellcastingAbility,
-        acquisitionMode: profile.acquisitionMode,
-        maxSpellLevel: profile.maxSpellLevel,
-        preparedSpellCapacity: profile.preparedSpellCapacity,
-        spellbookAdditions: profile.spellbookAdditions,
-        eligibleSpells: dnd5eSrdAdvancementSpells(profile.className, profile.maxSpellLevel)
-      }];
-    });
-    return {
-      actorId: actor.id,
-      options,
-      xp: dnd5eSrdXpProgress(actor),
-      advancementClassName: primaryPath.className,
-      nextClassLevel: primaryPath.nextClassLevel,
-      grantsFeat: primaryPath.grantsFeat,
-      requiresSubclass,
-      subclassOptions,
-      weaponMastery: dnd5eSrdAdvancementWeaponMasteryInfo(actor, primaryPath.className, primaryPath.nextClassLevel),
-      ...(pendingAdvancement ? { pendingAdvancement: structuredClone(pendingAdvancement) } : {}),
-      feats: primaryPath.grantsFeat ? dnd5eSrdAdvancementEligibleFeats(actor, featContext).map(dnd5eSrdAdvancementFeatInfo) : [],
-      multiclassOptions,
-      ...(spellAdvancementPaths.length > 0 ? { spellAdvancement: { paths: spellAdvancementPaths } } : {})
-    };
-  });
-
-  app.delete<{ Params: { campaignId: string; systemId: string; actorId: string }; Body: { pendingAdvancementId?: string; expectedUpdatedAt?: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/advancement/pending", async (request, reply) => {
-    const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
-    if (!actor || actor.systemId !== DND_5E_SRD_SYSTEM_ID) return notFound(reply, "D&D actor not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Cancelling pending advancement requires an Idempotency-Key header");
-    const pendingAdvancementId = normalizeNonEmptyString(request.body?.pendingAdvancementId);
-    if (!pendingAdvancementId) return badRequest(reply, "pendingAdvancementId is required");
-    const pending = store.state.pendingAdvancements.find((candidate) => candidate.actorId === actor.id && candidate.id === pendingAdvancementId);
-    if (!pending) return notFound(reply, "Pending advancement not found");
-    if (request.body?.expectedUpdatedAt !== pending.actorUpdatedAt || actor.updatedAt !== pending.actorUpdatedAt) {
-      return staleWriteConflict(reply, { resourceType: "actor", resourceId: actor.id, expectedUpdatedAt: pending.actorUpdatedAt, currentUpdatedAt: actor.updatedAt, current: actorPayloadForUser(store, userId, actor) });
-    }
-    store.state.pendingAdvancements = store.state.pendingAdvancements.filter((candidate) => candidate.id !== pending.id);
-    appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "actor.advancementCancelled", targetType: "actor", targetId: actor.id, before: { pendingAdvancementId: pending.id, preparedPreviewKey: pending.preparedPreviewKey, request: pending.request }, after: { status: "cancelled" } });
-    store.save();
-    return { cancelled: true, actorId: actor.id, pendingAdvancementId };
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string; actorId: string }; Body: { optionId?: string; featId?: string; abilityChoices?: Record<string, number>; multiclassInto?: string; subclassId?: string; weaponMasteryChoices?: string[]; hitPointMode?: "fixed" | "roll"; expectedUpdatedAt?: string; preparedPreviewKey?: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/advance", async (request, reply) => {
-    const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
-    if (!actor) return notFound(reply, "System actor not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    const body = request.body ?? {};
-    const isSrd = actor.systemId === DND_5E_SRD_SYSTEM_ID;
-    if (isSrd && !canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
-    if (isSrd && !opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Committing D&D advancement requires an Idempotency-Key header");
-    if (isSrd && (typeof body.preparedPreviewKey !== "string" || !body.preparedPreviewKey.trim())) {
-      return badRequest(reply, "D&D advancement must commit a preparedPreviewKey from a reviewed advancement preview");
-    }
-    if (isSrd && (typeof body.expectedUpdatedAt !== "string" || !body.expectedUpdatedAt.trim())) {
-      return badRequest(reply, "D&D advancement requires the exact reviewed actor revision");
-    }
-    if (body.expectedUpdatedAt !== undefined && (typeof body.expectedUpdatedAt !== "string" || !body.expectedUpdatedAt.trim())) {
-      return badRequest(reply, "expectedUpdatedAt must be a non-empty string");
-    }
-    if (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== actor.updatedAt) {
-      return staleWriteConflict(reply, { resourceType: "actor", resourceId: actor.id, expectedUpdatedAt: body.expectedUpdatedAt, currentUpdatedAt: actor.updatedAt, current: actorPayloadForUser(store, userId, actor) });
-    }
-    let preparedAdvancement: { proposedData: Record<string, unknown>; request: Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds">; advancementRoll?: ReturnType<typeof rollFormula>; spellAdvancement?: Dnd5eSrdSpellAdvancementPlan; spellItemUpdatedAt?: Record<string, string> } | undefined;
-    if (body.preparedPreviewKey !== undefined) {
-      if (typeof body.preparedPreviewKey !== "string" || !body.preparedPreviewKey.trim()) return badRequest(reply, "preparedPreviewKey must be a non-empty string");
-      const previewPath = `/api/v1/campaigns/${request.params.campaignId}/systems/${request.params.systemId}/actors/${request.params.actorId}/rules-preview`;
-      const reviewed = readPreparedPreview(store, request.headers, { userId, key: body.preparedPreviewKey, path: previewPath });
-      if ("reason" in reviewed) return conflict(reply, `Prepared advancement preview is ${reviewed.reason}; preview the advancement again`);
-      const storedPreview = reviewed.value;
-      if (!isRecord(storedPreview) || storedPreview.operation !== "advancement" || storedPreview.status !== "ready" || storedPreview.actorId !== actor.id || !isRecord(storedPreview.proposedData) || !isRecord(storedPreview.preparation)) {
-        return conflict(reply, "Prepared advancement is not ready to commit; preview the advancement again");
-      }
-      const preparation = storedPreview.preparation;
-      if ((preparation.preparedPreviewKey ?? preparation.idempotencyKey) !== body.preparedPreviewKey || typeof preparation.actorUpdatedAt !== "string" || !isRecord(preparation.request) || preparation.request.operation !== "advancement") {
-        return conflict(reply, "Prepared advancement preview is invalid; preview the advancement again");
-      }
-      const storedSpellAdvancement = isRecord(storedPreview.details) ? dnd5eSrdSpellAdvancementPlanFromValue(storedPreview.details.spellAdvancement) : undefined;
-      const requestHasSpellAdvancement = preparation.request.wizardSpellbookAdditions !== undefined || preparation.request.classPreparedSpellChoices !== undefined;
-      if (requestHasSpellAdvancement !== Boolean(storedSpellAdvancement)) {
-        return conflict(reply, "Prepared spell advancement is invalid; preview the advancement again");
-      }
-      const preparedClassName = typeof preparation.request.className === "string" ? preparation.request.className : undefined;
-      const preparedPath = dnd5eSrdAdvancementPath(actor, preparedClassName);
-      const requiresSpellAdvancement = Boolean(dnd5eSrdSpellcastingClassProfile(preparedPath.className, preparedPath.nextClassLevel));
-      if (requiresSpellAdvancement !== Boolean(storedSpellAdvancement)) {
-        return conflict(reply, "Prepared advancement is missing mandatory spell choices; preview the advancement again");
-      }
-      if (storedSpellAdvancement) {
-        if (!isStringRecord(preparation.itemUpdatedAt)) return conflict(reply, "Prepared spell advancement is missing exact item revisions; preview the advancement again");
-        if (hashStableJson(preparation.request.wizardSpellbookAdditions ?? []) !== hashStableJson(storedSpellAdvancement.wizardSpellbookAdditions)
-          || hashStableJson(preparation.request.classPreparedSpellChoices ?? []) !== hashStableJson(storedSpellAdvancement.preparedSpellIds)) {
-          return conflict(reply, "Prepared spell choices do not match the reviewed advancement; preview the advancement again");
-        }
-        const spellItems = actorItems(store, actor).filter((item) => item.type === "spell");
-        const itemMismatch = ownedItemRevisionMismatch(spellItems, preparation.itemUpdatedAt);
-        if (itemMismatch) {
-          return reply.code(409).send({ error: "conflict", code: "stale_write", message: `${itemMismatch.name} changed after spell advancement was reviewed; preview the advancement again.`, resourceType: "item", resourceId: itemMismatch.id, expectedUpdatedAt: preparation.itemUpdatedAt[itemMismatch.id], currentUpdatedAt: itemMismatch.updatedAt });
-        }
-      }
-      const pending = store.state.pendingAdvancements.find((candidate) => candidate.actorId === actor.id && candidate.preparedPreviewKey === body.preparedPreviewKey);
-      if (!pending || pending.actorUpdatedAt !== preparation.actorUpdatedAt || hashStableJson(pending.request) !== hashStableJson(preparation.request)) {
-        return conflict(reply, "Prepared advancement was cancelled or replaced; preview the advancement again");
-      }
-      if (preparation.actorUpdatedAt !== actor.updatedAt) {
-        return staleWriteConflict(reply, { resourceType: "actor", resourceId: actor.id, expectedUpdatedAt: preparation.actorUpdatedAt, currentUpdatedAt: actor.updatedAt, current: actorPayloadForUser(store, userId, actor) });
-      }
-      preparedAdvancement = { proposedData: structuredClone(storedPreview.proposedData), request: structuredClone(preparation.request) as unknown as Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds">, ...(isRecord(preparation.advancementRoll) ? { advancementRoll: structuredClone(preparation.advancementRoll) as unknown as ReturnType<typeof rollFormula> } : {}), ...(storedSpellAdvancement ? { spellAdvancement: storedSpellAdvancement, spellItemUpdatedAt: structuredClone(preparation.itemUpdatedAt) as Record<string, string> } : {}) };
-    }
-    const options = advancementOptionsForActor(actor);
-    const option = options.find((item) => item.id === (preparedAdvancement?.request.optionId ?? body.optionId ?? options[0]?.id));
-    if (!option) return badRequest(reply, "No advancement option is available for this actor");
-    let advancementRoll: ReturnType<typeof rollFormula> | undefined;
-    let nextData: Record<string, unknown>;
-    let advancementPath: ReturnType<typeof dnd5eSrdAdvancementPath> | undefined;
-    if (isSrd) {
-      if (preparedAdvancement) {
-        const preparedClassName = typeof preparedAdvancement.request.className === "string" ? preparedAdvancement.request.className : undefined;
-        advancementPath = dnd5eSrdAdvancementPath(actor, preparedClassName);
-        advancementRoll = preparedAdvancement.advancementRoll;
-        nextData = structuredClone(preparedAdvancement.proposedData);
-      } else {
-        if (body.hitPointMode !== "fixed" && body.hitPointMode !== "roll") {
-          return badRequest(reply, "D&D advancement requires an explicit hitPointMode of fixed or roll");
-        }
-        if (body.multiclassInto && !dnd5eSrdMulticlassPrerequisites[body.multiclassInto]) return badRequest(reply, `Unknown class: ${body.multiclassInto}`);
-        advancementPath = dnd5eSrdAdvancementPath(actor, body.multiclassInto);
-        const selectedFeat = body.featId ? dnd5eSrdGeneralFeats().find((feat) => feat.id === body.featId) : undefined;
-        if (advancementPath.grantsFeat && !body.featId) {
-          return badRequest(reply, `${advancementPath.className} level ${advancementPath.nextClassLevel} requires a feat or Ability Score Improvement choice`);
-        }
-        if (body.featId && !selectedFeat) return badRequest(reply, `Unknown feat: ${body.featId}`);
-        if (!advancementPath.grantsFeat && body.featId) {
-          return badRequest(reply, `${advancementPath.className} level ${advancementPath.nextClassLevel} does not grant a feat or Ability Score Improvement`);
-        }
-        if (!advancementPath.grantsFeat && body.abilityChoices !== undefined) {
-          return badRequest(reply, "Ability choices are only valid when this class level grants a feat or Ability Score Improvement");
-        }
-        const featContext = { nextClassLevel: advancementPath.nextClassLevel, nextCharacterLevel: Math.max(1, Math.floor(dnd5eSrdNumber(actor.data.level, 1))) + 1 };
-        if (selectedFeat) {
-          const eligibility = dnd5eSrdAdvancementFeatEligibility(actor, selectedFeat.id, featContext);
-          if (!eligibility.eligible) return badRequest(reply, eligibility.reasons.join("; "));
-        }
-        if (body.hitPointMode === "roll") advancementRoll = rollFormula(`1${dnd5eSrdClassHitDieSize(advancementPath.className)}`);
-        const advancementChoices = { hitPointRoll: advancementRoll?.total };
-        try {
-          nextData = body.multiclassInto ? applyDnd5eSrdMulticlassLevel(actor, body.multiclassInto, advancementChoices) : applyDnd5eSrdAdvancement(actor, option.id, advancementChoices);
-          if (selectedFeat) nextData = applyDnd5eSrdFeat({ ...actor, data: nextData }, selectedFeat.id, { abilities: body.abilityChoices, advancement: featContext });
-        } catch (error) {
-          const message = error instanceof Error ? error.message : "Actor advancement failed";
-          return badRequest(reply, canReadActorPrivateData(store, userId, actor.campaignId, actor) ? message : "Actor advancement failed");
-        }
-      }
-    } else {
-      nextData = applySystemAdvancement(actor, option.id);
-    }
-    const spellAdvancement = preparedAdvancement?.spellAdvancement;
-    const spellItemMutations: Array<{ existing?: Item; entry: CompendiumCatalogEntry; data: Record<string, unknown> }> = [];
-    const currentSpellItems = spellAdvancement ? actorItems(store, actor).filter((item) => item.type === "spell") : [];
-    if (spellAdvancement) {
-      if (!advancementPath || advancementPath.className.toLowerCase() !== spellAdvancement.className.toLowerCase() || advancementPath.nextClassLevel !== spellAdvancement.classLevel) {
-        return conflict(reply, "Prepared spell advancement no longer matches the class advancement; preview the advancement again");
-      }
-      const selectedSpellIds = new Set(spellAdvancement.preparedSpellIds);
-      const materializedSpellIds = new Set(spellAdvancement.materializedSpellIds);
-      const itemEntryId = (item: Item): string | undefined => {
-        const value = item.data.compendiumId ?? item.data.compendiumEntryId;
-        return typeof value === "string" && value.trim() ? value.trim() : undefined;
-      };
-      const classSources = (item: Item): Record<string, unknown>[] => Array.isArray(item.data.spellSources)
-        ? item.data.spellSources.filter((source): source is Record<string, unknown> => isRecord(source) && source.kind === "class")
-        : [];
-      const hasMatchingClassSource = (item: Item): boolean => classSources(item).some((source) => typeof source.className === "string" && source.className.toLowerCase() === spellAdvancement.className.toLowerCase());
-      const existingByEntryId = new Map<string, Item[]>();
-      for (const item of currentSpellItems) {
-        const entryId = itemEntryId(item);
-        if (!entryId) continue;
-        existingByEntryId.set(entryId, [...(existingByEntryId.get(entryId) ?? []), item]);
-        if (spellAdvancement.className === "Wizard" && hasMatchingClassSource(item) && typeof item.data.level === "number" && item.data.level >= 1 && !materializedSpellIds.has(entryId)) {
-          return conflict(reply, "The stored Wizard spellbook disagrees with its class-spell items; repair the sheet before advancing");
-        }
-      }
-      const affectedEntryIds = new Set([
-        ...spellAdvancement.materializedSpellIds,
-        ...currentSpellItems.flatMap((item) => hasMatchingClassSource(item) && typeof item.data.level === "number" && item.data.level >= 1 ? [itemEntryId(item)].filter((entryId): entryId is string => Boolean(entryId)) : [])
-      ]);
-      for (const entryId of affectedEntryIds) {
-        const entry = campaignCompendiumEntry(store, actor.campaignId, actor.systemId, entryId);
-        if (!entry || entry.type !== "spell") return conflict(reply, `${entryId} is no longer available as a canonical SRD spell; preview the advancement again`);
-        const classes = Array.isArray(entry.data.classes) ? entry.data.classes.filter((value): value is string => typeof value === "string") : [];
-        const spellLevel = typeof entry.data.level === "number" && Number.isInteger(entry.data.level) ? entry.data.level : -1;
-        if (!classes.some((value) => value.toLowerCase() === spellAdvancement.className.toLowerCase()) || spellLevel < 1 || spellLevel > spellAdvancement.maxSpellLevel) {
-          return conflict(reply, `${entry.name} is no longer eligible for this ${spellAdvancement.className} advancement; preview the advancement again`);
-        }
-        const existingItems = existingByEntryId.get(entryId) ?? [];
-        const targets: Array<Item | undefined> = existingItems.length > 0 ? existingItems : [undefined];
-        for (const existing of targets) {
-          const sources = existing && Array.isArray(existing.data.spellSources)
-            ? structuredClone(existing.data.spellSources).filter((source) => isRecord(source)) as Record<string, unknown>[]
-            : [];
-          const alwaysPrepared = existing?.data.alwaysPrepared === true;
-          const grantData = dnd5eSrdClassSpellGrantData({
-            compendiumEntryId: entryId,
-            className: spellAdvancement.className,
-            selectedAtLevel: spellAdvancement.classLevel,
-            prepared: alwaysPrepared || selectedSpellIds.has(entryId),
-            alwaysPrepared,
-            inSpellbook: spellAdvancement.className === "Wizard"
-          });
-          const typedSource = grantData.spellSources[0]!;
-          if (!sources.some((source) => source.kind === "class" && typeof source.className === "string" && source.className.toLowerCase() === spellAdvancement.className.toLowerCase())) {
-            sources.push({ ...typedSource });
-          }
-          const data = {
-            ...(existing ? cloneRecord(existing.data) : {}),
-            ...compendiumItemData(entry, existing),
-            ...grantData,
-            inSpellbook: existing?.data.inSpellbook === true || grantData.inSpellbook,
-            spellSources: sources,
-            ...(spellAdvancement.className === "Wizard" ? { preparationMode: "spellbook" } : {})
-          };
-          spellItemMutations.push({ ...(existing ? { existing } : {}), entry, data });
-        }
-      }
-    }
-    const changedAt = spellAdvancement
-      ? nextRevisionTimestamp([actor.updatedAt, ...currentSpellItems.map((item) => item.updatedAt)].sort().at(-1) ?? actor.updatedAt)
-      : nextRevisionTimestamp(actor.updatedAt);
-    actor.data = nextData;
-    actor.updatedAt = changedAt;
-    const changedSpellItems: Item[] = [];
-    for (const mutation of spellItemMutations) {
-      const item = mutation.existing ?? createTimestamped("itm", { campaignId: actor.campaignId, systemId: actor.systemId, actorId: actor.id, type: "spell", name: mutation.entry.name, data: mutation.data });
-      item.name = mutation.entry.name;
-      item.data = mutation.data;
-      item.updatedAt = changedAt;
-      if (!mutation.existing) {
-        item.createdAt = changedAt;
-        store.state.items.push(item);
-      }
-      changedSpellItems.push(item);
-    }
-    if (isSrd) store.state.pendingAdvancements = store.state.pendingAdvancements.filter((candidate) => candidate.actorId !== actor.id);
-    store.state.auditLogs.push(createTimestamped("audit", { campaignId: request.params.campaignId, actorUserId: userId, actorType: "user" as const, action: "system.actor.advance", targetType: "actor", targetId: actor.id, after: { systemId: actor.systemId, actorId: actor.id, optionId: option.id, actorType: actor.type, ...(advancementPath ? { className: advancementPath.className, classLevel: advancementPath.nextClassLevel, hitPointMode: preparedAdvancement?.request.hitPointMode ?? body.hitPointMode, ...(advancementRoll ? { hitPointRoll: advancementRoll } : {}), ...((preparedAdvancement?.request.featId ?? body.featId) ? { featId: preparedAdvancement?.request.featId ?? body.featId, abilityChoices: preparedAdvancement?.request.abilityChoices ?? body.abilityChoices ?? {} } : {}), ...(spellAdvancement ? { spellAdvancement: { ...spellAdvancement, itemIds: changedSpellItems.map((item) => item.id) } } : {}), ...(body.preparedPreviewKey ? { preparedPreviewKey: body.preparedPreviewKey } : {}) } : {}) } }));
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    for (const item of changedSpellItems) broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
-    const privateDataVisible = canReadActorPrivateData(store, userId, actor.campaignId, actor);
-    return { advancement: option, ...(advancementRoll ? { advancementRoll } : {}), actor: actorPayloadForUser(store, userId, actor), ...(privateDataVisible ? { sheet: systemSheetForStore(store, actor, actorItems(store, actor)) } : {}) };
-  });
-
-  app.post<{ Params: { campaignId: string; systemId: string; actorId: string }; Body: { restType?: SystemRestType; arcaneRecovery?: Record<string, number>; hitDice?: Array<{ className?: string }>; expectedUpdatedAt?: string; preparedPreviewKey?: string } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/rest", async (request, reply) => {
-    const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
-    if (!actor) return notFound(reply, "System actor not found");
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    const isSrd = actor.systemId === DND_5E_SRD_SYSTEM_ID;
-    if (isSrd && !canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
-    if (isSrd && !opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Committing a D&D rest requires an Idempotency-Key header");
-    if (isSrd && (typeof request.body?.preparedPreviewKey !== "string" || !request.body.preparedPreviewKey.trim())) {
-      return badRequest(reply, "D&D rest must commit a preparedPreviewKey from a reviewed rest preview");
-    }
-    if (isSrd && (typeof request.body?.expectedUpdatedAt !== "string" || !request.body.expectedUpdatedAt.trim())) {
-      return badRequest(reply, "D&D rest requires the exact reviewed actor revision");
-    }
-    if (request.body?.expectedUpdatedAt !== undefined && (typeof request.body.expectedUpdatedAt !== "string" || !request.body.expectedUpdatedAt.trim())) {
-      return badRequest(reply, "expectedUpdatedAt must be a non-empty string");
-    }
-    if (request.body?.expectedUpdatedAt !== undefined && request.body.expectedUpdatedAt !== actor.updatedAt) {
-      return staleWriteConflict(reply, { resourceType: "actor", resourceId: actor.id, expectedUpdatedAt: request.body.expectedUpdatedAt, currentUpdatedAt: actor.updatedAt, current: actorPayloadForUser(store, userId, actor) });
-    }
-    let preparedRest: { proposedData: Record<string, unknown>; request: Omit<Dnd5eSrdRestPreviewRequest, "actor">; recovered: Record<string, unknown>; removedConditions: SystemRestResult["removedConditions"] } | undefined;
-    if (request.body?.preparedPreviewKey !== undefined) {
-      const preparedPreviewKey = request.body.preparedPreviewKey;
-      if (typeof preparedPreviewKey !== "string" || !preparedPreviewKey.trim()) return badRequest(reply, "preparedPreviewKey must be a non-empty string");
-      const previewPath = `/api/v1/campaigns/${request.params.campaignId}/systems/${request.params.systemId}/actors/${request.params.actorId}/rules-preview`;
-      const reviewed = readPreparedPreview(store, request.headers, { userId, key: preparedPreviewKey, path: previewPath });
-      if ("reason" in reviewed) return conflict(reply, `Prepared rest preview is ${reviewed.reason}; preview the rest again`);
-      const storedPreview = reviewed.value;
-      if (!isRecord(storedPreview) || storedPreview.operation !== "rest" || storedPreview.status !== "ready" || storedPreview.actorId !== actor.id || !isRecord(storedPreview.proposedData) || !isRecord(storedPreview.details) || !isRecord(storedPreview.preparation)) {
-        return conflict(reply, "Prepared rest is not ready to commit; preview the rest again");
-      }
-      const preparation = storedPreview.preparation;
-      const details = storedPreview.details;
-      if ((preparation.preparedPreviewKey ?? preparation.idempotencyKey) !== preparedPreviewKey || typeof preparation.actorUpdatedAt !== "string" || !isRecord(preparation.request) || preparation.request.operation !== "rest" || (preparation.request.restType !== "short" && preparation.request.restType !== "long") || !isRecord(details.recovered) || !Array.isArray(details.removedConditions) || details.removedConditions.some((condition) => !isRecord(condition))) {
-        return conflict(reply, "Prepared rest preview is invalid; preview the rest again");
-      }
-      if (preparation.actorUpdatedAt !== actor.updatedAt) {
-        return staleWriteConflict(reply, { resourceType: "actor", resourceId: actor.id, expectedUpdatedAt: preparation.actorUpdatedAt, currentUpdatedAt: actor.updatedAt, current: actorPayloadForUser(store, userId, actor) });
-      }
-      preparedRest = { proposedData: structuredClone(storedPreview.proposedData), request: structuredClone(preparation.request) as unknown as Omit<Dnd5eSrdRestPreviewRequest, "actor">, recovered: structuredClone(details.recovered), removedConditions: structuredClone(details.removedConditions) as SystemRestResult["removedConditions"] };
-    }
-    const restType = preparedRest?.request.restType ?? (request.body?.restType === "short" ? "short" : "long");
-    const requestedHitDice = preparedRest?.request.hitDice ?? request.body?.hitDice;
-    if (requestedHitDice !== undefined && actor.systemId !== DND_5E_SRD_SYSTEM_ID) {
-      return badRequest(reply, "Explicit Hit Dice selection is only supported for the D&D 5.5e SRD system");
-    }
-    if (restType === "long" && requestedHitDice && requestedHitDice.length > 0) {
-      return badRequest(reply, "Hit Dice can only be spent during a Short Rest");
-    }
-    let rest: SystemRestResult;
-    try {
-      if (preparedRest) {
-        rest = { systemId: DND_5E_SRD_SYSTEM_ID, actorId: actor.id, restType, summary: `${actor.name} completed a ${restType} rest using ${DND_5E_SRD_VERSION}`, recovered: structuredClone(preparedRest.recovered), removedConditions: structuredClone(preparedRest.removedConditions), data: structuredClone(preparedRest.proposedData) };
-      } else {
-        const hitDice = actor.systemId === DND_5E_SRD_SYSTEM_ID && restType === "short" ? dnd5eSrdServerRestHitDice(actor, requestedHitDice ?? []) : undefined;
-        rest = applySystemRest(actor, restType, { arcaneRecovery: request.body?.arcaneRecovery, ...(hitDice ? { hitDice } : {}) });
-      }
-    } catch (error) {
-      if (error instanceof UnsupportedSystemCapabilityError) throw error;
-      const message = error instanceof Error ? error.message : "System rest recovery is unavailable";
-      return conflict(reply, canReadActorPrivateData(store, userId, actor.campaignId, actor) ? message : "System rest recovery is unavailable");
-    }
-    actor.data = rest.data;
-    actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
-    store.state.auditLogs.push(createTimestamped("audit", { campaignId: request.params.campaignId, actorUserId: userId, actorType: "user" as const, action: "system.actor.rest", targetType: "actor", targetId: actor.id, after: { systemId: actor.systemId, actorId: actor.id, restType, actorType: actor.type, recovered: rest.recovered, ...(request.body?.preparedPreviewKey ? { preparedPreviewKey: request.body.preparedPreviewKey } : {}) } }));
-    store.save();
-    broadcastActorUpdated(broadcast, actor);
-    const privateDataVisible = canReadActorPrivateData(store, userId, actor.campaignId, actor);
-    return { rest: privateDataVisible ? rest : { systemId: rest.systemId, actorId: rest.actorId, restType: rest.restType }, actor: actorPayloadForUser(store, userId, actor), ...(privateDataVisible ? { sheet: systemSheetForStore(store, actor, actorItems(store, actor)) } : {}) };
-  });
+  registerActorProgressionRoutes(app, { ...reviewedActors, requireCampaignPermission });
 
   app.post<{
     Params: { campaignId: string; systemId: string; actorId: string };
@@ -14700,12 +14305,6 @@ function splitSystemConditionNames(value: string | undefined): string[] {
         .map((item) => item.trim())
         .filter(Boolean)
     : [];
-}
-
-function stringArrayValue(value: unknown): string[] {
-  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
-  if (typeof value === "string" && value.trim()) return [value.trim()];
-  return [];
 }
 
 function stringValue(value: unknown): string | undefined {
@@ -22448,91 +22047,6 @@ function systemRequirementsForCampaign(store: StateStore, campaignId: string): C
   });
 }
 
-function dnd5eSrdActorClassLevel(actor: Actor, className: string): number {
-  if (Array.isArray(actor.data.classes)) {
-    for (const value of actor.data.classes) {
-      const entry = isRecord(value) ? value : {};
-      const entryClassName = stringValue(entry.className) ?? stringValue(entry.class);
-      if (entryClassName?.toLowerCase() !== className.toLowerCase()) continue;
-      return Math.max(0, Math.floor(dnd5eSrdNumber(entry.level, 0)));
-    }
-  }
-  return stringValue(actor.data.class)?.toLowerCase() === className.toLowerCase() ? Math.max(1, Math.floor(dnd5eSrdNumber(actor.data.level, 1))) : 0;
-}
-
-function dnd5eSrdAdvancementPath(actor: Actor, requestedClassName?: string): { className: string; nextClassLevel: number; grantsFeat: boolean } {
-  const className = requestedClassName ?? dnd5eSrdAdvancementClassName(actor);
-  const nextClassLevel = dnd5eSrdActorClassLevel(actor, className) + 1;
-  return { className, nextClassLevel, grantsFeat: dnd5eSrdAdvancementFeatGrant(className, nextClassLevel, actor) !== undefined };
-}
-
-function dnd5eSrdStoredWeaponMasteryIds(actor: Actor, className: string): string[] {
-  const ids = new Set<string>();
-  const storedByClass = isRecord(actor.data.weaponMasteriesByClass) ? actor.data.weaponMasteriesByClass : {};
-  const storedClassKey = Object.keys(storedByClass).find((candidate) => candidate.toLowerCase() === className.toLowerCase());
-  const byClass = storedClassKey ? storedByClass[storedClassKey] : undefined;
-  if (Array.isArray(byClass)) {
-    for (const raw of byClass) {
-      const weaponId = stringValue(isRecord(raw) ? raw.weaponId : undefined);
-      if (weaponId) ids.add(weaponId);
-    }
-  }
-  const primaryClass = stringValue(actor.data.class);
-  if (Array.isArray(actor.data.weaponMasteries)) {
-    for (const raw of actor.data.weaponMasteries) {
-      const entry = isRecord(raw) ? raw : {};
-      const entryClassName = stringValue(entry.className) ?? primaryClass;
-      const weaponId = stringValue(entry.weaponId);
-      if (weaponId && entryClassName?.toLowerCase() === className.toLowerCase()) ids.add(weaponId);
-    }
-  }
-  return [...ids];
-}
-
-function dnd5eSrdAdvancementWeaponMasteryInfo(actor: Actor, className: string, nextClassLevel: number) {
-  const requiredCount = dnd5eSrdWeaponMasteryChoiceCount(className, nextClassLevel);
-  const priorCount = dnd5eSrdWeaponMasteryChoiceCount(className, nextClassLevel - 1);
-  const selectedWeaponIds = dnd5eSrdStoredWeaponMasteryIds(actor, className);
-  const requiresSelection = requiredCount > 0 && (requiredCount !== priorCount || new Set(selectedWeaponIds).size !== requiredCount);
-  const eligibleWeaponIds = dnd5eSrdWeaponMasteryEligibleWeaponIds(className);
-  const options = eligibleWeaponIds.flatMap((id) => {
-    const entry = dnd5eSrdCompendiumEntry(id);
-    if (!entry) return [];
-    return [{ id, name: entry.name, mastery: stringValue(entry.data.mastery) ?? "mastery" }];
-  });
-  return { className, nextClassLevel, requiredCount, requiresSelection, selectedWeaponIds, options };
-}
-
-function dnd5eSrdAdvancementFeatInfo(feat: ReturnType<typeof dnd5eSrdGeneralFeats>[number]) {
-  const abilityPoints = Math.max(0, Math.floor(dnd5eSrdNumber(feat.data.abilityPoints, dnd5eSrdNumber(feat.data.abilityIncrease, 0))));
-  const configuredChoices = stringArrayValue(feat.data.abilityChoices);
-  return { id: feat.id, name: feat.name, category: feat.category, summary: feat.summary, abilityPoints, abilityChoices: abilityPoints > 0 && configuredChoices.length === 0 ? ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] : configuredChoices, maximumScore: Math.max(1, Math.floor(dnd5eSrdNumber(feat.data.maximumScore, 20))) };
-}
-
-function dnd5eSrdNumber(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ className?: string }>): NonNullable<SystemRestOptions["hitDice"]> {
-  if (!Array.isArray(selections) || selections.length > 20) throw new Error("A Short Rest can spend at most 20 Hit Dice at once");
-  const storedPools = dnd5eSrdHitDicePools(actor);
-  const primaryClassName = dnd5eSrdAdvancementClassName(actor);
-  const aggregate = isRecord(actor.data.hitDice) ? actor.data.hitDice : {};
-  const pools = storedPools.length > 0 ? storedPools : [{ className: primaryClassName, size: stringValue(aggregate.size) ?? dnd5eSrdClassHitDieSize(primaryClassName), current: Math.max(0, Math.floor(dnd5eSrdNumber(aggregate.current, dnd5eSrdNumber(aggregate.max, 0)))), max: Math.max(0, Math.floor(dnd5eSrdNumber(aggregate.max, 0))) }];
-  const selectedCountByClass = new Map<string, number>();
-  return selections.map((selection) => {
-    if (!isRecord(selection)) throw new Error("Each Hit Die selection must be an object");
-    const requestedClassName = typeof selection.className === "string" ? selection.className.trim() : "";
-    if (pools.length > 1 && !requestedClassName) throw new Error("A className is required when spending a multiclass Hit Point Die");
-    const pool = requestedClassName ? pools.find((candidate) => candidate.className.toLowerCase() === requestedClassName.toLowerCase()) : pools[0];
-    if (!pool) throw new Error(`No Hit Point Dice pool exists for ${requestedClassName}`);
-    const selectedCount = (selectedCountByClass.get(pool.className) ?? 0) + 1;
-    if (selectedCount > pool.current) throw new Error(`${pool.className} has only ${pool.current} Hit Point Dice remaining`);
-    selectedCountByClass.set(pool.className, selectedCount);
-    return { className: pool.className, roll: rollFormula(`1${pool.size}`).total };
-  });
-}
-
 function partyActorsForSystem(store: StateStore, campaignId: string, systemId: string, actorIds?: string[]): Actor[] {
   const selectedIds = actorIds === undefined ? undefined : new Set(actorIds);
   return store.state.actors.filter((actor) => actor.campaignId === campaignId && actor.systemId === systemId && actor.type === "character" && (!selectedIds || selectedIds.has(actor.id)));
@@ -23194,40 +22708,6 @@ function actorForCombatant(store: StateStore, campaignId: string, combatant: Pic
 function dndCharacterApprovalConflict(campaign: Campaign, actor: Actor, items: Item[], action: string): { error: "conflict"; code: "character_approval_required"; message: string; actorId: string } | undefined {
   if (dndCharacterIsApproved(campaign, actor, items)) return undefined;
   return { error: "conflict", code: "character_approval_required", message: `${actor.name} must have a current DM approval before ${action} while character approval is required.`, actorId: actor.id };
-}
-
-function dnd5eSrdSpellAdvancementPlanFromValue(value: unknown): Dnd5eSrdSpellAdvancementPlan | undefined {
-  if (!isRecord(value) || typeof value.className !== "string") return undefined;
-  const integer = (entry: unknown): entry is number => typeof entry === "number" && Number.isInteger(entry) && entry > 0;
-  const stringArray = (entry: unknown): entry is string[] => Array.isArray(entry) && entry.every((item) => typeof item === "string" && item.trim().length > 0);
-  if (!integer(value.classLevel) || !integer(value.maxSpellLevel) || !integer(value.preparedSpellCapacity)) return undefined;
-  const profile = dnd5eSrdSpellcastingClassProfile(value.className, value.classLevel);
-  if (!profile
-    || value.className !== profile.className
-    || value.spellcastingAbility !== profile.spellcastingAbility
-    || value.acquisitionMode !== profile.acquisitionMode
-    || value.maxSpellLevel !== profile.maxSpellLevel
-    || value.preparedSpellCapacity !== profile.preparedSpellCapacity) return undefined;
-  if (!stringArray(value.preparedSpellIds) || !stringArray(value.wizardSpellbookAdditions) || !stringArray(value.resultingSpellbookSpellIds) || !stringArray(value.materializedSpellIds)) return undefined;
-  if (value.preparedSpellIds.length !== value.preparedSpellCapacity || new Set(value.preparedSpellIds).size !== value.preparedSpellIds.length) return undefined;
-  if (profile.className === "Wizard" && (value.wizardSpellbookAdditions.length !== profile.spellbookAdditions || new Set(value.wizardSpellbookAdditions).size !== profile.spellbookAdditions)) return undefined;
-  if (profile.className !== "Wizard" && (value.wizardSpellbookAdditions.length > 0 || value.resultingSpellbookSpellIds.length > 0)) return undefined;
-  const materialized = profile.className === "Wizard" ? value.resultingSpellbookSpellIds : value.preparedSpellIds;
-  if (hashStableJson(value.materializedSpellIds) !== hashStableJson(materialized)) return undefined;
-  if (!Array.isArray(value.spellGrants) || value.spellGrants.length !== materialized.length) return undefined;
-  const prepared = new Set(value.preparedSpellIds);
-  const expectedGrants = materialized.map((compendiumEntryId) => ({
-    compendiumEntryId,
-    itemData: dnd5eSrdClassSpellGrantData({
-      compendiumEntryId,
-      className: profile.className,
-      selectedAtLevel: profile.classLevel,
-      prepared: prepared.has(compendiumEntryId),
-      inSpellbook: profile.className === "Wizard"
-    })
-  }));
-  if (hashStableJson(value.spellGrants) !== hashStableJson(expectedGrants)) return undefined;
-  return structuredClone(value) as Dnd5eSrdSpellAdvancementPlan;
 }
 
 function recoverInterruptedCampaignWebhookDeliveries(store: StateStore): number {
