@@ -22,13 +22,14 @@ interface AtmosphereProps {
   scene: Scene;
   asset?: MapAsset;
   userId: string;
+  lampMotion?: boolean;
   onSave?: SaveWeather;
 }
 
-export function SceneAtmosphere({ scene, asset, userId, onSave }: AtmosphereProps) {
+export function SceneAtmosphere({ scene, asset, userId, onSave, lampMotion }: AtmosphereProps) {
   const [open, setOpen] = useState(false);
   const launcher = useRef<HTMLButtonElement>(null);
-  const motion = mapHasMotion(scene, asset);
+  const motion = Boolean(lampMotion) || mapHasMotion(scene, asset);
   const mode = useMapMotion(userId, motion || open);
   if (!motion && !onSave) return null;
   const paused = mode !== "playing";

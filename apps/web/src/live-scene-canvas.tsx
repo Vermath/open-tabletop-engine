@@ -9,6 +9,7 @@ const MemoizedSceneCanvas = memoWithEventProps(SceneCanvas, [
   "onClearSelection", "onMoved", "onTokenMovePersist", "onTokenResizePersist",
   "onTokenResizeCommit", "onTokenLayerCycle", "onTokenDrop", "onFogStroke", "onAnnotationCreate",
   "onLevelCommand", "onSelectLevel", "onCreateLevel",
+  "onOpenLamp", "onSwitchLamp",
   "onAnnotationMove", "onTogglePortal", "onSetLightAnimation", "onSelectOverlay", "onZoomBy", "onTokenTarget", "onSavePin", "onSaveForeground",
 ]);
 const MemoizedMapLayerStack = memoWithEventProps(MapLayerStack, ["onSelectTokenLayer", "onToggleAnnotationLayer", "onToggleGeometry", "onEditGeometry"]);

@@ -1,4 +1,5 @@
 import type { LightSource, Token, Wall } from "./types.js";
+import { isTokenLamp } from "./token-lamp.js";
 import { tokenCenter } from "./vision.js";
 
 // Import previews check the same geometry before persistent IDs are assigned.
@@ -40,7 +41,16 @@ export function exceedsSceneVisionBudget(walls: readonly WallGeometry[], lights:
     if (work > MAX_RAY_SEGMENT_CHECKS) return true;
   }
   const replaced = new Set(proposedTokens.map((token) => token.id));
+  let lightCount = lights.length;
   function chargeToken(token: Token): boolean {
+    // Charge lit lamps even when hidden. Revealing a piece must never
+    // introduce extra work that its last position check did not reserve.
+    if (token.lamp?.lit && isTokenLamp(token.lamp)) {
+      if (++lightCount > MAX_SCENE_LIGHTS) return true;
+      const center = tokenCenter(token);
+      work += sourceWork(walls, center.x, center.y, token.lamp.dimRadius, 2);
+      if (work > MAX_RAY_SEGMENT_CHECKS) return true;
+    }
     const polygons = tokenVisionPolygonCount(token);
     if (!polygons) return false;
     if ((token.senses?.length ?? 0) > 10) return true;

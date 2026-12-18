@@ -2,6 +2,25 @@
   stroke-width: 2.5;
   opacity: .35;
 }
+
+/* Only the color fluctuates. Shadows and live sight keep the host's exact edges. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion="true"]) .light-polygon[data-carried-light="pulse"] {
+    animation: lamp-breathe calc(var(--duration-status-pulse) * 2) ease-in-out infinite;
+  }
+  :root:not([data-reduced-motion="true"]) .light-polygon[data-carried-light="flicker"] {
+    animation: lamp-flutter var(--duration-status-pulse) ease-in-out infinite;
+  }
+}
+@keyframes lamp-breathe {
+  0%, 100% { fill-opacity: .6; }
+  50% { fill-opacity: 1; }
+}
+@keyframes lamp-flutter {
+  0%, 32%, 45%, 86%, 100% { fill-opacity: .92; }
+  18%, 38%, 76% { fill-opacity: .74; }
+  60%, 94% { fill-opacity: 1; }
+}
 .scene-board .wall-layer line.door {
   stroke-width: 3;
   stroke-dasharray: none;

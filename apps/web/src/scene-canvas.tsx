@@ -9,7 +9,7 @@ import { TerrainDraft, TerrainRuler, terrainCostLabel } from "./terrain/canvas.j
 import { appendInk, drawingUnderPoint, hasJoinedTip, sketchPath, type DrawingStyle } from "./sketch/stroke.js";
 import type { TableSignals } from "./table-signals.js";
 import { AnimatedMap } from "./animated-map.js";
-import { mapHasMotion, useBoardMotionPaused } from "./scene-motion.js";
+import { hasLampMotion, mapHasMotion, useBoardMotionPaused } from "./scene-motion.js";
 import { SceneWeatherLayer } from "./scene-weather.js";
 import { BrickWall, ChevronLeft, ChevronRight, Circle, Crosshair, Eraser, Eye, Grip, Image as ImageIcon, Layers, Map as MapIcon, MapPin, Paintbrush, PencilLine, Pentagon, Plus, Ruler, Swords, Trash2, Triangle, X, ZoomIn, ZoomOut, RefreshCw, Hand, RotateCcw, Boxes, ScrollText, Download, Upload, UserX } from "lucide-react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
@@ -40,6 +40,7 @@ import { readPinDrag, scenePinMime } from "./scene-pin-drag.js";
 import { ForegroundTools, type SceneForegroundProps } from "./scene-foreground-editor.js";
 import { SceneLevelMarkers, SceneLevelTools } from "./scene-level-tools.js";
 import type { SceneLevelProps } from "./scene-level-client.js";
+import { lampAccess, type TokenLampProps } from "./token-lamp-access.js";
 import { ForegroundMessages, SceneForegroundLayer } from "./scene-foreground-layer.js";
 import { ScenePinDialog, ScenePinMarkers, type PinSelection, type ScenePinProps } from "./scene-map-pins.js";
 import { BoardToken, type BoardTokenHandlers } from "./board-token.js";
@@ -559,7 +560,7 @@ export const tokenResizeHandles: Array<{ id: TokenResizeHandle; label: string }>
 export const tokenCornerResizeHandles = tokenResizeHandles.filter((handle) => handle.id.length === 2);
 
 
-export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & { showGeometry?: boolean; tableSignals?: TableSignals; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibrationPoints?: VisionPoint[]; onCalibrationPoint?(point: VisionPoint): void; templateShape: SceneTemplateShape; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
+export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & { showGeometry?: boolean; tableSignals?: TableSignals; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibrationPoints?: VisionPoint[]; onCalibrationPoint?(point: VisionPoint): void; templateShape: SceneTemplateShape; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
   boardRenderCounts.scene += 1;
   const [showTokenNames, setShowTokenNames] = useState(false);
   useEffect(() => {
@@ -702,7 +703,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   } as CSSProperties;
   const showGridOverlay = sceneGridOverlayVisible(props.scene);
   const [mapRenderer] = useState(preferredMapRenderer);
-  const motionPaused = useBoardMotionPaused(props.boardCurrentUserId, boardRef, Boolean(props.tableSignals) || mapHasMotion(props.scene, props.backgroundAsset));
+  const lampMotion = hasLampMotion(lightPolygons);
+  const motionPaused = useBoardMotionPaused(props.boardCurrentUserId, boardRef,
+    lampMotion || Boolean(props.tableSignals) || mapHasMotion(props.scene, props.backgroundAsset));
   const mapImageRef = useRef<HTMLImageElement>(null);
   const canvasLayers = useBoardCanvasLayers({
     enabled: mapRenderer === "canvas",
@@ -1016,6 +1019,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   }, [tokenMenu, menuScope]);
   const menuPosition = tokenMenu ?? (tokenMenuPresence.mounted && departingMenu.current?.scope === menuScope ? departingMenu.current.position : undefined);
   const tokenMenuToken = menuPosition ? tokens.find((token) => token.id === menuPosition.tokenId) : undefined;
+  const menuLamp = !props.readOnly && !props.visionPreviewLabel && lampAccess(props, tokenMenuToken, props.boardCurrentUserId, props.actors);
   const closePlanner = useCallback(() => planFor(undefined), []);
   const plannerToken = planner ? tokens.find((token) => token.id === planner) : undefined;
   const planningEnabled = !calibrationActive && !props.annotationTool && !props.fogBrushMode && !tokenDrag && !tokenResize;
@@ -1995,7 +1999,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
           />
         );
       })}
-      <BoardLightingLayer width={props.scene.width} height={props.scene.height} polygons={lightPolygons} lights={sceneLights} />
+      <BoardLightingLayer width={props.scene.width} height={props.scene.height} polygons={lightPolygons} lights={sceneLights} animateLamps={lampMotion && !motionPaused} />
       <BoardDarknessLayer
         width={props.scene.width}
         height={props.scene.height}
@@ -2233,6 +2237,11 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
             canTarget: Boolean(props.onTokenTarget),
             canChangeLayer: props.canUpdateTokenLayer,
             onPlanMove: planningEnabled && planningSeat(props, tokenMenuToken) ? () => planFor(tokenMenuToken.id) : undefined,
+            lampLit: tokenMenuToken.lamp?.lit,
+            onOpenLamp: menuLamp && (menuLamp === "editor" || tokenMenuToken.lamp?.angle !== 360)
+              ? () => props.onOpenLamp?.(tokenMenuToken) : undefined,
+            onSwitchLamp: menuLamp && tokenMenuToken.lamp && props.onSwitchLamp
+              ? () => void mutationAction.runAction("Switch carried light", async () => { await props.onSwitchLamp?.(tokenMenuToken); }) : undefined,
             onShowInInspector: () => props.onInspectToken(tokenMenuToken.id),
             onToggleTarget: () => void mutationAction.runAction(`Update target mark on ${tokenMenuToken.name}`, async () => { await props.onTokenTarget?.(tokenMenuToken.id, !(tokenMenuToken.targetedByUserIds?.includes(props.boardCurrentUserId) ?? false)); }),
             onMoveToNextLayer: () => void mutationAction.runAction(`Move ${tokenMenuToken.name} to the next layer`, () => props.onTokenLayerCycle(tokenMenuToken))

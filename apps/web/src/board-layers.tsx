@@ -60,6 +60,7 @@ function DoorGlyph({ wall }: { wall: Wall }) {
  * radius, independent of how much of the circle was cut off by walls. */
 export const BoardLightingLayer = memo(function BoardLightingLayer(props: {
   width: number; height: number; polygons: readonly VisionPolygon[]; lights?: readonly Light[];
+  animateLamps?: boolean;
 }) {
   const feather = useId();
   boardRenderCounts.lighting += 1;
@@ -69,7 +70,7 @@ export const BoardLightingLayer = memo(function BoardLightingLayer(props: {
     <svg className="lighting-layer" viewBox={`0 0 ${props.width} ${props.height}`} aria-hidden="true" style={{ "--light-feather": "url(#" + feather + ")" } as CSSProperties}>
       <defs><FeatherInside id={feather} /></defs>
       {props.polygons.map((polygon, index) => {
-        const light = lights.get(polygon.sourceId);
+        const light = polygon.lamp ?? lights.get(polygon.sourceId);
         const color = safeLightCssColor(polygon.color, polygon.lightingEffect);
         const id = feather + "-glow-" + index;
         const origin = light && polygon.radius && polygon.radius > 0 && Number.isFinite(light.x + light.y + polygon.radius) ? light : undefined;
@@ -80,6 +81,7 @@ export const BoardLightingLayer = memo(function BoardLightingLayer(props: {
             <stop offset="1" stopColor={color} stopOpacity=".04" />
           </radialGradient></defs>}
           <polygon className={lightPolygonClassName(polygon)} points={polygonPoints(polygon)} filter={"url(#" + feather + ")"}
+            data-carried-light={polygon.lamp ? props.animateLamps ? polygon.lamp.animation : "none" : undefined}
             style={{ fill: origin ? "url(#" + id + ")" : color, opacity: polygon.opacity ?? 0.22 }} />
         </Fragment>;
       })}

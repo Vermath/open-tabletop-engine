@@ -1,0 +1,81 @@
+.token-lamp-dialog {
+  inline-size: min(32rem, calc(100vw - 24px));
+  max-block-size: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  color: var(--paper);
+  background: var(--surface-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-3);
+  overflow: auto;
+}
+.token-lamp-dialog::backdrop { background: color-mix(in srgb, var(--color-black) 62%, transparent); }
+.token-lamp-dialog header,
+.token-lamp-dialog footer,
+.lamp-share,
+.lamp-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.token-lamp-dialog header, .token-lamp-dialog footer {
+  background: var(--surface-2);
+  padding: var(--space-2) var(--space-4);
+}
+.token-lamp-dialog header { border-bottom: 1px solid var(--line); }
+.token-lamp-dialog footer { border-top: 1px solid var(--line); position: sticky; bottom: 0; flex-wrap: wrap; }
+.token-lamp-dialog h2 { margin: 0; font-size: var(--type-title); white-space: nowrap; }
+.token-lamp-dialog header span { margin-left: auto; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.token-lamp-dialog header > :is(button, svg), .lamp-note svg { flex: none; }
+.token-lamp-dialog .primary-button { margin-left: auto; }
+.token-lamp-dialog fieldset, .lamp-grid, .lamp-presets, .lamp-fields, .lamp-aim {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.token-lamp-dialog fieldset { margin: 0; border: 0; padding: var(--space-4); gap: var(--space-3); }
+.lamp-presets { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.lamp-presets .ghost-button {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-1);
+  min-width: 0;
+  font-size: var(--type-small);
+}
+.token-lamp-dialog button[aria-pressed=true] {
+  border-color: var(--accent-strong);
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-1));
+}
+.lamp-grid, .lamp-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
+.lamp-grid { gap: var(--space-4); }
+.lamp-wide, .lamp-switch { grid-column: 1 / -1; }
+.lamp-fields label { display: grid; min-width: 0; gap: var(--space-1); font-size: var(--type-small); }
+.lamp-fields :is(input, select) { width: 100%; min-width: 0; padding: var(--space-1); }
+.lamp-fields input[type=color] { cursor: pointer; height: 2.25rem; }
+.lamp-share { cursor: pointer; font-size: var(--type-body); }
+.lamp-share input { width: 1rem; height: 1rem; flex: none; accent-color: var(--accent); }
+.lamp-aim { justify-items: center; font-variant-numeric: tabular-nums; }
+.lamp-compass {
+  width: 100%;
+  max-width: 14rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: radial-gradient(var(--surface-2), var(--surface-0));
+}
+.lamp-compass[role=slider] { cursor: crosshair; touch-action: none; }
+.lamp-compass[role=slider]:focus-visible { outline: 2px solid var(--accent-strong); }
+.lamp-compass svg { display: block; width: 100%; pointer-events: none; }
+.lamp-compass text { font-size: var(--type-small); font-weight: 700; }
+.token-lamp-dialog p { margin: 0; color: var(--muted); font-size: var(--type-small); line-height: 1.5; }
+.token-lamp-dialog [role=alert] { color: var(--brass); }
+.token-lamp-dialog form > [role=alert] { padding: 0 var(--space-4) var(--space-3); }
+@media (max-width: 450px) {
+  .lamp-grid { grid-template-columns: 1fr; gap: var(--space-2); }
+  .lamp-compass { max-width: min(10rem, 24dvh); }
+  .token-lamp-dialog fieldset { padding: var(--space-3); }
+}

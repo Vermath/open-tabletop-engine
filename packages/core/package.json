@@ -59,6 +59,8 @@
     "dist/table-signals.d.ts",
     "dist/tactical.js",
     "dist/tactical.d.ts",
+    "dist/token-lamp.js",
+    "dist/token-lamp.d.ts",
     "dist/types.js",
     "dist/types.d.ts",
     "dist/universal-vtt.js",

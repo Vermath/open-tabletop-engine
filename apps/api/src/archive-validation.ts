@@ -2,7 +2,7 @@ import { validTableEntries } from "./rollable-tables.js";
 import { validArchivedCardDeck } from "./card-deck-validation.js";
 import { validMapPinCollection } from "./scene-map-pins.js";
 import { terrainSurfaces } from "@open-tabletop/api-contracts";
-import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, mapVideoLimits } from "@open-tabletop/core";
+import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, isTokenLamp, mapVideoLimits } from "@open-tabletop/core";
 import { validArchivedTableRules } from "./table-rules-validation.js";
 import { validArchivedTableClock } from "./table-tools.js";
 import { validForegroundCollection } from "./scene-foreground.js";
@@ -301,6 +301,9 @@ export function validateCampaignArchiveShape(
     return { ok: false, error: `Campaign archive manifest assetFileCount ${manifest.assetFileCount} does not match ${files.length} embedded files` };
   }
   const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
+  if (Array.isArray(data.tokens) && data.tokens.some((record) => isRecord(record) && record.lamp !== undefined && !isTokenLamp(record.lamp))) {
+    return { ok: false, error: "Archived token has an invalid carried light" };
+  }
   for (const collection of [data.tokens, data.actors]) {
     if (!Array.isArray(collection)) continue;
     if (collection.some((record) => isRecord(record) && isMapVideoMimeType(assetsById.get(record.imageAssetId)?.mimeType))) {

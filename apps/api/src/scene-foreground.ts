@@ -95,15 +95,17 @@ export interface ResolvedForeground {
 /** Resolve once per scene and seat, using committed player tokens only. A
  * roof can lift in the dark, but that cannot grant vision or reveal a cue. */
 export function resolveForeground(
-  scene: Scene, tokens: readonly Token[], gm: boolean, controls: (token: Token) => boolean, canSee: (point: VisionPoint) => boolean,
+  scene: Scene, tokens: readonly Token[], gm: boolean, controls: (token: Token) => boolean,
+  canSee: (point: VisionPoint, covered: SceneForegroundTile[]) => boolean,
 ): ResolvedForeground {
   const occupants = tokens.filter((token) => token.sceneId === scene.id && !token.hidden && (token.layer ?? "player") === "player" && controls(token))
     .map((token) => ({ name: token.name, center: tokenCenter(token) }));
   const view: SceneForegroundView = { raisedTileIds: [], entries: [] };
   const covered: SceneForegroundTile[] = [];
+  const entries: Array<{ tile: SceneForegroundTile; inside: typeof occupants }> = [];
   const visible = new Map<VisionPoint, boolean>();
   function visibleAt(point: VisionPoint): boolean {
-    if (!visible.has(point)) visible.set(point, canSee(point));
+    if (!visible.has(point)) visible.set(point, canSee(point, covered));
     return visible.get(point)!;
   }
   for (const tile of scene.foregroundTiles ?? []) {
@@ -113,7 +115,12 @@ export function resolveForeground(
       if (tile.lifted || inside.length > 0) view.raisedTileIds.push(tile.id);
       else if (!gm) covered.push(tile);
     }
-    if (!tile.entryText || !inside.length) continue;
+    if (tile.entryText && inside.length) entries.push({ tile, inside });
+  }
+  // Resolve every roof before sight. A lamp concealed under the final
+  // roof in the stack must never illuminate an earlier entry cue.
+  for (const { tile, inside } of entries) {
+    if (!tile.entryText) continue;
     if (gm && tile.audience === "gm") {
       view.entries.push({ tileId: tile.id, label: `${tile.label} · ${inside.map(({ name }) => name).join(", ")}`, text: tile.entryText });
     } else if (!gm && inside.some(({ center }) => visibleAt(center))) {

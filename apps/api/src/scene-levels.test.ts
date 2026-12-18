@@ -175,6 +175,7 @@ describe("linked floors", () => {
   });
 
   it("retains separate private discoveries after leaving, restoring a link and revisiting its floor", async () => {
+    token().lamp = { lit: true, ownerControl: true, brightRadius: 40, dimRadius: 70, color: "#a9ccee", facing: 270, angle: 45, animation: "none" };
     for (const floor of [ground, cellar]) {
       const result = await app.inject({ method: "PATCH", url: path + floor,
         headers: { "x-user-id": gm, "idempotency-key": crypto.randomUUID() },
@@ -190,8 +191,15 @@ describe("linked floors", () => {
     const first = await cross(ground);
     expect(first.sceneId).toBe(cellar);
     expect(first.mapMemory?.mask).toBeDefined();
+    expect(first.polygons.find((polygon) => polygon.lamp)?.lamp).toMatchObject({
+      x: token().x + token().width / 2, y: token().y + token().height / 2,
+    });
+    expect((await snapshot(other)).body).not.toContain("#a9ccee");
     expect((await get(path + cellar + "/vision", other)).statusCode).toBe(404);
     const back = await cross(cellar);
+    expect(back.polygons.find((polygon) => polygon.lamp)?.lamp).toMatchObject({
+      x: token().x + token().width / 2, y: token().y + token().height / 2,
+    });
     expect(back.mapMemory?.mask).toBeDefined();
     expect(back.mapMemory?.generation).not.toBe(first.mapMemory?.generation);
     expect((await post(ground, remove())).statusCode).toBe(200);

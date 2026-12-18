@@ -159,6 +159,8 @@ import type {
   SystemManifestIdentity,
   TableDisplayResponse,
   Token,
+  TokenLamp,
+  TokenLampControl,
   TokenMoveBatchRequest,
   TokenMoveBatchResult,
   User,
@@ -502,6 +504,10 @@ export type TokenPatchInput = Partial<
   brightVisionRadius?: number | null;
   /** Null restores the runtime-derived dim radius. */
   dimVisionRadius?: number | null;
+  /** Configure or detach a carried light as a standalone token patch. */
+  lamp?: TokenLamp | null;
+  /** An authorized owner may switch or aim their existing light. */
+  lampControl?: TokenLampControl;
 };
 
 export interface CampaignSnapshotMember extends CampaignMember {

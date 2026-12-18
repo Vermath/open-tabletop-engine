@@ -1,4 +1,4 @@
-import { Crosshair, Footprints, Layers, PanelRightOpen } from "lucide-react";
+import { Crosshair, Footprints, Lamp, Layers, PanelRightOpen, Power } from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import "./token-context-menu.css";
@@ -21,6 +21,9 @@ export interface TokenContextMenuInput {
   onToggleTarget(): void;
   onMoveToNextLayer(): void;
   onPlanMove?(): void;
+  onOpenLamp?(): void;
+  onSwitchLamp?(): void;
+  lampLit?: boolean;
 }
 
 /** The actions offered for one token, in display order. Permission-gated actions are omitted, not disabled. */
@@ -29,7 +32,9 @@ export function tokenContextMenuActions(input: TokenContextMenuInput): TokenCont
     { id: "inspect", label: "Show in inspector", icon: <PanelRightOpen size={15} aria-hidden="true" />, run: input.onShowInInspector },
     ...(input.canTarget ? [{ id: "target", label: input.targeted ? "Clear target mark" : "Mark as target", icon: <Crosshair size={15} aria-hidden="true" />, run: input.onToggleTarget }] : []),
     ...(input.canChangeLayer ? [{ id: "layer", label: `Move to ${input.nextLayerLabel}`, icon: <Layers size={15} aria-hidden="true" />, run: input.onMoveToNextLayer }] : []),
-    ...(input.onPlanMove ? [{ id: "plan", label: "Plan move", icon: <Footprints size={15} aria-hidden="true" />, run: input.onPlanMove }] : [])
+    ...(input.onPlanMove ? [{ id: "plan", label: "Plan move", icon: <Footprints size={15} aria-hidden="true" />, run: input.onPlanMove }] : []),
+    ...(input.onSwitchLamp ? [{ id: "lamp-switch", label: input.lampLit ? "Turn light off" : "Turn light on", icon: <Power size={15} aria-hidden="true" />, run: input.onSwitchLamp }] : []),
+    ...(input.onOpenLamp ? [{ id: "lamp", label: "Carried light", icon: <Lamp size={15} aria-hidden="true" />, run: input.onOpenLamp }] : []),
   ];
 }
 

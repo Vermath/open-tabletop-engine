@@ -1,11 +1,15 @@
 import { tableStorageKey } from "./table-path.js";
-import { isSceneWeather, type MapAsset, type Scene } from "@open-tabletop/core";
+import { isSceneWeather, type MapAsset, type Scene, type VisionPolygon } from "@open-tabletop/core";
 import { useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import { interfaceMotionReduced } from "./interface-presence.js";
 import { isVideoMap } from "./map-media.js";
 
 export function hasAnimatedLights(scene: Pick<Scene, "lights">) {
   return scene.lights.some((light) => light.kind !== "darkness" && (light.animation === "flicker" || light.animation === "pulse"));
+}
+
+export function hasLampMotion(polygons: readonly VisionPolygon[] | undefined) {
+  return Boolean(polygons?.some((polygon) => polygon.lamp && polygon.lamp.animation !== "none"));
 }
 
 export function mapHasMotion(scene: Pick<Scene, "lights" | "weather">, asset?: MapAsset) {

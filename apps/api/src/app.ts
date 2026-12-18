@@ -75,6 +75,7 @@ import {
   isPointInsideVisionPolygon,
   isPointInsideVisionPolygons,
   isPointVisibleInSceneVision,
+  isTokenLamp,
   makeArchive,
   normalizeAiMemoryFact,
   normalizeEngineState,
@@ -434,6 +435,7 @@ import { applyHeroicInspirationReroll, heroicInspirationDieChoices } from "./her
 import { OperationsObservability, operationsMetricsEnabled } from "./operations-observability.js";
 import { containsForegroundData, foregroundContains, foregroundFitsScene, prepareForegroundEdit, projectForegroundTiles, resolveForeground, type ResolvedForeground } from "./scene-foreground.js";
 import { canManageMemory, configureMemory, memoryForScene, memorySeat, projectMemory, rememberSight, resetChangedSurface } from "./scene-memory.js";
+import { canEditLamp, canUseLamp, isLampPatch, lampFrames, lampPatch, visibleLamps, type LampPatch } from "./token-lamp.js";
 import { fitsLevelArea, levelOffers, seatFloors } from "./scene-levels.js";
 import { applyLevelCommand } from "./scene-level-mutations.js";
 import { editMapPin, mapPinAccessMayChange, projectMapPins } from "./scene-map-pins.js";
@@ -649,7 +651,7 @@ interface CampaignOwnershipTransferBody {
   reason?: unknown;
 }
 type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
-type TokenPatchBody = Partial<Pick<Token, "actorId" | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked" | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "imageAssetId" | "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds" | "metadata">> & { brightVisionRadius?: number | null; dimVisionRadius?: number | null; expectedUpdatedAt?: unknown };
+type TokenPatchBody = LampPatch & Partial<Pick<Token, "actorId" | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked" | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "imageAssetId" | "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds" | "metadata">> & { brightVisionRadius?: number | null; dimVisionRadius?: number | null; expectedUpdatedAt?: unknown };
 type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type ItemPatchBody = Omit<Partial<Item>, "actorId" | "worldId"> & { actorId?: string | null; worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type EncounterPatchBody = Partial<Pick<Encounter, "name" | "summary" | "tokenIds" | "difficulty" | "systemId" | "partyActorIds" | "threats">> & { worldId?: string | null };
@@ -4592,7 +4594,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
       return !replace;
     });
-    const copiedTokens = sourceTokens.map((source) => createTimestamped("tok", { sceneId: targetScene.id, actorId: source.actorId, name: source.name, x: source.x, y: source.y, width: source.width, height: source.height, rotation: source.rotation, elevation: source.elevation, layer: source.layer, hidden: source.hidden, locked: source.locked, visionEnabled: source.visionEnabled, visionRadius: source.visionRadius, brightVisionRadius: source.brightVisionRadius, dimVisionRadius: source.dimVisionRadius, senses: cloneJsonValue(source.senses ?? []) as Token["senses"], disposition: source.disposition, imageAssetId: source.imageAssetId, ownerUserIds: source.ownerUserIds, notes: source.notes, conditions: cloneJsonValue(source.conditions ?? []) as Token["conditions"], auras: cloneJsonValue(source.auras ?? []) as Token["auras"], targetedByUserIds: [], metadata: { ...source.metadata, aiEditSourceSceneId: aiEditScene.id, aiEditSourceTokenId: source.id } }) satisfies Token);
+    const copiedTokens = sourceTokens.map((source) => createTimestamped("tok", { sceneId: targetScene.id, actorId: source.actorId, name: source.name, x: source.x, y: source.y, width: source.width, height: source.height, rotation: source.rotation, elevation: source.elevation, layer: source.layer, hidden: source.hidden, locked: source.locked, visionEnabled: source.visionEnabled, visionRadius: source.visionRadius, brightVisionRadius: source.brightVisionRadius, dimVisionRadius: source.dimVisionRadius, senses: cloneJsonValue(source.senses ?? []) as Token["senses"], ...(source.lamp ? { lamp: { ...source.lamp } } : {}), disposition: source.disposition, imageAssetId: source.imageAssetId, ownerUserIds: source.ownerUserIds, notes: source.notes, conditions: cloneJsonValue(source.conditions ?? []) as Token["conditions"], auras: cloneJsonValue(source.auras ?? []) as Token["auras"], targetedByUserIds: [], metadata: { ...source.metadata, aiEditSourceSceneId: aiEditScene.id, aiEditSourceTokenId: source.id } }) satisfies Token);
     store.state.tokens.push(...copiedTokens);
     appendServerAuditLog(store, userId, { campaignId: targetScene.campaignId, action: "ai.edit_layer.applied", targetType: "scene", targetId: targetScene.id, before, after: { aiEditSceneId: aiEditScene.id, backgroundAssetId: targetScene.backgroundAssetId, copiedTokenCount: copiedTokens.length, replacedTokenCount } });
     store.save();
@@ -5050,6 +5052,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const defaultOwnerUserIds = request.body.ownerUserIds === undefined && !canReadHiddenTokens(store, userId, campaignId) ? [userId] : [];
     if (refersToMapVideo(store, campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for token art");
     const requestedTokenId = typeof request.body.id === "string" ? request.body.id.trim() : "";
+    if (request.body.lamp !== undefined) {
+      if (!canEditLamp(store, userId, campaignId)) return forbidden(reply, "Only scene and token editors can attach a light.");
+      if (!isTokenLamp(request.body.lamp)) return badRequest(reply, "Check the carried light's settings.");
+    }
     if (requestedTokenId && !/^tok_[A-Za-z0-9_-]+$/.test(requestedTokenId)) return badRequest(reply, "token id must start with tok_ and contain only letters, numbers, underscore, or hyphen");
     if (requestedTokenId && store.state.tokens.some((item) => item.id === requestedTokenId)) return conflict(reply, "Token id already exists");
     const token = createTimestamped("tok", {
@@ -5071,6 +5077,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       brightVisionRadius: request.body.brightVisionRadius,
       dimVisionRadius: request.body.dimVisionRadius,
       senses: request.body.senses,
+      ...(request.body.lamp ? { lamp: { ...request.body.lamp } } : {}),
       disposition: request.body.disposition ?? "neutral",
       imageAssetId: request.body.imageAssetId,
       ownerUserIds: defaultOwnerUserIds,
@@ -5085,7 +5092,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalizedTabletop = normalizeTokenTabletopPatch(request.body, campaignMemberUserIds(store, campaignId));
     if ("error" in normalizedTabletop) return badRequest(reply, normalizedTabletop.error);
     Object.assign(token, normalizedVision.patch, normalizedLayer.patch, normalizedTabletop.patch);
-    if (token.visionEnabled && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [token])) throw new SceneVisionBudgetError();
+    if ((token.visionEnabled || token.lamp?.lit) && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [token])) throw new SceneVisionBudgetError();
     store.state.tokens.push(token);
     scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
     store.save();
@@ -5172,6 +5179,32 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const readableScene = store.state.scenes.find((item) => item.id === token.sceneId);
     if (!readableScene || !canReadSceneRecord(store, userId, readableScene)) return notFound(reply, "Token not found");
     if (!isTokenVisibleToUser(store, userId, campaignId, token)) return notFound(reply, "Token not found");
+    if (isLampPatch(request.body)) {
+      const permitted = requireCampaignPermission(store, reply, request.headers, campaignId,
+        canEditLamp(store, userId, campaignId) ? "token.update" : "token.move");
+      if (permitted !== true) return permitted;
+      if (!canUseLamp(store, userId, campaignId, token, request.body, isTokenOwnedByUser(store, userId, token))) {
+        return forbidden(reply, "You cannot change this token's light.");
+      }
+      if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "A carried light change requires an Idempotency-Key header");
+      const revision = requireExpectedRevision(reply, { resourceType: "token", resourceId: token.id, current: token,
+        currentUpdatedAt: token.updatedAt, expectedUpdatedAt: request.body.expectedUpdatedAt, label: "Token light" });
+      if (revision !== true) return revision;
+      const next = lampPatch(token, request.body);
+      if ("error" in next) return badRequest(reply, next.error);
+      if (next.lamp?.lit && exceedsSceneVisionBudget(readableScene.walls, readableScene.lights, store.state.tokens, readableScene.id, [{ ...token, ...next }])) {
+        throw new SceneVisionBudgetError();
+      }
+      const before = { lamp: token.lamp ?? null };
+      if (next.lamp) token.lamp = next.lamp;
+      else delete token.lamp;
+      token.updatedAt = nextRevisionTimestamp(token.updatedAt);
+      appendServerAuditLog(store, userId, { campaignId, action: "token.lamp", targetType: "token", targetId: token.id,
+        before, after: { lamp: token.lamp ?? null } });
+      store.save();
+      broadcast(createEvent({ campaignId, type: "token.updated", actorUserId: userId, targetId: token.id, payload: token }));
+      return token;
+    }
     const moved = request.body.x !== undefined || request.body.y !== undefined;
     const moveOnly = moved && tokenMoveOnlyPatch(request.body);
     const permission: PermissionName = moveOnly ? "token.move" : "token.update";
@@ -5199,7 +5232,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const patch = moveOnly ? normalizedMove.patch : { ...tokenPatchFromBody(request.body), ...normalizedMove.patch, ...normalizedTransform.patch, ...normalizedVision.patch, ...normalizedLayer.patch, ...normalizedTabletop.patch };
     const candidate = { ...token, ...patch };
     const visionChanged = moved || request.body.width !== undefined || request.body.height !== undefined || Object.keys(normalizedVision.patch).length > 0;
-    if (candidate.visionEnabled && visionChanged && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [candidate])) throw new SceneVisionBudgetError();
+    if ((candidate.visionEnabled || candidate.lamp?.lit) && visionChanged && exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [candidate])) throw new SceneVisionBudgetError();
     const displaced = moved && (candidate.x !== token.x || candidate.y !== token.y);
     if (displaced) rememberSceneSight(store, scene, [token]);
     Object.assign(token, patch, { updatedAt: nowIso() });
@@ -16064,7 +16097,7 @@ function draftAiEditLayerApplyChanges(state: EngineState, aiEditScene: Scene, ta
   for (const token of replacementTokens) changes.push({ entity: "token", action: "delete", id: token.id, data: {} });
   const sourceTokens = state.tokens.filter((token) => token.sceneId === aiEditScene.id);
   for (const source of sourceTokens) {
-    const token = createTimestamped("tok", { sceneId: targetScene.id, actorId: source.actorId, name: source.name, x: source.x, y: source.y, width: source.width, height: source.height, rotation: source.rotation, elevation: source.elevation, layer: source.layer, hidden: source.hidden, locked: source.locked, visionEnabled: source.visionEnabled, visionRadius: source.visionRadius, brightVisionRadius: source.brightVisionRadius, dimVisionRadius: source.dimVisionRadius, senses: cloneJsonValue(source.senses ?? []) as Token["senses"], disposition: source.disposition, imageAssetId: source.imageAssetId, ownerUserIds: source.ownerUserIds, notes: source.notes, conditions: cloneJsonValue(source.conditions ?? []) as Token["conditions"], auras: cloneJsonValue(source.auras ?? []) as Token["auras"], targetedByUserIds: [], metadata: { ...source.metadata, aiEditSourceSceneId: aiEditScene.id, aiEditSourceTokenId: source.id } }) satisfies Token;
+    const token = createTimestamped("tok", { sceneId: targetScene.id, actorId: source.actorId, name: source.name, x: source.x, y: source.y, width: source.width, height: source.height, rotation: source.rotation, elevation: source.elevation, layer: source.layer, hidden: source.hidden, locked: source.locked, visionEnabled: source.visionEnabled, visionRadius: source.visionRadius, brightVisionRadius: source.brightVisionRadius, dimVisionRadius: source.dimVisionRadius, senses: cloneJsonValue(source.senses ?? []) as Token["senses"], ...(source.lamp ? { lamp: { ...source.lamp } } : {}), disposition: source.disposition, imageAssetId: source.imageAssetId, ownerUserIds: source.ownerUserIds, notes: source.notes, conditions: cloneJsonValue(source.conditions ?? []) as Token["conditions"], auras: cloneJsonValue(source.auras ?? []) as Token["auras"], targetedByUserIds: [], metadata: { ...source.metadata, aiEditSourceSceneId: aiEditScene.id, aiEditSourceTokenId: source.id } }) satisfies Token;
     changes.push({ entity: "token", action: "create", data: { ...token } });
   }
   return { changes, copiedTokenCount: sourceTokens.length, replacedTokenCount: replacementTokens.length };
@@ -19295,6 +19328,9 @@ function sharedMutationCallerMayMutate(store: StateStore, userId: string, pathna
     if (/\/target$/.test(pathname)) return campaignPermission(campaignId, "token.read");
     if (method === "DELETE") return campaignPermission(campaignId, "token.delete");
     const patch = isRecord(body) ? body : {};
+    if (isLampPatch(patch)) return Boolean(floor && canReadSceneRecord(store, userId, floor) &&
+      isTokenVisibleToUser(store, userId, floor.campaignId, token) &&
+      canUseLamp(store, userId, floor.campaignId, token, patch, isTokenOwnedByUser(store, userId, token)));
     const moveOnly = (patch.x !== undefined || patch.y !== undefined) && tokenMoveOnlyPatch(patch as TokenPatchBody);
     return campaignPermission(campaignId, moveOnly ? "token.move" : "token.update");
   }
@@ -20165,6 +20201,8 @@ interface CachedSceneVisibility {
   revealPolygons: VisionPolygon[];
   lightPolygons: VisionPolygon[];
   darknessPolygons: VisionPolygon[];
+  carried: VisionPolygon[][];
+  lightsByUser?: Map<string, VisionPolygon[]>;
   foregroundByUser?: Map<string, ResolvedForeground>;
   ownedVisionByStoreTokens: Map<string, VisionPolygon[]>;
   ownedVisionByProvidedTokens: WeakMap<Token[], Map<string, VisionPolygon[]>>;
@@ -20191,10 +20229,8 @@ function rememberSceneSight(store: StateStore, scene: Scene, travellers: Token[]
     (userId, tokens) => {
       const visibility = sceneVisibilityForCache(store, scene, cache);
       if ("overBudget" in visibility) return;
-      return {
-        covered: foregroundForUser(store, userId, scene, visibility)?.covered ?? [],
-        polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility, tokens), ...visibility.lightPolygons],
-      };
+      const covered = foregroundForUser(store, userId, scene, visibility)?.covered ?? [];
+      return { covered, polygons: liveSight(store, userId, scene, visibility, covered, tokens).polygons };
     });
 }
 
@@ -20253,10 +20289,8 @@ function mapCastAudience(store: StateStore, campaignId: string, cast: MapSignal)
     }
     const visibility = sceneVisibilityForCache(store, scene, cache);
     if ("overBudget" in visibility) return false;
-    return isPathVisibleInSceneVision(scene, cast.points, {
-      fogActive: visibility.activeFog.length > 0 || Boolean(visibility.memory),
-      polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...visibility.lightPolygons],
-    }, foregroundForUser(store, userId, scene, visibility)?.covered);
+    const covered = foregroundForUser(store, userId, scene, visibility)?.covered ?? [];
+    return isPathVisibleInSceneVision(scene, cast.points, liveSight(store, userId, scene, visibility, covered), covered);
   };
   return (userId: string) => {
     if (!viewers.has(userId)) viewers.set(userId, visible(userId));
@@ -20267,12 +20301,9 @@ function mapCastAudience(store: StateStore, campaignId: string, cast: MapSignal)
 function isScenePositionVisible(store: StateStore, userId: string, scene: Scene, center: VisionPoint, cache?: TokenVisibilityCache, sceneTokens?: Token[]) {
   const visibility = sceneVisibilityForCache(store, scene, cache);
   if ("overBudget" in visibility) return false;
-  if (foregroundForUser(store, userId, scene, visibility)?.covered.some((tile) => foregroundContains(tile, center))) return false;
-  return isPointVisibleInSceneVision(center, {
-    visibilityMode: scene.visibilityMode,
-    fogActive: visibility.activeFog.length > 0 || Boolean(visibility.memory),
-    polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility, sceneTokens), ...visibility.lightPolygons]
-  });
+  const covered = foregroundForUser(store, userId, scene, visibility)?.covered ?? [];
+  if (covered.some((tile) => foregroundContains(tile, center))) return false;
+  return isPointVisibleInSceneVision(center, liveSight(store, userId, scene, visibility, covered, sceneTokens));
 }
 
 function isTokenOwnedByUser(store: StateStore, userId: string, token: Token): boolean {
@@ -20306,20 +20337,42 @@ function foregroundForUser(store: StateStore, userId: string, scene: Scene, visi
   // Work from all committed tokens, never the subset in a move batch.
   const result = resolveForeground(scene, store.state.tokens, gm,
     (token) => Boolean(token.ownerUserIds?.some((id) => seats.has(id)) || (token.actorId && actors.has(token.actorId))),
-    (point) => isPointVisibleInSceneVision(point, {
-      visibilityMode: scene.visibilityMode,
-      fogActive: visibility.activeFog.length > 0 || Boolean(visibility.memory),
-      polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...visibility.lightPolygons],
-    }));
+    (point, covered) => isPointVisibleInSceneVision(point, liveSight(store, userId, scene, visibility, covered)));
   resolved.set(userId, result);
   return result;
+}
+
+function lightsForUser(store: StateStore, userId: string, scene: Scene, visibility: CachedSceneVisibility, covered: ResolvedForeground["covered"]) {
+  if (!visibility.carried.length) return visibility.lightPolygons;
+  const seats = visibility.lightsByUser ??= new Map();
+  const known = seats.get(userId);
+  if (known) return known;
+  const lamps = visibleLamps(visibility.carried, canReadHiddenTokens(store, userId, scene.campaignId) ? undefined : {
+    visibilityMode: scene.visibilityMode,
+    fogActive: visibility.activeFog.length > 0 || Boolean(visibility.memory),
+    polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...visibility.darknessPolygons],
+    covered,
+  });
+  const result = [...visibility.lightPolygons, ...lamps];
+  seats.set(userId, result);
+  return result;
+}
+
+function liveSight(store: StateStore, userId: string, scene: Scene, visibility: CachedSceneVisibility, covered: ResolvedForeground["covered"], tokens?: Token[]) {
+  const lights = lightsForUser(store, userId, scene, visibility, covered);
+  return {
+    visibilityMode: scene.visibilityMode,
+    fogActive: visibility.activeFog.length > 0 || Boolean(visibility.memory),
+    polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility, tokens), ...lights],
+  };
 }
 
 function visionSnapshotForUser(store: StateStore, userId: string, campaignId: string, scene: Scene, cache?: TokenVisibilityCache): VisionSnapshot {
   const visibility = sceneVisibilityForCache(store, scene, cache);
   if ("overBudget" in visibility) throw new SceneVisionBudgetError();
-  const { activeFog, lightPolygons, memory, darknessPolygons } = visibility;
+  const { activeFog, memory, darknessPolygons } = visibility;
   const overhead = foregroundForUser(store, userId, scene, visibility);
+  const lightPolygons = lightsForUser(store, userId, scene, visibility, overhead?.covered ?? []);
   const foreground = overhead?.view;
   const base = { sceneId: scene.id, userId, ...(foreground && (foreground.entries.length || foreground.raisedTileIds.length) ? { foreground } : {}) };
   const restricted = !canReadHiddenTokens(store, userId, campaignId);
@@ -20367,16 +20420,16 @@ function sceneVisibilityForCache(store: StateStore, scene: Scene, cache?: TokenV
   if (cached?.key === key) return cached;
   const visibility = exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id)
     ? { key, overBudget: true as const }
-    : { ...computeSceneVisibility(scene, key), memory: memoryForScene(store.state, scene) };
+    : { ...computeSceneVisibility(scene, key, store.state.tokens), memory: memoryForScene(store.state, scene) };
   cache?.scenes.set(scene.id, visibility);
   return visibility;
 }
 
-function computeSceneVisibility(scene: Scene, key: string): CachedSceneVisibility {
+function computeSceneVisibility(scene: Scene, key: string, tokens: readonly Token[]): CachedSceneVisibility {
   const activeFog = scene.fog.filter((region) => !region.hidden);
   const fogPolygons = activeFog.map((region) => computeFogRevealPolygon(scene, region)).filter((polygon): polygon is VisionPolygon => Boolean(polygon));
   const lightPolygons = scene.lights.flatMap((light) => computeLightVisionPolygons(scene, light));
-  return { key, activeFog, fogPolygons, hidePolygons: fogPolygons.filter((polygon) => polygon.mode === "hide"), revealPolygons: fogPolygons.filter((polygon) => polygon.mode !== "hide"), lightPolygons, darknessPolygons: lightPolygons.filter((polygon) => polygon.lightingEffect === "darkness"), ownedVisionByStoreTokens: new Map(), ownedVisionByProvidedTokens: new WeakMap() };
+  return { key, carried: lampFrames(scene, tokens), activeFog, fogPolygons, hidePolygons: fogPolygons.filter((polygon) => polygon.mode === "hide"), revealPolygons: fogPolygons.filter((polygon) => polygon.mode !== "hide"), lightPolygons, darknessPolygons: lightPolygons.filter((polygon) => polygon.lightingEffect === "darkness"), ownedVisionByStoreTokens: new Map(), ownedVisionByProvidedTokens: new WeakMap() };
 }
 
 function normalizeVisionSamplePoint(scene: Scene, x: string | undefined, y: string | undefined): VisionPoint | undefined {
@@ -20422,7 +20475,8 @@ function sceneRenderingDiagnostics(store: StateStore, scene: Scene) {
   const sceneTokens = store.state.tokens.filter((token) => token.sceneId === scene.id);
   const overBudget = exceedsSceneVisionBudget(scene.walls, scene.lights, sceneTokens, scene.id);
   const fogPolygons = scene.fog.map((region) => computeFogRevealPolygon(scene, region)).filter((polygon): polygon is VisionPolygon => Boolean(polygon));
-  const lightPolygons = overBudget ? [] : scene.lights.flatMap((light) => computeLightVisionPolygons(scene, light));
+  const carried = overBudget ? [] : lampFrames(scene, sceneTokens);
+  const lightPolygons = overBudget ? [] : [...scene.lights.flatMap((light) => computeLightVisionPolygons(scene, light)), ...visibleLamps(carried)];
   const tokenPolygons = overBudget ? [] : sceneTokens.filter((token) => token.visionEnabled && tokenVisionOuterRadius(token) > 0).flatMap((token) => computeTokenVisionPolygons(scene, token));
   const polygons = [...fogPolygons, ...lightPolygons, ...tokenPolygons];
   const complexity = sceneRenderingComplexity(polygons);
@@ -20437,7 +20491,7 @@ function sceneRenderingDiagnostics(store: StateStore, scene: Scene) {
     sceneId: scene.id,
     generatedAt: nowIso(),
     dimensions: { width: scene.width, height: scene.height, gridSize: scene.gridSize },
-    counts: { fogRegionCount: scene.fog.length, revealFogRegionCount: scene.fog.filter((region) => (region.mode ?? "reveal") === "reveal" && !region.hidden).length, hideFogRegionCount: scene.fog.filter((region) => region.mode === "hide" && !region.hidden).length, wallCount: scene.walls.length, visionBlockingWallCount: scene.walls.filter(wallBlocksVision).length, terrainWallCount: scene.walls.filter((wall) => wall.kind === "terrain").length, degenerateWallCount: scene.walls.filter((wall) => Math.hypot(wall.x2 - wall.x1, wall.y2 - wall.y1) < 0.001).length, lightCount: scene.lights.length, tokenVisionSourceCount: tokenPolygons.length, polygonCount: polygons.length, polygonVertexCount: complexity.polygonVertexCount, maxPolygonVertexCount: complexity.maxPolygonVertexCount, issueCount: issues.length },
+    counts: { fogRegionCount: scene.fog.length, revealFogRegionCount: scene.fog.filter((region) => (region.mode ?? "reveal") === "reveal" && !region.hidden).length, hideFogRegionCount: scene.fog.filter((region) => region.mode === "hide" && !region.hidden).length, wallCount: scene.walls.length, visionBlockingWallCount: scene.walls.filter(wallBlocksVision).length, terrainWallCount: scene.walls.filter((wall) => wall.kind === "terrain").length, degenerateWallCount: scene.walls.filter((wall) => Math.hypot(wall.x2 - wall.x1, wall.y2 - wall.y1) < 0.001).length, lightCount: scene.lights.length + carried.length, tokenVisionSourceCount: tokenPolygons.length, polygonCount: polygons.length, polygonVertexCount: complexity.polygonVertexCount, maxPolygonVertexCount: complexity.maxPolygonVertexCount, issueCount: issues.length },
     complexity,
     budget,
     issueSeverityCounts,
@@ -23657,6 +23711,9 @@ function sceneReplayAllowed(store: StateStore, request: FastifyRequest, userId: 
     const { tokenId } = request.params;
     const token = store.state.tokens.find((piece) => piece.id === tokenId);
     const scene = token && store.state.scenes.find((floor) => floor.id === token.sceneId);
+    if (isLampPatch(request.body)) return Boolean(scene && token && canReadSceneRecord(store, userId, scene) &&
+      isTokenVisibleToUser(store, userId, scene.campaignId, token) &&
+      canUseLamp(store, userId, scene.campaignId, token, request.body, isTokenOwnedByUser(store, userId, token)));
     if (scene?.levels) return canReadSceneRecord(store, userId, scene) && isTokenVisibleToUser(store, userId, scene.campaignId, token!);
   }
   return true;
