@@ -103,6 +103,7 @@ import {
   visibleItemsForUser,
   listedItemForUser,
   inventoryEventForUser,
+  itemAudienceChange,
   canReadItemPrivateData,
   canReadItemPrivateDataById,
   itemPayloadForUser,
@@ -5353,7 +5354,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (validationError) return badRequest(reply, validationError);
     }
     const previousUpdatedAt = actor.updatedAt;
-    const audienceChange = characterAudienceChange(store, actor, candidateActor.ownerUserId);
+    const audienceChange = characterAudienceChange(store, actor, candidateActor.ownerUserId, patch.permissions);
     const updatedAt = nextRevisionTimestamp(actor.updatedAt);
     Object.assign(actor, patch, { updatedAt });
     if (uniqueDndManagedRoots.length > 0) {
@@ -5682,8 +5683,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
       if (!canUpdateCampaign) return forbidden(reply, "Only a campaign actor manager can manually override rules-managed D&D item fields");
     }
+    const candidateItem = { ...item, actorId: nextActorId, worldId: nextWorldId, type: nextItemType, data: nextItemData };
     if ((request.body.data !== undefined || request.body.type !== undefined) && item.systemId === DND_5E_SRD_SYSTEM_ID) {
-      const candidateItem = { ...item, actorId: nextActorId, worldId: nextWorldId, type: nextItemType, data: nextItemData };
       const validationError = dndManagedDataBoundaryError(parseDnd5eSrdItemManagedData(candidateItem), Boolean(manualOverrideReason.value));
       if (validationError) return badRequest(reply, validationError);
     }
@@ -5696,7 +5697,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (item.systemId === DND_5E_SRD_SYSTEM_ID && nextItemType === "spell" && isRecord(nextItemData) && (item.data.classSpell === true || nextItemData.classSpell === true) && nextItemData.prepared !== item.data.prepared) {
       return badRequest(reply, "Rules-managed D&D class spell preparation requires a reviewed preview and apply");
     }
-    assertDeclarativeSystemRecord(store.state, "items", { ...structuredClone(item), actorId: nextActorId, worldId: nextWorldId, type: nextItemType, data: request.body.data ?? structuredClone(item.data) });
+    assertDeclarativeSystemRecord(store.state, "items", structuredClone(candidateItem));
+    const audienceChange = itemAudienceChange(store, item, candidateItem);
     if (request.body.name !== undefined) item.name = request.body.name;
     if (request.body.type !== undefined) item.type = request.body.type;
     if (request.body.actorId !== undefined) item.actorId = nextActorId;
@@ -5714,7 +5716,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (nextActor && nextActor.id !== actor?.id) {
       broadcast(createEvent({ campaignId: nextActor.campaignId, type: "actor.updated", targetId: nextActor.id, payload: nextActor }));
     }
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
+    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }), audienceChange);
     return itemPayloadForUser(store, userId, item, [actor?.id, nextActor?.id]);
   });
 
@@ -5733,7 +5735,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     store.state.items.splice(index, 1);
     appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "item.delete", targetType: "item", targetId: item.id, before: item, after: { deleted: true } });
     store.save();
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.deleted", actorUserId: userId, targetId: item.id, payload: item }));
+    broadcast(createEvent({ campaignId: item.campaignId, type: "item.deleted", actorUserId: userId, targetId: item.id, payload: item }), itemAudienceChange(store, item));
     return item;
   });
 

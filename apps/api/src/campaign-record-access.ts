@@ -73,7 +73,7 @@ export function campaignIdForScene(store: StateStore, sceneId: string): string |
   return store.state.scenes.find((scene) => scene.id === sceneId)?.campaignId;
 }
 
-function actorGrantsPrivateRead(actor: Actor | undefined, userId: string): boolean {
+function actorGrantsPrivateRead(actor: Pick<Actor, "ownerUserId" | "permissions"> | undefined, userId: string): boolean {
   return actor?.ownerUserId === userId || actor?.permissions[userId]?.includes("actor.readPrivate") === true;
 }
 
@@ -114,16 +114,16 @@ function suppressedEquipment(actor: Actor) {
   return Array.isArray(items) ? { id: record.id, items } : undefined;
 }
 
+function suppressedByActor(actor: Actor, item: Item, marker: string): boolean {
+  const suppression = suppressedEquipment(actor);
+  return suppression?.id === marker && suppression.items.some((saved) => saved?.id === item.id && saved.actorId === actor.id);
+}
+
 function canReadSuppressedEquipment(store: StateStore, userId: string, item: Item): boolean {
   const marker = suppressionId(item);
   if (marker === undefined) return true;
-  return store.state.actors.some((actor) => {
-    if (actor.campaignId !== item.campaignId) return false;
-    const suppression = suppressedEquipment(actor);
-    return suppression?.id === marker &&
-      suppression.items.some((saved) => saved?.id === item.id && saved.actorId === actor.id) &&
-      canReadActorPrivateData(store, userId, item.campaignId, actor);
-  });
+  return store.state.actors.some((actor) => actor.campaignId === item.campaignId && suppressedByActor(actor, item, marker) &&
+    canReadActorPrivateData(store, userId, item.campaignId, actor));
 }
 
 // A public stash or shop can still contain private fields. Omit them from a
@@ -174,12 +174,27 @@ export function visibleItemsForUser(store: StateStore, userId: string, campaignI
 }
 
 /** Match the listing's parent check for one current item without building the whole inventory. */
+function canListItem(store: StateStore, userId: string, item: Item): boolean {
+  if (!item.actorId) return canReadSuppressedEquipment(store, userId, item);
+  const actor = store.state.actors.find((entry) => entry.id === item.actorId && entry.campaignId === item.campaignId);
+  return Boolean(actor && canReadActorPrivateData(store, userId, item.campaignId, actor));
+}
+
 export function listedItemForUser(store: StateStore, userId: string, item: Item): Item | undefined {
-  if (item.actorId) {
-    const actor = store.state.actors.find((entry) => entry.id === item.actorId && entry.campaignId === item.campaignId);
-    if (!actor || !canReadActorPrivateData(store, userId, item.campaignId, actor)) return undefined;
-  } else if (!canReadSuppressedEquipment(store, userId, item)) return undefined;
+  if (!canListItem(store, userId, item)) return undefined;
   return sharedInventoryItem(item, userId, canCampaign(store, userId, item.campaignId, "campaign.update"));
+}
+
+/** Capture the old parent before an in-place move. Both losing and gaining
+ * readers need to reconcile links. Deletion and split stacks have no event
+ * carrying the updated source row, so refresh everyone who could read it. */
+export function itemAudienceChange(store: StateStore, item: Item, next?: Item) {
+  if (next && item.actorId === next.actorId && suppressionId(item) === suppressionId(next)) return;
+  const before = { ...item };
+  return {
+    refreshFor: (reader: string) => canCampaign(store, reader, before.campaignId, "actor.read") &&
+      canListItem(store, reader, before) !== Boolean(next && canListItem(store, reader, next)),
+  };
 }
 
 export function inventoryEventForUser(store: StateStore, userId: string, event: EngineEvent): EngineEvent | undefined {
@@ -256,13 +271,26 @@ function activeAudience<T extends Audience>(record: T): T {
 
 /** Calculate before changing ownership or detaching references. Both seats
  * need a fresh projection, including the one that can no longer read it. */
-export function characterAudienceChange(store: StateStore, actor: Actor, nextOwner?: string) {
+export function characterAudienceChange(store: StateStore, actor: Actor, nextOwner?: string, nextPermissions = actor.permissions) {
   const previousOwner = actor.ownerUserId;
-  if (previousOwner === nextOwner) return;
+  if (previousOwner === nextOwner && actor.permissions === nextPermissions) return;
   const targetsActor = (entry: JournalEntry | Handout) => entry.campaignId === actor.campaignId
     && entry.visibility === "specific_characters" && entry.visibleToActorIds?.includes(actor.id);
-  if (!store.state.journals.some(targetsActor) && !store.state.handouts.some(targetsActor)) return;
-  return { refreshFor: (reader: string) => reader === previousOwner || reader === nextOwner };
+  const lore = previousOwner !== nextOwner && (store.state.journals.some(targetsActor) || store.state.handouts.some(targetsActor));
+  const inventory = store.state.items.some((item) => {
+    if (item.campaignId !== actor.campaignId) return false;
+    if (item.actorId === actor.id) return true;
+    const marker = suppressionId(item);
+    return marker !== undefined && suppressedByActor(actor, item, marker);
+  });
+  if (!lore && !inventory) return;
+  const before = { ownerUserId: previousOwner, permissions: actor.permissions };
+  const after = { ownerUserId: nextOwner, permissions: nextPermissions };
+  return { refreshFor: (reader: string) => {
+    if (lore && (reader === previousOwner || reader === nextOwner)) return true;
+    return inventory && actorGrantsPrivateRead(before, reader) !== actorGrantsPrivateRead(after, reader)
+      && canCampaign(store, reader, actor.campaignId, "actor.read") && !canCampaign(store, reader, actor.campaignId, "actor.readPrivate");
+  } };
 }
 
 function sharedWithReader(store: StateStore, userId: string, audience: Audience): boolean {
