@@ -1,5 +1,16 @@
 import type { CampaignMemberInfo } from "./api.js";
+import { plainBuilderText } from "./builder-device-draft.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
+
+export const monsterSizes = ["tiny", "small", "medium", "large", "huge", "gargantuan"];
+
+export function only(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).every((key) => keys.includes(key));
+}
+
+export function builderText(value: unknown): value is string {
+  return typeof value === "string" && plainBuilderText(value, 32_768);
+}
 
 export function builderDraftKey(kind: string, campaignId: string, seat?: CampaignMemberInfo) {
   if (!seat?.updatedAt || seat.campaignId !== campaignId ||
