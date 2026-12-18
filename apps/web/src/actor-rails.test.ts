@@ -1,5 +1,8 @@
-import type { Actor, Token } from "@open-tabletop/core";
-import { describe, expect, it } from "vitest";
+import type { Actor, MapAsset, Token } from "@open-tabletop/core";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { ActorRailList, actorRailRow } from "./actor-rail-list.js";
 import { actorForSelection, actorRoster, rosterVitals } from "./actor-rails";
 
 function actor(input: Partial<Actor> & Pick<Actor, "id" | "name">): Actor {
@@ -127,6 +130,43 @@ describe("actor rails", () => {
     expect(rosterVitals(hero, piece, "gm", true)).toEqual({ current: 4, max: 12, ratio: 1 / 3 });
     expect(rosterVitals({ ...hero, data: {} }, piece, "gm", true)).toBeUndefined();
     expect(rosterVitals({ ...hero, data: { hp: { current: 4, max: 0 } } }, piece, "gm", true)).toBeUndefined();
+  });
+
+  it("keeps row inputs shallowly equal across movement while reflecting art, access and placement changes", () => {
+    const hero = actor({ id: "hero", name: "Val", data: { hp: { current: 4, max: 12 } } });
+    const piece = token({ id: "piece", actorId: hero.id, name: "Val", sceneId: "here", imageAssetId: "art", ownerUserIds: ["controller"] });
+    const art: MapAsset = {
+      id: "art", campaignId: hero.campaignId, name: "Portrait", mimeType: "image/png", url: "blob:hero",
+      sizeBytes: 512, createdAt: hero.createdAt, updatedAt: hero.updatedAt
+    };
+    const row = (tokens: Token[], assets = [art], allowPlacement = true) =>
+      actorRailRow(hero, actorRoster([hero], tokens, "here", assets), "controller", false, allowPlacement);
+    const initial = row([piece]);
+    const moved = row([{ ...piece, x: 140, y: 280, rotation: 90, updatedAt: "new revision" }]);
+    for (const key of Object.keys(initial) as Array<keyof typeof initial>) expect(moved[key]).toBe(initial[key]);
+    expect(initial).toMatchObject({ health: 1 / 3, vitals: "4 of 12 HP", assetId: "art", src: "blob:hero", draggable: false });
+    expect(row([{ ...piece, ownerUserIds: [] }])).toMatchObject({ health: undefined, vitals: undefined });
+    expect(row([piece], [])).toMatchObject({ assetId: undefined, src: undefined });
+    expect(row([]).draggable).toBe(true);
+    expect(row([], [], false).draggable).toBe(false);
+  });
+
+  it("retains the active row, drop target, placement affordance and empty rail action", () => {
+    const hero = actor({ id: "hero", name: "Val", data: { hp: { current: 4, max: 12 } } });
+    const props = {
+      roster: actorRoster([hero], [], "here", []), selectedId: hero.id, turnActorId: hero.id,
+      viewerId: "gm", manageCombat: true, allowPlacement: true, selectActor: vi.fn(),
+      inventory: {
+        handleRailItemDragOver: vi.fn(), handleRailItemDragLeave: vi.fn(), giveDroppedItemToActor: vi.fn(),
+        partyDropTargetActorId: hero.id
+      }
+    };
+    const markup = renderToStaticMarkup(createElement(ActorRailList, props, "No party yet"));
+    expect(markup).toContain('aria-pressed="true"');
+    expect(markup).toContain('aria-description="Current turn · 4 of 12 HP · Drag to place on the map"');
+    expect(markup).toContain('class="party-row selected drop-target"');
+    expect(markup).not.toContain("No party yet");
+    expect(renderToStaticMarkup(createElement(ActorRailList, { ...props, adversaries: true }, "No foes yet"))).toContain("No foes yet");
   });
 
   it("shows no adversaries when there is no selected scene", () => {
