@@ -117,6 +117,14 @@ function SceneTabs({
   const activeButton = useRef<HTMLButtonElement>(null);
   const activeIndex = visibleScenes.findIndex((scene) => scene.id === sceneId);
   useLayoutEffect(() => {
+    // Back and Forward change the scene without clicking a tab. Follow that
+    // selection only if the user was already working in the scene strip.
+    const button = activeButton.current;
+    if (button?.closest(".scene-tabs")?.contains(button.ownerDocument.activeElement)) {
+      button.focus({ preventScroll: true });
+    }
+  }, [sceneId]);
+  useLayoutEffect(() => {
     const button = activeButton.current;
     const strip = button?.closest<HTMLElement>(".scene-tabs");
     if (!button || !strip) return;
