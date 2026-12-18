@@ -97,7 +97,7 @@ test("Back preserves an unsaved scene and still works after Discard", async ({ p
   await expect(page.locator(".scene-board")).toBeVisible();
 });
 
-test("Back from a second campaign restores the original authorized scene", async ({ page, request }) => {
+test("a slow, failed switch cannot mix two campaigns and Back restores the original scene after a retry", async ({ page, request }) => {
   const gm = { "x-user-id": "usr_demo_gm" };
   const headers = () => ({ ...gm, "idempotency-key": randomUUID() });
   const name = "Link test " + randomUUID();
@@ -105,6 +105,8 @@ test("Back from a second campaign restores the original authorized scene", async
   expect(created.ok(), await created.text()).toBe(true);
   const { id } = await created.json();
   const api = tableApi + "/campaigns/" + id;
+  let release!: () => void;
+  const paused = new Promise<void>(resolve => { release = resolve; });
   try {
     await tableSeat(page, "gm");
     await expect(page).toHaveURL(/\/live\/scn_vault_entry$/);
@@ -118,15 +120,38 @@ test("Back from a second campaign restores the original authorized scene", async
     await page.keyboard.press("Escape");
     await expect(campaigns).toBeHidden();
     await expect(switcher).toBeFocused();
+    const snapshot = (url: URL) => url.pathname === "/api/v1/campaigns/" + id + "/snapshot";
+    const mixed: string[] = [];
+    page.on("request", request => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith("/api/v1/campaigns/" + id + "/systems/") && pathname.includes("/actors/")) mixed.push(pathname);
+    });
+    await page.route(snapshot, async route => {
+      await paused;
+      await route.fulfill({ status: 503, json: { error: "Paused for maintenance" } });
+    }, { times: 1 });
+    await switcher.click();
+    const started = page.waitForRequest(request => snapshot(new URL(request.url())));
+    await campaigns.getByRole("button", { name, exact: true }).click();
+    await started;
+    await expect(page.getByRole("heading", { name: "Loading campaign" })).toBeVisible();
+    await expect(page.locator(".scene-board")).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("otte:selectedCampaignId"))).toBe("camp_demo");
+    release();
+    await expectEmberTable(page);
+    await expect(page).toHaveURL(/\/live\/scn_vault_entry$/);
+    await expect(page.locator(".scene-board")).toHaveAttribute("data-scene-id", "scn_vault_entry");
     await switcher.click();
     await campaigns.getByRole("button", { name, exact: true }).click();
     await expect(page).toHaveURL(new RegExp("#/c/" + id + "/live"));
     await expect(campaigns).toBeHidden();
     await expect(switcher).toHaveAccessibleName("Switch campaign: " + name);
+    expect(mixed).toEqual([]);
     await page.goBack();
     await expectEmberTable(page);
     await expect(page.locator(".scene-board")).toHaveAttribute("data-scene-id", "scn_vault_entry");
   } finally {
+    release();
     const current = await (await request.get(api, { headers: gm })).json();
     const removed = await request.delete(api, { headers: headers(), params: { expectedUpdatedAt: current.updatedAt } });
     expect(removed.ok(), await removed.text()).toBe(true);
