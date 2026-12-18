@@ -26,12 +26,33 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
   const button = (name: string) => panel.getByRole("button", { name, exact: true });
   const list = panel.getByRole("list", { name: "Personal notes" });
   const input = panel.getByRole("textbox", { name: "Personal note", exact: true });
+  const link = panel.getByRole("combobox", { name: "Link a table record" });
   const marker = randomUUID().slice(0, 8);
   const quick = "Ask about the obelisk " + marker;
   const task = "Follow the silver fox " + marker;
   const title = "Where the wildwood begins " + randomUUID().slice(0, 6);
   const headers = () => ({ "idempotency-key": "notes-" + randomUUID() });
   let source: { id: string; updatedAt: string } | undefined;
+  async function setVisibility(visibility: "gm_only" | "public") {
+    const change = await page.request.patch(tableApi + "/journal/" + source!.id, {
+      headers: headers(), data: { visibility, expectedUpdatedAt: source!.updatedAt },
+    });
+    expect(change.ok(), await change.text()).toBe(true);
+    source = await change.json();
+  }
+  async function saveWhileHidden(action: "Save edit" | "Add task") {
+    await link.selectOption({ label: title });
+    await setVisibility("gm_only");
+    await expect(link.locator("option:checked")).toHaveText("Reference unavailable");
+    await button(action).click();
+    await expect(list).toContainText("Reference unavailable");
+    await expect(list.getByRole("button", { name: /^(Journal|Scene|Character) · / })).toHaveCount(0);
+    const stored = await saved(player);
+    expect(JSON.parse(stored).notes[0].link).toEqual({ kind: "journal", id: source!.id });
+    expect(stored).not.toContain(title);
+    await setVisibility("public");
+    await expect(button("Journal · " + title)).toBeVisible();
+  }
   const leaks: string[] = [];
   player.on("request", (request) => {
     if (request.url().includes(marker) || request.postData()?.includes(marker)) leaks.push(request.method());
@@ -51,6 +72,8 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     await expectEmberTable(player);
     await openNotes(player);
     await expect(input).toHaveValue(quick);
+    // On edit the unavailable journal must not silently revert to this scene.
+    await link.selectOption((await link.locator('option[value^="scene:"]').first().getAttribute("value"))!);
     await input.press("Control+Enter");
     await expect(list).toContainText(quick);
     await button("Close my notes").click();
@@ -86,13 +109,14 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     await expect(input).toHaveValue("");
     await expect(list).toContainText(quick);
     expect(await saved(player)).not.toContain("tonight");
+    await button("Edit note").click();
+    await saveWhileHidden("Save edit");
     await button("Delete note").click();
     await button("Delete").click();
     await expect(list.getByRole("listitem")).toHaveCount(0);
     await input.fill(task);
     await panel.getByRole("checkbox", { name: "Task", exact: true }).check();
-    await panel.getByRole("combobox", { name: "Link a table record" }).selectOption({ label: title });
-    await button("Add task").click();
+    await saveWhileHidden("Add task");
     // A saved row can stay mounted while the player writes. Its actions
     // must preserve the most recent keystroke in browser storage.
     await input.fill(quick);
