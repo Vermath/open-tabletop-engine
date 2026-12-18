@@ -1,7 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { removeRealtimeRecord, upsertBoundedRealtimeRecord, upsertNewestPrependedRealtimeRecord, upsertNewestRealtimeRecord, upsertNewestRealtimeRecords, upsertRealtimeRecord } from "./realtime-snapshot-delta";
+import { mergeActorChanges, removeRealtimeRecord, upsertBoundedRealtimeRecord, upsertNewestPrependedRealtimeRecord, upsertNewestRealtimeRecord, upsertNewestRealtimeRecords, upsertRealtimeRecord } from "./realtime-snapshot-delta";
 
 describe("realtime snapshot deltas", () => {
+  it("keeps newer edits and deletions while applying the remaining parts of a delayed Undo", () => {
+    const record = (id: string, second: number) => ({ id, updatedAt: "2026-07-17T12:00:0" + second + ".000Z" });
+    const current = {
+      actors: [record("caster", 4), record("target", 2)], items: [record("wand", 2)],
+      combats: [record("round", 4)], user: "player"
+    };
+    const undo = {
+      actors: [record("caster", 3), record("target", 3), record("removed", 3)],
+      items: [record("wand", 3), record("sold", 3)], combat: record("round", 3)
+    };
+    const merged = mergeActorChanges(current, undo);
+    expect(merged).toEqual({ ...current, actors: [record("caster", 4), record("target", 3)], items: [record("wand", 3)] });
+    expect(merged.combats).toBe(current.combats);
+    expect(current.actors[1]).toEqual(record("target", 2));
+    expect(mergeActorChanges(merged, undo)).toBe(merged);
+    expect(mergeActorChanges(merged, { combat: record("removed", 5) })).toBe(merged);
+  });
+
   it("upserts records without duplicating an existing id", () => {
     expect(upsertRealtimeRecord([{ id: "one", value: 1 }], { id: "one", value: 2 })).toEqual([{ id: "one", value: 2 }]);
     expect(upsertRealtimeRecord([{ id: "one", value: 1 }], { id: "two", value: 2 })).toEqual([
