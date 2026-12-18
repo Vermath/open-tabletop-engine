@@ -15,6 +15,8 @@ The same private audience applies to `/me`, `/ooc` and [inline rolls](inline-rol
 
 If someone removes the original message or a recipient loses access, chat keeps your draft and blocks sending. A late response cannot remove the audience from a newer draft. Offline replies keep the chosen user IDs and parent ID in the tab’s outbox. On reconnect the server checks access again. A rejected queued message stays available for review or removal.
 
+**Player view → Chat** shows the part of the player’s chat that you can preview. It includes public messages and private posts you sent or that named you as a recipient. A player’s GM-channel message or roll can appear in both your regular chats and still be absent from the preview. Moderation access alone does not put that post in the preview.
+
 ## Whisper to a group
 
 In **Live Table → Chat**, choose the lock beside the message box, **Whisper recipients**. Check one or more members, then choose **Use recipients**. Review the names at the message box before sending. People with the same display name have their account IDs beside their names. The sender, selected recipients and **chat moderators** can read the message, its recipient list and any linked inline roll.

@@ -22,6 +22,8 @@ export function resolveChatRecipientId(options: readonly ChatRecipientOption[], 
   return partial.length === 1 ? partial[0]!.user.id : undefined;
 }
 
+export const chatAudienceLabels = { public: "Public", whisper: "Whisper", gm_only: "GM only" } satisfies Record<ChatMessage["visibility"], string>;
+
 export type ChatAudience = Pick<ChatMessage, "visibility" | "recipientUserIds"> | { error: string };
 
 export function canReceiveWhisper(member: Snapshot["members"][number], campaignId: string, userId: string) {

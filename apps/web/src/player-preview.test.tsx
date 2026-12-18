@@ -125,7 +125,7 @@ describe("authoritative player preview lifecycle", () => {
       players: [{ id: "member", campaignId: "campaign", userId: "player", role: "player", user: { id: "player", displayName: "Ada" }, active: true, permissions: [], createdAt: "2026-09-05T00:00:00.000Z", updatedAt: "2026-09-05T00:00:00.000Z" }],
       state: { key: "key", loading: false, data: response() }, close() {}, refresh() {}, select() {}, show() {},
     } satisfies ReturnType<typeof usePlayerPreview>;
-    const html = renderToStaticMarkup(<PlayerPreviewPanel preview={preview} />);
+    const html = renderToStaticMarkup(<PlayerPreviewPanel preview={preview} members={preview.players} />);
     expect(html).toContain('aria-modal="true"');
     expect(html).toContain("Read-only view of Ada");
     expect(html).toContain("Exit player view");

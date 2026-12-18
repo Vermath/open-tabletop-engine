@@ -3705,7 +3705,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           </DeferredPanel>
         )}
 
-        {playerPreview.open && <PlayerPreviewPanel preview={playerPreview} />}
+        {playerPreview.open && <PlayerPreviewPanel preview={playerPreview} members={snapshot.members} />}
 
         {showTableWorkspace ? (
         <div className={`table-grid workspace-${workspaceMode}`} data-phone-panel={phonePanel || undefined} data-short-phone={shortPhone ? "true" : undefined} data-content-workspace={contentWorkspace ? "true" : undefined} data-scene-preview={contentWorkspace && prepScenePreview ? "true" : undefined} data-inspector-open={inspectorVisible ? "true" : "false"} {...inspectorWidth.layoutProps}>

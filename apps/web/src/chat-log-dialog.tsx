@@ -2,13 +2,13 @@ import { searchKey } from "./player-text.js";
 import type { ChatMessage } from "@open-tabletop/core";
 import { Download, History, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
+import { chatAudienceLabels as audiences } from "./chat-recipient.js";
 import type { ChatLogProps } from "./chat-log-launcher.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 import type { ChatExportFormat } from "./workspace-types.js";
 import "./chat-log.css";
 
 const pageSize = 50;
-const audiences = { public: "Public", whisper: "Whisper", gm_only: "GM only" };
 const kinds = {
   plain: "Message", emote: "Emote", roll: "Roll", whisper: "Whisper", gm: "GM", ooc: "Out of character",
   system: "System", ai: "AI", plugin: "Plugin"

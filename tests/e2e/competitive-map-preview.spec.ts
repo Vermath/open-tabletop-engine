@@ -224,6 +224,12 @@ test("competitive player preview matches a separate authenticated player's table
   try {
     const playerPage = await playerContext.newPage();
     await login(playerPage, "Demo Player");
+    const privatePost = await api<ChatMessage>(playerPage, "POST", "/api/v1/chat/messages", {
+      campaignId, sceneId: scene.id, body: "BROWSER_PRIVATE_PLAYER_GM_CHANNEL", visibility: "gm_only", recipientUserIds: [],
+    });
+    await api<ChatMessage>(playerPage, "POST", "/api/v1/chat/messages", {
+      campaignId, sceneId: scene.id, body: "Browser direct reply to GM", visibility: "whisper", recipientUserIds: [gmId],
+    });
     const actualBoard = await openScene(playerPage, scene);
     await expect(actualBoard.getByRole("button", { name: "Player Objects & Tokens token Preview Hero", exact: true })).toBeVisible();
     await expect(actualBoard.getByRole("button", { name: /BROWSER_PRIVATE_TOKEN/ })).toHaveCount(0);
@@ -238,6 +244,7 @@ test("competitive player preview matches a separate authenticated player's table
     const actualPresentation = await tokenPresentation(actualBoard);
     expect(actualPresentation.find((token) => token.name === "Preview Hero")?.hpFill).toBe("54%");
     expect(actualPresentation.find((token) => token.name === "Preview Sentinel")?.hpFill).toBeNull();
+    expect(actual.chat.map((message) => message.id)).toContain(privatePost.id);
     const actualMessages = actual.chat.map((message) => message.body);
     // Roll cards and emotes render their bodies outside .chat-body. Count the
     // whole message stream before comparing the preview's plain-text projection.
@@ -251,6 +258,13 @@ test("competitive player preview matches a separate authenticated player's table
     expect(previewHttp.ok()).toBe(true);
     const payload = await previewHttp.json() as PlayerPreviewResponse;
     expect(payload.player.id).toBe(playerId);
+    // The GM channel is visible in both regular chat logs. Only public posts
+    // and whispers involving this GM belong in this player's preview.
+    const sharedChat = actual.chat.filter((message) => message.visibility === "public" ||
+      (message.visibility === "whisper" && (message.userId === gmId || message.recipientUserIds.includes(gmId))));
+    const previewIds = payload.snapshot.chat.map((message) => message.id);
+    expect(previewIds).not.toContain(privatePost.id);
+    expect(previewIds).toEqual(sharedChat.map((message) => message.id));
     const dialog = page.getByRole("dialog", { name: "Player view", exact: true });
     const previewBoard = dialog.getByRole("group", { name: `${scene.name} read-only player map`, exact: true });
     await expect(previewBoard).toBeVisible();
@@ -266,11 +280,16 @@ test("competitive player preview matches a separate authenticated player's table
     await page.keyboard.press("Delete");
     await page.keyboard.press("Control+z");
     const gmDuring = await tableSnapshot(page, scene.id);
+    expect(gmDuring.chat.map((message) => message.id)).toContain(privatePost.id);
     expect(gmDuring.tokens.filter((token) => token.sceneId === scene.id)).toEqual(gmBefore.tokens.filter((token) => token.sceneId === scene.id));
     await dialog.getByRole("button", { name: "Chat", exact: true }).click();
-    const previewMessages = await dialog.getByRole("region", { name: "Preview chat" }).locator("article > p").allTextContents();
-    expect(previewMessages).toEqual(actualMessages);
-    await expect(dialog).not.toContainText("BROWSER_PRIVATE_CHAT");
+    const chat = dialog.getByRole("region", { name: "Preview chat" });
+    const previewMessages = await chat.locator("article > p").allTextContents();
+    expect(previewMessages).toEqual(sharedChat.map((message) => message.body));
+    expect(previewMessages).toEqual(expect.arrayContaining(["Browser public table message", "Browser GM whisper to player", "Browser direct reply to GM", "Browser message from authenticated player"]));
+    await expect(chat.locator("article").filter({ hasText: "Browser GM whisper to player" }).locator("small")).toHaveText("Demo GM · Whisper");
+    await expect(chat.locator("article").filter({ hasText: "Browser message from authenticated player" }).locator("small")).toHaveText("Demo Player · Public");
+    await expect(dialog).not.toContainText("BROWSER_PRIVATE_");
     await page.screenshot({ path: resolve(artifactDir, "gm-player-preview-chat.png"), fullPage: true });
 
     await selectInspectorPanel(playerPage, "Handouts");
