@@ -3,6 +3,7 @@ import type { TableRules, TableTools, TokenFaceSet } from "@open-tabletop/api-co
 import type { ReceivedTableTools } from "./table-tools-state.js";
 import type { CardDeck } from "@open-tabletop/core";
 import { clearOutboxes } from "./table-outbox-store.js";
+import { mediaForSnapshot } from "./media-delivery.js";
 import { tableApiBase, tableMount, tableStorageKey } from "./table-path.js";
 import { clearOfflineSheet, reconcileOfflineSheet } from "./offline-sheet.js";
 import { ApiCompatibilityError, apiBuildFingerprintIssue, apiCompatibilityIssue, type ApiHealthIdentity } from "./api-compatibility.js";
@@ -811,6 +812,7 @@ interface CampaignSnapshotPayload {
 }
 
 interface CampaignSnapshotBundled {
+  mediaDelivery?: "session" | "signed";
   assetStorage?: CampaignAssetStorageInfo;
   audioTracks?: AudioTrack[];
   plugins?: PluginRuntimeInfo[];
@@ -3381,7 +3383,6 @@ export async function loadAdminSnapshot(options: ApiRequestOptions = {}): Promis
 }
 
 type DisplayMapAsset = MapAsset & { deliveryUrl?: string };
-type DisplayAudioTrack = AudioTrack & { deliveryUrl?: string };
 
 export function assetBlobUrl(asset: MapAsset): string {
   const displayAsset = asset as DisplayMapAsset;
@@ -3405,38 +3406,6 @@ function absoluteApiUrl(url: string): string {
   if (!baseUrl) return url;
   const normalizedUrl = url.startsWith("/") ? url : `/${url}`;
   return `${baseUrl.replace(/\/+$/, "")}${normalizedUrl}`;
-}
-
-/** Share signing work between the library and live tracks for this single snapshot. */
-async function withMediaDeliveryUrls(assets: MapAsset[], audioTracks: AudioTrack[]) {
-  const pending = new Map<string, Promise<{ url: string }>>();
-  function delivery(assetId: string) {
-    const previous = pending.get(assetId);
-    if (previous) return previous;
-    const next = apiPost<{ url: string }>(`/api/v1/assets/${encodeURIComponent(assetId)}/delivery-url`, { expiresInSeconds: 300, disposition: "inline" });
-    pending.set(assetId, next);
-    return next;
-  }
-
-  // The desktop's signed delivery origin is local to the host. Relay media uses
-  // the session-protected blob path under the current table instead.
-  const library = assets.map(async (asset) => {
-    if (tableMount || !asset.url.startsWith("/api/v1/assets/")) return asset;
-    try {
-      return { ...asset, deliveryUrl: (await delivery(asset.id)).url } satisfies DisplayMapAsset;
-    } catch { return asset; }
-  });
-  const audio = audioTracks.map(async (row) => {
-    // Only trust URLs minted for this snapshot, never a persisted or imported delivery URL.
-    const { deliveryUrl: _prior, ...track } = row as DisplayAudioTrack;
-    if (!track.playing || tableMount) return track;
-    const assetId = /^\/api\/v1\/assets\/([\w.-]+)\/blob$/.exec(track.url)?.[1];
-    if (!assetId) return track;
-    try {
-      return { ...track, deliveryUrl: (await delivery(assetId)).url } satisfies DisplayAudioTrack;
-    } catch { return track; }
-  });
-  return Promise.all([Promise.all(library), Promise.all(audio)]);
 }
 
 async function mapBlobResponse(assetId: string, signal: AbortSignal, tableDisplay = false): Promise<Response> {
@@ -3618,7 +3587,12 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
       : !hasBundledResources && canReadActors && activeSystemId && (activeSystem.runtimeCapabilities ?? []).includes("character-templates")
         ? await snapshotGet<CharacterTemplateInfo[]>(`/api/v1/campaigns/${selectedCampaignId}/systems/${activeSystemId}/character-templates`)
         : [];
-  const [displayAssets, displayAudioTracks] = await withMediaDeliveryUrls(campaignSnapshot.assets, audioTracks);
+  // Relays must never use the desktop host's private origin. Keep legacy
+  // servers and cross-origin clients on the signed delivery path.
+  const sameOrigin = !baseUrl || baseUrl === globalThis.location?.origin;
+  const direct = tableMount || (sameOrigin && bundled.mediaDelivery === "session");
+  const [displayAssets, displayAudioTracks] = await mediaForSnapshot(campaignSnapshot.assets, audioTracks, direct ? undefined :
+    (id) => apiPost<{ url: string }>(`/api/v1/assets/${encodeURIComponent(id)}/delivery-url`, { expiresInSeconds: 300, disposition: "inline" }));
   return {
     session,
     workspaceDefaults,

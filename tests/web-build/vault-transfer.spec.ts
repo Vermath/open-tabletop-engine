@@ -96,6 +96,7 @@ test("the anonymous adventure exports a playable campaign without touching a ser
     await expect(board.locator(".token-image")).toHaveCount(5);
     await expect.poll(() => board.locator(".scene-map, .token-image").evaluateAll((images: HTMLImageElement[]) =>
       images.filter(image => image.complete && image.naturalWidth > 0).length)).toBe(6);
+    expect(calls.filter(path => path.endsWith("/delivery-url"))).toEqual([]);
     await capture(page, info, "imported-map");
     const [scene] = await (await request.get(campaign + "/scenes")).json() as Scene[];
     const art = archive.files!.find(row => row.assetId === archive.data.scenes[0]!.backgroundAssetId)!;

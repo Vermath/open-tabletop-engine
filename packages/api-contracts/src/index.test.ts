@@ -1222,6 +1222,7 @@ describe("api contracts", () => {
       type: "array",
       items: { $ref: "#/components/schemas/CampaignPresence" },
     });
+    expect(bundled.properties.mediaDelivery.enum).toEqual(["session", "signed"]);
     expect(snapshot.properties.bundled).toEqual({
       $ref: "#/components/schemas/CampaignSnapshotBundled",
     });

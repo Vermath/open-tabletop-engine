@@ -5221,6 +5221,10 @@ const componentSchemas = {
     type: "object",
     additionalProperties: false,
     properties: {
+      mediaDelivery: {
+        type: "string", enum: ["session", "signed"],
+        description: "Same-origin browser sessions can use the managed blob route directly in session mode. Signed delivery is supported in either mode.",
+      },
       assetStorage: { type: "object", additionalProperties: true },
       audioTracks: arrayOf(schemaRef("AudioTrack")),
       plugins: arrayOf(schemaRef("PluginCampaignInfo")),

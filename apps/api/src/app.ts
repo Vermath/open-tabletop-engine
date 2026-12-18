@@ -20400,6 +20400,7 @@ interface CampaignSnapshotResult {
 }
 
 interface CampaignSnapshotBundled {
+  mediaDelivery?: "session" | "signed";
   assetStorage?: Record<string, unknown>;
   audioTracks?: AudioTrack[];
   plugins?: ReturnType<typeof pluginCampaignInfo>[];
@@ -20470,6 +20471,9 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
   const aiThreads = canAiOperations ? visibleAiOperationalThreads(store, userId, campaignId) : [];
   const aiThreadIds = new Set(aiThreads.map((thread) => thread.id));
   const bundled: CampaignSnapshotBundled = {
+    // Proxied clients can use their current cookie for media, even when the
+    // API host is private. Explicit public or CDN delivery remains opt-in.
+    mediaDelivery: process.env.OTTE_ASSET_CDN_BASE_URL?.trim() || process.env.OTTE_PUBLIC_URL?.trim() ? "signed" : "session",
     ...(canScene ? { assetStorage: canViewPrep ? campaignAssetStorageInfo(store, campaignId, options.assetStorage) : { campaignId, assetCount: readableAssets.length, activeAssetCount: readableAssets.filter((asset) => asset.lifecycle?.status !== "deleted").length, usedBytes: readableAssets.filter((asset) => asset.lifecycle?.status !== "deleted").reduce((total, asset) => total + assetStoredBytes(asset), 0), allBytes: readableAssets.reduce((total, asset) => total + assetStoredBytes(asset), 0), lifecycleCounts: countBy(readableAssets, (asset) => asset.lifecycle?.status ?? "active"), providerCounts: countBy(readableAssets, (asset) => asset.storage?.provider ?? "external"), largestAssets: [] } } : {}),
     ...(canReadCampaign
       ? {

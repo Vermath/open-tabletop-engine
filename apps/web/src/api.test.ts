@@ -691,6 +691,24 @@ describe("loadSnapshot", () => {
     expect(requests).not.toContain("/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/character-templates");
   });
 
+  it("opens a session-backed library without per-file requests or previously signed URLs", async () => {
+    const assets = Array.from({ length: 200 }, (_, i) => assetFixture({
+      id: "portrait_" + i, url: "/api/v1/assets/portrait_" + i + "/blob", deliveryUrl: "https://invalid.example/old"
+    }));
+    const track = {
+      id: "sound", campaignId: "camp_demo", name: "Song", playing: true,
+      url: "/api/v1/assets/song/blob", deliveryUrl: "https://invalid.example/old"
+    };
+    const bundled = { ...bundledSnapshotResources(), mediaDelivery: "session", audioTracks: [track] };
+    const { requests } = mockLoadSnapshotFetch({ bundled, assets });
+    const snapshot = await loadSnapshot("camp_demo");
+    expect(requests.filter(path => path.endsWith("/delivery-url"))).toHaveLength(0);
+    expect(snapshot.assets).toHaveLength(200);
+    expect(assetBlobUrl(snapshot.assets[0]!)).toBe("/api/v1/assets/portrait_0/blob");
+    expect(snapshot.audioTracks[0]).not.toHaveProperty("deliveryUrl");
+    expect(JSON.stringify(snapshot.assets)).not.toContain("invalid.example");
+  });
+
   it("adds signed delivery URLs to managed audio tracks", async () => {
     const bundled = {
       ...bundledSnapshotResources(),
