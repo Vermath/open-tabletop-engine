@@ -12,6 +12,16 @@ Open **Table tools** in the Live Table header. The button shows unanswered quest
 - **Rules** lets authorized GMs [link triggers to reminders, narration, sounds and progress clocks](./table-rules.md). The GM can review each decision, allow a previewed rule to run automatically or pause all rules.
 - **Request pause** is available on every tab, including for observers. The signal shows no name and freezes a running countdown. Check in with the group before using **End pause**. The GM can resume the timer separately. The signal leaves the map, chat and other controls available.
 
+## Returning after a break
+
+Open **Table tools → Catch up** to see the current scene and turn, outstanding questions, party checks and the five most recent public updates. Choose a row to jump to its source. Opening a request leaves the decision to you.
+
+When you hide the tab, disconnect or leave the live table, the browser keeps your place. **Step away** bookmarks the current moment even if you leave the tab visible. On return, **Catch up** shows changes since that point. **Show earlier updates** reveals ten more at a time. **Mark as seen** resumes live tracking on this device. Answering a check or visiting a journal leaves your bookmark intact.
+
+The list uses the current seat’s loaded history. It includes standalone public messages and linked public rolls from other people, plus shared journal titles. Whispers, replies, concealed dice, private notes and GM-only rolls stay out. A warning appears if the history window is incomplete. The board shows the latest visible scene, round and turn, so several changes can appear as one update.
+
+The local bookmark contains a timestamp, scene, combat and visible turn identifiers, and the round number. It is scoped to the table, campaign, membership and role. No message text, names, journal content or dice results are stored in it. Clearing browser data clears the bookmark. With storage disabled, it lasts only while the live table stays open.
+
 ## Finding a session time
 
 1. In **Prep → Sessions**, save a planned session and choose **Plan with the table**. Give it a public name. The default uses the session number so private prep details stay in the desk.

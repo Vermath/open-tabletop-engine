@@ -92,8 +92,12 @@ function MyReply({ schedule, busy, send, now }: Pick<TableToolControls, "busy" |
   </div>;
 }
 
-export function TableDatesPanel({ tools, busy, send, now, canManage }: TableToolControls & { now: number }) {
-  const [id, setId] = useState("");
+export function TableDatesPanel({ tools, busy, send, now, canManage, selection }: TableToolControls & {
+  now: number;
+  selection?: [string, (id: string) => void];
+}) {
+  const ownSelection = useState("");
+  const [id, setId] = selection ?? ownSelection;
   const schedules = tools.schedules;
   const active = schedules.find((item) => item.id === id) ?? nextSharedDate(schedules, now) ?? schedules[0];
   if (!active) return <div className="table-tools-empty">

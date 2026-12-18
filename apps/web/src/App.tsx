@@ -3745,6 +3745,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             sceneActive={canManageScenes && selectedScene && workspaceMode !== "manage" && !sceneWorkspaceHidden ? selectedScene.active : undefined}
           />
           {workspaceMode === "live" && liveMember && <LiveTableActions
+            catchUp={{ epoch: sessionTransportEpoch, connected: realtimeUiState === "connected", concealedRollIds, selectInspectorTab, selectJournal, selectScene }}
             key={`${campaignId}:${currentUserId}:${liveMember.role}`}
             member={liveMember} snapshot={snapshot} canManage={canManagePartyRolls}
             table={tableSignals} sceneId={selectedScene?.id} showMap={sceneWorkspaceHidden ? toggleInspector : undefined}

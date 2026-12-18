@@ -136,8 +136,8 @@
 .table-tools-dialog footer[data-paused] p { color: var(--paper); }
 .table-tools-error { justify-content: space-between; font-size: var(--type-body); max-height: 22%; overflow: auto; }
 
+.table-tools-tabs:not([hidden]) { display: grid; }
 .table-tools-tabs {
-  display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 3px;
   flex: none;

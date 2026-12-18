@@ -1,19 +1,25 @@
 import type { PartyRollChoice, PartyRollRequest } from "@open-tabletop/api-contracts";
 import { Dices, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { apiGet, apiPost } from "./api.js";
 import { tableStorageKey } from "./table-path.js";
 import { errorMessage } from "./sheet-format.js";
 import "./party-roll-panel.css";
 
-export function PartyRollPanel({ campaignId, currentUserId, canManage, requests, onRefresh }: {
+export interface PartyRollHandle {
+  openRequest(id: string): void;
+}
+
+export function PartyRollPanel({ campaignId, currentUserId, canManage, requests, onRefresh, handle }: {
   campaignId: string;
   currentUserId: string;
   canManage: boolean;
   requests: PartyRollRequest[];
+  handle?: Ref<PartyRollHandle>;
   onRefresh(): Promise<unknown>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const jump = useRef("");
   const [open, setOpen] = useState(false);
   const [choices, setChoices] = useState<PartyRollChoice[]>();
   const [check, setCheck] = useState("skill-perception");
@@ -24,10 +30,25 @@ export function PartyRollPanel({ campaignId, currentUserId, canManage, requests,
   const requestPath = `/api/v1/campaigns/${encodeURIComponent(campaignId)}/party-roll-requests`;
   const storageKey = tableStorageKey(`otte:party-roll-attempt:${campaignId}:${currentUserId}`);
 
+  useImperativeHandle(handle, () => ({
+    openRequest(id) {
+      if (canManage || !requests.some((request) => request.id === id)) return;
+      jump.current = id;
+      setError("");
+      setOpen(true);
+    },
+  }), [canManage, requests]);
+
   useEffect(() => {
     if (!open) return;
     const element = dialog.current;
     element?.showModal();
+    if (jump.current) {
+      const row = element?.querySelector<HTMLElement>("[data-request=" + CSS.escape(jump.current) + "]");
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: "center" });
+      jump.current = "";
+    }
     return () => element?.close();
   }, [open]);
 
@@ -109,7 +130,7 @@ export function PartyRollPanel({ campaignId, currentUserId, canManage, requests,
         <button type="submit" className="primary-button" disabled={busy || !selected.length}>Request roll</button>
       </form>}
       {error && <p role="alert">{error}</p>}
-      <div aria-live="polite">{newest.map((entry) => <section className="party-roll-roster" key={entry.id} aria-label={entry.label}>
+      <div aria-live="polite">{newest.map((entry) => <section className="party-roll-roster" key={entry.id} aria-label={entry.label} data-request={entry.id} tabIndex={-1}>
         <h3>{entry.label}</h3>
         <ul>{entry.recipients.map((row) => <li key={row.actorId}><span>{row.actorName}</span>
           {row.result ? <strong>{row.result.formula} = {row.result.total}</strong>
