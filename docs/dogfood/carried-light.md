@@ -32,6 +32,6 @@ Open [Sight & senses](token-sight.md) to try a character’s own field of view a
 
 The lamp provides illumination. A character still needs their own sight line and range. Walls and closed doors stop both sight and light. Hide fog, a roof that remains closed for that player or magical darkness can conceal the carrier. When the carrier is out of view, that player receives no beam or glow from the lamp. A hidden token, a token on the GM layer or a map object emits no light.
 
-[Map memory](map-memory.md) records visible ground at the start and end of confirmed movement. A stationary sweep can reveal a guard in the moment. To remember the ground there, face the beam that way when moving. Shared discovery never grants sight of the guard to another seat.
+[Map memory](map-memory.md) records visible ground at the start and end of confirmed movement. [Plan move](movement-planner.md) also samples the beam along the route. A stationary sweep can reveal a guard in the moment. To remember the ground there, face the beam that way when moving. Shared discovery never grants sight of the guard to another seat.
 
 Lamp settings travel with tokens in campaign archives. Each gridded preset converts to map pixels when attached, so check its reach on floors with different scales.
