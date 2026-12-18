@@ -21,6 +21,17 @@ pnpm --filter @open-tabletop/web dev
 
 `OTTE_DEV_API_URL` must be an HTTP(S) origin with no path or credentials. The browser bootstrap performs the same compatibility check when `VITE_API_URL` sends requests directly rather than through the Vite proxy.
 
+## Check browser test order
+
+Use `pnpm e2e:reverse` to run the default `playwright.config.ts` suite in reverse
+file order with one worker. Each file keeps its declared test order. The suite
+shares the usual API and web servers, settings and reporter. Run
+`pnpm e2e:reverse --list` to compare every source location and test title against
+normal discovery without starting a browser or servers.
+
+Use `pnpm e2e` for the full forward gate, including the separate bootstrap, demo,
+built-web and call fixtures.
+
 ## Expectations
 
 - Add tests for shared package behavior and permission boundaries.

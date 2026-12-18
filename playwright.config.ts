@@ -70,4 +70,9 @@ export function tabletopTests(builtWeb = false) {
   });
 }
 
-export default tabletopTests();
+// Only the reverse runner selects its private, numbered imports. They do not
+// match Playwright's normal spec patterns, even during another concurrent run.
+const reverseBatch = process.env.OTTE_E2E_REVERSE_BATCH;
+export default reverseBatch
+  ? { ...tabletopTests(), testMatch: `**/output/${reverseBatch}/*.ordered.mjs` }
+  : tabletopTests();
