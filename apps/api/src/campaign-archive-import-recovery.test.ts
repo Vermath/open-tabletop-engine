@@ -145,6 +145,38 @@ describe("campaign archive import recovery", () => {
     expect(preview.conflicts).toContainEqual({ collection: "actors", id: added.id, reason: "reference_conflict" });
   });
 
+  it("protects transitive links and cycles reached from surviving journal pages while rolling back independent additions", async () => {
+    const before = new MemoryStateStore().state;
+    const page = (id: string, target?: string) => ({
+      ...before.journals[0]!,
+      id,
+      links: target ? [{ id: "link_" + id, targetType: "journal" as const, targetId: target }] : [],
+    });
+    const imported = [
+      page("jnl_c", "jnl_b"), page("jnl_b", "jnl_c"), page("jnl_a", "jnl_b"),
+      page("jnl_removed_one", "jnl_removed_two"), page("jnl_removed_two", "jnl_removed_one"),
+    ];
+    const after = structuredClone(before);
+    after.journals.push(...imported);
+    const archive = { ...archiveWithActors(), data: { ...emptyState(), journals: imported } };
+    const operation = createCampaignArchiveImportOperation({
+      id: "arcimp_links", stateBefore: before, stateAfter: after, archive,
+      campaignIds: ["camp_demo"], createdByUserId: "usr_demo_gm", mode: "upsert", scope: "all", collections: ["journals"], assetSteps: [],
+    });
+    after.campaignArchiveImportOperations.push(operation);
+    after.journals.push(page("jnl_later", "jnl_a"));
+    const store = new MemoryStateStore(after);
+    const storage = new FakeAssetStorage();
+    const preview = await previewCampaignArchiveImportRollback(store.state, storage, operation);
+    expect(preview.conflicts).toEqual(["jnl_c", "jnl_b", "jnl_a"].map((id) => ({ collection: "journals", id, reason: "reference_conflict" })));
+    expect(preview.impact.deleteRecords).toBe(2);
+    const result = await rollbackCampaignArchiveImportOperation({
+      store, assetStorage: storage, operationId: operation.id, campaignId: "camp_demo", userId: "usr_demo_gm",
+    });
+    expect(result).toMatchObject({ conflicts: preview.conflicts, rolledBackRecords: 2 });
+    expect(store.state.journals.map((journal) => journal.id)).toEqual([before.journals[0]!.id, "jnl_c", "jnl_b", "jnl_a", "jnl_later"]);
+  });
+
   async function importedMap() {
     const storage = new FakeAssetStorage();
     const before = seedState();
