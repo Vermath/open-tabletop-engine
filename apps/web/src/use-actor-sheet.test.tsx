@@ -100,6 +100,28 @@ describe("actor sheet updates", () => {
     expect(patch.mock.calls[1]?.[1]).toEqual({ data: { ...first.data, notes: "hidden" }, expectedUpdatedAt: newer });
   });
 
+  it("queues custom conditions behind healing and sends the confirmed HP and revision", async () => {
+    vi.stubGlobal("window", globalThis);
+    const { actor, sheet, rendered } = sheetFixture("dnd-5e-srd");
+    const healed = { ...actor, data: { hp: { current: 17, max: 20 }, conditions: ["prone"] }, updatedAt: newer };
+    const conditions = ["blessed", "prone"];
+    const saved = { ...healed, data: { ...healed.data, conditions }, updatedAt: "2026-07-17T12:00:02.000Z" };
+    let finishHealing!: () => void;
+    const healing = new Promise<void>((resolve) => { finishHealing = resolve; });
+    const post = vi.spyOn(api, "apiPost").mockReturnValueOnce(healing.then(() => ({ actor: healed })));
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValueOnce(saved);
+    const pendingHp = sheet.updateActorHp(actor, 17);
+    const pendingConditions = sheet.updateActorData(actor, { conditions });
+    await vi.waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(post.mock.calls[0]?.[1]).toEqual({ kind: "healing", amount: 3, expectedActorUpdatedAt: timestamp });
+    expect(patch).not.toHaveBeenCalled();
+    finishHealing();
+    await Promise.all([pendingHp, pendingConditions]);
+    expect(patch).toHaveBeenCalledOnce();
+    expect(patch.mock.calls[0]?.[1]).toMatchObject({ data: saved.data, expectedUpdatedAt: newer });
+    expect(rendered()).toEqual(saved);
+  });
+
   it("clears delayed and queued edits on a workspace switch", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("window", globalThis);
