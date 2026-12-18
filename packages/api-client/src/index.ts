@@ -94,6 +94,7 @@ import type {
   DndRulesMutationUndoRequest,
   DndRulesMutationUndoResult,
   DiceMacro,
+  DiceMacroReview,
   RollableTable,
   RollableTableInput,
   CardDeck,
@@ -4163,6 +4164,7 @@ export class OpenTabletopClient {
       visibility?: DiceRoll["visibility"];
       label?: string;
       clientSeed?: string;
+      macro?: DiceMacroReview;
     },
     idempotencyKey: string,
   ): Promise<DiceRoll> {

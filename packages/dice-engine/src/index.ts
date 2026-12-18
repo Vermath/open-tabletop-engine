@@ -56,6 +56,8 @@ export interface RollOptions {
   bindings?: Record<string, number>;
 }
 
+export * from "./macros.js";
+
 const diePattern = /^(\d*)d(\d+|%)(?:(kh|kl|dh|dl)(\d*))?(?:r(\d+))?(!)?$/i;
 const bindingPattern = /^@([a-zA-Z0-9_.-]+)$/;
 const MAX_FORMULA_LENGTH = 4096;

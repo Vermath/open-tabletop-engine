@@ -7190,6 +7190,28 @@ const componentSchemas = {
       path: stringSchema,
     },
   },
+  DiceMacroReview: {
+    type: "object",
+    additionalProperties: false,
+    required: ["visibility", "inputs"],
+    description: "Use macroId and expectedMacroUpdatedAt for a saved macro, or template for an inline or personal roll. Include the reviewed actor revision for sheet fields.",
+    properties: {
+      macroId: idSchema,
+      expectedMacroUpdatedAt: dateTimeSchema,
+      template: { type: "string", minLength: 1, maxLength: 4096 },
+      actorId: idSchema,
+      expectedActorUpdatedAt: dateTimeSchema,
+      visibility: { type: "string", enum: ["public", "gm_only"] },
+      d20: { type: "string", enum: ["normal", "advantage", "disadvantage"] },
+      inputs: { type: "array", maxItems: 6, items: {
+        type: "object", additionalProperties: false, required: ["name", "value"],
+        properties: {
+          name: { type: "string", minLength: 1, maxLength: 32 },
+          value: { type: "integer", minimum: -9999, maximum: 9999 },
+        },
+      } },
+    },
+  },
   DiceRollRequest: {
     type: "object",
     additionalProperties: false,
@@ -7198,6 +7220,7 @@ const componentSchemas = {
       campaignId: idSchema,
       expectedUserId: { ...idSchema, description: "Reject a queued roll if the signed-in player has changed." },
       formula: stringSchema,
+      macro: schemaRef("DiceMacroReview"),
       visibility: { type: "string", enum: ["public", "gm_only", "whisper"] },
       label: stringSchema,
       clientSeed: stringSchema,
@@ -9017,7 +9040,7 @@ const componentSchemas = {
       name: stringSchema,
       formula: stringSchema,
       visibility: { type: "string", enum: ["public", "gm_only"] },
-      createdByUserId: idSchema,
+      createdBy: idSchema,
     },
   },
   DiceMacroRequest: {
@@ -15330,6 +15353,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     requestBody: jsonRequestBody(schemaRef("DiceRollRequest")),
     responses: {
       "200": jsonResponse("Created dice roll", schemaRef("DiceRoll")),
+      "409": jsonResponse("The reviewed macro, character or resolved expression changed", schemaRef("ErrorResponse")),
     },
   },
   "GET /api/v1/campaigns/{campaignId}/rolls": {

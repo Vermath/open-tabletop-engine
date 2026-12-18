@@ -191,6 +191,7 @@ import {
 } from "@open-tabletop/core";
 import { comparePluginVersions, isPluginEventType, pluginCoreCompatibility, pluginEventPermission, type PluginEventEnvelope } from "@open-tabletop/plugin-sdk";
 import { rollFormula } from "@open-tabletop/dice-engine";
+import { prepareTableDiceRoll, validateMacroTemplate, type TableDiceRoll } from "./dice-macro-roll.js";
 import { revertProposal, wallBlocksVision } from "@open-tabletop/core";
 import { CURRENT_CAMPAIGN_ARCHIVE_VERSION, SUPPORTED_CAMPAIGN_ARCHIVE_VERSIONS, WEB_API_COMPATIBILITY_VERSION, orderCampaignCompatibilityIssues, summarizeCampaignCompatibility } from "@open-tabletop/core";
 import type { ActorCalculationExplanation, AiCampaignPolicy, AiCitation, AiContextScope, AiSourceReference, CampaignCompatibilityIssue, CampaignCompatibilityReport, CombatEnvironmentMechanic, CombatEnvironmentMechanicKind, CombatEnvironmentMechanicSchedule, CombatEnvironmentMechanicTiming, CompendiumCatalogEntry, CompendiumConflict, CompendiumConflictChoice, CompendiumProvenance, CompendiumProvenanceSummary, RulesEffectScheduleTiming } from "@open-tabletop/core";
@@ -7008,12 +7009,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return handout;
   });
 
-  app.post<{ Body: { campaignId: string; expectedUserId?: string; formula: string; visibility?: "public" | "gm_only" | "whisper"; label?: string; clientSeed?: string } }>("/api/v1/dice/roll", async (request, reply) => {
+  app.post<{ Body: TableDiceRoll }>("/api/v1/dice/roll", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.body.campaignId, "dice.roll");
     if (allowed !== true) return allowed;
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Dice rolls require an Idempotency-Key header");
     const userId = currentUserId(store, request.headers)!;
     if (request.body.expectedUserId !== undefined && request.body.expectedUserId !== userId) return forbidden(reply, "The signed-in player changed. Reopen the table to roll.");
+    const reviewed = prepareTableDiceRoll(store, reply, userId, request.body);
+    if (!reviewed.ok) return reviewed.reply;
     let rolled: ReturnType<typeof rollFormula>;
     let fairness: DiceRollFairness;
     try {
@@ -7023,9 +7026,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     } catch (error) {
       return badRequest(reply, error instanceof Error ? error.message : "Invalid dice formula");
     }
-    const roll = createTimestamped("roll", { campaignId: request.body.campaignId, userId, formula: request.body.formula, label: request.body.label, visibility: request.body.visibility ?? "public", terms: rolled.terms, total: rolled.total, fairness });
+    const roll = createTimestamped("roll", { campaignId: request.body.campaignId, userId, formula: request.body.formula, label: reviewed.label, visibility: reviewed.visibility, terms: rolled.terms, total: rolled.total, fairness });
     store.state.rolls.push(roll);
-    const message = createTimestamped("msg", { campaignId: request.body.campaignId, userId, type: "roll" as const, body: `${request.body.label ? `${request.body.label}: ` : ""}${request.body.formula} = ${roll.total}`, visibility: roll.visibility, recipientUserIds: [], rollId: roll.id });
+    const message = createTimestamped("msg", { campaignId: request.body.campaignId, userId, type: "roll" as const, body: `${roll.label ? `${roll.label}: ` : ""}${roll.formula} = ${roll.total}`, visibility: roll.visibility, recipientUserIds: [], rollId: roll.id });
     store.state.chat.push(message);
     store.save();
     broadcast(createEvent({ campaignId: roll.campaignId, type: "dice.roll.created", actorUserId: userId, targetId: roll.id, payload: roll }));
@@ -7182,7 +7185,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!name) return badRequest(reply, "Dice macro name is required");
     if (!formula) return badRequest(reply, "Dice macro formula is required");
     try {
-      rollFormula(formula);
+      validateMacroTemplate(formula, request.body.visibility ?? "public");
     } catch (error) {
       return badRequest(reply, error instanceof Error ? error.message : "Invalid dice macro formula");
     }
@@ -7200,7 +7203,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const allowed = requireCampaignPermission(store, reply, request.headers, macro.campaignId, "campaign.update");
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
-    const normalized = normalizeDiceMacroPatch(request.body);
+    const normalized = normalizeDiceMacroPatch(request.body, macro);
     if (!normalized.ok) return badRequest(reply, normalized.error);
     const before = diceMacroAuditSummary(macro);
     const previousVisibility = macro.visibility;
@@ -19485,7 +19488,7 @@ function normalizeUserProfilePatch(value: unknown, currentPreferences?: UserPref
   return { ok: true, value: patch };
 }
 
-function normalizeDiceMacroPatch(rawBody: unknown): { ok: true; value: Partial<Pick<DiceMacro, "name" | "formula" | "visibility">> } | { ok: false; error: string } {
+function normalizeDiceMacroPatch(rawBody: unknown, macro: DiceMacro): { ok: true; value: Partial<Pick<DiceMacro, "name" | "formula" | "visibility">> } | { ok: false; error: string } {
   if (!isRecord(rawBody)) return { ok: false, error: "Dice macro body must be a JSON object" };
   const patch: Partial<Pick<DiceMacro, "name" | "formula" | "visibility">> = {};
   if ("name" in rawBody) {
@@ -19496,11 +19499,6 @@ function normalizeDiceMacroPatch(rawBody: unknown): { ok: true; value: Partial<P
   if ("formula" in rawBody) {
     const formula = typeof rawBody.formula === "string" ? rawBody.formula.trim() : "";
     if (!formula) return { ok: false, error: "Dice macro formula is required" };
-    try {
-      rollFormula(formula);
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : "Invalid dice macro formula" };
-    }
     patch.formula = formula;
   }
   if ("visibility" in rawBody) {
@@ -19510,6 +19508,13 @@ function normalizeDiceMacroPatch(rawBody: unknown): { ok: true; value: Partial<P
     patch.visibility = rawBody.visibility;
   }
   if (Object.keys(patch).length === 0) return { ok: false, error: "Dice macro update must include at least one field" };
+  if (patch.formula || patch.visibility) {
+    try {
+      validateMacroTemplate(patch.formula ?? macro.formula, patch.visibility ?? macro.visibility);
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : "Invalid dice macro formula" };
+    }
+  }
   return { ok: true, value: patch };
 }
 

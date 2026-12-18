@@ -224,6 +224,7 @@ export type {
   DiceRollHeroicInspirationLink,
   DiceRollFairness,
   DiceMacro,
+  DiceMacroReview,
   RollableTable,
   RollableTableEntry,
   RollableTableInput,

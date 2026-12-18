@@ -2020,6 +2020,19 @@ export interface DiceMacro extends Timestamps {
   visibility: "public" | "gm_only";
 }
 
+/** The enclosing roll formula is the reviewed, fully resolved dice expression.
+ * The server checks it against a campaign macro revision or a personal template. */
+export type DiceMacroReview = (
+  | { macroId: ID; expectedMacroUpdatedAt: string; template?: never }
+  | { template: string; macroId?: never; expectedMacroUpdatedAt?: never }
+) & {
+  actorId?: ID;
+  expectedActorUpdatedAt?: string;
+  visibility: "public" | "gm_only";
+  inputs: { name: string; value: number }[];
+  d20?: "normal" | "advantage" | "disadvantage";
+};
+
 export type AudioTrackKind = "music" | "ambient" | "sfx";
 
 /**
