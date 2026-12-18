@@ -167,6 +167,8 @@ test("two tabs protect local drafts and report quota failures without losing the
   await expect(notebook(other)).toContainText("Draft not saved");
   await expect(notebook(other).getByRole("button", { name: "Save draft file" })).toBeEnabled();
   await expect(notebook(other).getByRole("button", { name: "Add note" })).toBeDisabled();
+  await note(other).press("Control+Enter");
+  await expect(note(other)).toHaveValue("Competing clue");
   expect(await saved(other)).not.toContain("Competing");
   await other.close();
   await page.evaluate(() => {
@@ -181,6 +183,10 @@ test("two tabs protect local drafts and report quota failures without losing the
   await expect(note(page)).toHaveValue("A newer clue");
   await notebook(page).getByRole("button", { name: "Close my notes" }).click();
   await expect(notebook(page)).toContainText("Close without saving");
+  await expect(notebook(page).getByRole("button", { name: "Keep editing" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(note(page)).toBeFocused();
+  await expect(note(page)).toHaveValue("A newer clue");
   expect(await saved(page)).toContain("The first clue");
   expect(await saved(page)).not.toContain("A newer clue");
 });

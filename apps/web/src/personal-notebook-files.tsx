@@ -1,8 +1,9 @@
 import { Download, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { downloadBlob, errorMessage } from "./sheet-format.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { OfflineNotebookSetting } from "./offline-notebook-setting.js";
+import { useNotebookFocus } from "./personal-notebook-focus.js";
 import type { Notebook } from "./personal-notebook-store.js";
 import { encodeNotes, notesAsText, reviewNotebook, type PersonalNote } from "./personal-notebook.js";
 
@@ -24,6 +25,12 @@ export function downloadNotebook(notes: PersonalNote[], text = false) {
 export function NotebookFiles({ seat, book, save, clear, changed, discardDamaged }: Props) {
   const { notes, device } = book;
   const file = useRef<HTMLInputElement>(null);
+  const storage = useRef<HTMLButtonElement>(null);
+  const backup = useRef<HTMLButtonElement>(null);
+  const erase = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const promptId = useId();
+  const focusNext = useNotebookFocus();
   const [checking, setChecking] = useState(false);
   const [review, setReview] = useState<Awaited<ReturnType<typeof reviewNotebook>>>();
   const [confirm, setConfirm] = useState<"move" | "clear" | "damaged">();
@@ -32,12 +39,33 @@ export function NotebookFiles({ seat, book, save, clear, changed, discardDamaged
   const count = notes.length + (notes.length === 1 ? " entry" : " entries") + (book.draft ? " and a draft" : "");
   const computing = checking || !!review || changed;
 
+  function ask(action: NonNullable<typeof confirm>) {
+    setResult("");
+    setConfirm(action);
+    focusNext(() => cancel.current);
+  }
+
+  function finish() {
+    const opener = review ? backup : confirm === "clear" ? erase : storage;
+    setConfirm(undefined);
+    setReview(undefined);
+    focusNext(() => opener.current ?? storage.current ?? backup.current);
+  }
+
+  const cancelButton = <button type="button" ref={cancel} className="ghost-button"
+    aria-describedby={promptId} onClick={finish}>Cancel</button>;
+
   async function inspect(source: File) {
     setChecking(true);
     setResult("");
     setError("");
-    try { setReview(await reviewNotebook(source, notes)); }
-    catch (cause) { setError(errorMessage(cause)); }
+    try {
+      setReview(await reviewNotebook(source, notes));
+      focusNext(() => cancel.current);
+    } catch (cause) {
+      setError(errorMessage(cause));
+      focusNext(() => backup.current);
+    }
     finally { setChecking(false); }
   }
 
@@ -49,36 +77,40 @@ export function NotebookFiles({ seat, book, save, clear, changed, discardDamaged
 
   function apply(next: PersonalNote[], message: string, persistent = device) {
     if (!save(next, message, persistent)) return;
-    setConfirm(undefined);
-    setReview(undefined);
+    finish();
     setError("");
     setResult(message);
   }
 
-  return <div className="notebook-files">
+  return <div className="notebook-files" onKeyDown={(event) => {
+    if (event.key === "Escape" && (confirm || review)) {
+      event.preventDefault();
+      finish();
+    }
+  }}>
     <section>
       <h3>{device ? "This device" : "This session"} · {count}</h3>
       <p>{device ? "Move notes to this session before handing over a shared device."
         : "Temporary notes stay in memory. This choice applies on future visits."}</p>
       {book.problem === "damaged" ? confirm === "damaged" ? <div className="notebook-confirm">
-        <p>Erase the unreadable browser copy permanently? Temporary notes will stay open.</p>
-        <button type="button" className="ghost-button" onClick={() => setConfirm(undefined)}>Cancel</button>
+        <p id={promptId}>Erase the unreadable browser copy permanently? Temporary notes will stay open.</p>
+        {cancelButton}
         <button type="button" className="ghost-button" onClick={() => {
-          try { discardDamaged(); setConfirm(undefined); setError(""); setResult("Unreadable copy removed."); }
+          try { discardDamaged(); finish(); setError(""); setResult("Unreadable copy removed."); }
           catch (cause) { setError(errorMessage(cause)); }
         }}>Erase unreadable copy</button>
-      </div> : <button type="button" className="ghost-button" disabled={computing || !!confirm}
-        onClick={() => setConfirm("damaged")}>Remove damaged data</button>
+      </div> : <button type="button" ref={storage} className="ghost-button" disabled={computing || !!confirm}
+        onClick={() => ask("damaged")}>Remove damaged data</button>
       : confirm === "move" ? <div className="notebook-confirm">
-        <p>{device ? "Delete the browser copy and keep notes only until reload or sign-out? This turns off autosave on this device for this notebook."
+        <p id={promptId}>{device ? "Delete the browser copy and keep notes only until reload or sign-out? This turns off autosave on this device for this notebook."
           : "Anyone with access to this browser profile can read the unencrypted copy, even after sign-out. All future edits will be saved here."}</p>
-        <button type="button" className="ghost-button" onClick={() => setConfirm(undefined)}>Cancel</button>
+        {cancelButton}
         <button type="button" className="primary-button" disabled={changed} onClick={() => apply(notes,
           device ? "Browser copy removed." : "Notes saved on this device.", !device)}>
           {device ? "Remove saved copy" : "Save on this device"}
         </button>
-      </div> : <button type="button" className="ghost-button" disabled={computing || !!book.problem || !!confirm}
-        onClick={() => { setResult(""); setConfirm("move"); }}>
+      </div> : <button type="button" ref={storage} className="ghost-button" disabled={computing || !!book.problem || !!confirm}
+        onClick={() => ask("move")}>
         {device ? "Use session only" : "Keep on device"}
       </button>}
     </section>
@@ -104,28 +136,28 @@ export function NotebookFiles({ seat, book, save, clear, changed, discardDamaged
           event.target.value = "";
           if (source && !computing && !confirm) void inspect(source);
         }} />
-      {!review && <button type="button" className="ghost-button" disabled={computing || !!confirm} onClick={() => file.current?.click()}>
+      {!review && <button type="button" ref={backup} className="ghost-button" disabled={computing || !!confirm} onClick={() => file.current?.click()}>
         <Upload size={15} aria-hidden="true" /> {checking ? "Checking…" : "Review backup"}
       </button>}
       {review && <div className="notebook-confirm">
-        <strong>{review.additions.length} new · {review.skipped} skipped</strong>
+        <strong id={promptId}>{review.additions.length} new · {review.skipped} skipped</strong>
         {!!review.additions.length && <ul aria-label="Notes to add">{review.additions.map((note) => <li key={note.id}>
           <small>{note.task ? note.done ? "Completed task" : "Task" : "Note"}{note.pinned ? " · Pinned" : ""}</small>
           <p>{note.text}</p>
         </li>)}</ul>}
-        <button type="button" className="ghost-button" onClick={() => setReview(undefined)}>Cancel</button>
+        {cancelButton}
         {!!review.additions.length && <button type="button" className="primary-button" disabled={changed}
           onClick={() => apply([...notes, ...review.additions], "Reviewed entries added.")}>Add reviewed notes</button>}
       </div>}
     </section>
     {(!!notes.length || !!book.draft) && <section>
       {confirm === "clear" ? <div className="notebook-confirm">
-        <p>Erase {count} from {device ? "this browser" : "this session"}? This cannot be undone. Downloaded files stay on disk.</p>
-        <button type="button" className="ghost-button" onClick={() => setConfirm(undefined)}>Cancel</button>
+        <p id={promptId}>Erase {count} from {device ? "this browser" : "this session"}? This cannot be undone. Downloaded files stay on disk.</p>
+        {cancelButton}
         <button type="button" className="ghost-button" disabled={changed}
-          onClick={() => { if (clear()) { setResult("Notebook erased."); setConfirm(undefined); setError(""); } }}>Erase all notes</button>
-      </div> : <button type="button" className="ghost-button" disabled={computing || !!confirm}
-        onClick={() => { setResult(""); setConfirm("clear"); }}>Clear notebook</button>}
+          onClick={() => { if (clear()) { setResult("Notebook erased."); finish(); setError(""); } }}>Erase all notes</button>
+      </div> : <button type="button" ref={erase} className="ghost-button" disabled={computing || !!confirm}
+        onClick={() => ask("clear")}>Clear notebook</button>}
     </section>}
   </div>;
 }

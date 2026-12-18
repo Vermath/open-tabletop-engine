@@ -1,4 +1,4 @@
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, tableSeat } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
@@ -520,3 +520,72 @@ test("destructive token dialog supports screen-reader and keyboard flow", async 
     await deleteTokenById(page, token.id).catch(() => undefined);
   }
 });
+
+for (const seat of ["gm", "player"] as const) {
+  test(`My notes keeps keyboard focus from quick entry through review for the ${seat}`, async ({ page }, info) => {
+    test.setTimeout(90_000);
+    await tableSeat(page, seat);
+    const keys = page.keyboard;
+    await keys.press("Control+k");
+    await expect(page.getByRole("combobox", { name: "Command palette search" })).toBeFocused();
+    await keys.insertText("private notes");
+    await expect(page.getByRole("listbox", { name: "Command results" }).getByRole("option").first()).toContainText("My notes");
+    await keys.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "My notes" });
+    const note = dialog.getByRole("textbox", { name: "Personal note", exact: true });
+    const entries = dialog.getByRole("list", { name: "Personal notes" });
+    const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+    const launcher = page.getByRole("button", { name: "My notes", exact: true });
+    await expect(note).toBeFocused({ timeout: 15_000 });
+    await expect(note).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+    await keys.insertText("Ask about the north door");
+    if (process.env.OTTE_E2E_EVIDENCE === "true") {
+      await page.screenshot({ path: info.outputPath("keyboard-private-notes.png"), animations: "disabled" });
+    }
+    await keys.press("Control+Enter");
+    await expect(entries).toContainText("Ask about the north door");
+    await expect(note).toBeFocused();
+    await keys.press("Escape");
+    await expect(launcher).toBeFocused();
+    await keys.press("Enter");
+    await expect(note).toBeFocused();
+
+    if (seat === "gm") {
+      await keys.press("Shift+Tab");
+      await keys.press("Shift+Tab");
+      await expect(button("Files and storage")).toBeFocused();
+      await keys.press("Enter");
+      await tabUntilFocused(page, button("Use session only"), 3);
+      await keys.press("Enter");
+      await expect(button("Cancel")).toBeFocused();
+      await expect(button("Cancel")).toHaveAccessibleDescription(/Delete the browser copy/);
+      await keys.press("Escape");
+      await expect(button("Use session only")).toBeFocused();
+      await keys.press("Escape");
+      await expect(note).toBeFocused();
+    } else {
+      await tabUntilFocused(page, button("Edit note"), 10);
+      await keys.press("Enter");
+      await expect(note).toBeFocused();
+      await keys.press("Control+a");
+      await keys.insertText("The north door is locked");
+      await tabUntilFocused(page, button("Save edit"), 5);
+      await keys.press("Enter");
+      await expect(note).toBeFocused();
+      await expect(entries).toContainText("The north door is locked");
+      await tabUntilFocused(page, button("Delete note"), 10);
+      await keys.press("Enter");
+      await expect(button("Keep")).toBeFocused();
+      await keys.press("Escape");
+      await expect(button("Delete note")).toBeFocused();
+      await keys.press("Enter");
+      await keys.press("Tab");
+      await expect(button("Delete")).toBeFocused();
+      await keys.press("Enter");
+      await expect(note).toBeFocused();
+      await expect(entries.getByRole("listitem")).toHaveCount(0);
+    }
+    await keys.press("Escape");
+    await expect(launcher).toBeFocused();
+  });
+}

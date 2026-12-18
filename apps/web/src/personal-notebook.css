@@ -37,6 +37,11 @@
 .personal-notebook .icon-button { width: 38px; }
 .personal-notebook button { touch-action: manipulation; }
 .personal-notebook button svg { flex: none; }
+.personal-notebook :focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+  scroll-margin-block: var(--space-2);
+}
 .personal-notebook [aria-pressed="true"] {
   color: var(--accent-strong);
   border-color: var(--accent-border);
@@ -71,6 +76,14 @@
 .notebook-actions, .notebook-confirm { flex-wrap: wrap; }
 .notebook-actions > time, .notebook-compose .notebook-actions > label { flex: 1; }
 .notebook-compose { padding: var(--space-3); background: var(--surface-2); border-radius: var(--radius-m); }
+.notebook-compose kbd {
+  font: 500 var(--type-label) var(--font-sans);
+  padding: 2px 5px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-s);
+  white-space: nowrap;
+}
+.notebook-compose:has([type="submit"]:disabled) kbd { display: none; }
 .notebook-search [role="group"] > button, .notebook-files .notebook-actions > button { flex: 1 1 auto; }
 .notebook-files > section, .notebook-body li { padding-block: 10px; border-top: 1px solid var(--line); }
 .notebook-body li[data-pinned] { padding-inline-start: 8px; border-inline-start: 2px solid var(--accent-border); }
@@ -88,6 +101,7 @@
 .notebook-confirm ul { overflow-y: auto; max-height: 30dvh; }
 @media (max-width: 560px) {
   .personal-notebook { --pad: var(--space-3); }
+  .notebook-compose kbd { display: none; }
   .personal-notebook :is(.ghost-button, .primary-button, .icon-button) { min-height: 44px; padding-inline: 8px; }
   .personal-notebook .icon-button { width: 44px; }
   .personal-notebook :is(textarea, select, input[type="search"]) { font-size: var(--type-title); min-height: 44px; }

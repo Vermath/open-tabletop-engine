@@ -138,7 +138,13 @@ export function JournalPanel(props: JournalPanelProps) {
   const seat = props.notebook && props.members.find((row) => row.active && row.campaignId === props.campaignId
     && row.userId === props.currentUserId && row.user.id === props.currentUserId
     && row.permissions.includes("campaign.read") && row.permissions.includes("journal.read"));
-  usePaletteTarget("my-notes", Boolean(seat && props.notebook && props.onOpenJournal), () => setOpenSession(props.notebook?.session));
+  const notebookButton = useRef<HTMLButtonElement>(null);
+  function openNotebook() {
+    // Give the native dialog a return target, including after a palette jump.
+    notebookButton.current?.focus();
+    setOpenSession(props.notebook?.session);
+  }
+  usePaletteTarget("my-notes", Boolean(seat && props.notebook && props.onOpenJournal), openNotebook);
   const viewer = props.canCanonReview ? loreSeat(props.members, props.campaignId, props.currentUserId, "campaign.update") : undefined;
   const reviewer = viewer?.permissions.includes("journal.read") ? viewer : undefined;
   const byId = useMemo(() => new Map(props.journals.map((journal) => [journal.id, journal])), [props.journals]);
@@ -248,7 +254,7 @@ export function JournalPanel(props: JournalPanelProps) {
       <header className="panel-hero">
         <div><div className="section-title">Journal</div><h2>Campaign Knowledge</h2></div>
         {seat && props.notebook && props.onOpenJournal && <button type="button" className="ghost-button" aria-haspopup="dialog"
-          onClick={() => setOpenSession(props.notebook?.session)}><NotebookPen size={15} aria-hidden="true" /> My notes</button>}
+          ref={notebookButton} onClick={openNotebook}><NotebookPen size={15} aria-hidden="true" /> My notes</button>}
       </header>
       {seat && props.notebook && props.onOpenJournal && props.notebook.session === openSession &&
         <DeferredPanel label="personal notebook">
