@@ -18,6 +18,8 @@ Comparisons are inclusive. Both `>=` and `≥` mean at least, and both `<=` and 
 
 The same notation works in [inline chat](inline-rolls.md), [macros](dice-macros.md), the command palette and hotbar. Try `/4dF+2`, `/gmroll 3d6<=2` or `I spot [[6d10>=8]] clues`. For the last example choose **Roll and send**. A d20 pool counts successes and cannot trigger a natural 20 highlight, a natural 1 highlight or a Heroic Inspiration die choice.
 
+For a reusable pool with changing parameters, choose [Variable dice and pools](dice-macros.md#variable-dice-and-pools) in the macro editor. The default `{@ask.dice}d10>={@ask.target}` asks the roller for a count and a target before displaying the exact expression.
+
 ## Odds and records
 
 The chart counts exact outcomes for bounded rolls. A rerolled face is excluded when computing the odds of a completed roll. Pools use the binomial distribution with the number of successful faces on each die. With keep or drop, the highest or lowest results are selected before computing the count. Explosions that can add more dice are playable but have no finite chart. The chart limits work for large formulas and does not consume randomness.

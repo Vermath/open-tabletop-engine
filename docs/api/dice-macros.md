@@ -15,16 +15,23 @@ Pin a macro to a numbered slot on the current [personal hotbar page](../dogfood/
 
 A character or macro edit during review requires checking the current version. Removed characters, lost control and missing numeric fields prevent the roll. **Roll again** in your own chat breakdown reviews the recorded numbers. Use the original macro to fetch current sheet values. **Replay recorded roll** checks the existing result without rolling again.
 
+### Variable dice and pools
+
+Open **Variable dice and pools** in the macro editor. Pick a die, then choose **Add faces**, **Count at least** or **Count at most**. For the dice count and any target face, choose a fixed number, a prompt or a numeric field from the sample sheet. **Replace formula** starts over with that term. **Add to formula** keeps the other terms.
+
+For example, `{@ask.dice}d10>={@ask.target}` asks how many dice to roll and what face scores. With 6 dice and a target of 8, review shows `6d10>=8`. Each 8, 9 or 10 counts once. Start both inputs blank so each player chooses their own numbers. A count must be 1–1,000. A face target must be between 1 and the number of sides, subject to the prompt limit below. Reusing one name in different positions requires an answer valid for all of them. The server checks the resolved numbers, sheet control and revisions before rolling.
+
 ### Formula reference
 
 | Input | Meaning |
 | --- | --- |
 | `1d20`, `2d20kh1`, `2d20kl1`, `adv`, `dis` | A leading d20 can switch modes in review. Ordinary dice notation, including keep, drop, reroll and explode, is supported. |
 | `6d10>=8`, `3d6<=2`, `4dF+2` | [Count successes or roll signed dice](dice-pools.md). A trailing prompt such as `+@ask.bonus` adds to the result. |
+| `{@level}d6`, `{@ask.focus}dF`, `6d10<={@skills.resolve}` | Bind the whole dice count or an inclusive target. The die size and scoring rule stay fixed. |
 | `@attributes.strength` | The ability modifier, calculated as floor of (score − 10) / 2. The legacy spellings `@abilities.str.mod` and `@str-mod` also work. |
 | `@level`, `@proficiencyBonus` | Existing numeric fields on the selected sheet. |
 | `@aptitudes.pilot`, `@skills.resolve` | Numeric values directly under the named section, when present. |
-| `@ask.bonus`, `@ask.cover_penalty` | One signed whole number per distinct name, initially 0. Reusing a name uses the same answer. |
+| `@ask.bonus`, `@ask.cover_penalty` | A signed whole number per distinct name. A bonus starts at 0 unless the name also sets a count or target. |
 
 Use `+` or `-` between terms. An expression accepts up to 4,096 characters, 100 terms and six distinct prompts. Prompt values range from −9,999 to 9,999. Start a name with a letter and use up to 32 ASCII letters, digits or underscores. Arbitrary property paths, nested commands and scripts are rejected. A request for an absent sheet field never substitutes zero.
 

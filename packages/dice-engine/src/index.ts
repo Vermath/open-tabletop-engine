@@ -1,5 +1,5 @@
 import { distributionForTerms, effectiveKeptCount, faceRange, type DiceDistribution } from "./probability.js";
-import { scoreKeptDice, type DiceSuccess } from "./pools.js";
+import { dicePerTermLimit, scoreKeptDice, type DiceSuccess } from "./pools.js";
 export { meetsDiceTarget, scoreKeptDice, type DiceSuccess } from "./pools.js";
 export { diceChance, type DiceChance, type DiceComparison, type DiceDistribution } from "./probability.js";
 
@@ -71,7 +71,6 @@ const bindingPattern = /^@([a-zA-Z0-9_.-]+)$/;
 const MAX_FORMULA_LENGTH = 4096;
 const MAX_TERMS = 100;
 const MAX_TOTAL_DICE = 10_000;
-const MAX_DICE_PER_TERM = 1000;
 const MAX_EXPLOSIONS_PER_DIE = 100;
 const MAX_REROLLS_PER_DIE = 100;
 
@@ -218,7 +217,7 @@ function parseToken(rawToken: string): ParsedTerm {
   const dieMatch = token.match(diePattern);
   if (dieMatch) {
     const count = Number(dieMatch[1] || "1");
-    if (!Number.isInteger(count) || count < 1 || count > MAX_DICE_PER_TERM) throw new Error(`Dice count must be between 1 and ${MAX_DICE_PER_TERM}: ${count}`);
+    if (!Number.isInteger(count) || count < 1 || count > dicePerTermLimit) throw new Error(`Dice count must be between 1 and ${dicePerTermLimit}: ${count}`);
     const fate = dieMatch[2]?.toLowerCase() === "f" ? true : undefined;
     if (fate && (dieMatch[5] || dieMatch[6] || dieMatch[7])) {
       throw new Error("Fate dice support keep and drop. Use numbered dice for rerolls, explosions and success targets.");

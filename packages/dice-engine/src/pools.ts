@@ -1,3 +1,5 @@
+export const dicePerTermLimit = 1000;
+
 /** A target applies to each kept face independently. */
 export interface DiceSuccess {
   comparison: "atLeast" | "atMost";

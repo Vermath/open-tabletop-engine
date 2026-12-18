@@ -102,6 +102,28 @@ describe("macro availability", () => {
 });
 
 describe("review and audience", () => {
+  it("leaves count and target prompts blank and carries only reviewed inputs and revisions", () => {
+    const formula = "{@ask.dice}d10>={@ask.target}+{@attributes.strength}dF";
+    const source = { ...macro, formula, visibility: "public" as const };
+    expect(validHotbarFormula(formula)).toBe(true);
+    expect(validHotbarFormula("5d{@ask.sides}")).toBe(false);
+    const review = renderToStaticMarkup(<DiceMacroReview campaignId="c" source={source}
+      actors={[actor]} visibility="public" busy={false} onRoll={vi.fn()} />);
+    expect(review.match(/min="1"/g)).toHaveLength(2);
+    expect(review).toContain('max="1000"');
+    expect(review).toContain('max="10"');
+    expect(review).toContain('placeholder="1 to 10"');
+    expect(review).toContain("Enter a whole number for each prompt.");
+    expect(review).toMatch(/type="submit"[^>]+disabled/);
+    expect(review).not.toMatch(/Secret detail|Acrobatics/);
+    const answers = [{ name: "dice", value: 6 }, { name: "target", value: 8 }];
+    const data = prepareMacroRoll("c", source, "public", { actor, inputs: answers });
+    expect(data).toEqual({ campaignId: "c", formula: "6d10>=8+3dF", visibility: "public", macro: {
+      macroId: "mac", expectedMacroUpdatedAt: updatedAt, actorId: "actor", expectedActorUpdatedAt: updatedAt,
+      inputs: answers, visibility: "public",
+    } });
+  });
+
   it("submits the exact preview and current revisions and blocks an unreviewed actor", () => {
     const request = prepareMacroRoll("c", macro, "public", { actor, inputs, d20: "advantage" });
     expect(request).toEqual({ campaignId: "c", formula: "2d20kh1+3-1", visibility: "gm_only", macro: {
@@ -130,6 +152,9 @@ describe("review and audience", () => {
     const editor = renderToStaticMarkup(<DiceMacroEditor screen={{ kind: "edit", scope: "device", draft: macro }}
       actors={[actor]} canManage={false} busy={false} onSave={vi.fn()} onChange={vi.fn()} />);
     expect(editor).toContain("Acrobatics skill");
+    expect(editor).toContain("Variable dice and pools");
+    expect(editor).toContain("{@ask.dice}d10&gt;={@ask.target}");
+    expect(editor).toContain("Replace formula");
     expect(editor).not.toMatch(/Campaign|Secret detail/);
   });
 
