@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { WorkspaceLoading } from "./workspace-states.js";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { pingAnnotationTtlSeconds } from "./annotation-expiry.js";
@@ -639,15 +640,27 @@ describe("desktop layout regressions", () => {
     expect(sessionEntrySource).toContain('const suffix = message ? `: ${message}` : "";');
     expect(appSource).toContain("setStatus(apiOfflineStatus(message));");
     expect(sessionEntrySource).toContain("setStatus(apiOfflineStatus(error));");
-    const startup = readFileSync(resolve(__dirname, "workspace-states.tsx"), "utf8");
     expect(appSource).toContain("<WorkspaceLoading status={status} />");
-    expect(startup).toContain('status.startsWith("API offline")');
-    expect(startup).toContain('offline ? "API connection required" : "Campaign load failed"');
-    expect(startup).toContain("Can’t reach the table");
-    expect(startup).toContain('className="status reset-status connection-status"');
     expect(readFileSync(resolve(__dirname, "session.css"), "utf8")).toContain(".reset-panel .connection-status {\n  line-height: 1.45;\n  text-transform: none;");
-    expect(startup).toContain("Retry campaign load");
-    expect(startup).toContain("onClick={() => window.location.reload()}");
+  });
+
+  it("distinguishes a temporary load, an offline host and a failed destination after a write", () => {
+    const render = (status: string, onRetry?: () => void) => renderToStaticMarkup(createElement(WorkspaceLoading, { status, onRetry }));
+    vi.stubGlobal("window", { otteDesktop: true });
+    try {
+      expect(render("Opening the selected table")).not.toContain("Retry campaign load");
+      const offline = render("API offline at localhost");
+      expect(offline).toContain("API connection required");
+      expect(offline).toContain('class="status reset-status connection-status"');
+      expect(offline).toContain("Retry campaign load");
+      expect(render("Table unavailable. Check your connection.")).toContain("Can’t reach the table");
+      const afterCopy = render("Copy saved. Loading failed.", vi.fn());
+      expect(afterCopy).toContain("Campaign load failed");
+      expect(afterCopy).toContain("Copy saved. Loading failed.");
+      expect(afterCopy).toContain("Retry campaign load");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("lets the full character sheet dismiss through expected modal interactions", () => {

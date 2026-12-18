@@ -102,7 +102,7 @@ test("retrying the destination after a copy or deletion only reads campaign data
     const result = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/duplicate"));
     await page.getByRole("button", { name: "Duplicate and open copy" }).click();
     const copied = await result;
-    await expect(copied).toBeOK();
+    expect(copied.status()).toBe(201);
     const { campaign: copy } = await copied.json() as { campaign: Campaign };
     cleanup.add(copy.id);
     await expect(retry).toBeVisible();
