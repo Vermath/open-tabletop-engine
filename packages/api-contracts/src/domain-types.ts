@@ -606,6 +606,10 @@ export interface LightSource {
   animation?: "none" | "flicker" | "pulse";
 }
 
+/** Artwork only. All difficult ground uses the same movement multiplier. */
+export const terrainSurfaces = ["plain", "water", "roots", "rubble", "ice", "mud", "embers"] as const;
+export type TerrainSurface = typeof terrainSurfaces[number];
+
 export interface DifficultTerrainRegion extends Timestamps {
   id: ID;
   sceneId: ID;
@@ -613,6 +617,7 @@ export interface DifficultTerrainRegion extends Timestamps {
   /** Polygon vertices in scene-space coordinates. */
   points: VisionPoint[];
   color?: string;
+  surface?: TerrainSurface;
   createdByUserId: ID;
 }
 

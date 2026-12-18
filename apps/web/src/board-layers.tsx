@@ -3,6 +3,7 @@ import { Fragment, memo, useId, useLayoutEffect, useRef, useState, type CSSPrope
 import "./board-light-finish.css";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { safeLightCssColor } from "./light-color.js";
+import { TerrainArtwork } from "./terrain/art.js";
 
 /**
  * The board's static layers as memoised components. Each draws only from its
@@ -122,16 +123,12 @@ export const BoardDarknessLayer = memo(function BoardDarknessLayer(props: {
   );
 });
 
-export const BoardDifficultTerrainLayer = memo(function BoardDifficultTerrainLayer(props: { width: number; height: number; regions: NonNullable<Scene["difficultTerrain"]> }) {
+export const BoardDifficultTerrainLayer = memo(function BoardDifficultTerrainLayer(props: { width: number; height: number; cell?: number; originX?: number; originY?: number; regions: NonNullable<Scene["difficultTerrain"]> }) {
   boardRenderCounts.difficultTerrain += 1;
   if (props.regions.length === 0) return null;
   return (
     <svg className="difficult-terrain-layer" viewBox={`0 0 ${props.width} ${props.height}`} aria-label="Authored difficult terrain">
-      {props.regions.map((region) => (
-        <polygon key={region.id} points={region.points.map((point) => `${point.x},${point.y}`).join(" ")} style={{ fill: region.color ?? "#d97706" }}>
-          <title>{region.label}</title>
-        </polygon>
-      ))}
+      <TerrainArtwork cell={props.cell} origin={{ x: props.originX ?? 0, y: props.originY ?? 0 }} regions={props.regions} />
     </svg>
   );
 });

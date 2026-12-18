@@ -335,6 +335,7 @@ import { assetStorageKey, createAssetStorage, createAssetStorageForProvider, typ
 import { runtimeApiBuildFingerprint } from "./build-fingerprint.js";
 import { createManagedAssetSnapshot, pruneUnreferencedManagedAssetSnapshots, removeManagedAssetSnapshot, restoreManagedAssetSnapshot, sameAssetInventory, verifyManagedAssetSnapshot } from "./paired-storage-backup.js";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, mapVideoLimits } from "@open-tabletop/core";
+import { terrainSurfaces } from "@open-tabletop/api-contracts";
 import { inspectMapVideo } from "./map-video.js";
 import { starterRenditions } from "./starter-renditions.js";
 import { buildAssetImageRenditions, type AssetRenditionBuildResult, type AssetRenditionBuildWarning, type BuiltAssetRendition } from "./asset-renditions.js";
@@ -4261,7 +4262,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return measureScenePath(points.value, scene.difficultTerrain ?? [], scene.gridType === "gridless" ? { sceneId: scene.id } : { sceneId: scene.id, gridType: scene.gridType, gridOrigin: scene.gridOrigin, gridSize: scene.gridSize, distancePerGrid: 5 });
   });
 
-  app.post<{ Params: { sceneId: string }; Body: { label?: unknown; points?: unknown; color?: unknown; expectedUpdatedAt?: unknown } }>("/api/v1/scenes/:sceneId/difficult-terrain", async (request, reply) => {
+  app.post<{ Params: { sceneId: string }; Body: TerrainInput }>("/api/v1/scenes/:sceneId/difficult-terrain", async (request, reply) => {
     const campaignId = campaignIdForScene(store, request.params.sceneId);
     if (!campaignId) return notFound(reply, "Scene not found");
     const userId = requireUser(store, reply, request.headers);
@@ -4274,7 +4275,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalized = normalizeDifficultTerrainInput(request.body ?? {}, scene);
     if (!normalized.ok) return badRequest(reply, normalized.error);
     const changedAt = nextRevisionTimestamp(scene.updatedAt);
-    const region = { id: createId("terrain"), sceneId: scene.id, label: normalized.value.label, points: normalized.value.points, color: normalized.value.color, createdByUserId: userId, createdAt: changedAt, updatedAt: changedAt } satisfies DifficultTerrainRegion;
+    const region = { id: createId("terrain"), sceneId: scene.id, ...normalized.value, createdByUserId: userId, createdAt: changedAt, updatedAt: changedAt } satisfies DifficultTerrainRegion;
     captureSceneEditSnapshot(scene, userId, "scene.difficultTerrain.create");
     scene.difficultTerrain = [...(scene.difficultTerrain ?? []), region];
     scene.updatedAt = changedAt;
@@ -4284,7 +4285,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return scene;
   });
 
-  app.patch<{ Params: { sceneId: string; regionId: string }; Body: { label?: unknown; points?: unknown; color?: unknown; expectedUpdatedAt?: unknown } }>("/api/v1/scenes/:sceneId/difficult-terrain/:regionId", async (request, reply) => {
+  app.patch<{ Params: { sceneId: string; regionId: string }; Body: TerrainInput }>("/api/v1/scenes/:sceneId/difficult-terrain/:regionId", async (request, reply) => {
     const campaignId = campaignIdForScene(store, request.params.sceneId);
     if (!campaignId) return notFound(reply, "Scene not found");
     const userId = requireUser(store, reply, request.headers);
@@ -18618,7 +18619,8 @@ function normalizeTacticalPoints(value: unknown, scene: Pick<Scene, "width" | "h
   return { ok: true, value: points };
 }
 
-function normalizeDifficultTerrainInput(body: { label?: unknown; points?: unknown; color?: unknown }, scene: Scene, current?: DifficultTerrainRegion): { ok: true; value: Pick<DifficultTerrainRegion, "label" | "points" | "color"> } | { ok: false; error: string } {
+type TerrainInput = Partial<Record<"label" | "points" | "color" | "surface" | "expectedUpdatedAt", unknown>>;
+function normalizeDifficultTerrainInput(body: TerrainInput, scene: Scene, current?: DifficultTerrainRegion): { ok: true; value: Pick<DifficultTerrainRegion, "label" | "points" | "color" | "surface"> } | { ok: false; error: string } {
   const rawLabel = body.label === undefined ? (current?.label ?? "Difficult terrain") : body.label;
   const label = normalizeBoundedText(rawLabel, 80);
   if (!label) return { ok: false, error: "Difficult terrain label must be 1-80 characters" };
@@ -18628,7 +18630,9 @@ function normalizeDifficultTerrainInput(body: { label?: unknown; points?: unknow
   if (typeof rawColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(rawColor)) {
     return { ok: false, error: "Difficult terrain color must be a six-digit hex color" };
   }
-  return { ok: true, value: { label, points: points.value, color: rawColor.toLowerCase() } };
+  const surface = body.surface === undefined ? current?.surface : terrainSurfaces.find((name) => name === body.surface);
+  if (body.surface !== undefined && !surface) return { ok: false, error: "Unknown difficult terrain surface" };
+  return { ok: true, value: { label, points: points.value, color: rawColor.toLowerCase(), ...(surface && { surface }) } };
 }
 
 function normalizeCoverOverrideInput(store: StateStore, scene: Scene, body: { sourceTokenId?: unknown; targetTokenId?: unknown; level?: unknown; note?: unknown }): { ok: true; value: Pick<SceneCoverOverride, "sourceTokenId" | "targetTokenId" | "level" | "note"> } | { ok: false; error: string } {

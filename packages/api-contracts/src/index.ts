@@ -5,6 +5,8 @@ export { tableSounds, tableSoundUrl, tableSoundFromUrl, type TableSound, type Au
 import { characterPortabilitySchemas } from "./character-portability.js";
 export type * from "./character-portability.js";
 import { sceneLevelSchemas } from "./scene-level-schemas.js";
+import { terrainSurfaces } from "./domain-types.js";
+export { terrainSurfaces };
 import { pageClipSchemas } from "./page-clip.js";
 export { pageClipLimits, type PageClipInput, type PageClipResult } from "./page-clip.js";
 import { libraryCopySchemas } from "./library-copy.js";
@@ -6511,6 +6513,7 @@ const componentSchemas = {
       label: { type: "string", minLength: 1, maxLength: 80 },
       points: { type: "array", minItems: 3, maxItems: 64, items: schemaRef("VisionPoint") },
       color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+      surface: { type: "string", enum: [...terrainSurfaces] },
       createdByUserId: idSchema,
     },
   },
@@ -6522,6 +6525,7 @@ const componentSchemas = {
       label: { type: "string", minLength: 1, maxLength: 80 },
       points: { type: "array", minItems: 3, maxItems: 64, items: schemaRef("VisionPoint") },
       color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+      surface: { type: "string", enum: [...terrainSurfaces] },
       expectedUpdatedAt: { type: "string", format: "date-time" },
     },
   },
@@ -6533,6 +6537,7 @@ const componentSchemas = {
       label: { type: "string", minLength: 1, maxLength: 80 },
       points: { type: "array", minItems: 3, maxItems: 64, items: schemaRef("VisionPoint") },
       color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+      surface: { type: "string", enum: [...terrainSurfaces] },
       expectedUpdatedAt: { type: "string", format: "date-time" },
     },
   },

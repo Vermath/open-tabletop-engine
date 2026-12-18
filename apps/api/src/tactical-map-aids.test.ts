@@ -1,12 +1,52 @@
-import type { CampaignArchive, Scene, Token } from "@open-tabletop/core";
+import { seedState, type CampaignArchive, type Scene, type Token } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./fixtures/legacy-build-app.js";
 import { MemoryStateStore } from "./store.js";
+import { validateCampaignArchiveShape } from "./archive-validation.js";
 
 const gmHeaders = { "x-user-id": "usr_demo_gm" };
 const playerHeaders = { "x-user-id": "usr_demo_player" };
 
 describe("tactical map aids", () => {
+  it("validates texture changes and projects private GM content out of a delegated painter's replies", async () => {
+    const state = seedState();
+    const scene = state.scenes.find((s) => s.active)!;
+    scene.permissions = { usr_demo_player: ["scene.update"] };
+    const points = [{ x: 10, y: 10 }, { x: 100, y: 20 }, { x: 50, y: 120 }];
+    scene.annotations = [{
+      id: "private", sceneId: scene.id, kind: "drawing", visibility: "gm", label: "SECRET_ROUTE", points, color: "#aabbcc",
+      createdByUserId: "usr_demo_gm", createdAt: scene.updatedAt, updatedAt: scene.updatedAt,
+    }];
+    const store = new MemoryStateStore(state);
+    const app = await buildApp({ store, requestLogStream: { write() {} } });
+    const base = "/api/v1/scenes/" + scene.id + "/difficult-terrain";
+    try {
+      for (const [index, surface] of ["unknown", "url(x)", "", null, 19, {}, []].entries()) {
+        const rejected = await app.inject({ method: "POST", url: base,
+          headers: { ...playerHeaders, "idempotency-key": "bad-surface-" + index }, payload: { points, surface, expectedUpdatedAt: scene.updatedAt } });
+        expect(rejected.statusCode, rejected.body).toBe(400);
+      }
+      const revision = scene.updatedAt;
+      const create = () => app.inject({ method: "POST", url: base,
+        headers: { ...playerHeaders, "idempotency-key": "surface-ok" }, payload: { points, surface: "roots", expectedUpdatedAt: revision } });
+      const saved = await create();
+      expect(saved.statusCode, saved.body).toBe(200);
+      const region = saved.json<Scene>().difficultTerrain![0]!;
+      expect(region).toMatchObject({ points, surface: "roots" });
+      const updated = await app.inject({ method: "PATCH", url: base + "/" + region.id,
+        headers: { ...playerHeaders, "idempotency-key": "surface-update" }, payload: { surface: "water", expectedUpdatedAt: saved.json().updatedAt } });
+      expect(updated.json<Scene>().difficultTerrain![0]).toMatchObject({ points, surface: "water" });
+      const deleted = await app.inject({ method: "DELETE", url: base + "/" + region.id,
+        headers: { ...playerHeaders, "idempotency-key": "surface-remove" }, query: { expectedUpdatedAt: updated.json().updatedAt } });
+      for (const response of [saved, await create(), updated, deleted]) {
+        expect(response.statusCode, response.body).toBe(200);
+        expect(response.body).not.toContain("SECRET_ROUTE");
+        expect(response.json()).not.toHaveProperty("sceneEditHistory");
+      }
+      expect(store.state.scenes.find(({ id }) => id === scene.id)?.annotations[0]?.label).toBe("SECRET_ROUTE");
+    } finally { await app.close(); }
+  });
+
   it("keeps terrain and cover authoring GM-controlled while exposing advisory measurement", async () => {
     const store = new MemoryStateStore();
     const source = store.state.tokens.find((token) => token.id === "tok_valen")!;
@@ -28,6 +68,7 @@ describe("tactical map aids", () => {
     try {
       const terrainPayload = {
         label: "Collapsed masonry",
+        surface: "rubble",
         color: "#d97706",
         points: [{ x: 400, y: 300 }, { x: 600, y: 300 }, { x: 600, y: 500 }, { x: 400, y: 500 }]
       };
@@ -94,6 +135,7 @@ describe("tactical map aids", () => {
       expect(renamed.statusCode).toBe(200);
       revision = renamed.json().updatedAt as string;
       expect(renamed.json().difficultTerrain[0].label).toBe("Deep collapsed masonry");
+      expect(renamed.json().difficultTerrain[0].surface).toBe("rubble");
 
       const deniedCover = await app.inject({
         method: "POST",
@@ -125,6 +167,11 @@ describe("tactical map aids", () => {
       const archivedScene = archive.data.scenes.find((scene) => scene.id === "scn_vault_entry") as Scene;
       expect(archivedScene.difficultTerrain).toEqual(expect.arrayContaining([expect.objectContaining({ id: regionId, label: "Deep collapsed masonry" })]));
       expect(archivedScene.coverOverrides).toEqual(expect.arrayContaining([expect.objectContaining({ id: overrideId, level: "three_quarters" })]));
+      const limits = { maxAssetBytes: 15_000_000 };
+      expect(validateCampaignArchiveShape(archive, limits)).toMatchObject({ ok: true });
+      expect(archivedScene.difficultTerrain?.[0]?.surface).toBe("rubble");
+      Object.assign(archivedScene.difficultTerrain![0]!, { surface: "url(secret)" });
+      expect(validateCampaignArchiveShape(archive, limits)).toMatchObject({ ok: false, error: expect.stringContaining("surface") });
 
       const deletedCover = await app.inject({
         method: "DELETE",

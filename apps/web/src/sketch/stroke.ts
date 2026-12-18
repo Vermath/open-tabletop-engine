@@ -1,4 +1,4 @@
-import { clampScenePoint, maxSketchPoints, sceneGridSize, snapScenePointToGrid, type Scene, type SceneAnnotation, type VisionPoint } from "@open-tabletop/core";
+import { clampScenePoint, maxSketchPoints, sceneGridSize, snapScenePointToGrid, type Scene, type SceneAnnotation, type TerrainSurface, type VisionPoint } from "@open-tabletop/core";
 
 export type DrawingShape = "ink" | "arrow" | "route" | "ring" | "box" | "label" | "eraser";
 export interface DrawingStyle {
@@ -7,6 +7,7 @@ export interface DrawingStyle {
   snap: boolean;
   label: string;
   temporary: boolean;
+  surface?: TerrainSurface;
 }
 
 export type SketchBoard = Pick<Scene, "width" | "height" | "gridType" | "gridSize" | "gridOrigin">;

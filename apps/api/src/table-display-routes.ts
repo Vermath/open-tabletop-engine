@@ -43,8 +43,8 @@ function displayScene(scene: Scene): Scene {
     id, campaignId, name, width, height, gridType, gridSize, gridOrigin, visibilityMode, backgroundAssetId,
     weather, walls, lights, mapPins, createdAt, updatedAt, active: true, sortOrder: 0, fog: [],
     metadata: { gridOverlayVisible: sceneGridOverlayVisible(scene) },
-    difficultTerrain: difficultTerrain?.map(({ id, sceneId, label, points, color, createdAt, updatedAt }) =>
-      ({ id, sceneId, label, points, color, createdAt, updatedAt, createdByUserId: "table-display" })),
+    difficultTerrain: difficultTerrain?.map(({ id, sceneId, label, points, color, surface, createdAt, updatedAt }) =>
+      ({ id, sceneId, label, points, color, surface, createdAt, updatedAt, createdByUserId: "table-display" })),
     annotations: annotations.map(({ id, sceneId, kind, label, layer, templateShape, points, radius, color, expiresAt, createdAt, updatedAt }) =>
       ({ id, sceneId, kind, label, layer, templateShape, points, radius, color, expiresAt, createdAt, updatedAt, createdByUserId: "table-display" })),
     foregroundTiles: foregroundTiles?.filter((tile) => tile.audience === "players")

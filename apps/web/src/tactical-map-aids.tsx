@@ -9,6 +9,8 @@ interface TacticalMapAidsProps {
   tokens: Token[];
   canManage: boolean;
   canMoveTokens: boolean;
+  local?: boolean;
+  onPaintTerrain?(): void;
   combat?: Combat;
   onSceneChange(scene: Scene): void;
   onTokenChange(token: Token): void;
@@ -37,7 +39,7 @@ export function sceneCoverOverrideBetween(scene: Scene | undefined, sourceTokenI
   return (scene.coverOverrides ?? []).find((cover) => cover.sourceTokenId === sourceTokenId && cover.targetTokenId === targetTokenId);
 }
 
-export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, combat, onSceneChange, onTokenChange, onStatus }: TacticalMapAidsProps) {
+export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, local, onPaintTerrain, combat, onSceneChange, onTokenChange, onStatus }: TacticalMapAidsProps) {
   const [terrainLabel, setTerrainLabel] = useState("Difficult terrain");
   const [terrainX, setTerrainX] = useState("0");
   const [terrainY, setTerrainY] = useState("0");
@@ -210,8 +212,11 @@ export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, comba
     <details className="tactical-map-aids">
       <summary>Terrain &amp; cover</summary>
       <div className="tactical-map-aids-body">
+        {canManage && onPaintTerrain && <button className="primary-button small" type="button" disabled={busy} onClick={onPaintTerrain}>Paint terrain</button>}
         <section aria-label="Path measurement assistance">
           <h3>Path assistance</h3>
+          <p>Drag the ruler over difficult ground to see the travel distance and total movement cost.</p>
+          {latestRuler && !local && <>
           <p>Review terrain and reactions, then commit the ruler endpoint as an explicit token move. Walls and collisions remain board rulings for ruler moves. Select a token and choose <strong>Plan move</strong> for routes around walls.</p>
           <label><span>Moving token</span><select aria-label="Token movement source" value={selectedSourceTokenId} disabled={busy} onChange={(event) => setSourceTokenId(event.target.value)}>{sceneTokens.map((token) => <option key={token.id} value={token.id}>{token.name}</option>)}</select></label>
           <button className="ghost-button small" type="button" disabled={!latestRuler || busy} onClick={measureLatestRuler}>
@@ -238,10 +243,13 @@ export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, comba
               <button className="primary-button small" type="button" disabled={!canMoveTokens || movementLocked || busy || (potentialOpportunityReactors.length > 0 && !opportunityReviewed)} onClick={() => void moveTokenAlongLatestRuler()}>Commit reviewed move</button>
             </div>
           )}
+          </>}
         </section>
 
-        <section aria-label="Difficult terrain authoring">
+        {(!!scene.difficultTerrain?.length || (canManage && !local)) && <section aria-label="Difficult terrain authoring">
           <h3>Difficult terrain</h3>
+          {canManage && !local && <details>
+          <summary>Enter rectangle coordinates</summary>
           <form className="tactical-grid-form" onSubmit={createTerrain}>
             <label><span>Label</span><input value={terrainLabel} maxLength={80} disabled={!canManage || busy} onChange={(event) => setTerrainLabel(event.target.value)} /></label>
             <label><span>X</span><input type="number" min={0} value={terrainX} disabled={!canManage || busy} onChange={(event) => setTerrainX(event.target.value)} /></label>
@@ -251,36 +259,37 @@ export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, comba
             <label><span>Color</span><input type="color" value={terrainColor} disabled={!canManage || busy} onChange={(event) => setTerrainColor(event.target.value)} /></label>
             <button className="ghost-button small" type="submit" disabled={!canManage || busy}>Add rectangle</button>
           </form>
+          </details>}
           <ul className="tactical-aid-list">
             {(scene.difficultTerrain ?? []).map((region) => (
               <li key={region.id}>
                 <span className="tactical-color" style={{ backgroundColor: region.color ?? "#d97706" }} aria-hidden="true" />
                 <span>{region.label}</span>
-                <button className="ghost-button small" type="button" disabled={!canManage || busy} onClick={() => deleteTerrain(region.id, region.label)}>Delete</button>
+                {canManage && !local && <button className="ghost-button small" type="button" disabled={busy} onClick={() => deleteTerrain(region.id, region.label)}>Delete</button>}
               </li>
             ))}
           </ul>
-        </section>
+        </section>}
 
-        <section aria-label="Manual cover rulings">
+        {!local && (canManage || !!scene.coverOverrides?.length) && <section aria-label="Manual cover rulings">
           <h3>Manual cover</h3>
           <p>Cover is an explicit ruling for one source-target pair; no geometry is inferred.</p>
-          <form className="tactical-grid-form" onSubmit={saveCover}>
+          {canManage && <form className="tactical-grid-form" onSubmit={saveCover}>
             <label><span>Source</span><select value={selectedSourceTokenId} disabled={!canManage || busy} onChange={(event) => setSourceTokenId(event.target.value)}>{sceneTokens.map((token) => <option key={token.id} value={token.id}>{token.name}</option>)}</select></label>
             <label><span>Target</span><select value={selectedTargetTokenId} disabled={!canManage || busy} onChange={(event) => setTargetTokenId(event.target.value)}>{sceneTokens.filter((token) => token.id !== selectedSourceTokenId).map((token) => <option key={token.id} value={token.id}>{token.name}</option>)}</select></label>
             <label><span>Cover</span><select value={coverLevel} disabled={!canManage || busy} onChange={(event) => setCoverLevel(event.target.value as CoverLevel)}><option value="none">None</option><option value="half">Half</option><option value="three_quarters">Three-quarters</option><option value="total">Total</option></select></label>
             <label className="tactical-note"><span>Note</span><input value={coverNote} maxLength={500} disabled={!canManage || busy} onChange={(event) => setCoverNote(event.target.value)} /></label>
             <button className="ghost-button small" type="submit" disabled={!canManage || busy || sceneTokens.length < 2}>Save ruling</button>
-          </form>
+          </form>}
           <ul className="tactical-aid-list">
             {(scene.coverOverrides ?? []).map((cover) => (
               <li key={cover.id}>
                 <span>{tokenName(sceneTokens, cover.sourceTokenId)} → {tokenName(sceneTokens, cover.targetTokenId)}: {coverLevelLabel(cover.level)}{cover.note ? ` — ${cover.note}` : ""}</span>
-                <button className="ghost-button small" type="button" disabled={!canManage || busy} onClick={() => deleteCover(cover.id)}>Delete</button>
+                {canManage && <button className="ghost-button small" type="button" disabled={busy} onClick={() => deleteCover(cover.id)}>Delete</button>}
               </li>
             ))}
           </ul>
-        </section>
+        </section>}
 
         {operationStatus && (
           <div className={`tactical-operation ${operationStatus.kind}`} role={operationStatus.kind === "error" ? "alert" : "status"}>

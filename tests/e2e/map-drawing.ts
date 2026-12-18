@@ -1,0 +1,46 @@
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import type { Scene } from "../../packages/core/src/types.js";
+import { tableSeat } from "./table-seats.js";
+
+export const button = (root: Page | Locator, name: string) => root.getByRole("button", { name, exact: true });
+const settings = (page: Page) => page.getByRole("region", { name: "Annotation layers and history" });
+export const board = (page: Page) => page.locator(".scene-board");
+export const gm = { "x-user-id": "usr_demo_gm" };
+export const player = { "x-user-id": "usr_demo_player" };
+
+export async function openBoard(page: Page, scene: Scene, role: "player" | "gm") {
+  await tableSeat(page, role);
+  if (role === "gm") await page.locator(".scene-tab").filter({ hasText: scene.name }).click();
+  await expect(board(page)).toHaveAccessibleName(scene.name + " interactive battle map");
+  await expect(page.locator('.session-pulse[data-connection-state="connected"]')).toBeVisible();
+}
+
+export async function capture(page: Page, info: TestInfo, name: string) {
+  if (process.env.OTTE_E2E_EVIDENCE === "true") {
+    // Freezing finite animations jumps to their final frame. Capture the live ink before it fades.
+    await page.screenshot({ path: info.outputPath(name + ".png"), animations: name === "sketch-route" ? "allow" : "disabled" });
+  }
+}
+
+export async function palette(page: Page, name = "Drawing") {
+  await button(page, name).click();
+  const panel = settings(page);
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("combobox", { name: "Template shape" })).toHaveCount(0);
+  await expect.poll(() => panel.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    return box.x >= -1 && box.right <= innerWidth + 1 && box.y >= -1 && box.bottom <= innerHeight + 1 && node.scrollWidth <= node.clientWidth + 1;
+  })).toBe(true);
+  return panel;
+}
+
+export async function draw(page: Page, start: [number, number], end: [number, number], preview?: () => Promise<void>) {
+  const box = (await board(page).boundingBox())!;
+  const move = ([x, y]: [number, number], steps = 1) =>
+    page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps });
+  await move(start);
+  await page.mouse.down();
+  await move(end, 6);
+  await preview?.();
+  await page.mouse.up();
+}

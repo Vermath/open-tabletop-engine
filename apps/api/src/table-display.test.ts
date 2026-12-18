@@ -29,7 +29,7 @@ async function fixture() {
   scene.fog = [{ id: "center", x: 500, y: 300, radius: 150, hidden: false }];
   scene.backgroundAssetId = "background";
   scene.difficultTerrain = [createTimestamped("terrain", {
-    sceneId: scene.id, label: "Rubble", createdByUserId: "DISPLAY_PRIVATE_USER",
+    sceneId: scene.id, label: "Rubble", surface: "rubble" as const, createdByUserId: "DISPLAY_PRIVATE_USER",
     points: [{ x: 100, y: 20 }, { x: 200, y: 20 }, { x: 200, y: 70 }],
   })];
   const prep = { ...scene, active: false, id: "prep", name: "DISPLAY_PRIVATE_SCENE" };
@@ -108,6 +108,7 @@ describe("table display", () => {
     expect(board.tokens.map((token) => token.name)).toEqual(["Brass knight", "Hawk"]);
     expect(board.scene.annotations.map((entry) => entry.id)).toEqual(expected.scenes[0]!.annotations.map((entry) => entry.id));
     expect(board.scene.metadata).toEqual({ gridOverlayVisible: false });
+    expect(board.scene.difficultTerrain).toMatchObject([{ surface: "rubble", createdByUserId: "table-display" }]);
     expect(board.assets.map((asset) => asset.url)).toEqual(["/api/v1/assets/background/blob?tableDisplay=true", "/api/v1/assets/mini/blob?tableDisplay=true"]);
     for (const token of board.tokens) {
       expect(token).not.toHaveProperty("ownerUserIds");

@@ -1,49 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import type { Scene } from "../../packages/core/src/types.js";
 import { test } from "./active-scene-fixture.js";
-import { tableApi, tableSeat } from "./table-seats.js";
-
-const button = (root: Page | Locator, name: string) => root.getByRole("button", { name, exact: true });
-const settings = (page: Page) => page.getByRole("region", { name: "Annotation layers and history" });
-const board = (page: Page) => page.locator(".scene-board");
-const gm = { "x-user-id": "usr_demo_gm" };
-const player = { "x-user-id": "usr_demo_player" };
-
-async function openBoard(page: Page, scene: Scene, role: "player" | "gm") {
-  await tableSeat(page, role);
-  if (role === "gm") await page.locator(".scene-tab").filter({ hasText: scene.name }).click();
-  await expect(board(page)).toHaveAccessibleName(scene.name + " interactive battle map");
-  await expect(page.locator('.session-pulse[data-connection-state="connected"]')).toBeVisible();
-}
-
-async function capture(page: Page, info: TestInfo, name: string) {
-  if (process.env.OTTE_E2E_EVIDENCE === "true") {
-    await page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" });
-  }
-}
-
-async function palette(page: Page, name = "Drawing") {
-  await button(page, name).click();
-  const panel = settings(page);
-  await expect(panel).toBeVisible();
-  await expect(panel.getByRole("combobox", { name: "Template shape" })).toHaveCount(0);
-  await expect.poll(() => panel.evaluate((node) => {
-    const box = node.getBoundingClientRect();
-    return box.x >= -1 && box.right <= innerWidth + 1 && box.y >= -1 && box.bottom <= innerHeight + 1 && node.scrollWidth <= node.clientWidth + 1;
-  })).toBe(true);
-  return panel;
-}
-
-async function draw(page: Page, start: [number, number], end: [number, number]) {
-  const box = (await board(page).boundingBox())!;
-  const move = ([x, y]: [number, number], steps = 1) =>
-    page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps });
-  await move(start);
-  await page.mouse.down();
-  await move(end, 6);
-  await page.mouse.up();
-}
+import { board, button, capture, draw, gm, openBoard, palette, player } from "./map-drawing.js";
+import { tableApi } from "./table-seats.js";
 
 test("a phone player can share a temporary keyboard route, mute sketches and keep map history untouched", async ({ page, browser, baseURL, request, activeTestScene: scene }, info) => {
   test.setTimeout(150_000);

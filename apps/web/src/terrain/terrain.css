@@ -1,0 +1,27 @@
+.terrain-palette {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+
+.terrain-palette input[type="color"] {
+  width: 36px;
+  padding: 3px;
+}
+
+.terrain-palette select {
+  width: 100%;
+  min-width: 0;
+}
+
+.terrain-palette .sketch-tools .ghost-button svg[width="100%"] {
+  width: 100%;
+  border-radius: 3px;
+}
+
+.sketch-palette .sketch-scope {
+  grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+}

@@ -5,6 +5,7 @@ import { assetBlobUrl } from "./api.js";
 import { isMapVideoMimeType, isSceneWeather } from "@open-tabletop/core";
 import { MapEffects } from "./map-effects.js";
 import { DrawingStroke, PartySketches } from "./sketch/marks.js";
+import { TerrainDraft, TerrainRuler, terrainCostLabel } from "./terrain/canvas.js";
 import { appendInk, drawingUnderPoint, hasJoinedTip, sketchPath, type DrawingStyle } from "./sketch/stroke.js";
 import type { TableSignals } from "./table-signals.js";
 import { AnimatedMap } from "./animated-map.js";
@@ -723,14 +724,14 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   useEffect(() => {
     setKeyboardGesture(null);
-    if (!calibrationActive) return;
     fogStrokeRef.current = null;
     annotationDraftRef.current = null;
     annotationMoveDraftRef.current = null;
     setFogStroke(null);
     setAnnotationDraft(null);
     setAnnotationMoveDraft(null);
-  }, [calibrationActive, props.annotationTool, props.fogBrushMode, props.drawing?.shape, props.drawing?.temporary, props.scene.id, props.boardCurrentUserId]);
+  }, [calibrationActive, props.annotationTool, props.fogBrushMode, props.drawing?.shape, props.drawing?.temporary,
+    props.drawing?.surface, props.scene.id, props.boardCurrentUserId]);
 
   useEffect(() => {
     if (!selectedViewportToken || keyboardGesture) return;
@@ -1387,8 +1388,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   function renderDraft(draft: AnnotationDraft) {
     const style = props.drawing;
     if (draft.kind !== "drawing" || !style) {
-      return <SceneAnnotationShape annotation={draftAnnotation(draft, props.templateShape, props.scene)} scene={props.scene} />;
+      return <SceneAnnotationShape annotation={draftAnnotation(draft, props.templateShape, props.scene)} scene={props.scene} pixel={drawingPixel} />;
     }
+    if (style.surface) return <TerrainDraft scene={props.scene} brush={style} raw={draft.points} pixel={drawingPixel} />;
     if (style.shape === "eraser") {
       const cursor = draft.points.at(-1)!;
       const target = drawingUnderPoint(props.scene, renderedAnnotations, cursor, drawingPixel);
@@ -1402,6 +1404,10 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   }
 
   function eraseDrawing(point: VisionPoint) {
+    if (props.drawing?.surface && props.canUpdateAnnotations) {
+      void mutationAction.runAction("Erase terrain", () => props.onAnnotationCreate("drawing", [point]));
+      return;
+    }
     const erase = props.onEraseDrawing;
     if (!erase || !props.canUpdateAnnotations || props.drawing?.temporary) return;
     const target = drawingUnderPoint(props.scene, renderedAnnotations, point, drawingPixel);
@@ -1991,7 +1997,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         mundaneMaskId={mundaneDarknessMaskId}
         magicalMaskId={magicalDarknessMaskId}
       />
-      <BoardDifficultTerrainLayer width={props.scene.width} height={props.scene.height} regions={difficultTerrain} />
+      <BoardDifficultTerrainLayer width={props.scene.width} height={props.scene.height} regions={difficultTerrain}
+        cell={props.scene.gridSize} originX={props.scene.gridOrigin?.x} originY={props.scene.gridOrigin?.y} />
       <BoardWallLayer width={props.scene.width} height={props.scene.height} walls={sceneWalls} />
       {(renderedAnnotations.length > 0 || localPings.length > 0) && (
         <svg className="annotation-layer" viewBox={`0 0 ${props.scene.width} ${props.scene.height}`} aria-label="Scene annotations">
@@ -2307,10 +2314,7 @@ export function SceneAnnotationShape(props: { annotation: SceneAnnotation; scene
   if (!second) return null;
   return (
     <g className="scene-annotation ruler" style={{ color }}>
-      <line x1={first.x} y1={first.y} x2={second.x} y2={second.y} />
-      <circle cx={first.x} cy={first.y} r={6} />
-      <circle cx={second.x} cy={second.y} r={6} />
-      <text x={(first.x + second.x) / 2 + 8} y={(first.y + second.y) / 2 - 8}>{annotationLabel(annotation, props.scene)}</text>
+      <TerrainRuler scene={props.scene} start={first} end={second} label={annotationLabel(annotation, props.scene)} pixel={props.pixel ?? 1} />
     </g>
   );
 }
@@ -2424,7 +2428,8 @@ export function draftAnnotation(draft: AnnotationDraft, templateShape: SceneTemp
 
 export function annotationLabel(annotation: SceneAnnotation, scene: Scene): string {
   if (annotation.kind === "ruler" && annotation.points.length >= 2) {
-    return formatFeet(gridPathLength(scene, annotation.points[0]!, annotation.points[1]!), scene);
+    return terrainCostLabel(scene, annotation.points[0]!, annotation.points[1]!) ??
+      formatFeet(gridPathLength(scene, annotation.points[0]!, annotation.points[1]!), scene);
   }
   if (annotation.kind === "template") return `${titleCaseLabel(annotation.templateShape ?? "circle")} ${formatFeet(annotation.radius ?? 0, scene)}`;
   return annotation.label ?? annotationToolLabel(annotation.kind);

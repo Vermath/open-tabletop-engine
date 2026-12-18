@@ -12,6 +12,7 @@ import { useMovablePanel } from "./movable-panel.js";
 import type { ActiveAnnotationTool, AnnotationTool } from "./workspace-types.js";
 import { sceneEditCommands, type SceneEditOptions } from "./scene-edit-commands.js";
 import { DrawingPalette } from "./sketch/palette.js";
+import { useTerrainBrush } from "./terrain/brush.js";
 import { sketchPath, type DrawingStyle } from "./sketch/stroke.js";
 import type { TableSignals } from "./table-signals.js";
 import type { WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
@@ -71,11 +72,18 @@ export function useSceneTools(options: SceneToolOptions) {
   const [drawingStyle, setDrawingStyle] = useState(defaultDrawing);
   const canSave = hasPermission("scene.update");
   const canSketch = Boolean(options.sketchTable);
-  const drawing = canSave ? drawingStyle : { ...drawingStyle, temporary: true };
+  const terrain = useTerrainBrush({
+    scene: selectedScene, local: options.localGeometry, userId: currentUserId, canSave, objects,
+    apply: applySceneToSnapshot, status: setStatus, report: reportError, showSettings: () => setAnnotationPanelOpen(true),
+  });
+  const ink = canSave ? drawingStyle : { ...drawingStyle, temporary: true };
+  const drawing = terrain.active ?? ink;
+  const painting = annotationTool === "drawing" && !!terrain.active;
   const temporary = annotationTool === "drawing" && drawing.temporary;
   const annotationGroupColor = drawing.color;
   const changeBrush = (patch: Partial<DrawingStyle>) => setDrawingStyle((current) => ({ ...current, ...patch }));
   useEffect(() => {
+    terrain.close();
     setDrawingStyle({ ...defaultDrawing, shape: canSave ? "ink" : "arrow" });
     setAnnotationTool(null);
     setAnnotationPanelOpen(false);
@@ -145,6 +153,15 @@ export function useSceneTools(options: SceneToolOptions) {
     setQuietStatus(`${titleCaseLabel(layer)} annotations ${visible ? "shown" : "hidden"}`);
   }
 
+  function openTerrain() {
+    if (!canSave) return;
+    closeCalibration();
+    setFogBrushMode(null);
+    setAnnotationTool("drawing");
+    setAnnotationPanelOpen(true);
+    terrain.open();
+  }
+
   function toggleAnnotationTool(kind: ActiveAnnotationTool) {
     if (kind === "drawing" && !canSave && !canSketch) return;
     closeCalibration();
@@ -153,6 +170,7 @@ export function useSceneTools(options: SceneToolOptions) {
     setToolReportTitle("Fog and vision");
     const reopen = kind === "drawing" && !annotationPanelOpen;
     const next = annotationTool === kind && !reopen ? null : kind;
+    if (annotationTool !== "drawing" || next !== "drawing") terrain.close();
     setAnnotationTool(next);
     setAnnotationPanelOpen(Boolean(next && annotationToolShowsSettings(next)));
     setQuietStatus(next ? `${annotationToolLabel(next)} tool active` : "Annotation tool inactive");
@@ -161,6 +179,7 @@ export function useSceneTools(options: SceneToolOptions) {
   async function createSceneAnnotation(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number) {
     if (!selectedScene || points.length === 0) return;
     if (kind === "drawing") {
+      if (terrain.active) return terrain.paint(points);
       if (drawing.shape === "eraser") return;
       if (drawing.shape === "label" && !drawing.label.trim()) {
         setAnnotationPanelOpen(true);
@@ -457,16 +476,16 @@ export function useSceneTools(options: SceneToolOptions) {
             <header className="annotation-panel-header floating-panel-header" title="Drag panel" {...annotationToolPanel.dragHandleProps}>
               <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
               <div>
-                <strong>{temporary ? "Party sketch" : "Annotations"}</strong>
-                <span>{temporary ? "Live only" : annotationTool ? annotationToolLabel(annotationTool) + " settings" : ""}</span>
+                <strong>{painting ? "Paint terrain" : temporary ? "Party sketch" : "Annotations"}</strong>
+                <span>{painting ? "Difficult ground" : temporary ? "Live only" : annotationTool ? annotationToolLabel(annotationTool) + " settings" : ""}</span>
               </div>
               <button className="icon-button" type="button" aria-label="Close annotation settings" onClick={() => setAnnotationPanelOpen(false)}>
                 <X size={15} />
               </button>
             </header>
-            {annotationTool === "drawing" && <DrawingPalette style={drawing} canSave={canSave} table={options.sketchTable}
+            {annotationTool === "drawing" && <DrawingPalette style={ink} terrain={terrain} canSave={canSave} table={options.sketchTable}
               grid={selectedScene?.gridType !== "gridless"} onChange={changeBrush} />}
-            {!temporary && <>
+            {!temporary && !painting && <>
             <div className="annotation-panel-grid">
               <select aria-label="Annotation layer" value={annotationLayer} onChange={(event) => setLayers({ ...layers, [layerKind]: event.target.value as SceneAnnotationLayer })}>
                 <option value="measurement">Measurement</option>
@@ -610,7 +629,7 @@ export function useSceneTools(options: SceneToolOptions) {
   }
 
   return {
-    objects, fogBrushMode, setFogBrushMode, annotationTool, setAnnotationTool, setAnnotationPanelOpen, drawing, canSketch,
+    objects, fogBrushMode, setFogBrushMode, annotationTool, setAnnotationTool, setAnnotationPanelOpen, drawing, canSketch, openTerrain,
     visibleAnnotationLayers, templateShape, setAnnotationLayerVisible, toggleAnnotationTool, createSceneAnnotation,
     deleteLatestAnnotation, deleteSceneAnnotation, moveSceneAnnotation, toggleFogBrush, paintFogStroke,
     revealFog: () => setFogAtSelection("reveal"), hideFog: () => setFogAtSelection("hide"), revealFogPolygon,

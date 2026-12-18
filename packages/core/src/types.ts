@@ -75,6 +75,7 @@ export type {
   LightSourceKind,
   LightSource,
   DifficultTerrainRegion,
+  TerrainSurface,
   CoverLevel,
   SceneCoverOverride,
   ScenePathMeasurement,

@@ -1,6 +1,7 @@
 import { validTableEntries } from "./rollable-tables.js";
 import { validArchivedCardDeck } from "./card-deck-validation.js";
 import { validMapPinCollection } from "./scene-map-pins.js";
+import { terrainSurfaces } from "@open-tabletop/api-contracts";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, mapVideoLimits } from "@open-tabletop/core";
 import { validArchivedTableRules } from "./table-rules-validation.js";
 import { validArchivedTableClock } from "./table-tools.js";
@@ -468,6 +469,23 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
     if (record.mapPins !== undefined && !validMapPinCollection(record.mapPins)) return "mapPins must contain valid distinct journal or handout pins";
     for (const gridState of sceneStates(record)) {
       if (gridState.weather !== undefined && !isSceneWeather(gridState.weather)) return "weather needs a supported effect and intensity from 1 to 100";
+      if (gridState.difficultTerrain !== undefined) {
+        const terrain = gridState.difficultTerrain;
+        if (!Array.isArray(terrain)) return "difficultTerrain must be a list";
+        const terrainError = validateNestedRecords(terrain, [id("id"), id("sceneId"), name("label"), array("points"), id("createdByUserId"), ...timestampRules], "difficultTerrain");
+        if (terrainError) return terrainError;
+        for (const [index, region] of terrain.entries()) {
+          if (!isRecord(region) || !Array.isArray(region.points) || region.points.length < 3 || region.points.length > 64) {
+            return `difficultTerrain entry ${index + 1} points must contain 3-64 coordinates`;
+          }
+          if (region.points.some((point) => !isRecord(point) || !finiteNumber(point.x) || !finiteNumber(point.y))) {
+            return `difficultTerrain entry ${index + 1} points must use finite x and y coordinates`;
+          }
+          if (region.surface !== undefined && !terrainSurfaces.some((name) => name === region.surface)) {
+            return `difficultTerrain entry ${index + 1} needs a supported surface`;
+          }
+        }
+      }
       if (gridState.foregroundTiles !== undefined && !validForegroundCollection(gridState.foregroundTiles, gridState.width, gridState.height)) return "foregroundTiles must contain valid distinct areas inside the scene";
       for (const field of ["annotations", "annotationHistory"]) {
         const entries = gridState[field];
@@ -486,22 +504,6 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
     ] as Array<[string, FieldRule[]]>) {
       const error = validateNestedRecords(record[field], rules, field);
       if (error) return error;
-    }
-    if (record.difficultTerrain !== undefined) {
-      const terrainError = validateNestedRecords(
-        record.difficultTerrain,
-        [id("id"), id("sceneId"), name("label"), array("points"), id("createdByUserId"), ...timestampRules],
-        "difficultTerrain"
-      );
-      if (terrainError) return terrainError;
-      for (const [index, region] of (record.difficultTerrain as unknown[]).entries()) {
-        if (!isRecord(region) || !Array.isArray(region.points) || region.points.length < 3 || region.points.length > 64) {
-          return `difficultTerrain entry ${index + 1} points must contain 3-64 coordinates`;
-        }
-        if (region.points.some((point) => !isRecord(point) || !finiteNumber(point.x) || !finiteNumber(point.y))) {
-          return `difficultTerrain entry ${index + 1} points must use finite x and y coordinates`;
-        }
-      }
     }
     if (record.coverOverrides !== undefined) {
       const coverError = validateNestedRecords(

@@ -3388,7 +3388,7 @@ export class OpenTabletopClient {
   async createDifficultTerrain(
     sceneId: string,
     input: Pick<DifficultTerrainRegion, "points"> &
-      Partial<Pick<DifficultTerrainRegion, "label" | "color">> & {
+      Partial<Pick<DifficultTerrainRegion, "label" | "color" | "surface">> & {
         expectedUpdatedAt: string;
       },
     idempotencyKey: string,
@@ -3402,7 +3402,7 @@ export class OpenTabletopClient {
     sceneId: string,
     regionId: string,
     input: Partial<
-      Pick<DifficultTerrainRegion, "label" | "points" | "color">
+      Pick<DifficultTerrainRegion, "label" | "points" | "color" | "surface">
     > & { expectedUpdatedAt: string },
     idempotencyKey: string,
   ): Promise<Scene> {

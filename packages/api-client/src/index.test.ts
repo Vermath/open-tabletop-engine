@@ -1347,6 +1347,7 @@ describe("OpenTabletopClient", () => {
       sceneId,
       {
         label: "Rubble",
+        surface: "rubble",
         points: [
           { x: 0, y: 0 },
           { x: 100, y: 0 },
@@ -1361,6 +1362,7 @@ describe("OpenTabletopClient", () => {
       terrainRegionId,
       {
         label: "Deep rubble",
+        surface: "plain",
         expectedUpdatedAt: revision,
       },
       "terrain-update-client-1",
@@ -1405,6 +1407,8 @@ describe("OpenTabletopClient", () => {
     expect(captured[1]?.init?.body).toContain(
       `"expectedUpdatedAt":"${revision}"`,
     );
+    expect(captured[0]?.init?.body).toContain('"surface":"rubble"');
+    expect(captured[1]?.init?.body).toContain('"surface":"plain"');
     expect(captured[2]?.url).toBe(
       `http://api.test/api/v1/scenes/${sceneId}/difficult-terrain/${terrainRegionId}?expectedUpdatedAt=${encodeURIComponent(revision)}`,
     );

@@ -27,7 +27,7 @@ interface Options {
   setStatus(message: string): void;
 }
 
-type LocalMap = Pick<Scene, "walls" | "lights" | "annotations">;
+type LocalMap = Pick<Scene, "walls" | "lights" | "annotations" | "difficultTerrain">;
 export interface LocalGeometry {
   commit(scene: Scene, patch: Partial<LocalMap>): void;
   undo(scene: Scene): void;
@@ -57,14 +57,15 @@ export function useSceneGeometry(options: Options) {
   const localGeometry: LocalGeometry | undefined = local ? {
     commit(base, patch) {
       if (!canEdit || scene?.id !== base.id || scene.updatedAt !== base.updatedAt) throw new Error("The scene changed. Review the latest map.");
-      const before = { walls: scene.walls, lights: scene.lights, annotations: scene.annotations };
+      const before = { walls: scene.walls, lights: scene.lights, annotations: scene.annotations, difficultTerrain: scene.difficultTerrain };
       const after = { ...before, ...patch };
       previous.current = { scope, before, after };
       applySceneToSnapshot({ ...scene, ...after, updatedAt: new Date().toISOString() });
     },
     undo(current) {
       const last = previous.current;
-      if (!canEdit || last?.scope !== scope || last.after.walls !== current.walls || last.after.lights !== current.lights || last.after.annotations !== current.annotations) {
+      if (!canEdit || last?.scope !== scope || last.after.walls !== current.walls || last.after.lights !== current.lights ||
+          last.after.annotations !== current.annotations || last.after.difficultTerrain !== current.difficultTerrain) {
         setStatus("No local map edit to undo.");
         return;
       }

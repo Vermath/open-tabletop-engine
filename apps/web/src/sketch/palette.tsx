@@ -2,6 +2,7 @@ import { sketchDurationSeconds } from "@open-tabletop/core";
 import { ArrowUpRight, Circle, Eraser, PenLine, Route, Square, Type } from "lucide-react";
 import { useSyncExternalStore, type CSSProperties } from "react";
 import type { TableSignals } from "../table-signals.js";
+import type { useTerrainBrush } from "../terrain/brush.js";
 import type { DrawingShape, DrawingStyle } from "./stroke.js";
 import "./sketch.css";
 
@@ -29,23 +30,28 @@ function PartyInstructions({ table }: { table: TableSignals }) {
     : "Reconnect to share a sketch."}</p>;
 }
 
-export function DrawingPalette({ style, table, canSave, grid, onChange }: {
+export function DrawingPalette({ style, table, canSave, grid, onChange, terrain }: {
   style: DrawingStyle;
   table?: TableSignals;
   canSave: boolean;
+  terrain?: ReturnType<typeof useTerrainBrush>;
   grid: boolean;
   onChange(changes: Partial<DrawingStyle>): void;
 }) {
   const { shape, color, snap, label, temporary } = style;
   const erase = shape === "eraser";
   return <div className="sketch-palette">
-    {canSave && table && <div className="sketch-scope" role="group" aria-label="Drawing duration">
-      <button type="button" className="ghost-button" aria-pressed={!temporary} onClick={() => onChange({ temporary: false })}>Save to map</button>
-      <button type="button" className="ghost-button" aria-pressed={temporary}
-        onClick={() => onChange({ temporary: true, shape: erase || shape === "label" ? "arrow" : shape })}>
+    {canSave && (table || terrain) && <div className="sketch-scope" role="group" aria-label="Drawing mode">
+      <button type="button" className="ghost-button" aria-pressed={!temporary && !terrain?.active}
+        onClick={() => { terrain?.close(); onChange({ temporary: false }); }}>Save to map</button>
+      {table && <button type="button" className="ghost-button" aria-pressed={temporary && !terrain?.active}
+        onClick={() => { terrain?.close(); onChange({ temporary: true, shape: erase || shape === "label" ? "arrow" : shape }); }}>
         Party · {sketchDurationSeconds}s
-      </button>
+      </button>}
+      {terrain && <button type="button" className="ghost-button" aria-pressed={!!terrain.active}
+        onClick={() => { if (!terrain.active) terrain.open(); }}>Terrain</button>}
     </div>}
+    {terrain?.active ? terrain.panel : <>
     <div className="sketch-tools" role="group" aria-label="Drawing tools">
       {(Object.keys(tools) as DrawingShape[]).map((name) => {
         if (temporary && (name === "label" || name === "eraser")) return null;
@@ -71,5 +77,6 @@ export function DrawingPalette({ style, table, canSave, grid, onChange }: {
     </>}
     <p>{tools[shape][2]}</p>
     {temporary && table && <PartyInstructions table={table} />}
+    </>}
   </div>;
 }
