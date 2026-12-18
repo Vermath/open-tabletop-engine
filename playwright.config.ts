@@ -7,6 +7,9 @@ const webBaseUrl = `http://127.0.0.1:${webPort}`;
 const reuseExistingServer = process.env.OTTE_E2E_REUSE_SERVER === "true";
 
 export function tabletopTests(builtWeb = false) {
+  // Exercise the standard journeys against the static runtime as well as Vite.
+  // Build the web app first. The normal server proxies the disposable API.
+  const useBuiltClient = builtWeb || process.env.OTTE_TEST_BUILT_WEB === "true";
   return defineConfig({
     testDir: builtWeb ? "./tests/web-build" : "./tests/e2e",
     testIgnore: [
@@ -43,7 +46,7 @@ export function tabletopTests(builtWeb = false) {
         },
       },
       {
-        command: builtWeb ? "pnpm --filter @open-tabletop/web start"
+        command: useBuiltClient ? "pnpm --filter @open-tabletop/web start"
           : `pnpm --filter @open-tabletop/web exec vite --host 127.0.0.1 --port ${webPort} --strictPort`,
         url: webBaseUrl,
         timeout: 30_000,
@@ -54,7 +57,7 @@ export function tabletopTests(builtWeb = false) {
           // Load a bundled graph per fresh context. Avoid hundreds of round
           // trips on every reload while retaining the dev server and fixtures.
           OTTE_BUNDLED_DEV: process.env.OTTE_BUNDLED_DEV ?? "true",
-          ...(builtWeb ? { HOST: "127.0.0.1", PORT: String(webPort), OTTE_API_URL: apiBaseUrl } : {}),
+          ...(useBuiltClient ? { HOST: "127.0.0.1", PORT: String(webPort), OTTE_API_URL: apiBaseUrl } : {}),
         },
       },
     ],
