@@ -33,7 +33,7 @@ export function VaultInvitation({ onPlay }: { onPlay?: () => void }) {
             <button type="button" onClick={onPlay} className="primary-button">
               Play the adventure <ChevronRight size={18} aria-hidden="true" />
             </button>
-            <small>Play in this tab. No account or saved changes.</small>
+            <small>Play in this tab. <span>No account or saved changes.</span></small>
           </div>
         </section>
       ) : <h2>Join your party.</h2>}

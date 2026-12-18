@@ -20,6 +20,20 @@ test("two fresh profiles share only the disposable sample game", async ({ page: 
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Choose a seat" })).toBeVisible();
     await expect(page.getByLabel("Login password")).toHaveCount(0);
+    if (playerView) {
+      await page.evaluate(() => document.fonts.ready);
+      for (const width of [320, 768, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        const clearance = await page.locator(".vault-invitation").evaluate(card => {
+          const box = (selector: string) => card.querySelector(selector)!.getBoundingClientRect();
+          const hero = box(".vault-piece.valen");
+          const sentry = box(".vault-piece.sentry");
+          return Math.min(sentry.left - box("h2").right, hero.top - sentry.bottom,
+            hero.left - box("button").right, hero.left - box("small").right);
+        });
+        expect(clearance, `Portrait clearance at ${width}px`).toBeGreaterThanOrEqual(6);
+      }
+    }
     await shot(page, playerView ? "choose-phone" : "choose");
     await page.getByRole("button", { name: playerView ? "Join as player" : "Run as GM" }).click();
     await expectEmberTable(page);
