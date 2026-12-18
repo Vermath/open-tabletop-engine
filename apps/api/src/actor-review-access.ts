@@ -1,12 +1,13 @@
 import { DND_5E_SRD_SYSTEM_ID } from "@open-tabletop/system-sdk";
+import type { Combat, DndRulesMutationUndoResult } from "@open-tabletop/core";
 import type { FastifyRequest } from "fastify";
-import { canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
+import { canReadActorPrivateData, canUpdateActorForUser, itemPayloadForUser, redactedActorPayload, redactedItemPayload } from "./campaign-record-access.js";
 import { isRecord } from "./route-input.js";
 import type { StateStore } from "./store.js";
 import { campaignActorsById } from "./system-actor-access.js";
 
 const actorPrefix = "/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/";
-const privateReviews = new Set(["rules-preview", "typed-damage/apply", "spell-preparation/preview", "spell-preparation/apply", "advance", "rest"]);
+const privateReviews = new Set(["rules-preview", "typed-damage/apply", "combat-vitals", "spell-preparation/preview", "spell-preparation/apply", "advance", "rest"]);
 
 /** Ownership and per-actor grants can change while the seat's campaign grants stay the same. */
 export function actorReviewReplayDenial(store: StateStore, request: FastifyRequest, userId: string): string | undefined {
@@ -38,4 +39,48 @@ export function actorReviewReplayDenial(store: StateStore, request: FastifyReque
     if (actor.systemId !== params.systemId || !canReadActorPrivateData(store, userId, campaignId, actor)) return "Missing permission: actor.readPrivate";
     if (write && !canUpdateActorForUser(store, userId, actor)) return "Missing permission: actor.update";
   }
+}
+
+/** Undo restores exact server-owned data. Its receipt includes the same data
+ * twice, as the restored rows and inside the mutation history. Project both
+ * from the same visible rows, checking current shares even on a retry. */
+export function dndUndoPayloadForUser(
+  store: StateStore,
+  userId: string,
+  result: DndRulesMutationUndoResult,
+  projectCombat: (store: StateStore, userId: string, combat: Combat) => Combat,
+): DndRulesMutationUndoResult {
+  const { campaignId, roots } = result.mutation;
+  const sheets = campaignActorsById(store.state.actors, campaignId, new Set(result.actors.map((actor) => actor.id)));
+  const actors = result.actors.map((actor) => {
+    const current = sheets.get(actor.id);
+    return current && canReadActorPrivateData(store, userId, campaignId, current) ? actor : redactedActorPayload(actor);
+  });
+  const owners = new Map<string, string>();
+  if (result.items.length) {
+    for (const item of store.state.items) {
+      if (item.campaignId === campaignId && item.actorId) owners.set(item.id, item.actorId);
+    }
+  }
+  const items = result.items.map((item) => {
+    const ownerId = owners.get(item.id);
+    if (!ownerId) return redactedItemPayload(item);
+    return itemPayloadForUser(store, userId, item, ownerId === item.actorId ? [ownerId] : [item.actorId, ownerId]);
+  });
+  const sheetsById = new Map(actors.map((actor) => [actor.id, actor.data]));
+  const itemsById = new Map(items.map((item) => [item.id, item.data]));
+  return {
+    undone: true,
+    actors,
+    items,
+    ...(result.combat ? { combat: projectCombat(store, userId, result.combat) } : {}),
+    mutation: {
+      ...result.mutation,
+      roots: {
+        actors: roots.actors.map((root) => ({ ...root, before: { ...root.before, data: sheetsById.get(root.actorId) ?? {} } })),
+        items: roots.items.map((root) => ({ ...root, before: { ...root.before, data: itemsById.get(root.itemId) ?? {} } })),
+        ...(roots.combat ? { combat: { ...roots.combat, before: projectCombat(store, userId, roots.combat.before) } } : {}),
+      },
+    },
+  };
 }

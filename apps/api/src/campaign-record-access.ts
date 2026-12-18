@@ -214,6 +214,10 @@ export function itemPayloadForUser(store: StateStore, userId: string, item: Item
   if (!hiddenActor && canReadSuppressedEquipment(store, userId, item)) {
     return sharedInventoryItem(item, userId, canCampaign(store, userId, item.campaignId, "campaign.update"));
   }
+  return redactedItemPayload(item);
+}
+
+export function redactedItemPayload(item: Item): Item & { redacted: true } {
   return { ...item, name: "Redacted item", type: "redacted", data: {}, redacted: true };
 }
 

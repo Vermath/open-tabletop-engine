@@ -1,7 +1,7 @@
 import { dnd5eSrdAdvancementPath, dnd5eSrdNumber, dnd5eSrdServerRestHitDice } from "./actor-advancement.js";
 import { registerActorProgressionRoutes } from "./actor-progression-routes.js";
 import { registerSpellPreparationRoutes } from "./spell-preparation-routes.js";
-import { actorReviewReplayDenial } from "./actor-review-access.js";
+import { actorReviewReplayDenial, dndUndoPayloadForUser } from "./actor-review-access.js";
 import {
   appendCombatantConditions,
   normalizeCombatantConditionList,
@@ -8895,6 +8895,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
     if (!actor || actor.systemId !== DND_5E_SRD_SYSTEM_ID) return notFound(reply, "D&D actor not found");
     if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
+    if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
     const idempotencyKey = opaqueHeaderText(request.headers["idempotency-key"]);
     if (!idempotencyKey) return badRequest(reply, "Combat-vitals adjustments require an Idempotency-Key header");
     const body = request.body;
@@ -9141,7 +9142,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (!item) return conflict(reply, "An item from the committed mutation no longer exists; undo requires manual resolution");
       const owner = item.actorId ? store.state.actors.find((candidate) => candidate.id === item.actorId && candidate.campaignId === mutation.campaignId) : undefined;
       if (!owner || !canUpdateActorForUser(store, userId, owner)) return forbidden(reply, "Missing permission: actor.update");
-      if (item.updatedAt !== root.afterRevision) return conflict(reply, `${item.name} changed after the committed mutation; undo requires manual resolution`);
+      if (item.updatedAt !== root.afterRevision) {
+        const visible = itemPayloadForUser(store, userId, item);
+        return conflict(reply, `${visible.redacted ? "An item" : visible.name} changed after the committed mutation; undo requires manual resolution`);
+      }
       items.push(item);
     }
     let combat: Combat | undefined;
@@ -9181,7 +9185,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       for (const actor of actors) broadcastActorUpdated(broadcast, actor);
       if (combat) broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
     });
-    return { undone: true, mutation: structuredClone(mutation), actors: actors.map((actor) => actorPayloadForUser(store, userId, actor)), items: items.map((item) => itemPayloadForUser(store, userId, item)), ...(combat ? { combat: combatPayloadForUser(store, userId, combat) } : {}) };
+    return dndUndoPayloadForUser(store, userId, { undone: true, mutation, actors, items, ...(combat ? { combat } : {}) }, combatPayloadForUser);
   });
 
   const reviewedActors = { store, broadcast, requireUser, readPreparedPreview };
@@ -17119,12 +17123,16 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     const sceneData = record.contentType?.includes("json") &&
       /"(?:annotations|annotationHistory|coverOverrides|mapPins|playerAccess|walls|foregroundTiles|soundZones|levels)"\s*:/.test(record.responseBody);
     const creatureData = record.contentType?.includes("json") && request.routeOptions.url?.includes("/controlled-creatures");
+    const undoData = request.routeOptions.url === "/api/v1/campaigns/:campaignId/dnd/rules-mutations/:mutationId/undo";
+    const vitalsData = request.routeOptions.url?.endsWith("/combat-vitals");
     let responseBody: unknown = record.responseBody;
-    if (record.userId && (sceneData || creatureData)) {
+    if (record.userId && (sceneData || creatureData || undoData || vitalsData)) {
       const parsed = JSON.parse(record.responseBody);
       responseBody = creatureData && Array.isArray(parsed?.actors) && Array.isArray(parsed?.records)
         ? controlledCreatureMutationPayload(store, record.userId, parsed)
         : parsed;
+      if (undoData && parsed?.undone) responseBody = dndUndoPayloadForUser(store, record.userId, parsed, combatPayloadForUser);
+      if (vitalsData && parsed?.combat) responseBody = { ...parsed, combat: combatPayloadForUser(store, record.userId, parsed.combat) };
       if (sceneData) responseBody = projectSceneResponseForUser(store, record.userId, responseBody);
     }
     reply
