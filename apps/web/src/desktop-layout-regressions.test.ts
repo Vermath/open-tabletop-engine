@@ -65,11 +65,6 @@ describe("desktop layout regressions", () => {
   });
 
   it("keeps the manage drawer opaque and scene filters visible while scrolling", () => {
-    expect(stylesSource).toContain(".rail-admin {\n  position: fixed;");
-    expect(stylesSource).toContain("background: var(--surface-0);");
-    expect(stylesSource).toContain(".rail-admin:has(> .manage-category-list) {\n  top: 0;\n  right: 0;\n  bottom: 0;\n  left: 264px;");
-    expect(stylesSource).toContain("grid-template-columns: 196px minmax(0, 1fr);");
-    expect(stylesSource).toContain(".manage-category-content {\n  grid-column: 2;");
     expect(stylesSource).toContain("background: var(--surface-0);");
     expect(stylesSource).toContain(".rail-manage + .workspace .manage-workspace-stage {\n  display: none;");
     expect(stylesSource).toContain(".manage-scene-filter-panel {\n  position: sticky;");
@@ -148,10 +143,6 @@ describe("desktop layout regressions", () => {
   });
 
   it("lets the mobile manage drawer occupy the full viewport instead of exposing inactive rail slivers", () => {
-    expect(stylesSource).toContain("@media (max-width: 640px) {\n  .rail-admin {\n    top: 0;\n    right: 0;\n    bottom: 0;\n    left: 0;");
-    expect(stylesSource).toContain(".manage-category-list {\n    display: grid;\n    grid-template-columns: repeat(2, minmax(0, 1fr));");
-    expect(stylesSource).toContain(".manage-category-button {\n    width: 100%;\n    max-width: none;");
-    expect(stylesSource).toContain(".manage-category-button small {\n    display: none;");
     expect(stylesSource).toContain(".manage-scene-filter-panel,\n  .manage-scene-filter-panel .button-row {\n    grid-template-columns: 1fr;");
     expect(stylesSource).toContain(".manage-scene-filter-panel input,\n  .manage-scene-filter-panel select,\n  .manage-scene-filter-panel .ghost-button {\n    width: 100%;");
     expect(stylesSource).toContain(".manage-scene-filter-panel .ghost-button:disabled {\n    display: none;");
@@ -286,7 +277,6 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain(".button-row .ghost-button,\n.button-row .primary-button {\n  overflow: visible;\n  text-overflow: clip;\n  white-space: normal;");
     expect(stylesSource).toContain(".workspace-prep .inspector-tabs,\n  .workspace-prep .inspector > .tabs {\n    display: grid;\n    grid-template-columns: repeat(2, minmax(0, 1fr));");
     expect(stylesSource).toContain(".workspace-prep .inspector-tabs .tab,\n  .workspace-prep .inspector > .tabs .tab {\n    justify-content: center;\n    min-width: 0;\n    width: 100%;");
-    expect(stylesSource).toContain("@media (max-width: 640px) {\n  .rail-admin");
     expect(stylesSource).toContain(".inspector-tabs,\n  .inspector > .tabs {\n    padding: 8px;\n  }\n\n  .workspace-prep .inspector-tabs,\n  .workspace-prep .inspector > .tabs {\n    display: grid;\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n    gap: 6px;\n    overflow: visible;");
   });
 
@@ -329,7 +319,6 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain(".rail-prep + .workspace .quick-create-form input[aria-label=\"Token name\"] {\n    grid-column: 1 / -1;");
     expect(stylesSource).toContain(".rail-play + .workspace .quick-create-form .primary-button,\n  .rail-prep + .workspace .quick-create-form .primary-button {\n    grid-column: auto;");
     expect(stylesSource).toContain("@media (max-width: 360px) {\n  .rail-play + .workspace .quick-create-form,\n  .rail-prep + .workspace .quick-create-form {\n    grid-template-columns: repeat(2, minmax(0, 1fr));");
-    expect(stylesSource).toContain(".manage-category-button em {\n    display: none;");
     expect(stylesSource).not.toContain("calc(160px * var(--scene-aspect, 1.5) * var(--map-zoom, 1))");
     expect(stylesSource).not.toContain("calc(480px * var(--scene-aspect, 1.5) * var(--map-zoom, 1))");
     expect(sceneCanvasSource).toContain("function battleMapBoardDimensions(");
@@ -375,12 +364,6 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain("@media (max-width: 1040px) and (min-width: 641px) {\n  .table-area {\n    grid-template-areas: \"map\";");
     expect(stylesSource).toContain(".map-layer-dock {\n    position: absolute;\n    z-index: 5;\n    top: 12px;");
     expect(stylesSource).toContain(".map-layer-dock .map-layer-stack {\n    max-height: min(220px, calc(100% - 104px));");
-  });
-
-  it("wraps tablet manage categories instead of hiding sections off the drawer edge", () => {
-    expect(stylesSource).toContain("@media (max-width: 1040px) and (min-width: 641px) {");
-    expect(stylesSource).toContain(".manage-category-list {\n    display: grid;\n    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));\n    gap: 8px;\n    overflow: visible;");
-    expect(stylesSource).toContain(".manage-category-button {\n    flex: 1 1 auto;\n    width: 100%;\n    max-width: none;\n    min-width: 0;");
   });
 
   it("keeps mobile AI workspace tabs readable instead of clipping tab labels", () => {

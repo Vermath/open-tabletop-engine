@@ -1,0 +1,103 @@
+/* One shared desktop edge for the sidebar and the Manage workspace.
+   Tablets use the whole viewport. Only phones stack the category list. */
+@media (min-width: 1041px) {
+  .shell { --sidebar-width: 220px; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
+}
+@media (min-width: 1041px) and (max-width: 1180px) {
+  .shell { --sidebar-width: 204px; }
+}
+.rail-admin[hidden] { display: none; }
+.rail-admin {
+  position: fixed;
+  inset: 0 0 0 var(--sidebar-width, 0);
+  z-index: 35;
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--surface-0);
+  overflow: hidden;
+}
+.manage-drawer-heading {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 22px;
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--line);
+}
+.manage-drawer-heading > div { min-width: 0; }
+.manage-drawer-heading strong {
+  display: block;
+  font-size: var(--type-title);
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.manage-drawer-close { flex: none; }
+.manage-category-list, .manage-category-content { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.manage-category-list {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 12px 10px;
+  background: var(--surface-1);
+  border-right: 1px solid var(--line);
+}
+.manage-category-button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 40px;
+  min-width: 0;
+  padding: 6px 9px;
+  font-size: var(--type-body);
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: var(--muted);
+}
+.manage-category-button:hover { background: var(--surface-2); color: var(--paper); }
+.manage-category-button.active {
+  color: var(--paper);
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.manage-category-button svg { flex: none; }
+.manage-category-button strong { overflow-wrap: anywhere; }
+.manage-category-button small { display: none; }
+.manage-category-button em {
+  margin-left: auto;
+  flex: none;
+  padding: 2px 6px;
+  color: var(--paper);
+  font-size: var(--type-small);
+  font-style: normal;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+.manage-category-content { padding: 22px 26px 32px; }
+@media (max-width: 1040px) {
+  .rail-manage > :not(.rail-admin) { display: none; }
+  .manage-drawer-heading { padding: 10px 14px; }
+  .manage-drawer-close, .manage-category-button { min-height: 44px; }
+  .manage-category-content { padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 640px) {
+  .rail-admin { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+  .manage-category-list {
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    max-height: 32svh;
+    padding: 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .manage-category-button { padding: 5px 7px; gap: 6px; }
+}
+@media (max-width: 360px) {
+  .manage-category-button em { display: none; }
+}
