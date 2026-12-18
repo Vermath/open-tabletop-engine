@@ -17,7 +17,6 @@ const accountSource = readFileSync(resolve(__dirname, "use-account-settings.tsx"
 const sessionEntrySource = readFileSync(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
 const requestsSource = readFileSync(resolve(__dirname, "use-workspace-requests.ts"), "utf8").replace(/\r\n/g, "\n");
 const navigationSource = readFileSync(resolve(__dirname, "workspace-navigation.tsx"), "utf8").replace(/\r\n/g, "\n");
-const apiSource = readFileSync(resolve(__dirname, "api.ts"), "utf8").replace(/\r\n/g, "\n");
 const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8").replace(/\r\n/g, "\n");
 const sceneCanvasSource = readFileSync(resolve(__dirname, "scene-canvas.tsx"), "utf8").replace(/\r\n/g, "\n");
 const boardShortcutSource = readFileSync(resolve(__dirname, "board-keyboard.ts"), "utf8");
@@ -481,7 +480,8 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("abortController?.abort();");
     expect(appSource).toContain("function selectWorkspaceContext(nextCampaignId: string, nextSceneId = \"\", nextUserId = currentUserId, options: { preserveCampaignSetup?: boolean } = {})");
     expect(appSource).toContain("if (!workspaceRequestIsCurrent(nextCampaignId, requestUserId)) return snapshotRef.current;");
-    expect(appSource).toContain("if (seq !== refreshSeqRef.current || !workspaceRequestIsCurrent(nextCampaignId, requestUserId) || options.selectSceneOnLoad?.() === false) return next;");
+    expect(appSource).toContain("if (read.current()) break;");
+    expect(appSource).toContain("if (!stillHere() || options.selectSceneOnLoad?.() === false) return next;");
     expect(appSource).toContain("if (!workspaceRequestIsCurrent(requestCampaignId, requestUserId)) return;");
     expect(appSource).toContain("if (scene.campaignId !== realtimeSelectionRef.current.campaignId) return;");
     expect(appSource).toContain('selectWorkspaceContext(campaign.id, "");');
@@ -581,13 +581,6 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain("min-height: 34px;\n    padding: 0 6px;");
     expect(stylesSource).toContain(".table-tool-panel.annotation-panel {\n    top: 68px;\n    right: 8px;\n    bottom: auto;\n    left: 8px;\n    width: auto;\n    max-height: calc(100% - 76px);");
     expect(stylesSource).not.toContain("right: 190px;");
-  });
-
-  it("does not request organization invites for sessions that cannot manage the organization", () => {
-    expect(apiSource).toContain("function canManageActiveOrganization(session: SessionInfo): boolean");
-    expect(apiSource).toContain('activeOrganization?.role === "owner" || activeOrganization?.role === "admin"');
-    expect(apiSource).toContain('const organizationInvites = canManageActiveOrganization(session) ? await snapshotGet<OrganizationInviteInfo[]>("/api/v1/organization/invites").catch(() => []) : [];');
-    expect(apiSource).not.toContain('snapshotGet<OrganizationInviteInfo[]>("/api/v1/organization/invites").catch(() => [])\n  ]);');
   });
 
   it("hides unavailable GM-only table tools instead of filling player toolbars with disabled controls", () => {

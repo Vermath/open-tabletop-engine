@@ -761,6 +761,33 @@ describe("loadSnapshot", () => {
     expect(requests).toEqual(["/api/v1/auth/session?include=workspace", "/api/v1/campaigns/camp_demo/snapshot"]);
   });
 
+  it.each(["owner", "admin", "server admin", "member"])("limits legacy invitation reads to managers of the current workspace (%s)", async (role) => {
+    const { requests } = mockLoadSnapshotFetch({
+      session: {
+        ...sessionFixture(),
+        serverAdmin: role === "server admin",
+        organizations: [{ id: "other", role: "owner" }, { id: "org_demo", role: role === "server admin" ? "member" : role }]
+      },
+      bundled: bundledSnapshotResources()
+    });
+    await loadSnapshot("camp_demo");
+    expect(requests.includes("/api/v1/organization/invites")).toBe(role !== "member");
+  });
+
+  it("keeps invitation data out of a member's workspace even if supplied", async () => {
+    const { requests } = mockLoadSnapshotFetch({
+      session: {
+        ...sessionFixture(),
+        organizations: [{ id: "org_demo", role: "member" }],
+        workspaceResources: { campaigns: [], organizationMembers: [], organizationInvites: [{ id: "unavailable" }] }
+      }
+    });
+    const snapshot = await loadSnapshot();
+    expect(snapshot.organizationInvites).toEqual([]);
+    expect(snapshot.session).not.toHaveProperty("workspaceResources");
+    expect(requests).toEqual(["/api/v1/auth/session?include=workspace"]);
+  });
+
   it("respects an empty workspace and intentionally omitted invitations", async () => {
     const { requests } = mockLoadSnapshotFetch({
       session: { ...sessionFixture(), workspaceResources: { campaigns: [], organizationMembers: [] } }
