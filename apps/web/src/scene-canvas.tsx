@@ -7,7 +7,7 @@ import type { Actor, FogMode, MapAsset, Scene, SceneAnnotation, SceneAnnotationK
 import { assetBlobUrl, type CampaignMemberInfo } from "./api.js";
 import { isMapVideoMimeType, isSceneWeather, snapScenePointToGrid } from "@open-tabletop/core";
 import { MapEffects } from "./map-effects.js";
-import { boardCamera } from "./map-camera.js";
+import { useMapCamera } from "./use-map-camera.js";
 import { PartySketches } from "./sketch/marks.js";
 import { drawingUnderPoint, type DrawingStyle } from "./sketch/stroke.js";
 import { createPointerFrame } from "./board-pointer-frame.js";
@@ -840,14 +840,13 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   }, [tokenPointer, menuScope, props.activeTokenLayer, props.readOnly, props.visionPreviewLabel, props.canMoveToken,
     props.canResizeToken, props.annotationTool, props.fogBrushMode, props.scene.width, props.scene.height, calibrationActive]);
 
-  useLayoutEffect(() => {
-    const viewport = viewportRef.current;
-    const board = boardRef.current;
-    if (!props.tableSignals || !viewport || !board || props.readOnly || props.visionPreviewLabel) return;
-    return props.tableSignals.camera.attach(boardCamera(props.scene, viewport, board, () => zoomRequestRef.current, requestZoom));
-  }, [props.tableSignals, props.scene.id, props.scene.width, props.scene.height, props.scene.backgroundAssetId, props.readOnly, props.visionPreviewLabel]);
-
   const frame = props.boardFrame;
+  const cameraActive = !props.readOnly && !props.visionPreviewLabel;
+  useMapCamera({
+    scene: props.scene, boardRef, viewportRef, zoom: props.zoom, zoomRequestRef, requestZoom, skipTokenRecentreRef,
+    table: cameraActive ? props.tableSignals : undefined,
+    seat: cameraActive && !frame ? props.deviceSeat : undefined,
+  });
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!frame || !viewport || props.readOnly) return;
@@ -858,7 +857,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   }, [frame?.key, frame?.left, frame?.top, frame?.width, frame?.height, viewportSize.width, viewportSize.height, props.scene.id, props.readOnly]);
 
   useEffect(() => scheduleTokenRecentre({
-    selectedViewportToken: frame ? undefined : selectedViewportToken, tokenPointer, skipTokenRecentreRef, boardRef, viewportRef,
+    selectedViewportToken: frame || zoomAnchorRef.current ? undefined : selectedViewportToken, tokenPointer, skipTokenRecentreRef, boardRef, viewportRef,
     scene: props.scene, renderedTokenFrame, clock: window,
   }), [props.scene.height, props.scene.id, props.scene.width, props.zoom, selectedViewportToken?.id,
     selectedViewportToken?.x, selectedViewportToken?.y, selectedViewportToken?.width, selectedViewportToken?.height]);
