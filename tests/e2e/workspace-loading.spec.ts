@@ -2,6 +2,20 @@ import { expectEmberTable } from "./table-seats.js";
 import { expect, test, type Page } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 
+async function holdTableControls(page: Page) {
+  let release!: () => void;
+  const controls = new Promise<void>((resolve) => { release = resolve; });
+  // Bundled Vite starts with a lazy module request and then serves named chunks.
+  await page.route((url) => {
+    const module = url.pathname.endsWith("/@vite/lazy") ? url.searchParams.get("id") : url.pathname;
+    return /\/(party-roll|table-tools)-panel[.-]/.test(module ?? "");
+  }, async (route) => {
+    await controls;
+    await route.continue();
+  });
+  return release;
+}
+
 test("the campaign loading shell settles below 0.05 cumulative layout shift", async ({ page }) => {
   // Separate the first frame, room connection and lazy controls. If they all
   // finish in one paint, a wrapping status can move the board undetected.
@@ -11,12 +25,7 @@ test("the campaign loading shell settles below 0.05 cumulative layout shift", as
     await connection;
     socket.connectToServer();
   });
-  let releaseControls!: () => void;
-  const controls = new Promise<void>((resolve) => { releaseControls = resolve; });
-  await page.route((url) => /\/(party-roll|table-tools)-panel[.-]/.test(url.pathname), async (route) => {
-    await controls;
-    await route.continue();
-  });
+  const releaseControls = await holdTableControls(page);
   let releaseSnapshot!: () => void;
   const pendingSnapshot = new Promise<void>((resolve) => { releaseSnapshot = resolve; });
   await page.route("**/api/v1/campaigns/*/snapshot*", async (route) => {
@@ -69,6 +78,27 @@ test("the campaign loading shell settles below 0.05 cumulative layout shift", as
   } finally {
     releaseSnapshot();
     releaseConnection();
+    releaseControls();
+  }
+});
+
+test("phone table controls keep their footprint while loading", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const releaseControls = await holdTableControls(page);
+  const actions = page.getByRole("group", { name: "Live table actions" });
+  const boardTop = () => page.locator(".table-grid").evaluate((board) => board.getBoundingClientRect().top);
+  try {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+    await expectEmberTable(page);
+    await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+    await expect(actions.getByRole("status").filter({ hasText: "Loading table tools" })).toBeVisible();
+    const before = await boardTop();
+    releaseControls();
+    await expect(actions.getByRole("button", { name: "Table tools", exact: true })).toBeVisible();
+    await expect(actions.getByRole("button", { name: /^Party rolls\b/ })).toBeVisible();
+    expect(await boardTop()).toBeCloseTo(before, 0);
+  } finally {
     releaseControls();
   }
 });
