@@ -1,6 +1,6 @@
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
 import { useState } from "react";
-import { apiChatExport, apiDelete, apiPatch, type Snapshot } from "./api.js";
+import { apiChatExport, apiDelete, apiPatch, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { blankCanvasPost } from "./blank-canvas-demo.js";
 import { submitCardDeckMutation } from "./card-deck-actions.js";
 import { parseChatCommand } from "./chat-command.js";
@@ -12,14 +12,17 @@ import { submitTableMutation } from "./rollable-table-actions.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { downloadBlob, titleCaseLabel } from "./sheet-format.js";
 import { initialSavedDiceFormulas } from "./startup-state.js";
+import { plainDraft, tableDraftKey, validChatDraft, type ChatDraft } from "./table-device.js";
 import type { TableOutbox } from "./table-outbox.js";
 import type { OutboundAction } from "./table-outbox-store.js";
+import { useDeviceDraft } from "./use-device-draft.js";
 import type { SnapshotUpdates, WorkspaceRequests } from "./use-workspace-requests.js";
 import type { ChatExportFormat, ChatModerationResolution } from "./workspace-types.js";
 
 interface TableChatOptions extends SnapshotUpdates {
   campaignId: string;
   currentUserId: string;
+  deviceSeat?: CampaignMemberInfo;
   messages: ChatMessage[];
   diceFormula: string;
   diceVisibility: DiceRoll["visibility"];
@@ -41,22 +44,34 @@ export function useTableChat(options: TableChatOptions) {
     macroDesk, outbox, refreshTable, setStatus, setRollStatusAfterDiceReveal } = options;
   const { workspaceRequestIsCurrent, runWorkspaceBoundAction, beginAppendMutation, completeAppendMutation } = options.requests;
   const [savedDiceFormulas, setSavedDiceFormulas] = useState(initialSavedDiceFormulas);
-  const empty = { campaignId, currentUserId, command: "", replyId: "" };
-  const [draft, setDraft] = useState(empty);
+  const empty: ChatDraft = { campaignId, currentUserId, command: "", replyId: "" };
+  const seat = !demo && options.deviceSeat?.campaignId === campaignId && options.deviceSeat.userId === currentUserId
+    ? options.deviceSeat : undefined;
+  const [draft, setDraft, device] = useDeviceDraft<ChatDraft>(tableDraftKey("chat", seat), empty,
+    (value): value is ChatDraft => validChatDraft(value, campaignId, currentUserId), plainDraft);
   const sameSeat = (value: typeof draft) => value.campaignId === campaignId && value.currentUserId === currentUserId;
   const { command, replyId } = sameSeat(draft) ? draft : empty;
   const replyTarget = replyId ? messages.find((message) => message.id === replyId && message.campaignId === campaignId) : undefined;
   const hasInline = command.includes("[[") && command.includes("]]");
-  const draftCommand = hasInline || (replyId && replyTarget?.visibility !== "public") ? parseChatCommand(command) : undefined;
+  const draftCommand = hasInline || command.trimStart().startsWith("/") || (replyId && replyTarget?.visibility !== "public")
+    ? parseChatCommand(command) : undefined;
   const replyAudience = !replyId || replyTarget?.visibility === "public" ? undefined : replyTarget
     ? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId, replyTarget)
     : { error: "The original message is unavailable. Clear the reply to choose a new audience." };
   const inlinePreview = hasInline && draftCommand?.kind === "chat" && draftCommand.body.includes("[[")
     ? inlineRollPreview(draftCommand.body, replyAudience ?? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId))
     : undefined;
+  const commandAudience = draftCommand?.kind === "chat" && draftCommand.visibility !== "public" && !replyAudience
+    ? chatAudience(draftCommand, snapshotRef.current.members, campaignId, currentUserId) : undefined;
 
   function updateComposer(patch: { command?: string; replyId?: string }) {
-    setDraft((value) => ({ ...(sameSeat(value) ? value : empty), ...patch }));
+    setDraft((value) => {
+      const current = sameSeat(value) ? value : empty;
+      const next = { ...current, ...patch };
+      // Keep a private draft in memory even during deletion of its command prefix.
+      const memoryOnly = Boolean(next.replyId || (next.command && (current.memoryOnly || /^\s*\//m.test(next.command))));
+      return { ...next, memoryOnly };
+    });
   }
 
   function assertCurrent() {
@@ -212,7 +227,8 @@ export function useTableChat(options: TableChatOptions) {
   }
 
   const rail = {
-    command, replyTarget, replyAudience, inlinePreview, savedDiceFormulas,
+    command, replyTarget, replyAudience, commandAudience, inlinePreview, savedDiceFormulas,
+    chatDraftStatus: device.status, deckDraftKey: tableDraftKey("deck", seat), tableDraftKey: tableDraftKey("table", seat),
     setCommand: (text) => updateComposer({ command: text }),
     onReplyToMessage: (message) => {
       if (command.trim() && replyAudience && message.id !== replyId) return setStatus("Finish or clear your private reply first.");
@@ -230,10 +246,11 @@ export function useTableChat(options: TableChatOptions) {
         ({ update, deckId }) => { apply(update); onApplied?.(deckId); }
       );
     },
-    async onTableMutation(mutation) {
+    async onTableMutation(mutation, onApplied?: () => void) {
       requireCampaign();
       await runWorkspaceBoundAction(
-        (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation), apply
+        (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation),
+        (update) => { apply(update); onApplied?.(); }
       );
     }
   } satisfies Partial<ChatRailProps>;
@@ -245,7 +262,7 @@ export function useTableChat(options: TableChatOptions) {
       return;
     }
     const prefix = mode === "gm" ? "/gm " : "/me ";
-    setDraft((value) => sameSeat(value) && (value.command || value.replyId) ? value : { ...empty, command: prefix });
+    setDraft((value) => sameSeat(value) && (value.command || value.replyId) ? value : { ...empty, command: prefix, memoryOnly: true });
     window.requestAnimationFrame(() => {
       if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
       const box = document.querySelector<HTMLTextAreaElement>(".chat-composer-row textarea:not([inert] *)");

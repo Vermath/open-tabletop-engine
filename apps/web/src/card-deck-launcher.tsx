@@ -8,6 +8,7 @@ import "./card-deck-launcher.css";
 const CardDeckDialog = lazy(() => import("./card-deck-dialog.js"));
 
 export type CardDeckPanelProps = {
+  draftKey?: string;
   decks: CardDeck[];
   members: CampaignMemberInfo[];
   canManage: boolean;

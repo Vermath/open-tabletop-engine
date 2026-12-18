@@ -18,12 +18,14 @@ vi.mock("react", async () => {
       hooks.values[i] = typeof next === "function" ? (next as (value: T) => T)(hooks.values[i] as T) : next;
     }];
   }
-  return { ...await vi.importActual<typeof import("react")>("react"), useState, useRef: (value: unknown) => useState({ current: value })[0] };
+  return { ...await vi.importActual<typeof import("react")>("react"), useState, useRef: (value: unknown) => useState({ current: value })[0],
+    useMemo: (factory: () => unknown) => factory(), useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read() };
 });
 
-function table(local = false) {
+function table(local = false, device = false) {
   const snapshot = createBlankCanvasDemoSnapshot();
   const self = snapshot.members[0]!;
+  if (device) self.permissions = ["chat.read", "chat.write", "dice.roll", "campaign.update"];
   const { campaignId, userId } = self;
   for (const [id, displayName] of [["owl", "Blue Owl"], ["bird", "Blue Bird"]] as const) {
     snapshot.members.push({ ...self, id: "member-" + id, userId: id, user: { id, displayName, email: id + "@example.test" } });
@@ -51,6 +53,7 @@ function table(local = false) {
     requests = useWorkspaceRequests(selection, snapshotRef, async () => snapshotRef.current);
     return useTableChat({
       campaignId, currentUserId: userId, messages: snapshotRef.current.chat, snapshotRef, requests,
+      deviceSeat: device ? self : undefined,
       setSnapshot(update) { snapshotRef.current = typeof update === "function" ? update(snapshotRef.current) : update; },
       demo: local ? { sceneId, nextId: (prefix) => prefix + (++id) } : undefined,
       diceFormula: " 1d12 ", diceVisibility: "gm_only", macroDesk, outbox: { post }, refreshTable,
@@ -77,6 +80,61 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("table chat actions", () => {
+  it("recovers plain drafts for this seat without posting and removes them after a confirmed delivery", async () => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    const text = "I open [[1d6]] doors";
+    expect(t.draft(text).chatDraftStatus).toBe("saved");
+    expect(memory.size).toBe(1);
+    hooks.values.length = 0;
+    expect(t.render().rail).toMatchObject({ command: text, chatDraftStatus: "restored" });
+    expect(t.post).not.toHaveBeenCalled();
+    t.selection.current.userId = "owl";
+    expect(t.render().rail.command).toBe("");
+    t.selection.current.userId = t.userId;
+    const pending = t.render().rail.onSubmitCommand();
+    t.draft("My next draft");
+    await pending;
+    hooks.values.length = 0;
+    expect(t.render().rail.command).toBe("My next draft");
+    await t.render().rail.onSubmitCommand();
+    expect(memory.size).toBe(0);
+    expect(t.render().rail.command).toBe("");
+  });
+
+  it("never stores private text or restores replies as public after a reload", () => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    t.draft("Public");
+    const whisper = t.draft('/w "Blue Owl" Secret');
+    expect(whisper.commandAudience).toEqual({ visibility: "whisper", recipientUserIds: ["owl"] });
+    expect(memory.size).toBe(0);
+    t.draft("Secret");
+    expect(memory.size).toBe(0);
+    t.draft("");
+    t.draft("Public again");
+    expect(memory.size).toBe(1);
+    t.draft("/gm Private");
+    expect(memory.size).toBe(0);
+    hooks.values.length = 0;
+    expect(t.render().rail.command).toBe("");
+    Object.assign(t.first, { userId: "owl", visibility: "whisper", recipientUserIds: [t.userId] });
+    t.render().rail.onReplyToMessage(t.first);
+    expect(t.draft("Reply secret").replyAudience).toMatchObject({ visibility: "whisper" });
+    expect(memory.size).toBe(0);
+    hooks.values.length = 0;
+    expect(t.render().rail.command).toBe("");
+    t.draft("Public");
+    t.snapshot().members[0]!.permissions = [];
+    expect(t.render().rail.command).toBe("");
+    expect(t.render().rail.tableDraftKey).toBeUndefined();
+    expect(t.render().rail.deckDraftKey).toBeUndefined();
+    hooks.values.length = 0;
+    const demo = table(true, true);
+    demo.draft("Demo");
+    expect([...memory.values()].join()).not.toContain("Demo");
+  });
+
   it("sends bracketed prose literally unless the author confirms an inline roll with the previewed audience", async () => {
     const t = table();
     const text = "I light [[2d6+1]] lanterns.";
@@ -377,3 +435,13 @@ describe("table chat actions", () => {
     expect(t.post).not.toHaveBeenCalled();
   });
 });
+
+function deviceStorage() {
+  const memory = new Map<string, string>();
+  vi.stubGlobal("window", { crypto: globalThis.crypto, localStorage: {
+    getItem: (key: string) => memory.get(key) ?? null,
+    setItem: (key: string, value: string) => memory.set(key, value),
+    removeItem: (key: string) => memory.delete(key),
+  } });
+  return memory;
+}

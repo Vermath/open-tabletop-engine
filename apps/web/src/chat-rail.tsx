@@ -4,6 +4,7 @@ import { DiceOddsLauncher } from "./dice-odds-launcher.js";
 import { publicDamageRoll } from "./damage-prefill.js";
 import { TableOutboxStatus } from "./table-outbox-status.js";
 import type { TableOutbox } from "./table-outbox.js";
+import type { DeviceDraftStatus } from "./use-device-draft.js";
 import { EmptyState } from "./workspace-states.js";
 import type { CardDeck, ChatMessage, DiceRoll, RollableTable } from "@open-tabletop/core";
 import { Check, ChevronDown, Dices, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Sigma, Trash2, X } from "lucide-react";
@@ -33,12 +34,16 @@ export type ChatRailProps = {
   onPin?(): void;
   onExportHistory?(format: ChatExportFormat): Promise<void>;
   tables?: RollableTable[];
+  tableDraftKey?: string;
   cardDecks?: CardDeck[];
+  deckDraftKey?: string;
   onCardDeckMutation?: MutateCardDeck;
   canManageTables?: boolean;
-  onTableMutation?(action: TableMutation): Promise<void>;
+  onTableMutation?(action: TableMutation, onApplied?: () => void): Promise<void>;
   campaignId: string;
   command: string;
+  chatDraftStatus?: DeviceDraftStatus;
+  commandAudience?: ChatAudience;
   setCommand(value: string): void;
   replyTarget?: ChatMessage;
   replyAudience?: ChatAudience;
@@ -231,11 +236,11 @@ function CampaignChatRail(props: ChatRailProps) {
               article?.scrollIntoView({ block: "center" });
             }} />}
           {tables && props.onTableMutation && <RollableTablesPanel key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables)])}
-            expanded={tablesExpanded} onExpand={setTablesOpen} tables={tables}
+            expanded={tablesExpanded} onExpand={setTablesOpen} tables={tables} draftKey={props.tableDraftKey}
             canManage={Boolean(props.canManageTables)} canDraw={canDrawTables} mutate={props.onTableMutation} />}
           {props.cardDecks && props.onCardDeckMutation && <CardDeckLauncher key={JSON.stringify([props.campaignId, props.currentUserId, Boolean(props.canManageTables), props.canRollDice, props.canWrite])}
             decks={props.cardDecks.filter((deck) => deck.campaignId === props.campaignId && deck.viewerUserId === props.currentUserId && (props.canManageTables || deck.visibility === "public"))}
-            members={props.members} canManage={Boolean(props.canManageTables)} canPlay={Boolean(props.canRollDice && props.canWrite)} mutate={props.onCardDeckMutation} />}
+            draftKey={props.deckDraftKey} members={props.members} canManage={Boolean(props.canManageTables)} canPlay={Boolean(props.canRollDice && props.canWrite)} mutate={props.onCardDeckMutation} />}
         </div>}
       </div>
       <form
@@ -319,6 +324,7 @@ function CampaignChatRail(props: ChatRailProps) {
         </button>
       )}
       <ChatComposer command={props.command} setCommand={props.setCommand} replyTarget={props.replyTarget && visibleMessage(props.replyTarget) ? props.replyTarget : undefined}
+        chatDraftStatus={props.chatDraftStatus} commandAudience={props.commandAudience}
         inlinePreview={props.canRollDice && props.canWrite !== false ? props.inlinePreview : undefined}
         replyAudience={props.replyAudience} memberNames={memberNames} currentUserId={props.currentUserId}
         onSubmitCommand={props.onSubmitCommand} onClearReply={props.onClearReply} />
@@ -524,7 +530,7 @@ export function diceVerificationReasonLabel(reason: DiceRollVerification["reason
 }
 
 
-type ComposerProps = Pick<ChatRailProps, "command" | "setCommand" | "replyTarget" | "replyAudience" | "inlinePreview" | "currentUserId" | "onSubmitCommand" | "onClearReply"> & {
+type ComposerProps = Pick<ChatRailProps, "command" | "chatDraftStatus" | "commandAudience" | "setCommand" | "replyTarget" | "replyAudience" | "inlinePreview" | "currentUserId" | "onSubmitCommand" | "onClearReply"> & {
   memberNames: ReadonlyMap<string, string>;
 };
 
@@ -533,10 +539,10 @@ export function ChatComposer(props: ComposerProps) {
   const [confirmClear, setClearing] = useState(false);
   const replyHint = useId();
   const inlineHint = useId();
-  const { replyTarget, replyAudience, inlinePreview } = props;
+  const { replyTarget, replyAudience, commandAudience, inlinePreview } = props;
   const privateDraft = Boolean(replyAudience && props.command.trim());
   const clearing = privateDraft && confirmClear;
-  const blocked = Boolean(replyAudience && "error" in replyAudience) || clearing;
+  const blocked = Boolean((replyAudience && "error" in replyAudience) || (commandAudience && "error" in commandAudience)) || clearing;
   const audienceLabel = (audience: Exclude<ChatAudience, { error: string }>) => {
     if (audience.visibility === "public") return "Everyone";
     if (audience.visibility === "whisper") return "Whisper to " + audience.recipientUserIds.map((id) => props.memberNames.get(id) ?? id).join(", ") + " · Moderators can read";
@@ -547,6 +553,10 @@ export function ChatComposer(props: ComposerProps) {
     : clearing ? "Removing this audience could make your draft public."
     : "error" in replyAudience ? replyAudience.error : audienceLabel(replyAudience);
   const preview = blocked ? undefined : inlinePreview;
+  const draftHint = commandAudience ? "error" in commandAudience ? commandAudience.error : audienceLabel(commandAudience)
+    : props.chatDraftStatus === "restored" ? "Public draft restored · Review before sending"
+    : props.chatDraftStatus === "saved" ? "Public draft saved on this device"
+    : props.chatDraftStatus === "failed" || props.chatDraftStatus === "conflict" ? "Draft only in this tab. Check before closing." : "";
   const hint = [replyTarget || notice ? replyHint : "", preview ? inlineHint : ""].filter(Boolean).join(" ");
   const sending = submitStatus === "Sending...";
   const submit = async (mode?: "inline") => {
@@ -606,7 +616,8 @@ export function ChatComposer(props: ComposerProps) {
           {!("error" in preview) && <button type="button" className="ghost-button small" aria-keyshortcuts="Control+Enter"
             disabled={sending} onClick={() => void submit("inline")}><Dices size={14} aria-hidden="true" /> Roll and send</button>}
         </div>
-      ) : <p className="chat-command-reference">/roll /r /gmroll /gm /w /me /ooc /macro</p>}
+      ) : draftHint && props.chatDraftStatus !== "saved" ? <p className="chat-draft-status" role="status">{draftHint}</p>
+        : <p className="chat-command-reference">{draftHint || "/roll /r /gmroll /gm /w /me /ooc /macro"}</p>}
     </form>
   );
 }

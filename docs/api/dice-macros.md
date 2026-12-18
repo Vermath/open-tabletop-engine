@@ -37,6 +37,7 @@ Use `+` or `-` between terms. An expression accepts up to 4,096 characters, 100 
 
 ### Privacy and offline play
 
+- When building a **New macro**, choose **Keep draft** to finish later. Reopen **New macro** on the same device and seat to recover the name, expression, destination and audience. **Discard** or a successful save clears this [device draft](chat-replies.md#recover-a-draft). Copying or editing a saved macro, sample character data and answers given during a roll stay out of the draft.
 - A personal macro’s name and saved definition stay in local browser storage scoped by server, account and campaign. Up to 48 shortcuts can be stored per library. Clearing browser storage removes them. Anyone with direct access to that browser’s storage can read them.
 - Rolling sends the expression to the server for validation. The recorded roll and accompanying message use the resolved expression, its total and a label. A public roll exposes all numeric modifiers. A campaign macro uses its name as the label. A personal or inline roll uses **Table roll**.
 - **GM only** macros cannot be rolled publicly. The same restriction applies to a `/gmroll` expression and to repeating a private roll. A shortcut pinned while private remains restricted even if the original macro is later shared. Edit the shortcut to change that choice.

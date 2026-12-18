@@ -45,7 +45,7 @@ function numericFormula(text: string) {
 
 export function validDiceTray(value: unknown): value is DiceTray {
   const draft = value as DiceTray;
-  return (draft?.visibility === "public" || draft?.visibility === "gm_only")
+  return (draft?.visibility === "public" || draft?.visibility === "gm_only") && Object.keys(draft).length === 2
     && (draft.formula === "" || numericFormula(draft.formula));
 }
 

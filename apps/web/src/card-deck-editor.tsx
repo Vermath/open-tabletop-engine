@@ -1,11 +1,12 @@
 import type { CardBack, CardDeck, CardDeckInput, CustomCard } from "@open-tabletop/core";
 import { Check, LockKeyhole, Plus, Sparkles, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { CardDeckMutation } from "./card-deck-actions.js";
 import { CardArt, cardSymbols } from "./card-deck-art.js";
 import { CardPresetExport, CardPresetImport } from "./card-deck-import.js";
 import { maxCards, validCard } from "./card-deck-preset.js";
 import { storyCards } from "./card-deck-stories.js";
+import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 
 const backNames: Record<CardBack, string> = { indigo: "Indigo", crimson: "Crimson", jade: "Jade", slate: "Slate" };
 const emptyCard: CustomCard = { name: "", symbol: "star", copies: 1 };
@@ -69,68 +70,101 @@ function CustomCards({ back, cards, total, update }: {
   </div>;
 }
 
-export function CardDeckEditor({ source, latest, busy, cancel, submit }: {
+function initialDeck(source?: CardDeck): CardDeckInput {
+  return {
+    name: source?.name ?? "Playing cards", visibility: source?.visibility ?? "public",
+    allowPlayerDraw: source?.allowPlayerDraw ?? true, back: source?.back ?? "indigo",
+    contents: source?.contents ?? { kind: "standard", jokers: true },
+  };
+}
+
+/** Only a new design is recoverable. Reject any play state or hidden fields. */
+export function validDeckDraft(value: unknown): value is CardDeckInput {
+  const deck = value as CardDeckInput;
+  if (typeof deck?.name !== "string" || deck.name.length > 80 || Object.keys(deck).length !== 5 ||
+    !Object.hasOwn(backNames, deck.back) || typeof deck.allowPlayerDraw !== "boolean" ||
+    (deck.visibility !== "public" && deck.visibility !== "gm_only")) return false;
+  const { contents } = deck;
+  if (!contents || Object.keys(contents).length !== 2) return false;
+  if (contents.kind === "standard") return typeof contents.jokers === "boolean";
+  return contents.kind === "custom" && Array.isArray(contents.cards) && contents.cards.length > 0 &&
+    contents.cards.length <= maxCards && contents.cards.every((card) =>
+      typeof card?.name === "string" && card.name.length <= 80 && cardSymbols.includes(card.symbol) && Number.isFinite(card.copies) &&
+      (card.text === undefined || (typeof card.text === "string" && card.text.length <= 240)) &&
+      Object.keys(card).every((key) => ["name", "symbol", "copies", "text"].includes(key)));
+}
+
+export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit }: {
   source?: CardDeck;
   latest?: CardDeck;
+  draftKey?: string;
   busy: boolean;
   cancel(): void;
-  submit(mutation: CardDeckMutation): void;
+  submit(mutation: CardDeckMutation): Promise<boolean>;
 }) {
-  const [name, setName] = useState(source?.name ?? "Playing cards");
-  const [visibility, setVisibility] = useState(source?.visibility ?? "public");
-  const [allowPlayerDraw, allowDraw] = useState(source?.allowPlayerDraw ?? true);
-  const [back, chooseBack] = useState<CardBack>(source?.back ?? "indigo");
+  const [draft, setDraft, device] = useDeviceDraft(source ? undefined : draftKey, () => initialDeck(source), validDeckDraft);
+  const { name, visibility, allowPlayerDraw, back, contents } = draft;
+  const { kind } = contents;
+  const cards = contents.kind === "custom" ? contents.cards : [];
+  const jokers = contents.kind === "standard" && contents.jokers;
+  const alternate = useRef({ cards: [emptyCard], jokers: true });
   const [deleting, confirmDelete] = useState(false);
-  const [kind, setKind] = useState(source?.kind ?? "standard");
-  const [jokers, setJokers] = useState(source?.contents?.kind === "standard" ? source.contents.jokers : true);
-  const [cards, update] = useState(source?.contents?.kind === "custom" ? source.contents.cards : [emptyCard]);
+  function update(patch: Partial<CardDeckInput>) {
+    setDraft((current) => ({ ...current, ...patch }));
+  }
+  function switchDesign(next: CardDeck["kind"]) {
+    if (next === kind) return;
+    if (kind === "custom") alternate.current.cards = cards;
+    else alternate.current.jokers = jokers;
+    update({
+      name: !source && name === (kind === "custom" ? "Custom deck" : "Playing cards") ? next === "custom" ? "Custom deck" : "Playing cards" : name,
+      contents: next === "custom" ? { kind: next, cards: alternate.current.cards } : { kind: next, jokers: alternate.current.jokers },
+    });
+  }
   const total = kind === "custom" ? cards.reduce((sum, item) => sum + item.copies, 0) : jokers ? 54 : 52;
   const locked = source && (source.drawCount < source.size || !!source.scores?.length);
   const stale = source && source.updatedAt !== latest?.updatedAt;
   const invalid = !name.trim() || (kind === "custom" && (total > maxCards || !cards.every(validCard)));
-  function save() {
+  async function save() {
     if (busy || stale || invalid) return;
-    const contents = kind === "custom" ? { kind, cards } : { kind, jokers };
-    const input: CardDeckInput = { name: name.trim(), visibility, allowPlayerDraw, back, contents };
-    submit(source ? { kind: "action", deckId: source.id, expectedUpdatedAt: source.updatedAt, action: { type: "edit", input } } : { kind: "create", input });
+    const input = { ...draft, name: name.trim() };
+    const saved = await submit(source ? { kind: "action", deckId: source.id, expectedUpdatedAt: source.updatedAt, action: { type: "edit", input } } : { kind: "create", input });
+    if (saved && !source) device.reset(initialDeck());
   }
-  return <form className="deck-editor" onSubmit={(event) => { event.preventDefault(); if (!deleting) save(); }}>
+  return <form className="deck-editor" onSubmit={(event) => { event.preventDefault(); if (!deleting) void save(); }}>
     <div className="deck-editor-fields">
       <fieldset className="deck-flow" disabled={busy || deleting}>
-        <label>Deck name<input type="text" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} required /></label>
+        <label>Deck name<input type="text" value={name} onChange={(event) => update({ name: event.target.value })} maxLength={80} required /></label>
+        {device.status !== "idle" && <div className="deck-line">
+          <DeviceDraftNotice status={device.status} />
+          <button className="ghost-button" type="button" onClick={() => { device.reset(initialDeck()); cancel(); }}>Discard draft</button>
+        </div>}
         <div>
           <div className="deck-label">Card back</div>
           <div className="deck-backs" role="group" aria-label="Card back">
-            {(Object.keys(backNames) as CardBack[]).map((item) => <button key={item} type="button" aria-pressed={back === item} onClick={() => chooseBack(item)}>
+            {(Object.keys(backNames) as CardBack[]).map((item) => <button key={item} type="button" aria-pressed={back === item} onClick={() => update({ back: item })}>
               <CardArt back={item} /> {backNames[item]}
             </button>)}
           </div>
         </div>
         <label>Deck visibility
-          <select value={visibility} disabled={locked} onChange={(event) => setVisibility(event.target.value as CardDeck["visibility"])}>
+          <select value={visibility} disabled={locked} onChange={(event) => update({ visibility: event.target.value as CardDeck["visibility"] })}>
             <option value="public">Whole table</option>
             <option value="gm_only">GMs only</option>
           </select>
         </label>
-        {visibility === "public" && <label className="deck-check"><input type="checkbox" checked={allowPlayerDraw} onChange={(event) => allowDraw(event.target.checked)} /> Players can draw their own cards</label>}
+        {visibility === "public" && <label className="deck-check"><input type="checkbox" checked={allowPlayerDraw} onChange={(event) => update({ allowPlayerDraw: event.target.checked })} /> Players can draw their own cards</label>}
         <p>{visibility === "public" ? "Plays and reveals appear in campaign chat. Hands are private, even from the GM." : "Only campaign managers can see this deck. Plays stay out of chat."}</p>
         <p>Campaign archives save the deck design. Import starts a freshly shuffled deck with empty hands.</p>
         {kind === "custom" && <CardPresetExport name={name} cards={cards} disabled={invalid} />}
       </fieldset>
       <fieldset className="deck-flow deck-design" disabled={busy || locked || deleting}>
         <div className="deck-options" role="group" aria-label="Deck type">
-          <button type="button" aria-pressed={kind === "standard"} onClick={() => {
-            setKind("standard");
-            if (!source && name === "Custom deck") setName("Playing cards");
-          }}>Playing cards</button>
-          <button type="button" aria-pressed={kind === "custom"} onClick={() => {
-            setKind("custom");
-            if (!source && name === "Playing cards") setName("Custom deck");
-          }}>Custom deck</button>
+          <button type="button" aria-pressed={kind === "standard"} onClick={() => switchDesign("standard")}>Playing cards</button>
+          <button type="button" aria-pressed={kind === "custom"} onClick={() => switchDesign("custom")}>Custom deck</button>
         </div>
         {kind === "custom" ? <CustomCards back={back} cards={cards} total={total} update={(next, presetName) => {
-          if (!source && name === "Custom deck" && presetName) setName(presetName);
-          update(next);
+          update({ name: !source && name === "Custom deck" && presetName ? presetName : name, contents: { kind: "custom", cards: next } });
         }} /> :
           <>
             <div className="deck-fan">
@@ -138,7 +172,7 @@ export function CardDeckEditor({ source, latest, busy, cancel, submit }: {
               <CardArt back={back} face={{ suit: "spades", rank: "A", name: "Ace of Spades" }} />
               <CardArt back={back} face={{ suit: "hearts", rank: "K", name: "King of Hearts" }} />
             </div>
-            <label className="deck-check"><input type="checkbox" checked={jokers} onChange={(event) => setJokers(event.target.checked)} /> Include red and black jokers</label>
+            <label className="deck-check"><input type="checkbox" checked={jokers} onChange={(event) => update({ contents: { kind: "standard", jokers: event.target.checked } })} /> Include red and black jokers</label>
             <p>{total} cards · Four suits, ace through king</p>
           </>}
         {locked && <p className="deck-warning"><LockKeyhole size={14} /> Recall all cards{source.scores?.length ? " and clear scores" : ""} to change the faces or visibility.</p>}

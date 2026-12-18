@@ -5,14 +5,16 @@ import { createPortal } from "react-dom";
 import { DiceMacroEditor } from "./dice-macro-editor.js";
 import { DiceMacroReview } from "./dice-macro-review.js";
 import {
-  findMacro, macroKey, macroPin, macroReference, macroVisibility, privateMacro,
-  type MacroEntry, type MacroFields, type MacroReference, type MacroRoll, type MacroScreen, type MacroUpdate,
+  findMacro, macroKey, macroPin, macroReference, macroVisibility, privateMacro, validMacroDraft,
+  type MacroDraft, type MacroEntry, type MacroReference, type MacroRoll, type MacroScreen, type MacroUpdate,
 } from "./dice-macro-state.js";
 import { activeHotbarPage, hotbarPagePrefix, readHotbar, writeHotbar, type HotbarPage } from "./personal-hotbar-state.js";
 import { errorMessage } from "./sheet-format.js";
+import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import "./dice-macro.css";
 
 interface PanelProps {
+  draftKey?: string;
   start: MacroScreen;
   campaignId: string;
   actors: Actor[];
@@ -111,7 +113,11 @@ export function DiceMacroPanel(props: PanelProps) {
   const scroll = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [screen, setScreen] = useState(props.start);
-  const [edits, setEdits] = useState<MacroFields>();
+  // A copy of another macro or an edit to a campaign definition never enters the new-macro draft.
+  const draftKey = screen.kind === "edit" && !screen.source && !screen.draft.name ? props.draftKey : undefined;
+  const valid = (value: unknown): value is MacroDraft => validMacroDraft(value, props.canManage);
+  const [edits, setEdits, device] = useDeviceDraft<MacroDraft | undefined>(draftKey, undefined, valid,
+    (value) => valid(value) ? value : undefined);
   const [discard, setDiscard] = useState<"close" | "back">();
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -135,15 +141,16 @@ export function DiceMacroPanel(props: PanelProps) {
   }, [screen, stale]);
 
   function navigate(next: MacroScreen, message = "") {
-    setEdits(undefined);
+    if (!draftKey) setEdits(undefined);
     setDiscard(undefined);
     setError("");
     setStatus(message);
     setScreen(next);
   }
-  function leave(destination: "close" | "back", confirmed = false) {
+  function leave(destination: "close" | "back", decision?: "keep" | "discard") {
     if (props.busy) return;
-    if (edits && !confirmed && (!stale || current)) return setDiscard(destination);
+    if (edits && !decision && (!stale || current)) return setDiscard(destination);
+    if (decision === "discard") device.reset(undefined);
     if (destination === "close") props.onClose();
     else navigate({ kind: "library" });
   }
@@ -182,9 +189,11 @@ export function DiceMacroPanel(props: PanelProps) {
         </button>}
       </div> : <>
         {screen.kind === "library" && <Library {...props} initialQuery={screen.query} navigate={navigate} notify={setStatus} />}
-        {screen.kind === "edit" && <DiceMacroEditor {...props} screen={screen} onChange={(values) => { setEdits(values); setDiscard(undefined); setError(""); }}
+        {screen.kind === "edit" && <DeviceDraftNotice status={device.status} />}
+        {screen.kind === "edit" && <DiceMacroEditor {...props} screen={screen} edits={edits} onChange={(values) => { setEdits(values); setDiscard(undefined); setError(""); }}
           onSave={(update) => void act(async () => {
             await props.onSave(update);
+            if (draftKey) device.reset(undefined);
             navigate({ kind: "library" }, update.fields ? "Macro saved" : "Macro deleted");
           })} />}
         {screen.kind === "review" && <DiceMacroReview {...props} source={screen.source.scope === "inline" ? screen.source : current!}
@@ -196,7 +205,9 @@ export function DiceMacroPanel(props: PanelProps) {
     {discard && <div className="macro-discard" role="alert">
       <p>Discard unsaved changes?</p>
       <button className="ghost-button" type="button" onClick={() => setDiscard(undefined)}>Keep editing</button>
-      <button className="ghost-button" type="button" onClick={() => leave(discard, true)}>Discard</button>
+      {(device.status === "saved" || device.status === "restored") &&
+        <button className="ghost-button" type="button" onClick={() => leave(discard, "keep")}>Keep draft</button>}
+      <button className="ghost-button" type="button" onClick={() => leave(discard, "discard")}>Discard</button>
     </div>}
   </dialog>, document.body);
 }

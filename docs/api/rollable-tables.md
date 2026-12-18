@@ -4,6 +4,8 @@ Open **Chat → Rollable tables**. Campaign managers can choose **New table**, e
 
 Opening the table controls temporarily hides the dice tray so you can see new results. Close the controls to restore your previous layout or choose **Show dice** to switch back.
 
+Reopen **New table** on the same device and seat to recover unfinished results and weights. The [device draft](chat-replies.md#recover-a-draft) includes imports after you apply them. Source files, unconfirmed previews and edits to existing tables stay out of the draft. **Discard draft** clears it. **Save table** stores the table in the campaign database and clears the draft after success.
+
 ## Make an encounter in a minute
 
 1. Choose **Presets → On the night watch**. Review the six outcomes, choose **Add to draft** and save the table.

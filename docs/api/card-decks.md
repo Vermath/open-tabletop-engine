@@ -2,6 +2,8 @@
 
 Open **Live Table → Chat → Card decks**. The badge counts cards in your hands across decks. If chat is pinned, unpin it to reach the full controls.
 
+While building a **New deck**, you can close the editor and reopen it on the same device and seat to resume. The [device draft](chat-replies.md#recover-a-draft) saves the current design, including imported cards once you apply them. Switching to playing cards removes custom faces from the saved draft. Choose **Discard draft** to start over. **Create deck** moves the design into the campaign database and clears the draft. Edits to an existing deck, private hands, scores and draw order never enter device drafts.
+
 ## Run a game
 
 1. The GM creates a 52-card deck with optional jokers or chooses **Custom deck**. Give each custom card a name, symbol, effect and copy count, or select **Use six omens** to start with six prompts.

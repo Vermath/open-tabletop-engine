@@ -3,6 +3,7 @@ import type { DiceMacro, DiceRoll } from "@open-tabletop/core";
 import { parseDiceMacro } from "@open-tabletop/dice-engine";
 import { apiDelete, apiPatch, apiPost, baseUrl, getSessionTransportEpoch, type Snapshot } from "./api.js";
 import { DeferredPanel, LazyDiceMacroPanel } from "./deferred-panels.js";
+import { tableDraftKey } from "./table-device.js";
 import {
   currentPersonalMacro, findMacro, macroKey, macroPalette, macroReference, macroSeat, macroVisibility, normalizeMacro, personalMacroKey, privateMacro,
   prepareMacroRoll, readPersonalMacros, updatePersonalMacros, type MacroControls, type MacroEntry,
@@ -186,6 +187,7 @@ export function useDiceMacros(options: MacroOptions) {
     },
     panel: launch?.identity === identity && seat ? <DeferredPanel label="dice macros">
       <LazyDiceMacroPanel key={identity} start={launch.screen} campaignId={campaignId} actors={seat.actors}
+        draftKey={tableDraftKey("macro", seat.member)}
         hotbarPrefix={hotbarStoragePrefix(baseUrl, userId, campaignId)}
         selectedActorId={options.selectedActorId} entries={entries} canManage={seat.canManage}
         diceFormula={diceFormula} diceVisibility={diceVisibility} busy={pending === identity}

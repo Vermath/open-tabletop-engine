@@ -10,12 +10,13 @@ const TableEditor = lazy(() => import("./rollable-table-editor.js"));
 type Drawer = { mode: "new" } | { mode: "edit" | "odds"; saved: RollableTable };
 type Mode = "One" | "Unique" | "Mix";
 export interface RollableTablesPanelProps {
+  draftKey?: string;
   tables: RollableTable[];
   expanded: boolean;
   onExpand(open: boolean): void;
   canManage: boolean;
   canDraw: boolean;
-  mutate(action: TableMutation): Promise<void>;
+  mutate(action: TableMutation, onApplied?: () => void): Promise<void>;
 }
 
 function TableDrawBar({ table, tables, canManage, submit }: {
@@ -73,7 +74,7 @@ function TableDrawBar({ table, tables, canManage, submit }: {
   </>;
 }
 
-export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage, canDraw, mutate }: RollableTablesPanelProps) {
+export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage, canDraw, mutate, draftKey }: RollableTablesPanelProps) {
   const tables = canManage ? all : all.filter((item) => item.visibility === "public");
   const [selectedId, select] = useState("");
   const [drawer, open] = useState<Drawer>();
@@ -109,13 +110,13 @@ export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage
     setError("");
   }
 
-  async function submit(action: TableMutation) {
+  async function submit(action: TableMutation, onApplied?: () => void) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setError("");
     try {
-      await mutate(action);
+      await mutate(action, onApplied);
       if (action.kind === "create") created.current = { input: action.input, previous: new Set(tables.map((item) => item.id)) };
       if (action.kind === "delete") select("");
       show();
@@ -162,9 +163,10 @@ export function RollableTablesPanel({ tables: all, expanded, onExpand, canManage
         <TableEditor key={reviewed?.updatedAt ?? "new"} active={expanded} readOnly={drawer.mode === "odds"}
           source={drawer.mode === "odds" ? latest : reviewed} busy={busy} error={error} changed={changed}
           loadLatest={latest ? () => show({ mode: "edit", saved: latest }) : undefined}
-          close={() => show()} save={(input) => void submit(reviewed
+          draftKey={drawer.mode === "new" && canManage ? draftKey : undefined}
+          close={() => show()} save={(input, onSaved) => void submit(reviewed
             ? { kind: "update", tableId: reviewed.id, expectedUpdatedAt: reviewed.updatedAt, input }
-            : { kind: "create", input })} />
+            : { kind: "create", input }, onSaved)} />
       </Suspense>}
     </div>
   </details>;

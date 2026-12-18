@@ -15,6 +15,16 @@ The same private audience applies to `/me`, `/ooc` and [inline rolls](inline-rol
 
 If someone removes the original message or a recipient loses access, chat keeps your draft and blocks sending. A late response cannot remove the audience from a newer draft. Offline replies keep the chosen user IDs and parent ID in the tab’s outbox. On reconnect the server checks access again. A rejected queued message stays available for review or removal.
 
+## Recover a draft
+
+Unsent plain public text returns after a reload on the same device, account, campaign and seat. Check the restored text before sending. Opening chat never posts a draft or rolls bracketed dice. Clearing the text or sending it removes the saved draft.
+
+Replies, slash commands, whispers and GM notes stay in the open editor until you send or clear them. Adding a reply or command removes the public draft from device storage. Even if you then remove a private command prefix, the text stays in memory until you clear or send it. Confirm the named recipients again before sending. The outbox separately protects explicit sends during a connection loss.
+
+The dice tray remembers its selected audience and last valid numeric expression together. Commands, unresolved sheet references and invalid expressions reopen with an empty formula. Sent chat and recorded rolls are stored in the campaign database and filtered for each reader.
+
+People with direct access to this browser’s storage can read saved drafts. Use a separate browser profile on a shared computer. Clearing site data removes local drafts. If storage is unavailable, keep your editor open. A draft saved by another tab takes precedence over later edits made against an older copy.
+
 ## API behavior
 
 `POST /api/v1/chat/messages` accepts an optional `replyToMessageId`. Include the intended `visibility`, plus `recipientUserIds` for whispers. The web composer chooses the defaults above. API clients must supply a private audience explicitly when replying to a private message.

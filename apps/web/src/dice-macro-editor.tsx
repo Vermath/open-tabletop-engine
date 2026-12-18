@@ -4,24 +4,24 @@ import { Check, HardDrive, Plus, Trash2, Users } from "lucide-react";
 import { useRef, useState } from "react";
 import { DiceMacroBuilder } from "./dice-macro-builder.js";
 import { MacroAudienceControl } from "./dice-macro-review.js";
-import { normalizeMacro, type MacroFields, type MacroScreen, type MacroUpdate } from "./dice-macro-state.js";
+import { normalizeMacro, type MacroDraft, type MacroFields, type MacroScreen, type MacroUpdate } from "./dice-macro-state.js";
 import { errorMessage } from "./sheet-format.js";
 
 interface EditProps {
   screen: Extract<MacroScreen, { kind: "edit" }>;
+  edits?: MacroDraft;
   actors: Actor[];
   selectedActorId?: string;
   canManage: boolean;
   busy: boolean;
   onSave(update: MacroUpdate): void;
-  onChange(draft: MacroFields): void;
+  onChange(draft: MacroDraft): void;
 }
 
-export function DiceMacroEditor({ screen, actors, selectedActorId, canManage, busy, onSave, onChange }: EditProps) {
+export function DiceMacroEditor({ screen, edits, actors, selectedActorId, canManage, busy, onSave, onChange }: EditProps) {
   const { source, draft } = screen;
   const formulaInput = useRef<HTMLTextAreaElement>(null);
-  const [fields, setFields] = useState(draft);
-  const [scope, setScope] = useState(screen.scope);
+  const { scope, ...fields } = edits ?? { ...draft, scope: screen.scope };
   const [actorId, setActorId] = useState(() => actors.find((item) => item.id === selectedActorId)?.id ?? actors[0]?.id ?? "");
   const [prompt, setPrompt] = useState("Bonus");
   const [remove, setRemove] = useState(false);
@@ -32,9 +32,9 @@ export function DiceMacroEditor({ screen, actors, selectedActorId, canManage, bu
   const gmCommand = /^\/gmroll\s/i.test(fields.formula.trim());
   const visibility = gmCommand ? "gm_only" : fields.visibility;
   const publishing = !!source && scope === "campaign" && draft.visibility === "gm_only" && visibility === "public";
-  function change(values: Partial<MacroFields>) {
-    const next = { ...fields, ...values };
-    setFields(next);
+  function change(values: Partial<MacroDraft>) {
+    const next = { ...fields, scope, ...values };
+    if (/^\/gmroll\s/i.test(next.formula.trim())) next.visibility = "gm_only";
     setShare(false);
     setRemove(false);
     onChange(next);
@@ -63,11 +63,11 @@ export function DiceMacroEditor({ screen, actors, selectedActorId, canManage, bu
         onChange={(event) => change({ name: event.target.value })} />
     </label>
     {!source && canManage && <div className="macro-segment" role="group" aria-label="Save to">
-      <button type="button" aria-pressed={scope === "device"} onClick={() => { setScope("device"); change({}); }}>
+      <button type="button" aria-pressed={scope === "device"} onClick={() => change({ scope: "device" })}>
         <HardDrive size={15} aria-hidden="true" /> This device
       </button>
       <button type="button" aria-pressed={scope === "campaign"} onClick={() => {
-        if (scope !== "campaign") { setScope("campaign"); change({ visibility: "gm_only" }); }
+        if (scope !== "campaign") change({ scope: "campaign", visibility: "gm_only" });
       }}>
         <Users size={15} aria-hidden="true" /> Campaign
       </button>

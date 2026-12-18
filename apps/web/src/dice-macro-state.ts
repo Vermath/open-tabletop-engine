@@ -3,11 +3,13 @@ import { macroLimits, parseDiceMacro, resolveDiceMacro, type MacroD20, type Macr
 import type { Snapshot } from "./api.js";
 import { canUseHotbarActor, type HotbarPin } from "./personal-hotbar-state.js";
 import { tableStorageKey } from "./table-path.js";
+import { activeTableSeat } from "./table-seat.js";
 import type { PaletteCommand } from "./command-palette.js";
 
 export type MacroAudience = DiceMacro["visibility"];
 export type MacroScope = "campaign" | "device";
 export type MacroFields = Pick<DiceMacro, "name" | "formula" | "visibility">;
+export type MacroDraft = MacroFields & { scope: MacroScope };
 export type MacroEntry = MacroFields & { id: string; updatedAt: string; scope: MacroScope };
 export type MacroReference = Pick<MacroEntry, "id" | "scope" | "updatedAt">;
 export type InlineMacro = { scope: "inline"; formula: string; visibility: MacroAudience };
@@ -41,16 +43,23 @@ export interface MacroUpdate {
 }
 
 export function macroSeat(snapshot: Snapshot, campaignId: string, userId: string, epoch: number) {
-  const scope = snapshot.membershipScope;
-  if (scope?.campaignId !== campaignId || scope.userId !== userId || scope.sessionEpoch !== epoch || snapshot.session?.user.id !== userId) return;
-  const member = snapshot.members.find((item) => item.active && item.user.id === userId && item.userId === userId && item.campaignId === campaignId);
+  const member = activeTableSeat(snapshot, campaignId, userId, epoch);
   if (!member?.permissions.includes("dice.roll")) return;
   const canManage = member.permissions.includes("campaign.update");
   const actors = snapshot.actors.filter((actor) => actor.campaignId === campaignId && canUseHotbarActor(actor, userId, member.permissions));
   const entries: MacroEntry[] = snapshot.diceMacros.filter((entry) => entry.campaignId === campaignId
     && (entry.visibility === "public" || (canManage && entry.visibility === "gm_only")))
     .map(({ id, name, formula, visibility, updatedAt }) => ({ scope: "campaign", id, name, formula, visibility, updatedAt }));
-  return { actors, entries, canManage };
+  return { actors, entries, canManage, member };
+}
+
+export function validMacroDraft(value: unknown, canManage: boolean): value is MacroDraft {
+  const draft = value as MacroDraft;
+  return typeof draft?.name === "string" && draft.name.length <= 120 && Object.keys(draft).length === 4 &&
+    (draft.scope === "device" || (canManage && draft.scope === "campaign")) &&
+    (draft.visibility === "public" || draft.visibility === "gm_only") &&
+    typeof draft.formula === "string" && draft.formula.length <= macroLimits.length &&
+    !draft.formula.trimStart().replace(/^\/(?:r|roll|gmroll)(?:\s|$)/i, "").includes("/");
 }
 
 export function macroReference({ id, updatedAt, scope }: MacroEntry): MacroReference {

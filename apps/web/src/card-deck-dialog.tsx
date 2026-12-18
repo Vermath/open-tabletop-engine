@@ -17,7 +17,7 @@ const messages: Record<CardDeckAction["type"], string> = {
   "round.close": "Round closed", "round.resetScores": "Scores cleared",
 };
 
-export default function CardDeckDialog({ decks, members, canManage, canPlay, mutate, close }: CardDeckPanelProps & { close(): void }) {
+export default function CardDeckDialog({ decks, members, canManage, canPlay, mutate, close, draftKey }: CardDeckPanelProps & { close(): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef(false);
   const [selected, select] = useState(decks.find((deck) => deck.round)?.id ?? decks.find((deck) => deck.hand.length)?.id);
@@ -72,7 +72,7 @@ export default function CardDeckDialog({ decks, members, canManage, canPlay, mut
       <button className="icon-button" type="button" aria-label="Close card decks" onClick={close}><X size={20} /></button>
     </header>
     {error && <p role="alert" className="deck-error">{error}</p>}
-    {canManage && editor ? <CardDeckEditor source={editor === "create" ? undefined : editor}
+    {canManage && editor ? <CardDeckEditor source={editor === "create" ? undefined : editor} draftKey={draftKey}
       latest={editor === "create" ? undefined : decks.find((item) => item.id === editor.id)}
       cancel={() => decks.length ? reset() : close()} busy={busy} submit={submit} />
       : deck ? <CardTable key={deck.id + ":" + (deck.round?.phase ?? "table")} deck={deck} members={members} canManage={canManage} canPlay={canPlay} busy={busy} status={status}
