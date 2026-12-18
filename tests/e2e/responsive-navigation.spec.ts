@@ -43,7 +43,7 @@ for (const viewport of [
     await expect.poll(() => tabs.getByRole("tab").evaluateAll((items) => new Set(items.map((item) => item.getBoundingClientRect().top)).size)).toBe(1);
     await expectUnclippedLabels(tabs.getByRole("tab"));
     if (viewport.width <= 640) {
-      const railControls = page.locator(".workspace-mode-switcher button, .rail > .ai-agent-toggle");
+      const railControls = page.locator(".workspace-mode-switcher button, .rail > .ai-agent-toggle, .rail > .rail-utility");
       await expectUnclippedLabels(railControls);
       const unreachable = await railControls.evaluateAll((controls) => controls.flatMap((control) => {
         const box = control.getBoundingClientRect();

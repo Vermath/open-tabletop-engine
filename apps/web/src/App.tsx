@@ -51,7 +51,8 @@ import { applyActiveSceneIdentity, applyAuthoritativeScene } from "./active-scen
 import { blankCanvasTableRoll, blankCanvasChatMessage, blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot, editBlankCanvasPin } from "./blank-canvas-demo.js";
 import { activeShortcutModal, dispatchBoardShortcut, tableShortcut } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
-import { AudioPlaybackLayer, AudioSoundboard, ListenerButton } from "./audio-workspace.js";
+import { RailUtilityButton } from "./rail-utility-button.js";
+import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
 import { parseChatCommand } from "./chat-command.js";
 import { useDiceMacros } from "./use-dice-macros.js";
 import { toolCommands } from "./tool-commands.js";
@@ -4250,14 +4251,8 @@ export function App() {
             </span>
           </button>
         )}
-        {!blankCanvasDemoOpen && !canUpdateScenes && <ListenerButton open={audioSoundboardOpen} muted={playback.muted} toggle={() => setAudioSoundboardOpen((open) => !open)} />}
-        {!blankCanvasDemoOpen && canUpdateScenes && (
-          <button className={audioSoundboardOpen ? "ai-agent-toggle active" : "ai-agent-toggle"} type="button" onClick={() => setAudioSoundboardOpen((open) => !open)} aria-label="Soundboard" title="Soundboard" aria-expanded={audioSoundboardOpen}>
-            <Music size={16} />
-            <span className="ai-agent-toggle-label ai-agent-toggle-label-full">Soundboard</span>
-            <span className="ai-agent-toggle-label ai-agent-toggle-label-compact" aria-hidden="true">Audio</span>
-          </button>
-        )}
+        {!blankCanvasDemoOpen && <RailUtilityButton label={canUpdateScenes ? "Soundboard" : "Table audio"} compact="Audio" icon={<Music size={16} />} open={audioSoundboardOpen}
+          title={playback.muted ? "Audio muted on this device" : undefined} onClick={() => setAudioSoundboardOpen((open) => !open)} />}
         {!blankCanvasDemoOpen && canPreviewPlayer && hasPermission("scene.update") && (
           <TableDisplayControls campaignId={campaignId} viewerId={currentUserId} revision={snapshot} visible={showTableWorkspace && !playerPreview.open} />
         )}

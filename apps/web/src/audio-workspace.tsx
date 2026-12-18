@@ -61,15 +61,6 @@ export function AudioPlaybackLayer(props: Playback & { panelOpen: boolean; onTog
   </div>;
 }
 
-export function ListenerButton(props: { open: boolean; muted: boolean; toggle(): void }) {
-  return <button className={props.open ? "ai-agent-toggle active" : "ai-agent-toggle"} type="button"
-    aria-expanded={props.open} aria-label="Table audio" title="Table audio" onClick={props.toggle}>
-    {props.muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-    <span className="ai-agent-toggle-label ai-agent-toggle-label-full">Table audio</span>
-    <span className="ai-agent-toggle-label ai-agent-toggle-label-compact" aria-hidden="true">Audio</span>
-  </button>;
-}
-
 function ListeningControls(props: Panel & { busy: boolean; stopAll(): void }) {
   const sites = [...new Set(props.tracks.map((track) => linkedSite(track.url)).filter(Boolean))];
   const playing = props.tracks.filter((track) => track.playing);
