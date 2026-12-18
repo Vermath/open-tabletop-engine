@@ -32,7 +32,7 @@ Keep the table folder and your browser profile private. Use different browser pr
 - **Interrupted restores.** Leave all files in place and restart with the same command. The host uses the restore journal to recover the database. If the database is still missing or empty, startup stops. Keep the original folder intact and restore a complete copy from a backup.
 - **Settings.** The local command shares the desktop host’s production defaults. It uses local storage, disables demo sign-ins and public registration, and ignores inherited `OTTE_*` settings and the built client’s usual `VITE_API_URL`. Run `pnpm sample` separately for a disposable two-seat adventure. Its database starts fresh on each launch.
 
-To repeat the local browser test on a temporary table, run `pnpm exec playwright install chromium` and `pnpm table:check`.
+To repeat the local browser tests on temporary tables, run `pnpm exec playwright install chromium` and `pnpm table:check`. These tests include a full host and browser restart. They also stop the host while an invited player opens and edits a saved notebook on a phone-sized screen, then restart the host and check that the player can return to the same draft.
 
 ## Run the full local stack with Docker Compose
 

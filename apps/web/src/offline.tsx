@@ -48,7 +48,7 @@ function OfflineApp() {
     <main>
       <header>
         <img alt="" width={34} height={34} src="/favicon.svg" />
-        <div><strong>OpenTabletop</strong><span role="status">{online ? "Online" : "Offline"}{card && !card.outboxPaused && queued > 0 && <> · <a className="count" href="#pending">{queued} queued</a></>}</span></div>
+        <div><strong>OpenTabletop</strong><span role="status">{online ? "Local copy" : "Offline"}{card && !card.outboxPaused && queued > 0 && <> · <a className="count" href="#pending">{queued} queued</a></>}</span></div>
         <a ref={returnLink} href="/">{online ? "Return to table" : "Try again"}</a>
       </header>
       {notebook && <section className="offline-notes" aria-label="Offline notebook">

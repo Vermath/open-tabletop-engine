@@ -153,3 +153,79 @@ test("local table keeps shared chat in SQLite and a player's draft in their brow
     await rm(root, { recursive: true, force: true, maxRetries: 3 });
   }
 });
+
+test("a player keeps writing on a phone while the actual table is stopped, then rejoins from the notebook", async ({ browser, page }, info) => {
+  const profile = await mkdtemp(resolve(tmpdir(), "otte-notebook-"));
+  const campaign = "The old canal";
+  const email = "river@example.test";
+  const mark = randomUUID();
+  const draft = "Look for the lock " + mark;
+  const revision = draft + " after dark.";
+  const phone = await browser.newContext({ viewport: { width: 320, height: 740 }, reducedMotion: "reduce" });
+  const sent: string[] = [];
+  const button = (tab: Page, name: string) => tab.getByRole("button", { name, exact: true });
+  const editor = (tab: Page) => tab.getByRole("textbox", { name: "Personal note", exact: true });
+  try {
+    const origin = await withTable(profile, async url => {
+      await page.goto(url);
+      await createOwner(page, campaign, "owner@example.test", randomUUID());
+      await expectCurrentCampaign(page, campaign);
+      const [token] = await invitePlayers(page, [email]);
+      const invite = new URL("/join", url);
+      invite.searchParams.set("invite", token!);
+      const player = await phone.newPage();
+      const leaks = watchForNote(player, mark);
+      await joinDesktopTable(player, invite, campaign, email, "River");
+      await selectInspectorPanel(player, "Journal");
+      await button(player, "My notes").click();
+      await editor(player).fill(draft);
+      await button(player, "Files and storage").click();
+      const setting = player.getByRole("checkbox", { name: "Open My notes offline" });
+      await setting.check();
+      await expect(setting).toBeChecked();
+      await button(player, "Close my notes").click();
+      await button(player, "Account").click();
+      await player.getByRole("combobox", { name: "Text size", exact: true }).selectOption("largest");
+      await expect(player.locator("html")).toHaveAttribute("data-text-size", "largest");
+      await player.waitForFunction(() => navigator.serviceWorker.controller !== null);
+      await player.close();
+      sent.push(...leaks);
+      await page.close();
+    });
+
+    // Stop the HTTP server itself. A browser's simulated offline switch can
+    // block one tab without interrupting fetches made by its service worker.
+    const offline = await phone.newPage();
+    const leaks = watchForNote(offline, mark);
+    await offline.goto(origin);
+    await expect(offline.getByRole("heading", { name: "Waiting for the table" })).toBeVisible();
+    await expect(offline.getByRole("status")).toHaveText(/Local copy|Offline/);
+    await expect(offline.locator("html")).toHaveAttribute("data-text-size", "largest");
+    await button(offline, "My notes").click();
+    await expect(editor(offline)).toHaveValue(draft);
+    await editor(offline).fill(revision);
+    await expect(offline.getByRole("dialog")).toContainText("Draft saved on this device");
+    await offline.reload();
+    await button(offline, "My notes").click();
+    await expect(editor(offline)).toHaveValue(revision);
+    expect(await offline.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.OTTE_E2E_EVIDENCE) await offline.screenshot({ path: info.outputPath("host-stopped.png") });
+    await button(offline, "Close my notes").click();
+
+    await withTable(profile, async url => {
+      expect(url).toBe(origin);
+      await offline.getByRole("link", { name: "Return to table" }).click();
+      await expectCurrentCampaign(offline, campaign);
+      await button(offline, "Live Table").click();
+      await selectInspectorPanel(offline, "Journal");
+      await button(offline, "My notes").click();
+      await expect(editor(offline)).toHaveValue(revision);
+      sent.push(...leaks);
+      expect(sent).toEqual([]);
+      await offline.close();
+    });
+  } finally {
+    await phone.close();
+    await rm(profile, { recursive: true, force: true, maxRetries: 3 });
+  }
+});

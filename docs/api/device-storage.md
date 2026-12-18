@@ -64,7 +64,7 @@ In **Prep → Compendium**, the builders keep new entries separate from changes 
 ## Keep writing offline
 
 1. On your own browser profile, open **My notes → Files** and turn on **Open My notes offline**. The option appears after the production web client installs its offline resources on a supported secure origin. The Electron app, desktop relay links and the development server do not install them.
-2. Reopen the root address of the table while offline. Choose **My notes**. The shortcut opens your existing device notebook. You can keep editing, search, check off tasks and download a backup. Return to the live table to follow links.
+2. Reopen the root address of the table while offline. Choose **My notes**. The shortcut opens your existing device notebook. You can keep editing, search, check off tasks and download a backup. The header says **Offline** if your device reports no connection or **Local copy** when the network is available. The host may still be stopped. Choose **Return to table** when it is back. Reopen My notes to follow links.
 3. Choose **Remove shortcut** to hide it from the offline screen. Signing out also removes the shortcut. The writing stays in the browser unless you clear it. Only one notebook has an offline shortcut at a time.
 
 If another tab removes or switches the shortcut while an offline draft cannot save, **Unsaved draft** lets you copy the text or choose **Save draft file**. This screen cannot update the saved notebook. **Discard and close**, reloading or signing out closes the draft. Save a copy first.
