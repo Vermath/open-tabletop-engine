@@ -206,7 +206,7 @@ export function CampaignPluginManager({ context, close }: ManagerProps) {
     {status && <p className="plugin-success" role="status"><CheckCircle2 size={17} aria-hidden="true" />{status}</p>}
     {error && <p role="alert" className="plugin-warning">{error}</p>}
     {stale && !error && <p role="alert" className="plugin-warning">The campaign changed. Refresh the review to continue.</p>}
-    {phase === "loading" && <p role="status">Checking installations…</p>}
+    {phase === "loading" && !status && <p role="status">Checking installations…</p>}
     {review && !decision && <>
       <nav aria-label="Campaign plugins">
         <button type="button" aria-pressed={!recovery} onClick={() => setRecovery(false)}>Installed · {live.length}</button>
