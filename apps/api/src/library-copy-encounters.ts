@@ -19,6 +19,7 @@ export function encounterLibrary(
       !canCampaign(store, userId, destination.id, "actor.read") ||
       !canCampaign(store, userId, destination.id, "actor.readPrivate")) return 0;
   const { state } = store;
+  if (!state.encounters.some((row) => row.campaignId === source.id)) return 0;
   const systemId = destination.defaultSystemId;
   const system = findRegisteredSystem(state, systemId);
   const catalogIds = system && hasSystemRuntimeCapability(systemId, "encounter-builder")

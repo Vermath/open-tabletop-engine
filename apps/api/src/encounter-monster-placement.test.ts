@@ -368,6 +368,13 @@ describe("atomic encounter monster placement", () => {
       });
       expect(missingEncounterPermission.statusCode).toBe(403);
       expect(missingEncounterPermission.json().message).toContain("combat.manage");
+      grant.permissions = ["actor.create", "token.create", "combat.manage"];
+      const noHiddenAccess = await app.inject({
+        method: "POST", url: path,
+        headers: { ...playerHeaders, "idempotency-key": "encounter-placement-private-access" },
+        payload: { ...batch(scene.updatedAt), expectedEncounterUpdatedAt: store.state.encounters.find((row) => row.id === encounterId)!.updatedAt },
+      });
+      expect(noHiddenAccess.statusCode).toBe(403);
       expect(store.state.actors).toHaveLength(initialActorCount);
       expect(store.state.tokens).toHaveLength(initialTokenCount);
     } finally {
