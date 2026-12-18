@@ -91,6 +91,7 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `GET|POST /api/v1/campaigns`
 - `GET|PATCH|DELETE /api/v1/campaigns/{campaignId}`
 - `POST /api/v1/campaigns/{campaignId}/duplicate`
+- `GET|POST /api/v1/campaigns/{campaignId}/library-copy` and `POST /api/v1/campaigns/{campaignId}/library-copy/preview` support [reviewed copies between campaigns](./library-copy.md).
 - `POST /api/v1/campaigns/{campaignId}/archive`
 - `POST /api/v1/campaigns/{campaignId}/restore`
 - `GET /api/v1/campaigns/{campaignId}/members`; `PATCH|DELETE /api/v1/campaigns/{campaignId}/members/{memberId}` changes or removes a non-owner, non-SCIM membership and clears direct user grants on removal. Mutations require `Idempotency-Key` plus the exact member `expectedUpdatedAt`; callers cannot change or remove their own membership through these routes.
