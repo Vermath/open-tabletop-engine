@@ -155,3 +155,14 @@
   .grid-calibration-panel .icon-button { min-width: 44px; }
   .grid-calibration-panel input { font-size: var(--type-title); }
 }
+@media (max-width: 640px) {
+  /* As the calibration panel shrinks, make every zoom button reachable
+     along the opposite edge, including after the panel has been dragged. */
+  .table-area:has(> .grid-calibration-panel[data-floating-panel-collapsed]) > .map-layer-dock[data-collapsed="true"] {
+    top: auto;
+    bottom: 8px;
+  }
+  .grid-calibration-panel[data-floating-panel-collapsed] {
+    --panel-top: clamp(8px, var(--floating-panel-y), max(8px, 100% - 132px));
+  }
+}

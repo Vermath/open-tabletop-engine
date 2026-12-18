@@ -221,6 +221,10 @@ test.describe("touch grid alignment", () => {
     await capture(page, info, "grid-phone-panel");
     await button(panel, "Clear points").tap();
     await button(panel, "Minimize grid calibration").tap();
+    const zoom = page.getByRole("group", { name: "Battle map zoom controls" });
+    await button(zoom, "Zoom battle map out").tap({ trial: true });
+    await zoom.getByRole("button", { name: /Reset battle map zoom/ }).tap({ trial: true });
+    await button(zoom, "Zoom battle map in").tap({ trial: true });
     const bounds = (await surface.boundingBox())!;
     const x = bounds.x + bounds.width * .4, y = bounds.y + bounds.height * .5;
     await spread(page, x, y);
