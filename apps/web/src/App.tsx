@@ -1170,7 +1170,7 @@ export function App() {
   }, [desktopAvailable]);
 
   const { realtimeUiState, tableSignals } = useLiveConnection({
-    connectionKey: realtimeConnectionKey, apiBase, campaignId, userId: currentUserId, sessionToken,
+    connectionKey: realtimeConnectionKey, snapshotReady, apiBase, campaignId, userId: currentUserId, sessionToken,
     selection: realtimeSelectionRef, sequence: realtimeSequenceRef, presentation: playerPresentation,
     setSnapshot, setStatus, refresh: refreshLiveTable, reconcile: reconcileLiveTable,
     handleBoardCaptureEvent: handleBoardCaptureRealtimeEvent, applyRealtimeEvent

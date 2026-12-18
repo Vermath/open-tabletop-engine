@@ -9,6 +9,7 @@ import { createTableSignals } from "./table-signals.js";
 
 interface LiveConnectionOptions {
   connectionKey: string | null;
+  snapshotReady: boolean;
   apiBase: string;
   campaignId: string;
   userId: string;
@@ -29,6 +30,11 @@ export function useLiveConnection(options: LiveConnectionOptions) {
   const { apiBase, campaignId, userId, sessionToken, connectionKey, selection, sequence, presentation, setSnapshot, setStatus } = options;
   const [realtimeUiState, setRealtimeUiState] = useState<RealtimeUiState>("idle");
   const tableSignals = useMemo(() => createTableSignals(campaignId, userId, setStatus), [connectionKey, campaignId, userId, setStatus]);
+  // Realtime can connect before the campaign loads, or keep retrying while
+  // the host is down. Leave startup errors and offline recovery actions intact.
+  const report = useEffectEvent((next: SetStateAction<string>) => {
+    if (options.snapshotReady) setStatus(next);
+  });
   const refresh = useEffectEvent(options.refresh);
   const reconcile = useEffectEvent(options.reconcile);
   const handleBoardCaptureEvent = useEffectEvent(options.handleBoardCaptureEvent);
@@ -47,8 +53,8 @@ export function useLiveConnection(options: LiveConnectionOptions) {
     const queuedMessages: unknown[] = [];
     setRealtimeUiState("connecting");
     const realtimeHandlers = createRealtimeHandlers({
-      refresh, reconcile, handleBoardCaptureEvent, applyRealtimeEvent, setStatus,
-      onRefreshError: () => setStatus("Realtime refresh failed"),
+      refresh, reconcile, handleBoardCaptureEvent, applyRealtimeEvent, setStatus: report,
+      onRefreshError: () => { if (!cancelled) report("Realtime refresh failed"); },
     });
 
     function invalidateSync() {
@@ -63,7 +69,7 @@ export function useLiveConnection(options: LiveConnectionOptions) {
       invalidateSync();
       resyncing = true;
       setRealtimeUiState("syncing");
-      setStatus(reason);
+      report(reason);
       void sync(generation, 0);
     }
 
@@ -101,11 +107,11 @@ export function useLiveConnection(options: LiveConnectionOptions) {
         }
         resyncing = false;
         setRealtimeUiState("connected");
-        setStatus("Realtime connected and synced");
+        report("Realtime connected and synced");
       } catch (error) {
         if (cancelled || generation !== run) return;
         const delay = realtimeReconnectDelayMs(attempt);
-        setStatus(`Realtime refresh failed: ${errorMessage(error)}. Retrying in ${formatDuration(delay)}.`);
+        report(`Realtime refresh failed: ${errorMessage(error)}. Retrying in ${formatDuration(delay)}.`);
         retryTimer = window.setTimeout(() => void sync(run, attempt + 1), delay);
       }
     }
@@ -133,7 +139,7 @@ export function useLiveConnection(options: LiveConnectionOptions) {
         presentation.disconnect();
         tableSignals.disconnect();
         invalidateSync();
-        setStatus("Realtime unavailable - reconnecting");
+        report("Realtime unavailable - reconnecting");
       },
     });
     return () => {

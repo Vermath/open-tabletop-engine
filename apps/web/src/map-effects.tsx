@@ -81,7 +81,11 @@ function CastTarget({ table, board, aim }: { table: TableSignals; board: Board; 
     return () => {
       window.removeEventListener("keydown", cancel, true);
       if (element === document.activeElement && opener instanceof HTMLElement) opener.focus({ preventScroll: true });
-      if (table.state().aim === aim) table.aim();
+      // A StrictMode effect replay and an actual scene exit both run cleanup.
+      // Only a real exit detaches the aiming surface.
+      queueMicrotask(() => {
+        if (!element?.isConnected && table.state().aim === aim) table.aim();
+      });
     };
   }, [table, aim]);
   function cast(to: VisionPoint) {
@@ -90,6 +94,7 @@ function CastTarget({ table, board, aim }: { table: TableSignals; board: Board; 
   function keyDown(event: KeyboardEvent) {
     event.stopPropagation();
     const step = event.shiftKey ? 1 : Math.max(1, board.gridSize / 2);
+    if ((event.key === "Enter" || event.key === " ") && event.repeat) { event.preventDefault(); return; }
     if (event.key === "Enter") cast(target);
     else if (event.key === " ") setSource(source ? undefined : target);
     else if (event.key === "ArrowLeft") setTarget({ ...target, x: Math.max(0, target.x - step) });
