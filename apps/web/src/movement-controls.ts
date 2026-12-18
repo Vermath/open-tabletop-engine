@@ -1,4 +1,4 @@
-import type { Actor, Scene, Token, TokenLayer, VisionPoint, VisionSnapshot } from "@open-tabletop/core";
+import { MAX_MOVEMENT_GROUP, type Actor, type Scene, type Token, type TokenLayer, type VisionPoint, type VisionSnapshot } from "@open-tabletop/core";
 
 interface BoardAccess {
   boardCurrentUserId: string;
@@ -21,7 +21,14 @@ export function planningSeat(board: BoardAccess, token?: Token): "manager" | "pl
   if (board.canResizeToken || board.canUpdateAnnotations) return "manager";
   const id = board.boardCurrentUserId;
   if (token.hidden || token.layer === "gm" || board.vision?.sceneId !== board.scene.id || board.vision.userId !== id) return;
+  if (board.vision.visibleTokens && !board.vision.visibleTokens.some((piece) => piece.id === token.id)) return;
   if (token.ownerUserIds?.includes(id) || (token.actorId && board.actors.some((actor) => actor.id === token.actorId && actor.ownerUserId === id))) return "player";
+}
+
+/** Never silently omit a locked, missing or unowned selection member. */
+export function planningSelection(board: BoardAccess, ids: string[], pieces: Map<string, Token>): string[] | undefined {
+  if (!ids.length || ids.length > MAX_MOVEMENT_GROUP || !ids.every((id) => planningSeat(board, pieces.get(id)))) return;
+  return ids;
 }
 
 /** The budget is a per-move ruling. Use the sheet's effective speed when

@@ -1,4 +1,4 @@
-import { gridMetrics, isProjectedGrid, type MovementRange, type MovementRoute, type Scene, type Token, type VisionPoint } from "@open-tabletop/core";
+import { gridMetrics, isProjectedGrid, type FollowerRoute, type MovementRange, type MovementRoute, type Scene, type Token, type VisionPoint } from "@open-tabletop/core";
 import { useId, useMemo } from "react";
 import { projectedCellCorners } from "./projected-grid.js";
 
@@ -30,9 +30,10 @@ interface PreviewProps {
   via: VisionPoint[];
   budget: number;
   chosen: boolean;
+  followers?: FollowerRoute[];
 }
 
-export function MovementRangePaint({ scene, token, field, route, via, cursor, budget, chosen }: PreviewProps) {
+export function MovementRangePaint({ scene, token, field, route, via, cursor, budget, chosen, followers = [] }: PreviewProps) {
   const bands = useMemo(() => movementBands(field, budget), [field, budget]);
   const stripes = "terrain-" + useId().replace(/:/g, "");
   const points = (route ?? field.prefix).points;
@@ -48,6 +49,11 @@ export function MovementRangePaint({ scene, token, field, route, via, cursor, bu
     <path className="movement-band" d={bands.walk} />
     {bands.dash && <path className="movement-band dash" d={bands.dash} />}
     {bands.difficult && <path d={bands.difficult} fill={"url(#" + stripes + ")"} opacity=".6" />}
+    {followers.map(({ token: piece, route: path }) => path && path.points.length > 1 && <g className="movement-route movement-follower"
+      key={piece.id} data-selected={chosen}>
+      <polyline points={path.points.map(({ x, y }) => px(x) + "," + px(y)).join(" ")}
+        stroke="var(--teal)" strokeWidth={2.5} strokeDasharray="5 4" />
+    </g>)}
     {points.length > 1 && <g className="movement-route" data-selected={chosen}>
       <polyline points={line} stroke="var(--color-black)" strokeOpacity=".78" strokeWidth={5} />
       <polyline points={line} stroke="var(--paper)" strokeWidth={2.75} />
@@ -57,7 +63,17 @@ export function MovementRangePaint({ scene, token, field, route, via, cursor, bu
       <circle r={r * .48} stroke="var(--color-black)" fill="var(--brass)" />
       <text fill="var(--color-black)" textAnchor="middle" dominantBaseline="central" fontSize={r * .65} fontWeight="bold">{index + 1}</text>
     </g>)}
-    {route && <g className="movement-endpoint" transform={"translate(" + end.x + " " + end.y + ")"}>
+    {route && followers.length > 0 && [{ token, route }, ...followers].map(({ token: piece, route: path }, index) => {
+      if (!path) return null;
+      const point = path.points.at(-1)!;
+      const size = .45 * Math.min(piece.width, piece.height);
+      return <g key={piece.id} className="movement-group-end" transform={`translate(${point.x} ${point.y})`}>
+        <ellipse rx={piece.width * .45} ry={piece.height * .45} fill={index ? "var(--teal)" : "var(--brass)"}
+          stroke="var(--color-black)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+        <text fill="var(--color-black)" fontSize={size} fontWeight="bold" textAnchor="middle" dominantBaseline="central">{index + 1}</text>
+      </g>;
+    })}
+    {route && !followers.length && <g className="movement-endpoint" transform={"translate(" + end.x + " " + end.y + ")"}>
       <ellipse rx={token.width * .45} ry={token.height * .45} strokeWidth={2.5} />
       <circle r={r * .15} />
     </g>}

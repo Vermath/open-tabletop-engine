@@ -9,6 +9,7 @@ export * from "./foundry-world.js";
 export * from "./ids.js";
 export * from "./map-ambience.js";
 export * from "./movement-geometry.js";
+export * from "./movement-group.js";
 export * from "./movement-planner.js";
 export * from "./permissions.js";
 export * from "./proposals.js";

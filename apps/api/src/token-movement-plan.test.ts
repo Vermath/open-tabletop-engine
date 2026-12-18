@@ -1,5 +1,5 @@
 import {
-  createTimestamped, movementRange, seedState, type Scene, type Token, type TokenMoveBatchRequest,
+  createTimestamped, followerRanges, followerRoutes, movementRange, seedState, type MovementGroupMode, type Scene, type Token, type TokenMoveBatchRequest,
   type TokenMoveBatchResult, type TokenMovementPlan, type VisionPoint,
 } from "@open-tabletop/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -50,6 +50,112 @@ async function post(payload: object, user = player, key: string = crypto.randomU
   token = store.state.tokens[0]!;
   return response;
 }
+
+function prepareMarch(mode: MovementGroupMode) {
+  const follower = { ...token, id: "companion", actorId: undefined, y: 150, name: "Companion" };
+  store.state.tokens.push(follower);
+  store.save();
+  store.flush();
+  const input = prepare();
+  const outer = movementRange(scene, token, input.movementPlan).routeTo(target)!;
+  const fields = followerRanges(scene, [follower], 30, false);
+  const path = followerRoutes(scene, token, outer, mode, fields)[0]!.route!;
+  const landing = path.points.at(-1)!;
+  const group = { mode, leaderTokenId: token.id, followers: [{ tokenId: follower.id, route: path.points, cost: path.cost }] };
+  return {
+    ...input,
+    changes: [{ tokenId: follower.id, expectedUpdatedAt: follower.updatedAt,
+      x: landing.x - follower.width / 2, y: landing.y - follower.height / 2 }, ...input.changes],
+    movementPlan: { ...input.movementPlan, group },
+  };
+}
+
+describe("reviewed marching order", () => {
+  it.each(["formation", "single-file"] as const)("replays each %s route, commits once and undoes the batch without relying on changes order", async (mode) => {
+    const command = prepareMarch(mode);
+    const key = crypto.randomUUID();
+    const result = await post(command, player, key);
+    expect(result.statusCode, result.body).toBe(200);
+    const { undo, movedAt } = result.json<TokenMoveBatchResult>();
+    expect(store.state.tokens[0]).toMatchObject({ x: 200, y: 100, updatedAt: movedAt });
+    expect(store.state.tokens[1]).toMatchObject(mode === "formation" ?
+      { x: 200, y: 150, updatedAt: movedAt } : { x: 150, y: 100, updatedAt: movedAt });
+    expect((await post(command, player, key)).json()).toEqual(result.json());
+    const records = store.state.auditLogs.filter((item) => item.action === "token.move.batch");
+    expect(records).toHaveLength(1);
+    expect(records[0]?.after).toMatchObject({ movementPlan: command.movementPlan });
+    expect(result.body).not.toContain("movementPlan");
+    expect((await post(undo)).statusCode).toBe(200);
+    expect(store.state.tokens).toMatchObject([{ x: 50, y: 100 }, { x: 50, y: 150 }]);
+    expect((await post(undo)).statusCode).toBe(409);
+  });
+
+  it("rejects an extra, omitted, duplicated, malformed or reshuffled destination without moving the leader", async () => {
+    const input = prepareMarch("formation");
+    const { group } = input.movementPlan;
+    const follower = group.followers[0]!;
+    const invalid: object[] = [
+      { ...input, changes: [input.changes[0]] },
+      { ...input, changes: [{ ...input.changes[0], x: 150 }, input.changes[1]] },
+      ...[{}, { ...group, mode: "single-file" }, { ...group, mode: "unknown" }, { ...group, leaderTokenId: "missing" },
+        { ...group, followers: [] }, { ...group, followers: Array(6).fill(follower) }, { ...group, followers: [follower, follower] },
+        ...[{ cost: 1 }, { tokenId: token.id }, { tokenId: "unused" }, { route: [follower.route[0]] },
+          { route: [follower.route[0], follower.route.at(-1)] }, { extra: true }, { reviewedReactions: ["guess"] },
+        ].map((change) => ({ ...group, followers: [{ ...follower, ...change }] })),
+      ].map((group) => ({ ...input, movementPlan: { ...input.movementPlan, group } })),
+    ];
+    for (const payload of invalid) expect((await post(payload)).statusCode, JSON.stringify(payload)).toBe(400);
+    expect(store.state.tokens.map(({ x }) => x)).toEqual([50, 50]);
+    expect(store.state.auditLogs.filter((item) => item.action === "token.move.batch")).toHaveLength(0);
+  });
+
+  it("checks ownership and visibility of every member, including stale locks, doors, fog and concealed barriers", async () => {
+    const command = prepareMarch("formation");
+    const member = () => store.state.tokens[1]!;
+    member().locked = true;
+    expect((await post(command)).statusCode).toBe(403);
+    expect((await post(command, gm)).statusCode).toBe(400);
+    member().locked = false;
+    member().ownerUserIds = [];
+    expect((await post(command)).statusCode).toBe(403);
+    member().ownerUserIds = [player];
+    member().hidden = true;
+    expect((await post(command)).statusCode).toBe(404);
+    member().hidden = false;
+    member().updatedAt = "2024-03-01T00:00:00.000Z";
+    expect((await post(command)).statusCode).toBe(409);
+    member().updatedAt = command.changes[0]!.expectedUpdatedAt;
+    scene.fog = [{ id: "hidden-zone", x: 101, y: 175, radius: 3, hidden: false, mode: "hide" }];
+    const fog = await post(command);
+    expect(fog.statusCode).toBe(400);
+    expect(fog.body).not.toContain("hidden-zone");
+    scene.fog = [];
+    scene.walls = [{ id: "secret-seam", kind: "door", x1: 150, x2: 150, y1: 150, y2: scene.height,
+      blocksMovement: true, blocksVision: true, concealed: true, open: false }];
+    const door = await post(command);
+    expect(door.statusCode).toBe(400);
+    expect(door.body).toBe(fog.body);
+    expect(store.state.tokens.map(({ x }) => x)).toEqual([50, 50]);
+    Object.assign(scene.walls[0]!, { open: true, concealed: false });
+    expect((await post(command)).statusCode).toBe(200);
+  });
+
+  it("checks follower reactions against visible foes only and omits their identities from audit output", async () => {
+    const command: TokenMoveBatchRequest = prepareMarch("formation");
+    const enemy = { ...token, id: "follower-threat", actorId: undefined, ownerUserIds: [], y: 200, disposition: "hostile" as const };
+    store.state.tokens.push(enemy, { ...enemy, id: "hidden-threat", hidden: true });
+    store.state.combats.push(createTimestamped("combat", { campaignId: scene.campaignId, active: true, round: 1, turnIndex: 0, combatants: [] }));
+    const missing = await post(command);
+    expect(missing.statusCode).toBe(400);
+    expect(missing.body).toContain("opportunity");
+    expect(missing.body).not.toContain("hidden-threat");
+    command.movementPlan!.group!.followers[0]!.reviewedReactions = [enemy.id];
+    const reviewed = await post(command);
+    expect(reviewed.statusCode, reviewed.body).toBe(200);
+    expect(JSON.stringify(store.state.auditLogs.at(-1)?.after)).not.toContain(enemy.id);
+    expect(store.state.combats[0]).toMatchObject({ round: 1, turnIndex: 0 });
+  });
+});
 
 describe("reviewed movement", () => {
   it("commits the checked wall detour once, records the route and returns an exact guarded inverse", async () => {

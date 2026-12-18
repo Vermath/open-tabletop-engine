@@ -18,6 +18,19 @@ Tap a destination in the highlighted range. On touch screens and at overview sca
 
 On a keyboard, focus the map destination and use the arrow keys. Page Up and Page Down move along the third axis of a hex grid. Space adds a waypoint and Enter confirms a selected destination. Tab reaches the budget, Dash, waypoint, reaction and confirmation controls. Press Escape to cancel.
 
+## Move a group
+
+Select a leader, then Shift-click up to five more pieces and choose **Plan group move**. On a phone, choose **Find token**, use **Plan** beside the leader, then add each **Follower** in order. The pieces must be unlocked, on the same layer and yours to move. Tap a follower's name to make them the leader or remove them with the cross. Changing the group starts a fresh plan.
+
+The highlighted area shows the leader's range. Each piece gets the same budget, initially the slowest speed in the group. Pick a destination and check the numbered landings, dashed follower paths and individual costs.
+
+- **Keep shape** moves the group to the same relative positions, snapped to the map. Each member can take a different path around obstacles.
+- **Single file** puts followers along the leader's trail. For a short move, the line extends back through the group's previous positions. A piece already in its slot shows **Hold**.
+
+For example, if one follower can't fit through a narrow gate within budget, try **Single file**. Waypoints guide the leader. Each follower finds an affordable path to its own landing. The group can cross paths but must finish in separate slots. Other occupants remain a table ruling.
+
+Review any visible reactions for each piece and choose **Confirm group move**. If a route is unavailable or another player has moved a piece, the group stays put. **Undo move** returns everyone together. Spend actions and resolve timing with the GM as usual.
+
 ## Reading the cost
 
 On a square grid, each ordinary straight step costs 5 feet. A diagonal costs about 7.07 feet. A 10-foot stretch with its middle 4 feet in deep mud costs 14 feet. Overlapping patches of mud count once. The planner and ruler use the same measurements. The budget check uses the full distance before rounding the display.
@@ -32,7 +45,7 @@ Other pieces can share a space. The table decides occupancy, reach, special move
 
 ## Integrations
 
-Send a single-token command through `moveTokens(sceneId, input, idempotencyKey)` or `POST /api/v1/scenes/{sceneId}/tokens/move`. Include `Idempotency-Key` for the entire command. To check a plan, send the scene and token revisions you reviewed, the final top-left position and a `movementPlan`. The route and waypoints use token centres in scene pixels. A one-cell move of a 50-pixel token can look like this.
+Send a move through `moveTokens(sceneId, input, idempotencyKey)` or `POST /api/v1/scenes/{sceneId}/tokens/move`. Include `Idempotency-Key` for the entire command. To check a plan, send the scene and token revisions you reviewed, each final top-left position and a `movementPlan`. The route and waypoints use token centres in scene pixels. A one-cell move of a 50-pixel token can look like this.
 
 ```json
 {
@@ -51,5 +64,7 @@ Send a single-token command through `moveTokens(sceneId, input, idempotencyKey)`
 ```
 
 The core helper `movementRange(scene, token, { budget, dash, via }, vision).routeTo(destination)` returns the reviewed points and cost. Use the seat's current vision. Only a GM entitled to see all hidden pieces may omit it. During combat, include the visible opponent IDs from `movementReactions` in `reviewedReactions` after review. The host rebuilds the route and rejects changed costs, invalid paths, unseen segments, stale revisions and mismatched reviews. The base budget can be up to 300 feet or 10,000 scene pixels. A route can contain up to 256 points.
+
+For a group, add `movementPlan.group` with `mode` set to `formation` or `single-file`, the `leaderTokenId`, and one to five `followers` in marching order. The leader uses the main plan. Compute the other routes with `followerRanges(scene, tokens, budget, dash, vision)` and `followerRoutes(scene, leader, route, mode, ranges)`. Each follower sends `tokenId`, `route`, `cost` and any `reviewedReactions`. A stationary follower sends just the starting point and a zero cost. Include exactly the same pieces in `changes`, in any order. The server uses the sight of the requesting seat before any piece moves.
 
 For a retry, reuse the original body and key. For undo, send the response's `undo` object to the same endpoint with a fresh key. Keep the returned revisions intact. A redo should include the original plan so the host checks it again.

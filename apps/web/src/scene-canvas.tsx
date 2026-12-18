@@ -44,7 +44,7 @@ import { useMapMemory } from "./scene-memory-view.js";
 import { anchorScrollDelta, exceedsPanThreshold, scrollKeepingViewCentre, createMapTouches, wheelEventZoomsMap, wheelZoomFactor, zoomAnchorAt, type ViewportPoint, type ZoomAnchor } from "./map-viewport-gestures.js";
 import { TokenContextMenu, tokenContextMenuActions } from "./token-context-menu.js";
 import { DeferredPanel, LazyMovementPlanner } from "./deferred-panels.js";
-import { planningSeat } from "./movement-controls.js";
+import { planningSeat, planningSelection } from "./movement-controls.js";
 import { finderZoom, raiseStackedPiece, TokenFinder } from "./token-finder.js";
 import { BoardActions, useBoardDisclosure } from "./board-actions.js";
 import { Footprints } from "lucide-react";
@@ -329,7 +329,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const [viewportSize, setViewportSize] = useState<SceneViewportSize>({ width: 960, height: 640 });
   const previousSceneTokensRef = useRef<Token[]>([]);
   const tokenMoveSeqRef = useRef(0);
-  const [planner, planFor] = useState<string>();
+  const [plannedIds, setPlannedIds] = useState<string[]>([]);
+  const planner = plannedIds[0];
+  const planFor = useCallback((id?: string) => setPlannedIds(id ? [id] : []), []);
   const [tokenMoveDistances, setTokenMoveDistances] = useState<Record<string, { distancePx: number; seq: number }>>({});
   const tokens = useMemo(() => props.tokens.filter((token) => token.sceneId === props.scene.id), [props.tokens, props.scene.id]);
   const activeLayerTokenIds = useMemo(() => new Set(tokens.filter((token) => tokenLayer(token) === props.activeTokenLayer).map((token) => token.id)), [tokens, props.activeTokenLayer]);
@@ -496,13 +498,13 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       for (const movement of movements) {
         // The planner displays the actual route cost. A straight-line
         // measurement here would contradict a detour or difficult terrain.
-        if (movement.tokenId === planner) { delete next[movement.tokenId]; continue; }
+        if (plannedIds.includes(movement.tokenId)) { delete next[movement.tokenId]; continue; }
         tokenMoveSeqRef.current += 1;
         next[movement.tokenId] = { distancePx: gridPathLength(props.scene, movement.from, movement.to), seq: tokenMoveSeqRef.current };
       }
       return next;
     });
-  }, [orderedTokens, props.scene.gridSize, props.scene.gridType, props.scene.gridOrigin, planner]);
+  }, [orderedTokens, props.scene.gridSize, props.scene.gridType, props.scene.gridOrigin, plannedIds]);
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -782,14 +784,18 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const menuPosition = tokenMenu ?? (tokenMenuPresence.mounted && departingMenu.current?.scope === menuScope ? departingMenu.current.position : undefined);
   const tokenMenuToken = menuPosition ? boardTokenById.get(menuPosition.tokenId) : undefined;
   const menuLamp = !props.readOnly && !props.visionPreviewLabel && lampAccess(props, tokenMenuToken, props.boardCurrentUserId, props.actors);
-  const closePlanner = useCallback(() => planFor(undefined), []);
+  const closePlanner = useCallback(() => planFor(undefined), [planFor]);
   const plannerToken = planner ? boardTokenById.get(planner) : undefined;
   const planningEnabled = !calibrationActive && !props.annotationTool && !props.fogBrushMode && !tokenMotion;
-  const selectedMover = planningEnabled && props.selectedTokenIds.length === 1 && planningSeat(props, selectedViewportToken) ? selectedViewportToken : undefined;
+  const selectedMovers = planningEnabled && planningSelection(props, props.selectedTokenIds, boardTokenById);
+  const planLabel = selectedMovers && selectedMovers.length > 1 ? "Plan group move" : "Plan move";
   const plannerRole = planningEnabled && planningSeat(props, plannerToken);
+  const eligibleMovers = useMemo(() => plannerRole ? orderedActiveLayerTokens.filter((piece) => planningSeat(props, piece)) : [],
+    [plannerRole, orderedActiveLayerTokens, props.actors, props.boardCurrentUserId, vision]);
+  useEffect(() => { if (planner && !plannerRole) closePlanner(); }, [planner, plannerRole, closePlanner]);
   const canFind = planningEnabled && !props.visionPreviewLabel && orderedActiveLayerTokens.length > 0;
 
-  const actionCount = [memory.button, selectedMover, canFind, props.onSavePin, props.onSaveForeground,
+  const actionCount = [memory.button, selectedMovers, canFind, props.onSavePin, props.onSaveForeground,
     props.onLevelCommand && props.levelScenes].filter(Boolean).length;
   const hasBoardPrompt = doors.button || (props.onLevelCommand && vision?.levelOffers?.length);
 
@@ -1721,9 +1727,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       )}
     </div>
     {plannerRole && plannerToken && boardRef.current && <DeferredPanel label="movement planner">
-      <LazyMovementPlanner key={menuScope + ":" + plannerToken.id} board={boardRef.current} scene={props.scene} token={plannerToken}
-        userId={props.boardCurrentUserId}
-        actor={props.actors.find((actor) => actor.id === plannerToken.actorId)} tokens={tokens}
+      <LazyMovementPlanner key={menuScope} board={boardRef.current} scene={props.scene}
+        userId={props.boardCurrentUserId} actors={actorById} tokens={tokens}
+        order={plannedIds} setOrder={setPlannedIds} eligible={eligibleMovers}
         vision={plannerRole === "player" ? vision : undefined} combatActive={props.combatActive}
         smallCells={props.scene.gridType === "gridless" || props.scene.gridSize / drawingPixel < 32}
         arrowDelta={boardArrowDelta} onPersist={props.onTokenMovePersist} onClose={closePlanner} />
@@ -1740,8 +1746,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       {memory.button}
       {canFind && <TokenFinder key={menuScope + ":" + props.activeTokenLayer} seat={props} tokens={orderedActiveLayerTokens}
         selectedId={props.selectedTokenId} pixel={drawingPixel} onChoose={findToken} />}
-      {selectedMover && <button className="ghost-button movement-launch" type="button" aria-label="Plan move" title={"Plan move for " + selectedMover.name}
-        onClick={() => planFor(selectedMover.id)}><Footprints size={16} aria-hidden="true" /><span>Plan move</span></button>}
+      {selectedMovers && <button className="ghost-button movement-launch" type="button" aria-label={planLabel}
+        title={selectedMovers.length > 1 ? "Plan routes together for " + selectedMovers.length + " pieces" : "Plan move for " + selectedViewportToken?.name}
+        onClick={() => setPlannedIds(selectedMovers)}><Footprints size={16} aria-hidden="true" /><span>{planLabel}</span></button>}
     </BoardActions>}
     <ForegroundMessages key={props.scene.id + props.boardCurrentUserId} entries={vision?.foreground?.entries} readOnly={Boolean(props.readOnly)} />
   </>);

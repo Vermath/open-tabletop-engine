@@ -16,7 +16,7 @@ import { isIP, type LookupFunction } from "node:net";
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import { Script, createContext, type Context } from "node:vm";
 import { Worker } from "node:worker_threads";
-import { isTokenMovementPlan } from "./token-movement-plan.js";
+import { isTokenMovementPlan, planMatchesMovers } from "./token-movement-plan.js";
 import type {
   PermissionName,
   ProposalChange,
@@ -1150,7 +1150,7 @@ function normalizePluginBridgeRequests(value: unknown): PluginBridgeRequest[] {
         return { tokenId, x: change.x, y: change.y, expectedUpdatedAt };
       });
       const { movementPlan } = request.input;
-      if (movementPlan !== undefined && (!isTokenMovementPlan(movementPlan) || changes.length !== 1)) {
+      if (movementPlan !== undefined && (!isTokenMovementPlan(movementPlan) || !planMatchesMovers(movementPlan, tokenIds))) {
         throw new Error(`Plugin bridge request ${requestId} has an invalid movement plan`);
       }
       return {

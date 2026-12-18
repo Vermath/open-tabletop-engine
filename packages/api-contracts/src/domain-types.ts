@@ -1058,6 +1058,13 @@ export interface TokenMovementPlan {
   route: VisionPoint[];
   cost: number;
   reviewedReactions?: ID[];
+  /** A group uses one allowance per piece. The outer route belongs to the
+   * leader. Followers are ordered independently of the batch destinations. */
+  group?: {
+    mode: "formation" | "single-file";
+    leaderTokenId: ID;
+    followers: Array<{ tokenId: ID; route: VisionPoint[]; cost: number; reviewedReactions?: ID[] }>;
+  };
 }
 
 /** All entries are validated before any token is moved. */

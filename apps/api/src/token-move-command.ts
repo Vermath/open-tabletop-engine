@@ -126,8 +126,8 @@ export function prepareTokenMoveBatchCommand(input: {
 
   let checkedPlan: PreparedTokenMoveBatchCommand["checkedPlan"];
   if (request.movementPlan !== undefined) {
-    if (changes.length !== 1 || !input.movementContext) return badRequest("A movement plan must move one token on the current map.");
-    const review = validateTokenMovementPlan(input.scene, changes[0]!, request.movementPlan, input.movementContext);
+    if (!input.movementContext) return badRequest("A movement plan needs the current map and visibility.");
+    const review = validateTokenMovementPlan(input.scene, changes, request.movementPlan, input.movementContext);
     if ("error" in review) return badRequest(review.error);
     checkedPlan = review.checked;
   }

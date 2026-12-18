@@ -126,11 +126,11 @@ export function useBoardHistory(options: BoardHistoryOptions) {
   // Update only the adjacent plan at the exact position just confirmed.
   function advanceMoveRevision(adjacent: BoardAction | undefined, restored: Token, direction: BoardHistoryDirection) {
     if (adjacent?.kind !== "tokens.move" || adjacent.reviewed?.sceneId !== restored.sceneId) return;
-    const previous = adjacent.changes[0]!;
+    const previous = adjacent.changes.find((change) => restored.id === change.tokenId);
+    const inverse = adjacent.reviewed.next.changes.find((change) => restored.id === change.tokenId);
+    if (!previous || !inverse) return;
     const point = direction === "undo" ? previous.after : previous.before;
-    if (restored.id === previous.tokenId && restored.x === point.x && restored.y === point.y) {
-      adjacent.reviewed.next.changes[0]!.expectedUpdatedAt = restored.updatedAt;
-    }
+    if (restored.x === point.x && restored.y === point.y) inverse.expectedUpdatedAt = restored.updatedAt;
   }
 
   async function changeBoardHistory(direction: BoardHistoryDirection, expected?: BoardAction) {
@@ -167,7 +167,7 @@ export function useBoardHistory(options: BoardHistoryOptions) {
         action.reviewed.next = result.undo;
         selectCanvasTokens(result.tokens.map((token) => token.id));
         setStatus(boardHistoryStatus(action, direction));
-        advanceMoveRevision(from.current.at(-2), result.tokens[0]!, direction);
+        for (const restored of result.tokens) advanceMoveRevision(from.current.at(-2), restored, direction);
       } finally { replaying.current = false; }
     } else {
       applyLocalBoardHistory(action, direction);

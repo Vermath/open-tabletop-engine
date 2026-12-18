@@ -392,7 +392,7 @@ export interface PluginTokenMoveBatchEntry {
 export interface PluginTokenMoveBatchRequest {
   expectedSceneUpdatedAt: string;
   changes: PluginTokenMoveBatchEntry[];
-  /** Request host-side route checking for one token, using the triggering seat's vision. */
+  /** Request host-side route checking using the triggering seat's vision. */
   movementPlan?: {
     budget: number;
     dash: boolean;
@@ -400,6 +400,11 @@ export interface PluginTokenMoveBatchRequest {
     route: Array<{ x: number; y: number }>;
     cost: number;
     reviewedReactions?: string[];
+    group?: {
+      mode: "formation" | "single-file";
+      leaderTokenId: string;
+      followers: Array<{ tokenId: string; route: Array<{ x: number; y: number }>; cost: number; reviewedReactions?: string[] }>;
+    };
   };
 }
 

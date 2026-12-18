@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
+import { reviewedChanges } from "./movement-party.js";
 import { tokenFaceState } from "./token-face-state.js";
 import { useBoardHistory } from "./use-board-history.js";
 import { useBoardSync, type BoardSync } from "./use-board-sync.js";
@@ -137,6 +138,38 @@ describe("board history and synchronization", () => {
     await history.redo();
     expect(post.mock.calls[2]?.[1]).toEqual({ ...redo, movementPlan });
     expect(history.shortcuts(true)).toMatchObject({ undoCount: 1, redoCount: 0 });
+  });
+
+  it("refreshes every adjacent revision by token ID across two group moves, undo twice and redo twice", async () => {
+    const { history, scene, tokens } = tabletop();
+    const revision = (step: number) => new Date(Date.parse(timestamp) + step * 1000).toISOString();
+    const at = (x: number, step: number) => tokens.map((token, index) => ({
+      ...token, x, y: index * 50, updatedAt: revision(step),
+    }));
+    const plan = (x: number, step: number) => reviewedChanges(scene.updatedAt,
+      at(x, step).map((token) => ({
+        token, points: [25, 75].map((offset) => ({ x: x + offset, y: token.y + 25 })), cost: 5, reactions: [],
+      })), "formation", { budget: 30, dash: false, via: [] });
+    const request = (x: number, step: number) => ({
+      expectedSceneUpdatedAt: scene.updatedAt,
+      changes: at(x, step).reverse().map(({ id, x, y, updatedAt }) => ({ tokenId: id, x, y, expectedUpdatedAt: updatedAt })),
+    });
+    const post = vi.spyOn(api, "apiPost");
+    let origin = 0;
+    [50, 100, 50, 0, 50, 100].forEach((x, index) => {
+      const step = index + 1;
+      post.mockResolvedValueOnce({ tokens: at(x, step).reverse(), movedAt: revision(step), undo: request(origin, step) });
+      origin = x;
+    });
+    await history.persistSceneCanvasTokenMove(plan(0, 0));
+    await history.persistSceneCanvasTokenMove(plan(50, 1));
+    await history.undo();
+    await history.undo();
+    expect(post.mock.calls[3]?.[1]).toEqual(request(0, 3));
+    await history.redo();
+    await history.redo();
+    expect(post.mock.calls[5]?.[1]).toEqual({ ...request(100, 5), movementPlan: plan(50, 5)[0]!.review!.movementPlan });
+    expect(history.shortcuts(true)).toMatchObject({ undoCount: 2, redoCount: 0 });
   });
 
   it("keeps an unconfirmed planned undo off the redo stack and refuses to undo a different action", async () => {

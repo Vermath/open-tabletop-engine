@@ -1,7 +1,8 @@
-import { movementRange, seedState, type Scene, type Token } from "@open-tabletop/core";
+import { followerRanges, followerRoutes, movementRange, seedState, type Scene, type Token } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { initialMovementBudget, planningSeat } from "./movement-controls.js";
+import { initialMovementBudget, planningSeat, planningSelection } from "./movement-controls.js";
+import { AddFollower, PartyChoices, followerProblem, reviewedChanges } from "./movement-party.js";
 import { routeKeyframes } from "./movement-feedback.js";
 import { MovementRangePaint, movementBands } from "./movement-range-paint.js";
 import { tokenContextMenuActions } from "./token-context-menu.js";
@@ -48,6 +49,53 @@ describe("movement controls", () => {
     expect(initialMovementBudget(scene, token, { ...actor, data: { speed: "25", effectiveSpeed: 0 } })).toBe(0);
     expect(initialMovementBudget(scene, token, { ...actor, data: { speed: { walk: 35 } } })).toBe(35);
     expect(initialMovementBudget({ ...scene, gridType: "gridless" }, token, actor)).toBe(300);
+  });
+
+  it("keeps marching order explicit and rejects missing, hidden or locked group members", () => {
+    const ally = { ...token, id: "ally", name: "Scout", y: 350 };
+    const all = new Map([token, ally].map((piece) => [piece.id, piece]));
+    const order = [...all.keys()];
+    expect(planningSelection(seat, order, all)).toEqual(order);
+    expect(planningSelection(seat, order.concat("gone"), all)).toBeUndefined();
+    expect(planningSelection({ ...seat, vision: { ...seat.vision, visibleTokens: [token] } }, order, all)).toBeUndefined();
+    for (const change of [{ locked: true }, { hidden: true }, { actorId: "other" }]) {
+      all.set(ally.id, { ...ally, ...change });
+      expect(planningSelection(seat, order, all)).toBeUndefined();
+    }
+  });
+
+  it("labels the matching landing and cost for a companion and constructs a single reviewed command", () => {
+    const ally = { ...token, id: "ally", name: "Scout", y: 350 };
+    const members = [token, ally];
+    const order = members.map((piece) => piece.id);
+    const settings = { budget: 20, dash: false, via: [] };
+    const field = movementRange(scene, token, settings);
+    const route = field.routeTo({ x: 425, y: 325 })!;
+    const followers = followerRoutes(scene, token, route, "single-file", followerRanges(scene, [ally], 20, false));
+    const html = renderToStaticMarkup(<>
+      <AddFollower eligible={members} order={[token.id]} setOrder={vi.fn()} busy={false} />
+      <PartyChoices eligible={members} order={order} setOrder={vi.fn()} busy={false} unit="ft" mode="single-file" setMode={vi.fn()}
+        members={members} followers={followers} />
+      <MovementRangePaint scene={scene} token={token} field={field} route={route} via={[]} budget={settings.budget} chosen followers={followers} />
+    </>);
+    for (const content of ["Add a follower", "Keep shape", "Single file", "7.07 ft", "Lead with Scout", "Remove Scout from group", "movement-follower"]) {
+      expect(html).toContain(content);
+    }
+    expect(html.match(/movement-group-end/g)).toHaveLength(2);
+    expect(followerProblem(followers)).toBe("");
+    expect(followerProblem([{ token: ally, issue: "unavailable" }])).toContain("Scout has no visible route");
+    const first = followers[0]!.route!;
+    const changes = reviewedChanges(scene.updatedAt, [{ token, ...route, reactions: [] },
+      { token: ally, ...first, reactions: [{ ...token, id: "opponent" }] }], "single-file", settings);
+    expect(changes).toMatchObject([
+      { token, position: { x: 400, y: 300 }, review: { expectedSceneUpdatedAt: scene.updatedAt,
+        movementPlan: { ...settings, route: route.points, cost: 10, group: {
+          leaderTokenId: token.id, mode: "single-file",
+          followers: [{ tokenId: ally.id, cost: 7.07, route: first.points, reviewedReactions: ["opponent"] }],
+        } } } },
+      { token: ally, position: { x: 350, y: 300 } },
+    ]);
+    expect(changes[1]?.review).toBeUndefined();
   });
 
   it("offers a plan action only when supplied and retains existing keyboard order", () => {

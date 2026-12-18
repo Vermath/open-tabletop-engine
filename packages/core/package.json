@@ -43,6 +43,8 @@
     "dist/map-ambience.d.ts",
     "dist/movement-geometry.js",
     "dist/movement-geometry.d.ts",
+    "dist/movement-group.js",
+    "dist/movement-group.d.ts",
     "dist/movement-planner.js",
     "dist/movement-planner.d.ts",
     "dist/permissions.js",

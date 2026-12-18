@@ -7171,6 +7171,25 @@ const componentSchemas = {
       route: { type: "array", minItems: 2, maxItems: 256, items: schemaRef("VisionPoint"), description: "Reviewed centre-to-centre route including the origin and destination." },
       cost: { type: "number", minimum: 0, maximum: 20000 },
       reviewedReactions: { type: "array", maxItems: 100, items: idSchema },
+      group: {
+        type: "object", additionalProperties: false, required: ["mode", "leaderTokenId", "followers"],
+        properties: {
+          mode: { type: "string", enum: ["formation", "single-file"] },
+          leaderTokenId: idSchema,
+          followers: {
+            type: "array", minItems: 1, maxItems: 5,
+            items: {
+              type: "object", additionalProperties: false, required: ["tokenId", "route", "cost"],
+              properties: {
+                tokenId: idSchema,
+                route: { type: "array", minItems: 1, maxItems: 256, items: schemaRef("VisionPoint"), description: "One point at the current centre means the follower stays in place." },
+                cost: { type: "number", minimum: 0, maximum: 20000 },
+                reviewedReactions: { type: "array", maxItems: 100, items: idSchema },
+              },
+            },
+          },
+        },
+      },
     },
   },
   TokenMoveBatchRequest: {
@@ -15551,7 +15570,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/scenes/{sceneId}/tokens/move": {
-    description: "Commit one or more revision-guarded token positions. For one unlocked token, supply movementPlan to verify the reviewed route, budget, stops, terrain, obstacles, caller visibility and combat reactions. The returned undo restores all prior positions in one guarded command.",
+    description: "Commit one or more revision-guarded token positions. Supply movementPlan for one unlocked token or movementPlan.group for up to six. The server checks every reviewed route, budget, formation, stop, obstacle, caller visibility and combat reaction. The returned undo restores all prior positions in one guarded command.",
     parameters: [{
       ...idempotencyKeyParameter,
       required: true,
