@@ -139,9 +139,35 @@ test("a GM previews table rules, reviews a trigger and opts into automatic runs 
     await panel.getByRole("tab", { name: "Clocks" }).click();
     await clockAction(page, label, 3);
     await expect(panel.getByRole("meter", { name: label })).toHaveAttribute("aria-valuenow", "3");
-    await button("Advance " + label).click();
+    // Let the automatic rule fire, but hold its new history until a second
+    // clock update has arrived. A stale snapshot must not roll back the clock
+    // or leave the GM without the rule outcome.
+    let held = false;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/v1/campaigns/camp_demo/snapshot*", async (route) => {
+      if (held) return route.continue();
+      const response = await route.fetch();
+      const history = (await response.json()).tableRules?.history;
+      if (history?.some((entry: { name: string; detail: string }) => entry.name === name && entry.detail.includes(automatic))) {
+        held = true;
+        await pending;
+      }
+      await route.fulfill({ response });
+    });
+    const alarm = panel.getByRole("meter", { name: label });
+    try {
+      await button("Advance " + label).click();
+      await expect(alarm).toHaveAttribute("aria-valuenow", "4");
+      await expect.poll(() => held).toBe(true);
+      await clockAction(page, label, 2);
+      await expect(alarm).toHaveAttribute("aria-valuenow", "2");
+    } finally {
+      release();
+    }
     const feedback = panel.getByRole("button", { name: new RegExp("Ran · " + name) });
     await expect(feedback).toBeVisible();
+    await expect(alarm).toHaveAttribute("aria-valuenow", "2");
     await capture("rule-feedback-phone");
     await feedback.click();
     await expect(player.getByText(automatic, { exact: true }).first()).toBeVisible();
