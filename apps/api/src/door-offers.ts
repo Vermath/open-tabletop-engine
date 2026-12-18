@@ -1,20 +1,19 @@
 import {
-  isPathVisibleInSceneVision, movementHitsWall, tokenCenter, wallBlocksMovement, wallBlocksSightFrom,
+  isPathVisibleInSceneVision, movementHitsWall, tokenCenter, validDoorConcealment, wallBlocksMovement, wallBlocksSightFrom,
   type DoorOffer, type DoorPrompt, type Scene, type SceneForegroundTile, type StoredDoorRequest,
   type Token, type VisionPoint, type VisionSnapshot, type Wall,
 } from "@open-tabletop/core";
 import { boardPlayerSeat, isTokenOwnedByUser } from "./board-seat.js";
-import { canCampaign, canReadSceneRecord } from "./campaign-record-access.js";
+import { canReadSceneRecord, doorManager } from "./campaign-record-access.js";
 import { isRecord } from "./route-input.js";
 import { seatFloors } from "./scene-levels.js";
 import type { StateStore } from "./store.js";
 
-export function doorManager(store: StateStore, userId: string, campaignId: string): boolean {
-  return canCampaign(store, userId, campaignId, "scene.update") && canCampaign(store, userId, campaignId, "token.reveal");
-}
+export { doorManager };
 
 export function hasDoorAccess(value: unknown): boolean {
-  return isRecord(value) && Array.isArray(value.walls) && value.walls.some((wall) => isRecord(wall) && wall.playerAccess !== undefined);
+  return isRecord(value) && Array.isArray(value.walls) && value.walls.some((wall) =>
+    isRecord(wall) && (wall.playerAccess !== undefined || wall.concealed !== undefined));
 }
 
 export function withoutDoorActions(vision: VisionSnapshot): VisionSnapshot {
@@ -23,9 +22,10 @@ export function withoutDoorActions(vision: VisionSnapshot): VisionSnapshot {
 }
 
 export function validDoorAccess(walls: readonly Wall[]): boolean {
-  if (!walls.some((wall) => wall.playerAccess !== undefined)) return true;
+  if (!walls.some((wall) => wall.playerAccess !== undefined || wall.concealed !== undefined)) return true;
   const ids = new Set(walls.map((wall) => wall.id));
-  if (ids.size !== walls.length) return false;
+  if (ids.size !== walls.length || !walls.every((wall) => validDoorConcealment(wall) &&
+      (!wall.concealed || (typeof wall.id === "string" && wall.id.trim())))) return false;
   return walls.every((wall) => wall.playerAccess === undefined || (
     ["gm", "ask", "operate"].includes(wall.playerAccess) && (wall.kind === "door" || wall.kind === "window") &&
     typeof wall.id === "string" && !!wall.id.trim() && [wall.x1, wall.x2, wall.y1, wall.y2].every(Number.isFinite) &&
@@ -86,14 +86,14 @@ export function currentDoorRequest(store: StateStore, request: StoredDoorRequest
   const token = store.state.tokens.find((piece) => piece.id === request.tokenId && piece.updatedAt === request.tokenUpdatedAt);
   if (!token || !usableToken(store, request.userId, scene, token)) return;
   const wall = scene.walls.find((row) => row.id === request.wallId);
-  if (!wall || wall.playerAccess !== "ask" || (wall.kind !== "door" && wall.kind !== "window") || !!wall.open === request.open) return;
+  if (!wall || wall.concealed || wall.playerAccess !== "ask" || (wall.kind !== "door" && wall.kind !== "window") || !!wall.open === request.open) return;
   return { scene, token, wall, kind: wall.kind };
 }
 
 export function doorOffers(
   store: StateStore, userId: string, scene: Scene, vision: VisionSnapshot, covered: readonly SceneForegroundTile[],
 ): DoorOffer[] {
-  const doors = scene.walls.filter((wall) => wall.playerAccess === "operate" || wall.playerAccess === "ask");
+  const doors = scene.walls.filter((wall) => !wall.concealed && (wall.playerAccess === "operate" || wall.playerAccess === "ask"));
   if (!doors.length || !onFloor(store, userId, scene) || !boardPlayerSeat(store, userId, scene) || !validDoorAccess(scene.walls)) return [];
   const near: Array<{ distance: number; start: VisionPoint; offer: DoorOffer }> = [];
   for (const token of store.state.tokens) {

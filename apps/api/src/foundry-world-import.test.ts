@@ -124,6 +124,30 @@ describe("Foundry documents in the content import lifecycle", () => {
     expect(store.state.contentImports.length).toBe(before);
   });
 
+  it("preserves secret passages for GMs and requires reveal permission for their import", async () => {
+    const { store, preview, command } = await fixture();
+    const scene = example()[0]!;
+    if (scene.kind !== "scene") throw new Error("Expected map");
+    const door = scene.data.walls[0]!;
+    door.concealed = true;
+    scene.data.tokens = [];
+    store.state.permissionGrants.push(createTimestamped("grant", {
+      campaignId: "camp_demo", subjectType: "user" as const, subjectId: player,
+      permissions: ["campaign.update" as const, "scene.create" as const, "scene.update" as const]
+    }));
+    const denied = await preview([scene], player);
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json().message).toContain("token.reveal");
+    door.blocksMovement = false;
+    expect((await preview([scene])).statusCode).toBe(400);
+    door.blocksMovement = true;
+    const batch = (await preview([scene])).json<ContentImportBatch>();
+    expect((await command(batch, "apply")).statusCode).toBe(200);
+    expect(store.state.scenes.find((map) => map.name === scene.name)?.walls).toMatchObject([
+      { kind: "door", concealed: true, locked: true, open: false, blocksMovement: true, blocksVision: true },
+    ]);
+  });
+
   it("revalidates names and ownership on apply, skips exclusions and refuses a dependent rollback", async () => {
     const { store, preview, command } = await fixture();
     const batch = (await preview(example())).json<ContentImportBatch>();

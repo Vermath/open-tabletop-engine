@@ -59,10 +59,16 @@ export function sceneEditCommands(options: SceneEditOptions) {
     setQuietStatus("Wall deleted");
   }
 
-  async function toggleScenePortal(wall: Scene["walls"][number], toggleLock = false) {
+  async function toggleScenePortal(wall: Scene["walls"][number], toggleLock: boolean | "reveal" = false) {
     if (!selectedScene || !hasPermission("scene.update") || (wall.kind !== "door" && wall.kind !== "window")) return;
-    if (toggleLock ? wall.kind !== "door" : wall.locked) return;
-    const patch = toggleLock ? { locked: !wall.locked } : { open: !wall.open };
+    if (toggleLock === "reveal") {
+      if (localGeometry || !wall.concealed || !hasPermission("token.reveal")) return;
+      if (currentSceneForMutation(selectedScene) !== selectedScene) {
+        options.setStatus("The map changed. Select the secret door again.");
+        return;
+      }
+    } else if (wall.concealed || (toggleLock ? wall.kind !== "door" : wall.locked)) return;
+    const patch = toggleLock === "reveal" ? { concealed: false } : toggleLock ? { locked: !wall.locked } : { open: !wall.open };
     if (localGeometry) {
       localGeometry.commit(selectedScene, { walls: selectedScene.walls.map((item) =>
         item.id === wall.id ? { ...item, ...patch, ...(patch.locked ? { open: false } : {}) } : item) });
@@ -72,7 +78,8 @@ export function sceneEditCommands(options: SceneEditOptions) {
       applySceneToSnapshot(updated);
       void refresh(campaignId, selectedScene.id, { syncStatus: false });
     }
-    setQuietStatus(`${wall.kind === "door" ? "Door" : "Window"} ${toggleLock ? (patch.locked ? "locked" : "unlocked") : (patch.open ? "opened" : "closed")}`);
+    setQuietStatus(toggleLock === "reveal" ? "Door revealed to the table" :
+      `${wall.kind === "door" ? "Door" : "Window"} ${toggleLock ? (patch.locked ? "locked" : "unlocked") : (patch.open ? "opened" : "closed")}`);
   }
 
   async function deleteSceneLight(lightId: string) {

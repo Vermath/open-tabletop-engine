@@ -1,6 +1,7 @@
 import type { LightSource, Wall } from "@open-tabletop/core";
 import { memo } from "react";
 import { safeLightCssColor } from "../light-color.js";
+import { DoorGlyph } from "../board-layers.js";
 import { WallSightArrow } from "../wall-sight-arrow.js";
 import type { Feature, Geometry, Tool } from "./edit.js";
 import { endOf, midpoint, startOf, type Point } from "./placement.js";
@@ -13,7 +14,7 @@ function Line({ wall, unit }: { wall: Wall; unit: number }) {
     <line className="trace-line" {...line} />
     <line className="trace-hit" {...line} />
     {wall.blocksVisionFrom && <WallSightArrow wall={wall} unit={unit} />}
-    {(wall.kind === "door" || wall.kind === "window") &&
+    {wall.concealed ? <DoorGlyph wall={wall} unit={unit} /> : (wall.kind === "door" || wall.kind === "window") &&
       <circle className="geometry-latch" cx={position.x} cy={position.y} r="var(--latch)" />}
   </>;
 }

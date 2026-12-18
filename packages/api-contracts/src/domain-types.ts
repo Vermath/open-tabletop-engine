@@ -629,6 +629,8 @@ export interface Wall {
   open?: boolean;
   /** A locked door stays closed until a scene editor unlocks it. */
   locked?: boolean;
+  /** A GM-only closed door presented as a solid wall until deliberately revealed. */
+  concealed?: boolean;
   playerAccess?: DoorAccess;
 }
 

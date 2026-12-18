@@ -8,6 +8,7 @@ import { BoardLightingLayer, polygonPoints } from "./board-layers.js";
 import { DynamicVisibilityMask } from "./scene-visibility-mask.js";
 import { compassBearing } from "./token-lamp-presets.js";
 import { WallSightArrow } from "./wall-sight-arrow.js";
+import { previewDoorWalls } from "./door-preview.js";
 
 export function sceneSightLayers(scene: Scene, tokens: Token[]) {
   if (exceedsSceneVisionBudget(scene.walls, scene.lights, tokens, scene.id)) return;
@@ -44,11 +45,12 @@ export function previewTokenSight(scene: Scene, token: Token, tokens: Token[], l
   return { seen, vision, sight, covered, lights: [...lights, ...carried], origin };
 }
 
-export function TokenSightPreview({ scene, token, tokens, art, aim }: {
+export function TokenSightPreview({ scene: original, token, tokens, art, aim }: {
   scene: Scene; token: Token; tokens: Token[]; art?: string; aim?(degrees: number): void;
 }) {
   const pattern = "sight-grid-" + useId().replace(/:/g, "");
   const draft = useDeferredValue(token);
+  const scene = useMemo(() => previewDoorWalls(original), [original]);
   const layers = useMemo(() => sceneSightLayers(scene, tokens), [scene, tokens]);
   const preview = useMemo(() => layers && previewTokenSight(scene, draft, tokens, layers), [scene, draft, tokens, layers]);
   if (!preview) return <p role="alert">This view exceeds the map's lighting budget. Try a shorter range.</p>;

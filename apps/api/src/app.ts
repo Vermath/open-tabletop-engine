@@ -506,6 +506,7 @@ import { canManageMemory, configureMemory, memoryForScene, projectMemory, rememb
 import { boardPlayerSeat, isTokenOwnedByUser } from "./board-seat.js";
 import { doorManager, doorOffers, doorPrompts, hasDoorAccess, validDoorAccess, withoutDoorActions } from "./door-offers.js";
 import { interactWithDoor, parseDoorInteraction } from "./door-interaction.js";
+import { projectSecretDoors } from "./secret-doors.js";
 import { canEditLamp, canUseLamp, isLampPatch, lampFrames, lampPatch, visibleLamps, type LampPatch } from "./token-lamp.js";
 import { applyTokenFaceChange, canManageTokenFaces, canRestoreTokenFaces, storeTokenFaces, tokenFaceSetsForUser, validTokenFaces } from "./token-faces.js";
 import { fitsLevelArea, levelOffers, seatFloors } from "./scene-levels.js";
@@ -3296,7 +3297,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const gridFields = normalizeSceneGridFields(request.body);
     if (!gridFields.ok) return badRequest(reply, gridFields.error);
     const userId = currentUserId(store, request.headers);
-    if (request.body.walls?.some((wall) => wall.playerAccess !== undefined)) {
+    if (request.body.walls && hasDoorAccess(request.body)) {
       if (!doorManager(store, userId!, request.params.campaignId)) return forbidden(reply, "Only a GM can set door access.");
       if (!validDoorAccess(request.body.walls)) return badRequest(reply, "Invalid player door access.");
     }
@@ -4077,7 +4078,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
     const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
     if (allowed !== true) return allowed;
-    return sceneRenderingDiagnostics(store, scene);
+    const manager = doorManager(store, currentUserId(store, request.headers)!, campaignId);
+    return sceneRenderingDiagnostics(store, manager ? scene : projectSecretDoors(scene));
   });
 
   app.patch<{ Params: { sceneId: string }; Body: ScenePatchBody }>("/api/v1/scenes/:sceneId", async (request, reply) => {
@@ -4534,7 +4536,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (allowed !== true) return allowed;
     if (scene.walls.length >= MAX_SCENE_WALLS) return badRequest(reply, `Scene walls are limited to ${MAX_SCENE_WALLS}`);
     if (request.body?.interaction !== undefined) return badRequest(reply, "Use an existing door or window.");
-    if (request.body?.playerAccess !== undefined && !doorManager(store, userId, campaignId)) return forbidden(reply, "Only a GM can set door access.");
+    if ((request.body?.playerAccess !== undefined || request.body?.concealed !== undefined) && !doorManager(store, userId, campaignId)) return forbidden(reply, "Only a GM can set door access.");
     const normalized = normalizeWallPatch(request.body ?? {});
     if ("error" in normalized) return badRequest(reply, normalized.error);
     if (normalized.patch.x1 === undefined || normalized.patch.y1 === undefined || normalized.patch.x2 === undefined || normalized.patch.y2 === undefined) {
@@ -4549,6 +4551,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       blocksMovement: normalized.patch.blocksMovement ?? defaults.blocksMovement, kind,
       ...(kind === "door" || kind === "window" ? { open: normalized.patch.open ?? false } : {}),
       ...(normalized.patch.locked === undefined ? {} : { locked: normalized.patch.locked }),
+      ...(normalized.patch.concealed && { concealed: true }),
       ...(normalized.patch.playerAccess ? { playerAccess: normalized.patch.playerAccess } : {}),
     };
     if (!validWallSight(wall)) return badRequest(reply, wallSightError);
@@ -4575,11 +4578,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const allowed = !interaction || review ? requireScenePermission(store, reply, request.headers, scene, "scene.update")
       : requireCampaignPermission(store, reply, request.headers, campaignId, "token.move");
     if (allowed !== true) return allowed;
-    if ((review || request.body?.playerAccess !== undefined) && !doorManager(store, userId, campaignId)) return forbidden(reply, "Only a GM can set door access.");
+    const manager = doorManager(store, userId, campaignId);
+    if ((review || request.body?.playerAccess !== undefined || request.body?.concealed !== undefined) && !manager) return forbidden(reply, "Only a GM can set door access.");
     if (interaction && !canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
     const wall = scene.walls.find((item) => item.id === request.params.wallId);
-    if (!wall) return notFound(reply, "Wall not found");
-    if (!interaction && wall.playerAccess !== undefined && !doorManager(store, userId, campaignId)) return forbidden(reply, "Only a GM can edit a player door.");
+    if (!wall || (wall.concealed && !manager)) return notFound(reply, "Wall not found");
+    if (!interaction && wall.playerAccess !== undefined && !manager) return forbidden(reply, "Only a GM can edit a player door.");
     let changes = request.body ?? {};
     if (interaction) {
       if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Door actions require an Idempotency-Key header.");
@@ -4645,7 +4649,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
     if (allowed !== true) return allowed;
     const index = scene.walls.findIndex((item) => item.id === request.params.wallId);
-    if (index < 0) return notFound(reply, "Wall not found");
+    if (index < 0 || (scene.walls[index]?.concealed && !doorManager(store, userId, campaignId))) return notFound(reply, "Wall not found");
     if (scene.walls[index]?.playerAccess !== undefined && !doorManager(store, userId, campaignId)) return forbidden(reply, "Only a GM can remove a player door.");
     captureSceneEditSnapshot(scene, userId, "scene.wall.delete");
     const deleted = scene.walls.splice(index, 1)[0]!;
@@ -16833,7 +16837,10 @@ function normalizeWallPatch(body: WallEditInput, current?: Wall): { patch: Parti
     if (body.blocksVision === undefined) patch.blocksVision = defaults.blocksVision;
     if (body.blocksMovement === undefined) patch.blocksMovement = defaults.blocksMovement;
     if (body.kind !== "door" && body.kind !== "window") patch.open = undefined;
-    if (body.kind !== "door") patch.locked = undefined;
+    if (body.kind !== "door") {
+      patch.locked = undefined;
+      patch.concealed = undefined;
+    }
     if (current && body.kind !== current.kind) patch.playerAccess = undefined;
   }
   const kind = body.kind ?? current?.kind ?? "wall";
@@ -16847,6 +16854,23 @@ function normalizeWallPatch(body: WallEditInput, current?: Wall): { patch: Parti
     }
   } else if (patch.blocksVision === false || (current && body.kind !== undefined && body.kind !== current.kind)) {
     patch.blocksVisionFrom = undefined;
+  }
+  if (body.concealed !== undefined) {
+    if (typeof body.concealed !== "boolean" || kind !== "door") return { error: "Only a door can be concealed." };
+    patch.concealed = body.concealed || undefined;
+    if (body.concealed) {
+      if (body.open || body.blocksVision === false || body.blocksMovement === false || patch.blocksVisionFrom) {
+        return { error: "A secret door must be closed and block sight and movement from both sides." };
+      }
+      patch.open = false;
+      patch.blocksVision = true;
+      patch.blocksMovement = true;
+      patch.blocksVisionFrom = undefined;
+    }
+  }
+  if (current?.concealed && body.concealed !== false && kind === "door" &&
+      (body.open || patch.blocksMovement === false || patch.blocksVision === false || patch.blocksVisionFrom)) {
+    return { error: "Reveal the secret door first." };
   }
   if (body.playerAccess !== undefined) {
     if (kind !== "door" && kind !== "window") return { error: "Only doors and windows accept player access." };
@@ -18438,7 +18462,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     // A seat's permissions may be unchanged while a GM has since hidden
     // a token, template or other map feature referenced by the receipt.
     const sceneData = record.contentType?.includes("json") &&
-      /"(?:annotations|annotationHistory|coverOverrides|mapPins|playerAccess|foregroundTiles|levels)"\s*:/.test(record.responseBody);
+      /"(?:annotations|annotationHistory|coverOverrides|mapPins|playerAccess|walls|foregroundTiles|levels)"\s*:/.test(record.responseBody);
     reply
       .code(record.statusCode)
       .header("Idempotency-Replayed", "true")
@@ -18688,6 +18712,7 @@ interface TokenVisibilityCache {
 
 interface CachedSceneVisibility {
   key: string;
+  sightScene: Scene;
   memory?: StoredSceneMemory;
   activeFog: FogRegion[];
   fogPolygons: VisionPolygon[];
@@ -18897,7 +18922,7 @@ function ownedVisionPolygonsForUser(store: StateStore, userId: string, scene: Sc
   const userCache = sceneTokens ? providedTokenVisionCache(visibility, sceneTokens) : visibility.ownedVisionByStoreTokens;
   const cached = userCache.get(userId);
   if (cached) return cached;
-  const polygons = computeOwnedVisionPolygonsForUser(store, userId, scene, sceneTokens);
+  const polygons = computeOwnedVisionPolygonsForUser(store, userId, visibility.sightScene, sceneTokens);
   userCache.set(userId, polygons);
   return polygons;
 }
@@ -18921,7 +18946,7 @@ function sceneVisibilityForCache(store: StateStore, scene: Scene, cache?: TokenV
   if (cached?.key === key) return cached;
   const visibility = exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id)
     ? { key, overBudget: true as const }
-    : { ...computeSceneVisibility(scene, key, store.state.tokens), memory: memoryForScene(store.state, scene) };
+    : { ...computeSceneVisibility(projectSecretDoors(scene), key, store.state.tokens), memory: memoryForScene(store.state, scene) };
   cache?.scenes.set(scene.id, visibility);
   return visibility;
 }
@@ -18930,7 +18955,7 @@ function computeSceneVisibility(scene: Scene, key: string, tokens: readonly Toke
   const activeFog = scene.fog.filter((region) => !region.hidden);
   const fogPolygons = activeFog.map((region) => computeFogRevealPolygon(scene, region)).filter((polygon): polygon is VisionPolygon => Boolean(polygon));
   const lightPolygons = scene.lights.flatMap((light) => computeLightVisionPolygons(scene, light));
-  return { key, carried: lampFrames(scene, tokens), activeFog, fogPolygons, hidePolygons: fogPolygons.filter((polygon) => polygon.mode === "hide"), revealPolygons: fogPolygons.filter((polygon) => polygon.mode !== "hide"), lightPolygons, darknessPolygons: lightPolygons.filter((polygon) => polygon.lightingEffect === "darkness"), ownedVisionByStoreTokens: new Map(), ownedVisionByProvidedTokens: new WeakMap() };
+  return { key, sightScene: scene, carried: lampFrames(scene, tokens), activeFog, fogPolygons, hidePolygons: fogPolygons.filter((polygon) => polygon.mode === "hide"), revealPolygons: fogPolygons.filter((polygon) => polygon.mode !== "hide"), lightPolygons, darknessPolygons: lightPolygons.filter((polygon) => polygon.lightingEffect === "darkness"), ownedVisionByStoreTokens: new Map(), ownedVisionByProvidedTokens: new WeakMap() };
 }
 
 function normalizeVisionSamplePoint(scene: Scene, x: string | undefined, y: string | undefined): VisionPoint | undefined {
@@ -18965,9 +18990,10 @@ function visionBlockersForPoint(store: StateStore, userId: string, scene: Scene,
       .map((light) => ({ source: "light" as const, sourceId: light.id, origin: { x: light.x, y: light.y }, radius: light.dimRadius ?? light.radius })),
   ];
   const blockers = new Map<string, VisionPointSample["blockedBy"][number]>();
+  const walls = doorManager(store, userId, scene.campaignId) ? scene.walls : projectSecretDoors(scene).walls;
   for (const source of origins) {
     if (Math.hypot(point.x - source.origin.x, point.y - source.origin.y) > source.radius) continue;
-    for (const wall of scene.walls) {
+    for (const wall of walls) {
       if (!wallBlocksSightFrom(wall, source.origin, point)) continue;
       const intersection = lineSegmentIntersection(source.origin, point, { x: wall.x1, y: wall.y1 }, { x: wall.x2, y: wall.y2 });
       if (intersection) {
@@ -21152,7 +21178,8 @@ function canExportLinkedSceneContent(store: StateStore, userId: string, archive:
   const campaignId = archive.manifest.campaignId;
   if (archive.data.tokenFaceSets.length && !canManageTokenFaces(store, userId, campaignId)) return false;
   if (archive.data.tableRules.some((board) => board.rules.length) && !ruleManager(store, campaignId, userId)) return false;
-  if (!doorManager(store, userId, campaignId) && (archive.data.scenes.some(hasDoorAccess) ||
+  if (!doorManager(store, userId, campaignId) && (archive.data.scenes.some((scene) =>
+    hasDoorAccess(scene) || scene.sceneEditHistory?.some((entry) => hasDoorAccess(entry.state))) ||
     archive.data.proposals.some((proposal) => [...proposal.changesJson, ...(proposal.inverseChangesJson ?? [])].some(
       (change) => change.entity === "scene" && hasDoorAccess(change.data)) ||
       proposal.revertGuardsJson?.some((guard) => guard.entity === "scene" && hasDoorAccess(guard.expected))))) return false;
@@ -21188,7 +21215,8 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
   let result = stripped;
   const reveal = canCampaign(store, userId, scene.campaignId, "token.reveal");
   const hasArt = scene.mapPins !== undefined || scene.foregroundTiles !== undefined;
-  const stored = hasArt || (!reveal && (scene.annotations?.length || scene.annotationHistory?.length))
+  const publicWalls = scene.walls?.length && !doorManager(store, userId, scene.campaignId);
+  const stored = hasArt || publicWalls || (!reveal && (scene.annotations?.length || scene.annotationHistory?.length))
     ? store.state.scenes.find((item) => item.id === scene.id && item.campaignId === scene.campaignId) : undefined;
   if (hasArt) {
     const current = stored && canReadSceneRecord(store, userId, stored) ? stored : undefined;
@@ -21200,8 +21228,9 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
     const occupied = !scene.active && seatFloors(store.state, scene.campaignId, userId)?.has(scene.id);
     result = occupied ? { ...visible, occupiedLevel: true } : visible;
   }
-  if (hasDoorAccess(result) && !doorManager(store, userId, scene.campaignId)) {
-    result = { ...result, walls: result.walls.map(({ playerAccess: _access, ...wall }) => wall) };
+  if (publicWalls) {
+    result = projectSecretDoors(result, stored);
+    if (hasDoorAccess(result)) result = { ...result, walls: result.walls.map(({ playerAccess: _access, concealed: _secret, ...wall }) => wall) };
   }
   if (reveal) return result;
   // Fog history records hidden and since-removed fog geometry; it is GM data, like GET /fog/history.
@@ -21267,7 +21296,7 @@ function projectSceneResponseForUser(store: StateStore, userId: string, payload:
     }
     return { ...payload, data: projectedData };
   }
-  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.annotations) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels) || hasDoorAccess(payload))) return scenePayloadForUser(store, userId, payload as unknown as Scene);
+  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.annotations) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels) || Array.isArray(payload.walls))) return scenePayloadForUser(store, userId, payload as unknown as Scene);
   // Include proposal wrappers and rollback guards: their expected scenes are
   // authoritative internally, but must use the same caller projection on the wire.
   let result = payload;

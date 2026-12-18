@@ -52,8 +52,8 @@ export function sceneTemplate(scene: Scene) {
       gridOverlayVisible: scene.metadata.gridOverlayVisible !== false && gridType !== "gridless",
       mapCalibrationComplete: scene.metadata.mapCalibrationComplete === true,
     },
-    walls: scene.walls.map(({ x1, y1, x2, y2, kind, blocksVision, blocksMovement, open, locked }) =>
-      ({ x1, y1, x2, y2, kind, blocksVision, blocksMovement, open, locked })),
+    walls: scene.walls.map(({ x1, y1, x2, y2, kind, blocksVision, blocksVisionFrom, blocksMovement, open, locked, concealed }) =>
+      ({ x1, y1, x2, y2, kind, blocksVision, blocksVisionFrom, blocksMovement, open, locked, concealed })),
     lights: scene.lights.map(({ x, y, radius, brightRadius, dimRadius, color, intensity, kind, magical, shadows, animation }) =>
       ({ x, y, radius, brightRadius, dimRadius, color, intensity, kind, magical, shadows, animation })),
   };

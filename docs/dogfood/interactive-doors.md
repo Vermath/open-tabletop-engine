@@ -7,9 +7,20 @@ A scout reaches a locked door and asks the GM to open it. The GM can ask for a r
 1. Open **Prep → Walls & lights** on a campaign scene. Select an existing door or window, or [cut a door into a wall](walls-and-lights.md).
 2. Choose **Player access**. **GM only** is the default, including for older maps. **Ask GM** requires approval for each change. **Nearby players** allows players within reach to open and close the opening themselves.
 3. For a door, choose **Lock door** to close and secure it. Under **Nearby players**, only the GM can remove the lock. Under **Ask GM**, a player can ask for an unlock and the GM must explicitly choose **Unlock & open door**. Windows have no locks.
-4. Check **Blocks sight** and **Blocks movement** for the closed state. A window can admit light and still stop movement. Choose **Save map edits**.
+4. Check **Sight and light** and **Blocks movement** for the closed state. A window can admit light and still stop movement. Choose **Save map edits**.
 
-These controls require permission to edit scenes and reveal tokens. Saved player access travels with the scene when you copy it or export it. Requests stay on the host.
+These controls require permission to edit scenes and reveal tokens. Duplicating a scene or restoring a campaign archive keeps the settings. Copying a map to another campaign through the library preserves secret doors and resets player access to **GM only**. Requests stay on the host.
+
+## Hide a secret passage
+
+1. In **Walls & lights**, select a solid wall and choose **Insert door**, or select an existing door.
+2. Check **Secret door**. The passage closes and blocks movement, sight and shadow-casting light from both sides. Choose **Once revealed** to decide who can use it after discovery. **Lock door** is independent.
+3. Choose **Sight**. The crossed eye disappears and straight sections of masonry meet without a door marker. Choose **Save map edits**. Use player preview to check the result with the party's lighting and fog.
+4. When someone discovers the passage, select the crossed eye on your board and choose **Reveal door**. Players now see the door. It stays closed and keeps its lock. If you prepared **Nearby players**, a scout in reach can open it once unlocked.
+
+Double-clicking a secret door leaves it concealed. Revealing a door does not fire **Door opens** table rules. **Undo scene edit** can conceal it again, though players may remember the location.
+
+The tabletop hides the door controls and sends a solid wall in their place. Check the background art for drawn hinges, handles or other clues. Use fog or dynamic sight to keep the room beyond out of view.
 
 ## Use it at the table
 

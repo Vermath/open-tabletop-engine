@@ -4,6 +4,7 @@ export * from "./ember-vault-layout.js";
 export * from "./encounter-staging.js";
 export * from "./events.js";
 export * from "./compatibility.js";
+export * from "./door-visibility.js";
 export * from "./foundry-world.js";
 export * from "./ids.js";
 export * from "./movement-geometry.js";

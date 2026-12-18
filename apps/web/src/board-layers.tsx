@@ -46,12 +46,17 @@ function FeatherInside({ id }: { id: string }) {
   return <filter id={id}><feGaussianBlur stdDeviation="2" /><feComposite in2="SourceGraphic" operator="in" /></filter>;
 }
 
-function DoorGlyph({ wall }: { wall: Wall }) {
+export function DoorGlyph({ wall, unit }: { wall: Wall; unit?: number }) {
   const x = (wall.x1 + wall.x2) / 2;
   const y = (wall.y1 + wall.y2) / 2;
-  const state = wall.locked ? "locked" : wall.open ? "open" : "closed";
-  const icon = { locked: "M-5 0h10v7h-10z M-3 0v-3a3 3 0 0 1 6 0v3 M0 3v1", open: "M-6 7V-7H5V7 M-6-7L1-4V9L-6 7", closed: "M-5 7V-7H5V7Z M2 0h1" }[state];
-  return <g className={"door-glyph " + state} transform={"translate(" + x + " " + y + ")"}>
+  const state = wall.concealed ? "secret" : wall.locked ? "locked" : wall.open ? "open" : "closed";
+  const icon = {
+    secret: "M-7-7 7 7 M-4-4Q-7-2-8 0Q-4 7 3 4 M-1-5Q5-6 8 0L6 2 M-2-1A2 2 0 0 0 1 2",
+    locked: "M-5 0h10v7h-10z M-3 0v-3a3 3 0 0 1 6 0v3 M0 3v1",
+    open: "M-6 7V-7H5V7 M-6-7L1-4V9L-6 7",
+    closed: "M-5 7V-7H5V7Z M2 0h1",
+  }[state];
+  return <g className={"door-glyph " + state} transform={"translate(" + x + " " + y + ")" + (unit ? " scale(" + unit + ")" : "")}>
     <rect x="-11" y="-11" width="22" height="22" rx="4" />
     <path d={icon} />
   </g>;
@@ -153,7 +158,7 @@ export const BoardWallLayer = memo(function BoardWallLayer(props: { width: numbe
 
 export interface BoardStructureHandlers {
   selectWall(wallId: string): void;
-  togglePortal(wallId: string, toggleLock?: boolean): void;
+  togglePortal(wallId: string, toggleLock?: boolean | "reveal"): void;
   selectLight(lightId: string): void;
   setLightAnimation(lightId: string, animation: NonNullable<Light["animation"]>): void;
   [name: string]: (...args: never[]) => unknown;
@@ -173,7 +178,7 @@ export const BoardStructureHandles = memo(function BoardStructureHandles(props: 
 }) {
   boardRenderCounts.structureHandles += 1;
   const door = props.walls.find((wall) => wall.kind === "door" && wall.id === props.selectedWallId);
-  const lockLabel = door?.locked ? "Unlock door" : "Lock door";
+  const lockLabel = door?.concealed ? "Reveal door" : door?.locked ? "Unlock door" : "Lock door";
   const light = props.canAnimateLight ? props.lights.find(({ id, kind }) => id === props.selectedLightId && kind !== "darkness") : undefined;
   const walls = props.compact ? props.walls.filter(({ id, kind }) => kind === "door" || kind === "window" || id === props.selectedWallId) : props.walls;
   const lights = props.compact ? props.lights.filter(({ id }) => id === props.selectedLightId) : props.lights;
@@ -185,8 +190,9 @@ export const BoardStructureHandles = memo(function BoardStructureHandles(props: 
           className={`structure-handle ${wall.kind === "terrain" ? "terrain-handle" : wall.kind === "door" ? "door-handle" : wall.kind === "window" ? "window-handle" : "wall-handle"} ${wall.open ? "open" : "closed"} ${props.selectedWallId === wall.id ? "selected" : ""}`}
           type="button"
           style={{ left: `${((wall.x1 + wall.x2) / 2 / props.width) * 100}%`, top: `${((wall.y1 + wall.y2) / 2 / props.height) * 100}%` }}
-          aria-label={`Select ${wall.kind === "terrain" ? "terrain wall" : wall.kind ?? "wall"}`}
-          title={`${titleCaseWallKind(wall.kind)}${wall.locked ? " (locked)" : wall.kind === "door" || wall.kind === "window" ? ` (${wall.open ? "open" : "closed"}) - double-click to ${wall.open ? "close" : "open"}` : ""} - click to select, Delete to remove`}
+          aria-label={`Select ${wall.concealed ? "secret door" : wall.kind === "terrain" ? "terrain wall" : wall.kind ?? "wall"}`}
+          title={wall.concealed ? "Secret door. Select to reveal it to the table." :
+            `${titleCaseWallKind(wall.kind)}${wall.locked ? " (locked)" : wall.kind === "door" || wall.kind === "window" ? ` (${wall.open ? "open" : "closed"}) - double-click to ${wall.open ? "close" : "open"}` : ""} - click to select, Delete to remove`}
           onPointerDown={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -198,16 +204,20 @@ export const BoardStructureHandles = memo(function BoardStructureHandles(props: 
           onDoubleClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
+            if (wall.concealed) return;
             if ((wall.kind === "door" && !wall.locked) || wall.kind === "window") props.handlers.togglePortal(wall.id);
           }}
         />
       ))}
-      {door && <button
+      {door && <button key={door.id + lockLabel}
         className="structure-handle door-lock-toggle"
         style={{ left: `${((door.x1 + door.x2) / 2 / props.width) * 100}%`, top: `${((door.y1 + door.y2) / 2 / props.height) * 100}%` }}
         type="button"
         onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => { event.stopPropagation(); props.handlers.togglePortal(door.id, true); }}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (event.detail < 2) props.handlers.togglePortal(door.id, door.concealed ? "reveal" : true);
+        }}
       >{lockLabel}</button>}
       {lights.map((light) => (
         <button

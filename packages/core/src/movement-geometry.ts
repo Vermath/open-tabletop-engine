@@ -6,6 +6,7 @@ type Footprint = Pick<Token, "width" | "height">;
 export type MovementVision = Pick<VisionSnapshot, "fogActive" | "polygons" | "foreground">;
 
 export function wallBlocksMovement(wall: Wall): boolean {
+  if (wall.concealed) return true;
   if (wall.blocksMovement === false || (wall.kind === "terrain" && !wall.blocksMovement)) return false;
   return !((wall.kind === "door" || wall.kind === "window") && wall.open && !wall.locked);
 }

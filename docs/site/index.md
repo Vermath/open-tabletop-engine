@@ -25,6 +25,7 @@ This page is the Markdown source for the public documentation site. `pnpm docs:s
 - [Rehearse a sentry’s view and use senses from the sheet](../dogfood/token-sight.md)
 - [Give a balcony a one-way view](../dogfood/walls-and-lights.md#give-a-balcony-a-one-way-view)
 - [Open nearby doors and ask the GM to unlock one](../dogfood/interactive-doors.md)
+- [Conceal a passage and reveal it during play](../dogfood/interactive-doors.md#hide-a-secret-passage)
 - [Supported browsers](../dogfood/supported-browsers.md)
 - [Run your first session checklist](../dogfood/run-your-first-session-checklist.md)
 - [Troubleshooting](../dogfood/troubleshooting.md)

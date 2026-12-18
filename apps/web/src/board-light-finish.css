@@ -30,6 +30,8 @@
 .door-glyph { color: var(--accent-strong); }
 .door-glyph.open { color: var(--green); }
 .door-glyph.locked { color: var(--red); }
+.door-glyph.secret { color: var(--paper); stroke-linecap: round; stroke-linejoin: round; }
+.door-glyph.secret rect { stroke-dasharray: 4 3; }
 .scene-board .structure-handle.door-lock-toggle {
   width: max-content;
   height: auto;

@@ -33,6 +33,8 @@ An eye exactly on the line or one of its endpoints can look in the arrow’s dir
 
 ## Save and play
 
+For [secret passages](interactive-doors.md#hide-a-secret-passage), check **Secret door** and use **Sight** to see the wall as it will appear to players. Select the crossed eye on your board and choose **Reveal door** when the party discovers it.
+
 To [let players use nearby doors and windows](interactive-doors.md), select the opening and set **Player access** to **Ask GM** or **Nearby players**. Existing maps start with **GM only**.
 
 Choose **Save map edits** to apply changed wall and light lists as a single undoable edit. The editor leaves background, grid, tokens, fog and annotations intact. If another GM edits the scene, **Review latest** merges independent changes for inspection before saving. A conflicting edit to the same feature or a changed map requires a fresh draft. Close and choose **Discard changes** to leave without saving.

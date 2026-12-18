@@ -73,6 +73,8 @@
     "dist/universal-vtt.d.ts",
     "dist/vision.js",
     "dist/vision.d.ts",
+    "dist/door-visibility.js",
+    "dist/door-visibility.d.ts",
     "LICENSE",
     "README.md"
   ]

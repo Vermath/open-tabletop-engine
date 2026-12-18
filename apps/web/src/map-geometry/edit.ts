@@ -1,5 +1,5 @@
 import {
-  MAX_SCENE_LIGHTS, MAX_SCENE_WALLS, sceneGridSize, validWallSight, type LightSource, type Scene, type Wall, type WallKind,
+  MAX_SCENE_LIGHTS, MAX_SCENE_WALLS, sceneGridSize, validDoorConcealment, validWallSight, type LightSource, type Scene, type Wall, type WallKind,
 } from "@open-tabletop/core";
 import { endOf, gap, moveConnected, projectOnWall, startOf, type Grid, type Point } from "./placement.js";
 
@@ -21,7 +21,7 @@ export function featureFor(geometry: Geometry, selection?: Selection): Feature |
 }
 
 export function setBarrierKind(wall: Wall, kind: WallKind): Wall {
-  const { open: _open, locked: _locked, playerAccess: _access, blocksVisionFrom: _direction, ...line } = wall;
+  const { open: _open, locked: _locked, playerAccess: _access, concealed: _secret, blocksVisionFrom: _direction, ...line } = wall;
   return {
     ...line, kind, blocksVision: kind !== "window", blocksMovement: kind !== "terrain",
     ...(kind === "door" || kind === "window" ? { open: false } : {}),
@@ -107,6 +107,7 @@ export function problem(scene: Grid, geometry: Geometry) {
     if (!inside(wall.x1, wall.y1) || !inside(wall.x2, wall.y2)) return "Keep both ends inside the scene.";
     if (gap(startOf(wall), endOf(wall)) < .5) return "Move the ends farther apart. A connected wall would be too short.";
     if (!validWallSight(wall)) return "Choose a sight direction on a barrier longer than half a pixel.";
+    if (!validDoorConcealment(wall)) return "Keep secret doors closed, solid and longer than half a pixel.";
     if (wall.locked && wall.open) return "Unlock the door before opening it.";
   }
   for (const light of geometry.lights) {

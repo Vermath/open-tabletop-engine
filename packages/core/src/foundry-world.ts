@@ -1,3 +1,4 @@
+import { validDoorConcealment } from "./door-visibility.js";
 import { isGridType } from "./scene-grid.js";
 import { exceedsSceneVisionBudget, MAX_SCENE_LIGHTS, MAX_SCENE_WALLS } from "./scene-vision-budget.js";
 import type {
@@ -155,7 +156,7 @@ const scene = exact({
   showGrid: bool, visibilityMode: literal(["dynamic", "fog"]), backgroundAssetId: optional(id),
   walls: list(exact({
     x1: position, y1: position, x2: position, y2: position, kind: literal(["wall", "door", "window"]),
-    open: optional(bool), locked: optional(bool), blocksVision: bool, blocksMovement: bool
+    open: optional(bool), locked: optional(bool), concealed: optional(bool), blocksVision: bool, blocksMovement: bool
   }), MAX_SCENE_WALLS),
   lights: list(exact({
     x: position, y: position, radius: range(.01, 100_000), brightRadius: range(0, 100_000), dimRadius: range(0, 100_000),
@@ -184,7 +185,7 @@ export function checkFoundryDraft(entity: { kind: string; name: string; data: un
   const { width, height, walls, lights, tiles, tokens } = data as FoundryScene;
   const outside = (x: number, y: number) => x > width || y > height;
   if (!Number.isInteger(width) || !Number.isInteger(height) || walls.some((wall) =>
-    outside(wall.x1, wall.y1) || outside(wall.x2, wall.y2) || (wall.x1 === wall.x2 && wall.y1 === wall.y2) || (wall.open && wall.locked)) ||
+    !validDoorConcealment(wall) || outside(wall.x1, wall.y1) || outside(wall.x2, wall.y2) || (wall.x1 === wall.x2 && wall.y1 === wall.y2) || (wall.open && wall.locked)) ||
     lights.some((light) => outside(light.x, light.y) || Math.max(light.brightRadius ?? 0, light.dimRadius ?? 0) !== light.radius) ||
     [...tiles, ...tokens].some((piece) => outside(piece.x + piece.width, piece.y + piece.height))) {
     throw new Error("Check the map size and placement of walls, lights, tiles and tokens.");

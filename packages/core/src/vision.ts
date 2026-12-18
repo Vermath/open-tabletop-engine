@@ -445,16 +445,18 @@ function segmentWithinRadius(origin: VisionPoint, radius: number, segment: Segme
   return distance(origin, { x: segment.a.x + dx * t, y: segment.a.y + dy * t }) <= radius + 1;
 }
 
-export function wallBlocksVision(wall: Pick<Wall, "blocksVision" | "kind" | "open" | "locked">): boolean {
+export function wallBlocksVision(wall: Pick<Wall, "blocksVision" | "kind" | "open" | "locked" | "concealed">): boolean {
+  if (wall.concealed) return true;
   if ((wall.kind === "door" && !wall.locked || wall.kind === "window") && wall.open) return false;
   return wall.blocksVision;
 }
 
-type WallLine = Pick<Wall, "x1" | "x2" | "y1" | "y2" | "blocksVisionFrom">;
+type WallLine = Pick<Wall, "x1" | "x2" | "y1" | "y2" | "blocksVisionFrom" | "concealed">;
 
 /** The arrow points in the direction a ray can travel, towards the side
  * that cannot see back. Map Y increases downwards. */
 export function wallSightDirection(wall: WallLine): VisionPoint | undefined {
+  if (wall.concealed) return;
   if (wall.blocksVisionFrom !== "left" && wall.blocksVisionFrom !== "right") return;
   const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1;
   const length = Math.hypot(dx, dy);

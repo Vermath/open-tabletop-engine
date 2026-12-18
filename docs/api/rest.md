@@ -405,6 +405,10 @@ GM seats can drag a journal entry or handout onto the map, or use **Place map pi
 
 ### Nearby doors and windows
 
+To [hide a passage](../dogfood/interactive-doors.md#hide-a-secret-passage), send `concealed: true` on a door create or update with `scene.update` and `token.reveal`. A concealed door must be closed and block sight and movement from both sides. The wall command sets these defaults automatically. Bulk scene writes must supply the solid geometry. Other viewers receive a plain wall with its own ID, merged with any contiguous straight solid spans. Their point samples reference that same wall. There are no player actions on the concealed opening.
+
+To reveal it, patch that wall with `concealed: false`, `expectedUpdatedAt` and an `Idempotency-Key`. Revealing preserves the lock and player access. Carry out opening as a separate operation. Reload the scene and current vision after a wall edit. The player-facing wall IDs and number of segments can change.
+
 For [player-operated doors and windows](../dogfood/interactive-doors.md), editors with `scene.update` and `token.reveal` can set `Wall.playerAccess` to `gm` (default), `ask` or `operate`. An ordinary scene read by a player omits this setting. Use the current seat's vision response for `doorOffers` and private GM `doorPrompts`. The `open` flag on an offer describes the current state. On a prompt or action it describes the requested state.
 
 Submit `PATCH /api/v1/scenes/{sceneId}/walls/{wallId}` with an `Idempotency-Key` and only `expectedUpdatedAt` and `interaction`. The scene revision comes from the offer's vision response or the prompt's `sceneUpdatedAt`. For `interaction.action` of `use` or `ask`, include `tokenId`, `expectedTokenUpdatedAt` from the offer's `tokenUpdatedAt`, and the desired `open` boolean. For `withdraw`, `decline` or `approve`, include `requestId`. Only an explicit GM approval with `unlock: true` can unlock a requested door.

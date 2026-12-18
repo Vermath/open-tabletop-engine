@@ -9,7 +9,7 @@ import type { LocalGeometry } from "./map-geometry/use-scene-geometry.js";
 const original = "2026-07-17T12:00:00.000Z";
 const updated = "2026-07-17T12:00:01.000Z";
 
-function sceneFixture(edit = true, localGeometry?: LocalGeometry) {
+function sceneFixture(edit = true, localGeometry?: LocalGeometry, reveal = false) {
   const snapshot = createBlankCanvasDemoSnapshot(original);
   const scene = snapshot.scenes[0]!;
   const newer = { ...scene, updatedAt: updated };
@@ -20,7 +20,7 @@ function sceneFixture(edit = true, localGeometry?: LocalGeometry) {
   const refresh = vi.fn(async () => snapshot);
   const commands = sceneEditCommands({
     localGeometry, campaignId: scene.campaignId, selectedScene: scene, snapshotRef: { current: snapshot },
-    runSharedMutation: (task) => task(), refresh, hasPermission: (permission) => edit && permission === "scene.update",
+    runSharedMutation: (task) => task(), refresh, hasPermission: (permission) => edit && (permission === "scene.update" || (reveal && permission === "token.reveal")),
     applySceneToSnapshot, setQuietStatus: vi.fn(), setStatus: vi.fn(), reportError: vi.fn()
   });
   return { scene, snapshot, newer, post, patch, remove, refresh, applySceneToSnapshot, commands };
@@ -81,6 +81,26 @@ describe("scene object commands", () => {
     await commands.deleteSceneChildMutation(response, "/path/second?group=1", "delete");
     expect(patch.mock.calls[0]?.[1]).toEqual({ color: "blue", expectedUpdatedAt: original });
     expect(remove.mock.calls[0]?.[0]).toBe("/path/second?group=1&expectedUpdatedAt=" + encodeURIComponent(updated));
+  });
+
+  it("requires an explicit GM action to reveal a secret door on the original map revision", async () => {
+    const secret: Scene["walls"][number] = {
+      id: "door", x1: 10, x2: 20, y1: 30, y2: 30, kind: "door", open: false, concealed: true, blocksVision: true, blocksMovement: true
+    };
+    const delegated = sceneFixture();
+    await delegated.commands.toggleScenePortal(secret, "reveal");
+    expect(delegated.patch).not.toHaveBeenCalled();
+    const { commands, patch, scene, snapshot, newer } = sceneFixture(true, undefined, true);
+    scene.walls = [secret];
+    await commands.toggleScenePortal(secret);
+    await commands.toggleScenePortal(secret, true);
+    await commands.toggleScenePortal({ ...secret, concealed: false }, "reveal");
+    expect(patch).not.toHaveBeenCalled();
+    await commands.toggleScenePortal(secret, "reveal");
+    expect(patch.mock.calls[0]?.[1]).toEqual({ concealed: false, expectedUpdatedAt: original });
+    snapshot.scenes = [newer];
+    await commands.toggleScenePortal(secret, "reveal");
+    expect(patch).toHaveBeenCalledTimes(1);
   });
 
   it("does not open a locked door or let a non-editor toggle a portal", async () => {

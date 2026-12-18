@@ -20,9 +20,14 @@ import {
 import { isRecord } from "./route-input.js";
 import type { StateStore } from "./store.js";
 import { seatFloors } from "./scene-levels.js";
+import { projectSecretDoors } from "./secret-doors.js";
 
 export function canCampaign(store: StateStore, userId: string, campaignId: string, permission: PermissionName): boolean {
   return hasPermission({ userId, campaignId, permission, members: store.state.members, grants: store.state.permissionGrants });
+}
+
+export function doorManager(store: StateStore, userId: string, campaignId: string): boolean {
+  return canCampaign(store, userId, campaignId, "scene.update") && canCampaign(store, userId, campaignId, "token.reveal");
 }
 
 export function campaignMemberUserIds(store: StateStore, campaignId: string): Set<string> {
@@ -57,8 +62,9 @@ export function canReadSceneRecord(store: StateStore, userId: string, scene: Sce
 export function readableScenesForUser(store: StateStore, userId: string, campaignId: string): Scene[] {
   const includePrepared = canAccessPreparedScenes(store, userId, campaignId);
   const floors = includePrepared ? undefined : seatFloors(store.state, campaignId, userId);
-  return store.state.scenes.filter((scene) => scene.campaignId === campaignId && canScenePermission(store, userId, scene, "scene.read") &&
+  const scenes = store.state.scenes.filter((scene) => scene.campaignId === campaignId && canScenePermission(store, userId, scene, "scene.read") &&
     (includePrepared || (floors?.has(scene.id) ?? scene.active) || hasDelegatedScenePermission(scene, userId, "scene.read")));
+  return doorManager(store, userId, campaignId) ? scenes : scenes.map((scene) => projectSecretDoors(scene));
 }
 
 export function campaignIdForScene(store: StateStore, sceneId: string): string | undefined {
