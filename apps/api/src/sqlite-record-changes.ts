@@ -1,70 +1,62 @@
 interface ObjectSnapshot {
+  source: object;
   keys: string[];
   values: unknown[];
-  arrayLength: number | undefined;
-  changedAt: number;
-  visitedAt: number;
+  length?: number;
 }
 
-/**
- * Remember each live object's enumerable keys and immediate values. No accessors
- * or proxies are installed on engine state. Shared children record the generation
- * they changed in, so every owning row sees the same edit until COMMIT succeeds.
- */
-export class SqliteRecordChanges {
-  private generation = 1;
-  private visit = 0;
-  private readonly snapshots = new WeakMap<object, ObjectSnapshot | number>();
+export type RecordSnapshot = ObjectSnapshot[];
 
-  committed(): void {
-    this.generation += 1;
+function plainObject(source: object) {
+  if ("toJSON" in source) return false;
+  const prototype = Object.getPrototypeOf(source);
+  return prototype === Object.prototype || prototype === null || prototype === Array.prototype;
+}
+
+/** Store one flat list of objects reachable from this row at commit. An object
+ * shared between rows belongs to every owner's snapshot. Each can detect an
+ * edit independently, without changing the other snapshots on a failed save. */
+export function snapshotRecord(record: object): RecordSnapshot | undefined {
+  const nodes: RecordSnapshot = [];
+  const seen = new Set<object>();
+  seen.add(record);
+  // Set iteration visits newly discovered children and stops at cycles.
+  for (const source of seen) {
+    if (!plainObject(source)) return;
+    const keys = Object.keys(source);
+    const length = Array.isArray(source) ? source.length : undefined;
+    // Array JSON includes every index, even inherited or non-enumerable ones.
+    // Only dense arrays can safely reuse data from their enumerable keys.
+    if (length !== undefined && length !== keys.length) return;
+    const values = new Array<unknown>(keys.length);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]!;
+      if (length !== undefined && key !== String(i)) return;
+      // A getter could yield a different value when JSON.stringify reads it.
+      // Let serialization be the only read and never cache that owning row.
+      const property = Object.getOwnPropertyDescriptor(source, key);
+      if (!property || !("value" in property)) return;
+      const field: unknown = property.value;
+      values[i] = field;
+      if (field !== null && typeof field === "object") seen.add(field);
+    }
+    nodes.push({ source, keys, values, length });
   }
+  return nodes;
+}
 
-  changed(record: object): boolean {
-    if (!record || typeof record !== "object") return false;
-    return this.inspect(record, ++this.visit);
+/** No mutation of the accepted snapshot until the enclosing SQLite commit. */
+export function recordUnchanged(record: object, snapshot?: RecordSnapshot): boolean {
+  if (!snapshot || snapshot[0]?.source !== record) return false;
+  for (const node of snapshot) {
+    const source = node.source as Record<string, unknown>;
+    if (!plainObject(source) || (node.length !== undefined && node.length !== source.length)) return false;
+    const keys = Object.keys(source);
+    if (keys.length !== node.keys.length) return false;
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]!;
+      if (node.keys[i] !== key || !Object.is(node.values[i], source[key])) return false;
+    }
   }
-
-  private inspect(value: object, visit: number): boolean {
-    // Mark each row walk in the existing weak index. Use just a number while
-    // visiting a new object so even a cycle encountered on a first save ends.
-    // Another owner gets its own visit, but shares the commit generation.
-    const saved = this.snapshots.get(value);
-    const previous = typeof saved === "number" ? undefined : saved;
-    if (previous) {
-      if (previous.visitedAt === visit) return false;
-      previous.visitedAt = visit;
-    } else {
-      if (saved === visit) return false;
-      this.snapshots.set(value, visit);
-    }
-    const arrayLength = Array.isArray(value) ? value.length : undefined;
-    const prototype = Object.getPrototypeOf(value);
-    if ("toJSON" in value || (arrayLength === undefined && prototype !== Object.prototype && prototype !== null)) {
-      // A custom serializer may depend on internal state outside enumerable fields.
-      return true;
-    }
-
-    const keys = Object.keys(value);
-    let next: unknown[] | undefined = !previous || previous.arrayLength !== arrayLength || previous.keys.length !== keys.length
-      ? []
-      : undefined;
-    // Reuse unchanged snapshots. Visit every child even on dirty rows so a
-    // shared subtree also marks other rows that still reference it.
-    let nestedChange = false;
-    for (let index = 0; index < keys.length; index++) {
-      const key = keys[index]!;
-      const field = (value as Record<string, unknown>)[key];
-      if (!next && previous && (previous.keys[index] !== key || !Object.is(previous.values[index], field))) {
-        next = previous.values.slice(0, index);
-      }
-      next?.push(field);
-      if (field !== null && typeof field === "object" && this.inspect(field, visit)) nestedChange = true;
-    }
-    if (next) {
-      this.snapshots.set(value, { keys, values: next, arrayLength, changedAt: this.generation, visitedAt: visit });
-      return true;
-    }
-    return nestedChange || previous?.changedAt === this.generation;
-  }
+  return true;
 }

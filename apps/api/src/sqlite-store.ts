@@ -1,5 +1,5 @@
 import { stableJson } from "./stable-json.js";
-import { SqliteRecordChanges } from "./sqlite-record-changes.js";
+import { recordUnchanged, snapshotRecord, type RecordSnapshot } from "./sqlite-record-changes.js";
 import { newestFirstCollections } from "./recent-history.js";
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -84,7 +84,22 @@ interface StoredEngineRecordRow {
 
 // Match the database's (collection, id) key without serializing a tuple for
 // every unchanged row on every flush.
-type PersistedRecordIndex = Map<string, Map<string, PersistedEngineRecord>>;
+type CollectionIndex = Map<string, PersistedEngineRecord>;
+type PersistedRecordIndex = Map<string, CollectionIndex>;
+
+// Until the first difference, the existing map has already checked the keys
+// and order of the accepted prefix. Detach only a changed collection.
+function copyPrefix(previous: CollectionIndex | undefined, count: number): CollectionIndex {
+  if (previous?.size === count) return new Map(previous);
+  const result: CollectionIndex = new Map();
+  if (previous && count) {
+    for (const record of previous.values()) {
+      result.set(record.id, record);
+      if (result.size === count) break;
+    }
+  }
+  return result;
+}
 
 interface PendingEngineRecords {
   records: PersistedRecordIndex;
@@ -99,7 +114,7 @@ interface PersistedEngineRecord {
   createdAt: string | null;
   updatedAt: string | null;
   data: string;
-  source?: IdentifiedRecord;
+  snapshot?: RecordSnapshot;
 }
 
 interface CountRow {
@@ -345,7 +360,6 @@ export class SqliteStateStore implements StateStore {
   private stateValue: EngineState = emptyState();
   private readonly writer: CoalescedStateWriter;
   private persistedRecords: PersistedRecordIndex = new Map();
-  private readonly changes = new SqliteRecordChanges();
   private closed = false;
 
   get state(): EngineState {
@@ -481,7 +495,6 @@ export class SqliteStateStore implements StateStore {
       throw error;
     }
     this.persistedRecords = pending.records;
-    this.changes.committed();
   }
 
   replace(state: EngineState, options: { flush?: boolean } = {}): void {
@@ -1087,8 +1100,8 @@ export class SqliteStateStore implements StateStore {
       const rows = this.state[collection] as IdentifiedRecord[];
       const persisted = this.persistedRecords.get(collection);
       if (rows.length === 0 && !persisted) continue;
-      const current = new Map<string, PersistedEngineRecord>();
-      if (rows.length) records.set(collection, current);
+      let current: CollectionIndex | undefined;
+      const accepted = persisted?.values();
       let retained = 0;
       // Insert older rows first even when several changes are flushed at once.
       const oldestFirst = newestFirstCollections.has(collection) ? rows.slice().reverse() : rows;
@@ -1097,11 +1110,14 @@ export class SqliteStateStore implements StateStore {
           throw new Error(`State record is not an object: ${collection}`);
         }
         const id = stateRecordId(collection, source);
-        if (current.has(id)) throw new Error(`Duplicate engine record key: ${collection}/${id}`);
-
-        const previous = persisted?.get(id);
-        if (previous) retained++;
-        const dirty = this.changes.changed(source) || previous?.source !== source;
+        // Identical leading IDs are already unique in the accepted map.
+        // On a mismatch, check the rest against the copied prefix as usual.
+        const ordered = current ? undefined : accepted?.next().value;
+        if (!current && ordered?.id !== id) current = copyPrefix(persisted, retained);
+        if (current?.has(id)) throw new Error(`Duplicate engine record key: ${collection}/${id}`);
+        const previous = current ? persisted?.get(id) : ordered;
+        const dirty = !recordUnchanged(source, previous?.snapshot);
+        const snapshot = dirty ? snapshotRecord(source) : previous?.snapshot;
         const data = !previous || dirty ? recordJson(collection, id, source) : previous.data;
         if (dirty && isDeclarativeStateCollection(collection)) {
           declarativeChanges.push({
@@ -1127,14 +1143,20 @@ export class SqliteStateStore implements StateStore {
           previous.updatedAt === updatedAt;
         // A byte-identical replacement still becomes the tracked object for
         // the next flush. Only a database change belongs in the write list.
-        if (unchanged && previous.source === source) {
-          current.set(id, previous);
+        if (unchanged && !dirty) {
+          current?.set(id, previous);
+          retained++;
           continue;
         }
-        const record = { collection, id, campaignId, createdAt, updatedAt, data, source };
+        const record = { collection, id, campaignId, createdAt, updatedAt, data, snapshot };
+        current ??= copyPrefix(persisted, retained);
         current.set(id, record);
+        if (previous) retained++;
         if (!unchanged) writes.push({ record, insert: !previous });
       }
+      // A truncated tail is a change even if every surviving row matched.
+      current ??= persisted && retained === persisted.size ? persisted : copyPrefix(persisted, retained);
+      if (rows.length) records.set(collection, current);
       // Duplicate IDs were rejected above, so only scan for removals when
       // some old IDs went missing. Unknown collections stay untouched.
       if (persisted && retained !== persisted.size) {
@@ -1157,15 +1179,14 @@ export class SqliteStateStore implements StateStore {
     for (const collection of stateCollections) {
       for (const record of state[collection] as IdentifiedRecord[]) {
         if (!record || typeof record !== "object") continue;
-        this.changes.changed(record);
         const id = stateRecordId(collection, record);
         const persisted = this.persistedRecords.get(collection)?.get(id);
         // Normalization may have supplied defaults missing from the database.
         // Only byte-equivalent rows may reuse their serialized data on save.
-        if (persisted && JSON.stringify(record) === persisted.data) persisted.source = record;
+        const snapshot = snapshotRecord(record);
+        if (persisted && JSON.stringify(record) === persisted.data) persisted.snapshot = snapshot;
       }
     }
-    this.changes.committed();
   }
 
   private backupDir(): string {

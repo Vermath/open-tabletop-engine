@@ -354,6 +354,46 @@ describe("SqliteStateStore", () => {
     }
   });
 
+  it("keeps the accepted prefix intact through a failed shared edit, replacement and retry", () => {
+    const stable = mapAsset();
+    const first = { ...mapAsset(), id: "asset_first" };
+    const second = { ...first, id: "asset_second" };
+    const tail = { ...mapAsset(), id: "asset_tail" };
+    store.state.assets.push(stable, first, second, tail);
+    store.save();
+    store.flush();
+    const durable = engineRecords(store);
+    store.db.exec(`
+      delete from write_audit;
+      create trigger reject_new_asset before insert on engine_records
+        when new.id = 'asset_new'
+        begin select raise(abort, 'reject new asset'); end;
+    `);
+
+    first.renditions![0]!.width = 256;
+    store.state.assets[3] = { ...tail, id: "asset_new" };
+    store.save();
+    expect(() => store.flush()).toThrow("reject new asset");
+    expect(engineRecords(store)).toEqual(durable);
+    expect(writeAudit(store)).toEqual([]);
+
+    // Retry must include both the first edit and a later edit to the same child.
+    second.renditions![0]!.height = 192;
+    store.db.exec("drop trigger reject_new_asset");
+    store.flush();
+    expect(writeAudit(store)).toMatchObject([
+      { event: "delete", id: tail.id },
+      { event: "update", id: first.id },
+      { event: "update", id: second.id },
+      { event: "insert", id: "asset_new" },
+    ]);
+    store.restoreDurableState();
+    expect(store.state.assets.map(({ id }) => id)).toEqual([stable.id, first.id, second.id, "asset_new"]);
+    for (const asset of store.state.assets.slice(1, 3)) {
+      expect(asset.renditions?.[0]).toMatchObject({ width: 256, height: 192 });
+    }
+  });
+
   it("persists changed getter values without replacing the original property", () => {
     const asset = mapAsset();
     let name = asset.name;
@@ -370,6 +410,20 @@ describe("SqliteStateStore", () => {
     expect(store.state.assets[0]?.name).toBe("Revised map");
   });
 
+  it("reads an alternating nested getter once per save and never caches a different value than JSON", () => {
+    let reads = 0;
+    const metadata = { get variant() { return ++reads % 2 ? "day" : "night"; } };
+    const asset = { ...mapAsset(), metadata };
+    store.state.assets.push(asset);
+    for (const [index, variant] of ["day", "night", "day"].entries()) {
+      store.save();
+      store.flush();
+      const row = engineRecords(store).find(({ id }) => id === asset.id)!;
+      expect(JSON.parse(row.data)).toHaveProperty("metadata.variant", variant);
+      expect(reads).toBe(index + 1);
+    }
+  });
+
   it("keeps fields plain and records sparse array length changes even with no new enumerable keys", () => {
     const asset = { ...mapAsset(), labels: ["original"] };
     store.state.assets.push(asset);
@@ -383,6 +437,20 @@ describe("SqliteStateStore", () => {
     store.restoreDurableState();
     expect(store.state.assets[0]).toHaveProperty("labels", ["original", null, null]);
     expect(Object.getOwnPropertyDescriptor(store.state.assets[0], "name")).toMatchObject({ value: asset.name, writable: true });
+  });
+
+  it("captures a changed non-enumerable index in a sparse JSON array", () => {
+    const labels = new Array<string>(3);
+    Object.defineProperty(labels, "1", { value: "first", writable: true });
+    const asset = { ...mapAsset(), labels };
+    store.state.assets.push(asset);
+    store.save();
+    store.flush();
+    labels[1] = "second";
+    store.save();
+    store.flush();
+    store.restoreDurableState();
+    expect(store.state.assets[0]).toHaveProperty("labels", [null, "second", null]);
   });
 
   it("retries a shared edit if reading a later row interrupts change detection", () => {
