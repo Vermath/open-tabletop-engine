@@ -76,6 +76,51 @@ describe("D&D inventory and commerce rules", () => {
     expect(summary.warnings).toEqual(expect.arrayContaining([expect.stringContaining("Backpack is 10 lb over capacity"), expect.stringContaining("GM adjudication")]));
   });
 
+  it("counts inner contents once per container and moves the whole subtree in source order", () => {
+    const pack = inventoryItem("pack", "Pack", { weightLb: 4, capacityLb: 32 });
+    const bag = dnd5eInventoryApplyPatch(inventoryItem("bag", "Bag", { weightLb: 15 }), {
+      containerCapacityLb: 20, extradimensional: true, parentItemId: pack.id
+    });
+    const pouch = dnd5eInventoryApplyPatch(inventoryItem("pouch", "Pouch", { weightLb: 1, capacityLb: 10 }), { parentItemId: bag.id });
+    const gems = dnd5eInventoryApplyPatch(inventoryItem("gems", "Gems", { weightLb: 0.25 }), { quantity: 52, parentItemId: pouch.id });
+    const book = dnd5eInventoryApplyPatch(inventoryItem("book", "Book", { weightLb: 4 }), { parentItemId: pack.id });
+    const items = [gems, book, pouch, pack, bag];
+    const summary = dnd5eInventorySummary(actorOwner, items, { actor });
+
+    expect(summary).toMatchObject({
+      totalQuantity: 56, carriedWeightLb: 23, status: "within_capacity",
+      containers: [
+        { itemId: "pouch", contentsWeightLb: 13, overCapacityByLb: 3, depth: 2 },
+        { itemId: "pack", contentsWeightLb: 33, overCapacityByLb: 1, depth: 0 },
+        { itemId: "bag", contentsWeightLb: 14, remainingCapacityLb: 6, depth: 1 }
+      ]
+    });
+    const plan = dnd5eInventoryTransferPlan(items, bag.id, 1, stashOwner, { id: "unused", createdAt: bag.createdAt, updatedAt: bag.updatedAt });
+    expect(plan.movedItemIds).toEqual([bag.id, gems.id, pouch.id]);
+    expect(dnd5eInventorySummary(stashOwner, plan.updatedItems, { capacityLb: 20 })).toMatchObject({
+      carriedWeightLb: 15, status: "within_capacity",
+      containers: [{ itemId: "bag", depth: 0 }, { itemId: "pouch", depth: 1 }]
+    });
+  });
+
+  it("stops at a repeated ancestor and preserves graph warning order on malformed imports", () => {
+    const first = dnd5eInventoryApplyPatch(inventoryItem("a", "Satchel", { capacityLb: 10, weightLb: 3 }), { parentItemId: "b" });
+    const second = dnd5eInventoryApplyPatch(inventoryItem("b", "Pouch", { capacityLb: 4, weightLb: 1 }), { parentItemId: "a" });
+    const orphan = dnd5eInventoryApplyPatch(inventoryItem("c", "Bow", { weightLb: 1 }), { parentItemId: "absent", ammunitionSourceItemId: "missing" });
+    const items = [first, orphan, second];
+    const issues = dnd5eInventoryGraphIssues([...items, orphan]);
+    expect(issues.map((issue) => [issue.code, issue.itemId])).toEqual([
+      ["container_cycle", "a"], ["missing_parent", "c"], ["missing_ammunition", "c"], ["container_cycle", "b"]
+    ]);
+    expect(dnd5eInventorySummary(actorOwner, items, { actor })).toMatchObject({
+      carriedWeightLb: 5, status: "manual_review",
+      containers: [{ itemId: "a", contentsWeightLb: 1, depth: 1 }, { itemId: "b", contentsWeightLb: 3, depth: 1 }],
+      warnings: issues.map((issue) => issue.message)
+    });
+    expect(() => dnd5eInventoryTransferPlan(items, first.id, 1, stashOwner, { id: "unused", createdAt: first.createdAt, updatedAt: first.updatedAt }))
+      .toThrow("Satchel would create a container cycle");
+  });
+
   it("splits ordinary stacks and moves a full container subtree transactionally", () => {
     const arrows = dnd5eInventoryApplyPatch(inventoryItem("itm_arrows", "Arrows", { ammunition: "arrow", weightLb: 0.05 }), { quantity: 20 });
     const split = dnd5eInventoryTransferPlan([arrows], arrows.id, 5, stashOwner, { id: "itm_split", createdAt: arrows.createdAt, updatedAt: arrows.updatedAt });

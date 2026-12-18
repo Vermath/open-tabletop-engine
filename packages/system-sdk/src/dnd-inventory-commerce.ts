@@ -171,79 +171,88 @@ function ammunitionKind(item: Item): string | undefined {
   return nonEmptyString(item.data.ammunition);
 }
 
-function parentDepth(item: Item, byId: Map<string, Item>): { depth: number; cycle: boolean } {
-  let depth = 0;
-  let current: Item | undefined = item;
-  const seen = new Set<string>([item.id]);
-  while (current) {
-    const parentId = dnd5eInventoryMetadata(current).parentItemId;
-    if (!parentId) break;
-    if (seen.has(parentId)) return { depth, cycle: true };
-    seen.add(parentId);
-    current = byId.get(parentId);
-    if (!current) break;
-    depth += 1;
-  }
-  return { depth, cycle: false };
+interface InventoryEntry {
+  item: Item;
+  metadata: Dnd5eInventoryMetadata;
+  owner: Dnd5eInventoryOwnerRef | undefined;
 }
 
-export function dnd5eInventoryGraphIssues(items: Item[]): Dnd5eInventoryGraphIssue[] {
-  const byId = new Map(items.map((item) => [item.id, item]));
+function containerPath(entry: InventoryEntry, byId: Map<string, InventoryEntry>) {
+  const parents: InventoryEntry[] = [];
+  const seen = new Set([entry.item.id]);
+  let parentId = entry.metadata.parentItemId;
+  while (parentId) {
+    if (seen.has(parentId)) return { parents, cycle: true };
+    const parent = byId.get(parentId);
+    if (!parent) break;
+    parents.push(parent);
+    seen.add(parentId);
+    parentId = parent.metadata.parentItemId;
+  }
+  return { parents, cycle: false };
+}
+
+// The path used for validation also determines carrying weight and which
+// contents move with a container. Visit one path at a time in inventory order.
+function inspectInventory(
+  items: Item[],
+  visit?: (entry: InventoryEntry, parents: readonly InventoryEntry[]) => void
+): Dnd5eInventoryGraphIssue[] {
+  const entries = items.map((item) => ({ item, metadata: dnd5eInventoryMetadata(item), owner: dnd5eInventoryOwner(item) }));
+  const byId = new Map(entries.map((entry) => [entry.item.id, entry]));
   const issues: Dnd5eInventoryGraphIssue[] = [];
-  for (const item of items) {
-    const metadata = dnd5eInventoryMetadata(item);
-    const owner = dnd5eInventoryOwner(item);
+  for (const entry of entries) {
+    const { item, metadata, owner } = entry;
     if (metadata.parentItemId) {
       const parent = byId.get(metadata.parentItemId);
       if (!parent) {
         issues.push({ code: "missing_parent", itemId: item.id, message: `${item.name} references a missing parent container` });
-      } else if (!sameOwner(owner, dnd5eInventoryOwner(parent))) {
+      } else if (!sameOwner(owner, parent.owner)) {
         issues.push({ code: "foreign_parent", itemId: item.id, message: `${item.name} and its parent container must share an inventory owner` });
-      } else if (!dnd5eInventoryMetadata(parent).container) {
-        issues.push({ code: "parent_not_container", itemId: item.id, message: `${parent.name} is not a container` });
+      } else if (!parent.metadata.container) {
+        issues.push({ code: "parent_not_container", itemId: item.id, message: `${parent.item.name} is not a container` });
       }
     }
-    const depth = parentDepth(item, byId);
-    if (depth.cycle) issues.push({ code: "container_cycle", itemId: item.id, message: `${item.name} would create a container cycle` });
-    else if (depth.depth > DND5E_INVENTORY_MAX_CONTAINER_DEPTH) {
+    const { parents, cycle } = containerPath(entry, byId);
+    if (cycle) issues.push({ code: "container_cycle", itemId: item.id, message: `${item.name} would create a container cycle` });
+    else if (parents.length > DND5E_INVENTORY_MAX_CONTAINER_DEPTH) {
       issues.push({ code: "container_depth", itemId: item.id, message: `${item.name} exceeds the ${DND5E_INVENTORY_MAX_CONTAINER_DEPTH}-level container limit` });
     }
     if (metadata.ammunitionSourceItemId) {
       const ammunition = byId.get(metadata.ammunitionSourceItemId);
       if (!ammunition) {
         issues.push({ code: "missing_ammunition", itemId: item.id, message: `${item.name} references a missing ammunition stack` });
-      } else if (!sameOwner(owner, dnd5eInventoryOwner(ammunition))) {
+      } else if (!sameOwner(owner, ammunition.owner)) {
         issues.push({ code: "foreign_ammunition", itemId: item.id, message: `${item.name} and its ammunition must share an inventory owner` });
       } else {
         const requiredKind = ammunitionKind(item);
-        const suppliedKind = ammunitionKind(ammunition);
+        const suppliedKind = ammunitionKind(ammunition.item);
         if (!requiredKind || suppliedKind !== requiredKind) {
-          issues.push({ code: "ammunition_mismatch", itemId: item.id, message: `${ammunition.name} does not match ${item.name}'s ammunition type` });
+          issues.push({ code: "ammunition_mismatch", itemId: item.id, message: `${ammunition.item.name} does not match ${item.name}'s ammunition type` });
         }
       }
     }
+    visit?.(entry, parents);
   }
-  return issues.filter((issue, index) => issues.findIndex((candidate) => candidate.code === issue.code && candidate.itemId === issue.itemId) === index);
+  const seen = new Set<string>();
+  return issues.filter(({ code, itemId }) => {
+    const key = `${code}:${itemId}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function dnd5eInventoryGraphIssues(items: Item[]): Dnd5eInventoryGraphIssue[] {
+  return inspectInventory(items);
 }
 
 export function dnd5eInventoryAssertGraph(items: Item[]): void {
-  const issues = dnd5eInventoryGraphIssues(items);
-  if (issues.length > 0) throw new Error(issues[0]!.message);
+  assertValidInventory(inspectInventory(items));
 }
 
-function ancestorIds(item: Item, byId: Map<string, Item>): string[] {
-  const ids: string[] = [];
-  const seen = new Set<string>([item.id]);
-  let current = item;
-  while (true) {
-    const parentId = dnd5eInventoryMetadata(current).parentItemId;
-    if (!parentId || seen.has(parentId)) return ids;
-    const parent = byId.get(parentId);
-    if (!parent) return ids;
-    ids.push(parentId);
-    seen.add(parentId);
-    current = parent;
-  }
+function assertValidInventory(issues: Dnd5eInventoryGraphIssue[]): void {
+  if (issues[0]) throw new Error(issues[0].message);
 }
 
 function actorCapacity(actor: Actor | undefined): { capacityLb?: number; warnings: string[] } {
@@ -268,28 +277,35 @@ export function dnd5eInventorySummary(
   options: { actor?: Actor; capacityLb?: number } = {}
 ): Dnd5eCarryingSummary {
   const owned = dnd5eInventoryItemsForOwner(items, owner);
-  const byId = new Map(owned.map((item) => [item.id, item]));
-  const graphIssues = dnd5eInventoryGraphIssues(owned);
-  const itemWeight = (item: Item): number => dnd5eInventoryMetadata(item).quantity * dnd5eInventoryMetadata(item).weightLb;
-  const carriedWeightLb = owned.reduce((total, item) => {
-    const insideExtradimensional = ancestorIds(item, byId).some((id) => dnd5eInventoryMetadata(byId.get(id)!).container?.extradimensional === true);
-    return total + (insideExtradimensional ? 0 : itemWeight(item));
-  }, 0);
-  const containers: Dnd5eContainerSummary[] = owned.flatMap((container) => {
-    const metadata = dnd5eInventoryMetadata(container);
-    if (!metadata.container) return [];
-    const contentsWeightLb = owned.reduce((total, candidate) => ancestorIds(candidate, byId).includes(container.id) ? total + itemWeight(candidate) : total, 0);
-    const remaining = metadata.container.capacityLb - contentsWeightLb;
-    return [{
-      itemId: container.id,
-      name: container.name,
-      capacityLb: metadata.container.capacityLb,
+  const contents = new Map<string, number>();
+  const storage: { item: Item; container: NonNullable<Dnd5eInventoryMetadata["container"]>; depth: number }[] = [];
+  let totalQuantity = 0;
+  let carriedWeightLb = 0;
+  const graphIssues = inspectInventory(owned, ({ item, metadata }, parents) => {
+    const weight = metadata.quantity * metadata.weightLb;
+    totalQuantity += metadata.quantity;
+    let carried = true;
+    for (const parent of parents) {
+      const id = parent.item.id;
+      contents.set(id, (contents.get(id) ?? 0) + weight);
+      if (parent.metadata.container?.extradimensional) carried = false;
+    }
+    if (carried) carriedWeightLb += weight;
+    if (metadata.container) storage.push({ item, container: metadata.container, depth: parents.length });
+  });
+  const containers: Dnd5eContainerSummary[] = storage.map(({ item, container, depth }) => {
+    const contentsWeightLb = contents.get(item.id) ?? 0;
+    const remaining = container.capacityLb - contentsWeightLb;
+    return {
+      itemId: item.id,
+      name: item.name,
+      capacityLb: container.capacityLb,
       contentsWeightLb,
       remainingCapacityLb: Math.max(0, remaining),
       overCapacityByLb: Math.max(0, -remaining),
-      depth: parentDepth(container, byId).depth,
-      extradimensional: metadata.container.extradimensional === true
-    }];
+      depth,
+      extradimensional: container.extradimensional === true
+    };
   });
   const derivedCapacity = owner.kind === "actor" ? actorCapacity(options.actor) : { capacityLb: options.capacityLb, warnings: [] as string[] };
   const capacityLb = options.capacityLb ?? derivedCapacity.capacityLb;
@@ -303,7 +319,7 @@ export function dnd5eInventorySummary(
   return {
     owner,
     itemCount: owned.length,
-    totalQuantity: owned.reduce((total, item) => total + dnd5eInventoryMetadata(item).quantity, 0),
+    totalQuantity,
     carriedWeightLb,
     ...(capacityLb !== undefined ? { capacityLb, remainingCapacityLb: Math.max(0, remaining ?? 0) } : {}),
     overCapacityByLb: Math.max(0, -(remaining ?? 0)),
@@ -328,12 +344,19 @@ export function dnd5eInventoryTransferPlan(
   const metadata = dnd5eInventoryMetadata(item);
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > metadata.quantity) throw new Error(`quantity must be from 1 to ${metadata.quantity}`);
   const sourceItems = dnd5eInventoryItemsForOwner(items, sourceOwner);
-  dnd5eInventoryAssertGraph(sourceItems);
-  const childItems = sourceItems.filter((candidate) => ancestorIds(candidate, new Map(sourceItems.map((owned) => [owned.id, owned]))).includes(item.id));
+  const childItems: Item[] = [];
+  const issues = inspectInventory(sourceItems, (entry, parents) => {
+    if (parents.some((parent) => parent.item.id === item.id)) childItems.push(entry.item);
+  });
+  assertValidInventory(issues);
   if (quantity < metadata.quantity && (metadata.container || childItems.length > 0)) throw new Error("Containers can only be transferred with their full quantity and contents");
   if (quantity === metadata.quantity) {
     const moved = [item, ...childItems].map((candidate) => dnd5eInventoryWithOwner(candidate, destinationOwner, { clearParent: candidate.id === item.id }));
-    const candidateItems = items.map((candidate) => moved.find((replacement) => replacement.id === candidate.id) ?? candidate);
+    const replacements = new Map<string, Item>();
+    for (const replacement of moved) {
+      if (!replacements.has(replacement.id)) replacements.set(replacement.id, replacement);
+    }
+    const candidateItems = items.map((candidate) => replacements.get(candidate.id) ?? candidate);
     dnd5eInventoryAssertGraph(dnd5eInventoryItemsForOwner(candidateItems, sourceOwner));
     dnd5eInventoryAssertGraph(dnd5eInventoryItemsForOwner(candidateItems, destinationOwner));
     return { sourceOwner, destinationOwner, updatedItems: moved, movedItemIds: moved.map((candidate) => candidate.id) };
