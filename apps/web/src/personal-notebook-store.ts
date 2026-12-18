@@ -83,7 +83,7 @@ export function canKeepBoth(current: Notebook, reviewed: Notebook, draft: NoteDr
   const text = draft.text.trim();
   return current.key === reviewed.key && current.device && reviewed.device
     && reviewed.raw !== null && reviewed.raw !== current.raw && !reviewed.problem
-    && reviewed.notes.length < notebookLimits.count && !!text
+    && reviewed.notes.length < notebookLimits.count && !!text && draft.text.length <= notebookLimits.text
     && reviewed.draft?.text.trim() !== text && !reviewed.notes.some(note => note.text === text);
 }
 

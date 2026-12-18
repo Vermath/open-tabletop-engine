@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Download, type Page } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
 
 const notebook = (page: Page) => page.getByRole("dialog", { name: "My notes" });
 const notebookButton = (page: Page) => page.getByRole("button", { name: "My notes", exact: true });
+const downloadedText = async (file: Download) => readFile(await file.path(), "utf8");
 const journal = tableApi + "/campaigns/camp_demo/journal";
 const saved = (page: Page) => page.evaluate(() => Object.keys(localStorage)
   .filter((key) => key.startsWith("otte:personal-notes:")).map((key) => localStorage.getItem(key)).join(""));
@@ -120,7 +121,10 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     await input.fill(quick + " unfinished");
     await button("Files and storage").click();
     await expect(panel).toContainText("Autosaves on this device");
-    await expect(panel).toContainText("Drafts and links stay here.");
+    await expect(panel).toContainText("without links or drafts");
+    const draftFile = player.waitForEvent("download");
+    await button("Save draft file").click();
+    expect(await downloadedText(await draftFile)).toBe(quick + " unfinished");
     const stored = await saved(player);
     expect(stored).toContain(task);
     expect(stored).toContain(quick + " unfinished");
@@ -186,6 +190,44 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
       expect(cleanup.ok(), await cleanup.text()).toBe(true);
     }
   }
+});
+
+test("a long paste stays intact and protects the last saved draft until it fits", async ({ page }) => {
+  await tableSeat(page, "player");
+  await openNotes(page);
+  const panel = notebook(page);
+  const input = panel.getByRole("textbox", { name: "Personal note", exact: true });
+  const button = (name: string) => panel.getByRole("button", { name, exact: true });
+  const warns = () => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  const text = "🌒".repeat(9999) + "OK";
+  await input.fill(text);
+  await expect(panel).toContainText("Draft saved on this device");
+  expect(await warns()).toBe(false);
+  const original = await saved(page);
+  expect(original).toContain(text);
+  await input.fill(text + " spare");
+  await expect(input).toHaveValue(text + " spare");
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expect(panel).toContainText("Over the 20,000 character limit");
+  await expect(button("Add note")).toBeDisabled();
+  await input.press("Control+Enter");
+  expect(await saved(page)).toEqual(original);
+  expect(await warns()).toBe(true);
+  const downloading = page.waitForEvent("download");
+  await button("Save draft file").click();
+  expect(await downloadedText(await downloading)).toBe(text + " spare");
+  await button("Files and storage").click();
+  await expect(button("Clear notebook")).toBeDisabled();
+  await button("Back to notes").click();
+  await input.fill(text.slice(0, -2) + "Go");
+  await expect(panel).toContainText("Draft saved on this device");
+  expect(await warns()).toBe(false);
+  await button("Add note").click();
+  await page.reload();
+  await expectEmberTable(page);
+  await openNotes(page);
+  await expect(input).toHaveValue("");
+  await expect(panel.getByRole("list", { name: "Personal notes" })).toContainText(text.slice(0, -2) + "Go");
 });
 
 test("two tabs protect local drafts and report quota failures without losing the editor", async ({ page, context }) => {

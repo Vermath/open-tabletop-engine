@@ -57,7 +57,7 @@ Open **Chat → Outbox** in the tab that sent it. Up to 50 actions wait in order
 
 ## Back up or clear your work
 
-- **My notes → Files → Save backup** downloads finished entries as plain JSON. **Save text** makes a readable copy. Both omit drafts and table links. Finish a note first if you want it included. Review an imported backup before merging.
+- **My notes → Files → Save backup** downloads finished entries as plain JSON. **Save text** makes a readable copy. Both omit drafts and table links. Finish a note first if you want it included. Review an imported backup before merging. **Save draft file** downloads just your current draft as text. Each note can contain up to 20,000 characters. Longer pastes stay in the editor with a warning. Save a file or shorten the text before closing.
 - **Chat → Macros → Personal macro backups** lets you [save your personal rolls](dice-macros.md) before clearing them. Keep the unencrypted file private.
 - **Manage → Account → On this device** shows the size of each local category for your current seat. **Clear** opens a review beside that category. Save unfinished work first. **Cancel** or Escape returns to the category without clearing it. Escape again closes the panel.
 - **Clear from device** checks for changed, added or missing records before removing the reviewed copies. If the data changed or the browser removed only some records, cancel to see what remains. Clearing leaves campaign data, profile preferences, the offline sheet and downloaded files intact. Reload open tables after clearing. If the browser blocks access, check site permissions and choose **Refresh**.

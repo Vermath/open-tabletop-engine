@@ -148,7 +148,7 @@ describe("personal notes stay with the signed-in seat", () => {
     expect(encodeNotes(editing.notes, true)).not.toContain(draft.text);
     expect(() => decodeNotes(editing.raw!, true)).toThrow();
     expect(() => saveNotebook(memory, legacy, legacy.notes, true, draft)).toThrow("another tab");
-    for (const invalid of [{ edit: "missing" }, { link: "raw secret" }, { text: "x".repeat(4001) }, { task: 1 }]) {
+    for (const invalid of [{ edit: "missing" }, { link: "raw secret" }, { text: "x".repeat(notebookLimits.text + 1) }, { task: 1 }]) {
       const raw = JSON.stringify({ ...JSON.parse(editing.raw!), draft: { ...draft, ...invalid } });
       saved.set(key, raw);
       expect(loadNotebook(key, new Map()).problem).toBe("damaged");
@@ -321,6 +321,18 @@ describe("portable notebook review", () => {
     expect(notesAsText(current)).not.toContain("folio-1");
   });
 
+  it("keeps a long draft and backup intact at the text limit without replacing it on overflow", () => {
+    const { memory } = storageFixture();
+    const text = "🌒".repeat(notebookLimits.text / 2);
+    const draft = { text, task: false, link: "" };
+    const editing = saveNotebook(memory, loadNotebook(key, memory), [], true, draft);
+    expect(loadNotebook(key, new Map()).draft).toEqual(draft);
+    expect(() => saveNotebook(memory, editing, [], true, { ...draft, text: text + "!" })).toThrow();
+    expect(loadNotebook(key, new Map())).toEqual(editing);
+    const complete = saveNotebook(memory, editing, [{ ...memo, text }]);
+    expect(decodeNotes(encodeNotes(complete.notes, true), true)[0]?.text).toBe(text);
+  });
+
   it("rejects oversized, malformed, cross-format and linked records before adding anything", async () => {
     const read = vi.fn();
     await expect(reviewNotebook({ size: notebookLimits.bytes + 1, arrayBuffer: read }, [])).rejects.toThrow("512 KiB");
@@ -330,7 +342,7 @@ describe("portable notebook review", () => {
     for (const raw of ["{}", "not json", JSON.stringify({ ...valid, version: 2 }), JSON.stringify({ ...valid, external: "https://invalid" })]) {
       expect(() => decodeNotes(raw, true)).toThrow();
     }
-    for (const bad of [{ done: 1 }, { createdAt: -20 }, { text: " " }, { text: "a".repeat(4001) },
+    for (const bad of [{ done: 1 }, { createdAt: -20 }, { text: " " }, { text: "a".repeat(notebookLimits.text + 1) },
       { link: { kind: "journal", id: "injected" } }, { task: false, done: true }]) {
       const raw = JSON.stringify({ ...valid, notes: [{ ...valid.notes[0], ...bad }] });
       expect(() => decodeNotes(raw, true)).toThrow();

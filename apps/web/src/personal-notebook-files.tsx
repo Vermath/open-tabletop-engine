@@ -12,12 +12,14 @@ interface Props {
   book: Notebook;
   seat: CampaignMemberInfo;
   changed: boolean;
+  unsaved: boolean;
+  downloadDraft?: () => void;
   discardDamaged(): void;
   clear(): boolean;
   save(notes: PersonalNote[], message: string, device?: boolean): boolean;
 }
 
-export function NotebookFiles({ seat, book, save, clear, changed, discardDamaged }: Props) {
+export function NotebookFiles({ seat, book, save, clear, changed, unsaved, downloadDraft, discardDamaged }: Props) {
   const { notes, device } = book;
   const file = useRef<HTMLInputElement>(null);
   const storage = useRef<HTMLButtonElement>(null);
@@ -32,7 +34,7 @@ export function NotebookFiles({ seat, book, save, clear, changed, discardDamaged
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
   const count = notes.length + (notes.length === 1 ? " entry" : " entries") + (book.draft ? " and a draft" : "");
-  const computing = checking || !!review || changed;
+  const computing = checking || !!review || changed || unsaved;
 
   function ask(action: NonNullable<typeof confirm>) {
     setResult("");
@@ -114,12 +116,14 @@ export function NotebookFiles({ seat, book, save, clear, changed, discardDamaged
     {error && <p role="alert">{error}</p>}
     <section>
       <h3>Downloads</h3>
-      <p>Both files contain finished entries in plain text. Drafts and links stay here. Only the JSON backup can be reopened.</p>
+      <p>Save backup and Save text include finished entries without links or drafts. Only the JSON backup can be reopened.</p>
+      {unsaved && <p>Review or save your changes in Notes before changing storage, erasing entries or adding a backup.</p>}
       <div className="notebook-actions">
         <button type="button" className="ghost-button" disabled={!notes.length} onClick={() => download(false)}>
           <Download size={15} aria-hidden="true" /> Save backup
         </button>
         <button type="button" className="ghost-button" disabled={!notes.length} onClick={() => download(true)}>Save text</button>
+        {downloadDraft && <button type="button" className="ghost-button" onClick={downloadDraft}>Save draft file</button>}
       </div>
     </section>
     <section>

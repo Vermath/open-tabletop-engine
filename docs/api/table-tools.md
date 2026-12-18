@@ -42,7 +42,7 @@ Choose **Discard draft** and confirm **Discard** to remove unfinished changes. C
 - **Files → Use session only** removes the browser copy after confirmation. Use it before writing on a shared computer. This notebook remembers your choice. Temporary notes and drafts disappear on reload, sign-out, account changes or closing the tab. **Keep on device** turns permanent storage back on.
 - Device copies are unencrypted. Anyone with access to this browser profile could read them. **Clear notebook** erases the entries and draft after confirmation. Clearing site data removes local notebooks too. Neither action erases downloaded files.
 - **Save backup** creates a JSON file you can open on another device. **Save text** creates a readable transcript. Downloads contain finished entries, status and dates in plain text. They omit drafts, local record links and IDs. Keep the files somewhere private.
-- **Review backup** shows new entries before adding anything. Matching text of the same type keeps its local state. Each notebook can hold up to 200 entries of 4,000 characters each, with a total limit of 512 KiB.
+- **Review backup** shows new entries before adding anything. Matching text of the same type keeps its local state. Each notebook can hold up to 200 entries of 20,000 characters each, with a total limit of 512 KiB.
 
 ### Recovering a personal draft
 

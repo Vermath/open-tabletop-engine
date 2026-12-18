@@ -30,7 +30,7 @@ export interface PersonalNote {
   link?: NoteLink;
 }
 
-export const notebookLimits = { count: 200, text: 4000, bytes: 512 * 1024 } as const;
+export const notebookLimits = { count: 200, text: 20_000, bytes: 512 * 1024 } as const;
 export const targetKey = (target: NoteLink) => target.kind + ":" + target.id;
 
 export function notebookTargets(seat: CampaignMemberInfo, journals: JournalEntry[], actors: Actor[], scenes: NotebookContext["scenes"]) {

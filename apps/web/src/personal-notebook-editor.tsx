@@ -44,6 +44,7 @@ export function NotebookEditor({ storageKey, online, close }: {
   const filesButton = useRef<HTMLButtonElement>(null);
   const keepEditing = useRef<HTMLButtonElement>(null);
   const promptId = useId();
+  const lengthHint = useId();
   const keepNote = useRef<HTMLButtonElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -70,6 +71,8 @@ export function NotebookEditor({ storageKey, online, close }: {
   const editing = notes.find((row) => row.id === draft.edit);
   const original = editing ? draftOf(editing) : blank;
   const dirty = !sameDraft(original, draft);
+  const remaining = notebookLimits.text - draft.text.length;
+  const tooLong = remaining < 0;
   const unsaved = dirty ? changed || !book.draft || !sameDraft(book.draft, draft) : !!book.draft;
   const staleDiscard = prompt && prompt !== "close" && (prompt !== draft || changed || unsaved);
   const storageMessage = !device ? "Session only · cleared on reload, sign-out or closing this tab."
@@ -99,6 +102,18 @@ export function NotebookEditor({ storageKey, online, close }: {
     return () => window.removeEventListener("storage", check);
   }, [device, book.key, book.raw]);
 
+  // Only warn when this tab has changes the notebook failed to keep.
+  // A normal autosave or an intentional session-only choice needs no prompt.
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
+
   // Only the exact draft shown when the prompt opened may be discarded.
   useLayoutEffect(() => {
     if (!staleDiscard) return;
@@ -113,6 +128,7 @@ export function NotebookEditor({ storageKey, online, close }: {
   }
 
   function save(next: PersonalNote[], message: string, persistent = device, nextDraft: NoteDraft | null = dirty ? draft : null) {
+    if (nextDraft && nextDraft.text.length > notebookLimits.text) return false;
     try {
       checkAccess(persistent);
       setBook(saveNotebook(session, book, next, persistent, nextDraft ?? undefined));
@@ -178,7 +194,7 @@ export function NotebookEditor({ storageKey, online, close }: {
   }
 
   function submit() {
-    if (changed || !dirty || !draft.text.trim()) return;
+    if (changed || tooLong || !dirty || !draft.text.trim()) return;
     // A draft can have an existing link while the table is unreachable.
     // Retain its identifier without resolving or caching a private label.
     const reference = targets.get(draft.link) ?? (!online ? savedLink(draft.link) : undefined);
@@ -270,11 +286,11 @@ export function NotebookEditor({ storageKey, online, close }: {
       const source = row.link && targets.get(targetKey(row.link));
       return <li key={row.id} data-done={row.done || undefined} data-pinned={row.pinned || undefined}>
         <div className="notebook-actions" role="group" aria-label={`Actions for ${row.task ? "task" : "note"} ${index + 1}`}>
-          {row.task && <label><input type="checkbox" checked={row.done} disabled={changed || editing === row}
+          {row.task && <label><input type="checkbox" checked={row.done} disabled={changed || tooLong || editing === row}
             onChange={(event) => actions.toggle(row, "done", event.currentTarget, index)} /> {row.done ? "Done" : "To do"}</label>}
           <time dateTime={timestamp}>{formatDateTime(timestamp)}</time>
           <button type="button" className="icon-button" aria-label="Pin note" title="Pin note" aria-pressed={row.pinned}
-            disabled={changed} onClick={(event) => actions.toggle(row, "pinned", event.currentTarget, index)}><Pin size={15} /></button>
+            disabled={changed || tooLong} onClick={(event) => actions.toggle(row, "pinned", event.currentTarget, index)}><Pin size={15} /></button>
           <button type="button" className="icon-button" data-edit-note aria-label="Edit note" title="Edit note" disabled={dirty || changed}
             onClick={() => actions.startEdit(row)}><PencilLine size={15} /></button>
           <button type="button" className="icon-button" aria-label="Delete note" title="Delete note" disabled={dirty || changed}
@@ -292,7 +308,7 @@ export function NotebookEditor({ storageKey, online, close }: {
         </div>}
       </li>;
     })}</ul>
-  ), [actions, rows, targets, changed, editing, dirty, deleting]);
+  ), [actions, rows, targets, changed, editing, dirty, deleting, tooLong]);
 
   return <dialog className="personal-notebook" ref={dialog} aria-label="My notes" aria-modal="true"
     onCancel={(event) => { event.preventDefault(); cancelPrompt(); }}
@@ -323,7 +339,7 @@ export function NotebookEditor({ storageKey, online, close }: {
       {changed && !review && <p role="alert">These notes changed in another tab. Review the saved copy before continuing.</p>}
       {error && <p role="alert">{error}</p>}
       {!files && !review && (changed || unsaved) && <div className="notebook-actions">
-        {!changed && <button type="button" className="ghost-button" onClick={() => {
+        {!changed && !tooLong && <button type="button" className="ghost-button" onClick={() => {
           if (save(notes, "Draft changes saved.")) focusNext(() => input.current);
         }}>Retry autosave</button>}
         <button ref={compare} type="button" className="ghost-button" onClick={reviewDraft}>Review saved copy</button>
@@ -332,7 +348,8 @@ export function NotebookEditor({ storageKey, online, close }: {
       {!online && <p className="notebook-status">Open the live table to follow links. Backups include finished entries only.</p>}
       {review ? <NotebookRecovery current={book} saved={review} draft={draft}
         cancel={cancelPrompt} load={loadReview} download={downloadDraft} />
-        : online && files ? <online.Files seat={online.seat} book={book} save={save} changed={changed} clear={() => {
+        : online && files ? <online.Files seat={online.seat} book={book} save={save} changed={changed} unsaved={unsaved}
+        downloadDraft={dirty && draft.text.trim() ? downloadDraft : undefined} clear={() => {
           if (!save([], "Notebook erased.", device, null)) return false;
           startEdit();
           return true;
@@ -340,8 +357,12 @@ export function NotebookEditor({ storageKey, online, close }: {
         discardDamaged={() => { setBook(discardDamagedCopy(book)); setError(""); }} /> : <>
         <form className="notebook-compose" onSubmit={(event) => { event.preventDefault(); submit(); }}>
           {dirty && <small role="status">{unsaved ? "Draft not saved" : device ? "Draft saved on this device" : "Draft kept in this session"}</small>}
+          {remaining <= 200 && <small id={lengthHint} role={tooLong ? "alert" : undefined}>
+            {tooLong ? "Over the 20,000 character limit. Save a draft file or shorten the text to resume autosave."
+              : remaining + " characters left"}
+          </small>}
           <textarea ref={input} rows={3} aria-label="Personal note" aria-keyshortcuts="Control+Enter Meta+Enter"
-            value={draft.text} maxLength={notebookLimits.text}
+            value={draft.text} aria-invalid={tooLong || undefined} aria-describedby={remaining <= 200 ? lengthHint : undefined}
             placeholder="A clue, a promise, a question for next time…" autoComplete="off"
             onChange={(event) => changeDraft({ ...draft, text: event.target.value })}
             onKeyDown={(event) => {
@@ -362,11 +383,11 @@ export function NotebookEditor({ storageKey, online, close }: {
           </select>}
           <div className="notebook-actions">
             <label><input type="checkbox" checked={draft.task} onChange={(event) => changeDraft({ ...draft, task: event.target.checked })} /> Task</label>
-            {(error || changed || unsaved) && dirty && draft.text.trim() && <button type="button" className="ghost-button"
+            {(error || changed || unsaved || !online) && dirty && draft.text.trim() && <button type="button" className="ghost-button"
               onClick={downloadDraft}>Save draft file</button>}
             {!changed && !unsaved && (editing || dirty) && <button type="button" className="ghost-button"
               onClick={() => dirty ? askToDiscard(draft) : startEdit()}>{dirty ? "Discard draft" : "Cancel"}</button>}
-            <button type="submit" className="primary-button" disabled={changed || !dirty || !draft.text.trim()}>
+            <button type="submit" className="primary-button" disabled={changed || tooLong || !dirty || !draft.text.trim()}>
               {editing ? "Save edit" : draft.task ? "Add task" : "Add note"}
               <kbd aria-hidden="true">Ctrl/⌘ + Enter</kbd>
             </button>
