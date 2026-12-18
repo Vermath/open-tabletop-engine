@@ -1,4 +1,4 @@
-import type { Actor, DeclarativeActorSheet, DiceMacro, Item, PermissionName, RollableTable, Token } from "@open-tabletop/core";
+import type { Actor, DeclarativeActorSheet, Item, PermissionName, RollableTable, Token } from "@open-tabletop/core";
 import { Pencil, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { actorActionOptions } from "./actor-sheet-data.js";
@@ -21,7 +21,6 @@ interface Props {
   selectedTokenId?: string;
   items: Item[];
   savedFormulas: string[];
-  macros: DiceMacro[];
   macroTools?: MacroControls;
   tables: RollableTable[];
   onDrawTable(tableId: string, visibility: RollableTable["visibility"]): Promise<void>;

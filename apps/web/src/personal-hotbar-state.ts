@@ -55,7 +55,7 @@ export function writeHotbar(prefix: string, index: number, pin?: HotbarPin) {
 export function canUseHotbarActor(actor: Actor, userId: string, permissions: PermissionName[]) {
   const owned = actor.ownerUserId === userId;
   return permissions.includes("dice.roll") && permissions.includes("actor.read")
-    && (owned || permissions.includes("actor.readPrivate") || actor.permissions[userId]?.includes("actor.readPrivate"))
+    && (owned || permissions.includes("actor.readPrivate") || actor.permissions?.[userId]?.includes("actor.readPrivate"))
     && (permissions.includes("actor.update") || (owned && permissions.includes("actor.updateOwned")));
 }
 

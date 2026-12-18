@@ -44,7 +44,6 @@ export type ChatRailProps = {
   diceVisibility: DiceRoll["visibility"];
   setDiceVisibility(value: DiceRoll["visibility"]): void;
   savedDiceFormulas: string[];
-  diceMacros: Snapshot["diceMacros"];
   macroTools?: MacroControls;
   onRollDice(): Promise<void>;
   onSaveDiceFormula(): Promise<void>;

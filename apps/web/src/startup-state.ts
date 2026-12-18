@@ -1,3 +1,4 @@
+import { parseFormula } from "@open-tabletop/dice-engine";
 import type { Dice3dPreferenceEnvironment } from "./dice-3d.js";
 import { tableInviteUrl, tableRoot, tableStorageKey } from "./table-path.js";
 
@@ -42,15 +43,16 @@ export function initialSavedDiceFormulas(): string[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(tableStorageKey("otte:savedDiceFormulas")) ?? "[]") as unknown;
     if (!Array.isArray(parsed)) return fallback;
-    const formulas = parsed.filter((value): value is string => typeof value === "string" && value.trim().length > 0).map((value) => value.trim()).slice(0, 12);
+    // Legacy presets have no owner. Never show another seat's private roll or
+    // sheet bindings in this browser's shared list of numeric shortcuts.
+    const formulas = parsed.filter((value): value is string => {
+      if (typeof value !== "string" || value.includes("@") || /^\/(?:gmroll|gr)\s/i.test(value.trim())) return false;
+      try { return parseFormula(value.trim()).length > 0; } catch { return false; }
+    }).map((value) => value.trim()).slice(0, 12);
     return formulas.length > 0 ? formulas : fallback;
   } catch {
     return fallback;
   }
-}
-
-export function persistSavedDiceFormulas(formulas: string[]): void {
-  localStorage.setItem(tableStorageKey("otte:savedDiceFormulas"), JSON.stringify(formulas.slice(0, 12)));
 }
 
 export function initialStoredId(key: string, fallback: string): string {
