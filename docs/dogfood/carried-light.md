@@ -4,7 +4,7 @@ Put two sentries around a corner. Give a player a bullseye lantern, ask which wa
 
 ## Hand someone the light
 
-1. In scene settings choose **Dynamic visibility**. Give the player control of a token, enable its vision and set a useful range. With ordinary fog, lights add color while fog and token vision govern sight.
+1. In scene settings choose **Player visibility → Dynamic lighting**. Give the player control of a token, enable its vision and set a useful range. With **Authored fog**, lights add color while fog and token vision govern sight.
 2. Right-click the token or focus it and press **Shift+F10**. Choose **Carried light**. You can also open the token inspector and select **Attach light**.
 3. Choose **Torch**, **Lantern**, **Bullseye** or **Wisp**. The preview shows the shape and direction. The map adds shadows from walls and doors.
 4. Leave **Allow owners to switch and aim this light** checked to let players operate it. Choose **Attach light**. Uncheck the option to reserve control for editors.
