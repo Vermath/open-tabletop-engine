@@ -99,11 +99,17 @@ test("3D dice preloads the physics stage when enabled", async ({ page }) => {
   await panel.getByRole("button", { name: "Logout", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   await expect(canvas).toHaveCount(0);
+  await page.setViewportSize({ width: 1400, height: 866 });
   await page.getByRole("button", { name: "Explore demo" }).click();
   await expectEmberTable(page);
   await openInspectorPanel(page, "Chat");
   await ensure3dDiceEnabled(page);
   await expect(canvas).toBeVisible({ timeout: 6_000 });
+  await expect.poll(() => canvas.evaluate((node) => {
+    const element = node as HTMLCanvasElement;
+    const parent = element.parentElement!;
+    return element.width === parent.clientWidth && element.height === parent.clientHeight;
+  })).toBe(true);
 });
 
 test("the layered dice cast reveals one result without progress or fallback toasts", async ({ page }) => {
