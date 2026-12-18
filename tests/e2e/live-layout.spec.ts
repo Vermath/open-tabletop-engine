@@ -43,14 +43,23 @@ test("pinning keeps a draft and a live second seat's chat beside actor controls"
   } finally { await peer.close(); }
 });
 
-test("a phone player can use the full sheet, chat, split view and map", async ({ page }) => {
+test("a phone player can use the full sheet, chat, split view and map", async ({ page }, info) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await tableSeat(page, "player");
   const scene = page.locator("#scene-workspace");
   await page.getByRole("button", { name: "Sheet · full screen" }).click();
   await expect(scene).toBeHidden();
-  await expect(page.getByRole("region", { name: "Actor at a glance" })).toBeInViewport();
+  for (const width of [390, 320, 520, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const header = page.locator(".actor-identity");
+    await expect(header.locator("h2")).toBeInViewport();
+    expect((await header.locator("h2").boundingBox())!.width, "leave space for the actor's name").toBeGreaterThan(100);
+    await expect(header.getByRole("button", { name: "Sheet", exact: true })).toBeInViewport();
+    await expect(page.getByRole("region", { name: "Actor at a glance" })).toBeInViewport();
+    expect(await header.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  }
+  if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("phone-sheet.png") });
   await page.getByRole("button", { name: "Chat · full screen" }).click();
   await expect(page.getByRole("textbox", { name: "Chat message" })).toBeInViewport();
   await expect(page.getByRole("button", { name: "Pin chat" })).toHaveCount(0);
