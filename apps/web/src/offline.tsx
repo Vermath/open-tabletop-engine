@@ -4,7 +4,7 @@ import "@fontsource-variable/alegreya/wght.css";
 import "@fontsource-variable/figtree/wght.css";
 import "./design-tokens.css";
 import "./offline.css";
-import { NotebookEditor } from "./personal-notebook-panel.js";
+import { NotebookEditor } from "./personal-notebook-editor.js";
 import { forgetOfflineNotebook, readOfflineNotebook } from "./offline-notebook.js";
 import { clearOfflineSheet, readOfflineSheet, type OfflineSheet } from "./offline-sheet.js";
 import { loadOutbox, outboxLimit, storeOutbox, type OutboundAction, type PendingPost } from "./table-outbox-store.js";

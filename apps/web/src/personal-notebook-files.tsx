@@ -1,11 +1,12 @@
 import { Download, Upload } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { downloadBlob, errorMessage } from "./sheet-format.js";
+import { errorMessage } from "./browser-output.js";
+import { downloadNotebook } from "./personal-notebook-download.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { OfflineNotebookSetting } from "./offline-notebook-setting.js";
 import { useNotebookFocus } from "./personal-notebook-focus.js";
 import type { Notebook } from "./personal-notebook-store.js";
-import { encodeNotes, notesAsText, reviewNotebook, type PersonalNote } from "./personal-notebook.js";
+import { reviewNotebook, type PersonalNote } from "./personal-notebook.js";
 
 interface Props {
   book: Notebook;
@@ -14,12 +15,6 @@ interface Props {
   discardDamaged(): void;
   clear(): boolean;
   save(notes: PersonalNote[], message: string, device?: boolean): boolean;
-}
-
-export function downloadNotebook(notes: PersonalNote[], text = false) {
-  const prefix = "my-notes-" + new Date().toISOString().slice(0, 10);
-  if (text) downloadBlob(prefix + ".txt", new Blob([notesAsText(notes)], { type: "text/plain;charset=utf-8" }));
-  else downloadBlob(prefix + ".json", new Blob([encodeNotes(notes, true)], { type: "application/json" }));
 }
 
 export function NotebookFiles({ seat, book, save, clear, changed, discardDamaged }: Props) {
