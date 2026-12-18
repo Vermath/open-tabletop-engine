@@ -5823,8 +5823,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.read");
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
-    const activeEncounterIds = new Set(store.state.combats.filter((combat) => combat.campaignId === request.params.campaignId && combat.active && combat.encounterId).map((combat) => combat.encounterId!));
-    return store.state.encounters.filter((item) => item.campaignId === request.params.campaignId && (canAccessPreparedScenes(store, userId, request.params.campaignId) || activeEncounterIds.has(item.id))).map((encounter) => encounterPayloadForUser(store, userId, encounter));
+    return visibleEncountersForUser(store, userId, request.params.campaignId);
   });
 
   app.post<{ Params: { campaignId: string }; Body: Partial<Encounter> }>("/api/v1/campaigns/:campaignId/encounters", async (request, reply) => {
@@ -19830,6 +19829,16 @@ interface CampaignSnapshotBundled {
   combatAudit?: AuditLog[];
 }
 
+function visibleEncountersForUser(store: StateStore, userId: string, campaignId: string) {
+  const encounters = store.state.encounters.filter((encounter) => encounter.campaignId === campaignId);
+  if (canAccessPreparedScenes(store, userId, campaignId)) return encounters;
+  const activeIds = new Set(store.state.combats
+    .filter((combat) => combat.campaignId === campaignId && combat.active)
+    .map((combat) => combat.encounterId));
+  return encounters.filter((encounter) => activeIds.has(encounter.id))
+    .map((encounter) => encounterPayloadForUser(store, userId, encounter));
+}
+
 /**
  * Server-composed, permission-filtered campaign snapshot. Collapses the web client's
  * per-collection fan-out into one payload while reusing the exact filters each list
@@ -19939,7 +19948,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     rollableTables: canDice || canManage ? visibleRollableTables(store.state.rollableTables, campaignId, canManage) : [],
     cardDecks: visibleCardDecks(store.state, campaignId, userId),
     diceMacros: canDice ? store.state.diceMacros.filter((macro) => macro.campaignId === campaignId && (macro.visibility === "public" || canManage)) : [],
-    encounters: store.state.encounters.filter((encounter) => encounter.campaignId === campaignId && (canViewPrep || store.state.combats.some((combat) => combat.campaignId === campaignId && combat.active && combat.encounterId === encounter.id))),
+    encounters: visibleEncountersForUser(store, userId, campaignId),
     combats: store.state.combats.filter((combat) => combat.campaignId === campaignId).map((combat) => combatPayloadForUser(store, userId, combat)),
     proposals: visibleProposalsForUser(store.state, userId, campaignId, permissions),
     memory: canMemory

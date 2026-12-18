@@ -514,19 +514,34 @@ describe("feature completeness regressions", () => {
       createdBy: "usr_demo_gm",
       updatedBy: "usr_demo_gm",
     }) satisfies CampaignSession;
-    store.state.encounters.push(encounter);
+    const unstarted = { ...encounter, id: "enc_private_plan", name: "Secret reinforcements" };
+    store.state.encounters.push(encounter, unstarted);
     store.state.combats.push(combat);
     store.state.campaignSessions.push(session);
     const app = await buildApp({ store });
     await app.listen({ host: "127.0.0.1", port: 0 });
     const realtime = await openRealtime(app, token);
     try {
-      const response = await app.inject({ method: "GET", url: `/api/v1/encounters/${encounter.id}`, headers: { "x-user-id": "usr_demo_player" } });
+      const playerHeaders = { "x-user-id": "usr_demo_player" };
+      const response = await app.inject({ method: "GET", url: `/api/v1/encounters/${encounter.id}`, headers: playerHeaders });
       expect(response.statusCode).toBe(200);
       expect(response.json()).toMatchObject({ id: encounter.id, name: encounter.name, summary: "", tokenIds: [], redacted: true });
       expect(response.json()).not.toHaveProperty("difficulty");
       expect(response.json()).not.toHaveProperty("partyActorIds");
       expect(response.json()).not.toHaveProperty("threats");
+
+      const campaignUrl = `/api/v1/campaigns/${encounter.campaignId}`;
+      const snapshot = await app.inject({ method: "GET", url: campaignUrl + "/snapshot", headers: playerHeaders });
+      expect(snapshot.statusCode).toBe(200);
+      expect(snapshot.json().encounters).toEqual([response.json()]);
+      expect(snapshot.body).not.toContain(encounter.summary);
+      expect(snapshot.body).not.toContain(unstarted.name);
+      const list = await app.inject({ method: "GET", url: campaignUrl + "/encounters", headers: playerHeaders });
+      expect(list.json()).toEqual(snapshot.json().encounters);
+
+      const gmSnapshot = await app.inject({ method: "GET", url: campaignUrl + "/snapshot", headers: gmHeaders });
+      expect(gmSnapshot.statusCode).toBe(200);
+      expect(gmSnapshot.json().encounters).toEqual([encounter, unstarted]);
 
       const deletedEvent = realtime.waitFor("encounter.deleted", encounter.id);
       const combatEvent = realtime.waitFor("combat.turnChanged", combat.id);
