@@ -203,11 +203,16 @@ function enforceEntryChunkBudget(): Plugin {
 // out of the sign-in and offline clients.
 const entryIcons = new Set(["check", "chevron-left", "chevron-right", "dices", "key-round", "lock-keyhole", "mail", "map", "send", "shield", "user-plus", "users", "refresh-cw"]);
 
+const notebookIcons = new Set(["arrow-left", "arrow-up-right", "download", "hard-drive", "notebook-pen", "pencil-line", "pin", "search", "trash", "upload", "x"]);
+
 export function webManualChunk(id: string): string | undefined {
   const normalized = id.replaceAll("\\", "/");
   if (normalized.includes("/node_modules/react/") || normalized.includes("/node_modules/react-dom/")) return "react-vendor";
   const icon = /\/node_modules\/lucide-react\/dist\/esm\/icons\/([\w-]+)\.m?js$/.exec(normalized);
-  if (icon) return entryIcons.has(icon[1]!) ? "entry-icons" : "table-icons";
+  if (icon) {
+    if (entryIcons.has(icon[1]!)) return "entry-icons";
+    return notebookIcons.has(icon[1]!) ? "notebook-icons" : "table-icons";
+  }
   if (normalized.includes("/node_modules/@3d-dice/")) return "dice-runtime";
   if (normalized.includes("/node_modules/html-to-image/")) return "image-export";
   return undefined;

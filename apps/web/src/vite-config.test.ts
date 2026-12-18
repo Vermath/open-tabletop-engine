@@ -130,6 +130,7 @@ describe("web bundle boundaries", () => {
 
   it("keeps expensive vendor runtimes out of the application entry", () => {
     expect(webManualChunk("/node_modules/lucide-react/dist/esm/icons/mail.mjs")).toBe("entry-icons");
+    expect(webManualChunk("/node_modules/lucide-react/dist/esm/icons/notebook-pen.mjs")).toBe("notebook-icons");
     expect(webManualChunk("/node_modules/lucide-react/dist/esm/icons/sword.js")).toBe("table-icons");
     expect(webManualChunk("D:/repo/node_modules/react-dom/client.js")).toBe("react-vendor");
     expect(webManualChunk("D:/repo/node_modules/html-to-image/es/index.js")).toBe("image-export");
