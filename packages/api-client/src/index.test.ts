@@ -1879,6 +1879,8 @@ describe("OpenTabletopClient", () => {
       client.partyRollChoices(campaignId),
       client.requestPartyRoll(campaignId, { rollId: "skill-perception", actorIds: [actorId] }, "party-roll-client"),
       client.answerPartyRoll(campaignId, partyRequestId, actorId),
+      client.tableRules(campaignId),
+      client.updateTableRules(campaignId, { action: "pause", paused: true, expectedUserId: "gm", expectedUpdatedAt: null }, "table-rules-client"),
       client.tableTools(campaignId),
       client.updateTableTools(campaignId, { action: "pause.request" }, "table-tools-client"),
       client.campaignSessions(campaignId),

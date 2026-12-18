@@ -46,6 +46,7 @@ export type EngineEventType =
   | "chat.message.updated"
   | "chat.message.deleted"
   | "partyRoll.updated"
+  | "tableRules.updated"
   | "tableTools.updated"
   | "cardDeck.updated"
   | "cardDeck.deleted"

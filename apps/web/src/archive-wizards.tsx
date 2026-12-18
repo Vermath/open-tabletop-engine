@@ -20,6 +20,7 @@ const archiveImportCollectionOptions: Array<{ id: ArchiveImportCollection; label
   { id: "cardDecks", label: "Card decks" },
   { id: "encounters", label: "Encounters" },
   { id: "combats", label: "Combats" },
+  { id: "tableRules", label: "Table rules (disabled)" },
   { id: "tableClocks", label: "Progress clocks" },
   { id: "contentImports", label: "Import batches" },
   { id: "fogPresets", label: "Fog presets" }

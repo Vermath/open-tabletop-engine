@@ -2,6 +2,7 @@ import { validTableEntries } from "./rollable-tables.js";
 import { validArchivedCardDeck } from "./card-deck-validation.js";
 import { validMapPinCollection } from "./scene-map-pins.js";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, mapVideoLimits } from "@open-tabletop/core";
+import { validArchivedTableRules } from "./table-rules-validation.js";
 import { validArchivedTableClock } from "./table-tools.js";
 import { validForegroundCollection } from "./scene-foreground.js";
 import { pairedLink, validArchivedLevels } from "./scene-levels.js";
@@ -155,6 +156,7 @@ const archiveRecordRules: Partial<Record<keyof EngineState, FieldRule[]>> = {
     nonNegative("volume")
   ],
   encounters: [id("campaignId"), name("name"), text("summary"), ids("tokenIds")],
+  tableRules: [id("campaignId")],
   tableClocks: [id("campaignId")],
   campaignSessions: [
     id("campaignId"),
@@ -412,6 +414,7 @@ export function campaignArchiveAssetMaxFiles(): number {
 function validateNestedArchiveRecord(collection: string, record: Record<string, unknown>): string | undefined {
   if (collection === "cardDecks" && !validArchivedCardDeck(record)) return "Expected a valid deck definition without live hands, piles or draw order";
   if (collection === "chat" && record.cardDeckId !== undefined && !nonEmptyString(record.cardDeckId)) return "cardDeckId must be an identifier";
+  if (collection === "tableRules" && !validArchivedTableRules(record)) return "Table rules must be disabled drafts with no history or authorizations";
   if (collection === "tableClocks" && !validArchivedTableClock(record)) return "Invalid progress clock";
   if (collection === "chat" && record.rollableTableId !== undefined && !nonEmptyString(record.rollableTableId)) return "rollableTableId must be an identifier";
   if (collection === "journals") {

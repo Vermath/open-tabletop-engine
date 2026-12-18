@@ -415,4 +415,4 @@ export function childAssetFolderOptions(folderOptions: string[], currentFolder: 
 
 export type ArchiveImportScope = "all" | "assets_only" | "selected_collections";
 
-export type ArchiveImportCollection = "assets" | "scenes" | "tokens" | "actors" | "items" | "journals" | "handouts" | "chat" | "rolls" | "diceMacros" | "rollableTables" | "cardDecks" | "encounters" | "combats" | "contentImports" | "fogPresets" | "tableClocks";
+export type ArchiveImportCollection = "assets" | "scenes" | "tokens" | "actors" | "items" | "journals" | "handouts" | "chat" | "rolls" | "diceMacros" | "rollableTables" | "cardDecks" | "encounters" | "combats" | "contentImports" | "fogPresets" | "tableRules" | "tableClocks";

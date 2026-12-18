@@ -134,6 +134,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path === "/api/v1/campaigns/{campaignId}/presence") return { tools: ["read_campaign"] };
   if (path === "/api/v1/campaigns/{campaignId}/call") return { excluded: "human_voice_video_handoff" };
   if (method === "GET" && path === "/api/v1/campaigns/{campaignId}/table-display") return { excluded: "gm_table_display_projection" };
+  if (path === "/api/v1/campaigns/{campaignId}/table-rules") return { excluded: "gm_authored_table_rules" };
   if (path === "/api/v1/campaigns/{campaignId}/table-tools") return { excluded: "human_session_votes_and_safety_signals" };
   if (path === "/api/v1/campaigns/{campaignId}/duplicate") return { excluded: "campaign_lifecycle" };
   if (path.endsWith("/scene-duplications")) return { excluded: "human_confirmed_scene_duplication" };
@@ -12124,6 +12125,9 @@ describe("api", () => {
       { method: "GET", url: "/api/v1/campaigns/camp_demo/presence" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/call" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/table-display" },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/table-rules" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/table-rules", headers: { "idempotency-key": "auth-matrix-table-rules" },
+        payload: { action: "pause", paused: true, expectedUpdatedAt: null, expectedUserId: "usr_demo_gm" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/table-tools" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/table-tools", headers: { "idempotency-key": "auth-matrix-table-tools" }, payload: { action: "ready.start", expectedUpdatedAt: "1970-01-01T00:00:00.000Z" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/world-records" },
@@ -12691,6 +12695,7 @@ describe("api", () => {
       ["GET /api/v1/campaigns/{campaignId}/actors/{actorId}/calculation-overrides", "calculation overrides require private actor access"],
       ["GET /api/v1/scenes/{sceneId}/player-preview", "player preview requires game master access"],
       ["GET /api/v1/campaigns/{campaignId}/table-display", "table display requires campaign and scene update"],
+      ["GET /api/v1/campaigns/{campaignId}/table-rules", "table rules require a GM with campaign and scene update"],
       ["GET /api/v1/campaigns/{campaignId}/library-copy", "copying requires an owner or GM seat in both campaigns"],
       ["GET /api/v1/scenes/{sceneId}/rendering/diagnostics", "rendering diagnostics require scene update"],
       ["GET /api/v1/scenes/{sceneId}/delegations", "scene delegation roster requires scene update"],

@@ -1,3 +1,4 @@
+import { tableRuleSchemas } from "./table-rules.js";
 import { tableToolsSchemas } from "./table-tools.js";
 import { audioCueSchemas } from "./audio-cue.js";
 export { tableSounds, tableSoundUrl, tableSoundFromUrl, type TableSound, type AudioCueLayer, type AudioCueScene, type AudioCueCommand, type AudioCueResult } from "./audio-cue.js";
@@ -119,6 +120,7 @@ export const routes = {
   characterClaimOffer: (campaignId: string, actorId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/actors/${pathPart(actorId)}/claim-offer`,
   characterClaim: (campaignId: string, actorId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/actors/${pathPart(actorId)}/claim`,
   partyRollRequests: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/party-roll-requests`,
+  tableRules: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/table-rules`,
   tableTools: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/table-tools`,
   partyRollChoices: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/party-roll-requests/choices`,
   answerPartyRoll: (campaignId: string, requestId: string, actorId: string) =>
@@ -827,6 +829,8 @@ const endpointSpecs = [
   ["POST", "/api/v1/campaigns/{campaignId}/actors/{actorId}/claim-offer"],
   ["POST", "/api/v1/campaigns/{campaignId}/actors/{actorId}/claim"],
   ["GET", "/api/v1/campaigns/{campaignId}/party-roll-requests/choices"],
+  ["GET", "/api/v1/campaigns/{campaignId}/table-rules"],
+  ["POST", "/api/v1/campaigns/{campaignId}/table-rules"],
   ["GET", "/api/v1/campaigns/{campaignId}/table-tools"],
   ["POST", "/api/v1/campaigns/{campaignId}/table-tools"],
   ["POST", "/api/v1/campaigns/{campaignId}/party-roll-requests"],
@@ -1644,6 +1648,7 @@ const campaignWebhookEnvelopeEventTypeValues = [
 ] as const;
 
 const componentSchemas = {
+  ...tableRuleSchemas,
   ...tableToolsSchemas,
   ...characterPortabilitySchemas,
   ...sceneLevelSchemas,
@@ -5377,6 +5382,7 @@ const componentSchemas = {
       actors: arrayOf(schemaRef("Actor")),
       calculationOverrides: arrayOf(schemaRef("CalculationOverride")),
       partyRollRequests: arrayOf(schemaRef("PartyRollRequest")),
+      tableRules: schemaRef("TableRules"),
       tableTools: schemaRef("TableTools"),
       characterTransfers: arrayOf(schemaRef("CharacterTransfer")),
       items: arrayOf(schemaRef("Item")),
@@ -14521,6 +14527,18 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   "GET /api/v1/campaigns/{campaignId}/party-roll-requests/choices": {
     responses: { "200": jsonResponse("Player characters and available sheet checks", arrayOf(schemaRef("PartyRollChoice"))) },
   },
+  "GET /api/v1/campaigns/{campaignId}/table-rules": {
+    responses: { "200": jsonResponse("GM rule previews, pending decisions and recent outcomes", schemaRef("TableRules")) },
+  },
+  "POST /api/v1/campaigns/{campaignId}/table-rules": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("TableRuleCommand")),
+    responses: {
+      "200": jsonResponse("Updated GM rules, including current previews on replay", schemaRef("TableRules")),
+      "403": jsonResponse("Campaign management or effect permission required", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Stale rule, changed source or reused key", schemaRef("ErrorResponse")),
+    },
+  },
   "GET /api/v1/campaigns/{campaignId}/table-tools": {
     responses: { "200": jsonResponse("Live table tools filtered for this seat", schemaRef("TableTools")) },
   },
@@ -18075,4 +18093,6 @@ export const openApiSpec = {
 
 export type * from "./domain-types.js";
 export type * from "./event-types.js";
+export type * from "./table-rules.js";
+export { tableRuleLimit, tableRuleHistoryLimit, tableRuleSounds } from "./table-rules.js";
 export type * from "./table-tools.js";

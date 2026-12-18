@@ -403,6 +403,8 @@ import type { ImageImportDependencies } from "./asset-upload.js";
 import { foundryAdapterId } from "@open-tabletop/core";
 import { foundryPermissions, foundryRollbackPermissions, prepareFoundryWorld } from "./foundry-world-import.js";
 import { partyRollChangedEvent, partyRollForUser, registerPartyRollRoutes, replacePartyRollResult } from "./party-roll-routes.js";
+import { registerTableRulesRoutes } from "./table-rules-routes.js";
+import { ruleManager, tableRulesForUser } from "./table-rules-preview.js";
 import { registerTableToolsRoutes } from "./table-tools-routes.js";
 import { tableToolsForEvent, tableToolsForUser } from "./table-tools.js";
 import { visibleRollableTables } from "./rollable-tables.js";
@@ -3798,6 +3800,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { token: outcome.sessionToken, session: publicSession(outcome.session), user: outcome.user, serverAdmin: outcome.serverAdmin, invite: outcome.invite, membership: publicCampaignMember(outcome.membership), campaign: outcome.campaign };
   });
 
+  registerTableRulesRoutes(app, { store, broadcast, currentUserId, requireCampaignPermission });
   registerTableToolsRoutes(app, {
     store, broadcast, hashStableJson,
     logScheduledTime: (session, previousDate) => appendServerAuditLog(store, session.updatedBy, {
@@ -20394,7 +20397,8 @@ function idempotencyPathIsEligible(path: string): boolean {
   if (pathname === "/api/v1/auth" || pathname.startsWith("/api/v1/auth/")) return false;
   // A party request owns a campaign- and creator-scoped key for its full lifetime.
   if (/^\/api\/v1\/campaigns\/[^/]+\/party-roll-requests$/.test(pathname)) return false;
-  // Safety signals and votes use private digests and re-project current state on retry.
+  // GM rules, safety signals and votes retain digests and re-project the current state on retry.
+  if (/^\/api\/v1\/campaigns\/[^/]+\/table-rules$/.test(pathname)) return false;
   if (/^\/api\/v1\/campaigns\/[^/]+\/table-tools$/.test(pathname)) return false;
   if (pathname === "/api/v1/invites/accept") return false;
   if (pathname === "/api/v1/organization/invites") return false;
@@ -21576,6 +21580,9 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
     ? redactedRealtimeEvent(event, { refreshRequired: true }) : undefined;
   if (event.type.startsWith("campaign.member.") && isRecord(event.payload) && "source" in event.payload && !canCampaign(store, userId, event.campaignId, "campaign.update")) {
     return redactedRealtimeEvent(event, publicCampaignMember(event.payload));
+  }
+  if (event.type === "tableRules.updated") {
+    return ruleManager(store, event.campaignId, userId) ? redactedRealtimeEvent(event, { refreshRequired: true }) : undefined;
   }
   if (event.type === "tableTools.updated") {
     const safety = isRecord(event.payload) && event.payload.safety === true;
@@ -23354,6 +23361,7 @@ interface CampaignSnapshotResult {
   members: ReturnType<typeof memberSessionInfo>[];
   presences?: CampaignPresence[];
   partyRollRequests: PartyRollRequest[];
+  tableRules?: ReturnType<typeof tableRulesForUser>;
   tableTools: ReturnType<typeof tableToolsForUser>;
   campaignSessions: CampaignSession[];
   worlds: World[];
@@ -23486,6 +23494,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     campaign,
     members: campaignMemberList(store, campaignId, canManage),
     partyRollRequests: store.state.partyRollRequests.filter((entry) => entry.campaignId === campaignId).flatMap((entry) => partyRollForUser(store, userId, entry) ?? []),
+    tableRules: tableRulesForUser(store, campaignId, userId),
     tableTools: tableToolsForUser(store.state, campaignId, userId),
     campaignSessions: store.state.campaignSessions.filter((session) => session.campaignId === campaignId && (canViewPrep || session.status === "live")).map((session) => (canViewPrep ? session : { ...session, agenda: "", notes: "", encounterIds: session.encounterIds.filter((encounterId) => store.state.combats.some((combat) => combat.active && combat.campaignId === campaignId && combat.encounterId === encounterId)), sceneIds: session.sceneIds.filter((sceneId) => scenes.some((scene) => scene.id === sceneId)) })),
     worlds: canWorld ? store.state.worlds.filter((world) => world.campaignId === campaignId) : [],
@@ -24989,6 +24998,7 @@ function removeCampaignRecords(store: StateStore, campaignId: string): void {
   store.state.audioTracks = store.state.audioTracks.filter((item) => item.campaignId !== campaignId);
   store.state.encounters = store.state.encounters.filter((item) => item.campaignId !== campaignId);
   store.state.partyRollRequests = store.state.partyRollRequests.filter((entry) => entry.campaignId !== campaignId);
+  store.state.tableRules = store.state.tableRules.filter((entry) => entry.campaignId !== campaignId);
   store.state.tableTools = store.state.tableTools.filter((entry) => entry.campaignId !== campaignId);
   store.state.tableClocks = store.state.tableClocks.filter((clock) => clock.campaignId !== campaignId);
   store.state.campaignSessions = store.state.campaignSessions.filter((item) => item.campaignId !== campaignId);

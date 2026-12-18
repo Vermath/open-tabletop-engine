@@ -1,4 +1,5 @@
 // Canonical public data contracts. See ../TYPE_CONTRACT_NOTICE.md.
+import type { StoredTableRules } from "./table-rules.js";
 import type { StoredTableTools, TableClock } from "./table-tools.js";
 export type ID = string;
 
@@ -3534,6 +3535,7 @@ export interface EngineState {
   chat: ChatMessage[];
   rolls: DiceRoll[];
   partyRollRequests: StoredPartyRollRequest[];
+  tableRules: StoredTableRules[];
   tableTools: StoredTableTools[];
   sceneMemories: StoredSceneMemory[];
   tableClocks: TableClock[];

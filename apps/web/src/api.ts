@@ -1,5 +1,5 @@
 import type { Actor, AiEvaluationRun, AiMemoryFact, AiThread, AiToolCall, AiUsageMetrics, AudioTrack, AuditLog, CalculationOverride, Campaign, CampaignMember, CampaignPresence, ChatMessage, Combat, ContentImportBatch, RollableTable, DiceMacro, DiceRoll, DiceRollFairness, EmailOutboxMessage, Encounter, FogPreset, Item, JobStatus, JobType, JournalEntry, MapAsset, OrganizationMember, OrganizationMemberRole, OrganizationWorkspace, PermissionName, Proposal, Scene, SystemManifestSchemas, SystemManifestIdentity, DeclarativeSystemDefinition, ScimAssignableRole, ScimGroup, ScimGroupRoleMapping, Token, User, UserRole, UserSession, VisionSnapshot, WorldRecord, WorldRelation } from "@open-tabletop/core";
-import type { TableTools } from "@open-tabletop/api-contracts";
+import type { TableRules, TableTools } from "@open-tabletop/api-contracts";
 import type { ReceivedTableTools } from "./table-tools-state.js";
 import type { CardDeck } from "@open-tabletop/core";
 import { clearOutboxes } from "./table-outbox-store.js";
@@ -750,6 +750,7 @@ export interface Snapshot {
   audioTracks: AudioTrack[];
   encounters: Encounter[];
   partyRollRequests?: PartyRollRequest[];
+  tableRules?: TableRules;
   tableTools?: ReceivedTableTools;
   campaignSessions?: CampaignSessionInfo[];
   combats: Combat[];
@@ -798,6 +799,7 @@ interface CampaignSnapshotPayload {
   cardDecks?: CardDeck[];
   encounters: Encounter[];
   partyRollRequests?: PartyRollRequest[];
+  tableRules?: TableRules;
   tableTools?: TableTools;
   campaignSessions?: CampaignSessionInfo[];
   combats: Combat[];
@@ -3648,6 +3650,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
     audioTracks: displayAudioTracks,
     encounters: campaignSnapshot.encounters,
     partyRollRequests: campaignSnapshot.partyRollRequests ?? [],
+    tableRules: campaignSnapshot.tableRules,
     tableTools,
     campaignSessions: campaignSnapshot.campaignSessions ?? [],
     combats: campaignSnapshot.combats,

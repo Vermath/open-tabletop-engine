@@ -1,6 +1,7 @@
 import { campaignCharacterClaimRoster } from "./character-claims.js";
 import { configureMemory, memoryForScene } from "./scene-memory.js";
 import { restoreCardDeck } from "./card-deck.js";
+import { remapRuleReferences } from "./table-rules-validation.js";
 import { TABLE_CLOCK_LIMIT } from "./table-tools.js";
 import { retireSharedDates } from "./table-schedule.js";
 import { createHash } from "node:crypto";
@@ -100,6 +101,7 @@ export const exportSelectableArchiveCollections = [
   "audioTracks",
   "encounters",
   "campaignSessions",
+  "tableRules",
   "tableClocks",
   "combats",
   "compendia",
@@ -1066,6 +1068,7 @@ export const operatorSelectableArchiveCollections = [
   "audioTracks",
   "encounters",
   "campaignSessions",
+  "tableRules",
   "tableClocks",
   "combats",
   "contentImports",
@@ -1100,6 +1103,7 @@ export function archiveImportDependencyWarnings(scope: "all" | "assets_only" | "
       ...(archive.data.chat.some((message) => message.cardDeckId) ? ["cardDecks" as const] : [])],
     encounters: ["worlds", "actors", "tokens"],
     campaignSessions: ["scenes", "encounters", "journals"],
+    tableRules: ["scenes", "tableClocks"],
     combats: ["actors", "tokens", "scenes"],
     contentImports: [...new Set(archive.data.contentImports.flatMap((batch) => batch.appliedRecords.map((record) => record.collection)))]
   };
@@ -1147,6 +1151,7 @@ export const regeneratableArchiveCollections = [
   "audioTracks",
   "encounters",
   "campaignSessions",
+  "tableRules",
   "tableClocks",
   "combats",
   "proposals",
@@ -1183,6 +1188,7 @@ export const archiveIdPrefixes: Record<(typeof regeneratableArchiveCollections)[
   audioTracks: "audio",
   encounters: "enc",
   campaignSessions: "cses",
+  tableRules: "rules",
   tableClocks: "clock",
   combats: "cmb",
   proposals: "prop",
@@ -1215,6 +1221,9 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: { u
   }
 
   const remappedData = remapArchiveReferences(data, idMap) as EngineState;
+  for (const [index, board] of data.tableRules.entries()) {
+    remappedData.tableRules[index]!.rules = remapRuleReferences(board, idMap);
+  }
   for (const [index, clock] of data.tableClocks.entries()) {
     Object.assign(remappedData.tableClocks[index]!, { label: clock.label, color: clock.color });
   }
@@ -1590,6 +1599,7 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     campaignArchiveImportOperations: 0,
     fogPresets: upsertRecords(state.fogPresets, archive.data.fogPresets ?? []),
     partyRollRequests: 0,
+    tableRules: upsertRecords(state.tableRules, archive.data.tableRules ?? []),
     tableTools: 0,
     sceneMemories: 0,
     tableClocks: upsertRecords(state.tableClocks, archive.data.tableClocks ?? []),
@@ -1698,6 +1708,15 @@ export function archiveReferenceProtection(
   const protectedCampaignIds = new Set<string>();
   const existingCampaignIds = new Set(state.campaigns.map((campaign) => campaign.id));
   const knownCampaignIds = new Set([...existingCampaignIds, ...archive.data.campaigns.map((campaign) => campaign.id)]);
+  if (archive.data.tableRules.length) {
+    const byCampaign = new Map(state.tableRules.map((row) => [row.campaignId, row.id]));
+    for (const board of archive.data.tableRules) {
+      if (byCampaign.has(board.campaignId) && byCampaign.get(board.campaignId) !== board.id) {
+        return { ok: false, error: "A campaign can have only one table rule collection." };
+      }
+      byCampaign.set(board.campaignId, board.id);
+    }
+  }
   if (archive.data.tableClocks.length) {
     const byCampaign = new Map<string, Set<string>>();
     for (const clock of [...state.tableClocks, ...archive.data.tableClocks]) {

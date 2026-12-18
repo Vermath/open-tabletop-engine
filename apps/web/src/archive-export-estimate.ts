@@ -24,6 +24,7 @@ export const archiveExportCollectionOptions = [
   { id: "fogPresets", label: "Fog presets" },
   { id: "audioTracks", label: "Audio" },
   { id: "campaignSessions", label: "Sessions" },
+  { id: "tableRules", label: "Table rules (disabled)" },
   { id: "tableClocks", label: "Progress clocks" },
   { id: "compendia", label: "Compendia" },
   { id: "proposals", label: "Proposals" },
@@ -44,7 +45,7 @@ type ArchiveEstimateSnapshot = Pick<
   | "assets" | "tokens" | "actors" | "calculationOverrides" | "items" | "journals" | "chat" | "rolls"
   | "diceMacros" | "rollableTables" | "cardDecks" | "audioTracks" | "encounters" | "campaignSessions" | "combats" | "combatAudit" | "proposals"
   | "contentImports" | "memory" | "aiThreads" | "aiToolCalls"
-  | "tableTools"
+  | "tableTools" | "tableRules"
 >;
 
 export interface ArchiveExportEstimateInput {
@@ -61,7 +62,7 @@ type KnownArchiveCollection = ArchiveExportCollection | "worldRecords" | "worldR
 
 const allKnownArchiveCollections: readonly KnownArchiveCollection[] = [
   "worlds", "worldRecords", "worldRelations", "assets", "scenes", "tokens", "actors", "calculationOverrides",
-  "tableClocks",
+  "tableRules", "tableClocks",
   "characterTransfers", "items", "journals", "handouts", "chat", "rolls", "diceMacros", "rollableTables", "cardDecks", "audioTracks", "encounters",
   "campaignSessions", "combats", "proposals", "aiThreads", "aiMemory", "aiToolCalls", "auditLogs", "contentImports", "fogPresets"
 ];
@@ -101,6 +102,7 @@ function knownCollectionCounts(input: ArchiveExportEstimateInput): Partial<Recor
     rollableTables: snapshot.rollableTables?.length ?? 0,
     cardDecks: snapshot.cardDecks?.length ?? 0,
     audioTracks: snapshot.audioTracks.length,
+    tableRules: snapshot.tableRules?.campaignId === input.campaignId && snapshot.tableRules.updatedAt ? 1 : 0,
     tableClocks: snapshot.tableTools?.campaignId === input.campaignId ? snapshot.tableTools.clocks.length : 0,
     encounters: snapshot.encounters.length,
     campaignSessions: historyTotal("campaignSessions", snapshot.campaignSessions?.length ?? 0),

@@ -28,6 +28,7 @@ const inventory = {
   "scene-delegation-routes.ts": [1, 1],
   "scim-routes.ts": [7, 10],
   "table-display-routes.ts": [1, 0],
+  "table-rules-routes.ts": [1, 1],
   "table-tools-routes.ts": [1, 1],
   "universal-vtt-import.ts": [0, 1],
   "page-clip-routes.ts": [0, 1],

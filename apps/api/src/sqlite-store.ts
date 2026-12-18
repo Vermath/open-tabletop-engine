@@ -88,6 +88,7 @@ const stateCollections = [
   "chat",
   "rolls",
   "partyRollRequests",
+  "tableRules",
   "tableTools",
   "sceneMemories",
   "tableClocks",

@@ -32,6 +32,7 @@ export function emptyState(): EngineState {
     handouts: [],
     chat: [],
     partyRollRequests: [],
+    tableRules: [],
     tableTools: [],
     sceneMemories: [],
     tableClocks: [],
@@ -337,6 +338,11 @@ export function makeArchive(state: EngineState, campaignId: string): CampaignArc
     chat: state.chat.filter((item) => item.campaignId === campaignId),
     // Live player prompts are bound to the original table and its memberships.
     partyRollRequests: [],
+    // Rules travel as paused drafts. An import must never run an action as the source GM.
+    tableRules: state.tableRules.filter((row) => row.campaignId === campaignId).map((row) => ({
+      ...row, paused: true, pending: [], history: [], receipts: [],
+      rules: row.rules.map(({ authorization: _authorization, ...rule }) => rule),
+    })),
     tableTools: [],
     sceneMemories: [],
     tableClocks: state.tableClocks.filter((item) => item.campaignId === campaignId),

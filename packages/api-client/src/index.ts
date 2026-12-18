@@ -29,6 +29,8 @@ import type {
   CampaignSession,
   PartyRollRequest,
   PartyRollChoice,
+  TableRules,
+  TableRuleCommand,
   TableTools,
   TableToolsCommand,
   CharacterClaimOption,
@@ -688,6 +690,7 @@ export interface CampaignSnapshot {
   members: CampaignSnapshotMember[];
   presences: CampaignPresence[];
   partyRollRequests?: PartyRollRequest[];
+  tableRules?: TableRules;
   tableTools?: TableTools;
   campaignSessions: CampaignSession[];
   worlds: World[];
@@ -3110,6 +3113,14 @@ export class OpenTabletopClient {
 
   async partyRollChoices(campaignId: string): Promise<PartyRollChoice[]> {
     return this.get(routes.partyRollChoices(campaignId));
+  }
+
+  async tableRules(campaignId: string): Promise<TableRules> {
+    return this.get(routes.tableRules(campaignId));
+  }
+
+  async updateTableRules(campaignId: string, command: TableRuleCommand, idempotencyKey: string): Promise<TableRules> {
+    return this.post(routes.tableRules(campaignId), command, { "Idempotency-Key": idempotencyKey });
   }
 
   async tableTools(campaignId: string): Promise<TableTools> {
