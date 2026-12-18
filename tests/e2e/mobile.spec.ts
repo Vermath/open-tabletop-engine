@@ -1,3 +1,4 @@
+import { expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
@@ -286,8 +287,7 @@ test.describe("short phone viewport", () => {
 
     try {
       await page.reload();
-      await expect(currentCampaign).toBeVisible();
-      await expect(currentCampaign).toHaveText("The Ember Vault");
+      await expectEmberTable(page);
       const switcher = page.locator("details.campaign-switcher");
       const summary = switcher.locator(":scope > summary");
       await expect(summary).toBeInViewport();
