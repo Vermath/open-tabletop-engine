@@ -1,0 +1,99 @@
+.geometry-dialog { width: min(1360px, calc(100vw - 20px)); height: min(950px, calc(100dvh - 20px)); }
+.geometry-dialog .trace-stage { min-width: 0; }
+.geometry-dialog .trace-tools select {
+  width: 7.5rem;
+  height: 36px;
+  padding-inline: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--paper);
+  font: inherit;
+}
+.geometry-dialog .trace-tools select:has(option:checked:not([disabled])) {
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+}
+.geometry-viewport {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  background: var(--surface-0);
+}
+.geometry-fit { container-type: size; display: grid; place-items: center; }
+.geometry-map {
+  isolation: isolate;
+  position: relative;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  user-select: none;
+}
+.geometry-map > :is(img, video, svg) {
+  position: absolute;
+  display: block;
+  inset: 0;
+  max-width: none;
+  max-height: none;
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+  object-position: left top;
+  pointer-events: none;
+}
+.geometry-map > video[hidden] { display: none; }
+.geometry-map > .grid-swatch { opacity: .35; color: var(--paper); }
+.geometry-map > .geometry-sight { z-index: 2; }
+.geometry-map > .geometry-surface {
+  z-index: 3;
+  pointer-events: auto;
+  touch-action: pan-x pan-y;
+  overflow: visible;
+}
+.geometry-surface:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.geometry-map > .geometry-surface:not([data-mode="select"]) { cursor: crosshair; touch-action: none; }
+.geometry-surface:not([data-mode="select"]) .trace-proposal { pointer-events: none; }
+.geometry-surface :is(line, rect, circle) { vector-effect: non-scaling-stroke; }
+.geometry-surface .trace-hit { cursor: grab; touch-action: none; stroke-width: 9; }
+.geometry-surface .trace-hit:active { cursor: grabbing; }
+.geometry-surface [data-kind="terrain"] .trace-line { stroke: var(--green); stroke-dasharray: 7 4; }
+.geometry-surface [data-kind="window"] .trace-line { stroke: var(--arcane); stroke-dasharray: 2 4; }
+.geometry-surface .geometry-latch { fill: var(--accent-strong); stroke: var(--surface-0); stroke-width: 1.5; }
+.geometry-surface [data-open="true"] .geometry-latch { fill: var(--green); }
+.geometry-surface [data-locked="true"] .geometry-latch { fill: var(--red); }
+.geometry-surface [data-open="true"] .trace-line { opacity: .45; stroke-dasharray: 2 6; }
+.geometry-surface [data-active="true"] .trace-core { stroke: var(--accent-strong); stroke-width: 3.5; }
+.geometry-radius { stroke: var(--paper); stroke-dasharray: 5 4; stroke-width: 1.5; fill: none; pointer-events: none; }
+.geometry-surface .trace-pencil .trace-line { stroke: var(--paper); }
+.geometry-hint { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.geometry-hint output { padding-right: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.geometry-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+.geometry-dialog .trace-inspector { min-width: 0; }
+.geometry-dialog .trace-focus { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.geometry-dialog footer > div:first-child { min-width: 0; }
+.geometry-dialog footer .trace-actions { flex: none; }
+@media (max-width: 780px) {
+  .geometry-dialog { width: calc(100vw - 10px); height: calc(100dvh - 10px); }
+  .geometry-dialog .trace-tools [role="group"]:first-child { width: 100%; justify-content: space-between; }
+  .geometry-dialog .trace-stage { height: 63dvh; min-height: 360px; }
+  .geometry-dialog .trace-tools [aria-label="Map geometry zoom"] { margin-inline: auto; }
+  .geometry-dialog .trace-tools select { width: min(7.3rem, 27vw); }
+  .geometry-dialog footer .trace-actions { margin-left: auto; }
+  .geometry-hint p { padding: 8px; }
+  .geometry-hint output { font-size: var(--type-small); }
+}
+@media (max-width: 600px) {
+  .geometry-dialog .trace-tools [aria-label="Map drawing tools"] button {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 44px;
+    font-size: var(--type-label);
+    padding: 3px;
+  }
+}
+@media (max-width: 365px) {
+  .geometry-dialog .trace-tools select { width: 19vw; }
+  .geometry-hint output { display: none; }
+}

@@ -11,7 +11,7 @@ const MemoizedSceneCanvas = memoWithEventProps(SceneCanvas, [
   "onLevelCommand", "onSelectLevel", "onCreateLevel",
   "onAnnotationMove", "onTogglePortal", "onSetLightAnimation", "onSelectOverlay", "onZoomBy", "onTokenTarget", "onSavePin", "onSaveForeground",
 ]);
-const MemoizedMapLayerStack = memoWithEventProps(MapLayerStack, ["onSelectTokenLayer", "onToggleAnnotationLayer", "onToggleGeometry"]);
+const MemoizedMapLayerStack = memoWithEventProps(MapLayerStack, ["onSelectTokenLayer", "onToggleAnnotationLayer", "onToggleGeometry", "onEditGeometry"]);
 
 interface LiveVisionProps {
   visionStore: VisionReconciliation;

@@ -47,6 +47,7 @@ export function useSceneTools(options: SceneToolOptions) {
   const { runSharedMutation, currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent, beginAppendMutation, completeAppendMutation } = requests;
   const objects = sceneEditCommands({
     selectedScene, selectedToken, campaignId, snapshotRef, runSharedMutation, refresh, hasPermission,
+    localGeometry: options.localGeometry,
     applySceneToSnapshot, setQuietStatus, setStatus, reportError
   });
   const { postSceneMutation, patchSceneChildMutation, deleteSceneChildMutation } = objects;
@@ -242,6 +243,7 @@ export function useSceneTools(options: SceneToolOptions) {
 
   async function undoSceneEdit() {
     if (!selectedScene) return;
+    if (options.localGeometry) { options.localGeometry.undo(selectedScene); return; }
     applySceneToSnapshot(await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/undo`, {}, "scene:undo"));
     setStatus("Scene edit undone");
     void refresh(campaignId, selectedScene.id, { syncStatus: false });

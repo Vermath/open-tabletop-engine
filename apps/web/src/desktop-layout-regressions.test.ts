@@ -615,8 +615,7 @@ describe("desktop layout regressions", () => {
       onToggleFogBrush: noop, onToggleAnnotationTool: noop, onDeleteLatestAnnotation: noop,
       onUndoScene: noop, onUndoFog: noop, onShowFogHistory: noop, onSampleVisionPoint: noop,
       onSaveFogPreset: noop, onApplyFogPreset: noop, onDeleteFogPreset: noop,
-      onCyclePlayerVisionPreview: noop, onAddWall: noop, onAddTerrainWall: noop,
-      onAddDoor: noop, onAddWindow: noop, onAddLight: noop, onAddDarkness: noop,
+      onCyclePlayerVisionPreview: noop, onEditGeometry: canManage ? noop : undefined,
       onActionError: noop, canCreateToken: canManage, canManageCombat: canManage,
       canRevealFog: canManage, canPreviewPlayerVision: canManage,
       activeFogBrushMode: null, activeAnnotationTool: null, hasFogPresets: false,
@@ -626,6 +625,8 @@ describe("desktop layout regressions", () => {
     expect(player).toContain('aria-label="Select"');
     expect(player).toContain('aria-label="Ruler"');
     expect(player).toContain('aria-label="Ping"');
+    expect(player).not.toContain("Walls &amp; lights");
+    expect(renderToolbar(true)).toContain("Walls &amp; lights");
     for (const label of ["Add token", "Reveal fog", "Drawing", "Area template", "Edit history", "Advanced tools"]) {
       expect(player).not.toContain(`aria-label="${label}"`);
       expect(renderToolbar(true)).toContain(`aria-label="${label}"`);

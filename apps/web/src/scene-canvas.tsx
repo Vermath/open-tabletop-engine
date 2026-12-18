@@ -8,7 +8,7 @@ import type { TableSignals } from "./table-signals.js";
 import { AnimatedMap } from "./animated-map.js";
 import { mapHasMotion, useBoardMotionPaused } from "./scene-motion.js";
 import { SceneWeatherLayer } from "./scene-weather.js";
-import { BrickWall, ChevronLeft, ChevronRight, Circle, Crosshair, Eraser, Eye, Flame, Grip, Image as ImageIcon, Layers, Lightbulb, LockKeyhole, Map as MapIcon, MapPin, Paintbrush, PencilLine, Pentagon, Plus, Ruler, Swords, Trash2, Triangle, X, ZoomIn, ZoomOut, RefreshCw, Hand, RotateCcw, Boxes, ScrollText, Download, Upload, UserX } from "lucide-react";
+import { BrickWall, ChevronLeft, ChevronRight, Circle, Crosshair, Eraser, Eye, Grip, Image as ImageIcon, Layers, Map as MapIcon, MapPin, Paintbrush, PencilLine, Pentagon, Plus, Ruler, Swords, Trash2, Triangle, X, ZoomIn, ZoomOut, RefreshCw, Hand, RotateCcw, Boxes, ScrollText, Download, Upload, UserX } from "lucide-react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -345,7 +345,7 @@ function geometryShown(scene: Scene | undefined, preference?: boolean) {
   return preference ?? (!scene?.backgroundAssetId || scene.walls.length + scene.lights.length < 24);
 }
 
-export function MapLayerStack(props: { scene?: Scene; showGeometry?: boolean; onToggleGeometry?(visible: boolean): void; tokens: Token[]; activeTokenLayer: TokenLayer; fogActive: boolean; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; onSelectTokenLayer(layer: TokenLayer): void; onToggleAnnotationLayer(layer: SceneAnnotationLayer, visible: boolean): void }) {
+export function MapLayerStack(props: { scene?: Scene; showGeometry?: boolean; onEditGeometry?(): void; onToggleGeometry?(visible: boolean): void; tokens: Token[]; activeTokenLayer: TokenLayer; fogActive: boolean; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; onSelectTokenLayer(layer: TokenLayer): void; onToggleAnnotationLayer(layer: SceneAnnotationLayer, visible: boolean): void }) {
   const showGeometry = geometryShown(props.scene, props.showGeometry);
   const sceneTokens = props.scene ? props.tokens.filter((token) => token.sceneId === props.scene!.id) : [];
   const layerCounts = tokenLayers.reduce<Record<TokenLayer, number>>((counts, layer) => {
@@ -372,6 +372,8 @@ export function MapLayerStack(props: { scene?: Scene; showGeometry?: boolean; on
         </button>
       ))}
       {Boolean(props.scene?.foregroundTiles?.length) && <div className="map-layer-row"><span>Foreground</span><strong>{props.scene?.foregroundTiles?.length}</strong></div>}
+      {props.onEditGeometry && <button className="map-layer-row map-layer-button" type="button" aria-haspopup="dialog"
+        onClick={props.onEditGeometry}><span>Walls &amp; lights</span><strong>Edit</strong></button>}
       {props.onToggleGeometry && props.scene && (props.scene.walls.length > 0 || props.scene.lights.length > 0) && (
         <button className="map-layer-row map-layer-button" type="button" aria-label="Wall and light handles" aria-pressed={showGeometry}
           title="Show or hide editing handles. Doors and windows remain usable." onClick={() => props.onToggleGeometry?.(!showGeometry)}>
@@ -2464,7 +2466,7 @@ export function MapSelectionStatus(props: { selectedCount: number; onClear(): vo
 }
 
 
-export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAction; onStartCombat: ToolAction; onRevealFog: ToolAction; onHideFog: ToolAction; onRevealFogPolygon: ToolAction; onToggleFogBrush(mode: FogMode): void; onToggleAnnotationTool(kind: ActiveAnnotationTool): void; onDeleteLatestAnnotation: ToolAction; onUndoScene: ToolAction; onUndoFog: ToolAction; onShowFogHistory: ToolAction; onSampleVisionPoint: ToolAction; onSaveFogPreset: ToolAction; onApplyFogPreset: ToolAction; onDeleteFogPreset: ToolAction; onCyclePlayerVisionPreview: ToolAction; onAddWall: ToolAction; onAddTerrainWall: ToolAction; onAddDoor: ToolAction; onAddWindow: ToolAction; onAddLight: ToolAction; onAddDarkness: ToolAction; onActionError(error: unknown): void; canCreateToken: boolean; canManageCombat: boolean; canRevealFog: boolean; canPreviewPlayerVision: boolean; playerVisionPreviewLabel?: string; activeFogBrushMode: FogMode | null; activeAnnotationTool: AnnotationTool; hasFogPresets: boolean; canUpdateScene: boolean; canAnnotate: boolean }) {
+export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAction; onStartCombat: ToolAction; onRevealFog: ToolAction; onHideFog: ToolAction; onRevealFogPolygon: ToolAction; onToggleFogBrush(mode: FogMode): void; onToggleAnnotationTool(kind: ActiveAnnotationTool): void; onDeleteLatestAnnotation: ToolAction; onUndoScene: ToolAction; onUndoFog: ToolAction; onShowFogHistory: ToolAction; onSampleVisionPoint: ToolAction; onSaveFogPreset: ToolAction; onApplyFogPreset: ToolAction; onDeleteFogPreset: ToolAction; onCyclePlayerVisionPreview: ToolAction; onEditGeometry?: ToolAction; onActionError(error: unknown): void; canCreateToken: boolean; canManageCombat: boolean; canRevealFog: boolean; canPreviewPlayerVision: boolean; playerVisionPreviewLabel?: string; activeFogBrushMode: FogMode | null; activeAnnotationTool: AnnotationTool; hasFogPresets: boolean; canUpdateScene: boolean; canAnnotate: boolean }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const advancedToolsRef = useRef<HTMLDetailsElement>(null);
   const closeAdvancedTools = () => setAdvancedOpen(false);
@@ -2634,26 +2636,11 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
                 </button>
               </>
             )}
-            {props.canUpdateScene && (
+            {props.canUpdateScene && props.onEditGeometry && (
               <>
                 <div className="tool-more-heading">Scene building</div>
-                <button className="ghost-button" type="button" onClick={() => runToolAction(props.onAddWall, { closeAdvanced: true })}>
-                  <BrickWall size={15} /> Wall
-                </button>
-                <button className="ghost-button" type="button" onClick={() => runToolAction(props.onAddTerrainWall, { closeAdvanced: true })}>
-                  <BrickWall size={15} /> Terrain
-                </button>
-                <button className="ghost-button" type="button" onClick={() => runToolAction(props.onAddDoor, { closeAdvanced: true })}>
-                  <LockKeyhole size={15} /> Door
-                </button>
-                <button className="ghost-button" type="button" onClick={() => runToolAction(props.onAddWindow, { closeAdvanced: true })}>
-                  <Eye size={15} /> Window
-                </button>
-                <button className="ghost-button" type="button" onClick={() => runToolAction(props.onAddLight, { closeAdvanced: true })}>
-                  <Lightbulb size={15} /> Light
-                </button>
-                <button className="ghost-button" type="button" onClick={() => runToolAction(props.onAddDarkness, { closeAdvanced: true })}>
-                  <Flame size={15} /> Magical darkness
+                <button className="ghost-button" type="button" aria-haspopup="dialog" onClick={() => runToolAction(props.onEditGeometry!, { closeAdvanced: true })}>
+                  <BrickWall size={15} /> Walls &amp; lights
                 </button>
               </>
             )}

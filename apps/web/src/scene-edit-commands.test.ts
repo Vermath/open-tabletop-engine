@@ -3,11 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { sceneEditCommands } from "./scene-edit-commands.js";
+import { draw } from "./map-geometry/edit.js";
+import type { LocalGeometry } from "./map-geometry/use-scene-geometry.js";
 
 const original = "2026-07-17T12:00:00.000Z";
 const updated = "2026-07-17T12:00:01.000Z";
 
-function sceneFixture(edit = true) {
+function sceneFixture(edit = true, localGeometry?: LocalGeometry) {
   const snapshot = createBlankCanvasDemoSnapshot(original);
   const scene = snapshot.scenes[0]!;
   const newer = { ...scene, updatedAt: updated };
@@ -17,7 +19,7 @@ function sceneFixture(edit = true) {
   const applySceneToSnapshot = vi.fn();
   const refresh = vi.fn(async () => snapshot);
   const commands = sceneEditCommands({
-    campaignId: scene.campaignId, selectedScene: scene, snapshotRef: { current: snapshot },
+    localGeometry, campaignId: scene.campaignId, selectedScene: scene, snapshotRef: { current: snapshot },
     runSharedMutation: (task) => task(), refresh, hasPermission: (permission) => edit && permission === "scene.update",
     applySceneToSnapshot, setQuietStatus: vi.fn(), setStatus: vi.fn(), reportError: vi.fn()
   });
@@ -27,32 +29,50 @@ function sceneFixture(edit = true) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("scene object commands", () => {
-  it("places distinct barriers at map-relative coordinates and preserves each barrier's initial behavior", async () => {
-    const { commands, post, applySceneToSnapshot } = sceneFixture();
-    await commands.addWall();
-    await commands.addTerrainWall();
-    await commands.addDoor();
-    await commands.addWindow();
-    expect(post.mock.calls.map((call) => call[1])).toEqual([
-      { x1: 300, x2: 900, y1: 224, y2: 224, blocksVision: true, expectedUpdatedAt: original },
-      { x1: 336, x2: 864, y1: 336, y2: 336, blocksVision: true, blocksMovement: false, kind: "terrain", expectedUpdatedAt: original },
-      { x1: 504, x2: 696, y1: 272, y2: 272, kind: "door", open: false, expectedUpdatedAt: original },
-      { x1: 504, x2: 696, y1: 400, y2: 400, kind: "window", open: false, expectedUpdatedAt: original }
-    ]);
-    expect(applySceneToSnapshot).toHaveBeenCalledTimes(4);
+  it("stages barriers at the two chosen corners and preserves each barrier's initial behavior", () => {
+    const { scene, post, applySceneToSnapshot } = sceneFixture();
+    const kinds = ["wall", "terrain", "door", "window"] as const;
+    const walls = kinds.map((kind) => draw(scene, scene, kind, { x: 276, y: 18 }, { x: 102, y: 488 }).geometry.walls.at(-1));
+    for (const wall of walls) expect(wall).toMatchObject({ x1: 276, y1: 18, x2: 102, y2: 488 });
+    expect(walls[0]).toMatchObject({ kind: "wall", blocksMovement: true, blocksVision: true });
+    expect(walls[1]).toMatchObject({ kind: "terrain", blocksMovement: false, blocksVision: true });
+    expect(walls[2]).toMatchObject({ kind: "door", open: false, blocksMovement: true, blocksVision: true });
+    expect(walls[3]).toMatchObject({ kind: "window", open: false, blocksMovement: true, blocksVision: false });
+    expect(post).not.toHaveBeenCalled();
+    expect(applySceneToSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("keeps Blank Canvas lock, light and delete actions local", async () => {
+    const commit = vi.fn();
+    const { commands, scene, patch, remove, refresh } = sceneFixture(true, { commit, undo: vi.fn() });
+    const door = draw(scene, scene, "door", { x: 30, y: 50 }, { x: 60, y: 50 }).geometry.walls.at(-1)!;
+    scene.walls = [{ ...door, open: true }];
+    scene.lights = [{ id: "sun", x: 32, y: 45, radius: 50, color: "#ff6600" }];
+    await commands.toggleScenePortal(scene.walls[0]!, true);
+    expect(commit.mock.calls[0]?.[1].walls[0]).toMatchObject({ open: false, locked: true });
+    commands.setSceneLightAnimation("sun", "pulse");
+    expect(commit.mock.calls[1]?.[1].lights[0]).toMatchObject({ animation: "pulse" });
+    await commands.deleteSceneWall(door.id);
+    await commands.deleteSceneLight("sun");
+    expect(commit.mock.calls[2]?.[1]).toEqual({ walls: [] });
+    expect(commit.mock.calls[3]?.[1]).toEqual({ lights: [] });
+    expect(patch).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("uses stable retry keys for identical edits and changes them when the revision changes", async () => {
-    const { commands, post, snapshot, newer } = sceneFixture();
-    await commands.addLight();
-    await commands.addLight();
+    const { scene, commands, post, snapshot, newer } = sceneFixture();
+    const add = () => commands.postSceneMutation(scene, "/lights", { x: 114, y: 180, brightRadius: 80, dimRadius: 210 }, "scene:light:add");
+    await add();
+    await add();
     snapshot.scenes = [newer];
-    await commands.addLight();
+    await add();
     const keys = post.mock.calls.map((call) => call[2]?.idempotencyKey);
     expect(keys[0]).toMatch(/^shared:scene:light:add:/);
     expect(keys[0]).toBe(keys[1]);
     expect(keys[2]).not.toBe(keys[1]);
-    expect(post.mock.calls[2]?.[1]).toMatchObject({ expectedUpdatedAt: updated, x: 600, y: 400, brightRadius: 80, dimRadius: 210 });
+    expect(post.mock.calls[2]?.[1]).toMatchObject({ expectedUpdatedAt: updated, x: 114, y: 180, brightRadius: 80, dimRadius: 210 });
   });
 
   it("chains batch edits against the previous response before the snapshot catches up", async () => {
