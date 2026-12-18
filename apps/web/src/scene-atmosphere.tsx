@@ -135,7 +135,7 @@ function WeatherDialog({ current, daylight, dynamic, canSetDaylight, asset, name
         aria-valuetext={intensity + "%"} disabled={!draft || pending} onChange={(event) => setIntensity(event.target.valueAsNumber)} />
     </label>
     <div className="weather-personal">{children}<p>Applies to map videos, weather and animated lights on this device.</p></div>
-    {error && <p role="alert">{error}</p>}
+    {error && !conflict && <p role="alert">{error}</p>}
     {conflict && !pending && <div role="alert">
       <p>Another editor changed the weather or lighting while you were previewing.</p>
       <button type="button" className="ghost-button" onClick={() => {

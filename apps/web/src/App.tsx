@@ -9,6 +9,7 @@ import { useJournalActions } from "./use-journal-actions.js";
 import { useSoundboard } from "./use-soundboard.js";
 import { useTokenMutations } from "./use-token-mutations.js";
 import { useSceneTools } from "./use-scene-tools.js";
+import { currentMapResult } from "./map-tool-session.js";
 import { useActorCompendium } from "./use-actor-compendium.js";
 import { campaignSurpriseEnabled, supportsCharacterFiles } from "@open-tabletop/core";
 import { useCharacterCreation } from "./use-character-creation.js";
@@ -1349,12 +1350,18 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     hasPermission, currentSceneId: () => realtimeSelectionRef.current.sceneId, setQuietStatus,
     disabled: playerPreview.open || blankCanvasDemoOpen,
   });
+  function applyMapEdit(scene: Scene) {
+    if (!blankCanvasDemoOpen && !currentMapResult({ mapSeat: deviceSeat, snapshot, snapshotRef, currentUserId, realtimeSelectionRef }, scene, "scene.update")) {
+      throw new Error("The map changed while saving. Check the latest scene.");
+    }
+    applySceneToSnapshot(scene);
+  }
   const geometry = useSceneGeometry({
     seat: deviceSeat,
     canManageDoors: hasPermission("token.reveal") && !blankCanvasDemoOpen,
     scene: selectedScene, asset: selectedMapAsset, tokens: snapshot.tokens, userId: currentUserId, live: workspaceMode === "live",
     canEdit: hasPermission("scene.update") && !playerPreview.open, disabled: sceneEditDirty, local: blankCanvasDemoOpen,
-    selected: selectedOverlay, clearSelection: () => setSelectedOverlay(null), applySceneToSnapshot, runWorkspaceBoundAction, setStatus
+    selected: selectedOverlay, clearSelection: () => setSelectedOverlay(null), applySceneToSnapshot: applyMapEdit, runWorkspaceBoundAction, setStatus
   });
   const {
     objects: sceneObjects, fogBrushMode, setFogBrushMode, annotationTool, setAnnotationTool, setAnnotationPanelOpen, drawing, canSketch, openTerrain,
@@ -1794,7 +1801,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         return apiPatch<Scene>(`/api/v1/scenes/${targetScene.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:grid-calibration:${targetScene.id}`, targetScene.updatedAt, payload) });
       },
       (scene) => {
-        applySceneToSnapshot(scene);
+        applyMapEdit(scene);
         if (realtimeSelectionRef.current.sceneId !== scene.id) return;
         setGridCalibrationOpen(false);
         setStatus(`${scene.name} grid calibrated to ${formatNumber(scene.gridSize)} px at ${formatNumber(calibration.gridOrigin.x)}, ${formatNumber(calibration.gridOrigin.y)}`);
@@ -3881,9 +3888,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 {...(!blankCanvasDemoOpen && !playerPreview.open && doorControls({ requests, refresh, hasPermission, currentSceneId: () => realtimeSelectionRef.current.sceneId }))}
                 onSaveForeground={hasPermission("campaign.update") && hasPermission("scene.update") && hasPermission("token.reveal") && !blankCanvasDemoOpen && !playerPreview.open
                   ? async (scene, foregroundTile) => {
-                    const request = currentWorkspaceRequestIdentity();
-                    const result = await runSharedMutation(() => saveForegroundTile(scene, foregroundTile), scene.campaignId, scene.id);
-                    if (workspaceIdentityIsCurrent(request)) applySceneToSnapshot(result);
+                    applyMapEdit(await runSharedMutation(() => saveForegroundTile(scene, foregroundTile), scene.campaignId, scene.id));
                   }
                   : undefined}
                 presentationMembers={blankCanvasDemoOpen ? undefined : snapshot.members} canPresentJournalPin={hasPermission("campaign.update") && hasPermission("journal.update")} canPresentHandoutPin={hasPermission("campaign.update") && hasPermission("handout.update")} pinJournals={snapshot.journals} pinHandouts={handouts}
@@ -3892,9 +3897,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                     applySceneToSnapshot(editBlankCanvasPin(selectedScene, scene, mapPin));
                     return;
                   }
-                  const request = currentWorkspaceRequestIdentity();
-                  const result = await runSharedMutation(() => saveScenePin(scene, mapPin), scene.campaignId, scene.id);
-                  if (workspaceIdentityIsCurrent(request)) applySceneToSnapshot(result);
+                  applyMapEdit(await runSharedMutation(() => saveScenePin(scene, mapPin), scene.campaignId, scene.id));
                 } : undefined}
                 templateBrush={templateBrush}
                 deviceSeat={deviceSeat}
@@ -3943,13 +3946,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                   lampMotion={snapshot.vision?.sceneId === selectedScene.id && hasLampMotion(snapshot.vision.polygons)}
                   canSetDaylight={hasPermission("token.reveal") && !playerPreview.open}
                   onSave={hasPermission("scene.update") ? async (weather, daylight) => {
-                    const request = currentWorkspaceRequestIdentity();
                     const next = blankCanvasDemoOpen
                       ? { ...selectedScene, weather, daylight, updatedAt: new Date().toISOString() }
                       : await patchSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}`, {
                           weather: weather ?? null, ...(daylight !== selectedScene.daylight && { daylight: daylight ?? null }),
                         }, "scene:weather");
-                    if (workspaceIdentityIsCurrent(request)) applySceneToSnapshot(next);
+                    applyMapEdit(next);
                   } : undefined} />}
                 <MapZoomControls zoom={battleMapZoom} onZoomOut={() => zoomBattleMap(-battleMapZoomStep)} onZoomIn={() => zoomBattleMap(battleMapZoomStep)} onReset={resetBattleMapZoom} />
               </div>
