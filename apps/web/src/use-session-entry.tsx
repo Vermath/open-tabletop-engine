@@ -2,7 +2,7 @@ import { Check, ChevronLeft, ChevronRight, KeyRound, LockKeyhole, Mail, Map as M
 import { useEffect, useRef, useState } from "react";
 import { acceptInviteSession, ApiError, bootstrapOwnerSession, confirmPasswordResetSession, consumeSsoRedirect, getSessionToken, loadBootstrapStatus, loadOidcConfig, loginSession, loginPasswordSession, registerSession, requestPasswordReset, startOidcLogin } from "./api.js";
 import { seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./seeded-demo-access.js";
-import { InvitePreview } from "./invite-preview.js";
+import { InvitePreview, useInvitePreview } from "./invite-preview.js";
 import { VaultInvitation } from "./vault-invitation.js";
 import { clearJoinUrl, clearResetUrl, initialInviteToken, initialResetMode, initialResetToken, mfaCredential } from "./startup-state.js";
 import { baseUrl as apiBase } from "./api.js";
@@ -71,6 +71,7 @@ export function useSessionEntry() {
   const [bootstrapPassword, setBootstrapPassword] = useState("");
   const [bootstrapCampaignName, setBootstrapCampaignName] = useState("First Campaign");
   const [bootstrapStatus, setBootstrapStatus] = useState("Checking setup");
+  const invitation = useInvitePreview(authRequired && joinFormOpen && !resetMode && !bootstrapRequired ? joinToken : "");
 
   function cancelInviteAcceptance() {
     inviteAcceptSequenceRef.current += 1;
@@ -228,10 +229,16 @@ export function useSessionEntry() {
         };
         const scope = "campaign-invite:accept";
         const attempt = beginAppendMutation(scope, payload);
-        result = await acceptInviteSession(payload, { persist: false, signal: controller.signal, idempotencyKey: attempt.idempotencyKey });
+        result = await acceptInviteSession(payload, {
+          persist: false,
+          signal: controller.signal,
+          idempotencyKey: attempt.idempotencyKey,
+          expectedUpdatedAt: invitation.current?.preview?.expectedUpdatedAt
+        });
         completeAppendMutation(scope, attempt);
       } catch (error) {
         if (controller.signal.aborted || requestSequence !== inviteAcceptSequenceRef.current) return;
+        if (error instanceof ApiError && [403, 404, 409, 410, 412].includes(error.status)) invitation.refresh();
         const body = error instanceof ApiError && typeof error.body === "object" && error.body !== null ? error.body as { mfaRequired?: unknown } : undefined;
         if (body?.mfaRequired === true) {
           setJoinMfaRequired(true);
@@ -463,7 +470,7 @@ export function useSessionEntry() {
                   acceptInvite().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)));
                 }}
               >
-                <InvitePreview token={joinToken} />
+                {joinToken.trim() && <InvitePreview current={invitation.current} />}
                 <label>
                   <span>Invite Token</span>
                   <input aria-label="Public invite token" value={joinToken} placeholder="oti_..." disabled={isAcceptingInvite} onChange={(event) => setJoinToken(event.target.value)} />

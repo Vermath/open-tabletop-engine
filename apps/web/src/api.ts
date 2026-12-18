@@ -366,13 +366,13 @@ export async function loadInvitePreview(token: string, options: { signal?: Abort
 
 export async function acceptInviteSession(
   input: { token: string; email: string; displayName?: string; password: string; mfaCode?: string; recoveryCode?: string },
-  options: { persist?: boolean; signal?: AbortSignal; idempotencyKey: string }
+  options: { persist?: boolean; signal?: AbortSignal; idempotencyKey: string; expectedUpdatedAt?: string }
 ): Promise<InviteAcceptInfo> {
-  const preview = await loadInvitePreview(input.token, { signal: options.signal });
+  const expectedUpdatedAt = options.expectedUpdatedAt ?? (await loadInvitePreview(input.token, { signal: options.signal })).expectedUpdatedAt;
   const response = await apiFetch(`${baseUrl}/api/v1/invites/accept`, {
     method: "POST",
     headers: { "content-type": "application/json", "idempotency-key": options.idempotencyKey, ...(options.persist === false ? { "x-otte-defer-session-cookie": "1" } : {}) },
-    body: JSON.stringify({ ...input, expectedUpdatedAt: preview.expectedUpdatedAt }),
+    body: JSON.stringify({ ...input, expectedUpdatedAt }),
     signal: options.signal
   });
   return readSessionResponse<InviteAcceptInfo>(response, options.persist);

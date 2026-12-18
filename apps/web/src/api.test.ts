@@ -350,6 +350,24 @@ describe("acceptInviteSession", () => {
     });
   });
 
+  it("submits the displayed invite revision once and reports a stale invite without retrying", async () => {
+    const expectedUpdatedAt = "2026-07-13T00:00:00.000Z";
+    const fetchMock = vi.fn(async (_path: RequestInfo | URL, _init?: RequestInit) => new Response(
+      JSON.stringify({ message: "Invitation has changed" }), { status: 409, headers: { "content-type": "application/json" } }
+    ));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(acceptInviteSession(
+      { token: "oti_test", email: "player@example.test", password: "password1" },
+      { idempotencyKey: "invite-accept-stale", expectedUpdatedAt }
+    )).rejects.toMatchObject({ status: 409 });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [path, init] = fetchMock.mock.calls[0]!;
+    expect(path).toBe("/api/v1/invites/accept");
+    expect(JSON.parse(String(init?.body)).expectedUpdatedAt).toBe(expectedUpdatedAt);
+  });
+
   it("sends an MFA code while keeping display name optional for existing users", async () => {
     const fetchMock = vi.fn(async (path: RequestInfo | URL, _init?: RequestInit) => String(path).includes("/invites/preview")
       ? jsonResponse({ expectedUpdatedAt: "2026-07-13T00:00:00.000Z" })
