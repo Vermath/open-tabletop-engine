@@ -1,3 +1,4 @@
+import { dnd5eAbilities, dnd5eStandardArray } from "@open-tabletop/api-contracts/domain-types";
 import { Check, ChevronLeft, ChevronRight, UserPlus, X } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useState } from "react";
 import type { Dnd5eAbility, Dnd5eAbilityScoreMethod, Dnd5eStandardArrayAssignment } from "@open-tabletop/core";
@@ -236,8 +237,8 @@ const characterCreatorStringFields = [
   "eldritchInvocation"
 ] as const satisfies ReadonlyArray<keyof CharacterCreateInput>;
 
-export const dnd5eCreatorAbilities: readonly Dnd5eAbility[] = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
-export const dnd5eCreatorStandardArray: readonly number[] = [15, 14, 13, 12, 10, 8];
+export const dnd5eCreatorAbilities: readonly Dnd5eAbility[] = dnd5eAbilities;
+export const dnd5eCreatorStandardArray: readonly number[] = dnd5eStandardArray;
 
 export function validCreatorStandardArrayAssignment(value: unknown): value is Dnd5eStandardArrayAssignment {
   if (!isRecord(value) || Object.keys(value).length !== dnd5eCreatorAbilities.length) return false;

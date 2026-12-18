@@ -2,6 +2,18 @@ import { describe, expect, it } from "vitest";
 import { openApiSpec, routes } from "./index.js";
 
 describe("calculation and compatibility contracts", () => {
+  it("preserves the six standard-array fields and the same saving throw choices", () => {
+    const names = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
+    const schemas = openApiSpec.components.schemas;
+    const assignment = schemas.SystemCharacterCreateRequest.properties.standardArrayAssignment;
+    expect(assignment.required).toEqual(names);
+    expect(Object.keys(assignment.properties)).toEqual(names);
+    for (const schema of Object.values(assignment.properties)) {
+      expect(schema).toEqual({ type: "integer", enum: [15, 14, 13, 12, 10, 8] });
+    }
+    expect(schemas.DndMonsterActionOverride.properties.save.properties.ability.enum).toEqual(names);
+  });
+
   it("encodes identifiers and exposes typed read-only response schemas", () => {
     expect(routes.campaignCompatibility("campaign/one")).toBe("/api/v1/campaigns/campaign%2Fone/compatibility");
     expect(routes.systemActorCalculationExplanation("campaign/one", "dnd/5.5e", "actor/one")).toBe(

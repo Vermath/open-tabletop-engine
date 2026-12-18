@@ -1831,7 +1831,9 @@ export interface DndCharacterReviewPolicy {
   updatedByUserId: ID;
 }
 
-export type Dnd5eAbility = "strength" | "dexterity" | "constitution" | "intelligence" | "wisdom" | "charisma";
+export const dnd5eAbilities = Object.freeze(["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] as const);
+export const dnd5eStandardArray: readonly number[] = Object.freeze([15, 14, 13, 12, 10, 8]);
+export type Dnd5eAbility = typeof dnd5eAbilities[number];
 export type Dnd5eAbilityScoreMethod = "standard-array";
 export type Dnd5eStandardArrayAssignment = Record<Dnd5eAbility, number>;
 

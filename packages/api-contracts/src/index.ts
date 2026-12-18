@@ -9,7 +9,7 @@ export { tableSounds, tableSoundUrl, tableSoundFromUrl, type TableSound, type Au
 import { characterPortabilitySchemas } from "./character-portability.js";
 export type * from "./character-portability.js";
 import { sceneLevelSchemas } from "./scene-level-schemas.js";
-import { terrainSurfaces } from "./domain-types.js";
+import { dnd5eAbilities, dnd5eStandardArray, terrainSurfaces } from "./domain-types.js";
 export { terrainSurfaces };
 import { pageClipSchemas } from "./page-clip.js";
 export { pageClipLimits, type PageClipInput, type PageClipResult } from "./page-clip.js";
@@ -11236,15 +11236,8 @@ const componentSchemas = {
       standardArrayAssignment: {
         type: "object",
         additionalProperties: false,
-        required: ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"],
-        properties: {
-          strength: { type: "integer", enum: [15, 14, 13, 12, 10, 8] },
-          dexterity: { type: "integer", enum: [15, 14, 13, 12, 10, 8] },
-          constitution: { type: "integer", enum: [15, 14, 13, 12, 10, 8] },
-          intelligence: { type: "integer", enum: [15, 14, 13, 12, 10, 8] },
-          wisdom: { type: "integer", enum: [15, 14, 13, 12, 10, 8] },
-          charisma: { type: "integer", enum: [15, 14, 13, 12, 10, 8] },
-        },
+        required: [...dnd5eAbilities],
+        properties: Object.fromEntries(dnd5eAbilities.map((ability) => [ability, { type: "integer", enum: [...dnd5eStandardArray] }])),
       },
       abilityScoreIncreases: {
         type: "object",
@@ -12915,7 +12908,7 @@ const componentSchemas = {
         additionalProperties: false,
         required: ["ability", "dc"],
         properties: {
-          ability: { type: "string", enum: ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] },
+          ability: { type: "string", enum: [...dnd5eAbilities] },
           dc: { type: "integer", minimum: 1, maximum: 40 },
           success: { type: "string", maxLength: 160 },
         },

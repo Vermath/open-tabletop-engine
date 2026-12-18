@@ -1,5 +1,6 @@
-export const DND_5E_SRD_ABILITIES = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] as const;
-export const DND_5E_SRD_STANDARD_ARRAY: readonly number[] = Object.freeze([15, 14, 13, 12, 10, 8]);
+import { dnd5eAbilities as DND_5E_SRD_ABILITIES, dnd5eStandardArray as DND_5E_SRD_STANDARD_ARRAY } from "@open-tabletop/api-contracts/domain-types";
+
+export { DND_5E_SRD_ABILITIES, DND_5E_SRD_STANDARD_ARRAY };
 export type Dnd5eSrdAbility = typeof DND_5E_SRD_ABILITIES[number];
 
 export interface Dnd5eSrdStandardArrayIssue {

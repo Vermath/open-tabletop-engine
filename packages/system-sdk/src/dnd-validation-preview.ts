@@ -1,3 +1,4 @@
+import { DND_5E_SRD_ABILITIES } from "./dnd-standard-array.js";
 import type { Actor, Dnd5eSrdConcentrationCheck, Item } from "@open-tabletop/api-contracts";
 import { dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, type Dnd5eSrdSpellAcquisitionMode, type Dnd5eSrdSpellcastingAbility, type Dnd5eSrdSpellcastingClassName } from "./dnd-spell-grants.js";
 import { dnd5eSrdSpellReplacementCount, dnd5eSrdSpellReplacementLimit } from "./dnd-spell-preparation.js";
@@ -320,7 +321,6 @@ export interface Dnd5eSrdRulesPreviewEnvelope {
   details?: Record<string, unknown>;
 }
 
-const DND_ABILITY_NAMES = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] as const;
 const DND_DAMAGE_TYPES = new Set(["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"]);
 const DND_HIT_DICE = new Set(["d6", "d8", "d10", "d12"]);
 
@@ -546,7 +546,7 @@ export function validateDnd5eSrdActor(actor: Actor, options: { requireCharacterC
   } else if (!isRecord(data.attributes)) {
     issues.push(issue("/data/attributes", "error", "schema.object", "Ability scores must be an object."));
   } else {
-    for (const ability of DND_ABILITY_NAMES) {
+    for (const ability of DND_5E_SRD_ABILITIES) {
       validateFiniteInteger(issues, data.attributes[ability], `/data/attributes/${ability}`, { minimum: 0, maximum: 30, required: requireCharacterCore });
     }
   }

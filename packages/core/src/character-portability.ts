@@ -1,3 +1,4 @@
+import { dnd5eAbilities } from "@open-tabletop/api-contracts/domain-types";
 import type { CharacterImportDraft } from "@open-tabletop/api-contracts";
 
 const fantasy = ["generic-fantasy", "dnd-5e-srd"];
@@ -65,7 +66,7 @@ export function projectCharacterDraft(input: unknown, systemId: string): {
     else if (raw[key] !== undefined) omitted.add(key);
   }
 
-  function numbers(path: string, value: unknown, keys: string[], other: string[] = []) {
+  function numbers(path: string, value: unknown, keys: readonly string[], other: string[] = []) {
     const result: Record<string, number> = {};
     for (const [key, rawValue] of Object.entries(record(value))) {
       const n = number(rawValue);
@@ -75,7 +76,7 @@ export function projectCharacterDraft(input: unknown, systemId: string): {
     return result;
   }
 
-  function scores(key: string, keys: string[], value = raw[key]) {
+  function scores(key: string, keys: readonly string[], value = raw[key]) {
     if (value === undefined) return;
     const result = numbers(key, value, keys);
     field(key, Object.keys(result).length ? result : undefined);
@@ -134,7 +135,7 @@ export function projectCharacterDraft(input: unknown, systemId: string): {
     list("features");
     known.add("abilities");
     const attributes = raw.attributes ?? raw.abilities;
-    scores("attributes", ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"], attributes);
+    scores("attributes", dnd5eAbilities, attributes);
     if (raw.attributes !== undefined && raw.abilities !== undefined) omitted.add("abilities");
   } else {
     field("rank", number(raw.rank));

@@ -3,6 +3,7 @@ import { isRecord, normalizeNonEmptyString, stringArrayValue } from "./route-inp
 import type { Actor } from "@open-tabletop/core";
 import { rollFormula } from "@open-tabletop/dice-engine";
 import {
+  DND_5E_SRD_ABILITIES,
   DND_5E_SRD_SYSTEM_ID,
   dnd5eSrdAdvancementClassName,
   dnd5eSrdAdvancementEligibleFeats,
@@ -100,7 +101,7 @@ function dnd5eSrdAdvancementFeatInfo(feat: ReturnType<typeof dnd5eSrdGeneralFeat
     abilityPoints,
     abilityChoices:
       abilityPoints > 0 && configuredChoices.length === 0
-        ? ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]
+        ? [...DND_5E_SRD_ABILITIES]
         : configuredChoices,
     maximumScore: Math.max(1, Math.floor(dnd5eSrdNumber(feat.data.maximumScore, 20))),
   };

@@ -8,6 +8,7 @@
   "types": "dist/index.d.ts",
   "exports": {
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./domain-types": { "types": "./dist/domain-types.d.ts", "default": "./dist/domain-types.js" },
     "./audio-cue": { "types": "./dist/audio-cue.d.ts", "default": "./dist/audio-cue.js" },
     "./table-rules": { "types": "./dist/table-rules.d.ts", "default": "./dist/table-rules.js" },
     "./page-clip": { "types": "./dist/page-clip.d.ts", "default": "./dist/page-clip.js" },
