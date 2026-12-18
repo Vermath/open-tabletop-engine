@@ -1,4 +1,4 @@
-import type { Scene, WorldRecord, WorldRelation } from "@open-tabletop/core";
+import type { Encounter, Scene, WorldRecord, WorldRelation } from "@open-tabletop/core";
 import type { ComponentProps, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -58,6 +58,7 @@ import { ApiError, type CampaignMemberInfo, type CampaignSessionInfo } from "./a
 import { localDraftKeyForSeat } from "./table-seat.js";
 import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { createDeviceDraft } from "./use-device-draft.js";
+import { useEncounterDraft, type EncounterDraft } from "./encounter-draft.js";
 import { loreCreateAttempt, validCreateRevision, type RecoverableCreate } from "./lore-create-attempt.js";
 import { HandoutEditor, HandoutLibraryPanel, type HandoutDraft, type HandoutLibraryItem } from "./handout-library-panel.js";
 import { JournalEntryEditor, type JournalDraft } from "./journal-panel.js";
@@ -261,6 +262,73 @@ it("recovers the exact handout create after a lost response without inserting an
   expect(hooks.apiPost.mock.calls[1]?.[1]).not.toHaveProperty("pendingCampaignRevision");
   expect(props.onHandoutsChange).not.toHaveBeenCalled();
   expect(props.onRefreshSharedState).toHaveBeenCalledOnce();
+});
+
+describe("private encounter compositions", () => {
+  const draftKey = localDraftKeyForSeat("encounter-builder", member, "dnd-5e-srd")!;
+  const first = { name: "Watch", partyActorIds: ["rook"], threats: [{ id: "guard", count: 3 }] };
+  function editor(saved?: Encounter, catalogReady = true) {
+    hooks.cursor = 0;
+    return useEncounterDraft({ actorIds: ["rook"], threats: [{ id: "guard" }], catalogReady,
+      saved, busy: false, canSave: true, draftKey });
+  }
+
+  it("keeps a separate new composition when editing a saved plan and excludes links", () => {
+    expect(editor().hasLocal).toBe(false);
+    expect(readLocalDraft(draftKey)).toBeUndefined();
+    editor().change(first);
+    const saved = { id: "a", name: "Elsewhere", threats: [{ id: "guard", count: 4 }] } as Encounter;
+    editor().open(saved);
+    editor(saved).change({ name: "Temporary change" });
+    expect(editor(saved).fields.name).toBe("Temporary change");
+    expect(readLocalDraft(draftKey)).toEqual(first);
+    editor(saved).open();
+    expect(editor().fields).toEqual(first);
+    expect(editor().ready).toBe(false);
+    editor().change({ name: "Should be locked" });
+    expect(readLocalDraft(draftKey)).toEqual(first);
+    call(button(editor().recovery, "Resume draft"), "onClick");
+    expect(editor().ready).toBe(true);
+    editor().change({ name: "https://example.test/private" });
+    expect(readLocalDraft(draftKey)).toBeUndefined();
+    expect(editor().fields.name).toContain("example.test");
+  });
+
+  it("requires review before discarding missing references, preserves selections and honors cross-tab edits", () => {
+    const full = { ...first, partyActorIds: ["rook", "absent"], threats: [...first.threats, { id: "missing", count: 1 }] };
+    writeLocalDraft(draftKey, full);
+    expect(editor(undefined, false).locked).toBe(true);
+    expect(editor().ready).toBe(false);
+    expect(text(editor().recovery)).toContain("1 party member and 1 threat type");
+    expect(readLocalDraft(draftKey)).toEqual(full);
+    call(button(editor().recovery, "Use available choices"), "onClick");
+    expect(editor().fields).toEqual(first);
+    expect(editor().ready).toBe(true);
+    call(button(editor().discard, "Discard draft"), "onClick");
+    const revised = { ...first, name: "A different tab" };
+    writeLocalDraft(draftKey, revised);
+    call(button(editor().recovery, "Confirm discard"), "onClick");
+    expect(readLocalDraft(draftKey)).toEqual(revised);
+  });
+
+  it("pins both revision and ordered body across reload and leaves an edit made during recovery", async () => {
+    editor().change(first);
+    const create = editor().creating.begin(oldRevision)!;
+    await expect(create.send(async () => { throw new TypeError("Offline"); })).rejects.toThrow("Offline");
+    hooks.values = [];
+    expect(editor().creating.pending).toBe(true);
+    expect(editor().locked).toBe(true);
+    expect(editor().fields).toMatchObject(first);
+    const retry = editor().creating.begin(newRevision)!;
+    expect(retry.retry).toBe(true);
+    expect(await retry.send(async (revision) => revision)).toBe(oldRevision);
+    call(button(editor().recovery, "Edit as new"), "onClick");
+    call(button(editor().recovery, "Resume draft"), "onClick");
+    editor().change({ name: "Revised" });
+    retry.confirm();
+    expect(readLocalDraft<EncounterDraft>(draftKey)).toEqual({ ...first, name: "Revised" });
+    expect(hooks.apiPost).not.toHaveBeenCalled();
+  });
 });
 
 describe("session editor revision and activation safety", () => {

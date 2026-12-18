@@ -1,10 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Actor, Scene, Token } from "@open-tabletop/core";
+import type { Actor, Encounter, Scene, Token } from "@open-tabletop/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ENCOUNTER_CATALOG_WINDOW_SIZE, ThreatStepper, encounterCatalogWindow, encounterPartyEligibility, encounterSearchAnchorId } from "./encounter-builder.js";
+import type { CampaignMemberInfo } from "./api.js";
+import { builderDraftKey } from "./builder-device-draft.js";
+import { ENCOUNTER_CATALOG_WINDOW_SIZE, ThreatStepper, encounterCatalogWindow, encounterPartyEligibility, encounterSearchAnchorId, sameEncounterContent } from "./encounter-builder.js";
+import { availableEncounterChoices, validEncounterDraft } from "./encounter-draft.js";
 import { defaultFormation, planEncounterStaging, prepareEncounterCombatants } from "./encounter-staging.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
@@ -30,6 +33,42 @@ function actor(input: Pick<Actor, "id" | "name"> & Partial<Actor>): Actor {
 }
 
 describe("encounter builder", () => {
+  it("scopes new compositions to the seat with combat authority, campaign and exact system", () => {
+    const seat = { id: "seat", userId: "gm", user: { id: "gm" }, createdAt: "today", active: true, role: "gm",
+      campaignId: "camp", permissions: ["combat.manage", "campaign.read"] } as CampaignMemberInfo;
+    const options = { kind: "encounter-builder" as const, seat, campaignId: "camp", systemId: "dnd-5e-srd", canSave: true };
+    const key = builderDraftKey(options);
+    expect(key).toContain("otte:draft:encounter-builder:v1:camp:gm:seat:gm:today:dnd-5e-srd");
+    expect(builderDraftKey({ ...options, systemId: "generic-fantasy" })).not.toBe(key);
+    expect(builderDraftKey({ ...options, campaignId: "other" })).toBeUndefined();
+    expect(builderDraftKey({ ...options, seat: undefined })).toBeUndefined();
+    expect(builderDraftKey({ ...options, canSave: false })).toBeUndefined();
+    expect(builderDraftKey({ ...options, seat: { ...seat, permissions: ["campaign.read"] } })).toBeUndefined();
+    expect(builderDraftKey({ ...options, seat: { ...seat, active: false } })).toBeUndefined();
+    expect(builderDraftKey({ ...options, seat: { ...seat, id: "renewed" } })).not.toBe(key);
+  });
+
+  it("rejects duplicate, unsupported, linked and malformed selections and keeps the original order on review", () => {
+    const input = { name: "Patrol", partyActorIds: ["a"], threats: [{ id: "guard", count: 2 }, { id: "archer", count: 1 }] };
+    expect(validEncounterDraft(input)).toBe(true);
+    expect(availableEncounterChoices(input, ["a"], [{ id: "archer" }, { id: "guard" }]).keep).toEqual(input);
+    for (const patch of [
+      { name: "a".repeat(201) }, { encounterId: "saved" }, { sceneId: "secret" }, { pendingCampaignRevision: "bad" },
+      { partyActorIds: ["a", "a"] }, { partyActorIds: [], threats: Array.from({ length: 101 }, (_, i) => ({ id: "s" + i, count: 1 })) },
+      { threats: [...input.threats, input.threats[0]] }, { threats: [{ id: "guard", count: 2, url: "https://foo" }] },
+      { threats: [{ id: "guard", count: 100 }] }, { threats: [{ id: "guard", count: 1.5 }] },
+      { threats: [{ id: "file:///tmp/guard", count: 1 }] }, { threats: [null] },
+    ]) expect(validEncounterDraft({ ...input, ...patch })).toBe(false);
+  });
+
+  it("distinguishes token placement refreshes from edits to a saved plan", () => {
+    const before = { id: "entry", name: "Gate", partyActorIds: ["a"], threats: [{ id: "guard", count: 2 }] } as Encounter;
+    expect(sameEncounterContent(before, { ...before, updatedAt: "later", tokenIds: ["placement"] })).toBe(true);
+    for (const patch of [{ name: "New gate" }, { summary: "Changed" }, { partyActorIds: ["b"] }, { threats: [{ id: "guard", count: 3 }] }]) {
+      expect(sameEncounterContent(before, { ...before, ...patch })).toBe(false);
+    }
+  });
+
   it("keeps the threat increment control named before and after the first add", () => {
     const callbacks = { onDecrease() {}, onIncrease() {} };
     expect(renderToStaticMarkup(createElement(ThreatStepper, { threatName: "Goblin", context: "catalog", count: 0, ...callbacks }))).toContain('aria-label="Add Goblin from threat catalog"');

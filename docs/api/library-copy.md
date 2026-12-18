@@ -29,6 +29,16 @@ Only a nonempty, saved threat roster for the destination’s default system can 
 
 Choose **Open encounter** on the receipt or use **Combat → Plan encounter** later. Check the selected scene before placing anything. The receipt leaves the current scene selected even when you copied a map. To stage on a copied map, select it in Prep and reopen the plan. Choose the party, adjust the threats and save any changes.
 
+### Continue an unfinished encounter
+
+With combat management permission, **Plan encounter** keeps one new composition per seat, campaign and rules system on this device. It contains a plain name, selected party IDs and threat counts. Opening an existing saved plan leaves this draft alone. Use **Open device draft** to return. Changes to a saved encounter stay in memory until you choose **Update encounter**. A newer version requires review and cancels any previous delete confirmation.
+
+After a reload, check the restored selections and choose **Resume draft** before calculating difficulty. If a character or threat is unavailable, **Use available choices** removes only the missing references. No substitute is selected. **Discard draft** removes the unsaved composition after confirmation. You can also clear it with this seat’s unsent drafts under device storage. Link text, staging details and live previews stay out of device storage.
+
+**Save encounter** creates one shared plan. An interrupted save keeps its campaign revision with the local composition. **Retry encounter save** sends the original request and refreshes the current library. If the table has since changed, the older receipt cannot restore a deleted plan or replace newer edits. Check saved encounters before choosing **Edit as new**. That starts a separate attempt and may create a duplicate. If storage is unavailable, keep the editor open to retain unsaved work.
+
+### Place the encounter
+
 For D&D SRD encounters, the diagram distinguishes linked monsters, other occupied space and proposed positions. Choose a region using the nine map controls, then **Group**, **Row** or **Column**. The formation uses the map grid, searches nearby cells and avoids blocking walls and other tokens. It checks rectangular token footprints even on projected maps. If space is tight, change regions, clear space or reduce the saved group. Check **Place new monsters on GM layer** for a hidden ambush. The default player layer can reveal new monsters.
 
 **Place monsters on scene** creates only the missing monsters in one batch. Hostile tokens already linked to this encounter on the selected scene fill matching slots. Surplus tokens stay on the board outside the reviewed roster. **Place & review combat** reuses placed monsters and opens initiative review once all selected party members are on the map. It does not start combat. If an earlier placement response was interrupted, retry from that encounter on the same map to recover the result.

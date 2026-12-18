@@ -1,8 +1,11 @@
 import { EmptyState } from "./workspace-states.js";
 import type { Actor, Encounter, EncounterMonsterPlacementBatchInput, Scene, Token } from "@open-tabletop/core";
-import { FilePlus2, Minus, Plus, Save, Search, Swords, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, apiDelete, apiGet, apiPatch, apiPost, type EncounterPlanInfo } from "./api.js";
+import { FilePlus2, Minus, Plus, Save, Search, Swords, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, type CampaignMemberInfo, type EncounterPlanInfo } from "./api.js";
+import { builderDraftKey } from "./builder-device-draft.js";
+import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
+import { useEncounterDraft } from "./encounter-draft.js";
 import { EncounterFormation } from "./encounter-formation.js";
 import { defaultFormation, planEncounterStaging, type EncounterStagingPlan } from "./encounter-staging.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
@@ -122,6 +125,15 @@ export function encounterThreatFingerprint(threats: Array<{ id: string; count: n
     .join("|");
 }
 
+// Token placement can change the server revision without changing anything
+// the composition editor would overwrite. Other changes need a fresh review.
+export function sameEncounterContent(before: Encounter, after: Encounter) {
+  return before.id === after.id && before.campaignId === after.campaignId && before.systemId === after.systemId
+    && before.name === after.name && before.summary === after.summary && before.difficulty === after.difficulty
+    && JSON.stringify(before.partyActorIds) === JSON.stringify(after.partyActorIds)
+    && encounterThreatFingerprint(before.threats) === encounterThreatFingerprint(after.threats);
+}
+
 export async function persistEncounterComposition(input: EncounterCompositionInput): Promise<Encounter> {
   const payload = {
     name: input.name.trim() || "New Encounter",
@@ -155,7 +167,8 @@ export function deleteSavedEncounter(encounterId: string, expectedUpdatedAt: str
   });
 }
 
-export function EncounterBuilderDialog(props: {
+interface EncounterBuilderProps {
+  seat?: CampaignMemberInfo;
   campaignId: string;
   campaignUpdatedAt: string;
   systemId: string;
@@ -179,16 +192,22 @@ export function EncounterBuilderDialog(props: {
   onPlacePartyActor(actor: Actor): Promise<void>;
   onLaunchThreats(plan: EncounterStagingPlan, partyActorIds: string[], signal: AbortSignal): Promise<void>;
   onStatus(message: string): void;
-}) {
+}
+
+export function EncounterBuilderDialog(props: EncounterBuilderProps) {
+  const draftKey = builderDraftKey({ kind: "encounter-builder", ...props });
+  return <EncounterEditor key={draftKey ?? JSON.stringify([props.campaignId, props.systemId])} {...props} draftKey={draftKey} />;
+}
+
+function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
   const partyEligibility = encounterPartyEligibility(props.partyActors, props.campaignId, props.systemId);
   const eligiblePartyActors = partyEligibility.eligibleActors;
   const excludedPartyActors = partyEligibility.excludedActors;
   const [threats, setThreats] = useState<EncounterThreatInfo[]>([]);
   const [loadingThreats, setLoadingThreats] = useState(true);
+  const [catalogReady, setCatalogReady] = useState(false);
   const [filter, setFilter] = useState("");
   const [threatCatalogPage, setThreatCatalogPage] = useState(0);
-  const [counts, setCounts] = useState<Record<string, number>>({});
-  const [partyActorIds, setPartyActorIds] = useState<Set<string>>(() => new Set(eligiblePartyActors.map((actor) => actor.id)));
   const [plan, setPlan] = useState<EncounterPlanInfo | undefined>();
   const [planning, setPlanning] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -196,16 +215,17 @@ export function EncounterBuilderDialog(props: {
   const [launching, setLaunching] = useState(false);
   const [placingPartyActorId, setPlacingPartyActorId] = useState("");
   const [deleting, setDeleting] = useState(false);
-  const [deleteConfirmationId, setDeleteConfirmationId] = useState("");
-  const [name, setName] = useState("New Encounter");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [savedEncounter, setSavedEncounter] = useState<Encounter | undefined>();
-  const [savedThreatFingerprint, setSavedThreatFingerprint] = useState("");
+  const mounted = useRef(true);
+  const latestEncounters = useRef(props.savedEncounters);
+  useLayoutEffect(() => { latestEncounters.current = props.savedEncounters; }, [props.savedEncounters]);
   const spawnAbortRef = useRef<AbortController | null>(null);
   const [formation, setFormation] = useState(defaultFormation);
   const openedInitialEncounterRef = useRef("");
   const closeDialog = () => {
+    mounted.current = false;
     spawnAbortRef.current?.abort();
     props.onClose();
   };
@@ -213,13 +233,25 @@ export function EncounterBuilderDialog(props: {
 
   const filterTerm = filter.trim().toLowerCase();
   const partyActorKey = eligiblePartyActors.map((actor) => actor.id).join("|");
+  const actorIds = useMemo(() => eligiblePartyActors.map((actor) => actor.id), [partyActorKey]);
+  const busy = saving || deleting || spawning || launching || Boolean(placingPartyActorId);
+  const draft = useEncounterDraft({
+    draftKey: props.draftKey, actorIds, threats, catalogReady, saved: savedEncounter, canSave: props.canSave, busy,
+  });
+  const { name } = draft.fields;
+  const counts = useMemo(() => encounterThreatCounts(draft.fields), [draft.fields.threats]);
+  const partyActorIds = useMemo(() => new Set(draft.fields.partyActorIds), [draft.fields.partyActorIds]);
+  const savedThreatFingerprint = savedEncounter?.systemId === props.systemId && savedEncounter.threats
+    ? encounterThreatFingerprint(savedEncounter.threats) : "";
   const visibleThreats = useMemo(() => {
     if (!filterTerm) return threats;
     return threats.filter((threat) => [threat.name, threat.summary, threat.role, String(threat.challengeRating ?? "")].some((value) => value.toLowerCase().includes(filterTerm)));
   }, [filterTerm, threats]);
   const threatWindow = useMemo(() => encounterCatalogWindow(visibleThreats, threatCatalogPage), [threatCatalogPage, visibleThreats]);
   const renderedThreats = threatWindow.items;
-  const availableSavedEncounters = useMemo(() => savedEncountersForSystem(props.savedEncounters, props.systemId), [props.savedEncounters, props.systemId]);
+  const availableSavedEncounters = useMemo(() => savedEncountersForSystem(
+    props.savedEncounters.filter((entry) => entry.campaignId === props.campaignId), props.systemId
+  ), [props.campaignId, props.savedEncounters, props.systemId]);
   const composition = useMemo(() => threats
     .map((threat) => ({ threat, count: counts[threat.id] ?? 0 }))
     .filter((item) => item.count > 0), [counts, threats]);
@@ -231,11 +263,12 @@ export function EncounterBuilderDialog(props: {
   );
   const missingPartyActors = partyReadiness.filter((item) => item.status === "missing").map((item) => item.actor);
   const partyKey = selectedPartyIds.join("|");
-  const canPlan = composition.length > 0;
-  const busy = saving || deleting || spawning || launching || Boolean(placingPartyActorId);
-  const canSave = props.canSave && canPlan && Boolean(plan) && !planning && !busy;
   const current = availableSavedEncounters.find((entry) => entry.id === savedEncounter?.id);
-  const savedCompositionIsCurrent = current && composition.length > 0 &&
+  const changed = !!savedEncounter && (!current || !sameEncounterContent(savedEncounter, current));
+  const deletion = useDeleteConfirmation(changed || !props.canSave ? undefined : current);
+  const canPlan = draft.ready && !draft.creating.pending && composition.length > 0;
+  const canSave = props.canSave && !changed && !busy && draft.ready && (draft.creating.pending || (canPlan && Boolean(plan) && !planning));
+  const savedCompositionIsCurrent = current && !changed && draft.ready && composition.length > 0 &&
     savedThreatFingerprint === encounterThreatFingerprint(current.threats) &&
     savedThreatFingerprint === encounterThreatFingerprint(composition.map(({ threat, count }) => ({ id: threat.id, count })));
   const pending = current && props.canSpawn ? props.pendingPlacement(current.id) : undefined;
@@ -256,11 +289,13 @@ export function EncounterBuilderDialog(props: {
   useEffect(() => {
     let cancelled = false;
     setLoadingThreats(true);
+    setCatalogReady(false);
     setError("");
     apiGet<EncounterThreatInfo[]>(`/api/v1/campaigns/${props.campaignId}/systems/${props.systemId}/encounter-threats`)
       .then((catalog) => {
         if (cancelled) return;
         setThreats(catalog);
+        setCatalogReady(true);
         setLoadingThreats(false);
       })
       .catch((loadError) => {
@@ -273,7 +308,10 @@ export function EncounterBuilderDialog(props: {
     };
   }, [props.campaignId, props.systemId]);
 
-  useEffect(() => () => spawnAbortRef.current?.abort(), []);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; spawnAbortRef.current?.abort(); };
+  }, []);
 
   useEffect(() => {
     setThreatCatalogPage(0);
@@ -284,17 +322,8 @@ export function EncounterBuilderDialog(props: {
   }, [props.activeScene?.id, savedEncounter?.id]);
 
   useEffect(() => {
-    if (!savedEncounter) return;
-    const latest = props.savedEncounters.find((encounter) => encounter.id === savedEncounter.id);
-    if (!latest || latest.updatedAt === savedEncounter.updatedAt) return;
-    // Refresh the authoritative revision without overwriting the open name,
-    // party, or threat draft. The next explicit save is a reviewed retry.
-    setSavedEncounter(latest);
-  }, [props.savedEncounters, savedEncounter]);
-
-  useEffect(() => {
     const encounterId = props.initialEncounterId;
-    if (!encounterId || openedInitialEncounterRef.current === encounterId) return;
+    if (!encounterId || busy || openedInitialEncounterRef.current === encounterId) return;
     const encounter = availableSavedEncounters.find((candidate) => candidate.id === encounterId);
     openedInitialEncounterRef.current = encounterId;
     if (!encounter) {
@@ -308,7 +337,7 @@ export function EncounterBuilderDialog(props: {
       target?.scrollIntoView({ block: "nearest" });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [availableSavedEncounters, props.initialEncounterId]);
+  }, [availableSavedEncounters, props.initialEncounterId, busy]);
 
   useEffect(() => {
     if (!canPlan) {
@@ -326,6 +355,7 @@ export function EncounterBuilderDialog(props: {
         threats: composition.map(({ threat, count }) => ({ id: threat.id, count }))
       }, { signal: controller.signal })
         .then((result) => {
+          if (controller.signal.aborted || !mounted.current) return;
           setPlan(result.plan);
           props.onPlan(result.plan);
           setPlanning(false);
@@ -345,22 +375,21 @@ export function EncounterBuilderDialog(props: {
   }, [canPlan, composition, compositionKey, partyKey, props.campaignId, props.systemId, props.onPlan, selectedPartyIds]);
 
   function setThreatCount(threatId: string, nextCount: number) {
-    setCounts((current) => {
-      const count = Math.max(0, Math.min(99, Math.floor(nextCount)));
-      const next = { ...current };
-      if (count === 0) delete next[threatId];
-      else next[threatId] = count;
-      return next;
-    });
+    const count = Math.max(0, Math.min(99, Math.floor(nextCount)));
+    const next = { ...counts, [threatId]: count };
+    const selections = threats.flatMap(({ id }) => next[id] ? [{ id, count: next[id]! }] : []);
+    draft.change({ threats: selections });
+  }
+
+  function setPartyActorIds(next: Set<string>) {
+    draft.change({ partyActorIds: [...next].sort() });
   }
 
   function togglePartyActor(actorId: string, checked: boolean) {
-    setPartyActorIds((current) => {
-      const next = new Set(current);
-      if (checked) next.add(actorId);
-      else next.delete(actorId);
-      return next;
-    });
+    const next = new Set(partyActorIds);
+    if (checked) next.add(actorId);
+    else next.delete(actorId);
+    setPartyActorIds(next);
   }
 
   async function placePartyActor(actor: Actor) {
@@ -379,11 +408,8 @@ export function EncounterBuilderDialog(props: {
 
   function beginNewEncounter() {
     setSavedEncounter(undefined);
-    setSavedThreatFingerprint("");
-    setDeleteConfirmationId("");
-    setName("New Encounter");
-    setCounts({});
-    setPartyActorIds(new Set(eligiblePartyActors.map((actor) => actor.id)));
+    deletion.cancel();
+    draft.open();
     setPlan(undefined);
     props.onPlan(undefined);
     setError("");
@@ -393,75 +419,99 @@ export function EncounterBuilderDialog(props: {
   function reopenEncounter(encounter: Encounter) {
     const reopenable = encounter.systemId === props.systemId && encounter.threats !== undefined;
     setSavedEncounter(encounter);
-    setDeleteConfirmationId("");
-    setName(encounter.name);
-    setCounts(encounterThreatCounts(encounter));
-    setPartyActorIds(new Set(encounter.partyActorIds ?? eligiblePartyActors.map((actor) => actor.id)));
-    setSavedThreatFingerprint(reopenable ? encounterThreatFingerprint(encounter.threats) : "");
+    deletion.cancel();
+    draft.open(encounter);
     setError("");
     setNotice(reopenable ? `${encounter.name} reopened for editing.` : "This legacy save has no stored composition. Add threats and save to upgrade it.");
   }
 
   async function saveEncounter() {
     if (!canSave) return;
+    const attempt = savedEncounter ? undefined : draft.creating.begin(props.campaignUpdatedAt);
+    if (!attempt && !current) return;
     setSaving(true);
     setError("");
     try {
-      const selectedThreats = composition.map(({ threat, count }) => ({ id: threat.id, count }));
-      const encounter = await persistEncounterComposition({
+      const save = (expectedUpdatedAt: string) => persistEncounterComposition({
         campaignId: props.campaignId,
         systemId: props.systemId,
         encounterId: savedEncounter?.id,
-        expectedUpdatedAt: savedEncounter?.updatedAt ?? props.campaignUpdatedAt,
+        expectedUpdatedAt,
         name,
         summary: plan?.summary ?? savedEncounter?.summary ?? "",
         difficulty: plan?.difficulty,
-        partyActorIds: selectedPartyIds,
-        threats: selectedThreats
+        partyActorIds: draft.fields.partyActorIds,
+        threats: draft.fields.threats,
       });
-      setSavedEncounter(encounter);
-      setSavedThreatFingerprint(encounterThreatFingerprint(encounter.threats));
-      setDeleteConfirmationId("");
-      setName(encounter.name);
+      const encounter = attempt ? await attempt.send(save) : await save(current!.updatedAt);
+      if (!mounted.current) return;
+      if (!encounter.id || encounter.campaignId !== props.campaignId || encounter.systemId !== props.systemId ||
+        (savedEncounter && encounter.id !== savedEncounter.id) || encounter.name !== (name.trim() || "New Encounter") ||
+        encounterThreatFingerprint(encounter.threats) !== encounterThreatFingerprint(draft.fields.threats) ||
+        JSON.stringify([...(encounter.partyActorIds ?? [])].sort()) !== JSON.stringify(selectedPartyIds)) {
+        throw new Error("Save could not be verified. Check the saved encounters before retrying.");
+      }
+      const latest = latestEncounters.current.find((entry) => entry.id === encounter.id);
+      if (attempt?.retry || (latest && latest.updatedAt > encounter.updatedAt)) {
+        // A replay receipt proves the create succeeded, not that its payload
+        // is still current. A later edit or deletion must survive the retry.
+        await props.onRefreshSharedState();
+        if (!mounted.current) return;
+        attempt?.confirm();
+        if (attempt) beginNewEncounter();
+        setNotice("Save confirmed. Reopen the current version from Saved Encounters.");
+        return;
+      }
+      attempt?.confirm();
+      reopenEncounter(encounter);
       setNotice(`${encounter.name} saved. You can reopen it from this builder later.`);
       props.onEncounterSaved(encounter);
       props.onStatus(`${encounter.name} saved`);
-      if (!savedEncounter) await props.onRefreshSharedState();
+      if (!savedEncounter) {
+        try { await props.onRefreshSharedState(); }
+        catch { if (mounted.current) setError("Encounter saved. Refresh the campaign before making more changes."); }
+      }
     } catch (saveError) {
+      if (!mounted.current) return;
       if (isStaleWriteError(saveError)) {
-        await props.onRefreshSharedState();
-        setError(staleDraftPreservedMessage);
+        await refreshStaleEncounter();
       } else {
         setError(errorMessage(saveError));
       }
     } finally {
-      setSaving(false);
+      if (mounted.current) setSaving(false);
+    }
+  }
+
+  async function refreshStaleEncounter() {
+    try {
+      await props.onRefreshSharedState();
+      if (mounted.current) setError(staleDraftPreservedMessage);
+    } catch {
+      if (mounted.current) setError("Could not reload this encounter. Refresh the campaign before retrying.");
     }
   }
 
   async function deleteEncounter() {
-    if (!props.canSave || !savedEncounter || deleting) return;
-    if (deleteConfirmationId !== savedEncounter.id) {
-      setDeleteConfirmationId(savedEncounter.id);
-      setNotice(`Select delete again to permanently remove ${savedEncounter.name}.`);
-      return;
-    }
+    if (!props.canSave || !savedEncounter || !current || busy || changed || !deletion.armed) return;
+    deletion.cancel();
     setDeleting(true);
     setError("");
     try {
-      const deleted = await deleteSavedEncounter(savedEncounter.id, savedEncounter.updatedAt);
+      const deleted = await deleteSavedEncounter(savedEncounter.id, current.updatedAt);
+      if (!mounted.current) return;
       props.onEncounterDeleted(deleted);
       props.onStatus(`${deleted.name} deleted`);
       beginNewEncounter();
     } catch (deleteError) {
+      if (!mounted.current) return;
       if (isStaleWriteError(deleteError)) {
-        await props.onRefreshSharedState();
-        setError(staleDraftPreservedMessage);
+        await refreshStaleEncounter();
       } else {
         setError(errorMessage(deleteError));
       }
     } finally {
-      setDeleting(false);
+      if (mounted.current) setDeleting(false);
     }
   }
 
@@ -532,9 +582,11 @@ export function EncounterBuilderDialog(props: {
               <div className="section-title">Saved Encounters</div>
               <p>Reopen a composition to adjust the party or threats.</p>
             </div>
-            <button className="ghost-button small" type="button" disabled={busy} onClick={beginNewEncounter}>
-              <FilePlus2 size={14} /> New encounter
-            </button>
+            {!savedEncounter && draft.hasLocal ? draft.discard : (
+              <button className="ghost-button small" type="button" disabled={busy} onClick={beginNewEncounter}>
+                <FilePlus2 size={14} /> {draft.hasLocal ? "Open device draft" : "New encounter"}
+              </button>
+            )}
           </div>
           <div className="encounter-saved-list">
             {availableSavedEncounters.length === 0 ? <EmptyState icon={<Swords size={17} />} text="No saved encounters yet." action={props.canSave ? { label: "Start an encounter", disabled: saving || deleting, run: beginNewEncounter } : undefined} /> : availableSavedEncounters.map((encounter) => {
@@ -557,6 +609,17 @@ export function EncounterBuilderDialog(props: {
           </div>
         </section>
 
+        {draft.recovery}
+        {changed && current && <div className="encounter-draft" role="group" aria-label="Review newer encounter">
+          <span>The saved plan changed to “{current.name}”. Reopen it to load the latest composition or keep your changes for review.</span>
+          <button className="ghost-button small" type="button" disabled={busy} onClick={() => reopenEncounter(current)}>Load latest</button>
+          <button className="ghost-button small" type="button" disabled={busy} onClick={() => {
+            setSavedEncounter(current);
+            deletion.cancel();
+            setError("");
+            setNotice("Review the party and threats. Updating will replace the latest composition.");
+          }}>Keep my changes</button>
+        </div>}
         <div className="encounter-builder-layout">
           <section className="encounter-catalog" aria-label="Threat catalog">
             <label className="encounter-search">
@@ -579,7 +642,7 @@ export function EncounterBuilderDialog(props: {
                         <span>{formatNumber(threat.budget)} XP</span>
                       </div>
                     </div>
-                    <ThreatStepper threatName={threat.name} context="catalog" count={count} disabled={busy} onDecrease={() => setThreatCount(threat.id, count - 1)} onIncrease={() => setThreatCount(threat.id, count + 1)} />
+                    <ThreatStepper threatName={threat.name} context="catalog" count={count} disabled={draft.locked} onDecrease={() => setThreatCount(threat.id, count - 1)} onIncrease={() => setThreatCount(threat.id, count + 1)} />
                   </article>
                 );
               })}
@@ -601,15 +664,16 @@ export function EncounterBuilderDialog(props: {
           <section className="encounter-compose" aria-label="Encounter composition">
             <label>
               <span>Encounter name</span>
-              <input aria-label="Encounter name" value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
+              <input aria-label="Encounter name" value={name} maxLength={200} disabled={draft.locked} onChange={(event) => draft.change({ name: event.target.value })} />
             </label>
+            {draft.notice}
             <div className="encounter-party" aria-label="Party members">
               <div className="encounter-party-heading">
                 <div className="section-title">Party</div>
                 {eligiblePartyActors.length > 0 ? (
                   <div className="button-row compact">
-                    <button className="ghost-button small" type="button" disabled={saving || deleting || launching || selectedPartyIds.length === eligiblePartyActors.length} onClick={() => setPartyActorIds(new Set(eligiblePartyActors.map((actor) => actor.id)))}>Select all</button>
-                    <button className="ghost-button small" type="button" disabled={saving || deleting || launching || selectedPartyIds.length === 0} onClick={() => setPartyActorIds(new Set())}>Clear party</button>
+                    <button className="ghost-button small" type="button" disabled={draft.locked || selectedPartyIds.length === eligiblePartyActors.length} onClick={() => setPartyActorIds(new Set(actorIds))}>Select all</button>
+                    <button className="ghost-button small" type="button" disabled={draft.locked || selectedPartyIds.length === 0} onClick={() => setPartyActorIds(new Set())}>Clear party</button>
                   </div>
                 ) : null}
               </div>
@@ -622,7 +686,7 @@ export function EncounterBuilderDialog(props: {
                   return (
                     <div className="encounter-party-row" key={actor.id}>
                       <label className="inline-check">
-                        <input type="checkbox" checked={selected} disabled={saving || deleting || launching} onChange={(event) => togglePartyActor(actor.id, event.target.checked)} />
+                        <input type="checkbox" checked={selected} disabled={draft.locked} onChange={(event) => togglePartyActor(actor.id, event.target.checked)} />
                         <span>{actor.name}</span>
                       </label>
                       {selected ? (
@@ -632,7 +696,7 @@ export function EncounterBuilderDialog(props: {
                           <button
                             className="ghost-button small"
                             type="button"
-                            disabled={!props.activeScene || Boolean(placingPartyActorId) || !props.canSpawn}
+                            disabled={!props.activeScene || draft.locked || !props.canSpawn}
                             onClick={() => void placePartyActor(actor)}
                             title={props.activeScene ? `Place ${actor.name} near the party staging area on ${props.activeScene.name}` : "Select a scene first"}
                           >
@@ -667,7 +731,7 @@ export function EncounterBuilderDialog(props: {
                     <span>{threat.name}</span>
                     <strong>x{formatNumber(count)}</strong>
                     <small>{formatNumber(total)} XP</small>
-                    <ThreatStepper threatName={threat.name} context="composition" count={count} disabled={busy} onDecrease={() => setThreatCount(threat.id, count - 1)} onIncrease={() => setThreatCount(threat.id, count + 1)} />
+                    <ThreatStepper threatName={threat.name} context="composition" count={count} disabled={draft.locked} onDecrease={() => setThreatCount(threat.id, count - 1)} onIncrease={() => setThreatCount(threat.id, count + 1)} />
                   </div>
                 );
               })}
@@ -724,9 +788,7 @@ export function EncounterBuilderDialog(props: {
           <div className="button-row">
             <button className="ghost-button" type="button" onClick={closeDialog}>Close</button>
             {savedEncounter && props.canSave ? (
-              <button className={deleteConfirmationId === savedEncounter.id ? "danger-button" : "ghost-button"} type="button" disabled={deleting || saving} onClick={() => void deleteEncounter()}>
-                <Trash2 size={14} /> {deleting ? "Deleting..." : deleteConfirmationId === savedEncounter.id ? "Confirm delete" : "Delete"}
-              </button>
+              <DeleteAction confirmation={deletion} keep="Keep encounter" busy={busy} onConfirm={() => void deleteEncounter()} />
             ) : null}
           </div>
           <div className="button-row">
@@ -741,7 +803,7 @@ export function EncounterBuilderDialog(props: {
               </button>
             )}
             <button className="primary-button" type="button" disabled={!canSave || launching} onClick={() => void saveEncounter()} title={props.canSave ? undefined : "You need combat management permission to save encounters"}>
-              <Save size={14} /> {saving ? "Saving..." : savedEncounter ? "Update encounter" : "Save encounter"}
+              <Save size={14} /> {saving ? "Saving..." : savedEncounter ? "Update encounter" : draft.creating.pending ? "Retry encounter save" : "Save encounter"}
             </button>
           </div>
         </footer>

@@ -11,22 +11,25 @@ describe("editor optimistic concurrency", () => {
     member.role = "gm";
     const app = await buildApp({ store, requestLogStream: { write() {} } });
     try {
-      for (const collection of ["handouts", "worlds"] as const) {
+      for (const collection of ["handouts", "worlds", "encounters"] as const) {
         const expectedUpdatedAt = store.state.campaigns.find((row) => row.id === "camp_demo")!.updatedAt;
         const before = store.state[collection].length;
         const key = "retry-" + collection;
+        const route = collection === "encounters" ? "systems/dnd-5e-srd/encounter-plan" : collection;
         const send = () => app.inject({
-          method: "POST", url: "/api/v1/campaigns/camp_demo/" + collection,
+          method: "POST", url: "/api/v1/campaigns/camp_demo/" + route,
           headers: { "x-user-id": member.userId, "idempotency-key": key },
           payload: collection === "handouts"
             ? { expectedUpdatedAt, title: "A lost save", body: "Keep this private", visibility: "gm_only" }
-            : { expectedUpdatedAt, name: "A lost save", description: "The coastal region" },
+            : collection === "encounters"
+              ? { expectedUpdatedAt, createEncounter: true, name: "A lost save", partyActorIds: [], threats: [{ id: "animated-armor", count: 1 }] }
+              : { expectedUpdatedAt, name: "A lost save", description: "The coastal region" },
         });
         const accepted = await send();
         expect(accepted.statusCode, accepted.body).toBe(200);
         const replay = await send();
         expect(replay.headers["idempotency-replayed"]).toBe("true");
-        expect(replay.json().id).toBe(accepted.json().id);
+        expect(replay.json()).toEqual(accepted.json());
         member.role = "player";
         const revoked = await send();
         expect(revoked.statusCode).toBe(403);

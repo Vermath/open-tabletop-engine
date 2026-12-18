@@ -122,7 +122,9 @@ describe("saved encounter builder lifecycle", () => {
     expect(appSource).toContain("onEncounterDeleted={removeEncounterFromSnapshot}");
     expect(appSource.match(/encounter\.campaignId !== realtimeSelectionRef\.current\.campaignId/g)).toHaveLength(2);
     expect(appSource).toContain("realtimeSelectionRef.current.campaignId === selectedCampaign.id");
-    expect(builderSource).toContain("deleteConfirmationId !== savedEncounter.id");
+    expect(builderSource).toContain("useDeleteConfirmation(changed || !props.canSave ? undefined : current)");
+    expect(builderSource).toContain("!deletion.armed");
+    expect(builderSource).toContain("deleteSavedEncounter(savedEncounter.id, current.updatedAt)");
     expect(builderSource).toContain("savedEncounter && props.canSave");
     expect(builderSource).toContain("Update encounter");
     expect(builderSource).toContain("Place & review combat");

@@ -4116,6 +4116,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         <DeferredPanel label="encounter builder">
           <EncounterBuilderDialog
             key={`encounter-builder:${selectedCampaign.id}:${currentUserId}:${encounterBuilderSystem.id}`}
+            seat={deviceSeat}
             campaignId={selectedCampaign.id}
             campaignUpdatedAt={selectedCampaign.updatedAt}
             systemId={encounterBuilderSystem.id}
