@@ -175,6 +175,27 @@ describe("pointer selection and viewport layout", () => {
     expect(board.tokenPointer.drag).toBeNull();
   });
 
+  it("separates slight touch drift from intentional dragging in screen pixels", async () => {
+    const board = harness();
+    const hero = board.tokens[0]!;
+    const down = { ...board.pointer(hero.x + 25, hero.y + 25), pointerType: "touch" };
+    board.startTokenDrag(hero, down);
+    board.moveTokenDrag(down.clientX + 4, down.clientY + 5, 1);
+    board.finishTokenDrag(1);
+    expect(board.onSelect).toHaveBeenCalledOnce();
+    expect(board.onTokenMovePersist).not.toHaveBeenCalled();
+
+    const drag = harness([hero]);
+    drag.startTokenDrag(hero, down);
+    drag.moveTokenDrag(down.clientX + 27, down.clientY, 1);
+    drag.moveTokenDrag(down.clientX + 3, down.clientY, 1);
+    drag.finishTokenDrag(1);
+    await drag.flush();
+    expect(drag.onTokenMovePersist).toHaveBeenCalledExactlyOnceWith([
+      { token: hero, position: { x: hero.x + 4, y: hero.y } },
+    ]);
+  });
+
   it("selects a plain click without saving or snapping the token", async () => {
     const board = harness();
     const hero = board.tokens[0]!;

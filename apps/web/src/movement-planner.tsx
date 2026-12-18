@@ -1,5 +1,5 @@
 import {
-  MAX_MOVEMENT_STOPS, maxMovementBudget, movementRange, movementReactions, tokenCenter,
+  MAX_MOVEMENT_STOPS, clampScenePoint, maxMovementBudget, movementRange, movementReactions, tokenCenter,
   type Actor, type Scene, type Token, type VisionPoint, type VisionSnapshot,
 } from "@open-tabletop/core";
 import { ArrowRight, Check, Footprints, MapPinPlus, Undo2, X, Zap } from "lucide-react";
@@ -7,7 +7,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type P
 import { createPortal } from "react-dom";
 import { scenePointFromClient } from "./board-geometry.js";
 import type { UndoBoardMove } from "./board-history.js";
-import { initialMovementBudget } from "./movement-controls.js";
+import { initialMovementBudget, movementSteps } from "./movement-controls.js";
 import { useRouteFeedback } from "./movement-feedback.js";
 import { MovementRangePaint } from "./movement-range-paint.js";
 import type { TokenMovePersistenceChange } from "./scene-canvas.js";
@@ -24,6 +24,7 @@ interface PlannerProps {
   tokens: Token[];
   vision?: VisionSnapshot;
   combatActive?: boolean;
+  smallCells?: boolean;
   arrowDelta(key: string, scene: Scene, fine: boolean): VisionPoint | undefined;
   onPersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>;
   onClose(): void;
@@ -69,13 +70,14 @@ export default function MovementPlanner(props: PlannerProps) {
   return <Plan {...props} onCommitted={setReceipt} />;
 }
 
-function Plan({ board, scene, token, actor, tokens, vision, combatActive, onPersist, arrowDelta, onClose, onCommitted }:
+function Plan({ board, scene, token, actor, tokens, vision, combatActive, smallCells, onPersist, arrowDelta, onClose, onCommitted }:
   PlannerProps & { onCommitted(receipt: Receipt): void }) {
   const [budgetText, setBudget] = useState(() => String(initialMovementBudget(scene, token, actor)));
   const [dash, setDash] = useState(false);
   const [via, setVia] = useState<VisionPoint[]>([]);
   const [selected, setSelected] = useState<VisionPoint>();
   const [hover, setHover] = useState<VisionPoint>();
+  const [touch] = useState(() => Boolean(globalThis.matchMedia?.("(any-pointer: coarse)").matches));
   const [reviewed, setReviewed] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -144,6 +146,11 @@ function Plan({ board, scene, token, actor, tokens, vision, combatActive, onPers
     } catch (reason) { setError(errorMessage(reason)); setBusy(false); }
   }
 
+  function step(delta: VisionPoint) {
+    const origin = selected ?? via.at(-1) ?? tokenCenter(token);
+    choose(clampScenePoint(scene, { x: origin.x + delta.x, y: origin.y + delta.y }));
+  }
+
   function keyboard(event: KeyboardEvent<HTMLElement>) {
     event.stopPropagation();
     if (event.key === "Escape" && !busy) { event.preventDefault(); onClose(); return; }
@@ -158,8 +165,7 @@ function Plan({ board, scene, token, actor, tokens, vision, combatActive, onPers
     const delta = arrowDelta(event.key, scene, event.shiftKey && scene.gridType === "gridless");
     if (delta) {
       event.preventDefault();
-      const origin = selected ?? via.at(-1) ?? tokenCenter(token);
-      choose({ x: Math.min(scene.width, Math.max(0, origin.x + delta.x)), y: Math.min(scene.height, Math.max(0, origin.y + delta.y)) });
+      step(delta);
     } else if (event.key === " " && active) {
       event.preventDefault(); choose(active.points.at(-1)!, true);
     } else if (event.key === "Enter") {
@@ -199,6 +205,7 @@ function Plan({ board, scene, token, actor, tokens, vision, combatActive, onPers
           if (!pan.current.dragged) choose(point(event), event.shiftKey);
           pan.current = null;
         }}
+        onPointerCancel={(event) => { if (pan.current?.pointerId === event.pointerId) pan.current = null; }}
         onLostPointerCapture={(event) => { if (pan.current?.pointerId === event.pointerId) pan.current = null; }}
         onPointerLeave={() => setHover(undefined)}>
         {end && <span aria-hidden="true" className="movement-price" data-below={end.y < scene.height * .2}
@@ -217,6 +224,14 @@ function Plan({ board, scene, token, actor, tokens, vision, combatActive, onPers
     <div className="movement-meter" aria-hidden="true" data-dash={dash}>
       <div style={{ width: (allowance > 0 ? Math.min(100, 100 * cost / allowance) : 0) + "%" }} />
     </div>
+    {(touch || smallCells) && <div className="movement-steps" role="group" aria-label="Adjust destination">
+      <span>{scene.gridType === "gridless" ? "Step 1 px" : "Step"}</span>
+      {movementSteps(scene, arrowDelta).map(({ key, delta, degrees, direction }) =>
+        <button type="button" className="icon-button" key={key} disabled={busy || changed}
+          aria-label={"Adjust destination " + direction} title={"Adjust destination " + direction} onClick={() => step(delta)}>
+          <ArrowRight size={19} aria-hidden="true" style={{ transform: "rotate(" + degrees + "deg)" }} />
+        </button>)}
+    </div>}
     <div className="movement-actions">
       <label>Budget <input type="number" aria-label={"Movement budget in " + unit} min=".01" max={max} step="any" value={budgetText}
         disabled={busy} onChange={(event) => { setBudget(event.target.value); setError(""); }} /> {unit}</label>
@@ -237,7 +252,7 @@ function Plan({ board, scene, token, actor, tokens, vision, combatActive, onPers
     </div>
     {error || warning ? <p role="alert">{error || warning}</p> :
       <p>{active ? active.distance + " " + unit + " travel" + (active.difficultDistance ? " + " + active.difficultDistance + " " + unit + " difficult terrain" : "") :
-        "Pick a destination or use arrows. Shift-click adds a waypoint."}
+        touch ? "Tap a destination or use the arrows. Confirm when ready." : "Pick a destination or use arrows. Shift-click adds a waypoint."}
         {dash && " Dash doubles range. Spend the action at the table."}</p>}
     {opponents.length > 0 && <label className="movement-reactions">
       <input type="checkbox" checked={confirmed} disabled={busy} onChange={(event) => setReviewed(event.target.checked ? reviewKey : "")} />

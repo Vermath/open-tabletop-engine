@@ -41,6 +41,7 @@ import { anchorScrollDelta, exceedsPanThreshold, scrollKeepingViewCentre, pinchZ
 import { TokenContextMenu, tokenContextMenuActions } from "./token-context-menu.js";
 import { DeferredPanel, LazyMovementPlanner } from "./deferred-panels.js";
 import { planningSeat } from "./movement-controls.js";
+import { finderZoom, TokenFinder } from "./token-finder.js";
 import { Footprints } from "lucide-react";
 import { useInterfacePresence } from "./interface-presence.js";
 import { preferredMapRenderer, useBoardCanvasLayers } from "./board-canvas-layers.js";
@@ -741,6 +742,26 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const planningEnabled = !calibrationActive && !props.annotationTool && !props.fogBrushMode && !tokenMotion;
   const selectedMover = planningEnabled && props.selectedTokenIds.length === 1 && planningSeat(props, selectedViewportToken) ? selectedViewportToken : undefined;
   const plannerRole = planningEnabled && planningSeat(props, plannerToken);
+  const canFind = planningEnabled && !props.visionPreviewLabel && orderedActiveLayerTokens.length > 0;
+
+  function findToken(token: Token, plan: boolean) {
+    const viewport = viewportRef.current;
+    if (!viewport || props.readOnly || !canFind || !activeLayerTokenIds.has(token.id)) return;
+    if (plan && !planningSeat(props, token)) return;
+    const { x, y } = tokenCenter(token);
+    const rect = viewport.getBoundingClientRect();
+    requestZoom(finderZoom(props.scene, token, drawingPixel, props.zoom), {
+      u: x / props.scene.width, v: y / props.scene.height,
+      clientX: rect.left + viewport.clientWidth / 2,
+      clientY: rect.top + viewport.clientHeight * (plan ? .35 : .5),
+    });
+    if (plan) planFor(token.id);
+    else {
+      props.onSelect(token.id);
+      boardRef.current?.querySelector<HTMLElement>(`[data-token-id="${CSS.escape(token.id)}"]`)?.focus({ preventScroll: true });
+    }
+  }
+
   useEffect(closePlanner, [closePlanner, menuScope, props.activeTokenLayer, props.readOnly, props.annotationTool, props.fogBrushMode]);
 
   const {
@@ -1637,9 +1658,10 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         userId={props.boardCurrentUserId}
         actor={props.actors.find((actor) => actor.id === plannerToken.actorId)} tokens={tokens}
         vision={plannerRole === "player" ? vision : undefined} combatActive={props.combatActive}
+        smallCells={props.scene.gridType === "gridless" || props.scene.gridSize / drawingPixel < 32}
         arrowDelta={boardArrowDelta} onPersist={props.onTokenMovePersist} onClose={closePlanner} />
     </DeferredPanel>}
-    {!props.readOnly && (doors.button || memory.button || selectedMover || props.onSavePin || props.onSaveForeground || (props.onLevelCommand && (props.levelScenes || Boolean(vision?.levelOffers?.length)))) && <div className="scene-canvas-tools">
+    {!props.readOnly && (doors.button || memory.button || selectedMover || canFind || props.onSavePin || props.onSaveForeground || (props.onLevelCommand && (props.levelScenes || Boolean(vision?.levelOffers?.length)))) && <div className="scene-canvas-tools">
       {doors.button}
       {props.onSavePin && <button className="ghost-button scene-pin-tools" type="button" aria-label="Place map pin" title="Place map pin" onClick={() => selectPin({ kind: "add" })}>
         <MapPin size={16} aria-hidden="true" /><span>Place map pin</span>
@@ -1649,6 +1671,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       {props.onLevelCommand && <SceneLevelTools key={"levels:" + props.scene.id + ":" + props.boardCurrentUserId} {...props}
         onLevelCommand={props.onLevelCommand} offers={vision?.levelOffers} />}
       {memory.button}
+      {canFind && <TokenFinder key={menuScope + ":" + props.activeTokenLayer} seat={props} tokens={orderedActiveLayerTokens}
+        selectedId={props.selectedTokenId} pixel={drawingPixel} onChoose={findToken} />}
       {selectedMover && <button className="ghost-button movement-launch" type="button" aria-label="Plan move" title={"Plan move for " + selectedMover.name}
         onClick={() => planFor(selectedMover.id)}><Footprints size={16} aria-hidden="true" /><span>Plan move</span></button>}
     </div>}

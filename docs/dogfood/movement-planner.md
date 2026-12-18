@@ -2,6 +2,12 @@
 
 See how far a character can get before moving their piece. The preview is private to your seat. Other players see the final position after you confirm.
 
+## Move without dragging
+
+On a touch screen, open **Find token** near the lower left of the board. The same control appears on desktop for small or stacked pieces. It lists the visible tokens on the active layer. Choose a name to select and zoom in, or choose **Plan** beside a piece you can move. Search appears when the list has more than five entries.
+
+Tap a destination in the highlighted range. On touch screens and at overview scale, the **Step** arrows let you adjust by one cell at a time. You can also start with the arrows alone. Hex maps have six directions. Gridless maps offer one-pixel adjustments. Review the cost and choose **Confirm move**. Closing the planner before confirmation leaves the piece where it was.
+
 ## Pick a route
 
 1. Select one unlocked token on the active layer and choose **Plan move** near the lower left of the map. You can also right-click the token or press Shift+F10 to open its menu.

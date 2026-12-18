@@ -7,6 +7,7 @@ import type { ReviewedMove } from "./board-history.js";
 export interface TokenDragDraft {
   tokenId: string;
   pointerId: number;
+  touchStart?: VisionPoint;
   offsetX: number;
   offsetY: number;
   startX: number;

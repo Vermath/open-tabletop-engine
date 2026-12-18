@@ -1,4 +1,4 @@
-import type { Actor, Scene, Token, TokenLayer, VisionSnapshot } from "@open-tabletop/core";
+import type { Actor, Scene, Token, TokenLayer, VisionPoint, VisionSnapshot } from "@open-tabletop/core";
 
 interface BoardAccess {
   boardCurrentUserId: string;
@@ -32,4 +32,16 @@ export function initialMovementBudget(scene: Scene, token: Token, actor?: Actor)
   const walk = speed && typeof speed === "object" && "walk" in speed ? speed.walk : speed;
   const number = typeof walk === "string" && walk.trim() ? Number(walk) : walk;
   return typeof number === "number" && Number.isFinite(number) && number >= 0 ? number : 30;
+}
+
+/** Match keyboard steps, rotating each arrow to its actual on-screen direction. */
+export function movementSteps(scene: Scene, arrowDelta: (key: string, scene: Scene, fine: boolean) => VisionPoint | undefined) {
+  const labels = ["right", "down right", "down", "down left", "left", "up left", "up", "up right"];
+  return ["ArrowLeft", "ArrowUp", "PageUp", "PageDown", "ArrowDown", "ArrowRight"].flatMap((key) => {
+    const delta = arrowDelta(key, scene, scene.gridType === "gridless");
+    if (!delta) return [];
+    const degrees = Math.atan2(delta.y, delta.x) * 180 / Math.PI;
+    const direction = labels[(Math.round(degrees / 45) + 8) % 8]!;
+    return [{ key, delta, degrees, direction }];
+  });
 }
