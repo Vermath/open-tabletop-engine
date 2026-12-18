@@ -280,6 +280,7 @@ export function registerControlledCreatureRoutes(app: FastifyInstance, dependenc
       const mismatch = controlledCreatureRevisionMismatch(store.state, request.body.expectedUpdatedAt, actorOnly);
       if (mismatch) return controlledCreatureStaleWrite(reply, mismatch);
       const result = commandDndControlledCreature(actor, userId, request.body);
+      if ("error" in result) return conflict(reply, result.error);
       return saveLifecycle(userId, result, {
         campaignId: actor.campaignId,
         action: "actor.controlledCreatureCommanded",
@@ -512,7 +513,8 @@ function controlledCreatureStaleWrite(reply: FastifyReply, mismatch: ControlledC
       resourceId: mismatch.id,
       expectedUpdatedAt: mismatch.expectedUpdatedAt,
       currentUpdatedAt: mismatch.currentUpdatedAt,
-      current: mismatch.current ?? { deleted: true },
+      // A controller can update the lifecycle without access to each linked record.
+      current: mismatch.currentUpdatedAt === undefined ? { deleted: true } : { id: mismatch.id, updatedAt: mismatch.currentUpdatedAt },
     });
 }
 

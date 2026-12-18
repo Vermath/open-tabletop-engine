@@ -29,7 +29,6 @@ export interface ControlledCreatureRevisionMismatch {
   id: string;
   expectedUpdatedAt?: string;
   currentUpdatedAt?: string;
-  current?: unknown;
 }
 
 export function buildDndControlledCreaturePreview(
@@ -132,7 +131,6 @@ export function controlledCreatureRevisionMismatch(
           id,
           expectedUpdatedAt: expectedRevision,
           currentUpdatedAt: current?.updatedAt,
-          current,
         };
       }
     }
@@ -350,10 +348,10 @@ export function commandDndControlledCreature(
   actor: Actor,
   userId: string,
   input: { note?: string; combatId?: string; round?: number },
-): DndControlledCreatureMutationResult {
+): DndControlledCreatureMutationResult | { error: string } {
   const record = readDndControlledCreature(actor);
-  if (!record || record.status !== "active") throw new Error("Controlled creature is not active.");
-  if (!record.command.required) throw new Error("This controlled creature does not require commands.");
+  if (!record || record.status !== "active") return { error: "Controlled creature is not active." };
+  if (!record.command?.required) return { error: "This controlled creature does not require commands." };
   const now = nowIso();
   const updatedRecord: DndControlledCreatureRecord = {
     ...structuredClone(record),

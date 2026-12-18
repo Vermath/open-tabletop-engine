@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createTimestamped, makeArchive, type Actor, type DndControlledCreatureActionHandoff, type DndControlledCreatureCreateRequest, type DndControlledCreaturePreview, type Item, type UserSession } from "@open-tabletop/core";
+import { createTimestamped, makeArchive, type Actor, type DndControlledCreatureActionHandoff, type DndControlledCreatureCreateRequest, type DndControlledCreaturePreview, type DndControlledCreatureRevisionSet, type Item, type UserSession } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./fixtures/legacy-build-app.js";
 import { MemoryStateStore } from "./store.js";
@@ -127,6 +127,96 @@ async function preview(app: Awaited<ReturnType<typeof buildApp>>, request: DndCo
 }
 
 describe("D&D controlled-creature API", () => {
+  it("returns revision metadata when a controller is allowed to act but not to read the underlying records", async () => {
+    const store = new MemoryStateStore();
+    const source = addDndSource(store);
+    const app = await buildApp({ store });
+    try {
+      const privateNote = "A GM-only note";
+      const request = requestFor(source);
+      request.controllerUserId = "usr_demo_player";
+      request.actor.data = { ...request.actor.data, notes: privateNote };
+      const initial = await preview(app, request);
+      const created = await app.inject({
+        method: "POST", url: base, headers: { ...headers, "idempotency-key": "shared-control" },
+        payload: { request, previewToken: initial.previewToken, expectedUpdatedAt: initial.requiredRevisions },
+      });
+      expect(created.statusCode, created.body).toBe(200);
+      const actorId = created.json().records[0].linkedActorId as string;
+      const item = createTimestamped("itm", {
+        campaignId: source.actor.campaignId, systemId: source.actor.systemId, actorId,
+        type: "equipment", name: "Private equipment", data: { notes: privateNote },
+      });
+      store.state.items.push(item);
+      const controller = { "x-user-id": request.controllerUserId };
+      const list = await app.inject({ method: "GET", url: base, headers: controller });
+      expect(list.statusCode, list.body).toBe(200);
+      expect(list.body).not.toContain(privateNote);
+      const entry = list.json().records.find((candidate: { actor: Actor }) => candidate.actor.id === actorId);
+      expect(entry.actor).toMatchObject({ redacted: true });
+      const revisions = entry.requiredRevisions as DndControlledCreatureRevisionSet;
+      const prior = "2000-01-01T00:00:00.000Z";
+      for (const [collection, id] of [
+        ["actors", actorId],
+        ["items", item.id],
+        ["tokens", created.json().records[0].linkedTokenIds[0] as string],
+        ["scenes", request.sceneId!],
+      ] as const) {
+        const current = revisions[collection][id];
+        expect(current).toBeTruthy();
+        const expectedUpdatedAt = structuredClone(revisions);
+        expectedUpdatedAt[collection][id] = prior;
+        const command = collection === "actors";
+        const result = await app.inject({
+          method: "POST", url: `${base}/${actorId}/${command ? "command" : "end"}`,
+          headers: { ...controller, "idempotency-key": `shared-stale-${collection}` },
+          payload: { expectedUpdatedAt, ...(command ? {} : { reason: "dismissed" }) },
+        });
+        expect(result.statusCode, collection).toBe(409);
+        expect(result.json()).toMatchObject({
+          code: "stale_write", resourceType: collection, resourceId: id, expectedUpdatedAt: prior, currentUpdatedAt: current,
+        });
+        expect(result.body).not.toContain(privateNote);
+        expect(result.json().current).toEqual({ id, updatedAt: current });
+      }
+      expect(store.state.actors.find((candidate) => candidate.id === actorId)?.updatedAt).toBe(revisions.actors[actorId]);
+      expect(store.state.items.some((candidate) => candidate.id === item.id)).toBe(true);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("reports a conflict for a creature that acts without commands and keeps the lifecycle unchanged", async () => {
+    const store = new MemoryStateStore();
+    const source = addDndSource(store);
+    const app = await buildApp({ store });
+    try {
+      const request = requestFor(source);
+      request.command = { required: false, action: "none" };
+      const initial = await preview(app, request);
+      const created = await app.inject({
+        method: "POST", url: base, headers: { ...headers, "idempotency-key": "independent-create" },
+        payload: { request, previewToken: initial.previewToken, expectedUpdatedAt: initial.requiredRevisions },
+      });
+      expect(created.statusCode, created.body).toBe(200);
+      const actorId = created.json().records[0].linkedActorId as string;
+      const listed = await app.inject({ method: "GET", url: base, headers });
+      const entry = listed.json().records.find((candidate: { actor: Actor }) => candidate.actor.id === actorId);
+      const result = await app.inject({
+        method: "POST", url: `${base}/${actorId}/command`,
+        headers: { ...headers, "idempotency-key": "independent-command" },
+        payload: { note: "Wait", expectedUpdatedAt: entry.requiredRevisions },
+      });
+      expect(result.statusCode).toBe(409);
+      expect(result.json()).toMatchObject({ error: "conflict", message: "This controlled creature does not require commands." });
+      expect(store.state.actors.find((candidate) => candidate.id === actorId)).toEqual(entry.actor);
+      expect(store.state.auditLogs.some((log) => log.targetId === actorId && log.action === "actor.controlledCreatureCommanded")).toBe(false);
+    } finally {
+      await app.close();
+    }
+  });
+
+
   it("hands a prepared summon into one atomic confirmation without spending on cancel or replay", async () => {
     const store = new MemoryStateStore();
     const source = addPreparedSummonSource(store);
