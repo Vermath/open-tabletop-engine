@@ -229,6 +229,35 @@ describe("OpenAPI runtime request validation", () => {
     }
   });
 
+  it("validates nested component types and formats on both fresh and cached responses", async () => {
+    const app = Fastify();
+    registerOpenApiRuntimeValidation(app);
+    const campaign = {
+      id: "camp_1", ownerUserId: "usr_1", name: "Lanterns", description: "",
+      defaultSystemId: "fantasy", visibility: "private",
+      createdAt: "2026-03-01T16:00:00Z", updatedAt: "2026-03-02T16:00:00Z",
+    };
+    let item: unknown = campaign;
+    const url = "/api/v1/campaigns";
+    app.get(url, async () => [item]);
+    try {
+      expect((await app.inject({ url })).statusCode).toBe(200);
+      for (const [key, value] of [["name", 47], ["updatedAt", "yesterday"]] as const) {
+        item = { ...campaign, [key]: value };
+        const invalid = await app.inject({ url });
+        expect(invalid.statusCode).toBe(500);
+        expect(invalid.json()).toMatchObject({
+          code: "OPENAPI_RESPONSE_VALIDATION_FAILED",
+          message: expect.stringContaining(`/0/${key}`),
+        });
+      }
+      item = campaign;
+      expect((await app.inject({ url })).json()).toEqual([campaign]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("does not treat NDJSON streams as JSON response documents", async () => {
     const app = Fastify();
     registerOpenApiRuntimeValidation(app);
