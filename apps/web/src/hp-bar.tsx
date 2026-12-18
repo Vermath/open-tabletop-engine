@@ -2,14 +2,14 @@
 
 export type HitPointEditDecision =
   | { kind: "commit"; value: number }
-  | { kind: "review-damage"; value: number }
+  | { kind: "review-damage"; value: number; amount: number }
   | { kind: "reset"; value: number };
 
 export function resolveHitPointEdit(current: number, max: number, requested: number, damageRequiresReview: boolean): HitPointEditDecision {
   const safeCurrent = Math.max(0, Math.min(Math.max(0, Math.floor(max)), Math.floor(current)));
   if (!Number.isFinite(requested)) return { kind: "reset", value: safeCurrent };
   const safeRequested = Math.max(0, Math.min(Math.max(0, Math.floor(max)), Math.floor(requested)));
-  if (damageRequiresReview && safeRequested < safeCurrent) return { kind: "review-damage", value: safeCurrent };
+  if (damageRequiresReview && safeRequested < safeCurrent) return { kind: "review-damage", value: safeCurrent, amount: safeCurrent - safeRequested };
   if (safeRequested === safeCurrent) return { kind: "reset", value: safeCurrent };
   return { kind: "commit", value: safeRequested };
 }

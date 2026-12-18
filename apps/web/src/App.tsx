@@ -2,6 +2,7 @@ import { useProfilePreferences } from "./use-profile-preferences.js";
 import { useBoardSelection } from "./use-board-selection.js";
 import { campaignPluginActions } from "./campaign-plugin-actions.js";
 import { useActorActions } from "./use-actor-actions.js";
+import { useRollDamage } from "./use-roll-damage.js";
 import { useBoardHistory } from "./use-board-history.js";
 import { useBoardSync } from "./use-board-sync.js";
 import { useJournalActions } from "./use-journal-actions.js";
@@ -1486,6 +1487,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     canReadGmRolls: hasPermission("chat.moderate") || hasPermission("journal.readSecret") || hasPermission("ai.readGmMemory"),
     isCurrent: () => workspaceRequestIsCurrent(campaignId, currentUserId),
     playCue: () => playInterfaceCue("dice"), setStatus, setQuietStatus,
+  });
+  const rollDamage = useRollDamage({
+    enabled: snapshotReady && !blankCanvasDemoOpen && !playerPreview.open,
+    campaignId, currentUserId, sceneId: selectedScene?.id, sessionTransportEpoch, snapshot,
+    tokens: selectedSceneTokens, concealedRollIds, onApplied: applyTypedDamageResult, onEndConcentration: endConcentration
   });
   const macroDesk = useDiceMacros({
     enabled: snapshotReady && !blankCanvasDemoOpen && !playerPreview.open,
@@ -3608,7 +3614,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     onExportHistory={liveMember?.permissions.includes("chat.read") ? exportChatHistory : undefined}
     cardDecks={liveMember ? snapshot.cardDecks : undefined}
     macroTools={macroDesk.controls}
-    docked={liveLayout.docked}
+    docked={liveLayout.docked} onDamageRoll={rollDamage.open}
     onPin={liveLayout.canPin ? () => {
       liveLayout.togglePin();
       selectInspectorTab(liveLayout.docked ? "chat" : "actors");
@@ -3689,6 +3695,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   return (
     <>
+    {rollDamage.dialog}
     {reviewDialog}
     {sceneMapPreparation.dialog}
     {playerPresentation.dialog}

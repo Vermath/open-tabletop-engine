@@ -304,7 +304,7 @@ async function assertPersistedFighterState(page: Page, actorName: string, expect
   await expect(actorPanel.getByRole("heading", { name: actorName, exact: true })).toBeVisible();
   await actorPanel.getByRole("tab", { name: "Stats" }).click();
   await expect(actorPanel.getByRole("region", { name: "Actor at a glance" })).toContainText("Second Wind 2/2");
-  await expect(actorPanel.getByLabel("Actor sheet healing target HP")).toHaveValue(String(expectedHp));
+  await expect(actorPanel.getByLabel("Actor sheet target HP")).toHaveValue(String(expectedHp));
 
   await page.getByRole("button", { name: "Prep", exact: true }).click();
   await openInspectorPanel(page, "Plugins");
@@ -398,8 +398,8 @@ test.describe("browser acceptance evidence", () => {
     const actorPanel = selectedActorPanel(page);
     await expect(actorPanel.getByRole("heading", { name: fighterName, exact: true })).toBeVisible();
     await actorPanel.getByRole("tab", { name: "Stats" }).click();
-    const healingTargetHp = actorPanel.getByLabel("Actor sheet healing target HP");
-    await expect(healingTargetHp).toHaveAccessibleDescription("This field heals only. To reduce HP, use Reviewed typed damage below.");
+    const healingTargetHp = actorPanel.getByLabel("Actor sheet target HP");
+    await expect(healingTargetHp).toHaveAccessibleDescription("Higher HP heals immediately. Lower HP opens a damage review for the difference before defenses.");
     await applyReviewedTypedDamageToHp(page, { apiBaseUrl, campaignName: "The Ember Vault", actorName: fighterName, targetHp: 1 });
     await expect(healingTargetHp).toHaveValue("1");
 
@@ -464,13 +464,13 @@ test.describe("browser acceptance evidence", () => {
     await selectPartyActor(page, fighterName);
     await openInspectorPanel(page, "Actors");
     await applyReviewedTypedDamageToHp(page, { apiBaseUrl, campaignName: "The Ember Vault", actorName: fighterName, targetHp: 0 });
-    await expect(selectedActorPanel(page).getByLabel("Actor sheet healing target HP")).toHaveValue("0");
+    await expect(selectedActorPanel(page).getByLabel("Actor sheet target HP")).toHaveValue("0");
     await page.reload();
     await expectCampaignReady(page);
     await page.getByRole("button", { name: "Live Table", exact: true }).click();
     await selectPartyActor(page, fighterName);
     await openInspectorPanel(page, "Actors");
-    await expect(selectedActorPanel(page).getByLabel("Actor sheet healing target HP")).toHaveValue("0");
+    await expect(selectedActorPanel(page).getByLabel("Actor sheet target HP")).toHaveValue("0");
 
     const importPanel = await openManageCategory(page, "Archives");
     const importWizard = importPanel.getByRole("region", { name: "Archive import wizard" });

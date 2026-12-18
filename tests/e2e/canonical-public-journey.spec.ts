@@ -282,7 +282,7 @@ async function exercisePlayerSheetBeforeCombat(page: Page, characterName: string
   await rollCoreStatistic(page, abilityRoll(stats, "Strength", "check"), "Canonical Ember Campaign");
   await rollCoreStatistic(page, abilityRoll(stats, "Dexterity", "saving throw"), "Canonical Ember Campaign");
 
-  const hp = stats.getByLabel("Actor sheet healing target HP");
+  const hp = stats.getByLabel("Actor sheet target HP");
   await applyReviewedTypedDamageToHp(page, { apiBaseUrl, campaignName: "Canonical Ember Campaign", actorName: characterName, targetHp: 5 });
   await expect(hp).toHaveValue("5");
   const prone = stats.getByRole("group", { name: "Toggle common conditions" }).getByRole("button", { name: "Prone" });
@@ -773,7 +773,7 @@ test("blank deployment completes one canonical GM-and-player D&D session and res
     await openInspectorPanel(page, "Actors");
     const gmStats = selectedActorPanel(page).getByRole("region", { name: "Actor stats sheet" });
     await applyReviewedTypedDamageToHp(page, { apiBaseUrl, campaignName, actorName: characterName, targetHp: 0 });
-    await expect(gmStats.getByLabel("Actor sheet healing target HP")).toHaveValue("0");
+    await expect(gmStats.getByLabel("Actor sheet target HP")).toHaveValue("0");
     await expect(selectedActorPanel(page).getByRole("region", { name: "Actor at a glance" })).not.toContainText("Concentrating: Dancing Lights Effect");
 
     const terminal = await resolveDeathSaves(player.page, characterName);
@@ -796,7 +796,7 @@ test("blank deployment completes one canonical GM-and-player D&D session and res
     await expect(reloadedActorPanel.getByRole("region", { name: "Actor at a glance" })).not.toContainText("Concentrating: Dancing Lights Effect");
     const reloadedStats = reloadedActorPanel.getByRole("region", { name: "Actor stats sheet" });
     if (terminal === "revived") {
-      await expect(reloadedStats.getByLabel("Actor sheet healing target HP")).toHaveValue("1");
+      await expect(reloadedStats.getByLabel("Actor sheet target HP")).toHaveValue("1");
       await expect(reloadedStats.locator(".actor-death-save-row")).toHaveCount(0);
     } else {
       await expect(reloadedStats.locator(".actor-death-save-row")).toContainText(terminal === "stable" ? "Stable" : "Dead");

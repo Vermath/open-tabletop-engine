@@ -1,6 +1,7 @@
 import type { Dnd5eSrdConcentrationCheck, Dnd5eSrdTypedDamageInput } from "@open-tabletop/api-contracts";
 import type { Actor, Token } from "@open-tabletop/core";
 import type { PreparedTypedDamageResponse } from "./actor-action-review.js";
+import type { DamagePrefill } from "./damage-prefill.js";
 
 export const maxDamageRecipients = 50;
 export const maxDamageComponents = 8;
@@ -89,14 +90,14 @@ export interface DamageDraft {
   copiedMarks?: string[];
 }
 
-export function newDamageDraft(primaryId: string): DamageDraft {
+export function newDamageDraft(primaryId: string, prefill?: DamagePrefill): DamageDraft {
   return {
-    mode: "amount", amount: "1", formula: "1d6", damageType: "fire", criticalHit: false,
+    mode: "amount", amount: String(prefill?.amount ?? 1), formula: "1d6", damageType: prefill ? "" : "fire", criticalHit: false,
     components: [
       { id: "first", amount: "1", damageType: "slashing" },
       { id: "second", amount: "1", damageType: "fire" },
     ],
-    recipients: [primaryId], rulings: {}
+    recipients: prefill?.kind === "roll" ? [] : [primaryId], rulings: {}
   };
 }
 

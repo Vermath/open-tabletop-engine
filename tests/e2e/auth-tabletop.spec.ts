@@ -2547,8 +2547,8 @@ test("GM can run the browser combat tracker lifecycle", async ({ page }) => {
   await expect(actorPanel.locator(".metric-row", { hasText: "Combat State" })).toContainText("Death saves 0/3 successes, 0/3 failures");
   await expect(actorPanel.locator(".metric-row", { hasText: "Combat State" })).toContainText("Stable");
   await expect(actorPanel.locator(".metric-row", { hasText: "Combat State" })).toContainText("Focus 3 used and depleted");
-  const healingTargetHp = actorPanel.getByLabel("Actor sheet healing target HP");
-  await expect(healingTargetHp).toHaveAccessibleDescription("This field heals only. To reduce HP, use Reviewed typed damage below.");
+  const healingTargetHp = actorPanel.getByLabel("Actor sheet target HP");
+  await expect(healingTargetHp).toHaveAccessibleDescription("Higher HP heals immediately. Lower HP opens a damage review for the difference before defenses.");
   await healingTargetHp.fill("11");
   await expect(healingTargetHp).toHaveValue("11");
   await healingTargetHp.fill("17");

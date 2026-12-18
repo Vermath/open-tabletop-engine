@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, apiPost } from "./api.js";
 import type { PreparedTypedDamageResponse } from "./actor-action-review.js";
 import type { EndConcentration } from "./concentration-review.js";
+import { actorHitPoints } from "./actor-sheet-data.js";
+import type { DamagePrefill } from "./damage-prefill.js";
 import { errorMessage } from "./sheet-format.js";
 import { DamageInputs, DamageRecipients } from "./typed-damage-inputs.js";
 import {
@@ -24,6 +26,9 @@ interface Props {
   actor: Actor;
   actors: Actor[];
   scope?: DamageScope;
+  prefill?: DamagePrefill;
+  onDiscardPrefill?(): void;
+  onPendingChange?(pending: boolean): void;
   canApply: boolean;
   onApplied(result: TypedDamageApplyResult): void;
   onEndConcentration?: EndConcentration;
@@ -40,12 +45,12 @@ export function TypedDamageCard(props: Props) {
   if (!canApply || actor.campaignId !== campaignId || actor.systemId !== "dnd-5e-srd" || ("redacted" in actor && actor.redacted === true)) {
     return <p className="account-summary">Reviewing damage requires permission to edit this character.</p>;
   }
-  const key = JSON.stringify([campaignId, scope?.viewerId, scope?.sceneId, scope?.manageAll, actor.id]);
+  const key = JSON.stringify([campaignId, scope?.viewerId, scope?.sceneId, scope?.manageAll, actor.id, props.prefill]);
   return <DamageEditor key={key} {...props} />;
 }
 
-function DamageEditor({ actor, actors, campaignId, scope, onApplied, onEndConcentration }: Props) {
-  const [draft, setDraft] = useState<DamageDraft>(() => newDamageDraft(actor.id));
+function DamageEditor({ actor, actors, campaignId, scope, prefill, onDiscardPrefill, onPendingChange, onApplied, onEndConcentration }: Props) {
+  const [draft, setDraft] = useState<DamageDraft>(() => newDamageDraft(actor.id, prefill));
   const [review, setReview] = useState<Review>();
   const [retryPlan, setRetryPlan] = useState<DamagePlan>();
   const [confirmed, setConfirmed] = useState(false);
@@ -58,10 +63,11 @@ function DamageEditor({ actor, actors, campaignId, scope, onApplied, onEndConcen
   const root = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
   const catalog = damageCatalog(actor, actors, scope);
-  const nextPlan = planDamage(draft, catalog);
+  const hpChanged = prefill?.kind === "hp" && prefill.from !== actorHitPoints(actor)?.current;
+  const nextPlan = hpChanged ? "HP changed. Discard this HP edit and check the current amount." : planDamage(draft, catalog);
   const preview = review?.preview;
   const revisions = preview?.preparation?.actorUpdatedAt;
-  const eligible = !marksChanged(draft, catalog) && draft.recipients.every((id) => catalog.entries.has(id));
+  const eligible = !hpChanged && !marksChanged(draft, catalog) && draft.recipients.every((id) => catalog.entries.has(id));
   const fresh = eligible && !conflict && preview?.batch.targets.every((target) => {
     const id = target.actorId;
     const entry = catalog.entries.get(id);
@@ -71,6 +77,11 @@ function DamageEditor({ actor, actors, campaignId, scope, onApplied, onEndConcen
   const ready = fresh && preview?.status === "ready" && preview.preparation !== undefined;
 
   useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    if (!pending || !onPendingChange) return;
+    onPendingChange(true);
+    return () => onPendingChange(false);
+  }, [pending, onPendingChange]);
   useEffect(() => {
     if (!restoreFocus.current) return;
     restoreFocus.current = false;
@@ -145,7 +156,7 @@ function DamageEditor({ actor, actors, campaignId, scope, onApplied, onEndConcen
     void request("preview", async (signal) => {
       const { next, reason } = reviewConcentration(review.plan, target, outcome);
       if (reason) {
-        if (!onEndConcentration || !await onEndConcentration(recipient.actor, reason) || signal.aborted) return;
+        if (!onEndConcentration || !await onEndConcentration(recipient.actor, reason, () => !signal.aborted) || signal.aborted) return;
         setRetryPlan(next);
       }
       previewKey.current = "";
@@ -175,6 +186,12 @@ function DamageEditor({ actor, actors, campaignId, scope, onApplied, onEndConcen
 
   return <div className="typed-damage" role="group" aria-label={review ? "Review damage" : "Typed damage"}
     ref={root} tabIndex={-1} aria-busy={Boolean(pending)}>
+    {prefill?.kind === "hp" && <div className="damage-origin" role="note" aria-label="Requested HP change">
+      <strong>HP {prefill.from} → {prefill.from - prefill.amount}</strong>
+      <small>Started with {prefill.amount} damage. Defenses and temporary HP can change the result.</small>
+      {!review && onDiscardPrefill && <button type="button" className="ghost-button small" disabled={Boolean(pending)}
+        onClick={onDiscardPrefill}>Discard HP edit</button>}
+    </div>}
     {review ? <>
       {pending ? <span role="status">{pending === "apply" ? "Applying the reviewed changes…" : "Checking concentration and damage…"}</span>
         : retryPlan && eligible ? <>
@@ -197,7 +214,7 @@ function DamageEditor({ actor, actors, campaignId, scope, onApplied, onEndConcen
       </div>
     </> : <form onSubmit={(event) => { event.preventDefault(); if (typeof nextPlan !== "string") prepare(nextPlan); }}>
       <fieldset disabled={Boolean(pending)}>
-        <DamageInputs draft={draft} edit={edit} />
+        <DamageInputs draft={draft} edit={edit} fromRoll={prefill?.kind === "roll"} />
         <DamageRecipients draft={draft} edit={edit} catalog={catalog} />
         {typeof nextPlan === "string" && <p role="status">{nextPlan}</p>}
         <button className="primary-button" type="submit" disabled={typeof nextPlan === "string" || Boolean(pending)}>

@@ -3516,8 +3516,8 @@ export async function apiUploadAsset(input: { campaignId: string; sceneId?: stri
   return response.json() as Promise<{ asset: MapAsset; scene?: Scene }>;
 }
 
-export async function verifyDiceRoll(campaignId: string, rollId: string): Promise<DiceRollVerification> {
-  return apiGet<DiceRollVerification>(`/api/v1/campaigns/${campaignId}/rolls/${rollId}/verify`);
+export async function verifyDiceRoll(campaignId: string, rollId: string, signal?: AbortSignal): Promise<DiceRollVerification> {
+  return apiGet<DiceRollVerification>(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/rolls/${encodeURIComponent(rollId)}/verify`, { signal });
 }
 
 export async function loadSnapshot(campaignId?: string, sceneId?: string): Promise<Snapshot> {

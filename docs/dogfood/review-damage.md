@@ -1,6 +1,13 @@
 # Review damage at the table
 
-In a D&D 5.5e SRD game, open an editable character’s sheet and choose **Review damage** beside the HP meter. A GM can also expand a combatant in **Combat**. Both paths use the same review. The HP field handles healing separately.
+In a D&D 5.5e SRD game, open an editable character’s sheet and choose **Review damage** beside the HP meter. A GM can also expand a combatant in **Combat**. Both paths use the same review.
+
+## Start with a number you already have
+
+- On a character sheet, entering a higher **Target HP** heals immediately. A lower number opens a damage draft. For example, changing 12 to 5 starts a draft for 7 damage. Choose the damage type and check the resulting HP. Resistance or temporary HP can change how much the character loses. **Discard HP edit** clears the draft.
+- In **Chat**, expand a public table roll and choose **Use total as damage**. The server checks the recorded result. Choose a type and recipients, then review the exact changes. This reuses the total without rolling again. No characters are selected automatically. Check whether the table has already applied the hit.
+
+The chat shortcut requires a positive whole number from a replayable public roll and at least one D&D sheet you can read and edit. Private rolls, whispers and rolls linked to a sheet action are excluded. Switching seats, campaigns or scenes closes the draft.
 
 ## Choose who takes the hit
 

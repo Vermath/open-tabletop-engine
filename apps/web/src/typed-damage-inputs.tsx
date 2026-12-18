@@ -14,32 +14,33 @@ interface Inputs {
 function DamageType({ value, label, change }: { value: string; label: string; change(next: string): void }) {
   return <label><span>Damage type</span>
     <select aria-label={label} value={value} onChange={(event) => change(event.target.value)}>
+      {!value && <option value="" disabled>Choose type</option>}
       {damageTypes.map((type) => <option key={type} value={type}>{titleCaseLabel(type)}</option>)}
     </select>
   </label>;
 }
 
-function Amount({ value, label, change }: { value: string; label: string; change(next: string): void }) {
+function Amount({ value, label, readOnly, change }: { value: string; label: string; readOnly?: boolean; change(next: string): void }) {
   return <label><span>Amount</span>
-    <input type="number" min={0} step={1} inputMode="numeric" aria-label={label} value={value}
+    <input type="number" min={0} step={1} inputMode="numeric" aria-label={label} value={value} readOnly={readOnly}
       aria-invalid={!validDamageAmount(value)} onChange={(event) => change(event.target.value)} onFocus={(event) => event.currentTarget.select()} />
   </label>;
 }
 
-export function DamageInputs({ draft, edit }: Inputs) {
+export function DamageInputs({ draft, edit, fromRoll }: Inputs & { fromRoll?: boolean }) {
   const { mode, components } = draft;
   function update(id: string, patch: Partial<DamageDraftComponent>) {
     edit({ components: components.map((component) => component.id === id ? { ...component, ...patch } : component) });
   }
   return <>
-    <label className="damage-mode">
+    {!fromRoll && <label className="damage-mode">
       <span>Damage</span>
       <select aria-label="Typed damage input" value={mode} onChange={(event) => edit({ mode: event.target.value as DamageDraft["mode"] })}>
         <option value="amount">Fixed amount</option>
         <option value="formula">Server roll formula</option>
         <option value="components">Mixed damage components</option>
       </select>
-    </label>
+    </label>}
     {mode === "components" ? <>
       {components.map((component, index) => (
         <div className="damage-values" key={component.id}>
@@ -57,7 +58,7 @@ export function DamageInputs({ draft, edit }: Inputs) {
       <small>Defenses apply to each component before they combine into a single hit.</small>
     </> : <>
       <div className="damage-values">
-        {mode === "amount" ? <Amount label="Typed damage amount" value={draft.amount} change={(amount) => edit({ amount })} />
+        {mode === "amount" ? <Amount label="Typed damage amount" value={draft.amount} readOnly={fromRoll} change={(amount) => edit({ amount })} />
           : <label><span>Formula</span><input aria-label="Typed damage formula" maxLength={500} value={draft.formula} onChange={(event) => edit({ formula: event.target.value })} /></label>}
         <DamageType label="Typed damage type" value={draft.damageType} change={(damageType) => edit({ damageType })} />
       </div>
@@ -73,6 +74,7 @@ export function DamageInputs({ draft, edit }: Inputs) {
 
 export function DamageRecipients({ catalog, draft, edit }: Inputs & { catalog: DamageCatalog }) {
   const [search, setSearch] = useState("");
+  const [choosing, setChoosing] = useState(!draft.recipients.length && !catalog.marked.length);
   const selected = draft.recipients;
   const choices = [...catalog.entries.values()].sort((a, b) => Number(b.onMap) - Number(a.onMap) || a.label.localeCompare(b.label));
   const query = search.trim().toLowerCase();
@@ -115,7 +117,8 @@ export function DamageRecipients({ catalog, draft, edit }: Inputs & { catalog: D
       </div>;
     })}
     {draft.mode === "amount" && <small>For a successful save, use Half or Skip. Half rounds down before defenses.</small>}
-    {(choices.length > 1 || selected.length === 0) && <details className="damage-choices">
+    {(choices.length > 1 || selected.length === 0) && <details className="damage-choices" open={choosing}
+      onToggle={(event) => setChoosing(event.currentTarget.open)}>
       <summary>Choose characters manually</summary>
       {choices.length > 7 && <input type="search" value={search} aria-label="Find a damage recipient" placeholder="Find a character"
         onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} />}

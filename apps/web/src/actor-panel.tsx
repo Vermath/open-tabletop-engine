@@ -11,6 +11,7 @@ import { useStructurallyStable } from "./board-render-stability.js";
 import { CharacterExportControl } from "./character-export-control.js";
 import { OfflineSheetControl } from "./offline-sheet-control.js";
 import { HpBar, resolveHitPointEdit } from "./hp-bar.js";
+import type { HpReduction } from "./damage-prefill.js";
 import { HitDiceRestCard, type ActorRestOptions, type RestPreviewEnvelope } from "./hit-dice-rest-card.js";
 import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-card.js";
 import type { EndConcentration } from "./concentration-review.js";
@@ -302,6 +303,9 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
   const [loadoutFilter, setLoadoutFilter] = useState<ActorLoadoutFilter>("all");
   const [conditionOverrideReason, setConditionOverrideReason] = useState("");
   const [damageReviewOpen, setDamageReviewOpen] = useState(false);
+  const [hpReduction, setHpReduction] = useState<HpReduction>();
+  const [damagePending, setDamagePending] = useState(false);
+  useEffect(() => { setHpReduction(undefined); }, [props.currentUserId, props.campaignId, props.scene?.id, props.actor?.id]);
   const [purchaseQuantities, setPurchaseQuantities] = useState<Record<string, number>>({});
   const [serverStatistics, setCoreStatistics] = useState<{ actorId: string; stats: ActorCoreStatistics } | undefined>();
   const demoActor = props.onDemoCheck && isVaultDemoActor(props.actor) ? props.actor : undefined;
@@ -972,9 +976,13 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
   const commitHitPointInput = (input: HTMLInputElement) => {
     const authoritativeCurrent = hp?.current ?? 0;
     const authoritativeMax = hp?.max ?? Number.MAX_SAFE_INTEGER;
-    const decision = resolveHitPointEdit(authoritativeCurrent, authoritativeMax, Number(input.value), damageRequiresReview);
+    const decision = resolveHitPointEdit(authoritativeCurrent, authoritativeMax, input.valueAsNumber, damageRequiresReview);
     input.value = String(decision.value);
     if (decision.kind === "review-damage") {
+      setHpReduction((previous) => ({
+        kind: "hp", viewerId: props.currentUserId, from: decision.value,
+        amount: decision.amount, revision: (previous?.revision ?? 0) + 1
+      }));
       openReviewedDamage();
       return;
     }
@@ -1274,10 +1282,10 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
             <HeroicInspirationCard campaignId={props.campaignId} actor={props.actor} actors={props.actors} canManage={canManageActorRules} canReroll={props.canUseAction} />
           )}
           <div className="sheet-row">
-            <label htmlFor="actor-hp-tab">{damageRequiresReview ? "Heal to HP" : "Set HP"}</label>
-            <input id="actor-hp-tab" aria-label={damageRequiresReview ? "Actor sheet healing target HP" : "Actor sheet current HP"} aria-describedby={damageRequiresReview ? "actor-hp-tab-guidance" : undefined} key={`sheet:${props.actor.id}:${hp?.current ?? 0}`} type="number" min={damageRequiresReview ? hp?.current ?? 0 : 0} max={hp?.max} defaultValue={hp?.current ?? 0} disabled={!props.canUpdateActor} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+            <label htmlFor="actor-hp-tab">{damageRequiresReview ? "Target HP" : "Set HP"}</label>
+            <input id="actor-hp-tab" aria-label={damageRequiresReview ? "Actor sheet target HP" : "Actor sheet current HP"} aria-describedby={damageRequiresReview ? "actor-hp-tab-guidance" : undefined} key={`sheet:${props.actor.id}:${hp?.current ?? 0}`} type="number" min={0} max={hp?.max} defaultValue={hp?.current ?? 0} disabled={!props.canUpdateActor || damagePending} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
           </div>
-          {damageRequiresReview && <p id="actor-hp-tab-guidance" className="admin-status">This field heals only. To reduce HP, use Reviewed typed damage below.</p>}
+          {damageRequiresReview && <p id="actor-hp-tab-guidance" className="admin-status">Higher HP heals immediately. Lower HP opens a damage review for the difference before defenses.</p>}
           {!demoActor && props.xpProgress && (
             <div className="xp-row">
               <div className="xp-bar" role="meter" aria-label={`Experience ${props.xpProgress.xp}${props.xpProgress.nextLevelXp ? ` of ${props.xpProgress.nextLevelXp}` : ""}`} aria-valuemin={props.xpProgress.previousLevelXp} aria-valuemax={props.xpProgress.nextLevelXp ?? props.xpProgress.xp} aria-valuenow={props.xpProgress.xp}>
@@ -1307,7 +1315,12 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
               <section id={typedDamageSectionId} tabIndex={-1} aria-label="Reviewed typed damage">
                 <TypedDamageCard campaignId={props.campaignId} actor={props.actor} actors={props.actors}
                   scope={{ viewerId: props.currentUserId, sceneId: props.scene?.id, tokens: sceneTargetTokens, manageAll: canManageActorRules }}
-                  canApply={props.canUpdateActor} onApplied={props.onTypedDamageApplied} onEndConcentration={props.onEndConcentration} />
+                  prefill={hpReduction?.viewerId === props.currentUserId ? hpReduction : undefined}
+                  onDiscardPrefill={() => setHpReduction(undefined)} onPendingChange={setDamagePending}
+                  canApply={props.canUpdateActor} onApplied={(result) => {
+                    setHpReduction(undefined);
+                    props.onTypedDamageApplied(result);
+                  }} onEndConcentration={props.onEndConcentration} />
               </section>
             </details>
           )}
@@ -1690,10 +1703,10 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
         </>
       )}
       <div className="sheet-row">
-        <label htmlFor="actor-hp">{damageRequiresReview ? "Heal to HP" : "Current HP"}</label>
-        <input id="actor-hp" aria-describedby={damageRequiresReview ? "actor-hp-guidance" : undefined} key={`detail:${props.actor.id}:${hp?.current ?? 0}`} type="number" min={damageRequiresReview ? hp?.current ?? 0 : 0} max={hp?.max} defaultValue={hp?.current ?? 0} disabled={!props.canUpdateActor} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+        <label htmlFor="actor-hp">{damageRequiresReview ? "Target HP" : "Current HP"}</label>
+        <input id="actor-hp" aria-describedby={damageRequiresReview ? "actor-hp-guidance" : undefined} key={`detail:${props.actor.id}:${hp?.current ?? 0}`} type="number" min={0} max={hp?.max} defaultValue={hp?.current ?? 0} disabled={!props.canUpdateActor || damagePending} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
       </div>
-      {damageRequiresReview && <p id="actor-hp-guidance" className="admin-status">This field heals only. To reduce HP, use Reviewed typed damage in Stats.</p>}
+      {damageRequiresReview && <p id="actor-hp-guidance" className="admin-status">Higher HP heals immediately. Lower HP opens a damage review for the difference before defenses.</p>}
       <div className="sheet-row">
         <label htmlFor="actor-conditions">Actor conditions</label>
         <input id="actor-conditions" aria-label="Actor conditions" defaultValue={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />

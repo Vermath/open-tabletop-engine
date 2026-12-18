@@ -45,16 +45,19 @@ describe("authoritative Hit Point controls", () => {
   });
 
   it("restores the authoritative value for rejected D&D reductions and commits only healing", () => {
-    expect(resolveHitPointEdit(12, 20, 5, true)).toEqual({ kind: "review-damage", value: 12 });
+    expect(resolveHitPointEdit(12, 20, 5, true)).toEqual({ kind: "review-damage", value: 12, amount: 7 });
+    expect(resolveHitPointEdit(12, 20, -2, true)).toEqual({ kind: "review-damage", value: 12, amount: 12 });
+    expect(resolveHitPointEdit(12, 20, 11.9, true)).toEqual({ kind: "review-damage", value: 12, amount: 1 });
     expect(resolveHitPointEdit(12, 20, 16.9, true)).toEqual({ kind: "commit", value: 16 });
     expect(resolveHitPointEdit(12, 20, Number.NaN, true)).toEqual({ kind: "reset", value: 12 });
     expect(resolveHitPointEdit(12, 20, 25, true)).toEqual({ kind: "commit", value: 20 });
     expect(resolveHitPointEdit(12, 20, 5, false)).toEqual({ kind: "commit", value: 5 });
   });
 
-  it("labels direct D&D input as healing, restores rejected drafts, and applies returned mutations to every HP view", () => {
-    expect(actorPanelSource).toContain('damageRequiresReview ? "Heal to HP"');
-    expect(actorPanelSource).toContain("This field heals only. To reduce HP, use Reviewed typed damage");
+  it("explains the separate healing and review paths, resets blank entries, and updates every HP view", () => {
+    expect(actorPanelSource).toContain('damageRequiresReview ? "Target HP"');
+    expect(actorPanelSource).toContain("Higher HP heals immediately. Lower HP opens a damage review for the difference before defenses.");
+    expect(actorPanelSource).toContain("input.valueAsNumber");
     expect(actorPanelSource).toContain("input.value = String(decision.value);");
     expect(actorPanelSource).toContain('decision.kind === "review-damage"');
     expect(actorPanelSource).toContain('aria-label="Reviewed typed damage"');

@@ -37,6 +37,7 @@ const workspaceModules = [
   ["use-board-sync.ts", "useBoardSync"],
   ["use-actor-actions.ts", "useActorActions"],
   ["templates/actions.ts", "templateActions"],
+  ["use-roll-damage.tsx", "useRollDamage"],
   ["campaign-plugin-actions.ts", "campaignPluginActions"],
   ["use-board-selection.ts", "useBoardSelection"],
   ["use-live-connection.ts", "useLiveConnection"],
