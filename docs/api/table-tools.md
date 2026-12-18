@@ -28,11 +28,12 @@ Anyone who can read the Journal can open **Journal → My notes** while signed i
 
 You can link a journal entry, character or scene available to your seat. Select that link later to open the record. The notebook looks up the name when it opens and displays **Reference unavailable** if you lose access. Your writing stays separate from shared journal entries, campaign archives, chat and AI tools.
 
-New notebooks start in **Session only**. Your notes stay in memory while you switch panels. Reloading, signing out, changing accounts or closing the tab clears temporary notes. On a shared computer, use this mode and close the tab when finished.
+**My notes autosaves on this device.** Your unfinished text, task choice and optional link return when you reopen the notebook, even after a reload or sign-out. Choose **Discard draft** to go back to the original. Adding a note or saving an edit finishes the entry and clears the draft in one write. Pins, completions and edits save immediately. A different table, campaign, account, membership or role opens a separate notebook.
 
-- **Files → Keep on device** asks before saving an unencrypted browser copy. This copy survives sign-out. Anyone with access to the browser profile could read it. A different table, campaign, account, membership or role opens a separate notebook.
-- **Use session only** asks before removing the browser copy and keeps the notes in memory. **Clear notebook** erases all entries after confirmation. These actions leave downloaded files alone.
-- **Save backup** creates a JSON file you can open on another device. **Save text** creates a readable transcript. Downloads contain your writing, status and dates in plain text. They omit local record links and IDs. Keep the files somewhere private.
+- **Files → Use session only** removes the browser copy after confirmation. Use it before writing on a shared computer. This notebook remembers your choice. Temporary notes and drafts disappear on reload, sign-out, account changes or closing the tab. **Keep on device** turns permanent storage back on.
+- Device copies are unencrypted. Anyone with access to this browser profile could read them. **Clear notebook** erases the entries and draft after confirmation. Clearing site data removes local notebooks too. Neither action erases downloaded files.
+- **Save backup** creates a JSON file you can open on another device. **Save text** creates a readable transcript. Downloads contain finished entries, status and dates in plain text. They omit drafts, local record links and IDs. Keep the files somewhere private.
+- If the browser blocks storage you can keep working in this session. If storage fills up or another tab changes your copy, save the draft as a text file before leaving the editor.
 - **Review backup** shows new entries before adding anything. Matching text of the same type keeps its local state. Each notebook can hold up to 200 entries of 4,000 characters each, with a total limit of 512 KiB. If another tab changes the saved notebook, download your current copy before reopening and merging.
 
 ## Finding a session time

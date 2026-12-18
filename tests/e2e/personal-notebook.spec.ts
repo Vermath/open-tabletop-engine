@@ -16,7 +16,7 @@ async function openNotes(page: Page) {
   await expect(notebook(page)).toBeVisible();
 }
 
-test("a player keeps temporary notes, follows a clue and chooses what stays on this device", async ({ page, browser, baseURL }, info) => {
+test("a player autosaves unfinished writing, follows a clue and chooses what stays on this device", async ({ page, browser, baseURL }, info) => {
   test.setTimeout(120_000);
   const phone = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, reducedMotion: "reduce",
     extraHTTPHeaders: { Origin: baseURL! } });
@@ -42,19 +42,34 @@ test("a player keeps temporary notes, follows a clue and chooses what stays on t
     source = await response.json();
     await tableSeat(player, "player");
     await openNotes(player);
-    await expect(panel).toContainText("Session only");
+    await expect(panel).toContainText("Autosaves on this device");
     await input.fill(quick);
+    await expect(panel).toContainText("Draft saved on this device");
+    expect(await saved(player)).toContain(quick);
+    await player.reload();
+    await expectEmberTable(player);
+    await openNotes(player);
+    await expect(input).toHaveValue(quick);
     await input.press("Control+Enter");
     await expect(list).toContainText(quick);
     await button("Close my notes").click();
     await notebookButton(player).click();
     await expect(list).toContainText(quick);
-    expect(await saved(player)).toBe("");
-
+    await expect(input).toHaveValue("");
+    await button("Edit note").click();
+    await input.fill(quick + " tonight");
+    await button("Close my notes").click();
     await player.reload();
     await expectEmberTable(player);
     await openNotes(player);
-    await expect(panel).not.toContainText(quick);
+    await expect(input).toHaveValue(quick + " tonight");
+    await expect(button("Save edit")).toBeEnabled();
+    await button("Discard draft").click();
+    await expect(list).toContainText(quick);
+    expect(await saved(player)).not.toContain("tonight");
+    await button("Delete note").click();
+    await button("Delete").click();
+    await expect(list.getByRole("listitem")).toHaveCount(0);
     await input.fill(task);
     await panel.getByRole("checkbox", { name: "Task", exact: true }).check();
     await panel.getByRole("combobox", { name: "Link a table record" }).selectOption({ label: title });
@@ -72,10 +87,7 @@ test("a player keeps temporary notes, follows a clue and chooses what stays on t
     await list.getByRole("checkbox", { name: "To do", exact: true }).check();
     await expect(list.getByRole("checkbox", { name: "Done" })).toBeChecked();
     await button("Files and storage").click();
-    await button("Keep on device").click();
-    expect(await saved(player)).toBe("");
-    await button("Save on this device").click();
-    await expect(panel).toContainText("Saved on this device");
+    await expect(panel).toContainText("Autosaves on this device");
     const stored = await saved(player);
     expect(stored).toContain(task);
     expect(stored).not.toContain(title);
@@ -100,7 +112,7 @@ test("a player keeps temporary notes, follows a clue and chooses what stays on t
     await button("Files and storage").click();
     await button("Use session only").click();
     await button("Remove saved copy").click();
-    expect(await saved(player)).toBe("");
+    expect(await saved(player)).not.toContain(marker);
     await button("Clear notebook").click();
     await button("Erase all notes").click();
     await expect(panel).toContainText("Notebook erased.");
@@ -115,7 +127,19 @@ test("a player keeps temporary notes, follows a clue and chooses what stays on t
     await expect(list.getByRole("listitem")).toHaveCount(1);
     await expect(list).toContainText(task);
     await expect(list).not.toContainText(title);
-    expect(await saved(player)).toBe("");
+    expect(await saved(player)).not.toContain(marker);
+    await input.fill(quick);
+    await expect(panel).toContainText("Draft kept in this session");
+    await player.reload();
+    await expectEmberTable(player);
+    await openNotes(player);
+    await expect(panel).toContainText("Session only");
+    await expect(input).toHaveValue("");
+    await expect(list.getByRole("listitem")).toHaveCount(0);
+    await button("Files and storage").click();
+    await button("Keep on device").click();
+    await button("Save on this device").click();
+    await expect(panel).toContainText("Autosaves on this device");
     expect(leaks).toEqual([]);
   } finally {
     await phone.close();
@@ -126,4 +150,37 @@ test("a player keeps temporary notes, follows a clue and chooses what stays on t
       expect(cleanup.ok(), await cleanup.text()).toBe(true);
     }
   }
+});
+
+test("two tabs protect local drafts and report quota failures without losing the editor", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await tableSeat(page, "player");
+  await openNotes(page);
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await expectEmberTable(other);
+  await openNotes(other);
+  const note = (tab: Page) => notebook(tab).getByRole("textbox", { name: "Personal note", exact: true });
+  await note(page).fill("The first clue");
+  await expect(notebook(other)).toContainText("changed in another tab");
+  await note(other).fill("Competing clue");
+  await expect(notebook(other)).toContainText("Draft not saved");
+  await expect(notebook(other).getByRole("button", { name: "Save draft file" })).toBeEnabled();
+  await expect(notebook(other).getByRole("button", { name: "Add note" })).toBeDisabled();
+  expect(await saved(other)).not.toContain("Competing");
+  await other.close();
+  await page.evaluate(() => {
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("otte:personal-notes:")) throw new DOMException("Unavailable", "QuotaExceededError");
+      save.call(this, key, value);
+    };
+  });
+  await note(page).fill("A newer clue");
+  await expect(notebook(page)).toContainText("Draft not saved");
+  await expect(note(page)).toHaveValue("A newer clue");
+  await notebook(page).getByRole("button", { name: "Close my notes" }).click();
+  await expect(notebook(page)).toContainText("Close without saving");
+  expect(await saved(page)).toContain("The first clue");
+  expect(await saved(page)).not.toContain("A newer clue");
 });

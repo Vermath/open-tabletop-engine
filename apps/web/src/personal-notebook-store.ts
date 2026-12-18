@@ -1,24 +1,29 @@
-import { decodeNotes, encodeNotes, type PersonalNote } from "./personal-notebook.js";
+import { decodeNotebook, encodeNotebook, type NoteDraft, type PersonalNote } from "./personal-notebook.js";
 
 export interface Notebook {
   key: string;
   notes: PersonalNote[];
+  draft?: NoteDraft;
   device: boolean;
   raw: string | null;
   problem?: "unavailable" | "damaged";
 }
 
+// An explicit opt-out must survive reloads, even when there are no entries. It contains no writing.
+const temporary = "session-only";
+
 export function loadNotebook(key: string, session: Map<string, string>): Notebook {
   const memory = session.get(key);
-  const blank = { key, notes: memory ? decodeNotes(memory) : [], device: false, raw: null };
+  const blank = { key, ...(memory ? decodeNotebook(memory) : { notes: [] }), device: false, raw: null };
   let raw;
   try { raw = localStorage.getItem(key); } catch { return { ...blank, problem: "unavailable" }; }
-  if (raw === null) return blank;
+  if (raw === temporary) return { ...blank, raw };
+  if (raw === null) return { ...blank, device: !memory };
   try {
-    const notes = decodeNotes(raw);
-    return memory ? blank : { key, notes, device: true, raw };
-  }
-  catch { return { ...blank, raw, problem: "damaged" }; }
+    const saved = decodeNotebook(raw);
+    // Temporary work stays temporary if a different tab enabled device storage.
+    return memory ? blank : { key, ...saved, device: true, raw };
+  } catch { return { ...blank, raw, problem: "damaged" }; }
 }
 
 function checkDeviceCopy(book: Notebook) {
@@ -32,25 +37,28 @@ function checkDeviceCopy(book: Notebook) {
 export function discardDamagedCopy(book: Notebook): Notebook {
   if (book.problem !== "damaged") throw new Error("There is no damaged copy to remove.");
   checkDeviceCopy(book);
-  localStorage.removeItem(book.key);
-  return { ...book, raw: null, problem: undefined };
+  localStorage.setItem(book.key, temporary);
+  return { ...book, raw: temporary, problem: undefined };
 }
 
 /** Check the exact bytes we opened. Never overwrite a different tab's edits or silently change storage. */
-export function saveNotebook(session: Map<string, string>, book: Notebook, notes: PersonalNote[], device = book.device): Notebook {
+export function saveNotebook(
+  session: Map<string, string>, book: Notebook, notes: PersonalNote[], device = book.device, draft?: NoteDraft
+): Notebook {
   const { key } = book;
-  const raw = encodeNotes(notes);
+  const encoded = encodeNotebook(notes, draft, book.notes);
+  let raw = book.raw;
   if (device || book.device) {
     if (book.problem) throw new Error("Device storage is unavailable. Keep working in this session.");
     checkDeviceCopy(book);
+    raw = device ? encoded : temporary;
     try {
-      if (device) localStorage.setItem(key, raw);
-      else localStorage.removeItem(key);
+      localStorage.setItem(key, raw);
     } catch {
-      throw new Error("The browser couldn’t update its saved copy. Your current notes are unchanged. Check available storage.");
+      throw new Error("The browser couldn’t update its saved copy. Your saved notes are unchanged. Check available storage.");
     }
   }
-  if (device || !notes.length) session.delete(key);
-  else session.set(key, raw);
-  return { ...book, notes, device, raw: device ? raw : book.problem ? book.raw : null };
+  if (device || (!notes.length && !draft)) session.delete(key);
+  else session.set(key, encoded);
+  return { ...book, notes, draft, device, raw };
 }

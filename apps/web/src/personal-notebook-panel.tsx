@@ -6,7 +6,7 @@ import { NotebookFiles } from "./personal-notebook-files.js";
 import { discardDamagedCopy, loadNotebook, saveNotebook } from "./personal-notebook-store.js";
 import {
   matchingNotes, notebookKey, notebookLimits, notebookTargets, noteId, targetKey,
-  type NotebookContext, type NoteFilter, type NoteLink, type PersonalNote,
+  type NotebookContext, type NoteDraft, type NoteFilter, type NoteLink, type PersonalNote,
 } from "./personal-notebook.js";
 import { downloadBlob, errorMessage, formatDateTime } from "./sheet-format.js";
 import "./personal-notebook.css";
@@ -21,7 +21,8 @@ interface Props {
 }
 
 const groups = { journal: "Journal", actor: "Character", scene: "Scene" };
-const blank = { text: "", task: false, link: "" };
+const blank: NoteDraft = { text: "", task: false, link: "" };
+const sameDraft = (a: NoteDraft, b: NoteDraft) => a.text === b.text && a.task === b.task && a.link === b.link;
 const draftOf = (row: PersonalNote) => ({ text: row.text, task: row.task, link: row.link ? targetKey(row.link) : "" });
 
 export default function PersonalNotebook({ seat, context, actors, journals, onJournal, close }: Props) {
@@ -31,8 +32,7 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
   const [files, setFiles] = useState(false);
   const [filter, setFilter] = useState<NoteFilter>("all");
   const [search, setSearch] = useState("");
-  const [draft, setDraft] = useState(blank);
-  const [edit, setEdit] = useState<string>();
+  const [draft, setDraft] = useState(book.draft ?? blank);
   const [deleting, setDeleting] = useState<string>();
   const [closing, setClosing] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -41,9 +41,10 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
   const targets = useMemo(() => notebookTargets(seat, journals, actors, context.scenes), [seat, journals, actors, context.scenes]);
   const { notes, device } = book;
   const rows = matchingNotes(notes, filter, search, targets);
-  const editing = notes.find((row) => row.id === edit);
+  const editing = notes.find((row) => row.id === draft.edit);
   const original = editing ? draftOf(editing) : blank;
-  const dirty = original.text !== draft.text || original.task !== draft.task || original.link !== draft.link;
+  const dirty = !sameDraft(original, draft);
+  const unsaved = dirty ? changed || !book.draft || !sameDraft(book.draft, draft) : !!book.draft;
   const tasks = notes.filter((row) => row.task);
   const done = tasks.filter((row) => row.done).length;
   const filters = { all: "All " + notes.length, tasks: "To do " + (tasks.length - done), done: "Done " + done };
@@ -63,9 +64,9 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
     return () => window.removeEventListener("storage", check);
   }, [device, book.key, book.raw]);
 
-  function save(next: PersonalNote[], message: string, persistent = device) {
+  function save(next: PersonalNote[], message: string, persistent = device, nextDraft: NoteDraft | null = dirty ? draft : null) {
     try {
-      setBook(saveNotebook(context.session, book, next, persistent));
+      setBook(saveNotebook(context.session, book, next, persistent, nextDraft ?? undefined));
       setNotice(message);
       setError("");
       setDeleting(undefined);
@@ -76,9 +77,13 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
     }
   }
 
+  function changeDraft(next: NoteDraft) {
+    setDraft(next);
+    if (!changed) save(notes, "", device, sameDraft(original, next) ? null : next);
+  }
+
   function startEdit(note?: PersonalNote) {
-    setEdit(note?.id);
-    setDraft(note ? draftOf(note) : blank);
+    setDraft(note ? { ...draftOf(note), edit: note.id } : blank);
     setDeleting(undefined);
     setError("");
     if (note) {
@@ -97,7 +102,7 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
       createdAt: editing?.createdAt ?? now, updatedAt: Math.max(editing?.updatedAt ?? 0, now),
       link: reference ? { kind: reference.kind, id: reference.id } : draft.link ? editing?.link : undefined,
     };
-    if (!save([note, ...notes.filter((row) => row.id !== note.id)], editing ? "Changes saved." : draft.task ? "Task added." : "Note added.")) return;
+    if (!save([note, ...notes.filter((row) => row.id !== note.id)], editing ? "Changes saved." : draft.task ? "Task added." : "Note added.", device, null)) return;
     startEdit();
     setFilter("all");
     setSearch("");
@@ -118,7 +123,7 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
   }
 
   function requestClose() {
-    if (dirty) setClosing(true);
+    if (unsaved) setClosing(true);
     else close();
   }
 
@@ -128,21 +133,21 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
     <header>
       <NotebookPen size={20} aria-hidden="true" />
       <h2>{files ? "Files & storage" : "My notes"}</h2>
-      <button type="button" className="ghost-button" disabled={dirty || closing} aria-label={files ? "Back to notes" : "Files and storage"}
-        onClick={() => { setNotice(""); setError(""); setDeleting(undefined); startEdit(); setFiles(!files); }}>
+      <button type="button" className="ghost-button" disabled={closing} aria-label={files ? "Back to notes" : "Files and storage"}
+        onClick={() => { setNotice(""); setDeleting(undefined); if (!dirty && !unsaved) startEdit(); setFiles(!files); }}>
         {files ? <ArrowLeft size={16} aria-hidden="true" /> : <HardDrive size={16} aria-hidden="true" />} {files ? "Notes" : "Files"}
       </button>
       <button type="button" className="icon-button" aria-label="Close my notes" onClick={requestClose}><X size={18} /></button>
     </header>
 
     {closing && <div className="notebook-confirm" role="alert">
-      <strong>Discard the unsaved draft?</strong>
+      <strong>Close without saving your latest changes?</strong>
       <button type="button" className="ghost-button" onClick={() => setClosing(false)}>Keep editing</button>
       <button type="button" className="ghost-button" onClick={close}>Discard and close</button>
     </div>}
     <div className="notebook-body" inert={closing || undefined}>
       <p className="notebook-status">{device
-        ? "Saved on this device · unencrypted, even after sign-out."
+        ? "Autosaves on this device · unencrypted, even after sign-out."
         : "Session only · cleared on reload, sign-out or closing this tab."} Nothing is shared with the table.</p>
       {book.problem && <p role="alert">{book.problem === "damaged"
         ? "The saved notebook could not be read. Its contents are untouched. You can still take temporary notes."
@@ -150,15 +155,20 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
       {changed && <p role="alert">These notes changed in another tab. Download this copy or reopen My notes to see the latest version.</p>}
       {error && <p role="alert">{error}</p>}
       <div className="sr-only" role="status">{notice}</div>
-      {files ? <NotebookFiles book={book} save={save} changed={changed}
+      {files ? <NotebookFiles book={book} save={save} changed={changed} clear={() => {
+          if (!save([], "Notebook erased.", device, null)) return false;
+          startEdit();
+          return true;
+        }}
         discardDamaged={() => { setBook(discardDamagedCopy(book)); setError(""); }} /> : <>
         <form className="notebook-compose" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+          {dirty && <small role="status">{unsaved ? "Draft not saved" : device ? "Draft saved on this device" : "Draft kept in this session"}</small>}
           <textarea ref={input} rows={3} aria-label="Personal note" value={draft.text} maxLength={notebookLimits.text}
             placeholder="A clue, a promise, a question for next time…" autoComplete="off"
-            onChange={(event) => setDraft({ ...draft, text: event.target.value })}
+            onChange={(event) => changeDraft({ ...draft, text: event.target.value })}
             onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); submit(); } }} />
           {(targets.size > 0 || draft.link) && <select aria-label="Link a table record" value={draft.link}
-            onChange={(event) => setDraft({ ...draft, link: event.target.value })}>
+            onChange={(event) => changeDraft({ ...draft, link: event.target.value })}>
             <option value="">No linked record</option>
             {draft.link && !targets.has(draft.link) && <option value={draft.link} disabled>Reference unavailable</option>}
             {Object.entries(groups).map(([kind, label]) => {
@@ -169,10 +179,12 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
             })}
           </select>}
           <div className="notebook-actions">
-            <label><input type="checkbox" checked={draft.task} onChange={(event) => setDraft({ ...draft, task: event.target.checked })} /> Task</label>
-            {(error || changed) && dirty && draft.text.trim() && <button type="button" className="ghost-button"
+            <label><input type="checkbox" checked={draft.task} onChange={(event) => changeDraft({ ...draft, task: event.target.checked })} /> Task</label>
+            {(error || changed || unsaved) && dirty && draft.text.trim() && <button type="button" className="ghost-button"
               onClick={() => downloadBlob("my-draft.txt", new Blob([draft.text], { type: "text/plain;charset=utf-8" }))}>Save draft file</button>}
-            {(editing || dirty) && <button type="button" className="ghost-button" onClick={() => startEdit()}>Cancel</button>}
+            {(editing || dirty || unsaved) && <button type="button" className="ghost-button" onClick={() => {
+              if (!book.draft || changed || save(notes, "Draft discarded.", device, null)) startEdit();
+            }}>{dirty ? "Discard draft" : "Cancel"}</button>}
             <button type="submit" className="primary-button" disabled={changed || !dirty || !draft.text.trim()}>
               {editing ? "Save edit" : draft.task ? "Add task" : "Add note"}
             </button>
@@ -184,7 +196,7 @@ export default function PersonalNotebook({ seat, context, actors, journals, onJo
           <div role="group" aria-label="Filter notes">{(Object.keys(filters) as NoteFilter[]).map((id) =>
             <button key={id} type="button" className="ghost-button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{filters[id]}</button>)}</div>
         </div>}
-        {!rows.length && <p>{notes.length ? "No notes match this view." : "Use Files to keep notes on this device or open a backup."}</p>}
+        {!rows.length && <p>{notes.length ? "No notes match this view." : "Add a note to start your list, or open a backup in Files."}</p>}
         <ul aria-label="Personal notes">{rows.map((row) => {
           const source = row.link && targets.get(targetKey(row.link));
           return <li key={row.id} data-done={row.done || undefined} data-pinned={row.pinned || undefined}>

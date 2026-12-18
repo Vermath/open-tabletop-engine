@@ -8,10 +8,11 @@ interface Props {
   book: Notebook;
   changed: boolean;
   discardDamaged(): void;
+  clear(): boolean;
   save(notes: PersonalNote[], message: string, device?: boolean): boolean;
 }
 
-export function NotebookFiles({ book, save, changed, discardDamaged }: Props) {
+export function NotebookFiles({ book, save, clear, changed, discardDamaged }: Props) {
   const { notes, device } = book;
   const file = useRef<HTMLInputElement>(null);
   const [checking, setChecking] = useState(false);
@@ -19,7 +20,7 @@ export function NotebookFiles({ book, save, changed, discardDamaged }: Props) {
   const [confirm, setConfirm] = useState<"move" | "clear" | "damaged">();
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
-  const count = notes.length + (notes.length === 1 ? " entry" : " entries");
+  const count = notes.length + (notes.length === 1 ? " entry" : " entries") + (book.draft ? " and a draft" : "");
   const computing = checking || !!review || changed;
 
   async function inspect(source: File) {
@@ -51,7 +52,7 @@ export function NotebookFiles({ book, save, changed, discardDamaged }: Props) {
     <section>
       <h3>{device ? "This device" : "This session"} · {count}</h3>
       <p>{device ? "Move notes to this session before handing over a shared device."
-        : "Temporary notes stay in memory. On a personal device you can keep them across visits."}</p>
+        : "Temporary notes stay in memory. This choice applies on future visits."}</p>
       {book.problem === "damaged" ? confirm === "damaged" ? <div className="notebook-confirm">
         <p>Erase the unreadable browser copy permanently? Temporary notes will stay open.</p>
         <button type="button" className="ghost-button" onClick={() => setConfirm(undefined)}>Cancel</button>
@@ -62,7 +63,7 @@ export function NotebookFiles({ book, save, changed, discardDamaged }: Props) {
       </div> : <button type="button" className="ghost-button" disabled={computing || !!confirm}
         onClick={() => setConfirm("damaged")}>Remove damaged data</button>
       : confirm === "move" ? <div className="notebook-confirm">
-        <p>{device ? "Delete the browser copy and keep notes only until reload or sign-out? Download a backup first if you need one."
+        <p>{device ? "Delete the browser copy and keep notes only until reload or sign-out? This turns off autosave on this device for this notebook."
           : "Anyone with access to this browser profile can read the unencrypted copy, even after sign-out. All future edits will be saved here."}</p>
         <button type="button" className="ghost-button" onClick={() => setConfirm(undefined)}>Cancel</button>
         <button type="button" className="primary-button" disabled={changed} onClick={() => apply(notes,
@@ -78,7 +79,7 @@ export function NotebookFiles({ book, save, changed, discardDamaged }: Props) {
     {error && <p role="alert">{error}</p>}
     <section>
       <h3>Downloads</h3>
-      <p>Both files contain your writing in plain text. Links stay with this table. Only the JSON backup can be reopened.</p>
+      <p>Both files contain finished entries in plain text. Drafts and links stay here. Only the JSON backup can be reopened.</p>
       <div className="notebook-actions">
         <button type="button" className="ghost-button" disabled={!notes.length} onClick={() => download(false)}>
           <Download size={15} aria-hidden="true" /> Save backup
@@ -109,12 +110,12 @@ export function NotebookFiles({ book, save, changed, discardDamaged }: Props) {
           onClick={() => apply([...notes, ...review.additions], "Reviewed entries added.")}>Add reviewed notes</button>}
       </div>}
     </section>
-    {(!!notes.length || device) && <section>
+    {(!!notes.length || !!book.draft) && <section>
       {confirm === "clear" ? <div className="notebook-confirm">
         <p>Erase {count} from {device ? "this browser" : "this session"}? This cannot be undone. Downloaded files stay on disk.</p>
         <button type="button" className="ghost-button" onClick={() => setConfirm(undefined)}>Cancel</button>
         <button type="button" className="ghost-button" disabled={changed}
-          onClick={() => apply([], "Notebook erased.", false)}>Erase all notes</button>
+          onClick={() => { if (clear()) { setResult("Notebook erased."); setConfirm(undefined); setError(""); } }}>Erase all notes</button>
       </div> : <button type="button" className="ghost-button" disabled={computing || !!confirm}
         onClick={() => { setResult(""); setConfirm("clear"); }}>Clear notebook</button>}
     </section>}

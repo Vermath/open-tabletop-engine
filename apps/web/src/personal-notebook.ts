@@ -12,6 +12,13 @@ export interface NotebookContext {
 
 export type NoteLink = { kind: "actor" | "scene" | "journal"; id: string };
 export type NoteTarget = NoteLink & { name: string };
+export interface NoteDraft {
+  text: string;
+  task: boolean;
+  link: string;
+  edit?: string;
+}
+
 export interface PersonalNote {
   id: string;
   text: string;
@@ -111,30 +118,58 @@ function checkCount(count: number) {
   if (count > notebookLimits.count) throw new Error("A notebook can hold up to 200 entries.");
 }
 
+function parseDraft(value: unknown, notes: PersonalNote[]): NoteDraft {
+  if (!record(value) || Object.keys(value).some((key) => !["text", "task", "link", "edit"].includes(key))
+    || typeof value.text !== "string" || value.text.length > notebookLimits.text
+    || typeof value.task !== "boolean" || typeof value.link !== "string"
+    || (value.link && !/^(actor|scene|journal):[\s\S]{1,512}$/.test(value.link))
+    || (value.edit !== undefined && (typeof value.edit !== "string" || !notes.some((row) => row.id === value.edit)))) {
+    throw new Error("The saved draft could not be read.");
+  }
+  return { text: value.text, task: value.task, link: value.link, edit: value.edit };
+}
+
 /** Record identifiers and link targets never leave this browser, even in a backup. */
 export function encodeNotes(notes: PersonalNote[], portable = false) {
+  return serialize(validatedNotes(notes, portable));
+}
+
+function validatedNotes(notes: PersonalNote[], portable: boolean) {
   checkCount(notes.length);
   if (new Set(notes.map((row) => row.id)).size !== notes.length) throw new Error("Duplicate note identifier.");
-  const rows = notes.map((row) => {
+  return notes.map((row) => {
     const note = parseNote(row, false);
     const { text, task, done, pinned, createdAt, updatedAt } = note;
     return portable ? { text, task, done, pinned, createdAt, updatedAt } : note;
   });
-  const result = JSON.stringify({ format, version: 1, notes: rows });
+}
+
+function serialize(notes: unknown[], draft?: NoteDraft) {
+  const result = JSON.stringify({ format, version: 1, notes, draft });
   checkSize(result);
   return result;
 }
 
-export function decodeNotes(raw: string, portable = false): PersonalNote[] {
+/** Write the draft and entries together. A submit can never leave a duplicate draft after a reload. */
+export function encodeNotebook(notes: PersonalNote[], draft: NoteDraft | undefined, previous: PersonalNote[]) {
+  // Notes are immutable once validated. Don't revalidate all 200 entries for every keystroke.
+  return serialize(notes === previous ? notes : validatedNotes(notes, false), draft && parseDraft(draft, notes));
+}
+
+export function decodeNotebook(raw: string, portable = false) {
   checkSize(raw);
   let data: unknown;
   try { data = JSON.parse(raw); } catch { throw new Error("Choose a readable notebook backup (.json)."); }
   if (!record(data) || data.format !== format || data.version !== 1 || !Array.isArray(data.notes)
-    || Object.keys(data).some((key) => !["format", "version", "notes"].includes(key))) throw new Error("Choose a supported personal notebook backup.");
+    || Object.keys(data).some((key) => !["format", "version", "notes"].includes(key) && (portable || key !== "draft"))) throw new Error("Choose a supported personal notebook backup.");
   checkCount(data.notes.length);
   const notes = data.notes.map((row) => parseNote(row, portable));
   if (new Set(notes.map((note) => note.id)).size !== notes.length) throw new Error("Duplicate note identifier.");
-  return notes;
+  return { notes, draft: data.draft === undefined ? undefined : parseDraft(data.draft, notes) };
+}
+
+export function decodeNotes(raw: string, portable = false): PersonalNote[] {
+  return decodeNotebook(raw, portable).notes;
 }
 
 export async function reviewNotebook(file: Pick<File, "size" | "arrayBuffer">, current: PersonalNote[]) {

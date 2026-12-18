@@ -59,8 +59,12 @@ describe("personal notes stay with the signed-in seat", () => {
 
   it("keeps temporary changes in memory and moves rather than duplicates a device copy", () => {
     const { memory, saved, storage } = storageFixture();
-    const temporary = saveNotebook(memory, loadNotebook(key, memory), [entry]);
+    const firstVisit = loadNotebook(key, memory);
+    expect(firstVisit.device).toBe(true);
     expect(storage.setItem).not.toHaveBeenCalled();
+    const temporary = saveNotebook(memory, firstVisit, [entry], false);
+    expect(loadNotebook(key, new Map()).device).toBe(false);
+    expect(saved.get(key)).not.toContain(entry.text);
     expect(loadNotebook(key, memory).notes).toEqual([entry]);
     expect(loadNotebook(key, new Map()).notes).toEqual([]);
     const persisted = saveNotebook(memory, temporary, [entry], true);
@@ -72,9 +76,49 @@ describe("personal notes stay with the signed-in seat", () => {
     }
     saved.set("unrelated", "keep");
     const restored = saveNotebook(memory, persisted, [entry], false);
-    expect(saved).toEqual(new Map([["unrelated", "keep"]]));
+    expect(saved).toEqual(new Map([["unrelated", "keep"], [key, "session-only"]]));
     expect(loadNotebook(key, memory).notes).toEqual([entry]);
     saveNotebook(memory, restored, []);
+    expect(memory.size).toBe(0);
+  });
+
+  it("restores unfinished edits without duplicating entries, leaking drafts into backups or losing old versions", () => {
+    const { memory, saved } = storageFixture();
+    saved.set(key, encodeNotes([entry]));
+    const legacy = loadNotebook(key, memory);
+    const draft = { text: "New clue", task: true, edit: entry.id, link: "journal:folio-1" };
+    const editing = saveNotebook(memory, legacy, legacy.notes, true, draft);
+    expect(loadNotebook(key, new Map())).toEqual(editing);
+    expect(encodeNotes(editing.notes, true)).not.toContain(draft.text);
+    expect(() => decodeNotes(editing.raw!, true)).toThrow();
+    expect(() => saveNotebook(memory, legacy, legacy.notes, true, draft)).toThrow("another tab");
+    for (const invalid of [{ edit: "missing" }, { link: "raw secret" }, { text: "x".repeat(4001) }, { task: 1 }]) {
+      const raw = JSON.stringify({ ...JSON.parse(editing.raw!), draft: { ...draft, ...invalid } });
+      saved.set(key, raw);
+      expect(loadNotebook(key, new Map()).problem).toBe("damaged");
+      expect(saved.get(key)).toEqual(raw);
+    }
+    saved.set(key, editing.raw!);
+    const finished = saveNotebook(memory, editing, [{ ...entry, text: draft.text }]);
+    expect(loadNotebook(key, new Map())).toEqual(finished);
+    expect(finished.draft).toBeUndefined();
+    expect(finished.raw?.match(/New clue/g)).toHaveLength(1);
+  });
+
+  it("keeps drafts usable when storage is unavailable and never silently persists them later", () => {
+    const { memory, storage } = storageFixture();
+    const draft = { text: "Only here", task: false, link: "" };
+    vi.spyOn(storage, "getItem").mockImplementationOnce(() => { throw new Error("blocked"); });
+    const book = loadNotebook(key, memory);
+    expect(book.problem).toBe("unavailable");
+    const next = saveNotebook(memory, book, [], book.device, draft);
+    expect(next.draft).toEqual(draft);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(loadNotebook(key, memory)).toMatchObject({ device: false, draft });
+    expect(loadNotebook(key, new Map()).draft).toBeUndefined();
+    const optedOut = saveNotebook(memory, loadNotebook(key, new Map()), [], false, draft);
+    const onboard = saveNotebook(memory, optedOut, [], true, draft);
+    expect(loadNotebook(key, new Map())).toEqual(onboard);
     expect(memory.size).toBe(0);
   });
 
