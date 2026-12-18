@@ -4223,16 +4223,17 @@ function dnd5eSrdMagicItemCompendiumEntries(): GenericFantasyCompendiumEntrySeed
 
 
 export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
+  const conditions = structuredClone(DND_5E_SRD_CONDITION_ENTRIES);
   return withCompendiumProvenance<GenericFantasyCompendiumEntry>([
     ...genericFantasyCompendium().map((entry) => {
-      const dndConditionOverride = DND_5E_SRD_CONDITION_ENTRIES.find((condition) => condition.id === entry.id);
+      const dndConditionOverride = conditions.find((condition) => condition.id === entry.id);
       const dndDataOverrides =
         entry.id === "healing-word"
           ? { healingFormula: "1d4+@spellcasting", upcastFormula: "2d4" }
           : entry.id === "cure-wounds"
             ? { healingFormula: "2d8+@spellcasting", upcastFormula: "2d8" }
             : entry.id === "fire-bolt"
-              ? { damage: undefined, ability: undefined, damageFormula: "1d10", damageType: "fire", classes: ["sorcerer", "wizard"], spellAttack: true, cantripScaling: DND_5E_SRD_CANTRIP_D10_SCALING }
+              ? { damage: undefined, ability: undefined, damageFormula: "1d10", damageType: "fire", classes: ["sorcerer", "wizard"], spellAttack: true, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D10_SCALING) }
               : entry.id === "blessed"
                 ? { affectedRolls: ["attack", "save"], bonusFormula: "1d4" }
                 : entry.id === "shield"
@@ -4253,7 +4254,7 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
         data: { ...entry.data, ...dndDataOverrides, ...(dndConditionOverride?.data ?? {}), source: DND_5E_SRD_VERSION }
       };
     }),
-    ...DND_5E_SRD_CONDITION_ENTRIES.filter((entry) => entry.id !== "poisoned" && entry.id !== "restrained"),
+    ...conditions.filter((entry) => entry.id !== "poisoned" && entry.id !== "restrained"),
     {
       id: "magic-initiate",
       type: "condition",
@@ -4273,7 +4274,7 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
       type: "spell",
       name: "Acid Splash",
       summary: "Sorcerer and Wizard evocation cantrip that bursts acid in a small area.",
-      data: { level: 0, school: "evocation", action: "action", range: "60 ft", damageFormula: "1d6", damageType: "acid", classes: ["sorcerer", "wizard"], area: "5-foot-radius sphere", save: { ability: "dexterity" }, cantripScaling: DND_5E_SRD_CANTRIP_D6_SCALING, source: DND_5E_SRD_VERSION }
+      data: { level: 0, school: "evocation", action: "action", range: "60 ft", damageFormula: "1d6", damageType: "acid", classes: ["sorcerer", "wizard"], area: "5-foot-radius sphere", save: { ability: "dexterity" }, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D6_SCALING), source: DND_5E_SRD_VERSION }
     },
     {
       id: "alarm",
@@ -6086,7 +6087,7 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
       type: "spell",
       name: "Chill Touch",
       summary: "Necromancy cantrip that makes a melee spell attack, deals necrotic damage, and briefly prevents healing.",
-      data: { level: 0, school: "necromancy", action: "action", range: "touch", damageFormula: "1d10", damageType: "necrotic", classes: ["sorcerer", "warlock", "wizard"], spellAttack: true, attackRange: "melee", preventsHealing: "until the end of your next turn", cantripScaling: DND_5E_SRD_CANTRIP_D10_SCALING, source: DND_5E_SRD_VERSION }
+      data: { level: 0, school: "necromancy", action: "action", range: "touch", damageFormula: "1d10", damageType: "necrotic", classes: ["sorcerer", "warlock", "wizard"], spellAttack: true, attackRange: "melee", preventsHealing: "until the end of your next turn", cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D10_SCALING), source: DND_5E_SRD_VERSION }
     },
     {
       id: "color-spray",
@@ -6303,7 +6304,7 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
       type: "spell",
       name: "Poison Spray",
       summary: "Necromancy cantrip that makes a ranged spell attack and deals poison damage.",
-      data: { level: 0, school: "necromancy", action: "action", range: "30 ft", damageFormula: "1d12", damageType: "poison", classes: ["druid", "sorcerer", "warlock", "wizard"], spellAttack: true, cantripScaling: DND_5E_SRD_CANTRIP_D12_SCALING, source: DND_5E_SRD_VERSION }
+      data: { level: 0, school: "necromancy", action: "action", range: "30 ft", damageFormula: "1d12", damageType: "poison", classes: ["druid", "sorcerer", "warlock", "wizard"], spellAttack: true, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D12_SCALING), source: DND_5E_SRD_VERSION }
     },
     {
       id: "ray-of-enfeeblement",
@@ -6408,14 +6409,14 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
       type: "spell",
       name: "Sorcerous Burst",
       summary: "Sorcerer evocation cantrip that deals a selectable elemental damage type.",
-      data: { level: 0, school: "evocation", action: "action", range: "120 ft", damageFormula: "1d8", damageType: "choice", damageTypes: ["acid", "cold", "fire", "lightning", "poison", "psychic", "thunder"], spellAttack: true, cantripScaling: DND_5E_SRD_CANTRIP_D8_SCALING, explodingDie: { die: "d8", maxExtraDice: "@spellcasting" }, source: DND_5E_SRD_VERSION }
+      data: { level: 0, school: "evocation", action: "action", range: "120 ft", damageFormula: "1d8", damageType: "choice", damageTypes: ["acid", "cold", "fire", "lightning", "poison", "psychic", "thunder"], spellAttack: true, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D8_SCALING), explodingDie: { die: "d8", maxExtraDice: "@spellcasting" }, source: DND_5E_SRD_VERSION }
     },
     {
       id: "eldritch-blast",
       type: "spell",
       name: "Eldritch Blast",
       summary: "Warlock evocation cantrip that deals force damage at long range.",
-      data: { level: 0, school: "evocation", action: "action", range: "120 ft", damageFormula: "1d10", damageType: "force", classes: ["warlock"], spellAttack: true, cantripScaling: DND_5E_SRD_CANTRIP_D10_SCALING, beamCountScaling: { level1: 1, level5: 2, level11: 3, level17: 4 }, source: DND_5E_SRD_VERSION }
+      data: { level: 0, school: "evocation", action: "action", range: "120 ft", damageFormula: "1d10", damageType: "force", classes: ["warlock"], spellAttack: true, cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D10_SCALING), beamCountScaling: { level1: 1, level5: 2, level11: 3, level17: 4 }, source: DND_5E_SRD_VERSION }
     },
     {
       id: "hex",
@@ -6478,7 +6479,7 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
       type: "spell",
       name: "Starry Wisp",
       summary: "Bard and Druid evocation cantrip that deals radiant damage and briefly lights the target.",
-      data: { level: 0, school: "evocation", action: "action", range: "60 ft", damageFormula: "1d8", damageType: "radiant", classes: ["bard", "druid"], spellAttack: true, light: "dim light until the end of the target's next turn", cantripScaling: DND_5E_SRD_CANTRIP_D8_SCALING, source: DND_5E_SRD_VERSION }
+      data: { level: 0, school: "evocation", action: "action", range: "60 ft", damageFormula: "1d8", damageType: "radiant", classes: ["bard", "druid"], spellAttack: true, light: "dim light until the end of the target's next turn", cantripScaling: structuredClone(DND_5E_SRD_CANTRIP_D8_SCALING), source: DND_5E_SRD_VERSION }
     },
     {
       id: "guiding-bolt",
@@ -7014,8 +7015,27 @@ export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
   });
 }
 
+// Index only the bundled catalog. Campaign content belongs to the host, and
+// public callers receive independent records they can safely customize.
+function buildDnd5eSrdIndex() {
+  const entries = dnd5eSrdCompendium();
+  const byId = new Map<string, GenericFantasyCompendiumEntry>();
+  const conditionIds = new Set<string>();
+  for (const entry of entries) {
+    if (!byId.has(entry.id)) byId.set(entry.id, entry);
+    if (entry.type === "condition") conditionIds.add(entry.id);
+  }
+  return { entries, byId, conditionIds };
+}
+
+let builtInSrdIndex: ReturnType<typeof buildDnd5eSrdIndex> | undefined;
+function srdIndex() {
+  return builtInSrdIndex ??= buildDnd5eSrdIndex();
+}
+
 export function dnd5eSrdCompendiumEntry(entryId: string): GenericFantasyCompendiumEntry | undefined {
-  return dnd5eSrdCompendium().find((entry) => entry.id === entryId);
+  const entry = srdIndex().byId.get(entryId);
+  return entry && structuredClone(entry);
 }
 
 const DND_5E_SRD_BACKGROUNDS: Dnd5eSrdCharacterBackground[] = [
@@ -7425,9 +7445,9 @@ const DND_5E_SRD_WEAPON_IDS = [
 ];
 
 function dnd5eSrdWeaponMasteryOptions(): Dnd5eSrdWeaponMasteryOption[] {
-  const compendium = dnd5eSrdCompendium();
+  const compendium = srdIndex().byId;
   return DND_5E_SRD_WEAPON_IDS.flatMap((id) => {
-    const entry = compendium.find((candidate) => candidate.id === id);
+    const entry = compendium.get(id);
     const weaponCategory = stringValue(entry?.data.weaponCategory);
     const weaponKind = stringValue(entry?.data.weaponKind);
     const mastery = stringValue(entry?.data.mastery);
@@ -7568,7 +7588,7 @@ const DND_5E_SRD_CLASS_WEAPON_MASTERY_CHOICES: Dnd5eSrdClassWeaponMasteryChoice[
 });
 
 function dnd5eSrdSpellChoiceOptions(): Dnd5eSrdSpellChoiceOption[] {
-  return dnd5eSrdCompendium()
+  return srdIndex().entries
     .filter((entry) => entry.type === "spell" && (entry.data.level === 0 || entry.data.level === 1) && normalizeStringArray(entry.data.classes).length > 0)
     .map((entry) => ({
       id: entry.id,
@@ -9338,7 +9358,7 @@ export function dnd5eSrdCharacterImport(input: CharacterImportInput): CharacterI
     className,
     level,
     ruleset: DND_5E_SRD_VERSION,
-    compendium: dnd5eSrdCompendium(),
+    compendium: srdIndex().entries,
     warnings
   });
   const items = dnd5eSrdMergeLevelOneSpellGrants([
@@ -13229,7 +13249,7 @@ export function dnd5eSrdActorConditions(actor: Actor): AppliedCondition[] {
 }
 
 export function dnd5eSrdConditionImmunities(actor: Actor, items: Item[] = []): string[] {
-  const conditionIds = new Set(dnd5eSrdCompendium().filter((entry) => entry.type === "condition").map((entry) => entry.id));
+  const { conditionIds } = srdIndex();
   const collect = (data: Record<string, unknown>): string[] => uniqueStrings([
     ...normalizeStringArray(data.conditionImmunity),
     ...normalizeStringArray(data.conditionImmunities),
