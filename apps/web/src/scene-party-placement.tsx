@@ -62,18 +62,12 @@ export function planMissingPartyTokenPlacements(
   const uniquePartyActors = uniqueActors(partyActors);
   const missingActors = uniquePartyActors.filter((actor) => !representedActorIds.has(actor.id));
   if (missingActors.length === 0) return { placements: [], missingActorIds: [], blockedActorIds: [] };
-  const tokenSize = sceneGridSize(scene);
-  const occupied: TokenRectangle[] = sceneTokens.map(tokenRectangle);
+  const nextSpace = stagingSearch(scene, sceneTokens.map(tokenRectangle), sceneGridSize(scene));
   const placements: PartyTokenPlacement[] = [];
-  const blockedActorIds: string[] = [];
 
   for (const actor of missingActors) {
-    const candidate = stagingSpace(scene, occupied, tokenSize);
-    if (!candidate) {
-      blockedActorIds.push(actor.id);
-      continue;
-    }
-    occupied.push(candidate);
+    const candidate = nextSpace();
+    if (!candidate) break; // All remaining tokens require the same footprint.
     placements.push({
       actorId: actor.id,
       name: actor.name,
@@ -84,11 +78,8 @@ export function planMissingPartyTokenPlacements(
     });
   }
 
-  return {
-    placements,
-    missingActorIds: missingActors.map((actor) => actor.id),
-    blockedActorIds,
-  };
+  const missingActorIds = missingActors.map((actor) => actor.id);
+  return { placements, missingActorIds, blockedActorIds: missingActorIds.slice(placements.length) };
 }
 
 /**
@@ -192,21 +183,24 @@ function uniqueActors<T extends Pick<Actor, "id">>(actors: readonly T[]): T[] {
   });
 }
 
-/**
- * A nearest free location is either in the preferred row or directly
- * above/below an occupied rectangle. Within that row we can skip an entire
- * blocked interval. The work depends on pieces on the map, never its area.
- */
-function stagingSpace(
-  scene: StagingMap,
-  occupied: readonly TokenRectangle[],
-  size: number
-): TokenRectangle | undefined {
+type Choice = TokenRectangle & { score: number };
+interface StagingRow {
+  y: number;
+  x0: number;
+  column: number;
+  lastColumn: number;
+  nearest?: Choice | null; // undefined until searched, null if full
+}
+
+/** The nearest opening is on the preferred row or just above/below a piece.
+ * Keep each row's nearest opening for this plan only. Placing a token affects
+ * just the rows it intersects and can introduce two new edges per lattice. */
+function stagingSearch(scene: StagingMap, occupied: TokenRectangle[], size: number) {
   const { center, repeat } = gridMetrics(scene);
   const entrance = scene.mapPins?.find((pin) => dungeonRoomNumber(scene, pin) === "1");
   const target = { x: (entrance?.x ?? scene.width * .35) - size / 2, y: (entrance?.y ?? scene.height * .65) - size / 2 };
-  let best: TokenRectangle | undefined;
-  let distance = Infinity;
+  const rows: StagingRow[] = [];
+  const addEdges: ((box: TokenRectangle) => void)[] = [];
   for (const phase of isProjectedGrid(scene.gridType) ? [0, .5] : [0]) {
     const x0 = scene.gridType === "gridless" ? 0 : positiveModulo(center.x - size / 2 + phase * repeat.x, repeat.x);
     const y0 = scene.gridType === "gridless" ? 0 : positiveModulo(center.y - size / 2 + phase * repeat.y, repeat.y);
@@ -214,37 +208,64 @@ function stagingSpace(
     const lastRow = Math.floor((scene.height - size - y0) / repeat.y);
     if (lastColumn < 0 || lastRow < 0) continue;
     const column = Math.min(lastColumn, Math.max(0, Math.round((target.x - x0) / repeat.x)));
-    const row = Math.min(lastRow, Math.max(0, Math.round((target.y - y0) / repeat.y)));
-    const rows = new Set([row]);
-    for (const box of occupied) {
-      rows.add(Math.floor((box.y - size - y0) / repeat.y));
-      rows.add(Math.ceil((box.y + box.height - y0) / repeat.y));
+    const seen = new Set<number>();
+    function addRow(index: number) {
+      if (index < 0 || index > lastRow || seen.has(index)) return;
+      seen.add(index);
+      rows.push({ y: y0 + index * repeat.y, x0, column, lastColumn });
     }
-    for (const index of rows) {
-      if (index < 0 || index > lastRow) continue;
-      const y = y0 + index * repeat.y;
-      if (Math.abs(y - target.y) > distance) continue;
-      const spans = occupied.filter((box) => box.y < y + size && box.y + box.height > y)
-        .map((box) => ({ start: Math.floor((box.x - size - x0) / repeat.x) + 1, end: Math.ceil((box.x + box.width - x0) / repeat.x) - 1 }))
-        .sort((a, b) => a.start - b.start);
-      const consider = (start: number, end: number) => {
-        if (end < start) return;
-        const x = x0 + Math.max(start, Math.min(end, column)) * repeat.x;
-        const score = Math.abs(x - target.x) + Math.abs(y - target.y);
-        if (score < distance || (score === distance && best && (y < best.y || (y === best.y && x < best.x)))) {
-          best = { x, y, width: size, height: size };
-          distance = score;
-        }
-      };
-      let first = 0;
-      for (const span of spans) {
-        consider(first, Math.min(lastColumn, span.start - 1));
-        first = Math.max(first, span.end + 1);
-      }
-      consider(first, lastColumn);
-    }
+    addRow(Math.min(lastRow, Math.max(0, Math.round((target.y - y0) / repeat.y))));
+    addEdges.push((box) => {
+      addRow(Math.floor((box.y - size - y0) / repeat.y));
+      addRow(Math.ceil((box.y + box.height - y0) / repeat.y));
+    });
   }
-  return best;
+  for (const box of occupied) for (const add of addEdges) add(box);
+  // Blocked intervals start in x order on both lattices, so all rows share
+  // one ordered list of pieces.
+  occupied.sort((a, b) => a.x - b.x);
+
+  function intersects(box: TokenRectangle, y: number) {
+    return box.y < y + size && box.y + box.height > y;
+  }
+
+  function nearestInRow({ y, x0, column, lastColumn }: StagingRow): Choice | null {
+    let best: Choice | null = null;
+    function consider(start: number, end: number) {
+      if (end < start) return;
+      const x = x0 + Math.max(start, Math.min(end, column)) * repeat.x;
+      const score = Math.abs(x - target.x) + Math.abs(y - target.y);
+      // Free intervals are already in ascending x order, including ties.
+      if (score < (best?.score ?? Infinity)) best = { x, y, width: size, height: size, score };
+    }
+    let first = 0;
+    for (const box of occupied) {
+      if (!intersects(box, y)) continue;
+      consider(first, Math.min(lastColumn, Math.floor((box.x - size - x0) / repeat.x)));
+      first = Math.max(first, Math.ceil((box.x + box.width - x0) / repeat.x));
+      if (first > lastColumn) break;
+    }
+    consider(first, lastColumn);
+    return best;
+  }
+
+  return function nextSpace() {
+    let best: Choice | undefined;
+    for (const row of rows) {
+      if (best && Math.abs(row.y - target.y) > best.score) continue;
+      if (row.nearest === undefined) row.nearest = nearestInRow(row);
+      const choice = row.nearest;
+      if (choice && (!best || choice.score < best.score || (choice.score === best.score &&
+          (choice.y < best.y || (choice.y === best.y && choice.x < best.x))))) best = choice;
+    }
+    if (!best) return;
+    let index = occupied.length;
+    while (index > 0 && occupied[index - 1]!.x > best.x) index--;
+    occupied.splice(index, 0, best);
+    for (const row of rows) if (row.nearest && intersects(best, row.y)) row.nearest = undefined;
+    for (const add of addEdges) add(best);
+    return best;
+  };
 }
 
 function positiveModulo(value: number, divisor: number): number {

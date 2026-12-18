@@ -86,6 +86,38 @@ describe("selected-scene party placement", () => {
       for (const q of centers.slice(0, i)) expect(Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y))).toBeGreaterThanOrEqual(37.5 - 1e-8);
     }
   });
+
+  // These cell sequences come from the original per-actor search. The wide
+  // blockers overlap and the sliver crosses only part of a calibrated cell.
+  it.each<[Scene["gridType"], string]>([
+    ["square", "2,5 0,4 3,5 2,1 0,5 1,1 5,4 4,5"],
+    ["gridless", "2,1 0,4 3,1 5,3 2,0 1,1 5,4 3,0"],
+    ["hex-flat", "2,4 0,4 0,3 2,0 0,5 4,3 0,2 6,1"],
+    ["hex-pointy", "1,1 3,4 2,1 0,1 3,1 4,2"],
+    ["isometric", "11,7 7,7 4,1 12,6 5,0 9,9 11,1 3,2"],
+    ["dimetric", "12,8 13,7 5,1 9,9 4,2 13,3 14,6 6,0"],
+  ])("preserves %s placement order and blocked actors with overlapping tokens", (gridType, sequence) => {
+    const board = { ...scene, width: 270, height: 215, gridType, gridSize: 37.5, gridOrigin: { x: 8.25, y: -11 } };
+    const missing = Array.from({ length: 8 }, (_, i) => actor("missing-" + i));
+    const party = [actor("present"), ...missing, missing[1]!];
+    const blockers = [
+      token({ id: "wide", actorId: "present", x: 104, y: 87.75, width: 77, height: 72 }),
+      token({ id: "narrow", actorId: undefined, x: 61.25, y: 91, width: 52, height: 40 }),
+      token({ id: "overlap", actorId: undefined, x: 77, y: 79, width: 67, height: 55 }),
+      token({ id: "sliver", actorId: undefined, x: 54, y: 160, width: 12, height: 45 }),
+      token({ id: "edge", actorId: undefined, x: 1, y: 16, width: 10, height: 116 }),
+    ];
+    const plan = planMissingPartyTokenPlacements(board, party, blockers);
+    const cells = sequence.split(" ");
+    expect(plan.placements.map(({ centerX: x, centerY: y }) => {
+      const { q, r } = gridCellAt(board, { x, y });
+      return `${q},${r}`;
+    })).toEqual(cells);
+    expect(plan.placements.map(({ actorId }) => actorId)).toEqual(missing.slice(0, cells.length).map(({ id }) => id));
+    expect(plan.blockedActorIds).toEqual(missing.slice(cells.length).map(({ id }) => id));
+    expect(planMissingPartyTokenPlacements(board, party, [...blockers].reverse())).toEqual(plan);
+  });
+
   it("plans only missing actors and never overlaps or relocates existing tokens", () => {
     const aric = actor("act-aric", "Aric");
     const maelin = actor("act-maelin", "Maelin");
