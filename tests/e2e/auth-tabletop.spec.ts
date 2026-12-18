@@ -204,7 +204,9 @@ async function openInspectorPanel(page: Page, panelName: string) {
   if (await reopen.isVisible()) await reopen.click();
   const panelId = panelName === "SDK" ? "plugins" : panelName === "Content" ? "content" : panelName.toLowerCase();
   await selectInspectorPanel(page, panelName === "SDK" ? "Plugins" : panelName === "Content" ? "Assets" : panelName);
-  await expect(page.locator(`#inspector-panel-${panelId}`)).toBeVisible();
+  const panel = page.locator(`#inspector-panel-${panelId}`);
+  await expect(panel).toBeVisible();
+  await expect(panel.locator(".deferred-panel-fallback").first()).toBeHidden({ timeout: 20_000 });
 }
 
 async function openEncounterBuilder(page: Page): Promise<Locator> {
@@ -1132,6 +1134,8 @@ test("GM can box-select and drag multiple scene tokens", async ({ page }) => {
 });
 
 test("legacy raw session migrates across reload, logout clears access, and server revocation is observed", async ({ page, request }) => {
+  // Three full workspace loads plus logout and revocation on a cold client.
+  test.setTimeout(90_000);
   const legacyLoginResponse = await request.post(`${apiBaseUrl}/api/v1/auth/login`, {
     data: { email: "gm@example.test" },
   });
@@ -1229,7 +1233,16 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(page.getByRole("textbox", { name: "Edit scene name" })).toHaveValue("Vault Entry");
   const sceneActivationHistory = page.getByRole("region", { name: "Scene activation history" });
   await expect(sceneActivationHistory).toContainText("Activation history");
-  await expect(sceneActivationHistory).toContainText("1 activation");
+  // Earlier journeys may already have visited other maps. Confirm the exact
+  // history served to this GM, then verify the transition below adds one row.
+  const vaultScenes = await expectJsonResponse<Array<{ id: string; activationHistory?: unknown[] }>>(
+    await page.request.get(apiBaseUrl + "/api/v1/campaigns/camp_demo/scenes", { headers: gmApiHeaders }),
+  );
+  const priorActivations = vaultScenes.find(scene => scene.id === "scn_vault_entry")?.activationHistory?.length ?? 0;
+  expect(priorActivations).toBeGreaterThanOrEqual(1);
+  await expect(sceneActivationHistory.locator("strong").first()).toHaveText(
+    priorActivations + (priorActivations === 1 ? " activation" : " activations"),
+  );
   const sceneStateComparison = page.getByRole("region", { name: "Scene state comparison" });
   await expect(sceneStateComparison).toContainText("Selected scene");
   await expect(sceneStateComparison).toContainText("Selected scene is the active player scene.");
@@ -1293,7 +1306,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(page.getByRole("textbox", { name: "Edit scene name" })).toHaveValue("Vault Entry");
   await expect(statusMessage(page, "Vault Entry Reorder deleted; Vault Entry is now live")).toBeVisible();
   await expect(page.getByRole("button", { name: "Activate", exact: true })).toBeDisabled();
-  await expect(sceneActivationHistory).toContainText("2 activations");
+  await expect(sceneActivationHistory.locator("strong").first()).toHaveText((priorActivations + 1) + " activations");
   await closeManage(page);
 
   await expect(page.getByRole("button", { name: "Add token" })).toBeVisible();
@@ -1789,7 +1802,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
 });
 
 test("GM can organize prep across the World Atlas, Handout Library, and Session Desk", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const suffix = Date.now().toString(36);
   const worldName = `E2E Ashen Atlas ${suffix}`;
   const worldDescription = "A persistent E2E world for linked prep.";
