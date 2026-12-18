@@ -118,6 +118,8 @@ test("a GM can navigate setup on a phone, compare the adventure and return to cu
 });
 
 test("a new GM can replay a lost Ember Vault creation response and open the playable board", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
   await page.getByRole("group", { name: "Account mode" }).getByRole("button", { name: "Register" }).click();
   await page.getByLabel("Register email").fill(`ember-${Date.now()}@example.test`);
@@ -129,6 +131,12 @@ test("a new GM can replay a lost Ember Vault creation response and open the play
   await panel.getByLabel("Campaign name", { exact: true }).fill("My Ember Vault");
   await expect(panel.getByLabel("Starting adventure")).toHaveValue("blank");
   await panel.getByLabel("Starting adventure").selectOption("ember-vault");
+  await expect.poll(() => panel.getByLabel("Campaign setup steps").getByRole("button")
+    .evaluateAll((buttons) => new Set(buttons.map((button) => button.getBoundingClientRect().top)).size)).toBe(1);
+  const campaign = await panel.getByLabel("Campaign name", { exact: true }).boundingBox();
+  const adventure = await panel.getByLabel("Starting adventure").boundingBox();
+  expect(adventure!.x).toBeGreaterThan(campaign!.x + campaign!.width);
+  await expect(panel.getByRole("button", { name: "Next: Scene & map" })).toBeInViewport({ ratio: 1 });
   if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("campaign-setup-first.png") });
   await panel.getByRole("button", { name: "Next: Scene & map" }).click();
   await expect(panel.getByText(/Vault Entry includes a calibrated map/)).toBeVisible();

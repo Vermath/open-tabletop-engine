@@ -117,6 +117,9 @@
 .demo-copy p:not([role]) { color: var(--muted); }
 .demo-copy p strong { color: var(--paper); font-weight: 500; }
 
+/* With no active campaign there is no checklist beside the form. Use the
+   available width so the adventure and campaign fields can sit side by side. */
+.manage-campaign-grid:not(:has(> .first-session-setup)) { grid-template-columns: minmax(0, 1fr); }
 .manage-campaign-grid .first-campaign-import { grid-column: 1 / -1; grid-row: 1; }
 .first-campaign-import .archive-import-wizard { padding: 14px; }
 .first-campaign-import :is(.account-summary, .import-status) { margin: 0; }
