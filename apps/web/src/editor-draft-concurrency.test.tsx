@@ -206,6 +206,14 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
+function expectSameCreateRequest() {
+  const [initial, retry] = hooks.apiPost.mock.calls;
+  expect(initial?.[2]?.idempotencyKey).toBeTruthy();
+  expect(initial?.slice(0, 2)).toEqual(retry?.slice(0, 2));
+  expect(initial?.[2]).toEqual({ idempotencyKey: retry?.[2]?.idempotencyKey, onReplay: expect.any(Function) });
+  expect(retry?.[2]?.onReplay).toEqual(expect.any(Function));
+}
+
 it("retains an uncertain receipt after a replay conflict and never clears a later edit in either tab", async () => {
   type Draft = RecoverableCreate<{ title: string }>;
   const key = localDraftKeyForSeat("handout", member, "new")!;
@@ -257,7 +265,7 @@ it("recovers the exact handout create after a lost response without inserting an
   expect(hooks.apiPost).toHaveBeenCalledOnce();
   submit(editor());
   await vi.waitFor(() => expect(readLocalDraft(key)).toBeUndefined());
-  expect(hooks.apiPost.mock.calls[0]).toEqual(hooks.apiPost.mock.calls[1]);
+  expectSameCreateRequest();
   expect(hooks.apiPost.mock.calls[1]?.[1]).toMatchObject({ expectedUpdatedAt: oldRevision, title: "A lost letter" });
   expect(hooks.apiPost.mock.calls[1]?.[1]).not.toHaveProperty("pendingCampaignRevision");
   expect(props.onHandoutsChange).not.toHaveBeenCalled();
@@ -586,6 +594,22 @@ describe("handout editor revision safety", () => {
 describe("world editor revision safety", () => {
   const seat: CampaignMemberInfo = { ...member, permissions: ["campaign.read", "world.read", "world.create", "world.update"] };
 
+  it("refreshes a replay from another editor without inserting its obsolete world", async () => {
+    const props = worldProps();
+    props.seat = seat;
+    props.onRefreshSharedState = vi.fn(asyncNoop);
+    const atlas = () => render(() => WorldAtlasPanel(props));
+    hooks.apiPost.mockImplementationOnce(async (_url, _body, options) => {
+      options.onReplay();
+      return { ...world(), id: "removed" };
+    });
+    change(atlas(), "New world name", "Lakeshore");
+    call(find(atlas(), (node) => node.type === "form" && !node.props["aria-label"]), "onSubmit", { preventDefault: noop });
+    await vi.waitFor(() => expect(props.onRefreshSharedState).toHaveBeenCalledOnce());
+    expect(props.onWorldsChange).not.toHaveBeenCalled();
+    expect(field(atlas(), "New world name").props.value).toBe("");
+  });
+
   it("requires a fresh decision to abandon an unconfirmed save and use the newer campaign revision", async () => {
     const props = worldProps();
     props.seat = seat;
@@ -611,7 +635,7 @@ describe("world editor revision safety", () => {
     await vi.waitFor(() => expect(props.onWorldsChange).toHaveBeenCalledOnce());
     expect(hooks.apiPost.mock.calls[0]?.[1]).toMatchObject({ expectedUpdatedAt: oldRevision, name: "Lakeshore" });
     expect(hooks.apiPost.mock.calls[1]?.[1]).toMatchObject({ expectedUpdatedAt: newRevision, name: "A different lake" });
-    expect(hooks.apiPost.mock.calls[0]?.[2]).not.toEqual(hooks.apiPost.mock.calls[1]?.[2]);
+    expect(hooks.apiPost.mock.calls[0]?.[2]?.idempotencyKey).not.toEqual(hooks.apiPost.mock.calls[1]?.[2]?.idempotencyKey);
   });
 
   it("keeps edits and new worlds distinct, including after reload, concurrent changes or seat replacement", () => {
@@ -711,7 +735,7 @@ describe("world graph drafts and revision safety", () => {
     expect(hooks.apiPost).toHaveBeenCalledOnce();
     create();
     await vi.waitFor(() => expect(props.onRefreshSharedState).toHaveBeenCalledOnce());
-    expect(hooks.apiPost.mock.calls[0]).toEqual(hooks.apiPost.mock.calls[1]);
+    expectSameCreateRequest();
     expect(hooks.apiPost.mock.calls[1]?.[1]).toMatchObject({ expectedCampaignUpdatedAt: oldRevision });
     expect(hooks.apiPost.mock.calls[1]?.[1]).not.toHaveProperty("pendingCampaignRevision");
     expect(props.onRecordsChange).not.toHaveBeenCalled();
@@ -782,6 +806,32 @@ describe("world graph drafts and revision safety", () => {
 
 
 describe("session save response handling", () => {
+  it("refreshes confirmed saves, reports and old starts without selecting stale records or scenes", async () => {
+    const original = session();
+    const props: ComponentProps<typeof SessionDeskPanel> = {
+      campaignId: "campaign-1", sessions: [original], scenes: [], encounters: [], canManage: true, canStart: true,
+      onSessionsChange: vi.fn(), onSceneActivated: vi.fn(), onStatus: vi.fn(), onRefreshSharedState: vi.fn(asyncNoop),
+      canCreateReport: true, onJournalCreated: vi.fn(),
+    };
+    hooks.apiPost.mockImplementation(async (_url, _body, options) => {
+      options.onReplay();
+      return original;
+    });
+    const panel = () => render(() => SessionDeskPanel(props));
+    const editor = () => find(panel(), (node) => node.type === SessionEditor);
+    call(field(panel(), "Plan session"), "onClick");
+    await call(editor(), "onSave", { ...sessionDraftFromSession(original), id: undefined });
+    expect(props.onRefreshSharedState).toHaveBeenCalledOnce();
+    call(find(panel(), (node) => node.type === "button" && text(node as ReactNode).includes("Bridge session")), "onClick");
+    await call(editor(), "onStart", "previous-scene");
+    expect(props.onRefreshSharedState).toHaveBeenCalledTimes(2);
+    call(field(panel(), "Create GM-only session report for " + original.title), "onClick");
+    await vi.waitFor(() => expect(props.onRefreshSharedState).toHaveBeenCalledTimes(3));
+    expect(props.onSceneActivated).not.toHaveBeenCalled();
+    expect(props.onSessionsChange).not.toHaveBeenCalled();
+    expect(props.onJournalCreated).not.toHaveBeenCalled();
+  });
+
   it("refreshes a conflicting session without offering a retry that overwrites the newer revision", async () => {
     const original = session();
     const newest = { ...original, title: "Another GM's session", notes: "Server notes to preserve", updatedAt: newRevision };

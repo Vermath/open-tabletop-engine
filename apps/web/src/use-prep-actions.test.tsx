@@ -29,6 +29,7 @@ function prepWorkspace() {
     const requests = useWorkspaceRequests(realtimeSelectionRef, snapshotRef, refresh);
     journal = useJournalActions({
       snapshot, snapshotRef, handouts: [], requests, invalidateInFlightRefreshes, setStatus,
+      onRefreshSharedState: async () => { await refresh(); },
       setSnapshot: (update) => {
         snapshotRef.current = typeof update === "function" ? update(snapshotRef.current) : update;
       }
@@ -68,8 +69,28 @@ describe("journal actions", () => {
     expect(post).toHaveBeenCalledExactlyOnceWith("/api/v1/campaigns/" + campaignId + "/journal", expect.objectContaining({
       title: entry.title, body: entry.body, tags: entry.tags,
       visibleToUserIds: entry.visibleToUserIds, visibleToActorIds: entry.visibleToActorIds
-    }), { idempotencyKey: "create-once" });
+    }), { idempotencyKey: "create-once", onReplay: expect.any(Function) });
     expect(snapshotRef.current.journals).toEqual([entry]);
+  });
+
+  it("refreshes on replay without reviving removed journal entries, even when refresh fails", async () => {
+    const { campaignId, journal, snapshotRef, refresh, setStatus } = prepWorkspace();
+    const previous = { id: "removed", title: "Removed private title", campaignId, updatedAt } as JournalEntry;
+    vi.spyOn(api, "apiPost").mockImplementation(async (_path, _body, options) => {
+      options?.onReplay?.();
+      return previous;
+    });
+    await journal.createJournal({
+      kind: "entry", title: previous.title, body: "Old edition", visibility: "gm_only",
+      visibleToActorIds: [], visibleToUserIds: [], tags: "", links: [], idempotencyKey: "create-once"
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+    refresh.mockRejectedValueOnce(new Error("Offline"));
+    await journal.reviewJournalCanon(previous, "canonical", "", "review-once");
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(snapshotRef.current.journals).toEqual([]);
+    expect(setStatus).toHaveBeenLastCalledWith(expect.stringContaining("Refresh the campaign"));
+    expect(setStatus.mock.calls.flat().join(" ")).not.toContain(previous.title);
   });
 
   it("does not insert an old account's journal result into a shared campaign", async () => {

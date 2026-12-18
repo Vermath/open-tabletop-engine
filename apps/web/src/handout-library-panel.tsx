@@ -56,7 +56,7 @@ export function markHandoutRead(handoutId: string, expectedUpdatedAt: string): P
   return apiPost<HandoutLibraryItem>(`/api/v1/handouts/${encodeURIComponent(handoutId)}/read`, { expectedUpdatedAt });
 }
 
-export function persistHandout(campaignId: string, campaignUpdatedAt: string, input: HandoutDraft): Promise<HandoutLibraryItem> {
+export function persistHandout(campaignId: string, campaignUpdatedAt: string, input: HandoutDraft, onReplay?: () => void): Promise<HandoutLibraryItem> {
   const expectedUpdatedAt = input.id ? input.expectedUpdatedAt : campaignUpdatedAt;
   if (!expectedUpdatedAt) return Promise.reject(new Error("The handout revision is unavailable. Refresh and try again."));
   const payload = { ...handoutPayload(input), expectedUpdatedAt };
@@ -65,7 +65,7 @@ export function persistHandout(campaignId: string, campaignUpdatedAt: string, in
       idempotencyKey: sharedMutationIdempotencyKey(`handout:update:${input.id}`, expectedUpdatedAt, payload)
     })
     : apiPost<HandoutLibraryItem>(`/api/v1/campaigns/${campaignId}/handouts`, payload, {
-      idempotencyKey: sharedMutationIdempotencyKey(`handout:create:${campaignId}`, expectedUpdatedAt, payload)
+      idempotencyKey: sharedMutationIdempotencyKey(`handout:create:${campaignId}`, expectedUpdatedAt, payload), onReplay
     });
 }
 
@@ -178,7 +178,7 @@ export function HandoutLibraryPanel(props: {
     if (busy || !input.title.trim() || !(input.id ? props.canUpdate : props.canCreate)) return false;
     setBusy(true);
     try {
-      const send = (revision: string) => persistHandout(props.campaignId, revision, input);
+      const send = (revision: string, onReplay?: () => void) => persistHandout(props.campaignId, revision, input, onReplay);
       const updated = await (attempt ? attempt.send(send) : send(props.campaignUpdatedAt));
       if (updated.campaignId !== props.campaignId) return false;
       if (attempt?.retry) {

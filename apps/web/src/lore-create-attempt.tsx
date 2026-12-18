@@ -3,8 +3,8 @@ import { ApiError } from "./api.js";
 
 export type RecoverableCreate<T> = T & { pendingCampaignRevision?: string };
 export interface LoreCreateAttempt {
-  retry: boolean;
-  send<Result>(request: (revision: string) => Promise<Result>): Promise<Result>;
+  readonly retry: boolean;
+  send<Result>(request: (revision: string, onReplay: () => void) => Promise<Result>): Promise<Result>;
   confirm(): void;
 }
 
@@ -33,10 +33,13 @@ export function loreCreateAttempt<T extends object>(
     if (!enabled || busy || !revision) return;
     const submitted = pending && local ? local : { ...(local ?? initial), pendingCampaignRevision: revision };
     if (!pending) write(submitted);
+    // Another tab may already have committed this same intent. The host
+    // receipt is authoritative even if this editor has never sent it before.
+    let retry = pending;
     return {
-      retry: pending,
+      get retry() { return retry; },
       async send(request) {
-        try { return await request(revision); }
+        try { return await request(revision, () => { retry = true; }); }
         catch (error) {
           // A rejected first submission is editable. A rejected retry cannot
           // rule out a previous success, e.g. after a new login or expired receipt.

@@ -134,7 +134,7 @@ export function sameEncounterContent(before: Encounter, after: Encounter) {
     && encounterThreatFingerprint(before.threats) === encounterThreatFingerprint(after.threats);
 }
 
-export async function persistEncounterComposition(input: EncounterCompositionInput): Promise<Encounter> {
+export async function persistEncounterComposition(input: EncounterCompositionInput, onReplay?: () => void): Promise<Encounter> {
   const payload = {
     name: input.name.trim() || "New Encounter",
     summary: input.summary,
@@ -155,7 +155,7 @@ export async function persistEncounterComposition(input: EncounterCompositionInp
     expectedUpdatedAt: input.expectedUpdatedAt
   };
   const result = await apiPost<{ plan: EncounterPlanInfo; encounter?: Encounter }>(`/api/v1/campaigns/${input.campaignId}/systems/${input.systemId}/encounter-plan`, createPayload, {
-    idempotencyKey: sharedMutationIdempotencyKey(`encounter:create:${input.campaignId}`, input.expectedUpdatedAt, createPayload)
+    idempotencyKey: sharedMutationIdempotencyKey(`encounter:create:${input.campaignId}`, input.expectedUpdatedAt, createPayload), onReplay
   });
   if (!result.encounter) throw new Error("The encounter plan was created but no saved encounter was returned.");
   return result.encounter;
@@ -432,7 +432,7 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
     setSaving(true);
     setError("");
     try {
-      const save = (expectedUpdatedAt: string) => persistEncounterComposition({
+      const save = (expectedUpdatedAt: string, onReplay?: () => void) => persistEncounterComposition({
         campaignId: props.campaignId,
         systemId: props.systemId,
         encounterId: savedEncounter?.id,
@@ -442,7 +442,7 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
         difficulty: plan?.difficulty,
         partyActorIds: draft.fields.partyActorIds,
         threats: draft.fields.threats,
-      });
+      }, onReplay);
       const encounter = attempt ? await attempt.send(save) : await save(current!.updatedAt);
       if (!mounted.current) return;
       if (!encounter.id || encounter.campaignId !== props.campaignId || encounter.systemId !== props.systemId ||
@@ -455,11 +455,11 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
       if (attempt?.retry || (latest && latest.updatedAt > encounter.updatedAt)) {
         // A replay receipt proves the create succeeded, not that its payload
         // is still current. A later edit or deletion must survive the retry.
-        await props.onRefreshSharedState();
-        if (!mounted.current) return;
         attempt?.confirm();
         if (attempt) beginNewEncounter();
         setNotice("Save confirmed. Reopen the current version from Saved Encounters.");
+        try { await props.onRefreshSharedState(); }
+        catch { if (mounted.current) setError("Save confirmed. Refresh to see current encounters."); }
         return;
       }
       attempt?.confirm();

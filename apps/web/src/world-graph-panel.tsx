@@ -37,9 +37,9 @@ export interface WorldRelationWriteInput {
   visibility: Visibility;
 }
 
-export function createWorldRecord(campaignId: string, input: WorldRecordWriteInput & { expectedCampaignUpdatedAt: string }): Promise<WorldRecord> {
+export function createWorldRecord(campaignId: string, input: WorldRecordWriteInput & { expectedCampaignUpdatedAt: string }, onReplay?: () => void): Promise<WorldRecord> {
   return apiPost<WorldRecord>(`/api/v1/campaigns/${campaignId}/world-records`, input, {
-    idempotencyKey: sharedMutationIdempotencyKey(`world-record:create:${campaignId}`, input.expectedCampaignUpdatedAt, input)
+    idempotencyKey: sharedMutationIdempotencyKey(`world-record:create:${campaignId}`, input.expectedCampaignUpdatedAt, input), onReplay
   });
 }
 
@@ -62,9 +62,9 @@ export function deleteWorldRecord(recordId: string, expectedUpdatedAt: string): 
   });
 }
 
-export function createWorldRelation(campaignId: string, input: WorldRelationWriteInput & { expectedCampaignUpdatedAt: string }): Promise<WorldRelation> {
+export function createWorldRelation(campaignId: string, input: WorldRelationWriteInput & { expectedCampaignUpdatedAt: string }, onReplay?: () => void): Promise<WorldRelation> {
   return apiPost<WorldRelation>(`/api/v1/campaigns/${campaignId}/world-relations`, input, {
-    idempotencyKey: sharedMutationIdempotencyKey(`world-relation:create:${campaignId}`, input.expectedCampaignUpdatedAt, input)
+    idempotencyKey: sharedMutationIdempotencyKey(`world-relation:create:${campaignId}`, input.expectedCampaignUpdatedAt, input), onReplay
   });
 }
 
@@ -175,9 +175,9 @@ export function WorldGraphPanel(props: WorldWorkspace & {
     return mutate("World record creation failed", async () => {
       const attempt = newRecord.creation.begin(props.campaignUpdatedAt);
       if (!attempt) return;
-      const record = await attempt.send((expectedCampaignUpdatedAt) => createWorldRecord(props.campaignId, {
+      const record = await attempt.send((expectedCampaignUpdatedAt, onReplay) => createWorldRecord(props.campaignId, {
         ...recordPayload(newRecord.fields), worldId, lifecycle: "draft", metadata: {}, expectedCampaignUpdatedAt,
-      }));
+      }, onReplay));
       if (!current() || !latest.current.canCreate || record.campaignId !== props.campaignId) return;
       attempt.confirm();
       if (attempt.retry) props.onStatus("Record save confirmed. Check the current atlas.");
@@ -231,10 +231,10 @@ export function WorldGraphPanel(props: WorldWorkspace & {
     return mutate("World relation creation failed", async () => {
       const attempt = newRelation.creation.begin(props.campaignUpdatedAt);
       if (!attempt) return;
-      const relation = await attempt.send((expectedCampaignUpdatedAt) => createWorldRelation(props.campaignId, {
+      const relation = await attempt.send((expectedCampaignUpdatedAt, onReplay) => createWorldRelation(props.campaignId, {
         ...relationPayload(newRelation.fields), worldId, sourceRecordId: newRelation.fields.sourceId,
         targetRecordId: newRelation.fields.targetId, expectedCampaignUpdatedAt,
-      }));
+      }, onReplay));
       if (!current() || !latest.current.canUpdate || relation.campaignId !== props.campaignId) return;
       attempt.confirm();
       if (attempt.retry) props.onStatus("Connection save confirmed. Check the current atlas.");

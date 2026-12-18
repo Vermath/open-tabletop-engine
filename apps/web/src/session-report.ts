@@ -18,7 +18,7 @@ export interface SessionReportJournalPayload {
 
 export interface SessionReportAttempt {
   idempotencyKey: string;
-  run(): Promise<JournalEntry>;
+  run(onReplay?: () => void): Promise<JournalEntry>;
 }
 
 export function sessionReportAllowed(hasPermission: (permission: SessionReportPermission) => boolean): boolean {
@@ -67,10 +67,10 @@ export function prepareSessionReportAttempt(
 ): SessionReportAttempt {
   return {
     idempotencyKey,
-    run: () => apiPost<JournalEntry>(
+    run: (onReplay) => apiPost<JournalEntry>(
       `/api/v1/campaigns/${encodeURIComponent(campaignId)}/journal`,
       sessionReportJournalPayload(session),
-      { idempotencyKey }
+      { idempotencyKey, onReplay }
     )
   };
 }

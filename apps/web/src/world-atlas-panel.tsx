@@ -31,9 +31,9 @@ export function filterWorldAtlas(worlds: WorldAtlasWorld[], query: string): Worl
   return worlds.filter((world) => [world.name, world.description].some((value) => value.toLocaleLowerCase().includes(normalized)));
 }
 
-export function createWorldAtlasWorld(campaignId: string, input: { name: string; description: string; expectedUpdatedAt: string }): Promise<WorldAtlasWorld> {
+export function createWorldAtlasWorld(campaignId: string, input: { name: string; description: string; expectedUpdatedAt: string }, onReplay?: () => void): Promise<WorldAtlasWorld> {
   return apiPost<WorldAtlasWorld>(`/api/v1/campaigns/${campaignId}/worlds`, input, {
-    idempotencyKey: sharedMutationIdempotencyKey(`world:create:${campaignId}`, input.expectedUpdatedAt, input)
+    idempotencyKey: sharedMutationIdempotencyKey(`world:create:${campaignId}`, input.expectedUpdatedAt, input), onReplay
   });
 }
 
@@ -114,11 +114,11 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
     if (!attempt) return;
     setBusy(true);
     try {
-      const world = await attempt.send((expectedUpdatedAt) => createWorldAtlasWorld(props.campaignId, {
+      const world = await attempt.send((expectedUpdatedAt, onReplay) => createWorldAtlasWorld(props.campaignId, {
         name,
         description: creating.fields.description.trim(),
         expectedUpdatedAt,
-      }));
+      }, onReplay));
       if (!current() || !latest.current.canCreate || world.campaignId !== props.campaignId) return;
       attempt.confirm();
       if (attempt.retry) props.onStatus("World save confirmed. Check the current atlas.");

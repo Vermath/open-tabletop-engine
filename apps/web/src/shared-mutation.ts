@@ -1,5 +1,13 @@
 import { ApiError } from "./api.js";
 
+/** A host replay confirms a previous write. Its result can predate a later
+ * edit, deletion or audience change, so callers refresh the current view. */
+export async function mutationReceipt<T>(send: (onReplay: () => void) => Promise<T>) {
+  let replayed = false;
+  const value = await send(() => { replayed = true; });
+  return { value, replayed };
+}
+
 /**
  * Produces one stable key for one resource revision and intent. Retrying the
  * same draft reuses the key, while reviewing a newer revision produces a new
