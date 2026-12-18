@@ -84,3 +84,54 @@ test("two fresh profiles share only the disposable sample game", async ({ page: 
     await player.close();
   }
 });
+
+test("a player's messages follow them to a second browser but private notes and drafts stay on the first", async ({ page, browser, baseURL }) => {
+  const marker = "private-" + crypto.randomUUID();
+  const published = "I took the brass key " + crypto.randomUUID().slice(0, 8);
+  const sent: string[] = [];
+  const other = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } });
+  const notes = async (seat: Page) => {
+    await selectInspectorPanel(seat, "Journal");
+    await seat.getByRole("button", { name: "My notes", exact: true }).click();
+    const panel = seat.getByRole("dialog", { name: "My notes" });
+    const input = panel.getByRole("textbox", { name: "Personal note", exact: true });
+    await expect(input).toBeVisible();
+    return { panel, input, list: panel.getByRole("list", { name: "Personal notes" }) };
+  };
+  const join = async (seat: Page) => {
+    await seat.goto("/");
+    await seat.getByRole("button", { name: "Join as player" }).click();
+    await expectEmberTable(seat);
+    await selectInspectorPanel(seat, "Chat");
+  };
+  try {
+    page.on("request", request => {
+      if (request.url().includes(marker) || request.postData()?.includes(marker)) sent.push(request.method());
+    });
+    page.on("websocket", socket => socket.on("framesent", frame => {
+      if (frame.payload.includes(marker)) sent.push("WebSocket");
+    }));
+    await join(page);
+    await page.getByRole("textbox", { name: "Chat message", exact: true }).fill(published);
+    await page.getByRole("button", { name: "Send chat command", exact: true }).click();
+    await expect(page.getByLabel("Chat messages", { exact: true })).toContainText(published);
+    const first = await notes(page);
+    await first.input.fill(marker + " entry");
+    await first.panel.getByRole("button", { name: "Add note" }).click();
+    await first.input.fill(marker + " draft");
+    await page.reload();
+    await expectEmberTable(page);
+    const restored = await notes(page);
+    await expect(restored.list).toContainText(marker + " entry");
+    await expect(restored.input).toHaveValue(marker + " draft");
+
+    await join(other);
+    await expect(other.getByLabel("Chat messages", { exact: true })).toContainText(published);
+    const second = await notes(other);
+    await expect(second.list.getByRole("listitem")).toHaveCount(0);
+    await expect(second.input).toHaveValue("");
+    expect(sent).toEqual([]);
+  } finally {
+    await other.close();
+  }
+});
