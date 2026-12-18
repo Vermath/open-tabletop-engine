@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { anchorScrollDelta, exceedsPanThreshold, scrollKeepingViewCentre, pinchZoom, pointerDistance, pointerMidpoint, wheelEventZoomsMap, wheelZoomFactor, zoomAnchorAt } from "./map-viewport-gestures.js";
+import { describe, expect, it, vi } from "vitest";
+import { anchorScrollDelta, createMapTouches, exceedsPanThreshold, scrollKeepingViewCentre, pinchZoom, pointerDistance, pointerMidpoint, wheelEventZoomsMap, wheelZoomFactor, zoomAnchorAt } from "./map-viewport-gestures.js";
 
 describe("wheel zoom", () => {
   it("zooms in when scrolling up and out when scrolling down, symmetrically", () => {
@@ -57,6 +57,17 @@ describe("zoom anchoring", () => {
     expect(scrollKeepingViewCentre({ left: 0, top: 0, width: 0, height: 0 }, { left: 0, top: 0, width: 500, height: 500 }, { x: 5, y: 6 }, viewport)).toEqual({ x: 5, y: 6 });
   });
 
+  it("keeps the same map point at the centre when a landscape viewport rotates to portrait", () => {
+    const before = { left: 12, top: 12, width: 1800, height: 1350 };
+    const after = { left: 12, top: 12, width: 1440, height: 1080 };
+    const landscape = { width: 880, height: 620 };
+    const portrait = { width: 620, height: 880 };
+    const scroll = { x: 742, y: 377 };
+    const rotated = scrollKeepingViewCentre(before, after, scroll, landscape, portrait);
+    expect(rotated).toEqual({ x: 638, y: 112 });
+    expect(scrollKeepingViewCentre(after, before, rotated, portrait, landscape)).toEqual(scroll);
+  });
+
   it("needs no scroll when nothing changed", () => {
     const board = { left: 12, top: 34, width: 640, height: 480 };
     expect(anchorScrollDelta(board, zoomAnchorAt(board, 200, 200))).toEqual({ x: 0, y: 0 });
@@ -79,5 +90,82 @@ describe("touch gestures", () => {
   it("treats small pointer movement as a click, not a drag", () => {
     expect(exceedsPanThreshold({ x: 10, y: 10 }, { x: 12, y: 12 })).toBe(false);
     expect(exceedsPanThreshold({ x: 10, y: 10 }, { x: 16, y: 10 })).toBe(true);
+  });
+});
+
+describe("touch sequence ownership", () => {
+  const a = { x: 100, y: 200 }, b = { x: 200, y: 200 };
+  const board = { width: 600, height: 400, left: 0, top: 0 };
+
+  it.each(["calibration", "ping"] as const)("defers %s and discards it when pinching", (kind) => {
+    const contacts = createMapTouches();
+    const tap = { kind, point: { x: 800, y: 465 } };
+    contacts.begin(1, a);
+    contacts.defer(1, tap);
+    contacts.begin(2, b);
+    expect(contacts.shared).toBe(true);
+    expect([...contacts.ids()]).toEqual([1, 2]);
+    expect(contacts.end(2, b, false)).toBeUndefined();
+    expect(contacts.move(1, b)).toBe(true);
+    expect(contacts.end(1, a, false)).toBeUndefined();
+    expect(contacts.shared).toBe(true);
+    // A new tap can immediately follow a pinch. It fires only once.
+    contacts.begin(3, a);
+    expect(contacts.shared).toBe(false);
+    contacts.defer(3, tap);
+    expect(contacts.end(3, a, false)).toEqual(tap);
+    expect(contacts.end(3, a, false)).toBeUndefined();
+  });
+
+  it("drops interrupted and drifting taps, and accepts two distinct quick taps", () => {
+    const contacts = createMapTouches();
+    const tap = { kind: "ping" as const, point: a };
+    contacts.begin(1, a);
+    contacts.defer(1, tap);
+    contacts.move(1, b);
+    expect(contacts.end(1, a, false)).toBeUndefined();
+    contacts.begin(2, b);
+    contacts.defer(2, tap);
+    expect(contacts.end(2, b, true)).toBeUndefined();
+    for (const id of [3, 4]) {
+      contacts.begin(id, a);
+      contacts.defer(id, tap);
+      expect(contacts.end(id, { x: a.x + 5, y: a.y + 3 }, false)).toEqual(tap);
+    }
+  });
+
+  it("samples the latest positions together without measuring layout on each pointer move", () => {
+    const contacts = createMapTouches();
+    const read = vi.fn(() => board);
+    contacts.begin(1, a);
+    contacts.begin(2, b);
+    expect(contacts.sample(read, 1)).toBeUndefined();
+    for (let i = 1; i <= 32; i++) {
+      contacts.move(1, { x: 100 - i, y: 200 + i });
+      contacts.move(2, { x: 200 + i, y: 200 + i });
+    }
+    expect(contacts.sample(read, 1)).toEqual({ zoom: 1.64, anchor: { u: .25, v: .5, clientX: 150, clientY: 232 } });
+    contacts.move(2, { x: 268, y: 232 });
+    expect(contacts.sample(read, 1.64)?.zoom).toBe(2);
+    expect(read).toHaveBeenCalledOnce();
+  });
+
+  it("survives coincident points, a third contact and loss of window focus", () => {
+    const contacts = createMapTouches();
+    contacts.begin(3, a);
+    contacts.begin(4, a);
+    expect(contacts.shared).toBe(true);
+    expect(contacts.sample(() => board, 2)).toBeUndefined();
+    contacts.move(4, b);
+    expect(contacts.sample(() => board, 2)).toBeUndefined();
+    contacts.move(4, { x: 250, y: 200 });
+    expect(contacts.sample(() => board, 2)?.zoom).toBe(3);
+    contacts.begin(5, b);
+    expect(contacts.sample(() => board, 3)).toBeUndefined();
+    contacts.reset();
+    expect([...contacts.ids()]).toEqual([]);
+    expect(contacts.move(4, b)).toBe(false);
+    contacts.begin(6, a);
+    expect(contacts.shared).toBe(false);
   });
 });

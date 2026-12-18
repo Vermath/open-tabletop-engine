@@ -1,11 +1,38 @@
 import { randomUUID } from "node:crypto";
-import { expect, type Locator } from "@playwright/test";
+import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { Token, TokenMoveBatchRequest } from "../../packages/core/src/types.js";
 import { openTable, test } from "./active-scene-fixture.js";
 import { capture } from "./map-drawing.js";
 
 test.use({ hasTouch: true });
 const api = "http://127.0.0.1:" + (process.env.OTTE_E2E_API_PORT ?? 4100) + "/api/v1";
+
+const gm = { "x-user-id": "usr_demo_gm" };
+
+async function addToken(request: APIRequestContext, url: string, name: string, options: Partial<Token>) {
+  const revision = await request.get(url, { headers: gm });
+  const result = await request.post(url + "/tokens", {
+    headers: { ...gm, "idempotency-key": randomUUID() },
+    data: { name, x: 250, y: 250, width: 50, height: 50, ...options, expectedUpdatedAt: (await revision.json()).updatedAt },
+  });
+  expect(result.ok(), await result.text()).toBe(true);
+  return result.json() as Promise<Token>;
+}
+
+async function spread(page: Page, x: number, y: number) {
+  const session = await page.context().newCDPSession(page);
+  const pair = (delta: number) => [{ id: 1, x: x - delta, y }, { id: 2, x: x + 60 + delta, y }];
+  try {
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pair(0).slice(0, 1) });
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pair(0) });
+    for (const delta of [10, 25, 45, 60]) {
+      await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pair(delta) });
+    }
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await session.detach();
+  }
+}
 
 async function reachable(control: Locator, minimum = 44) {
   await expect(control).toBeVisible();
@@ -19,16 +46,7 @@ async function reachable(control: Locator, minimum = 44) {
 test("a tablet player can find a stacked token and move it with taps at overview zoom", async ({ page, request, activeTestScene }, info) => {
   test.setTimeout(90_000);
   const url = api + "/scenes/" + activeTestScene.id;
-  const gm = { "x-user-id": "usr_demo_gm" };
-  async function add(name: string, options: Partial<Token>) {
-    const revision = await request.get(url, { headers: gm });
-    const result = await request.post(url + "/tokens", {
-      headers: { ...gm, "idempotency-key": randomUUID() },
-      data: { name, x: 250, y: 250, width: 50, height: 50, ...options, expectedUpdatedAt: (await revision.json()).updatedAt },
-    });
-    expect(result.ok(), await result.text()).toBe(true);
-    return result.json() as Promise<Token>;
-  }
+  const add = (name: string, options: Partial<Token>) => addToken(request, url, name, options);
   const scout = await add("Scout", { ownerUserIds: ["usr_demo_player"] });
   await add("Archer", {});
   await add("Sentry", { locked: true, ownerUserIds: ["usr_demo_player"] });
@@ -92,4 +110,68 @@ test("a tablet player can find a stacked token and move it with taps at overview
   await expect(button("Undo move")).toHaveCount(0);
   const tokens = await request.get(url + "/tokens", { headers: gm });
   expect((await tokens.json() as Token[]).find((entry) => entry.id === scout.id)).toMatchObject({ x: 250, y: 250 });
+});
+
+test("a pinch over a player token zooms without moving it and rotation keeps the same location", async ({ page, request, activeTestScene }) => {
+  test.setTimeout(80_000);
+  const url = api + "/scenes/" + activeTestScene.id;
+  const token = await addToken(request, url, "Compass", { x: 350, y: 300, ownerUserIds: ["usr_demo_player"] });
+  const board = await openTable(page, activeTestScene.name, true);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const piece = board.locator('[data-token-id="' + token.id + '"]');
+  await reachable(piece, 8);
+  const box = (await piece.boundingBox())!;
+  const writes: string[] = [];
+  page.on("request", (event) => {
+    if (event.method() === "POST" && event.url().endsWith("/tokens/move")) writes.push(event.url());
+  });
+  await spread(page, box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.locator(".map-zoom-value")).toHaveText("300%");
+  await expect(board).not.toHaveClass(/token-drag-active/);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  const viewport = page.locator(".scene-viewport");
+  const centre = () => viewport.evaluate((element) => {
+    const map = element.querySelector<HTMLElement>(".scene-board")!;
+    return {
+      x: (element.scrollLeft + element.clientWidth / 2 - map.offsetLeft) / map.offsetWidth,
+      y: (element.scrollTop + element.clientHeight / 2 - map.offsetTop) / map.offsetHeight,
+      width: map.offsetWidth,
+    };
+  });
+  await viewport.evaluate((element) => {
+    const map = element.querySelector<HTMLElement>(".scene-board")!;
+    element.scrollTo(map.offsetLeft + .58 * map.offsetWidth - element.clientWidth / 2,
+      map.offsetTop + .55 * map.offsetHeight - element.clientHeight / 2);
+  });
+  await expect.poll(async () => (await centre()).x).toBeCloseTo(.58, 2);
+  const before = await centre();
+  // Rotate after the pointer anchor has settled.
+  await page.waitForTimeout(250);
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect.poll(async () => (await centre()).width).not.toBe(before.width);
+  await expect.poll(async () => {
+    const after = await centre();
+    return Math.max(Math.abs(before.x - after.x), Math.abs(before.y - after.y));
+  }).toBeLessThan(.015);
+  expect(writes).toEqual([]);
+});
+
+test("pinching with Ping armed places nothing and the next tap places exactly one mark", async ({ page, activeTestScene }) => {
+  test.setTimeout(65_000);
+  const board = await openTable(page, activeTestScene.name);
+  await page.getByRole("button", { name: "Ping", exact: true }).tap();
+  await expect(board).toHaveClass(/brush-mode/);
+  const box = (await board.boundingBox())!;
+  const x = box.x + box.width * .54, y = box.y + box.height * .48;
+  const pings: string[] = [];
+  page.on("request", (event) => {
+    if (event.method() === "POST" && event.url().endsWith("/annotations") && event.postDataJSON().kind === "ping") pings.push(event.url());
+  });
+  await spread(page, x, y);
+  await expect(page.locator(".map-zoom-value")).toHaveText("300%");
+  await expect(board.locator(".scene-annotation.ping")).toHaveCount(0);
+  expect(pings).toEqual([]);
+  await page.touchscreen.tap(x, y);
+  await expect(board.locator(".scene-annotation.ping")).toHaveCount(1);
+  await expect.poll(() => pings.length).toBe(1);
 });

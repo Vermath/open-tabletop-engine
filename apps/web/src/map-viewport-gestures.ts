@@ -1,6 +1,5 @@
 /**
- * Pure maths for map zoom and pan gestures. The scene canvas owns the DOM and
- * pointer state; everything here is deterministic so it can be unit-tested.
+ * Map zoom, pan, and touch handling without a dependency on the DOM.
  */
 
 export interface ViewportPoint {
@@ -25,6 +24,7 @@ export interface ZoomAnchor {
 
 /** Pointer movement, in CSS pixels, before a press counts as a drag instead of a click. */
 export const panDragThresholdPx = 4;
+export const touchTapTolerancePx = 7;
 
 const wheelZoomSensitivity = 0.0015;
 const wheelLineHeightPx = 16;
@@ -91,15 +91,79 @@ export function exceedsPanThreshold(start: ViewportPoint, current: ViewportPoint
 
 /**
  * Scroll position that keeps the centre of the view over the same board point
- * after the board changes size (toolbar zoom, which has no pointer to anchor to).
+ * after the board or viewport changes size, including a device rotation.
  * Rectangles are the board's offset box inside the scrollable viewport.
  */
-export function scrollKeepingViewCentre(previous: BoardRect, next: BoardRect, scroll: ViewportPoint, viewport: { width: number; height: number }): ViewportPoint {
+export function scrollKeepingViewCentre(
+  previous: BoardRect, next: BoardRect, scroll: ViewportPoint,
+  viewport: Pick<BoardRect, "width" | "height">, nextViewport = viewport,
+): ViewportPoint {
   if (!(previous.width > 0) || !(previous.height > 0)) return scroll;
   const u = Math.max(0, Math.min(1, (scroll.x + viewport.width / 2 - previous.left) / previous.width));
   const v = Math.max(0, Math.min(1, (scroll.y + viewport.height / 2 - previous.top) / previous.height));
   return {
-    x: next.left + u * next.width - viewport.width / 2,
-    y: next.top + v * next.height - viewport.height / 2
+    x: next.left + u * next.width - nextViewport.width / 2,
+    y: next.top + v * next.height - nextViewport.height / 2
+  };
+}
+
+type MapTap = { kind: "ping" | "calibration"; point: ViewportPoint };
+
+/**
+ * A second finger takes over the entire gesture. Ignore any remaining
+ * finger until all contacts lift, including the synthetic click on release.
+ * A later, independent tap starts a new gesture immediately.
+ */
+export function createMapTouches() {
+  const points = new Map<number, ViewportPoint>();
+  let shared = false;
+  let tap: { start: ViewportPoint; action: MapTap } | undefined;
+  let pinch: { zoom: number; distance: number; anchor: ZoomAnchor } | undefined;
+  return {
+    get shared() { return shared; },
+    ids: () => points.keys(),
+    begin(id: number, point: ViewportPoint) {
+      points.set(id, point);
+      shared = points.size > 1;
+      tap = pinch = undefined;
+    },
+    defer(id: number, action: MapTap) {
+      const start = points.get(id);
+      if (start && !shared) tap = { start, action };
+    },
+    move(id: number, point: ViewportPoint) {
+      if (!points.has(id)) return false;
+      points.set(id, point);
+      if (tap && pointerDistance(tap.start, point) > touchTapTolerancePx) tap = undefined;
+      return shared;
+    },
+    /** Read layout once per pair. Two near-coincident fingers have no safe baseline. */
+    sample(readBoard: () => BoardRect | undefined, zoom: number) {
+      if (points.size !== 2) return;
+      const [first, second] = points.values();
+      const distance = pointerDistance(first!, second!);
+      const middle = pointerMidpoint(first!, second!);
+      if (!pinch) {
+        if (distance <= touchTapTolerancePx) return;
+        const board = readBoard();
+        if (board) pinch = { zoom, distance, anchor: zoomAnchorAt(board, middle.x, middle.y) };
+        return;
+      }
+      return {
+        zoom: pinchZoom(pinch.zoom, pinch.distance, distance),
+        anchor: { ...pinch.anchor, clientX: middle.x, clientY: middle.y },
+      };
+    },
+    end(id: number, point: ViewportPoint, cancelled: boolean) {
+      if (!points.delete(id)) return;
+      const completed = tap;
+      tap = pinch = undefined;
+      if (!cancelled && completed && pointerDistance(completed.start, point) <= touchTapTolerancePx) return completed.action;
+    },
+    reset() {
+      points.clear();
+      shared = false;
+      tap = pinch = undefined;
+    },
   };
 }

@@ -6,6 +6,7 @@ import { ArrowRight, Check, Footprints, MapPinPlus, Undo2, X, Zap } from "lucide
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { scenePointFromClient } from "./board-geometry.js";
+import { touchTapTolerancePx } from "./map-viewport-gestures.js";
 import type { UndoBoardMove } from "./board-history.js";
 import { initialMovementBudget, movementSteps } from "./movement-controls.js";
 import { useRouteFeedback } from "./movement-feedback.js";
@@ -187,7 +188,11 @@ function Plan({ board, scene, token, actor, tokens, vision, combatActive, smallC
       <div className="movement-destination" id={id} ref={overlay} tabIndex={0} role="group" aria-label="Movement destination" aria-describedby={id + "-help"}
         onContextMenu={(event) => event.preventDefault()}
         onPointerDown={(event) => {
-          if (pan.current || busy) return;
+          if (busy) return;
+          if (pan.current) {
+            if (event.pointerType === "touch") pan.current.dragged = true;
+            return;
+          }
           const viewport = board.parentElement!;
           event.preventDefault();
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -197,7 +202,8 @@ function Plan({ board, scene, token, actor, tokens, vision, combatActive, smallC
           const press = pan.current;
           if (!press) { if (!selected && !busy && event.pointerType === "mouse") setHover(point(event)); return; }
           if (press.pointerId !== event.pointerId) return;
-          if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6) press.dragged = true;
+          const tolerance = event.pointerType === "touch" ? touchTapTolerancePx : 6;
+          if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > tolerance) press.dragged = true;
           if (press.dragged) board.parentElement!.scrollTo(press.left + press.x - event.clientX, press.top + press.y - event.clientY);
         }}
         onPointerUp={(event) => {

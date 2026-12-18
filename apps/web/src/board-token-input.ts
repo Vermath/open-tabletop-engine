@@ -8,6 +8,7 @@ import {
   type TokenGridScene, type TokenMovePersistenceChange, type TokenResizeHandle,
 } from "./board-token-geometry.js";
 import { errorMessage } from "./sheet-format.js";
+import { touchTapTolerancePx } from "./map-viewport-gestures.js";
 
 type TokenPointer = ReturnType<typeof createTokenPointer>;
 type Press = Pick<PointerEvent, "button" | "pointerId" | "clientX" | "clientY" | "shiftKey" | "metaKey" | "ctrlKey" | "stopPropagation" | "preventDefault"> & {
@@ -158,7 +159,7 @@ export function tokenInteractions(input: TokenInput) {
     // A tap can drift by several CSS pixels. At overview scale that can span
     // a whole cell. Once a drag starts, keep tracking even back at the origin.
     const tap = current.touchStart;
-    if (tap && Math.hypot(clientX - tap.x, clientY - tap.y) <= 7) return;
+    if (tap && Math.hypot(clientX - tap.x, clientY - tap.y) <= touchTapTolerancePx) return;
     const point = boardPoint(clientX, clientY);
     if (!point) return;
     const delta = boundedDelta(current.limits ?? movementLimits(props.scene, Object.values(current.origins)), {

@@ -73,7 +73,7 @@
   .map-layer-dock .map-zoom-control > .tool,
   .map-layer-dock .map-selection-status > .tool { min-height: 44px; min-width: 44px; }
   .map-layer-dock .map-atmosphere-button, .map-layer-dock .map-layer-dock-toggle { min-height: 44px; min-width: 44px; }
-  .scene-canvas-tools > .ghost-button { min-height: 44px; min-width: 44px; }
+  .map-play-surface > .scene-canvas-tools > .ghost-button { min-height: 44px; min-width: 44px; }
   .scene-board .annotation-drag-handle::before {
     content: "";
     position: absolute;

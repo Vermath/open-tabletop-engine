@@ -38,7 +38,7 @@ import { hasTokenDropData, readTokenDropData, type TokenDropPayload } from "./to
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { DynamicVisibilityMask } from "./scene-visibility-mask.js";
 import { useMapMemory } from "./scene-memory-view.js";
-import { anchorScrollDelta, exceedsPanThreshold, scrollKeepingViewCentre, pinchZoom, pointerDistance, pointerMidpoint, wheelEventZoomsMap, wheelZoomFactor, zoomAnchorAt, type ViewportPoint, type ZoomAnchor } from "./map-viewport-gestures.js";
+import { anchorScrollDelta, exceedsPanThreshold, scrollKeepingViewCentre, createMapTouches, wheelEventZoomsMap, wheelZoomFactor, zoomAnchorAt, type ViewportPoint, type ZoomAnchor } from "./map-viewport-gestures.js";
 import { TokenContextMenu, tokenContextMenuActions } from "./token-context-menu.js";
 import { DeferredPanel, LazyMovementPlanner } from "./deferred-panels.js";
 import { planningSeat } from "./movement-controls.js";
@@ -497,6 +497,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     let frame = 0;
     const updateViewportSize = () => {
       const next = { width: viewport.clientWidth, height: viewport.clientHeight };
+      if (!next.width || !next.height) return;
       setViewportSize((current) => (current.width === next.width && current.height === next.height ? current : next));
     };
     updateViewportSize();
@@ -543,8 +544,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const previousBoardLayoutRef = useRef<{ sceneId: string; zoom: number; left: number; top: number; width: number; height: number; scroll: ViewportPoint; viewport: SceneViewportSize } | null>(null);
   const onZoomByRef = useRef(props.onZoomBy);
   onZoomByRef.current = props.onZoomBy;
-  const touchPointsRef = useRef(new Map<number, ViewportPoint>());
-  const pinchRef = useRef<{ pointerIds: [number, number]; startDistance: number; startZoom: number; u: number; v: number } | null>(null);
+  const [touches] = useState(createMapTouches);
+  const pinchFrameRef = useRef<number | undefined>(undefined);
   const secondaryPanRef = useRef<{ pointerId: number; start: ViewportPoint; startScrollLeft: number; startScrollTop: number; moved: boolean; tokenId?: string } | null>(null);
 
   function applyZoomAnchor() {
@@ -566,7 +567,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     // later. Hold the anchor briefly so that follow-up layout keeps the point too.
     window.clearTimeout(zoomAnchorReleaseTimerRef.current);
     zoomAnchorReleaseTimerRef.current = window.setTimeout(() => {
-      if (!pinchRef.current) zoomAnchorRef.current = null;
+      zoomAnchorRef.current = null;
     }, zoomAnchorHoldMs);
     if (target === zoomRequestRef.current) {
       applyZoomAnchor();
@@ -588,18 +589,27 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     const board = boardRef.current;
     if (!viewport || !board) return;
     const previous = previousBoardLayoutRef.current;
+    const size = { width: viewport.clientWidth, height: viewport.clientHeight };
+    if (!size.width || !size.height) return;
     const layout = { left: board.offsetLeft, top: board.offsetTop, width: board.offsetWidth, height: board.offsetHeight };
-    if (zoomAnchorRef.current) {
+    if (previous && previous.sceneId !== props.scene.id) {
+      zoomAnchorRef.current = null;
+      skipTokenRecentreRef.current = false;
+    } else if (zoomAnchorRef.current) {
       applyZoomAnchor();
-    } else if (previous && previous.sceneId === props.scene.id && previous.zoom !== props.zoom && !selectedViewportToken) {
-      // Toolbar zoom has no pointer to anchor to: keep the centre of the view where it was.
-      // Reading the live offsets here is too late: layout already clamped them when the board shrank.
-      const scroll = scrollKeepingViewCentre(previous, layout, previous.scroll, previous.viewport);
-      viewport.scrollLeft = scroll.x;
-      viewport.scrollTop = scroll.y;
+    } else if (previous) {
+      // Use the previous scroll position. Layout may have clamped the live one
+      // already. Rotation changes the viewport centre as well as the board size.
+      const resized = previous.viewport.width !== size.width || previous.viewport.height !== size.height;
+      if (resized || (previous.zoom !== props.zoom && !selectedViewportToken)) {
+        const scroll = scrollKeepingViewCentre(previous, layout, previous.scroll, previous.viewport, size);
+        viewport.scrollLeft = scroll.x;
+        viewport.scrollTop = scroll.y;
+      }
     }
-    previousBoardLayoutRef.current = { sceneId: props.scene.id, zoom: props.zoom, ...layout, scroll: { x: viewport.scrollLeft, y: viewport.scrollTop }, viewport: { width: viewport.clientWidth, height: viewport.clientHeight } };
-  }, [boardDimensions.height, boardDimensions.width, props.zoom, props.scene.id]);
+    previousBoardLayoutRef.current = { sceneId: props.scene.id, zoom: props.zoom, ...layout,
+      scroll: { x: viewport.scrollLeft, y: viewport.scrollTop }, viewport: size };
+  }, [boardDimensions.height, boardDimensions.width, viewportSize.width, viewportSize.height, props.zoom, props.scene.id]);
 
   useEffect(() => {
     // React registers wheel listeners as passive, which cannot stop the page from scrolling or zooming.
@@ -638,30 +648,55 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     }
   }
 
-  // The viewport sees every pointer event first (capture phase), so a second
-  // finger or the right mouse button can take over from token and board gestures.
+  function clearMapTouches() {
+    if (pinchFrameRef.current !== undefined) window.cancelAnimationFrame(pinchFrameRef.current);
+    pinchFrameRef.current = undefined;
+    for (const id of touches.ids()) cancelSinglePointerGestures(id);
+    touches.reset();
+  }
+
+  useEffect(() => {
+    window.addEventListener("blur", clearMapTouches);
+    return () => {
+      window.removeEventListener("blur", clearMapTouches);
+      window.clearTimeout(zoomAnchorReleaseTimerRef.current);
+      if (pinchFrameRef.current !== undefined) window.cancelAnimationFrame(pinchFrameRef.current);
+    };
+  }, []);
+
+  function applyPinch() {
+    pinchFrameRef.current = undefined;
+    const change = touches.sample(() => boardRef.current?.getBoundingClientRect(), zoomPreciseRef.current);
+    if (change) requestZoom(change.zoom, change.anchor);
+  }
+
+  function placePing(point: VisionPoint) {
+    showLocalPing(point);
+    void mutationAction.runAction("Place ping", () => props.onAnnotationCreate("ping", [point]));
+  }
+
+  function guardPinchClick(event: React.MouseEvent<HTMLDivElement>) {
+    if (touches.shared && event.detail) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
+  // Run before individual board controls so a pinch always takes precedence.
   function handleViewportPointerDownCapture(event: ReactPointerEvent<HTMLDivElement>) {
-    if (props.tableSignals?.state().aim) return;
+    if (props.tableSignals?.state().aim) { clearMapTouches(); return; }
     if (event.pointerType === "touch") {
-      const touches = touchPointsRef.current;
-      touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      if (touches.size > 2) {
-        event.stopPropagation();
-        return;
-      }
-      if (touches.size < 2) return;
-      const board = boardRef.current;
-      const [[firstId, first], [secondId, second]] = [...touches.entries()] as [[number, ViewportPoint], [number, ViewportPoint]];
-      const startDistance = pointerDistance(first, second);
-      if (!board || startDistance <= 0) return;
-      cancelSinglePointerGestures(firstId);
-      cancelSinglePointerGestures(secondId);
-      const midpoint = pointerMidpoint(first, second);
-      const anchor = zoomAnchorAt(board.getBoundingClientRect(), midpoint.x, midpoint.y);
-      pinchRef.current = { pointerIds: [firstId, secondId], startDistance, startZoom: zoomPreciseRef.current, u: anchor.u, v: anchor.v };
+      if (event.isPrimary) clearMapTouches();
+      touches.begin(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (!touches.shared) return;
+      for (const id of touches.ids()) cancelSinglePointerGestures(id);
+      if (pinchFrameRef.current !== undefined) window.cancelAnimationFrame(pinchFrameRef.current);
+      applyPinch();
+      event.preventDefault();
       event.stopPropagation();
       return;
     }
+    if (touches.shared) clearMapTouches();
     if (event.button !== 2) return;
     const viewport = viewportRef.current;
     if (!viewport) return;
@@ -680,18 +715,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   function handleViewportPointerMoveCapture(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.pointerType === "touch") {
-      const touches = touchPointsRef.current;
-      if (!touches.has(event.pointerId)) return;
-      touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      const pinch = pinchRef.current;
-      if (!pinch || !pinch.pointerIds.includes(event.pointerId)) return;
-      const first = touches.get(pinch.pointerIds[0]);
-      const second = touches.get(pinch.pointerIds[1]);
-      if (first && second) {
-        // Anchoring the starting board point to the moving midpoint pans and zooms in one gesture.
-        const midpoint = pointerMidpoint(first, second);
-        requestZoom(pinchZoom(pinch.startZoom, pinch.startDistance, pointerDistance(first, second)), { u: pinch.u, v: pinch.v, clientX: midpoint.x, clientY: midpoint.y });
-      }
+      if (!touches.move(event.pointerId, { x: event.clientX, y: event.clientY })) return;
+      // Browsers report one move per finger. Paint the pair together.
+      pinchFrameRef.current ??= window.requestAnimationFrame(applyPinch);
       event.stopPropagation();
       return;
     }
@@ -712,11 +738,18 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   function handleViewportPointerEndCapture(event: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) {
     if (event.pointerType === "touch") {
-      touchPointsRef.current.delete(event.pointerId);
-      if (pinchRef.current?.pointerIds.includes(event.pointerId)) {
-        pinchRef.current = null;
-        zoomAnchorRef.current = null;
+      if (pinchFrameRef.current !== undefined) {
+        window.cancelAnimationFrame(pinchFrameRef.current);
+        if (!cancelled) applyPinch();
+        pinchFrameRef.current = undefined;
+      }
+      const tap = touches.end(event.pointerId, { x: event.clientX, y: event.clientY }, cancelled);
+      if (touches.shared) {
+        event.preventDefault();
         event.stopPropagation();
+      } else if (tap && !props.readOnly) {
+        if (tap.kind === "calibration" && calibrationActive) props.onCalibrationPoint?.(tap.point);
+        if (tap.kind === "ping" && props.annotationTool === "ping" && !calibrationActive) placePing(tap.point);
       }
       return;
     }
@@ -775,6 +808,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   });
 
   useLayoutEffect(() => {
+    clearMapTouches();
     tokenPointer.clear();
     pointerSelectedTokenRef.current = null;
   }, [tokenPointer, menuScope, props.activeTokenLayer, props.readOnly, props.visionPreviewLabel, props.canMoveToken,
@@ -793,7 +827,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   useEffect(() => scheduleTokenRecentre({
     selectedViewportToken: frame ? undefined : selectedViewportToken, tokenPointer, skipTokenRecentreRef, boardRef, viewportRef,
     scene: props.scene, renderedTokenFrame, clock: window,
-  }), [props.scene.height, props.scene.id, props.scene.width, props.zoom, selectedViewportToken]);
+  }), [props.scene.height, props.scene.id, props.scene.width, props.zoom, selectedViewportToken?.id,
+    selectedViewportToken?.x, selectedViewportToken?.y, selectedViewportToken?.width, selectedViewportToken?.height]);
 
   function boardPoint(clientX: number, clientY: number, options: { clamp?: boolean } = {}): VisionPoint | undefined {
     const rect = boardRef.current?.getBoundingClientRect();
@@ -1244,8 +1279,14 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       role="region"
       aria-label={`${props.scene.name} battle map viewport`}
       onScroll={(event) => {
-        if (previousBoardLayoutRef.current) previousBoardLayoutRef.current.scroll = { x: event.currentTarget.scrollLeft, y: event.currentTarget.scrollTop };
+        const previous = previousBoardLayoutRef.current;
+        const viewport = event.currentTarget;
+        if (previous && previous.viewport.width === viewport.clientWidth && previous.viewport.height === viewport.clientHeight) {
+          previous.scroll = { x: viewport.scrollLeft, y: viewport.scrollTop };
+        }
       }}
+      onClickCapture={guardPinchClick}
+      onDoubleClickCapture={guardPinchClick}
       onPointerDownCapture={handleViewportPointerDownCapture}
       onPointerMoveCapture={handleViewportPointerMoveCapture}
       onPointerUpCapture={(event) => handleViewportPointerEndCapture(event, false)}
@@ -1318,7 +1359,10 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         if (calibrationActive) {
           if (event.button === 0) {
             event.preventDefault();
-            props.onCalibrationPoint?.(point);
+            if (event.pointerType === "touch") {
+              event.currentTarget.setPointerCapture(event.pointerId);
+              touches.defer(event.pointerId, { kind: "calibration", point });
+            } else props.onCalibrationPoint?.(point);
           }
           return;
         }
@@ -1336,8 +1380,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         tokenPointer.clear();
         const first = { pointerId: event.pointerId, points: [point] };
         if (props.annotationTool === "ping") {
-          showLocalPing(point);
-          void mutationAction.runAction("Place ping", () => props.onAnnotationCreate("ping", [point]));
+          if (event.pointerType === "touch") touches.defer(event.pointerId, { kind: "ping", point });
+          else placePing(point);
         } else if (props.annotationTool) {
           stroke.update({ ...first, kind: props.annotationTool });
         } else if (props.fogBrushMode) {
