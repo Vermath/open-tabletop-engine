@@ -2,7 +2,7 @@ import type { Actor, DeclarativeActorSheet, Item, PermissionName, RollableTable,
 import { Backpack, BookOpen, Columns3, Map, MessageCircle, Pencil, Plus, Scan } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { actorActionOptions, itemDisplayLabel } from "./actor-sheet-data.js";
-import { actorActionTargetLabel, scopedActorActionTargetIds } from "./action-preview-state.js";
+import { actorActionTargets } from "./action-preview-state.js";
 import { hotbarRolls, useHotbarSheets } from "./hotbar-actor-sheets.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
 import {
@@ -261,15 +261,16 @@ export function PersonalHotbar(props: Props) {
 function HotbarTargetChoice(props: { actorId: string; action: string; sceneId: string; actors: Actor[]; tokens: Token[]; onCancel(): void; onChoose(id: string): void }) {
   const [target, setTarget] = useState("");
   const dialog = useModalAccessibility<HTMLDivElement>(props.onCancel);
-  const ids = scopedActorActionTargetIds({ actorIds: props.actors.map((actor) => actor.id), tokens: props.tokens, sourceActorId: props.actorId, sceneId: props.sceneId });
-  const actors = props.actors.filter((actor) => ids.includes(actor.id));
+  const { actors, labels, byId } = actorActionTargets({
+    actors: props.actors, tokens: props.tokens, sourceActorId: props.actorId, sceneId: props.sceneId
+  });
   return <div className="modal-backdrop"><div className="modal-dialog hotbar-editor" role="dialog" aria-modal="true" aria-label={`Target for ${props.action}`} ref={dialog}>
     <h2>{props.action}</h2>
     <label>Target<select value={target} onChange={(event) => setTarget(event.target.value)}>
       <option value="">Roll without a target</option>
-      {actors.map((actor) => <option key={actor.id} value={actor.id}>{actorActionTargetLabel(actor, actors)}</option>)}
+      {actors.map((actor) => <option key={actor.id} value={actor.id}>{labels[actor.id]}</option>)}
     </select></label>
-    <div className="button-row"><button className="primary-button" type="button" disabled={Boolean(target && !ids.includes(target))} onClick={() => props.onChoose(target)}>Use action</button>
+    <div className="button-row"><button className="primary-button" type="button" disabled={Boolean(target && !byId.has(target))} onClick={() => props.onChoose(target)}>Use action</button>
       <button className="ghost-button" type="button" onClick={props.onCancel}>Cancel</button></div>
   </div></div>;
 }

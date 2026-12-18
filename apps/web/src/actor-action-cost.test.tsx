@@ -6,7 +6,7 @@ import { actionPreviewContinuationTickets, createActionPreviewFingerprint } from
 import { actorActionRequest, unspentRollRequiresPreparation } from "./actor-action-review.js";
 import { ActorActionCost } from "./actor-action-cost.js";
 import { actorActionResourcePlan, type ActorResourcePlan } from "./actor-action-resources.js";
-import { actorActionDiceFormula, actorActionOptions, actorCoreStatistics } from "./actor-sheet-data.js";
+import { actorActionDiceFormula, actorActionOptions, actorCoreStatistics, actorSheetItems } from "./actor-sheet-data.js";
 import { actionRollDisplay, sourcedD20Description } from "./actor-roll-mode.js";
 import { CoreStatisticsSection } from "./actor-panel.js";
 
@@ -128,6 +128,38 @@ describe("actor sheet casting costs", () => {
     const selected = actorActionResourcePlan(wizard, items, preparedId, true, "ritual", undefined, quick);
     expect(selected.input).toEqual({ ritualCast: true });
     expect(actorActionRequest(id, timestamp, { consumeResources: true, ...selected.input }, "public")).toMatchObject({ ritualCast: true });
+  });
+
+  it("keeps a Wizard spell when its second, High Elf grant unlocks later", () => {
+    const id = "detect-magic";
+    const rollId = "spell-" + id + "-effect";
+    const wizard = { ...actor, data: { ...actor.data, class: "Wizard", level: 1,
+      spellcasting: { spellbookSpells: [id], preparedSpells: [id] } } };
+    const detect = spell(id, {
+      classSpell: true, speciesSpell: true, alwaysPrepared: true, inSpellbook: true, compendiumId: id,
+      spellSources: [{ kind: "class", className: "Wizard", selectedAtLevel: 1 }, { kind: "species", speciesId: "elf" }],
+      speciesSpellResource: "elfLineageLevel3", freeCastResource: "elfLineageLevel3", minimumCharacterLevel: 3
+    });
+    const sheet = dnd5eSrdSheet(wizard, [detect]);
+    const view = actorSheetItems(wizard, [detect], sheet.spells);
+    const quick = sheet.quickRolls.find((roll) => roll.id === rollId);
+    expect(actorActionOptions(wizard, view, sheet.quickRolls).map((option) => option.rollId)).toContain(rollId);
+    const plan = actorActionResourcePlan(wizard, view, rollId, true, undefined, undefined, quick);
+    expect(plan.input).toEqual({ spellSlotLevel: 1 });
+    expect(render(plan)).toContain("Spellbook ritual");
+    expect(render(plan)).not.toContain('value="feature"');
+    const later = { ...wizard, data: { ...wizard.data, level: 3 } };
+    const laterSheet = dnd5eSrdSheet(later, [detect]);
+    const laterView = actorSheetItems(later, [detect], laterSheet.spells);
+    expect(render(actorActionResourcePlan(later, laterView, rollId, true, undefined, undefined, quick))).toContain('value="feature"');
+    expect(detect.data).toMatchObject({ alwaysPrepared: true, minimumCharacterLevel: 3, speciesSpellResource: "elfLineageLevel3" });
+    const newer = { ...detect, updatedAt: "2026-07-17T11:00:00.000Z" };
+    expect(actorSheetItems(wizard, [newer], sheet.spells)[0]).toBe(newer);
+    const unprepared = { ...wizard, data: { ...wizard.data, spellcasting: { spellbookSpells: [id], preparedSpells: [] } } };
+    const book = dnd5eSrdSheet(unprepared, [detect]);
+    expect(actorActionResourcePlan(unprepared, book.spells, rollId, true, undefined, undefined, quick).input).toEqual({ ritualCast: true });
+    const onlyElf = { ...detect, data: { ...detect.data, classSpell: false, spellSources: [{ kind: "species" }] } };
+    expect(dnd5eSrdSheet(wizard, [onlyElf]).quickRolls.some((roll) => roll.id === rollId)).toBe(false);
   });
 
   it("uses only the chosen follow-up allowance, binding the committed level even if that slot is now empty", () => {

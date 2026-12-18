@@ -68,6 +68,7 @@ export interface ActionPreviewContinuationTicket extends ActionPreviewContinuati
 
 export interface ActorActionDraftScope {
   campaignId: string;
+  currentUserId?: string;
   actorId: string;
   sceneId?: string;
   combatId?: string;
@@ -80,9 +81,12 @@ export interface ActorActionDraftState {
   consumeResources: boolean;
 }
 
-export interface ActorActionTargetToken {
+interface TargetToken {
+  id: string;
+  name: string;
   actorId?: string;
   sceneId: string;
+  targetedByUserIds?: readonly string[];
 }
 
 /**
@@ -90,7 +94,7 @@ export interface ActorActionTargetToken {
  * combat. A new scope must never inherit a destructive target or effect toggle.
  */
 export function actorActionDraftScopeKey(scope: ActorActionDraftScope): string {
-  return [scope.campaignId, scope.actorId, scope.sceneId ?? "no-scene", scope.combatId ?? "no-combat"].join(":");
+  return JSON.stringify([scope.campaignId, scope.currentUserId, scope.actorId, scope.sceneId, scope.combatId]);
 }
 
 export function initialActorActionDraft(scopeKey: string, actorId: string): ActorActionDraftState {
@@ -108,28 +112,55 @@ export function actorActionDraftForScope(state: ActorActionDraftState, scopeKey:
  * actor is valid. This prevents actors left on old maps from leaking into a new
  * encounter's target picker.
  */
-export function scopedActorActionTargetIds(input: {
-  actorIds: ReadonlyArray<string>;
-  tokens: ReadonlyArray<ActorActionTargetToken>;
+export function actorActionTargets<A extends { id: string; name: string }, T extends TargetToken>(input: {
+  actors: readonly A[];
+  tokens: readonly T[];
   sourceActorId: string;
   sceneId?: string;
+  sceneName?: string;
+  sourceTokenId?: string;
+  currentUserId?: string;
   combatActorIds?: ReadonlyArray<string>;
-}): string[] {
-  const allowed = new Set<string>([input.sourceActorId]);
+}) {
+  const firstToken = new Map<string, T>();
+  const marked = new Map<string, T>();
   if (input.sceneId) {
     for (const token of input.tokens) {
-      if (token.sceneId === input.sceneId && token.actorId) allowed.add(token.actorId);
+      if (token.sceneId !== input.sceneId || !token.actorId) continue;
+      if (!firstToken.has(token.actorId)) firstToken.set(token.actorId, token);
+      if (!marked.has(token.actorId) && (token.id === input.sourceTokenId ||
+          (input.currentUserId && token.targetedByUserIds?.includes(input.currentUserId)))) marked.set(token.actorId, token);
     }
-  } else if (input.combatActorIds?.length) {
-    for (const actorId of input.combatActorIds) allowed.add(actorId);
   }
-  return input.actorIds.filter((actorId) => allowed.has(actorId));
-}
+  const inCombat = new Set(input.sceneId ? [] : input.combatActorIds);
+  const actors = input.actors.filter(({ id }) => id === input.sourceActorId || firstToken.has(id) || inCombat.has(id));
+  const byId = new Map(actors.map((actor) => [actor.id, actor]));
+  const shortcuts: { actor: A; token: T }[] = [];
+  for (const [id, token] of marked) {
+    const actor = byId.get(id);
+    if (actor) shortcuts.push({ actor, token });
+  }
 
-export function actorActionTargetLabel(actor: { id: string; name: string }, actors: ReadonlyArray<{ id: string; name: string }>, context?: string): string {
-  const normalizedName = actor.name.trim().toLocaleLowerCase();
-  const duplicateName = actors.some((candidate) => candidate.id !== actor.id && candidate.name.trim().toLocaleLowerCase() === normalizedName);
-  return duplicateName ? `${actor.name} (${context?.trim() || actor.id})` : actor.name;
+  // Count only names in this seat's eligible set. A matching actor on another map
+  // must never change a label. Repeated aliases also need distinct target labels.
+  const names = new Map<string, number>();
+  const aliases = new Map<string, number>();
+  const rows = actors.map(({ id, name }) => {
+    const token = firstToken.get(id);
+    const key = name.trim().toLocaleLowerCase();
+    const alias = token && token.name !== name ? token.name.trim() : "";
+    const aliasKey = alias.toLocaleLowerCase();
+    names.set(key, (names.get(key) ?? 0) + 1);
+    if (alias) aliases.set(aliasKey, (aliases.get(aliasKey) ?? 0) + 1);
+    return { id, name, key, token, alias, aliasKey };
+  });
+  const labels = Object.fromEntries(rows.map(({ id, name, key, token, alias, aliasKey }): [string, string] => {
+    if (names.get(key) === 1) return [id, name];
+    const context = alias && aliases.get(aliasKey) === 1 ? alias
+      : [alias || input.sceneName, token?.id ?? id].filter(Boolean).join(" / ");
+    return [id, `${name} (${context})`];
+  }));
+  return { actors, byId, shortcuts, labels, firstToken };
 }
 
 export function createActionPreviewFingerprint(input: ActionPreviewFingerprintInput): string {

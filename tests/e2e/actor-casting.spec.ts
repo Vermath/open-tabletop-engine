@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
+import { expect, type APIRequestContext, type Page, type Request, type TestInfo } from "@playwright/test";
 import type { Actor, Scene, Token } from "../../packages/core/src/types.js";
 import { openTable, test } from "./active-scene-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
@@ -71,9 +71,18 @@ async function withCaster(page: Page, request: APIRequestContext, scene: Scene, 
       actorId: actor.id, name: actor.name, x: 300, y: 250, width: 50, height: 50, expectedUpdatedAt: (await current.json()).updatedAt
     });
     const map = await openTable(page, scene.name, true);
+    const hiddenRolls: string[] = [];
+    const countRoll = (request: Request) => {
+      if (request.method() === "POST" && request.url().endsWith(route.slice(tableApi.length) + "/roll")) hiddenRolls.push(request.postDataJSON().rollId);
+    };
+    page.on("request", countRoll);
     await selectInspectorPanel(page, "Actors");
     await map.locator('[data-token-id="' + token.id + '"]').click();
     await expect(panel(page).getByRole("heading", { name: actor.name, exact: true })).toBeVisible();
+    await expect(panel(page).getByRole("group", { name: "Core statistics and rolls" })).toBeVisible({ timeout: 15_000 });
+    await expect(panel(page).locator('[aria-label="Action target actor"]')).toHaveCount(0);
+    page.off("request", countRoll);
+    expect(hiddenRolls, "Stats must not preview actions behind a closed disclosure").toEqual([]);
     await panel(page).getByRole("tab", { name: "Actions", exact: true }).click();
     await run(read, route);
   } finally {
@@ -144,6 +153,7 @@ test("a wizard can review an unprepared spellbook ritual and distinguish it from
     await choose(page).selectOption({ label: "Detect Magic Effect" });
     const resource = preview(page).getByLabel("Spell slot or feature");
     await expect(resource).toHaveValue("1");
+    await expect(resource.locator('option[value="feature"]')).toHaveCount(0);
     await resource.selectOption("ritual");
     await expect(preview(page)).toContainText("Ritual casting takes 10 extra minutes");
     await choose(page).selectOption({ label: "Alarm Effect" });

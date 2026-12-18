@@ -16,7 +16,7 @@ import {
   type Dnd5eSrdDamageResolution,
   type Dnd5eSrdSubclassOption
 } from "./dnd-rules-completion.js";
-import { dnd5eSrdWizardRitualSpellAvailable } from "./dnd-spell-preparation.js";
+import { dnd5eSrdCurrentSpellGrant, dnd5eSrdWizardRitualSpellAvailable } from "./dnd-spell-preparation.js";
 import { dnd5eSrdCastingProblem, dnd5eSrdCastingRolls, dnd5eSrdWarlockPactMagicSlotLevel } from "./dnd-casting.js";
 import { applyDnd5eSrdDeathSaveRoll, dnd5eSrdDeathSaveChatSuffix, type Dnd5eSrdDeathSaveSummary } from "./dnd-combat-progression.js";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel, dnd5eSrdClassLevel, type Dnd5eSrdClassLevel } from "./dnd-class-levels.js";
@@ -2135,6 +2135,7 @@ function dnd5eSrdActionAvailableItems(actor: Actor, items: Item[]): Item[] {
   const level = dnd5eSrdCharacterLevel(actor);
   const attunement = dnd5eSrdAttunementStateForData(actor.data);
   return items
+    .map((item) => dnd5eSrdCurrentSpellGrant(actor, item))
     .filter((item) => {
       if (!itemBelongsToActor(actor, item) || item.campaignId !== actor.campaignId || item.systemId !== actor.systemId) return false;
       if (dnd5eSrdItemRequiresAttunement(item) && !attunement.activeAttunedItemIds.includes(item.id)) return false;
@@ -9339,6 +9340,7 @@ export function genericFantasySheet(actor: Actor, items: Item[] = []): GenericFa
 }
 
 export function dnd5eSrdSheet(actor: Actor, items: Item[] = []): GenericFantasySheet {
+  items = items.map((item) => dnd5eSrdCurrentSpellGrant(actor, item));
   const armorClassDetails = dnd5eSrdArmorClass(actor, items);
   const armorClassData = dnd5eSrdArmorClassSheetData(actor, armorClassDetails);
   const speedDetails = dnd5eSrdSpeed(actor, items);
@@ -9908,9 +9910,7 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     if (storedDamageType) metadata.damageType = storedDamageType;
   }
   let blocked = dnd5eSrdCastingProblem(input.actor, requestedItem, input.roll.id, options) ?? (
-    requestedItem?.type === "spell" && recordValue(requestedItem.data).prepared === false && !options.ritualCast
-    ? { code: "spell_not_prepared", reason: `${requestedItem.name} must be prepared or explicitly cast as an eligible Wizard ritual before its actions can be used.` }
-    : requestedItem && dnd5eSrdItemRequiresAttunement(requestedItem) && !dnd5eSrdItemModifiersAreActive(input.actor, requestedItem)
+    requestedItem && dnd5eSrdItemRequiresAttunement(requestedItem) && !dnd5eSrdItemModifiersAreActive(input.actor, requestedItem)
     ? { code: "attunement_required", reason: `${requestedItem.name} requires active attunement before its actions can be used.` }
     : options.ignoreSourceActionRestrictions
     ? undefined
@@ -11607,9 +11607,6 @@ export function useDnd5eSrdAction(actor: Actor, items: Item[] = [], rollId: stri
   }
   const castingProblem = dnd5eSrdCastingProblem(actor, requestedItem, rollId, options);
   if (castingProblem) throw new Error(castingProblem.reason);
-  if (requestedItem?.type === "spell" && recordValue(requestedItem.data).prepared === false && !options.ritualCast) {
-    throw new Error(`${requestedItem.name} must be prepared or explicitly cast as an eligible Wizard ritual before its actions can be used`);
-  }
   if (requestedItem && dnd5eSrdItemRequiresAttunement(requestedItem) && !dnd5eSrdItemModifiersAreActive(actor, requestedItem)) {
     throw new Error(`${requestedItem.name} requires active attunement before its actions can be used`);
   }

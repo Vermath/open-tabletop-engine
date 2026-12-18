@@ -1,6 +1,6 @@
 import type { Actor, Item } from "@open-tabletop/api-contracts";
 import { dnd5eSrdActorClassLevels, dnd5eSrdCharacterLevel } from "./dnd-class-levels.js";
-import { dnd5eSrdWizardRitualSpellAvailable } from "./dnd-spell-preparation.js";
+import { dnd5eSrdCurrentSpellGrant, dnd5eSrdWizardRitualSpellAvailable } from "./dnd-spell-preparation.js";
 import type { QuickRoll, SystemActionUseOptions } from "./index.js";
 
 export function dnd5eSrdWarlockPactMagicSlotLevel(level: number): number {
@@ -68,6 +68,19 @@ export function dnd5eSrdCastingProblem(actor: Actor, item: Item | undefined, rol
   const invalid = (reason: string) => ({ code: "casting_choice_invalid", reason });
   const error = dnd5eSrdCastingRequestError(options);
   if (error) return invalid(error);
+  if (item?.type === "spell") {
+    const current = dnd5eSrdCurrentSpellGrant(actor, item);
+    if (typeof current.data.minimumCharacterLevel === "number" && current.data.minimumCharacterLevel > dnd5eSrdCharacterLevel(actor)) {
+      return invalid(item.name + " is not available at this character level.");
+    }
+    if (options.useFreeResource && item.data.speciesSpellResource && !current.data.speciesSpellResource && !current.data.freeCastResource) {
+      return invalid(item.name + " has no free lineage cast at this character level.");
+    }
+    if (current.data.prepared === false && !options.ritualCast) {
+      return { code: "spell_not_prepared", reason: item.name + " must be prepared or explicitly cast as an eligible Wizard ritual before its actions can be used." };
+    }
+    item = current;
+  }
   if (!options.ritualCast && !options.usePactSlot) return;
   if (!validSpell(actor, item) || !["attack", "damage", "secondary-damage", "effect", "healing"].some((suffix) => rollId === "spell-" + item.id + "-" + suffix)) {
     return invalid("Choose a leveled spell available to this character.");

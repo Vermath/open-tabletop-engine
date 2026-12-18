@@ -5,6 +5,7 @@ import type {
   Dnd5eSrdSpellPreparationTiming,
   Item
 } from "@open-tabletop/api-contracts";
+import { dnd5eSrdCharacterLevel } from "./dnd-class-levels.js";
 
 interface SpellPreparationInput {
   selectedSpellIds: string[];
@@ -283,6 +284,33 @@ function eligibilityForSpell(
   return { item, candidates: result.candidates, assignedClass };
 }
 
+/** A merged item can be prepared by a class before its lineage grants a free
+ * cast. Project just the active grant, preserving the stored item for later levels. */
+export function dnd5eSrdCurrentSpellGrant(actor: Actor, item: Item): Item {
+  if (item.type !== "spell" || item.data.classSpell !== true || item.data.speciesSpell !== true ||
+      item.actorId !== actor.id || item.campaignId !== actor.campaignId || item.systemId !== actor.systemId) return item;
+  const minimum = positiveInteger(item.data.minimumCharacterLevel);
+  const speciesResource = normalizedString(item.data.speciesSpellResource);
+  if (!minimum || !speciesResource) return item;
+  if (dnd5eSrdCharacterLevel(actor) >= minimum) {
+    return item.data.alwaysPrepared === true && item.data.prepared === false
+      ? { ...item, data: { ...item.data, prepared: true } } : item;
+  }
+  const entryId = compendiumEntryId(item);
+  const prepared = recordValue(actor.data.spellcasting).preparedSpells;
+  if (!entryId || !Array.isArray(prepared) || !candidateClasses(item, actorSpellcastingClasses(actor), spellbookIds(actor)).candidates.length) return item;
+  const data: Record<string, unknown> = { ...item.data, alwaysPrepared: false, prepared: item.data.prepared !== false && prepared.includes(entryId) };
+  delete data.minimumCharacterLevel;
+  delete data.speciesSpellResource;
+  delete data.speciesSpellResourceLabel;
+  if (data.freeCastResource === speciesResource) {
+    delete data.freeCastResource;
+    delete data.freeCastResourceLabel;
+  }
+  if (Array.isArray(data.freeCastResources)) data.freeCastResources = data.freeCastResources.filter((key) => key !== speciesResource);
+  return { ...item, data };
+}
+
 /** True when Wizard Ritual Adept can cast this actor-owned spell without preparing it. */
 export function dnd5eSrdWizardRitualSpellAvailable(actor: Actor, item: Item): boolean {
   if (
@@ -352,7 +380,7 @@ export function previewDnd5eSrdSpellPreparation(
     item.campaignId === actor.campaignId &&
     item.systemId === actor.systemId &&
     item.type === "spell"
-  );
+  ).map((item) => dnd5eSrdCurrentSpellGrant(actor, item));
   const ownedSpellById = new Map(ownedSpells.map((item) => [item.id, item]));
   const alwaysPrepared = ownedSpells.filter((item) => item.data.alwaysPrepared === true);
   const alwaysPreparedSpellIds = alwaysPrepared.map((item) => item.id).sort();

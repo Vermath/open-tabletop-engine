@@ -9503,16 +9503,19 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const plan = previewDnd5eSrdSpellPreparation(actor, spellItems, { selectedSpellIds: storedPreview.selectedSpellIds as string[], timing: storedPreview.timing });
     if (plan.status !== "ready") return conflict(reply, "Spell preparation is no longer rules-ready; preview the changes again");
 
-    const beforePreparedSpells = spellItems
-      .filter((item) => item.data.prepared === true && item.data.alwaysPrepared !== true)
-      .map((item) => item.id)
-      .sort();
+    // The active class list can differ from a stored future lineage grant.
+    const previous = new Set(plan.selectedSpellIds);
+    for (const change of plan.changes) {
+      if (change.fromPrepared) previous.add(change.itemId);
+      else previous.delete(change.itemId);
+    }
+    const beforePreparedSpells = [...previous].sort();
     const changedAt = nextRevisionTimestamp([actor.updatedAt, ...spellItems.map((item) => item.updatedAt)].sort().at(-1) ?? actor.updatedAt);
     const changeByItemId = new Map(plan.changes.map((change) => [change.itemId, change]));
     for (const item of spellItems) {
       const change = changeByItemId.get(item.id);
       if (!change) continue;
-      item.data = { ...structuredClone(item.data), prepared: change.toPrepared };
+      item.data = { ...structuredClone(item.data), prepared: item.data.alwaysPrepared === true || change.toPrepared };
       item.updatedAt = changedAt;
     }
     const selectedCompendiumIds = plan.selectedSpellIds.flatMap((itemId) => {

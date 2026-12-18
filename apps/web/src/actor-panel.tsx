@@ -1,7 +1,7 @@
 import type { Actor, Combat, DeclarativeActorSheet as DeclarativeSheet, Item, MapAsset, Scene, Token, TokenLayer } from "@open-tabletop/core";
 import type { Dnd5eSrdSpellPreparationMutationResult } from "@open-tabletop/core";
 import { Boxes, Check, ChevronRight, ChevronUp, Crosshair, Dices, Eraser, Eye, FileText, Grip, Hand, LockKeyhole, MapPin, PencilLine, Pentagon, Plus, Shield, Swords, Timer, Upload, Users, WandSparkles, X, Zap } from "lucide-react";
-import { useEffect, useReducer, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, type ComponentProps } from "react";
 import { apiGet, apiPost, type Snapshot } from "./api.js";
 import { isAdversaryActor } from "./actor-rails.js";
 import { isVaultDemoActor, vaultDemoChecks } from "./ember-vault-actors.js";
@@ -20,7 +20,7 @@ import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween } from "./t
 import { CalculationExplanationPanel } from "./calculation-explanation-panel.js";
 import { LazyDndInventoryCommercePanel } from "./deferred-panels.js";
 import { tokenCenter, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, tokenLayers } from "./scene-canvas.js";
-import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConcentrationLabel, actorConditionLabels, actorCoreStatistics, actorRageStatus, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, formatActorConditions, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, parseActorConditions, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type ActorCoreStatistics, type ActorSheetQuickRoll, type RulesCompendiumEntry } from "./actor-sheet-data.js";
+import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConcentrationLabel, actorConditionLabels, actorCoreStatistics, actorRageStatus, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, actorSheetItems, formatActorConditions, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, parseActorConditions, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type ActorCoreStatistics, type ActorSheetQuickRoll, type RulesCompendiumEntry } from "./actor-sheet-data.js";
 import { clampNumber, formatGp, formatNumber, numericValue, titleCaseLabel } from "./sheet-format.js";
 import { TokenSightEditor } from "./token-sight-editor.js";
 import type { TokenVisionPatch } from "./token-sight.js";
@@ -35,7 +35,7 @@ import { actorActionPreviewRequiresInput, type ActorActionResolutionPreview } fr
 import { actorActionResourcePlan, type ActorResourceDraft } from "./actor-action-resources.js";
 import { ActorActionCost } from "./actor-action-cost.js";
 import { actionRollDisplay, sourcedD20Description, StatisticRollButton, StatisticRollReason } from "./actor-roll-mode.js";
-import { actionPreviewContinuationMetadata, actionPreviewContinuationSelection, actionPreviewContinuationTickets, actorActionDraftForScope, actorActionDraftScopeKey, actorActionTargetLabel, actionPreviewForFingerprint, actionPreviewIsReady, actionPreviewStatusMessage, createActionPreviewFingerprint, initialActorActionDraft, initialActionPreviewState, reduceActionPreviewState, scopedActorActionTargetIds, type ActionPreviewContinuationTicket } from "./action-preview-state.js";
+import { actionPreviewContinuationMetadata, actionPreviewContinuationSelection, actionPreviewContinuationTickets, actorActionDraftForScope, actorActionDraftScopeKey, actorActionTargets, actionPreviewForFingerprint, actionPreviewIsReady, actionPreviewStatusMessage, createActionPreviewFingerprint, initialActorActionDraft, initialActionPreviewState, reduceActionPreviewState, type ActionPreviewContinuationTicket } from "./action-preview-state.js";
 import { ActionPreviewCommitButton, ActionPreviewUseButton } from "./action-preview-binding.js";
 import { TokenStatusEditor } from "./token-status-editor.js";
 import { lampAccess, type TokenLampProps } from "./token-lamp-access.js";
@@ -46,7 +46,7 @@ import { combatTurnCombatant } from "./combat-panel.js";
 import { DeclarativeActorSheet } from "./declarative-actor-sheet.js";
 import type { ActorActionCommitOptions } from "./workspace-types.js";
 
-type ActorSheetResponse = DeclarativeSheet | { kind?: undefined; actorUpdatedAt?: string; quickRolls?: ActorSheetQuickRoll[]; data?: Record<string, unknown> };
+type ActorSheetResponse = DeclarativeSheet | { kind?: undefined; actorUpdatedAt?: string; quickRolls?: ActorSheetQuickRoll[]; spells?: Item[]; data?: Record<string, unknown> };
 const bundledActorSheetSystems = new Set(["dnd-5e-srd", "generic-fantasy", "stellar-frontiers", "mystic-noir"]);
 
 type RulesSaveOutcome = "success" | "failure";
@@ -250,31 +250,25 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
     ? { actorId: demoActor.id, stats: actorCoreStatistics({ data: demoActor.data, quickRolls: demoChecks }, { actorType: demoActor.type }) }
     : boundSheet?.statistics;
   const standardSheet = Boolean(props.actor && bundledActorSheetSystems.has(props.actor.systemId) && currentSheet?.kind !== "declarative-v1");
-  const actionDraftScopeKey = actorActionDraftScopeKey({ campaignId: props.campaignId, actorId: props.actor?.id ?? "", sceneId: props.scene?.id, combatId: props.combat?.id });
+  const [actorDetailsOpen, setActorDetailsOpen] = useState(false);
+  const [fullSheetOpen, setFullSheetOpen] = useState(false);
+  const showActionControls = standardSheet && (sheetView === "actions" || actorDetailsOpen);
+  const showActionList = showActionControls || (standardSheet && fullSheetOpen);
+  const actionDraftScopeKey = actorActionDraftScopeKey({ campaignId: props.campaignId, currentUserId: props.currentUserId, actorId: props.actor?.id ?? "", sceneId: props.scene?.id, combatId: props.combat?.id });
   const [storedActionDraft, setStoredActionDraft] = useState(() => initialActorActionDraft(actionDraftScopeKey, props.actor?.id ?? ""));
   const actionDraft = actorActionDraftForScope(storedActionDraft, actionDraftScopeKey, props.actor?.id ?? "");
   const actionApplyEffect = actionDraft.applyEffect;
   const actionConsumeResources = actionDraft.consumeResources;
-  const scopedActionTargetIds = scopedActorActionTargetIds({
-    actorIds: props.actors.map((actor) => actor.id),
-    tokens: props.tokens,
-    sourceActorId: props.actor?.id ?? "",
-    sceneId: props.scene?.id,
-    combatActorIds: props.combat?.combatants.map((combatant) => combatant.actorId).filter((actorId): actorId is string => Boolean(actorId))
-  });
-  const scopedActionTargetIdSet = new Set(scopedActionTargetIds);
-  const actionTargetActors = props.actors.filter((actor) => scopedActionTargetIdSet.has(actor.id));
-  const actionTargetSceneId = props.scene?.id ?? props.token?.sceneId;
-  const actionTargetSceneTokens = actionTargetSceneId ? props.tokens.filter((token) => token.sceneId === actionTargetSceneId) : [];
-  const actionTargetNameOverrides = Object.fromEntries(actionTargetActors.map((actor) => {
-    const token = actionTargetSceneTokens.find((candidate) => candidate.actorId === actor.id);
-    const tokenContext = token && token.name !== actor.name
-      ? token.name
-      : [props.scene?.name, token?.id].filter(Boolean).join(" / ");
-    return [actor.id, actorActionTargetLabel(actor, actionTargetActors, tokenContext)];
-  }));
+  const targets = useMemo(() => actorActionTargets({
+    actors: showActionList ? props.actors : [], tokens: showActionList ? props.tokens : [],
+    sourceActorId: props.actor?.id ?? "", sourceTokenId: props.token?.id, currentUserId: props.currentUserId,
+    sceneId: props.scene?.id, sceneName: props.scene?.name,
+    combatActorIds: !props.scene && showActionList
+      ? props.combat?.combatants.flatMap(({ actorId }) => actorId ? [actorId] : []) : undefined
+  }), [showActionList, props.actors, props.tokens, props.actor?.id, props.token?.id, props.currentUserId, props.scene?.id, props.scene?.name, props.combat?.combatants]);
+  const { actors: actionTargetActors, labels: actionTargetNameOverrides, shortcuts: tokenActionTargetOptions } = targets;
   const actionTargetDisplayLabel = (actor: Actor): string => actionTargetNameOverrides[actor.id] ?? actor.name;
-  const actionTargetActorId = actionTargetActors.some((actor) => actor.id === actionDraft.targetActorId)
+  const actionTargetActorId = !showActionList || targets.byId.has(actionDraft.targetActorId)
     ? actionDraft.targetActorId
     : props.actor?.id ?? "";
   const [actionPreviewRollId, setActionPreviewRollId] = useState("");
@@ -294,7 +288,6 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
   const [targetAreaHeight, setTargetAreaHeight] = useState("800");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [actorDeleteDialogOpen, setActorDeleteDialogOpen] = useState(false);
-  const [fullSheetOpen, setFullSheetOpen] = useState(false);
   const [rulesTraceOpen, setRulesTraceOpen] = useState(false);
   const deleteConfirmRef = useRef<HTMLButtonElement | null>(null);
   const actorDeleteConfirmRef = useRef<HTMLButtonElement | null>(null);
@@ -303,21 +296,24 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
   const sheetPanel = useMovablePanel(initialActorSheetPanelPosition, initialActorSheetPanelSize, { minWidth: 380, minHeight: 360 });
   const deleteDialogRef = useModalAccessibility<HTMLDivElement>(() => setDeleteDialogOpen(false), { enabled: deleteDialogOpen, initialFocusRef: deleteConfirmRef });
   const actorDeleteDialogRef = useModalAccessibility<HTMLDivElement>(() => setActorDeleteDialogOpen(false), { enabled: actorDeleteDialogOpen, initialFocusRef: actorDeleteConfirmRef });
-  const previewActorItems = props.actor ? props.items.filter((item) => item.actorId === props.actor?.id) : [];
+  const sheetSpells = currentSheet?.kind === undefined ? currentSheet?.spells : undefined;
+  const sheetItems = useMemo(() => actorSheetItems(props.actor, props.items, sheetSpells), [props.actor, props.items, sheetSpells]);
+  const previewActorItems = useMemo(() => props.actor ? sheetItems.filter((item) => item.actorId === props.actor?.id) : [], [sheetItems, props.actor?.id]);
   const actorQuickRolls = currentSheet?.kind === undefined ? currentSheet?.quickRolls : undefined;
-  const previewActionOptions = props.actor && standardSheet ? actorActionOptions(props.actor, previewActorItems, actorQuickRolls) : [];
+  const previewActionOptions = useMemo(() => props.actor && showActionList
+    ? actorActionOptions(props.actor, previewActorItems, actorQuickRolls) : [], [props.actor, showActionList, previewActorItems, actorQuickRolls]);
   const selectedPreviewAction = previewActionOptions.find((action) => action.rollId === actionPreviewRollId) ?? previewActionOptions[0];
   const selectedPreviewTargetId = actionTargetActorId;
-  const selectedPreviewTarget = actionTargetActors.find((actor) => actor.id === selectedPreviewTargetId);
+  const selectedPreviewTarget = targets.byId.get(selectedPreviewTargetId);
   const selectedPreviewWeaponMasteryUse = props.actor && selectedPreviewAction
     ? weaponMasteryUseForSelection(weaponMasterySelectionForAction(props.actor, previewActorItems, selectedPreviewAction.rollId), weaponMasteryDraft)
     : undefined;
   const secondaryPreviewTargetId = selectedPreviewWeaponMasteryUse?.secondaryTargetActorId;
-  const { actorRevisions: previewActorRevisions, itemRevisions: previewItemRevisions } = actorActionPreviewRevisions(
+  const { actorRevisions: previewActorRevisions, itemRevisions: previewItemRevisions } = useMemo(() => showActionControls ? actorActionPreviewRevisions(
     props.actors,
     props.items,
     [props.actor?.id, selectedPreviewTargetId, secondaryPreviewTargetId]
-  );
+  ) : { actorRevisions: [], itemRevisions: [] }, [showActionControls, props.actors, props.items, props.actor?.id, selectedPreviewTargetId, secondaryPreviewTargetId]);
   const availableActionContinuations = props.actor && selectedPreviewAction
     ? actionPreviewContinuationTickets(props.actor.data, props.actor.id, props.combat, selectedPreviewAction.rollId, [selectedPreviewTargetId])
     : [];
@@ -328,7 +324,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
   const resourcePlan = actorActionResourcePlan(props.actor, previewActorItems, selectedPreviewAction?.rollId, actionConsumeResources,
     resourceDraft?.scope === resourceScope ? resourceDraft.value : undefined, selectedActionContinuation,
     actorQuickRolls?.find((roll) => roll.id === selectedPreviewAction?.rollId));
-  const actionPreviewFingerprint = props.actor && selectedPreviewAction && !actionContinuationSelectionRequired && !resourcePlan.problem
+  const actionPreviewFingerprint = showActionControls && props.actor && selectedPreviewAction && !actionContinuationSelectionRequired && !resourcePlan.problem
     ? createActionPreviewFingerprint({
         campaignId: props.campaignId,
         actorId: props.actor.id,
@@ -374,7 +370,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
     setActionSaveOutcomes({});
   };
   const selectActionTarget = (actorId: string): void => {
-    if (actorId === actionTargetActorId || !actionTargetActors.some((actor) => actor.id === actorId)) return;
+    if (actorId === actionTargetActorId || !targets.byId.has(actorId)) return;
     invalidateActionPreview();
     setStoredActionDraft({ ...actionDraft, targetActorId: actorId });
   };
@@ -969,7 +965,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
   const actionPreviewReady = actionPreviewIsReady(actionPreviewState, actionPreviewFingerprint);
   const previewContinuation = actionPreviewContinuationMetadata(actionPreview);
   const previewRulesBoundary = rulesBoundaryFromAction(actionPreview, previewActionSupportsEffect, actionApplyEffect);
-  const selectedActionTarget = actionTargetActors.find((actor) => actor.id === actionTargetActorId) ?? props.actor;
+  const selectedActionTarget = selectedPreviewTarget ?? props.actor;
   const actionSaveOutcomePayload = Object.keys(actionSaveOutcomes).length > 0 ? actionSaveOutcomes : undefined;
   const actionEffectChoicePayload = actionEffectChoice || undefined;
   const previewActionCommitOptions: ActorActionCommitOptions = {
@@ -993,16 +989,11 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
     invalidateActionPreview();
     setActionSaveOutcomes((current) => ({ ...current, [actorId]: outcome }));
   };
-  const tokenActionTargetOptions = sceneTargetTokens
-    .filter((token) => token.actorId && (token.id === props.token?.id || token.targetedByUserIds?.includes(props.currentUserId)))
-    .map((token) => ({ token, actor: props.actors.find((actor) => actor.id === token.actorId) }))
-    .filter((option): option is { token: Token; actor: Actor } => Boolean(option.actor))
-    .filter((option, index, options) => options.findIndex((item) => item.actor.id === option.actor.id) === index);
   const selectedActionTargetToken = tokenActionTargetOptions.find((option) => option.actor.id === actionTargetActorId)?.token
-    ?? sceneTargetTokens.find((token) => token.actorId === actionTargetActorId);
+    ?? targets.firstToken.get(actionTargetActorId);
   const selectedActionCover = sceneCoverOverrideBetween(props.scene, props.token?.id, selectedActionTargetToken?.id);
   const selectedActionCoverLabel = selectedActionCover ? `${coverLevelLabel(selectedActionCover.level)} (manual ruling)` : "No manual cover override";
-  const actionControls = (
+  const actionControls = showActionControls && (
     <div className="actor-action-controls">
       <label className="actor-target-field">
         <span>Target actor</span>
@@ -1353,7 +1344,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
           <ActorLoadoutPanel
             actor={props.actor}
             actors={props.actors}
-            items={props.items}
+            items={sheetItems}
             requestedItemId={props.focusItemId}
             search={loadoutSearch}
             filter={loadoutFilter}
@@ -1567,7 +1558,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
         </section>
       )}
       {tokenEditor}
-      <details className="operator-section actor-detail-disclosure actor-advanced-details">
+      <details className="operator-section actor-detail-disclosure actor-advanced-details" onToggle={(event) => setActorDetailsOpen(event.currentTarget.open)}>
         <summary>Actor details</summary>
       <div className="actor-detail-body">
       {standardSheet && <>

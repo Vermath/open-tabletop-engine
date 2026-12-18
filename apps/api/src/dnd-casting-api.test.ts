@@ -46,6 +46,18 @@ describe("reviewed D&D spellcasting choices", () => {
       const sheet = await api.sheet();
       expect(sheet.json().actorUpdatedAt).toBe(actor.updatedAt);
       expect(sheet.json().quickRolls).toContainEqual(expect.objectContaining({ id: rollId, metadata: expect.objectContaining({ ritualCastable: true }) }));
+      const detect = store.state.items.find((entry) => entry.actorId === actor.id && entry.name === "Detect Magic")!;
+      expect(detect.data).toMatchObject({ classSpell: true, minimumCharacterLevel: 3, speciesSpellResource: "elfLineageLevel3" });
+      const detectId = "spell-" + detect.id + "-effect";
+      expect(sheet.json().quickRolls).toContainEqual(expect.objectContaining({ id: detectId, metadata: expect.objectContaining({ ritualCastable: true }) }));
+      const available = sheet.json().spells.find((entry: Item) => entry.id === detect.id);
+      expect(available.data).toMatchObject({ prepared: true, alwaysPrepared: false });
+      expect(available.data.freeCastResource).toBeUndefined();
+      const normal = await api.preview({ rollId: detectId, consumeResources: true });
+      expect(normal.json().resolution.resourceConsumption).toEqual([expect.objectContaining({ type: "spellSlot", key: "level1" })]);
+      const tooEarly = await api.preview({ rollId: detectId, useFreeResource: true, consumeResources: true });
+      expect(tooEarly.json().resolution.blocked).toMatchObject({ code: "casting_choice_invalid" });
+      expect((await api.prepare("future-lineage", { rollId: detectId, useFreeResource: true })).statusCode).toBe(409);
       const unavailable = await api.preview({ rollId });
       expect(unavailable.json().resolution.blocked).toMatchObject({ code: "spell_not_prepared" });
       const invalid = await api.preview({ rollId: "ability-dexterity", ritualCast: true });

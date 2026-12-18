@@ -27,8 +27,8 @@ describe("actor action preview wiring", () => {
     expect(actorPanelSource).toContain("sceneId: props.scene?.id");
     expect(actorPanelSource).toContain("combatId: props.combat?.id");
     expect(actorPanelSource).toContain("actionTargetActors.map((actor)");
-    expect(actorPanelSource).toContain("const tokenActionTargetOptions = sceneTargetTokens");
-    expect(actorPanelSource).toContain("actorActionTargetLabel(actor, actionTargetActors, tokenContext)");
+    expect(actorPanelSource).toContain("actorActionTargets({");
+    expect(actorPanelSource).toContain("shortcuts: tokenActionTargetOptions");
     expect(actorPanelSource).toContain("reviewActorNames: actionTargetNameOverrides");
     expect(actorActionsSource).toContain("options.reviewActorNames?.[candidate.id] ?? candidate.name");
     expect(actorPanelSource).not.toContain("props.actionTargetActorId");
