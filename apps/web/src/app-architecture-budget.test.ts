@@ -12,6 +12,7 @@ const startupStateSource = source("startup-state.ts");
 const sessionRecapSource = source("session-recap.ts");
 const workspaceModules = [
   ["use-workspace-requests.ts", "useWorkspaceRequests"],
+  ["use-table-chat.ts", "useTableChat"],
   ["use-workspace-admin.tsx", "useWorkspaceAdmin"],
   ["use-campaign-archives.tsx", "useCampaignArchives"],
   ["use-account-settings.tsx", "useAccountSettings"],
@@ -43,7 +44,7 @@ const workspaceModules = [
 
 describe("App shell architecture budget", () => {
   it("keeps the application shell below the decomposition budget", () => {
-    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(5_266);
+    expect(appSource.trimEnd().split("\n").length).toBeLessThanOrEqual(5_080);
   });
 
   it("keeps entry and authentication independent of the live tabletop", () => {
@@ -77,10 +78,11 @@ describe("App shell architecture budget", () => {
     expect(appSource).not.toContain("interface PreparedActorActionResponse");
     expect(appSource).not.toContain("interface CampaignSetupProgress");
     expect(appSource).not.toContain("function generateSessionRecapBody(");
+    expect(appSource).not.toMatch(/function (submitChatCommand|createBlankCanvasDemoRoll|mutateCardDeck|mutateRollableTable)\(/);
   });
 
   it("keeps the extracted modules focused and independent of AI behavior", () => {
-    for (const extractedSource of [audioSource, actorActionSource, campaignSetupSource, workspaceConstantsSource, startupStateSource, sessionRecapSource]) {
+    for (const extractedSource of [audioSource, actorActionSource, campaignSetupSource, workspaceConstantsSource, startupStateSource, sessionRecapSource, source("use-table-chat.ts")]) {
       expect(extractedSource).not.toMatch(/AiAgent|ai-agent|\/ai\//);
     }
   });

@@ -32,7 +32,6 @@ import type { CharacterClaimOption } from "@open-tabletop/api-contracts";
 import { CharacterClaimPanel, submitCharacterChoice } from "./character-claim-panel.js";
 import { compendiumPlacementActions, type PlacementAttempts } from "./compendium-placement-client.js";
 import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceScene, retrySceneSwitch } from "./workspace-states.js";
-import { resolveChatRecipientId } from "./chat-recipient.js";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
 import type { Actor, AiMemoryFact, AiThread, AiToolCall, ChatMessage, Combat, ContentImportBatch, ContentImportEntityKind, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
@@ -41,18 +40,18 @@ import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent }
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UniversalVttImportResult } from "./api.js";
 import { LazyUniversalVttImportPanel } from "./deferred-panels.js";
-import { ApiError, apiAnalyzePdfContentImport, apiChatExport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
+import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
 import { actorForSelection, actorRoster, campaignParty } from "./actor-rails.js";
 import { ActorRailList } from "./actor-rail-list.js";
 import { assetThumbnailUrl } from "./api.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
 import { applyActiveSceneIdentity, applyAuthoritativeScene } from "./active-scene-state.js";
-import { blankCanvasTableRoll, blankCanvasChatMessage, blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot, editBlankCanvasPin } from "./blank-canvas-demo.js";
+import { blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot, editBlankCanvasPin } from "./blank-canvas-demo.js";
 import { activeShortcutModal, dispatchBoardShortcut, tableShortcut } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
 import { RailUtilityButton } from "./rail-utility-button.js";
 import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
-import { parseChatCommand } from "./chat-command.js";
+import { useTableChat } from "./use-table-chat.js";
 import { useDiceMacros } from "./use-dice-macros.js";
 import { workspaceCommands } from "./tool-commands.js";
 import { palettePinKey, type PaletteCommand } from "./command-palette.js";
@@ -91,7 +90,6 @@ import { campaignSurpriseEnabled } from "./campaign-rules-profile.js";
 import { CharacterTransferPanel } from "./character-transfer-panel.js";
 import { campaignPeopleCount } from "./campaign-people-state.js";
 import { combatTurnCombatant, CombatPanel } from "./combat-panel.js";
-import { submitTableMutation, type TableMutation } from "./rollable-table-actions.js";
 import { PersonalHotbar } from "./personal-hotbar.js";
 import { hotbarStoragePrefix } from "./personal-hotbar-state.js";
 import { prepareDeclarativeRoll, rollDeclarativeActor } from "./declarative-system-client.js";
@@ -114,7 +112,7 @@ import { usePlayerPreview } from "./player-preview.js";
 import { PlayerPreviewPanel } from "./player-preview-panel.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
 import { actorHitPoints, actorSaveFormula, adjustedTemplateDamage, appendActorCondition } from "./actor-sheet-data.js";
-import { downloadBlob, errorMessage, formatNumber, formatStorageBytes, recordValue, slugId, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
+import { errorMessage, formatNumber, formatStorageBytes, recordValue, slugId, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
 import { setTokenDropPreview, writeTokenDropData, type TokenDropPayload } from "./token-drag.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { isStaleWriteError, sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -124,7 +122,7 @@ import { DiceTableStage } from "./dice-table-stage.js";
 import { CommandPalette, KeyboardShortcutDialog, RealtimeSyncGuard, ToastStack } from "./tabletop-overlays.js";
 import { FirstSessionSetupChecklist, type FirstSessionSetupStep } from "./campaign-setup-steps.js";
 import { closeWorkspaceDialogState, isInspectorTabAllowed, workspaceInspectorTabs, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
-import { initialSavedDiceFormulas, initialStoredId, initialStoredPanelFlag, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
+import { initialStoredId, initialStoredPanelFlag, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, openCodexAuthPrompt, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { InitiativeStrip } from "./initiative-strip.js";
@@ -136,14 +134,14 @@ import { sceneLevelControls } from "./scene-level-client.js";
 import { doorControls } from "./door-client.js";
 import { useTokenLamp } from "./use-token-lamp.js";
 import { hasLampMotion } from "./scene-motion.js";
-import { cardDeckEventUpdate, submitCardDeckMutation, type CardDeckMutation } from "./card-deck-actions.js";
+import { cardDeckEventUpdate } from "./card-deck-actions.js";
 import { LiveTableActions } from "./live-table-actions.js";
 import { isTableToolsUpdate, withTableTools, type TableToolsUpdate } from "./table-tools-state.js";
 import { CampaignCallControl } from "./call-panel.js";
 import { NativeCallControl } from "./table-call/control.js";
 import { useStatusToasts } from "./status-toasts.js";
 import { mergeUniversalVttImportResult } from "./universal-vtt-import.js";
-import { assetTagsFromInput, compareScenesForDisplay, type ChatExportFormat, type ChatModerationResolution, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
+import { assetTagsFromInput, compareScenesForDisplay, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
 
 import { baseUrl as apiBase } from "./api.js";
 import { createVaultDemoSnapshot } from "./ember-vault-demo.js";
@@ -338,8 +336,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const campaignAction = useRetryableAction(`${campaignId}:${currentUserId}`);
   const [diceFormula, setDiceFormula] = useState("1d20+5");
   const [diceVisibility, setDiceVisibility] = useState<DiceRoll["visibility"]>("public");
-  const [savedDiceFormulas, setSavedDiceFormulas] = useState<string[]>(initialSavedDiceFormulas);
-  const [chatBody, setChatBody] = useState("");
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const seenChatMessageIdsRef = useRef<Set<string> | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -425,7 +421,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [newTokenActorId, setNewTokenActorId] = useState("");
   const [newTokenDisposition, setNewTokenDisposition] = useState<Token["disposition"]>("neutral");
   const [newTokenFootprintCells, setNewTokenFootprintCells] = useState(1);
-  const [chatReplyToMessageId, setChatReplyToMessageId] = useState("");
   const [canvasAssetDragging, setCanvasAssetDragging] = useState(false);
   const tokenDropHandledRef = useRef(false);
   const blankCanvasDemoIdRef = useRef(0);
@@ -537,8 +532,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const currentTurnTokenIds = useMemo(() => currentTurnCombatant?.tokenId ? [currentTurnCombatant.tokenId] : [], [currentTurnCombatant?.tokenId]);
   const nextTurnTokenIds = useMemo(() => nextTurnCombatant?.tokenId && nextTurnCombatant.id !== currentTurnCombatant?.id ? [nextTurnCombatant.tokenId] : [], [nextTurnCombatant?.tokenId, nextTurnCombatant?.id, currentTurnCombatant?.id]);
   const recentEndedCombats = snapshot.combats.filter((combat) => !combat.active).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).slice(0, 3);
-  const chatRecipientOptions = snapshot.members.filter((member) => member.user.id !== currentUserId);
-  const chatReplyTarget = snapshot.chat.find((message) => message.id === chatReplyToMessageId);
   const activeScene = accessibleScenes.find((scene) => scene.active) ?? accessibleScenes.find((scene) => scene.occupiedLevel);
   const comparedSceneAnnotations = useMemo<SceneAnnotation[]>(() => {
     const annotations = [...(selectedScene?.annotations ?? [])];
@@ -1475,12 +1468,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   });
 
   const { updateItemData, changeActorAttunement, assignItemToActor } = inventory;
+  const refreshTable = (syncStatus = false) => refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus });
   const outbox = useTableOutbox({
     campaignId, userId: currentUserId, epoch: sessionTransportEpoch, setStatus,
     ready: snapshotReady && !blankCanvasDemoOpen && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId,
     connected: realtimeUiState === "connected",
     isCurrent: () => workspaceRequestIsCurrent(campaignId, currentUserId),
-    refresh: () => refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }),
+    refresh: refreshTable,
   });
   const { activeDiceCasts, concealedRollIds, setRollStatusAfterDiceReveal } = useDiceReveal({
     identity: JSON.stringify([campaignId, currentUserId, sessionTransportEpoch]),
@@ -1495,9 +1489,15 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     campaignId, userId: currentUserId, snapshot, selectedActorId: selectedActor?.id, diceFormula, diceVisibility,
     outbox, workspaceRequestIsCurrent, beginAppendMutation, completeAppendMutation, runWorkspaceBoundAction,
     setStatus, setRollStatusAfterDiceReveal,
-    refresh: () => refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }),
+    refresh: refreshTable,
   });
-
+  const { rail: chatActions, rollDice, resetComposer, exportChatHistory } = useTableChat({
+    campaignId, currentUserId, messages: snapshot.chat, diceFormula, diceVisibility, requests,
+    snapshotRef, setSnapshot, outbox, macroDesk, refreshTable, invalidateInFlightRefreshes,
+    demo: blankCanvasDemoOpen ? { sceneId: selectedScene?.id, nextId: nextBlankCanvasDemoId } : undefined,
+    setStatus, setRollStatusAfterDiceReveal
+  });
+  const { savedDiceFormulas, onTableMutation: mutateRollableTable } = chatActions;
 
   useEffect(() => {
     if (!snapshotReady) return;
@@ -1636,8 +1636,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setAiAgentMessages([]);
     setAiAgentHiddenProposalIds(new Set());
     setAiAgentHistoryKey(aiAgentHistoryStorageKey(blankCanvasDemoCampaignId, blankCanvasDemoUserId));
-    setChatBody("");
-    setChatReplyToMessageId("");
+    resetComposer();
     setAuthRequired(false);
     setBootstrapRequired(false);
     setStatus(blankCanvasDemoNotice);
@@ -2372,66 +2371,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setQuietStatus(`${tokenLayerLabel(layer)} active`);
   }
 
-  function createBlankCanvasDemoRoll(formula: string, visibility: DiceRoll["visibility"], label: string): DiceRoll {
-    return blankCanvasTableRoll({ id: nextBlankCanvasDemoId("roll_demo"), campaignId, userId: currentUserId }, formula, visibility, label);
-  }
-
-  function createBlankCanvasDemoChatMessage(input: Parameters<typeof blankCanvasChatMessage>[1]): ChatMessage {
-    return blankCanvasChatMessage({ id: nextBlankCanvasDemoId("chat_demo"), campaignId, sceneId: selectedScene?.id, userId: currentUserId }, input);
-  }
-
-  function mutateCardDeck(mutation: CardDeckMutation, onApplied?: (id: string) => void) {
-    if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return Promise.reject(new Error("The campaign or account changed. Reopen the deck."));
-    return runWorkspaceBoundAction(
-      (request) => submitCardDeckMutation(request, mutation, beginAppendMutation, completeAppendMutation),
-      ({ update, deckId }) => {
-        invalidateInFlightRefreshes();
-        setSnapshot(update);
-        onApplied?.(deckId);
-      }
-    );
-  }
-
-  function mutateRollableTable(mutation: TableMutation) {
-    if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return Promise.reject(new Error("The active campaign or account changed. Reopen the table."));
-    return runWorkspaceBoundAction(
-      (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation),
-      (update) => { invalidateInFlightRefreshes(); setSnapshot(update); },
-    );
-  }
-
-  async function submitTableRoll(scope: "table" | "chat-command", formula: string, visibility: DiceRoll["visibility"], signal?: AbortSignal) {
-    const data = { campaignId, formula, visibility, label: "Table roll" };
-    const key = `dice-roll:${scope}`;
-    const attempt = beginAppendMutation(key, data);
-    const result = await outbox.post({ kind: "roll", data }, { idempotencyKey: attempt.idempotencyKey, signal });
-    completeAppendMutation(key, attempt);
-    return result && "total" in result ? result : undefined;
-  }
-
-  async function rollDice(formulaOverride?: string, demoLabel = "Table roll") {
-    const formula = typeof formulaOverride === "string" && formulaOverride.trim() ? formulaOverride.trim() : diceFormula;
-    if (!blankCanvasDemoOpen && (formula.includes("@") || /^\/gmroll\s/i.test(formula.trim()))) {
-      if (!macroDesk.controls) throw new Error("Macros are unavailable for this seat.");
-      return macroDesk.controls.reviewFormula(formula, diceVisibility);
-    }
-    if (blankCanvasDemoOpen) {
-      const roll = createBlankCanvasDemoRoll(formula, diceVisibility, demoLabel);
-      const message = createBlankCanvasDemoChatMessage({ body: formula, type: "roll", visibility: diceVisibility, recipientUserIds: [], rollId: roll.id });
-      setSnapshot((current) => ({ ...current, rolls: [...current.rolls, roll], chat: [...current.chat, message] }));
-      setRollStatusAfterDiceReveal(roll, `Rolled ${roll.total} for this demo tab`);
-      return;
-    }
-    await runWorkspaceBoundAction(
-      (request) => submitTableRoll("table", formula, diceVisibility, request.controller.signal),
-      async (roll, request) => {
-        if (!roll) return setStatus("Roll queued for reconnection");
-        setRollStatusAfterDiceReveal(roll, `Rolled ${roll.total}`);
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      }
-    );
-  }
-
   async function rollTemplateDamage(annotation: SceneAnnotation) {
     if (!annotation.templateDamageFormula) {
       setStatus("No template damage formula");
@@ -2619,174 +2558,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       (appliedCount, request) => {
         setStatus(`Resolved saves for ${appliedCount} token${appliedCount === 1 ? "" : "s"}`);
         void refresh(request.campaignId, targetSceneId, { syncStatus: false });
-      }
-    );
-  }
-
-  async function saveCurrentDiceFormula() {
-    const formula = diceFormula.trim();
-    if (!formula) return;
-    if (blankCanvasDemoOpen) {
-      const next = [formula, ...savedDiceFormulas.filter((item) => item !== formula)].slice(0, 12);
-      setSavedDiceFormulas(next);
-      setStatus(`Saved ${formula} for this demo tab`);
-      return;
-    }
-    if (!macroDesk.controls) throw new Error("Macros are unavailable for this seat.");
-    macroDesk.controls.create();
-  }
-
-  function resolveChatRecipient(query?: string): string | undefined {
-    return resolveChatRecipientId(chatRecipientOptions, query);
-  }
-
-  async function submitChatCommand() {
-    const submittedBody = chatBody;
-    const submittedReplyToMessageId = chatReplyToMessageId;
-    const submittedReplyTargetId = chatReplyTarget?.id;
-    const parsed = parseChatCommand(submittedBody);
-    if (!parsed) return;
-    if (parsed.kind === "error") {
-      setStatus(parsed.message);
-      return;
-    }
-    if (parsed.kind === "macro") {
-      macroDesk.command(parsed.query);
-      setChatBody("");
-      return;
-    }
-    if (parsed.kind === "roll") {
-      if (!blankCanvasDemoOpen && parsed.formula.includes("@")) {
-        if (!macroDesk.controls) throw new Error("Macros are unavailable for this seat.");
-        return macroDesk.controls.reviewFormula(parsed.formula, parsed.visibility, () => {
-          setChatBody((current) => current === submittedBody ? "" : current);
-          setChatReplyToMessageId((current) => current === submittedReplyToMessageId ? "" : current);
-        });
-      }
-      if (blankCanvasDemoOpen) {
-        const roll = createBlankCanvasDemoRoll(parsed.formula, parsed.visibility, "Table roll");
-        const message = createBlankCanvasDemoChatMessage({ body: parsed.formula, type: "roll", visibility: parsed.visibility, recipientUserIds: [], rollId: roll.id, replyToMessageId: chatReplyTarget?.id });
-        setSnapshot((current) => ({ ...current, rolls: [...current.rolls, roll], chat: [...current.chat, message] }));
-        setChatBody("");
-        setChatReplyToMessageId("");
-        setRollStatusAfterDiceReveal(roll, `Rolled ${roll.total} for this demo tab`);
-        return;
-      }
-      const request = currentWorkspaceRequestIdentity();
-      const roll = await submitTableRoll("chat-command", parsed.formula, parsed.visibility);
-      if (!workspaceIdentityIsCurrent(request)) return;
-      setChatBody((current) => current === submittedBody ? "" : current);
-      setChatReplyToMessageId((current) => current === submittedReplyToMessageId ? "" : current);
-      if (!roll) return setStatus("Roll queued for reconnection");
-      setRollStatusAfterDiceReveal(roll, `Rolled ${roll.total}`);
-      await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-      return;
-    }
-
-    const recipientUserId = parsed.visibility === "whisper" ? resolveChatRecipient(parsed.recipientQuery) : undefined;
-    if (parsed.visibility === "whisper" && !recipientUserId) {
-      setStatus(parsed.recipientQuery ? `No whisper recipient matched "${parsed.recipientQuery}"` : "Use /w name message to whisper");
-      return;
-    }
-    if (blankCanvasDemoOpen) {
-      const message = createBlankCanvasDemoChatMessage({
-        body: parsed.body,
-        type: parsed.messageType,
-        visibility: parsed.visibility,
-        recipientUserIds: recipientUserId ? [recipientUserId] : [],
-        replyToMessageId: chatReplyTarget?.id
-      });
-      setSnapshot((current) => ({ ...current, chat: [...current.chat, message] }));
-      setChatBody("");
-      setChatReplyToMessageId("");
-      setStatus("Message added for this demo tab");
-      return;
-    }
-    const request = currentWorkspaceRequestIdentity();
-    const payload = {
-      campaignId: request.campaignId,
-      body: parsed.body,
-      type: parsed.messageType,
-      visibility: parsed.visibility,
-      recipientUserIds: recipientUserId ? [recipientUserId] : [],
-      replyToMessageId: submittedReplyTargetId
-    };
-    const attemptScope = "chat:create";
-    const attempt = beginAppendMutation(attemptScope, payload);
-    const posted = await outbox.post({ kind: "chat", data: payload }, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(attemptScope, attempt);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setChatBody((current) => current === submittedBody ? "" : current);
-    setChatReplyToMessageId((current) => current === submittedReplyToMessageId ? "" : current);
-    if (!posted) return setStatus("Message queued for reconnection");
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-  }
-
-  async function editChatMessage(message: ChatMessage, body: string) {
-    if (message.userId !== currentUserId) throw new Error("You can only edit your own messages.");
-    const request = currentWorkspaceRequestIdentity();
-    if (blankCanvasDemoOpen) {
-      const editedAt = new Date().toISOString();
-      setSnapshot((current) => ({
-        ...current,
-        chat: current.chat.map((item) => item.id === message.id ? { ...item, body, editedAt, editedByUserId: currentUserId, updatedAt: editedAt } : item)
-      }));
-      setStatus("Demo message edited locally");
-      return;
-    }
-    const latest = snapshotRef.current.chat.find((candidate) => candidate.id === message.id) ?? message;
-    const payload = { body, expectedUpdatedAt: latest.updatedAt };
-    const updated = await runSharedMutation(() => apiPatch<ChatMessage>(`/api/v1/chat/messages/${message.id}`, payload, {
-      idempotencyKey: sharedMutationIdempotencyKey(`chat:edit:${message.id}`, latest.updatedAt, payload)
-    }), request.campaignId, realtimeSelectionRef.current.sceneId);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setSnapshot((current) => ({ ...current, chat: current.chat.map((item) => item.id === updated.id ? updated : item) }));
-    setStatus("Message edited");
-  }
-
-  async function deleteChatMessage(message: ChatMessage) {
-    const request = currentWorkspaceRequestIdentity();
-    if (blankCanvasDemoOpen) {
-      setSnapshot((current) => ({ ...current, chat: current.chat.filter((item) => item.id !== message.id) }));
-      setStatus("Demo message deleted locally");
-      return;
-    }
-    const latest = snapshotRef.current.chat.find((candidate) => candidate.id === message.id) ?? message;
-    await runSharedMutation(() => apiDelete<ChatMessage>(`/api/v1/chat/messages/${message.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, {
-      idempotencyKey: sharedMutationIdempotencyKey(`chat:delete:${message.id}`, latest.updatedAt, {})
-    }), request.campaignId, realtimeSelectionRef.current.sceneId);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setStatus("Chat message deleted");
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
-  }
-
-  async function moderateChatMessage(message: ChatMessage, moderationStatus: ChatModerationResolution) {
-    const request = currentWorkspaceRequestIdentity();
-    if (blankCanvasDemoOpen) {
-      const moderatedAt = new Date().toISOString();
-      setSnapshot((current) => ({
-        ...current,
-        chat: current.chat.map((item) => item.id === message.id ? { ...item, moderationStatus, moderatedByUserId: currentUserId, moderatedAt, updatedAt: moderatedAt } : item)
-      }));
-      setStatus(`Demo message marked ${titleCaseLabel(moderationStatus)}`);
-      return;
-    }
-    const latest = snapshotRef.current.chat.find((candidate) => candidate.id === message.id) ?? message;
-    const payload = { moderationStatus, expectedUpdatedAt: latest.updatedAt };
-    await runSharedMutation(() => apiPatch<ChatMessage>(`/api/v1/chat/messages/${message.id}/moderation`, payload, {
-      idempotencyKey: sharedMutationIdempotencyKey(`chat:moderate:${message.id}`, latest.updatedAt, payload)
-    }), request.campaignId, realtimeSelectionRef.current.sceneId);
-    if (!workspaceIdentityIsCurrent(request)) return;
-    setStatus(`Chat message marked ${titleCaseLabel(moderationStatus)}`);
-    await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-  }
-
-  async function exportChatHistory(format: ChatExportFormat) {
-    await runWorkspaceBoundAction(
-      (request) => apiChatExport(request.campaignId, format, request.controller.signal),
-      (blob, request) => {
-        downloadBlob(`chat-${request.campaignId}-${new Date().toISOString().slice(0, 10)}.${format}`, blob);
-        setStatus(`Exported chat history as ${format.toUpperCase()}`);
       }
     );
   }
@@ -4015,19 +3786,24 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const inspectorTabs = workspaceInspectorTabs[workspaceMode === "ai" ? "manage" : workspaceMode];
   const liveMember = !blankCanvasDemoOpen && !playerPreview.open && currentMember?.campaignId === campaignId &&
     snapshot.session?.user.id === currentUserId ? currentMember : undefined;
-  const chatElement = <ChatRail
+  const chatElement = <ChatRail {...chatActions}
     outbox={liveMember ? outbox : undefined}
     onExportHistory={liveMember?.permissions.includes("chat.read") ? exportChatHistory : undefined}
     cardDecks={liveMember ? snapshot.cardDecks : undefined}
     macroTools={macroDesk.controls}
-    onCardDeckMutation={mutateCardDeck}
     docked={liveLayout.docked}
     onPin={liveLayout.canPin ? () => {
       liveLayout.togglePin();
       selectInspectorTab(liveLayout.docked ? "chat" : "actors");
       window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".chat-pin:not([inert] *)")?.focus());
     } : undefined}
-    campaignId={campaignId} currentUserId={currentUserId} command={chatBody} setCommand={setChatBody} replyTarget={chatReplyTarget} messages={snapshot.chat} rolls={snapshot.rolls} concealedRollIds={concealedRollIds} members={snapshot.members} presences={snapshot.presences} scenes={snapshot.scenes} diceFormula={diceFormula} setDiceFormula={setDiceFormula} diceVisibility={diceVisibility} setDiceVisibility={setDiceVisibility} savedDiceFormulas={savedDiceFormulas} tables={blankCanvasDemoOpen || currentMember?.campaignId !== campaignId || snapshot.session?.user.id !== currentUserId ? undefined : snapshot.rollableTables} canManageTables={hasPermission("campaign.update")} onTableMutation={mutateRollableTable} onRollDice={rollDice} onSaveDiceFormula={saveCurrentDiceFormula} onSubmitCommand={submitChatCommand} onReplyToMessage={(message) => setChatReplyToMessageId(message.id)} onEditMessage={editChatMessage} onDeleteMessage={deleteChatMessage} onModerateMessage={moderateChatMessage} onClearReply={() => setChatReplyToMessageId("")} canWrite={hasPermission("chat.write")} canModerate={hasPermission("chat.moderate")} canRollDice={hasPermission("dice.roll")} dice3dEnabled={dice3dEnabled} onToggleDice3d={toggleDice3d} notificationPreference={resolvedUserPreferences(snapshot.session?.user ?? {}).chatNotifications} connectionState={realtimeUiState} />;
+    campaignId={campaignId} currentUserId={currentUserId} messages={snapshot.chat} rolls={snapshot.rolls} concealedRollIds={concealedRollIds}
+    members={snapshot.members} presences={snapshot.presences} scenes={snapshot.scenes}
+    diceFormula={diceFormula} setDiceFormula={setDiceFormula} diceVisibility={diceVisibility} setDiceVisibility={setDiceVisibility}
+    tables={blankCanvasDemoOpen || currentMember?.campaignId !== campaignId || snapshot.session?.user.id !== currentUserId ? undefined : snapshot.rollableTables}
+    canManageTables={hasPermission("campaign.update")} canWrite={hasPermission("chat.write")} canModerate={hasPermission("chat.moderate")} canRollDice={hasPermission("dice.roll")}
+    dice3dEnabled={dice3dEnabled} onToggleDice3d={toggleDice3d} notificationPreference={resolvedUserPreferences(snapshot.session?.user ?? {}).chatNotifications}
+    connectionState={realtimeUiState} />
   const aiPanelElement = (
     <DeferredPanel label="AI Studio"><LazyAiPanel
       campaignId={selectedCampaign?.id}

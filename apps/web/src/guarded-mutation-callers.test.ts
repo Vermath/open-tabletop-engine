@@ -7,6 +7,7 @@ const source = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n
 const soundboardSource = readFileSync(resolve(__dirname, "use-soundboard.ts"), "utf8");
 const sceneToolsSource = readFileSync(resolve(__dirname, "use-scene-tools.tsx"), "utf8");
 const macroSource = readFileSync(resolve(__dirname, "use-dice-macros.tsx"), "utf8");
+const chatSource = readFileSync(resolve(__dirname, "use-table-chat.ts"), "utf8");
 
 function body(start: string, end: string, module = source): string {
   const from = module.indexOf(start);
@@ -54,18 +55,22 @@ describe("guarded tabletop mutation callers", () => {
     expect(body("async function saveCurrentDiceFormula", "async function sendRoll", macroSource)).toContain("?expectedUpdatedAt=");
   });
 
-  it("guards chat create, edit, delete, and moderation", () => {
-    const submit = body("async function submitChatCommand", "async function editChatMessage");
-    const edit = body("async function editChatMessage", "async function deleteChatMessage");
-    const remove = body("async function deleteChatMessage", "async function moderateChatMessage");
-    const moderate = body("async function moderateChatMessage", "async function exportChatHistory");
-    expect(submit).toContain('attemptScope = "chat:create"');
-    expect(submit).toContain("idempotencyKey: attempt.idempotencyKey");
-    expect(edit).toContain("expectedUpdatedAt: latest.updatedAt");
-    expect(edit).toContain("idempotencyKey:");
-    expect(remove).toContain("?expectedUpdatedAt=");
-    expect(remove).toContain("idempotencyKey:");
-    expect(moderate).toContain("expectedUpdatedAt: latest.updatedAt");
-    expect(moderate).toContain("idempotencyKey:");
+  it("keeps tray and chat posts on the same guarded outbox path", () => {
+    const send = body("async function send(", "function rollDice(", chatSource);
+    expect(send).toContain("runWorkspaceBoundAction(");
+    expect(send).toContain('"chat:create"');
+    expect(send).toContain("dice-roll:");
+    expect(send).toContain("beginAppendMutation(");
+    expect(send).toContain("outbox.post(action, { idempotencyKey: attempt.idempotencyKey, signal: controller.signal }");
+    expect(send.indexOf("completeAppendMutation(")).toBeGreaterThan(send.indexOf("await outbox.post("));
+  });
+
+  it("binds edits, deletions and moderation to the latest revision and action", () => {
+    const change = body("async function changeMessage", "async function exportChatHistory", chatSource);
+    expect(change).toContain("runWorkspaceBoundAction(");
+    expect(change).toContain("chat:${change.kind}:${message.id}");
+    expect(change).toContain("?expectedUpdatedAt=");
+    expect(change).toContain("expectedUpdatedAt: latest.updatedAt");
+    expect(change.match(/idempotencyKey: sharedMutationIdempotencyKey\(scope, latest.updatedAt,/g)).toHaveLength(2);
   });
 });
