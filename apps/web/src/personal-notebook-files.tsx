@@ -118,7 +118,7 @@ export function NotebookFiles({ seat, book, save, clear, changed, unsaved, downl
     <section>
       <h3>Downloads</h3>
       {tableMount && <p>This shared link won’t reopen offline. Save a copy before the host stops sharing.</p>}
-      <p>Use <strong>Save backup</strong> to move finished entries to another device, role or table link. The JSON backup and readable text omit links and drafts.
+      <p>Use <strong>Save backup</strong> to move notes to another device, role or table link. The JSON backup and readable text include finished entries without links or drafts.
         {downloadDraft && <> Choose <strong>Save draft file</strong> separately for unfinished text.</>}</p>
       {unsaved && <p>Review or save your changes in Notes before changing storage, erasing entries or adding a backup.</p>}
       <div className="notebook-actions">
