@@ -43,24 +43,31 @@ it("checks the requested location before a build could empty it and skips the bu
   const cli = join(base, "pnpm.cjs");
   await writeFile(cli, 'console.log(process.argv.slice(2).join(" ")); process.exit(17);');
   const entry = fileURLToPath(new URL("../../../scripts/start-table.mjs", import.meta.url));
-  const run = (...args: string[]) => {
+  const run = (executable: string, ...args: string[]) => {
     const result = spawnSync(process.execPath, [entry, ...args], {
-      cwd: base, encoding: "utf8", env: { ...process.env, npm_execpath: cli },
+      cwd: base, encoding: "utf8", env: { ...process.env, npm_execpath: executable },
     });
     if (result.error) throw result.error;
     return result;
   };
   const target = fileURLToPath(new URL("../../web/.table-dist/existing-table", import.meta.url));
-  const blocked = run("--data-dir", target);
+  const blocked = run(cli, "--data-dir", target);
   expect(blocked.status).toBe(1);
   expect(blocked.stderr).toContain("private --data-dir");
-  const help = run("--help");
+  const help = run(cli, "--help");
   expect(help.status).toBe(0);
   expect(help.stdout).toContain("pnpm table [--data-dir");
-  const failedBuild = run("--data-dir", join(base, "my table"));
+  const failedBuild = run(cli, "--data-dir", join(base, "my table"));
   expect(failedBuild.stdout.trim()).toBe("run table:build");
   expect(failedBuild.status).toBe(17);
   expect(await readdir(base)).toEqual(["pnpm.cjs"]);
+
+  // Standalone pnpm points npm_execpath at a native executable. Use node
+  // itself as that executable, with a tiny file to handle its "run" argument.
+  await writeFile(join(base, "run"), 'console.log(process.argv[2]); process.exit(19);');
+  const standalone = run(process.execPath, "--data-dir", join(base, "other table"));
+  expect(standalone.stdout.trim()).toBe("table:build");
+  expect(standalone.status).toBe(19);
 }, 20_000);
 
 it("keeps deployment and sample overrides out of the host process", () => {
