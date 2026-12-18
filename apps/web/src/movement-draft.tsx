@@ -92,6 +92,7 @@ export function useMovementDraft(scope: DraftScope & PartyControl, members: Toke
     discard,
     committed() { if (draft) device.reset(undefined); },
     setOrder(ids: string[]) { if (discard()) scope.setOrder(ids); },
+    discardBlocked: Boolean(device.removalNotice),
     warning: (device.status === "failed" || device.status === "conflict") && device.notice,
     notice(focus: () => void) {
       if (draft && resume) return <div className="movement-actions" role="group" aria-label="Private movement draft">

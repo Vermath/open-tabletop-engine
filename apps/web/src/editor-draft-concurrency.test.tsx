@@ -78,9 +78,12 @@ import { HandoutEditor, HandoutLibraryPanel, type HandoutDraft, type HandoutLibr
 import { JournalEntryEditor, JournalPanel, type JournalDraft } from "./journal-panel.js";
 import { JournalCanonReview } from "./journal-canon-review.js";
 import { TokenNotesEditor } from "./token-notes-editor.js";
+import GeometryDialog from "./map-geometry/dialog.js";
+import { geometryDraft } from "./map-geometry/draft.js";
 import { useGeometryHistory } from "./map-geometry/use-geometry-history.js";
 import { MapSoundEditor } from "./map-sound-editor.js";
 import { movementDraftKey, privatePlan, useMovementDraft } from "./movement-draft.js";
+import MovementPlanner from "./movement-planner.js";
 import { privateMapDraftKey } from "./private-map-draft-key.js";
 import { localDraftKey, readLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import { SessionDeskPanel, SessionEditor, sessionDraftFromSession } from "./session-desk-panel.js";
@@ -281,6 +284,45 @@ describe("discarding device drafts", () => {
     call(button(view(), "Reload sounds"), "onClick");
     expect(endPreview).toHaveBeenCalledOnce();
     expect(readLocalDraft(key)).toBeUndefined();
+  });
+
+  it("allows leaving the map editor without another erase attempt when storage stays blocked", () => {
+    const draftKey = localDraftKeyForSeat("map-geometry", member, scene.id)!;
+    const draft = geometryDraft(scene, { walls: [], lights: [{ id: "light", x: 50, y: 50, radius: 25, color: "#ffaa00" }] });
+    writeLocalDraft(draftKey, draft);
+    const onClose = vi.fn(), onSave = vi.fn();
+    const view = () => render(() => GeometryDialog({ scene, draftKey, tokens: [], onClose, onSave }));
+    call(field(view(), "Close walls and lights"), "onClick");
+    expect(text(view())).not.toContain("Close without deleting");
+    blockNextRemoval();
+    call(button(view(), "Discard changes"), "onClick");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(text(view())).toContain("may lose changes");
+    call(button(view(), "Close without deleting"), "onClick");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(readLocalDraft(draftKey)).toEqual(draft);
+  });
+
+  it("can leave a move with a missing follower after cancellation fails to erase the saved plan", () => {
+    const tokens = ["scout", "guide"].map(id => ({ id, sceneId: scene.id, updatedAt: oldRevision } as Token));
+    const deviceSeat: CampaignMemberInfo = { ...member, permissions: ["token.move"] };
+    const scope = { deviceSeat, userId: member.userId, scene, eligible: [tokens[0]!], order: ["scout", "guide"], setOrder: vi.fn() };
+    const key = movementDraftKey(scope)!;
+    const plan = privatePlan(scene, tokens, false, { budgetText: "25", mode: "formation", dash: false, avoid: false, via: [] });
+    writeLocalDraft(key, plan);
+    const onClose = vi.fn(), onPersist = vi.fn();
+    const view = () => render(() => MovementPlanner({
+      ...scope, board: {} as HTMLDivElement, actors: new Map(), tokens: scope.eligible, arrowDelta: noop, onClose, onPersist,
+    }));
+    blockNextRemoval();
+    call(button(view(), "Close"), "onClick");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(text(view())).toContain("may lose changes");
+    call(button(view(), "Close without deleting"), "onClick");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onPersist).not.toHaveBeenCalled();
+    expect(readLocalDraft(key)).toEqual(plan);
   });
 
   it("never activates a recovered route or switches leaders after a failed discard", () => {

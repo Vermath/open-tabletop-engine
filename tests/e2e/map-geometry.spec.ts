@@ -140,7 +140,7 @@ test("wall and light edits survive a reload privately, require fresh review and 
   const surface = editor.getByRole("application", { name: "Map drawing surface" });
   const tool = (name: string) => editor.getByRole("button", { name, exact: true });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  const drafts = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes("otte:draft:map-geometry:")));
+  const drafts = () => page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.includes("otte:draft:map-geometry:")));
   async function prep() {
     await expectEmberTable(page);
     await button("Prep").click();
@@ -164,12 +164,19 @@ test("wall and light edits survive a reload privately, require fresh review and 
   await prep();
   await expect(editor).toContainText("Draft restored from this device.");
   await expect(editor.locator("[data-light]")).toHaveCount(1);
+  const saved = await drafts();
   await tool("Close walls and lights").click();
+  const leave = tool("Close without deleting");
+  await expect(leave).toHaveCount(0);
   await blockNextDraftRemoval(page, "map-geometry");
   await tool("Discard changes").click();
   await expect(editor).toContainText("Couldn’t remove the draft");
-  expect(await drafts()).toHaveLength(1);
-  await tool("Keep editing").click();
+  await expect(leave).toHaveAccessibleDescription(/may lose changes/);
+  await leave.click();
+  await expect(editor).toBeHidden();
+  expect(await drafts()).toEqual(saved);
+  await button("Walls & lights").click();
+  await expect(editor).toContainText("Draft restored from this device.");
   await expect(editor.locator("[data-light]")).toHaveCount(1);
   await tool("Undo map edit").click();
   expect(await drafts()).toHaveLength(0);
