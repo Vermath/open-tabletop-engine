@@ -54,6 +54,7 @@ vi.mock("./api.js", async () => ({
 
 import { ApiError, type CampaignMemberInfo, type CampaignSessionInfo } from "./api.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
+import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { HandoutEditor, type HandoutDraft, type HandoutLibraryItem } from "./handout-library-panel.js";
 import { JournalEntryEditor, type JournalDraft } from "./journal-panel.js";
 import { localDraftKey, readLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
@@ -131,6 +132,29 @@ function sessionProps(): ComponentProps<typeof SessionEditor> {
     onSave: vi.fn(asyncNoop), onStart: vi.fn(asyncNoop), onComplete: asyncNoop, onDelete: asyncNoop, onCancel: noop
   };
 }
+
+it("confirms deletion only for the reviewed revision and forgets approval when a selection changes", () => {
+  const onConfirm = vi.fn();
+  const target = session();
+  const draw = (entry?: CampaignSessionInfo, busy = false) => render(() => DeleteAction({
+    confirmation: useDeleteConfirmation(entry), busy, keep: "Keep session", onConfirm,
+  }));
+  for (const changed of [
+    { ...target, updatedAt: newRevision }, { ...target, campaignId: "another" }, { ...target, id: "another" }, undefined,
+  ]) {
+    call(button(draw(target), "Delete"), "onClick");
+    expect(button(draw({ ...target }), "Confirm delete").props.disabled).toBe(false);
+    expect(button(draw(changed), "Delete").props.disabled).toBe(!changed);
+    expect(button(draw(target), "Delete").props.disabled).toBe(false);
+  }
+  call(button(draw(target), "Delete"), "onClick");
+  expect(button(draw(target, true), "Confirm delete").props.disabled).toBe(true);
+  call(button(draw(target), "Keep session"), "onClick");
+  expect(onConfirm).not.toHaveBeenCalled();
+  call(button(draw(target), "Delete"), "onClick");
+  call(button(draw(target), "Confirm delete"), "onClick");
+  expect(onConfirm).toHaveBeenCalledOnce();
+});
 
 function handout(): HandoutLibraryItem {
   return {

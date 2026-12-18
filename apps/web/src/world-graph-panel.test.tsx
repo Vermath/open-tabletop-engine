@@ -1,6 +1,4 @@
 import type { WorldRecord, WorldRelation } from "@open-tabletop/core";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -129,13 +127,4 @@ describe("WorldGraphPanel", () => {
     expect(api.delete.mock.calls[1]?.[1]?.idempotencyKey).toBeTruthy();
   });
 
-  it("refreshes stale resources without clearing record or relation drafts and reports ordinary errors", () => {
-    const source = readFileSync(resolve(__dirname, "world-graph-panel.tsx"), "utf8");
-    expect(source).toContain("if (isStaleWriteError(error))");
-    expect(source).toContain("await props.onRefreshSharedState();");
-    expect(source).toContain("staleDraftPreservedMessage");
-    expect(source).toContain("errorMessage(error)");
-    expect(source).not.toContain('setEditName("")');
-    expect(source).not.toContain('setEditRelationLabel("")');
-  });
 });

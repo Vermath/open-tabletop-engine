@@ -65,6 +65,8 @@ For a brief reveal, choose **Show to players**, then **Review saved handout**. C
 
 Switching a journal or handout between audiences clears previous selections. Choose players or characters again before saving to a limited audience.
 
+For a handout, journal, planned session or atlas record, **Delete** opens a second step with a **Keep** option. A change from another seat cancels the confirmation so you can review the updated record first.
+
 ## Preparing a world
 
 In **Prep → Worlds**, an atlas name and description become visible to everyone with atlas access when you save. For private material, choose **Add graph record** and keep **GM only** selected. **Connect records** can link a person, place, faction or quest. Players see a shared connection and its notes only when both endpoints are public.

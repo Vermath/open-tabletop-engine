@@ -1,5 +1,6 @@
 import type { Visibility, WorldRecord, WorldRecordKind, WorldRecordLifecycle, WorldRelation, WorldRelationType } from "@open-tabletop/core";
 import { Eye, Link2, Network, Plus, Save, Trash2 } from "lucide-react";
+import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiDelete, apiPatch, apiPost } from "./api.js";
 import { upsertNewestPrependedRealtimeRecord } from "./realtime-snapshot-delta.js";
@@ -8,8 +9,9 @@ import {
   RecordInputs, RelationInputs, recordFields, recordPayload, relationEndpoints, relationFields, relationPayload,
   validRecordFields, validRelationFields,
 } from "./world-graph-fields.js";
-import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
-import { isStaleWriteError, sharedMutationIdempotencyKey, staleDraftPreservedMessage } from "./shared-mutation.js";
+import { formatNumber, titleCaseLabel } from "./sheet-format.js";
+import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
+import { loreMutationFeedback } from "./lore-mutation-feedback.js";
 
 const worldRecordLifecycles: WorldRecordLifecycle[] = ["draft", "active", "inactive", "resolved", "archived"];
 
@@ -114,12 +116,12 @@ export function WorldGraphPanel(props: WorldWorkspace & {
   const [busy, setBusy] = useState(false);
   const [selectedRecordId, setSelectedRecordId] = useState("");
   const [selectedRelationId, setSelectedRelationId] = useState("");
-  const [deleteRecordArmed, setDeleteRecordArmed] = useState(false);
   const [deleteRelation, setDeleteRelation] = useState<Pick<WorldRelation, "id" | "updatedAt">>();
   const latest = useRef(props);
   latest.current = props;
   const inFlight = useRef(false);
   const current = () => sameWorldWorkspace(props, latest.current);
+  const { handleMutationError, refreshAfterSave } = loreMutationFeedback(props, current);
 
   const graph = useMemo(() => readableWorldGraph(
     props.records.filter((record) => record.campaignId === props.campaignId),
@@ -147,7 +149,7 @@ export function WorldGraphPanel(props: WorldWorkspace & {
     initial: relationFields(selectedRelation), valid: validRelationFields });
   const endpoints = relationEndpoints(newRelation.fields, graph.records);
 
-  useEffect(() => setDeleteRecordArmed(false), [selectedRecord?.id, selectedRecord?.updatedAt]);
+  const deletion = useDeleteConfirmation(props.canDelete && !recordEdit.stale ? selectedRecord : undefined);
   useEffect(() => { if (!pendingRemoval) setDeleteRelation(undefined); }, [pendingRemoval]);
   useEffect(() => {
     if (!selectedRecord) setSelectedRecordId("");
@@ -161,11 +163,7 @@ export function WorldGraphPanel(props: WorldWorkspace & {
     try {
       await action();
     } catch (error) {
-      if (!current()) return;
-      if (isStaleWriteError(error)) {
-        await props.onRefreshSharedState();
-        if (current()) props.onStatus(label + ". " + staleDraftPreservedMessage);
-      } else props.onStatus(label + ". " + errorMessage(error));
+      await handleMutationError(label, error);
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -183,7 +181,7 @@ export function WorldGraphPanel(props: WorldWorkspace & {
       props.onRecordsChange(upsertNewestPrependedRealtimeRecord(latest.current.records, record));
       if (latest.current.selectedWorldId === props.selectedWorldId) setSelectedRecordId(record.id);
       props.onStatus(record.name + " added to the world graph");
-      await props.onRefreshSharedState();
+      void refreshAfterSave("Record saved. Refresh to update the atlas.");
     });
   }
 
@@ -210,7 +208,7 @@ export function WorldGraphPanel(props: WorldWorkspace & {
   }
 
   function removeRecord() {
-    if (!props.canDelete || !selectedRecord || !deleteRecordArmed || recordEdit.stale) return;
+    if (!selectedRecord || !deletion.armed) return;
     return mutate("World record deletion failed", async () => {
       const deleted = await deleteWorldRecord(selectedRecord.id, selectedRecord.updatedAt);
       if (!current() || !latest.current.canDelete || deleted.record.id !== selectedRecord.id) return;
@@ -235,7 +233,7 @@ export function WorldGraphPanel(props: WorldWorkspace & {
       props.onRelationsChange(upsertNewestPrependedRealtimeRecord(latest.current.relations, relation));
       if (latest.current.selectedWorldId === props.selectedWorldId) setSelectedRelationId(relation.id);
       props.onStatus("Connected " + recordName(relation.sourceRecordId) + " and " + recordName(relation.targetRecordId));
-      await props.onRefreshSharedState();
+      void refreshAfterSave("Connection saved. Refresh to update the atlas.");
     });
   }
 
@@ -308,10 +306,8 @@ export function WorldGraphPanel(props: WorldWorkspace & {
           {props.canUpdate && <div className="button-row wrap">
             <button className="ghost-button" type="submit" disabled={busy || recordEdit.stale || !recordEdit.fields.name.trim()}><Save size={14} /> Save record</button>
             {recordEdit.discard}
-            {props.canDelete && !recordEdit.stale && (deleteRecordArmed ? <>
-              <button className="ghost-button" type="button" disabled={busy} onClick={() => setDeleteRecordArmed(false)}>Keep record</button>
-              <button className="danger-button" type="button" disabled={busy} onClick={() => void removeRecord()}><Trash2 size={14} /> Confirm delete</button>
-            </> : <button className="ghost-button" type="button" disabled={busy} onClick={() => setDeleteRecordArmed(true)}><Trash2 size={14} /> Delete record</button>)}
+            {props.canDelete && !recordEdit.stale && <DeleteAction confirmation={deletion} label="Delete record"
+              keep="Keep record" busy={busy} onConfirm={removeRecord} />}
           </div>}
         </form>
       )}

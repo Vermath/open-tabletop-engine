@@ -53,7 +53,12 @@ test("revoking and granting lore updates the active player’s Journal and Hando
           await expect(note).toHaveValue("Unfinished verdict");
           await expect(decision).toHaveValue("in_review");
           expect(await (await page.request.get(url)).text()).not.toContain("Unfinished verdict");
+          const remove = article.getByRole("button", { name: "Delete", exact: true });
+          await remove.click();
+          await expect(article.getByRole("button", { name: "Confirm delete" })).toBeVisible();
           await update({ body: "Follow the silver horse again" });
+          await expect(remove).toBeVisible();
+          await expect(article.getByRole("button", { name: "Confirm delete" })).toHaveCount(0);
           await expect(article.getByRole("button", { name: "Apply review" })).toBeDisabled();
           await article.getByRole("button", { name: "Discard draft and load latest review" }).click();
           await expect(note).toHaveValue("");

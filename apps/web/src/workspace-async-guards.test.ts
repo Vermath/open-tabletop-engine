@@ -157,8 +157,11 @@ describe("workspace-bound async operations", () => {
     expect(appSource).toContain('key={`memory:${campaignId}:${currentUserId}`}');
     expect(appSource).toContain("const loreRequest = { campaignId, userId: currentUserId };");
     expect(appSource).toContain("workspaceRequestIsCurrent(loreRequest.campaignId, loreRequest.userId)");
-    expect(appSource).toContain("if (workspaceRequestIsCurrent(campaignId, currentUserId)) setWorlds(nextWorlds);");
-    expect(appSource).toContain("if (workspaceRequestIsCurrent(campaignId, currentUserId)) setHandouts(update);");
+    expect(appSource).toContain("const loreIsCurrent = () => sessionTransportEpoch === getSessionTransportEpoch() && workspaceRequestIsCurrent(campaignId, currentUserId);");
+    expect(appSource).toContain("if (loreIsCurrent()) setWorlds(nextWorlds);");
+    expect(appSource).toContain("if (loreIsCurrent()) setHandouts(update);");
+    expect(appSource).toContain("if (loreIsCurrent()) selectHandout(id);");
+    expect(appSource.match(/\{\.\.\.loreCallbacks\}/g)).toHaveLength(2);
   });
 
   it("coalesces world updates and applies revision-aware handout changes to the active seat", () => {

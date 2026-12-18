@@ -1,4 +1,5 @@
 import { WorkspaceLinkButton } from "./workspace-link.js";
+import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { handoutAudience, handoutPresentationImages, mergeHandoutReadReceipt, upsertHandoutItem, type HandoutLibraryItem, type HandoutLibraryUpdate } from "./handout-library-state.js";
 export { mergeHandoutReadReceipt, upsertHandoutItem, type HandoutLibraryItem, type HandoutLibraryUpdate } from "./handout-library-state.js";
 import { HandoutAssetGallery } from "./handout-asset-gallery.js";
@@ -15,8 +16,9 @@ import { campaignSearchAnchorId } from "./campaign-search-panel.js";
 import { localDraftKey } from "./local-draft-storage.js";
 import { loreSeat, useLoreDraft } from "./lore-device-draft.js";
 import { MarkdownDocument } from "./markdown-document.js";
-import { errorMessage, formatNumber } from "./sheet-format.js";
-import { isStaleWriteError, sharedMutationIdempotencyKey, staleDraftPreservedMessage } from "./shared-mutation.js";
+import { formatNumber } from "./sheet-format.js";
+import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
+import { loreMutationFeedback } from "./lore-mutation-feedback.js";
 import type { LoreCollectionLoadState, WorldAtlasWorld } from "./world-atlas-panel.js";
 
 const PageClipDialog = lazy(() => import("./page-clip-dialog.js"));
@@ -129,9 +131,9 @@ export function HandoutLibraryPanel(props: {
   const [creating, setCreating] = useState(false);
   const [clipping, setClipping] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [deleteArmed, setDeleteArmed] = useState(false);
   const editorRef = useRef<HTMLDivElement>(null);
   const selected = props.handouts.find((item) => item.id === selectedId);
+  const deletion = useDeleteConfirmation(props.canDelete ? selected : undefined);
   const filtered = useMemo(() => filterHandoutLibrary(props.handouts, { query, worldId: worldFilter, read: readFilter, userId: props.currentUserId }), [props.handouts, props.currentUserId, query, readFilter, worldFilter]);
 
   useEffect(() => {
@@ -140,7 +142,6 @@ export function HandoutLibraryPanel(props: {
   }, [props.handouts, selectedId]);
 
   useEffect(() => {
-    setDeleteArmed(false);
     if (selectedId) setCreating(false);
     if (!creating && !selectedId) return;
     const editor = editorRef.current;
@@ -149,19 +150,12 @@ export function HandoutLibraryPanel(props: {
     editor.querySelector<HTMLInputElement>('input[aria-label="Handout title"]')?.focus();
   }, [creating, selectedId]);
 
-  async function handleMutationError(prefix: string, error: unknown) {
-    if (isStaleWriteError(error)) {
-      await props.onRefreshSharedState();
-      props.onStatus(`${prefix}: ${staleDraftPreservedMessage}`);
-      return;
-    }
-    props.onStatus(`${prefix}: ${errorMessage(error)}`);
-  }
+  const { handleMutationError, refreshAfterSave } = loreMutationFeedback(props);
 
   async function openHandout(item: HandoutLibraryItem) {
     setSelectedId(item.id);
     setCreating(false);
-    setDeleteArmed(false);
+    deletion.cancel();
     if (item.readByUserIds.includes(props.currentUserId) || opening === item.id) return;
     setOpening(item.id);
     try {
@@ -187,8 +181,8 @@ export function HandoutLibraryPanel(props: {
       props.onHandoutsChange((current) => upsertHandoutItem(current, updated, !input.id));
       setSelectedId(updated.id);
       setCreating(false);
-      props.onStatus(`${updated.title} ${input.id ? "updated" : "shared"}`);
-      if (!input.id) await props.onRefreshSharedState();
+      props.onStatus(`${updated.title} ${input.id ? "updated" : updated.visibility === "gm_only" ? "saved privately" : "shared"}`);
+      if (!input.id) void refreshAfterSave("Handout saved. Refresh to update the library.");
       return true;
     } catch (error) {
       await handleMutationError("Handout save failed", error);
@@ -204,23 +198,23 @@ export function HandoutLibraryPanel(props: {
       props.onHandoutsChange((current) => upsertHandoutItem(current, result.handout, true));
       setSelectedId(result.handout.id);
       setCreating(false);
-      setDeleteArmed(false);
+      deletion.cancel();
       setQuery("");
       setReadFilter("all");
       setWorldFilter("");
       props.onStatus(props.canPresent ? "Private handout saved. Choose Show to players to present it." : "Private handout saved.");
     } else props.onStatus(`${result.scene.name} saved as an inactive map in Prep.`);
-    void props.onRefreshSharedState().catch(() => props.onStatus("Clipping saved. Refresh to load the latest image."));
+    void refreshAfterSave("Clipping saved. Refresh to load the latest image.");
   }
 
   async function deleteHandout() {
-    if (!selected || busy) return;
+    if (!selected || !deletion.armed || busy) return;
     setBusy(true);
     try {
       await deleteLibraryHandout(selected.id, selected.updatedAt);
       props.onHandoutsChange((current) => current.filter((item) => item.id !== selected.id));
       setSelectedId("");
-      setDeleteArmed(false);
+      deletion.cancel();
       props.onStatus(`${selected.title} deleted`);
     } catch (error) {
       await handleMutationError("Handout deletion failed", error);
@@ -329,7 +323,7 @@ export function HandoutLibraryPanel(props: {
               onRead={selected ? () => void openHandout(selected) : undefined}
               busy={busy}
               onSave={saveHandout}
-              onCancel={() => { setCreating(false); setSelectedId(""); setDeleteArmed(false); }}
+              onCancel={() => { setCreating(false); setSelectedId(""); deletion.cancel(); }}
             />
 
             {selected && props.canPresent && <PresentToPlayers campaignId={props.campaignId} members={props.members}
@@ -341,11 +335,7 @@ export function HandoutLibraryPanel(props: {
               </details>} />}
             {selected && props.canDelete && (
               <div className="handout-danger-row">
-                {deleteArmed ? (
-                  <button className="danger-button" type="button" disabled={busy} onClick={() => void deleteHandout()}><Trash2 size={14} /> Confirm delete</button>
-                ) : (
-                  <button className="ghost-button" type="button" disabled={busy} onClick={() => setDeleteArmed(true)}><Trash2 size={14} /> Delete handout</button>
-                )}
+                <DeleteAction confirmation={deletion} label="Delete handout" keep="Keep handout" busy={busy} onConfirm={deleteHandout} />
               </div>
             )}
           </div>

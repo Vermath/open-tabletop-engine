@@ -14,6 +14,7 @@ import type {
 } from "@open-tabletop/core";
 import { writePinDrag } from "./scene-pin-drag.js";
 import { Film, Folder, History, Link2, NotebookPen, PencilLine, Plus, Save, ScrollText, Trash2, X } from "lucide-react";
+import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { lazy, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, type CampaignSessionInfo, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
@@ -424,7 +425,7 @@ function JournalEntryCard(props: JournalEntryCardProps) {
     article.current?.scrollIntoView({ block: "start", inline: "nearest" });
   }, [props.current]);
   const [editing, setEditing] = useState(false);
-  const [deleteArmed, setDeleteArmed] = useState(false);
+  const deletion = useDeleteConfirmation(props.canDelete ? props.journal : undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -468,6 +469,7 @@ function JournalEntryCard(props: JournalEntryCardProps) {
   }
 
   async function remove() {
+    if (!deletion.armed || busy) return;
     deleteKeyRef.current ??= requestKey("journal-delete");
     await run(() => props.onDelete(deleteKeyRef.current!), "Journal record deleted.");
   }
@@ -527,8 +529,9 @@ function JournalEntryCard(props: JournalEntryCardProps) {
         <WorkspaceLinkButton campaignId={props.journal.campaignId} kind="journal" id={props.journal.id} label={`Copy journal link for ${props.journal.title}`} />
         <button className="ghost-button" type="button" disabled={busy} aria-expanded={backlinks !== null} onClick={() => backlinks === null ? void loadBacklinks() : setBacklinks(null)}><Link2 size={14} /> {backlinks === null ? "Backlinks" : "Hide backlinks"}</button>
         {props.canReadHistory && <button className="ghost-button" type="button" disabled={busy} aria-expanded={history !== null} onClick={() => history === null ? void loadHistory() : setHistory(null)}><History size={14} /> {history === null ? "History" : "Hide history"}</button>}
-        {props.canUpdate && <button className="ghost-button" type="button" disabled={busy} onClick={() => { setEditing((open) => !open); setDeleteArmed(false); }}><PencilLine size={14} /> {editing ? "Close edit" : "Edit"}</button>}
-        {props.canDelete && (deleteArmed ? <button className="danger-button" type="button" disabled={busy} onClick={() => void remove()}><Trash2 size={14} /> Confirm delete</button> : <button className="ghost-button" type="button" disabled={busy} onClick={() => { setDeleteArmed(true); setEditing(false); }}><Trash2 size={14} /> Delete</button>)}
+        {props.canUpdate && <button className="ghost-button" type="button" disabled={busy} onClick={() => { setEditing((open) => !open); deletion.cancel(); }}><PencilLine size={14} /> {editing ? "Close edit" : "Edit"}</button>}
+        {props.canDelete && <DeleteAction confirmation={deletion} keep={kind === "folder" ? "Keep folder" : "Keep entry"}
+          busy={busy} onRequest={() => setEditing(false)} onConfirm={remove} />}
       </div>
       {backlinks !== null && <section className="operator-section journal-knowledge-graph" aria-label={`Backlinks for ${props.journal.title}`}><h4>Incoming graph links</h4>{backlinks.length === 0 ? <p>No visible journal entries link here.</p> : <ul className="plain-list">{backlinks.map((backlink) => <li key={`${backlink.sourceEntryId}:${backlink.link.id}`}><Link2 size={13} /><span className="journal-entity-type">journal</span><strong>{backlink.sourceTitle}</strong></li>)}</ul>}</section>}
       {props.canReadHistory && history !== null && <section className="operator-section" aria-label={`Revision history for ${props.journal.title}`}><h4>Revision history</h4><ol className="plain-list">{history.map((revision) => <li key={revision.id}><strong>Revision {revision.revision}</strong> · {formatDateTime(revision.createdAt)} · {revision.canonStatus.replace("_", " ")}<p>{revision.body || "No body."}</p></li>)}</ol></section>}

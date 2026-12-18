@@ -1,5 +1,6 @@
 import type { Encounter, JournalEntry, Scene } from "@open-tabletop/core";
-import { CalendarDays, CheckCircle2, ClipboardCheck, ClipboardList, Clock3, Film, Play, Plus, Save, Trash2, X } from "lucide-react";
+import { CalendarDays, CheckCircle2, ClipboardCheck, ClipboardList, Clock3, Film, Play, Plus, Save, X } from "lucide-react";
+import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, type CampaignMemberInfo, type CampaignSessionInfo } from "./api.js";
 import type { ReceivedTableTools, TableToolsUpdate } from "./table-tools-state.js";
@@ -479,9 +480,9 @@ export function SessionEditor(props: {
     else setLocal({ draft: next, requestKey: crypto.randomUUID(), timeZone: zoneChanged && !confirmZone ? local.timeZone : timeZone });
   }
   const [activateSceneId, setActivateSceneId] = useState(props.session?.sceneIds[0] ?? "");
-  const [deleteArmed, setDeleteArmed] = useState(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
   const stale = Boolean(props.session && props.session.updatedAt !== draft.expectedUpdatedAt);
+  const deletion = useDeleteConfirmation(props.canManage && props.session?.status === "planned" && !stale ? props.session : undefined);
   const persistedScenes = props.scenes.filter((scene) => props.session?.sceneIds.includes(scene.id));
   const validActivateSceneId = persistedScenes.some((scene) => scene.id === activateSceneId) ? activateSceneId : "";
 
@@ -593,9 +594,8 @@ export function SessionEditor(props: {
         <button className="ghost-button" type="submit" disabled={props.busy || stale || zoneChanged || !draft.title.trim()}><Save size={14} /> Save</button>
         {local && !stale && <button className="ghost-button" type="button" disabled={props.busy} onClick={reloadDraft}>Discard draft</button>}
         {!props.session && <button className="ghost-button" type="button" disabled={props.busy} onClick={props.onCancel}><X size={14} /> Cancel</button>}
-        {props.session?.status === "planned" && (deleteArmed
-          ? <button className="danger-button" type="button" disabled={props.busy} onClick={() => void props.onDelete()}><Trash2 size={14} /> Confirm delete</button>
-          : <button className="ghost-button" type="button" onClick={() => setDeleteArmed(true)}><Trash2 size={14} /> Delete</button>)}
+        {props.session?.status === "planned" && <DeleteAction confirmation={deletion} keep="Keep session"
+          busy={props.busy} onConfirm={props.onDelete} />}
       </div>}
     </form>
   );

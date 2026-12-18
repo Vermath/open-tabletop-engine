@@ -84,8 +84,15 @@ test("a player opens a private handout from Catch up, confirms its edition and l
     await present.click();
     await recipient.check();
     await expect(manager.getByRole("button", { name: "Show selected players" })).toBeEnabled();
+    const remove = manager.getByRole("button", { name: "Delete handout" });
+    await remove.click();
+    await expect(manager.getByRole("button", { name: "Confirm delete" })).toBeVisible();
     await update({ body: "Find the east pier" });
     await expect(manager).toContainText("Player opens · 0 of 1");
+    await expect(remove).toBeVisible();
+    await remove.click();
+    await manager.getByRole("button", { name: "Keep handout" }).click();
+    await expect(manager.getByRole("button", { name: "Confirm delete" })).toHaveCount(0);
     await expect(recipients).toBeHidden();
     await present.click();
     await expect(recipient).not.toBeChecked();

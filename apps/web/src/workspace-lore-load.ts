@@ -11,3 +11,22 @@ export async function settleWorkspaceLoreLoad<T>(
     if (requestIsCurrent()) onError(error);
   }
 }
+
+/** A completed save can outlive its editor. Check both sides of any follow-up request. */
+export function workspaceLoreCallbacks(options: {
+  current(): boolean;
+  refresh(): Promise<unknown>;
+  reload(): void;
+  status(message: string): void;
+}) {
+  return {
+    async onRefreshSharedState() {
+      if (!options.current()) return;
+      await options.refresh();
+      if (options.current()) options.reload();
+    },
+    onStatus(message: string) {
+      if (options.current()) options.status(message);
+    },
+  };
+}
