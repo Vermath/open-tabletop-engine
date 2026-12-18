@@ -88,6 +88,24 @@ describe("abortable API requests", () => {
     for (const [, init] of fetchMock.mock.calls) expect(new Headers(init?.headers).get("idempotency-key")).toMatch(/^setup-step-/);
   });
 
+  it("checks an uncertain creation by its original key without changing the request body", async () => {
+    const fetchMock = vi.fn(async (_path: RequestInfo | URL, _init?: RequestInit) => jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const input = { name: "Cedar" };
+    const path = "/api/v1/campaigns/example/card-decks";
+    const options = { idempotencyKey: "known-request" };
+    await apiPost(path, input, options);
+    await apiPost(path, input, { ...options, replayOnly: true });
+    await expect(apiPost(path, input, { replayOnly: true })).rejects.toThrow("original request key");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const calls = fetchMock.mock.calls.map(([, init]) => init!);
+    expect(calls.map((init) => new Headers(init.headers).get("x-otte-replay-only"))).toEqual([null, "1"]);
+    for (const call of calls) {
+      expect(new Headers(call.headers).get("idempotency-key")).toBe(options.idempotencyKey);
+      expect(call.body).toBe(JSON.stringify(input));
+    }
+  });
+
   it("submits ownership transfer revision and retry identity separately", async () => {
     const fetchMock = vi.fn(async (_path: RequestInfo | URL, _init?: RequestInit) => jsonResponse({
       campaign: { id: "camp_1" },

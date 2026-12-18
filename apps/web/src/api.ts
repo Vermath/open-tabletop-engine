@@ -627,10 +627,11 @@ export async function apiChatExport(campaignId: string, format: "json" | "ndjson
   return response.blob();
 }
 
-export async function apiPost<T>(path: string, body: unknown, options: ApiRequestOptions & { onReplay?: () => void } = {}): Promise<T> {
+export async function apiPost<T>(path: string, body: unknown, options: ApiRequestOptions & { onReplay?: () => void; replayOnly?: boolean } = {}): Promise<T> {
+  if (options.replayOnly && !options.idempotencyKey?.trim()) throw new Error("Checking a previous submission requires its original request key.");
   const response = await apiFetch(`${baseUrl}${path}`, {
     method: "POST",
-    headers: { ...mutationHeaders(options), ...(await sessionHeaders()) },
+    headers: { ...mutationHeaders(options), ...(options.replayOnly ? { "x-otte-replay-only": "1" } : {}), ...(await sessionHeaders()) },
     body: JSON.stringify(body),
     signal: options.signal
   });
