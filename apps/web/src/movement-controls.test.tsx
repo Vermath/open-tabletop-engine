@@ -2,6 +2,7 @@ import { movementRange, seedState, type Scene, type Token } from "@open-tabletop
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { initialMovementBudget, planningSeat } from "./movement-controls.js";
+import { routeKeyframes } from "./movement-feedback.js";
 import { MovementRangePaint, movementBands } from "./movement-range-paint.js";
 import { tokenContextMenuActions } from "./token-context-menu.js";
 
@@ -16,6 +17,16 @@ const seat = {
 };
 
 describe("movement controls", () => {
+  it("plays the actual path at uniform speed, preserving the displayed footprint on resize", () => {
+    const points = [{ x: 100, y: 25 }, { x: 175, y: 125 }, { x: 425, y: 125 }];
+    const frames = routeKeyframes({ width: 500, height: 250 }, points, 8, 16);
+    expect(frames).toEqual([
+      { left: "16%", top: "2%", offset: 0 },
+      { left: "31%", top: "42%", offset: 1 / 3 },
+      { left: "81%", top: "42%", offset: 1 },
+    ]);
+  });
+
   it("requires the active layer, authority and the exact seat's projection", () => {
     expect(planningSeat(seat, token)).toBe("player");
     expect(planningSeat({ ...seat, actors: [] }, token)).toBeUndefined();

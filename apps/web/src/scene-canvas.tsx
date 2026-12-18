@@ -591,6 +591,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const [viewportSize, setViewportSize] = useState<SceneViewportSize>({ width: 960, height: 640 });
   const previousSceneTokensRef = useRef<Token[]>([]);
   const tokenMoveSeqRef = useRef(0);
+  const [planner, planFor] = useState<string>();
   const [tokenMoveDistances, setTokenMoveDistances] = useState<Record<string, { distancePx: number; seq: number }>>({});
   const tokens = useMemo(() => props.tokens.filter((token) => token.sceneId === props.scene.id), [props.tokens, props.scene.id]);
   const activeLayerTokenIds = useMemo(() => new Set(tokens.filter((token) => tokenLayer(token) === props.activeTokenLayer).map((token) => token.id)), [tokens, props.activeTokenLayer]);
@@ -738,12 +739,15 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     setTokenMoveDistances((current) => {
       const next = { ...current };
       for (const movement of movements) {
+        // The planner displays the actual route cost. A straight-line
+        // measurement here would contradict a detour or difficult terrain.
+        if (movement.tokenId === planner) { delete next[movement.tokenId]; continue; }
         tokenMoveSeqRef.current += 1;
         next[movement.tokenId] = { distancePx: gridPathLength(props.scene, movement.from, movement.to), seq: tokenMoveSeqRef.current };
       }
       return next;
     });
-  }, [orderedTokens, props.scene.gridSize, props.scene.gridType, props.scene.gridOrigin]);
+  }, [orderedTokens, props.scene.gridSize, props.scene.gridType, props.scene.gridOrigin, planner]);
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -1001,7 +1005,6 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   }, [tokenMenu, menuScope]);
   const menuPosition = tokenMenu ?? (tokenMenuPresence.mounted && departingMenu.current?.scope === menuScope ? departingMenu.current.position : undefined);
   const tokenMenuToken = menuPosition ? tokens.find((token) => token.id === menuPosition.tokenId) : undefined;
-  const [planner, planFor] = useState<string>();
   const closePlanner = useCallback(() => planFor(undefined), []);
   const plannerToken = planner ? tokens.find((token) => token.id === planner) : undefined;
   const planningEnabled = !calibrationActive && !props.annotationTool && !props.fogBrushMode && !tokenDrag && !tokenResize;
@@ -2174,6 +2177,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     </div>
     {plannerRole && plannerToken && boardRef.current && <DeferredPanel label="movement planner">
       <LazyMovementPlanner key={menuScope + ":" + plannerToken.id} board={boardRef.current} scene={props.scene} token={plannerToken}
+        userId={props.boardCurrentUserId}
         actor={props.actors.find((actor) => actor.id === plannerToken.actorId)} tokens={tokens}
         vision={plannerRole === "player" ? vision : undefined} combatActive={props.combatActive}
         arrowDelta={boardArrowDelta} onPersist={props.onTokenMovePersist} onClose={closePlanner} />

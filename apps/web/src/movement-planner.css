@@ -21,6 +21,7 @@
   outline-offset: -3px;
 }
 .scene-board[data-board-capture="true"] > :is(.movement-range-paint, .movement-destination) { display: none; }
+.scene-board .token[data-movement-review] { transition: none; }
 .movement-band {
   fill: var(--teal);
   fill-opacity: .23;

@@ -8,13 +8,15 @@ import { createPortal } from "react-dom";
 import { scenePointFromClient } from "./board-geometry.js";
 import type { UndoBoardMove } from "./board-history.js";
 import { initialMovementBudget } from "./movement-controls.js";
+import { useRouteFeedback } from "./movement-feedback.js";
 import { MovementRangePaint } from "./movement-range-paint.js";
 import type { TokenMovePersistenceChange } from "./scene-canvas.js";
 import { errorMessage } from "./sheet-format.js";
 import "./movement-planner.css";
 
-type Receipt = { cost: string; undo?: UndoBoardMove };
+type Receipt = { cost: string; undo?: UndoBoardMove; points: VisionPoint[] };
 interface PlannerProps {
+  userId: string;
   board: HTMLDivElement;
   scene: Scene;
   token: Token;
@@ -35,7 +37,8 @@ function MoveReceipt({ receipt, onClose }: { receipt: Receipt; onClose(): void }
     if (busy) return;
     const outside = (event: globalThis.PointerEvent) => { if (!panel.current?.contains(event.target as Node)) onClose(); };
     const key = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z")) onClose();
+      if (event.key === "Escape" || event.key === "ContextMenu" || (event.shiftKey && event.key === "F10") ||
+        event.key.startsWith("Arrow") || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z")) onClose();
     };
     window.addEventListener("pointerdown", outside, true);
     window.addEventListener("keydown", key, true);
@@ -61,6 +64,7 @@ function MoveReceipt({ receipt, onClose }: { receipt: Receipt; onClose(): void }
 
 export default function MovementPlanner(props: PlannerProps) {
   const [receipt, setReceipt] = useState<Receipt>();
+  useRouteFeedback(props.userId, props.board, props.scene, props.token, receipt?.points);
   if (receipt) return <MoveReceipt receipt={receipt} onClose={props.onClose} />;
   return <Plan {...props} onCommitted={setReceipt} />;
 }
@@ -136,7 +140,7 @@ function Plan({ board, scene, token, actor, tokens, vision, combatActive, onPers
           },
         },
       }]);
-      onCommitted({ cost: active.cost + " " + unit, undo: undo || undefined });
+      onCommitted({ cost: active.cost + " " + unit, undo: undo || undefined, points: active.points });
     } catch (reason) { setError(errorMessage(reason)); setBusy(false); }
   }
 
