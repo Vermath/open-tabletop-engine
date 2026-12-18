@@ -9,7 +9,7 @@ const player = { "x-user-id": "usr_demo_player" };
 const other = { "x-user-id": "usr_other_player" };
 const systemUrl = (systemId: string) => `/api/v1/campaigns/camp_demo/systems/${systemId}`;
 const pcs = [
-  { id: "dnd-5e-srd", data: { class: "Wizard", level: 1, attributes: { dexterity: 14 }, spellbook: ["Fire Bolt", "Magic Missile"], preparedSpells: ["Magic Missile"] }, item: "dagger", condition: "prone" },
+  { id: "dnd-5e-srd", data: { class: "Wizard", level: 1, xp: 145, feats: ["Alert"], attributes: { dexterity: 14 }, spellbook: ["Fire Bolt", "Magic Missile"], preparedSpells: ["Magic Missile"] }, item: "dagger", condition: "prone" },
   { id: "generic-fantasy", data: { class: "Mender", level: 3, resources: { focus: { current: 1, max: 3 } } }, item: "longsword", condition: "blessed" },
   { id: "stellar-frontiers", data: { background: "Pilot", rank: 4, aptitudes: { pilot: 4 } }, item: "laser-carbine", condition: "locked-in" },
   { id: "mystic-noir", data: { archetype: "Archivist", rank: 3, skills: { occult: 4 } }, item: "case-notebook", condition: "focused" },
@@ -95,7 +95,11 @@ describe("portable characters", () => {
     expect(second.statusCode, second.body).toBe(200);
     expect(second.json().file).toEqual(file);
     expect(second.json<CharacterImportPreview>().fields.filter((row) => row.source && row.source !== row.result)).toEqual([]);
-    if (id === "dnd-5e-srd") expect(committed.json().sheet.spells).toHaveLength(2);
+    if (id === "dnd-5e-srd") {
+      expect(committed.json().sheet.spells).toHaveLength(2);
+      expect(committed.json().sheet.data).toMatchObject({ xp: 145, feats: ["Alert"] });
+      expect(file.data).toMatchObject({ xp: 145, feats: ["Alert"] });
+    }
   });
 
   it("requires private actor access and omits custom records and system or campaign secrets", async () => {

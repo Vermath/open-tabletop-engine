@@ -25,6 +25,8 @@ describe("character file adapters", () => {
     expect(result.warnings.join(" ")).toMatch(/Converting.*species/);
     expect(() => parseCharacterFile(source, "mystic-noir")).toThrow(/game with that system/);
     expect(() => parseCharacterFile(JSON.stringify({ ...portable, version: 2 }), dnd)).toThrow(/version 1/);
+    expect(() => parseCharacterFile(JSON.stringify({ ...portable, calculated: [] }), dnd)).toThrow(/version 1/);
+    expect(() => parseCharacterFile(JSON.stringify({ ...portable, actor: { name: "Other" } }), dnd)).toThrow(/version 1/);
   });
 
   it("accepts wrapped and flat JSON, namespaced spell pools and item references without sending source metadata", () => {
@@ -45,6 +47,19 @@ describe("character file adapters", () => {
       data: { attributes: { intelligence: 16 }, spellbook: ["Fire Bolt"], spellSlots: { "1": { current: 2, max: 3 } } }
     });
     expect(parseCharacterFile('{"name":"Frost","level":2,"class":"Fighter"}', dnd).draft.data).toEqual({ level: 2, class: "Fighter" });
+  });
+
+  it("carries XP while excluding local item IDs and flagging condition stacks and attunement", () => {
+    const source = parseCharacterFile(JSON.stringify({
+      name: "Violet", xp: 5650,
+      items: [{ id: "itm_PRIVATE", name: "Custom gear" }, { entryId: "dagger", attuned: true }, "campaign-item:PRIVATE"],
+      conditions: [{ id: "exhaustion", level: 2 }]
+    }), dnd);
+    expect(source.draft.data.xp).toBe(5650);
+    expect(source.draft.items).toEqual([{ entryId: "dagger", quantity: 1 }]);
+    expect(source.warnings.join(" ")).toMatch(/condition levels.*attunement/);
+    expect(JSON.stringify(source)).not.toContain("PRIVATE");
+    expect(parseCharacterFile("name,xp,level\nViolet,5650,4", dnd).draft.data.xp).toBe(5650);
   });
 
   it("reads a locally exported attribute list and drops comments and unrelated rows", () => {

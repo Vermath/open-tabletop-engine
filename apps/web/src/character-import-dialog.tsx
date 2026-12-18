@@ -159,13 +159,13 @@ export function CharacterImportDialog(props: {
           {error && <p className="creator-error" role="alert">{error}</p>}
           {!review && (
             <section className="character-import-source" aria-label="Character file">
-              {!canCreate && <p className="character-import-note">Prepare a file for your GM. Your seat can review and download a character. A GM can then add it to the party.</p>}
+              {!canCreate && <p className="character-import-note">Review your sheet here, then give the checked file to your GM to add to the party.</p>}
               <label className="character-import-file" onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
                 event.preventDefault();
                 const file = event.dataTransfer.files[0];
                 if (file) void loadFile(file);
               }}>
-                <span>{fileName ? <FileJson size={20} /> : <Upload size={20} />} {fileName || "Choose a file or drop it here"}</span>
+                <span>{!fileName ? <Upload size={20} /> : /\.csv$/i.test(fileName) ? <FileSpreadsheet size={20} /> : <FileJson size={20} />} {fileName || "Choose a file or drop it here"}</span>
                 <small>Portable character, JSON sheet, attribute list or single-row CSV · 2 MB max</small>
                 <input
                   aria-label="Choose character file"

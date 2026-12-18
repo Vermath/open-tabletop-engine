@@ -36,13 +36,14 @@ export function exportCharacter(
   if (items.some((item) => item.data.attuned || item.data.uses || item.data.charges)) {
     warnings.push("Attunement, charges and remaining item uses must be set again at the new table.");
   }
+  if (omitted.includes("condition levels")) warnings.push("Check stacked conditions again after importing. Only the condition names are carried across.");
   if (omitted.length) warnings.push("Some system or campaign fields are outside this format. Keep the original sheet for reference.");
   return { file: { format: "open-tabletop.character", version: 1, systemId, ...draft }, warnings };
 }
 
 const displayNames: Record<string, string> = {
   armorClass: "Armor Class", proficiencyBonus: "Proficiency bonus", effectiveSpeed: "Speed",
-  hp: "Hit points", hitDice: "Hit dice", spellSlots: "Spell slots"
+  hp: "Hit points", hitDice: "Hit dice", spellSlots: "Spell slots", xp: "Experience points"
 };
 
 function label(key: string): string {
@@ -99,6 +100,7 @@ export function prepareCharacterImport(
   }
   const imported = runtime.characterImportForSystem(systemId, source ?? input);
   if (source?.data.feats) imported.data.feats = source.data.feats;
+  if (typeof source?.data.xp === "number") imported.data.xp = Math.max(0, Math.floor(source.data.xp));
   const actor = createTimestamped("act", {
     campaignId, systemId: imported.systemId, ownerUserId, type: imported.actorType,
     name: imported.name, data: structuredClone(imported.data), permissions: {}

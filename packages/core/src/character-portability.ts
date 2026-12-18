@@ -28,7 +28,9 @@ function number(value: unknown): number | undefined {
 
 function reference(value: unknown): string | undefined {
   const source = record(value);
-  return string(value) ?? string(source.entryId) ?? string(record(source.data).compendiumId) ?? string(source.id);
+  const candidate = string(value) ?? string(source.entryId) ?? string(record(source.data).compendiumId) ?? string(source.id);
+  // A stored item's id only belongs to its campaign. Do not send it to a new table.
+  if (candidate && !/^(?:campaign-item:|(?:act|itm|tok|usr|camp|ast|scn)_)/i.test(candidate)) return candidate;
 }
 
 function boundedArray(value: unknown, limit: number, label: string): unknown[] {
@@ -150,6 +152,7 @@ export function projectCharacterDraft(input: unknown, systemId: string): {
   }
 
   if (systemId === "dnd-5e-srd") {
+    field("xp", number(raw.xp));
     for (const key of ["species", "background"]) field(key, string(raw[key]));
     for (const key of ["saveProficiencies", "skillProficiencies", "skillExpertise", "toolProficiencies", "toolExpertise", "feats"]) list(key);
     if (number(raw.currency) !== undefined) field("currency", number(raw.currency));
@@ -180,10 +183,12 @@ export function projectCharacterDraft(input: unknown, systemId: string): {
       return [];
     }
     const equipped = row.equipped ?? details.equipped;
+    if (row.attuned || details.attuned || row.charges || details.charges || row.uses || details.uses) omitted.add("item attunement and uses");
     return [{ entryId, quantity, ...(typeof equipped === "boolean" ? { equipped } : {}) }];
   });
   const conditions = boundedArray(source.conditions ?? raw.conditions, 64, "Conditions").flatMap((value) => {
     const id = reference(value);
+    if ((number(record(value).level) ?? 0) > 1) omitted.add("condition levels");
     if (!id) omitted.add("conditions");
     return id ? [id] : [];
   });

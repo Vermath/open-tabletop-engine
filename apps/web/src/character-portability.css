@@ -35,5 +35,7 @@
 .character-comparison thead { color: var(--muted); background: var(--surface-0); }
 .character-comparison tbody td:last-child { color: var(--accent-strong); font-weight: 600; }
 .character-owner { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); font-size: var(--type-small); color: var(--muted); }
-.character-owner select { min-width: 0; }
+.character-owner select { min-width: 0; min-height: 38px; padding-inline: 10px; font-size: var(--type-control); }
+.character-importer .inline-check { align-items: center; }
+.character-importer .inline-check input[type="checkbox"] { flex-shrink: 0; margin-block: 0; }
 .character-importer .creator-footer button { min-width: 0; white-space: normal; height: auto; }

@@ -85,11 +85,13 @@ function attributeSource(rows: unknown[], defaultName: unknown, systemId: string
       ? ["skills", "composure", "rank", ["investigation", "resolve", "influence", "stealth", "occult"], ["archetype"]] as const
       : ["attributes", "hp", "level", abilityNames, systemId === "dnd-5e-srd" ? ["class", "species", "background"] : ["class"]] as const;
   const recognized = new Set<string>(["name", ...scores, ...identity, level, pool, pool + "max"]);
-  if (systemId === "dnd-5e-srd") ["armorClass", "proficiencyBonus", "speed"].forEach((key) => recognized.add(key));
+  if (systemId === "dnd-5e-srd") ["armorClass", "proficiencyBonus", "speed", "xp"].forEach((key) => recognized.add(key));
   const fields = new Map<string, string | number>();
+  const supplied = new Set<string>();
   let skipped = 0;
   function add(key: string, value: unknown) {
-    if (fields.has(key)) throw new Error(`Duplicate ${key} field. Keep one value per attribute.`);
+    if (supplied.has(key)) throw new Error(`Duplicate ${key} field. Keep one value per attribute.`);
+    supplied.add(key);
     if (value === "" || value == null) return;
     if (key === "name" || identity.some((item) => key === item)) {
       if (typeof value !== "string") throw new Error(`Enter text for ${key}.`);
@@ -139,13 +141,11 @@ export function parseCharacterFile(input: string, systemId: string): CharacterFi
   if (actor.type === "character" && (actor.system || record(actor.data).data) && (actor._id || actor.items)) {
     throw new Error("For a Foundry actor, ask your GM to open Prep → Assets → Content import → Import Foundry documents.");
   }
-  const attributes = actor.attribs ?? actor.attributes;
-  if (Array.isArray(attributes)) return attributeSource(attributes, actor.name, systemId, "Attribute list");
-  if (Array.isArray(parsed)) return attributeSource(parsed, undefined, systemId, "Attribute list");
-
   const portable = root.format === "open-tabletop.character";
   if (root.format && !portable) throw new Error("Unsupported file format. Choose a portable character or a single sheet.");
-  if (portable && (root.version !== 1 || typeof root.systemId !== "string" || !root.data || !root.calculated ||
+  if (portable && (root.version !== 1 || typeof root.systemId !== "string" || root.actor || typeof root.name !== "string" ||
+     !root.data || typeof root.data !== "object" || Array.isArray(root.data) ||
+     !root.calculated || typeof root.calculated !== "object" || Array.isArray(root.calculated) ||
      !Array.isArray(root.items) || !Array.isArray(root.conditions))) {
     throw new Error("This file is incomplete or uses an unsupported version. Choose a version 1 character.");
   }
@@ -153,6 +153,14 @@ export function parseCharacterFile(input: string, systemId: string): CharacterFi
   if (typeof actor.systemId === "string" && actor.systemId !== systemId) {
     if (!canTranslateCharacterFile(actor.systemId, systemId)) throw new Error(`This sheet uses ${actor.systemId.slice(0, 80)}. Choose a game with that system.`);
     warnings.push(`Converting from ${actor.systemId}. Check the new defaults and any catalog entries the destination skips.`);
+  }
+  if (!portable) {
+    const attributes = actor.attribs ?? actor.attributes;
+    if (Array.isArray(attributes)) {
+      const source = attributeSource(attributes, actor.name, systemId, "Attribute list");
+      return { ...source, warnings: [...warnings, ...source.warnings] };
+    }
+    if (Array.isArray(parsed)) return attributeSource(parsed, undefined, systemId, "Attribute list");
   }
   const review = parseCharacterImportJson(text);
   if (portable) {
