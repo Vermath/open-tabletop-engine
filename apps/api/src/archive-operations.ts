@@ -1524,6 +1524,8 @@ export function archiveWithoutConflicts(archive: CampaignArchive, conflicts: Arr
     const records = archive.data[collection] as Array<{ id: string }>;
     (data[collection] as Array<{ id: string }>) = records.filter((record) => !conflictIds.has(record.id));
   }
+  const skippedTokens = conflictsByCollection.get("tokens");
+  if (skippedTokens) data.tokenFaceSets = data.tokenFaceSets.filter((set) => !skippedTokens.has(set.tokenId));
   const importedAssetIds = new Set(data.assets.map((asset) => asset.id));
   return {
     ...archive,
@@ -1859,7 +1861,8 @@ export function archiveReferenceProtection(
       for (const face of set.faces) {
         if (!changedSets.has(set.id) && !changedAssets.has(face.imageAssetId)) continue;
         const asset = assets.get(face.imageAssetId);
-        if (!asset || !isTokenFaceAsset(asset, set.campaignId)) {
+        if (!asset || !isTokenFaceAsset(asset, set.campaignId) ||
+            validateReference(set.campaignId, "assets", face.imageAssetId, "Token faces", true)) {
           return { ok: false, error: "Token faces require active managed images in the same campaign" };
         }
       }

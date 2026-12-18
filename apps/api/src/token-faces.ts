@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import {
-  createTimestamped, isTokenFaceAsset, isTokenFaceList, type EngineState, type Token,
+  createTimestamped, isTokenFaceAsset, isTokenFaceList, type CampaignArchive, type EngineState, type Token,
   type TokenFace, type TokenFaceCommand,
 } from "@open-tabletop/core";
 import { canCampaign } from "./campaign-record-access.js";
@@ -14,6 +14,12 @@ export function canManageTokenFaces(store: StateStore, userId: string, campaignI
   return Boolean(seat && ["owner", "gm", "assistant_gm"].includes(seat.role) &&
     (["scene.read", "scene.update", "token.read", "token.update", "token.reveal"] as const)
       .every((permission) => canCampaign(store, userId, campaignId, permission)));
+}
+
+export function canRestoreTokenFaces(store: StateStore, userId: string, archive: CampaignArchive): boolean {
+  const campaigns = new Set(archive.data.tokenFaceSets.map((set) => set.campaignId));
+  return !campaigns.size || store.state.campaigns.every((campaign) =>
+    !campaigns.has(campaign.id) || canManageTokenFaces(store, userId, campaign.id));
 }
 
 // Keep the private list detached. Owner moves, targeting, board displays and

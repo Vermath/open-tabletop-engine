@@ -7,7 +7,7 @@ import {
 } from "@open-tabletop/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
-import { archiveForExportScope, archiveReferenceProtection, archiveWithRegeneratedIds, mergeArchive } from "./archive-operations.js";
+import { archiveForExportScope, archiveReferenceProtection, archiveWithRegeneratedIds, archiveWithoutConflicts, mergeArchive } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
 import { commitPreparedSceneDuplication, prepareSceneDuplication } from "./scene-duplication.js";
 import { MemoryStateStore } from "./store.js";
@@ -135,6 +135,10 @@ describe("private token faces", () => {
     const exported = await get(campaign + "/export?scope=selected_collections&collections=tokens");
     expect(exported.statusCode, exported.body).toBe(403);
     expect(exported.body).not.toContain("Secret Sentinel");
+    const restore = await app.inject({ method: "POST", url: "/api/v1/import/campaign", headers: headers(player),
+      payload: { archive: makeArchive(store.state, campaignId), mode: "dry_run" } });
+    expect(restore.statusCode, restore.body).toBe(403);
+    expect(restore.body).not.toContain("Secret Sentinel");
     const retire = await app.inject({ method: "PATCH", url: "/api/v1/assets/" + original.id + "/lifecycle",
       headers: headers(), payload: { status: "archived", expectedUpdatedAt: original.updatedAt } });
     expect(retire.statusCode, retire.body).toBe(409);
@@ -161,6 +165,7 @@ describe("private token faces", () => {
     expect((await patch(configure)).statusCode).toBe(200);
     const scoped = archiveForExportScope(makeArchive(store.state, campaignId), { scope: "selected_collections", collections: ["tokens"], version: "0.2.0", redaction: "portable" });
     if (!scoped.ok) throw new Error(scoped.error);
+    expect(archiveWithoutConflicts(scoped.archive, [{ collection: "tokens", id: tokenId }]).data.tokenFaceSets).toEqual([]);
     const copy = archiveWithRegeneratedIds(scoped.archive, { userId: gm, organizationId: "org_demo" });
     expect(validateCampaignArchiveShape(copy, { maxAssetBytes: 1_000_000 })).toMatchObject({ ok: true });
     const check = () => archiveReferenceProtection(emptyState(), copy, {

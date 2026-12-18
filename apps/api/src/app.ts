@@ -517,7 +517,7 @@ import { boardPlayerSeat, isTokenOwnedByUser } from "./board-seat.js";
 import { doorManager, doorOffers, doorPrompts, hasDoorAccess, validDoorAccess, withoutDoorActions } from "./door-offers.js";
 import { interactWithDoor, parseDoorInteraction } from "./door-interaction.js";
 import { canEditLamp, canUseLamp, isLampPatch, lampFrames, lampPatch, visibleLamps, type LampPatch } from "./token-lamp.js";
-import { applyTokenFaceChange, canManageTokenFaces, storeTokenFaces, tokenFaceSetsForUser, validTokenFaces } from "./token-faces.js";
+import { applyTokenFaceChange, canManageTokenFaces, canRestoreTokenFaces, storeTokenFaces, tokenFaceSetsForUser, validTokenFaces } from "./token-faces.js";
 import { fitsLevelArea, levelOffers, seatFloors } from "./scene-levels.js";
 import { applyLevelCommand, detachMapReferences } from "./scene-level-mutations.js";
 import {
@@ -11557,6 +11557,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const importWarnings = archiveImportDependencyWarnings(scope, selectedCollections.value, archive);
     const selectedArchive = regenerateIds ? archiveWithRegeneratedIds(archiveForImportScope(archive, scope, selectedCollections.value), { userId, organizationId: workspace.id }) : archiveForImportScope(archive, scope, selectedCollections.value);
     const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id, warnings: importWarnings });
+    if (!canRestoreTokenFaces(store, userId, scopedArchive)) return forbidden(reply, "Ask a GM to restore private token faces.");
     const conflicts = findArchiveConflicts(store.state, scopedArchive);
     const referenceProtection = archiveReferenceProtection(store.state, scopedArchive, { requireResolvedReferences: scope === "all", hasSystemRuntimeCapability, normalizedEncounterThreatSelections });
     if (!referenceProtection.ok) return badRequest(reply, referenceProtection.error);
@@ -11695,6 +11696,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const importWarnings = archiveImportDependencyWarnings(scope, selectedCollections.value, archive);
       const selectedArchive = regenerateIds ? archiveWithRegeneratedIds(archiveForImportScope(archive, scope, selectedCollections.value), { userId, organizationId: workspace.id }) : archiveForImportScope(archive, scope, selectedCollections.value);
       const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id, warnings: importWarnings });
+      if (!canRestoreTokenFaces(store, userId, scopedArchive)) return forbidden(reply, "Ask a GM to restore private token faces.");
       const conflicts = findArchiveConflicts(store.state, scopedArchive);
       const referenceProtection = archiveReferenceProtection(store.state, scopedArchive, { requireResolvedReferences: scope === "all", hasSystemRuntimeCapability, normalizedEncounterThreatSelections });
       if (!referenceProtection.ok) return badRequest(reply, referenceProtection.error);
