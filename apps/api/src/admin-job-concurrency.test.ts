@@ -48,6 +48,44 @@ afterEach(() => {
 });
 
 describe("admin job mutation concurrency", () => {
+  it("applies progress, output and logs only when the job transition is accepted", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const created = await app.inject({
+        method: "POST", url: "/api/v1/admin/jobs", headers: adminHeaders("stage-create"),
+        payload: { type: "report.bundle" }
+      });
+      expect(created.statusCode, created.body).toBe(201);
+      const jobId = created.json().id as string;
+      const job = () => store.state.jobs.find((row) => row.id === jobId)!;
+      const before = structuredClone(job());
+      const patch = (status: string) => app.inject({
+        method: "PATCH", url: "/api/v1/admin/jobs/" + jobId, headers: adminHeaders("stage-" + status),
+        payload: {
+          status, expectedUpdatedAt: before.updatedAt,
+          progress: { percent: 20 }, log: { level: "info", message: "Preparing files" },
+          output: { sourceText: "private working copy" }
+        }
+      });
+      const invalid = await patch("succeeded");
+      expect(invalid.statusCode, invalid.body).toBe(409);
+      expect(job()).toStrictEqual(before);
+      const accepted = await patch("running");
+      expect(accepted.statusCode, accepted.body).toBe(200);
+      expect(accepted.json()).toMatchObject({
+        status: "running", progress: { percent: 20 }, output: { sourceText: { redacted: true } }
+      });
+      expect(job().logs.map((entry) => entry.message)).toEqual(["Job queued", "Preparing files", "Job marked running"]);
+      const updates = store.state.auditLogs.filter((row) => row.targetId === jobId && row.action === "admin.jobs.update");
+      expect(updates).toHaveLength(1);
+      expect(updates[0]).toMatchObject({ before: { status: "queued" }, after: { status: "running" } });
+      expect(JSON.stringify(updates)).not.toContain("private working copy");
+    } finally {
+      await app.close();
+    }
+  });
+
   // This scenario boots three app instances; leave headroom for full-suite shared-process load.
   it("durably replays one caller lease transition across app restarts without claiming another job", async () => {
     const firstStore = new MemoryStateStore();

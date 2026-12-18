@@ -43,6 +43,7 @@ function directReadSideEffects(handlerSource: string): string[] {
     [/\bstore\.state\.[A-Za-z0-9_]+\.(?:push|splice)\s*\(/, "primary-state collection mutation"],
     [/\bappendAssetDeliveryAuditLog\s*\(/, "direct asset-audit mutation"],
     [/\bsaveCampaignRecord\s*\(/, "campaign record mutation"],
+    [/\b(?:appendAudit|saveAdminJob)\s*\(/, "direct administration mutation"],
     [/\bappendServerAuditLog\s*\(/, "direct server-audit mutation"]
   ];
   return checks.flatMap(([pattern, label]) => (pattern.test(handlerSource) ? [label] : []));
@@ -116,5 +117,13 @@ describe("GET read-side-effect contract", () => {
     expect(helperSource).toContain("runExclusive");
     expect(helperSource).toContain("appendServerAuditLog");
     expect(helperSource).toContain("store.save");
+  });
+
+  it("wires audited admin routes through the serialized read sink", () => {
+    expect(appSource).toMatch(/const adminRoutes: AdminRouteDependencies = \{[^}]*appendReadAudit: appendSerializedReadAudit/);
+    expect(appSource).toContain("registerAdminJobRoutes(app, adminRoutes)");
+    for (const path of readSideEffectInventory.filter((path) => path.startsWith("/api/v1/admin/jobs"))) {
+      expect(byPath.get(path)?.handlerSource, path).toContain("appendReadAudit(");
+    }
   });
 });

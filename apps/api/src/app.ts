@@ -1,3 +1,6 @@
+import type { AdminRouteDependencies } from "./admin-route-types.js";
+import { type WorkerJobExecution, type WorkerRouteAuthorization, appendWorkerAuditLog, authorizeWorkerDispatchRoute } from "./worker-route-access.js";
+import { registerAdminJobRoutes } from "./admin-job-routes.js";
 import { countBy, topCountEntries } from "./collection-counts.js";
 import { registerDiceRoutes, registerDiceMacroRoutes } from "./dice-routes.js";
 import { registerRollableTableRoutes } from "./rollable-table-routes.js";
@@ -138,9 +141,6 @@ import {
   type FogShape,
   type Handout,
   type Item,
-  type JobLogEntry,
-  type JobProgress,
-  type JobStatus,
   type JobType,
   type JournalEntry,
   type LightSource,
@@ -189,7 +189,6 @@ import {
   type VisionSnapshot,
   type Wall,
   type WallKind,
-  type WorkerJobRecord,
   type World,
 } from "@open-tabletop/core";
 import { comparePluginVersions, isPluginEventType, pluginCoreCompatibility, pluginEventPermission, type PluginEventEnvelope } from "@open-tabletop/plugin-sdk";
@@ -364,8 +363,8 @@ import { buildEmberVaultStarter, seedDemoPresentation } from "./demo-presentatio
 import { linkEncounterToLiveSession, resolveSingleLiveCampaignSession } from "./encounter-session-link.js";
 import type { AssetSnapshotIdentity, AssetSnapshotProvider, SqliteBackupOptions, SqliteRestoreDrillOptions } from "./sqlite-store.js";
 import { assetMetadataInventoryForAssets } from "./sqlite-store.js";
-import { activeWorkerLeaseError, authenticateWorkerPrincipal, normalizeCampaignImportWorkerPayload, workerAuthorizationRequested, workerDispatchMatches, workerIdempotencyAuthorizationHash, workerIdentityRuntimePosture, workerJobIdFromHeaders, workerLeaseRevisionFromHeaders, type WorkerDispatchRequest, type WorkerPrincipal } from "./worker-identity.js";
-import { ADMIN_JOB_TYPES, adminJobMetrics, adminJobOperations, appendJobLog, deliverJobAlert, jobAlertWebhookUrl, jobLeaseRequestHash, leaseNextAdminJob, leasedJobInfo, normalizeAdminJobLeaseSeconds, normalizeAdminJobLimit, normalizeAdminJobMaxAttempts, normalizeJobExpectedUpdatedAt, normalizeJobLeaseRequestId, normalizeJobLeaseRevision, normalizeJobLogEntry, normalizeJobProgress, normalizeJobStatus, normalizeJobType, normalizeJobTypeFilter, normalizeWorkerId, publicJobInfo, transitionAdminJob, type PublicJobInfo } from "./admin-job-operations.js";
+import { authenticateWorkerPrincipal, workerAuthorizationRequested, workerIdempotencyAuthorizationHash, workerIdentityRuntimePosture } from "./worker-identity.js";
+import { ADMIN_JOB_TYPES, type PublicJobInfo } from "./admin-job-operations.js";
 import { adminSessionRiskReport, normalizeSessionRiskStaleDays, pruneExpiredPasswordResetTokens, publicSession, type AdminSessionRiskReason } from "./admin-identity-operations.js";
 import { registerAdminIdentityRoutes } from "./admin-identity-routes.js";
 import { registerAdminRetentionRoutes } from "./admin-retention-routes.js";
@@ -373,7 +372,7 @@ import { registerAdminAssetRoutes } from "./admin-asset-routes.js";
 import { registerScimRoutes, scimIdempotencyIdentityFromHeaders, scimIdempotencyRequestRepresentation, scimReplayResponseHeaders } from "./scim-routes.js";
 import { PluginOperatorMutationError, assertPluginRegistryRevision, assertPluginReviewRevision, pluginInstallAuditSummary, pluginRegistryRevision, withPluginRegistryMutationLock } from "./plugin-system-operator.js";
 import { deliverEmailMessage, publicEmailOutboxMessage } from "./email-outbox.js";
-import { normalizeOperatorDeliveryId, normalizeOperatorTargetSetHash, operatorTargetSetHash } from "./operator-mutation.js";
+import { normalizeOperatorTargetSetHash, operatorTargetSetHash } from "./operator-mutation.js";
 import { aiProviderConfiguration, aiRetentionExpiresAt, annotateAiToolOutput, normalizeAiCampaignPolicyInput, resolveAiInstallationPolicy, resolveEffectiveAiPolicy, validateAiContextScopes } from "./ai-safety.js";
 import { measureScenePath, type CoverLevel, type DifficultTerrainRegion, type SceneCoverOverride, type ScenePathMeasurement } from "@open-tabletop/core";
 import { buildDndControlledCreaturePreview, commandDndControlledCreature, confirmDndControlledCreature, controlledCreatureConcentrationReplacementActors, controlledCreatureLifecycleRevisions, controlledCreatureRevisionMismatch, dndControlledCreatureEntries, emptyDndControlledCreatureRevisions, endDndControlledCreatureRecord, mergeDndControlledCreatureRevisions, type ControlledCreatureRevisionMismatch } from "./dnd-controlled-creatures.js";
@@ -620,66 +619,6 @@ interface AdminStorageRestoreBody extends AdminStorageRestoreDrillBody {
   reason?: unknown;
   expectedStateRevision?: unknown;
 }
-
-interface AdminJobQuery {
-  type?: string;
-  status?: string;
-  limit?: string;
-}
-
-interface AdminJobCreateBody {
-  type?: unknown;
-  payload?: unknown;
-  maxAttempts?: unknown;
-}
-
-interface AdminJobPatchBody {
-  expectedUpdatedAt?: unknown;
-  leaseRevision?: unknown;
-  status?: unknown;
-  progress?: unknown;
-  output?: unknown;
-  error?: unknown;
-  log?: unknown;
-}
-
-interface AdminJobLeaseBody {
-  workerId?: unknown;
-  leaseSeconds?: unknown;
-  leaseRequestId?: unknown;
-  types?: unknown;
-}
-
-interface AdminJobHeartbeatBody {
-  workerId?: unknown;
-  expectedUpdatedAt?: unknown;
-  leaseRevision?: unknown;
-  leaseSeconds?: unknown;
-  progress?: unknown;
-  log?: unknown;
-}
-
-interface AdminJobCancelBody {
-  reason?: unknown;
-  expectedUpdatedAt?: unknown;
-}
-
-interface AdminJobRetryBody {
-  expectedUpdatedAt?: unknown;
-}
-
-interface AdminJobAlertBody {
-  deliveryId?: unknown;
-  dryRun?: unknown;
-  force?: unknown;
-  reason?: unknown;
-}
-
-interface WorkerJobExecution extends WorkerPrincipal {
-  job: WorkerJobRecord;
-}
-
-type WorkerRouteAuthorization = { ok: true; execution: WorkerJobExecution } | { ok: false; response: FastifyReply };
 
 type PluginReviewPolicyMode = "allow_unreviewed" | "require_approved";
 type CampaignPermissionTemplateId = "standard" | "player_authoring" | "ai_assisted" | "assistant_ops";
@@ -2204,8 +2143,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { ok: true };
   });
 
-  registerAdminIdentityRoutes(app, { store, requireServerAdmin: (reply, headers) => requireServerAdmin(store, reply, headers), adminUserInfo: (user) => adminUserInfo(store, user), publicUser, appendAudit: (actorUserId, input) => appendServerAuditLog(store, actorUserId, input), appendReadAudit: appendSerializedReadAudit, disconnectSession: disconnectRealtimeSession });
-  registerAdminRetentionRoutes(app, { store, requireServerAdmin: (reply, headers) => requireServerAdmin(store, reply, headers), appendAudit: (actorUserId, input) => appendServerAuditLog(store, actorUserId, input), appendReadAudit: appendSerializedReadAudit });
+  const adminRoutes: AdminRouteDependencies = {
+    store,
+    requireServerAdmin: (reply, headers) => requireServerAdmin(store, reply, headers),
+    appendAudit: (actorUserId, input) => appendServerAuditLog(store, actorUserId, input),
+    appendReadAudit: appendSerializedReadAudit
+  };
+  registerAdminIdentityRoutes(app, {
+    ...adminRoutes, adminUserInfo: (user) => adminUserInfo(store, user), publicUser, disconnectSession: disconnectRealtimeSession
+  });
+  registerAdminRetentionRoutes(app, adminRoutes);
   app.get("/api/v1/admin/auth/config", async (request, reply) => {
     const adminUserId = requireServerAdmin(store, reply, request.headers);
     if (typeof adminUserId !== "string") return adminUserId;
@@ -2496,327 +2443,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
   });
 
-  app.get<{ Querystring: AdminJobQuery }>("/api/v1/admin/jobs", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const type = request.query.type === undefined ? undefined : normalizeJobType(request.query.type);
-    if (request.query.type !== undefined && !type) return badRequest(reply, "Job type is not supported");
-    const status = request.query.status === undefined ? undefined : normalizeJobStatus(request.query.status);
-    if (request.query.status !== undefined && !status) return badRequest(reply, "Job status must be queued, running, succeeded, failed, or cancelled");
-    const limit = normalizeAdminJobLimit(request.query.limit);
-    if (!limit) return badRequest(reply, "limit must be an integer from 1 to 500");
-    const jobs = store.state.jobs
-      .filter((job) => !type || job.type === type)
-      .filter((job) => !status || job.status === status)
-      .slice()
-      .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
-      .slice(0, limit)
-      .map(publicJobInfo);
-    appendSerializedReadAudit(adminUserId, { action: "admin.jobs.list", targetType: "job", after: { type, status, limit, count: jobs.length } });
-    return jobs;
-  });
-
-  app.post<{ Body: AdminJobCreateBody }>("/api/v1/admin/jobs", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Job creation requires an Idempotency-Key header");
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Job request body must be a JSON object");
-    const type = typeof body.type === "string" ? normalizeJobType(body.type) : undefined;
-    if (!type) return badRequest(reply, "Job type is required and must be supported");
-    const maxAttempts = normalizeAdminJobMaxAttempts(body.maxAttempts);
-    if (!maxAttempts) return badRequest(reply, "maxAttempts must be an integer from 1 to 10");
-    if (body.payload !== undefined && !isRecord(body.payload)) return badRequest(reply, "Job payload must be a JSON object");
-    if (type === "campaign.import" && !normalizeCampaignImportWorkerPayload(body.payload)) {
-      return badRequest(reply, "campaign.import payload requires exactly archive, optional mode, and a valid expectedUpdatedAt date-time");
-    }
-    const now = nowIso();
-    const job = createTimestamped("job", { type, status: "queued" as const, payload: body.payload ?? {}, attempts: 0, maxAttempts, queuedAt: now, createdByUserId: adminUserId, updatedByUserId: adminUserId, logs: [{ at: now, level: "info" as const, message: "Job queued" }] }) satisfies WorkerJobRecord;
-    store.state.jobs.push(job);
-    appendServerAuditLog(store, adminUserId, { action: "admin.jobs.create", targetType: "job", targetId: job.id, after: publicJobInfo(job) });
-    store.save();
-    return reply.code(201).send(publicJobInfo(job));
-  });
-
-  app.post<{ Body: AdminJobLeaseBody }>("/api/v1/admin/jobs/lease", async (request, reply) => {
-    let adminUserId: string | undefined;
-    let workerPrincipal: WorkerPrincipal | undefined;
-    if (workerAuthorizationRequested(request.headers)) {
-      const authentication = authenticateWorkerRoute(reply, request.headers);
-      if (!authentication.ok) return authentication.response;
-      workerPrincipal = authentication.principal;
-    } else {
-      const authorized = requireServerAdmin(store, reply, request.headers);
-      if (typeof authorized !== "string") return authorized;
-      adminUserId = authorized;
-    }
-    const idempotencyKey = opaqueHeaderText(request.headers["idempotency-key"]);
-    if (!idempotencyKey) return badRequest(reply, "Job leasing requires an Idempotency-Key header");
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Job lease body must be a JSON object");
-    if (body.workerId !== undefined && typeof body.workerId !== "string") return badRequest(reply, "workerId must be a string");
-    const requestedWorkerId = normalizeWorkerId(body.workerId);
-    if (workerPrincipal && requestedWorkerId && requestedWorkerId !== workerPrincipal.workerId) return forbidden(reply, "Worker identity mismatch");
-    const workerId = workerPrincipal?.workerId ?? requestedWorkerId ?? adminUserId!;
-    const leaseSeconds = normalizeAdminJobLeaseSeconds(body.leaseSeconds);
-    if (!leaseSeconds) return badRequest(reply, "leaseSeconds must be an integer from 1 to 3600");
-    const typeFilter = normalizeJobTypeFilter(body.types);
-    if ("error" in typeFilter) return badRequest(reply, typeFilter.error);
-    const leaseRequestId = normalizeJobLeaseRequestId(body.leaseRequestId);
-    if (!leaseRequestId) return badRequest(reply, "leaseRequestId is required and must be an opaque value of 160 characters or fewer");
-    if (leaseRequestId !== idempotencyKey) return badRequest(reply, "leaseRequestId must exactly match the Idempotency-Key header");
-    const leaseResult = leaseNextAdminJob(store.state.jobs, { workerId, leaseSeconds, leaseRequestId, leaseRequestHash: jobLeaseRequestHash({ workerId, leaseSeconds, types: typeFilter.value }), adminUserId, types: typeFilter.value });
-    if (leaseResult.status === "idle") return reply.code(204).send();
-    if (leaseResult.status === "conflict") return conflict(reply, leaseResult.error);
-    const leased = leaseResult.job;
-    if (leaseResult.status === "replayed") return reply.header("Idempotency-Replayed", "true").send(leasedJobInfo(leased));
-    const audit = { action: "admin.jobs.lease", targetType: "job", targetId: leased.id, after: { type: leased.type, attempts: leased.attempts, leasedBy: leased.leasedBy, leaseRequestId: leased.leaseRequestId, leaseRevision: leased.leaseRevision, leaseExpiresAt: leased.leaseExpiresAt } };
-    if (workerPrincipal) appendWorkerAuditLog(store, { ...workerPrincipal, job: leased }, audit);
-    else appendServerAuditLog(store, adminUserId!, audit);
-    store.save();
-    return leasedJobInfo(leased);
-  });
-
-  app.get("/api/v1/admin/jobs/operations", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const operations = adminJobOperations(store.state.jobs);
-    appendSerializedReadAudit(adminUserId, { action: "admin.jobs.operations.inspect", targetType: "job_operations", after: { actionRequired: operations.actionRequired, actionReasons: operations.actionReasons, queuedCount: operations.totals.byStatus.queued, runningCount: operations.totals.byStatus.running, failedCount: operations.totals.byStatus.failed, expiredLeaseCount: operations.leases.expiredCount, staleHeartbeatCount: operations.leases.staleHeartbeatCount } });
-    return operations;
-  });
-
-  app.get("/api/v1/admin/jobs/metrics", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    return reply.header("content-type", "text/plain; version=0.0.4; charset=utf-8").send(adminJobMetrics(store.state.jobs));
-  });
-
-  app.post<{ Body: AdminJobAlertBody }>("/api/v1/admin/jobs/alerts", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Job alerts require an Idempotency-Key header");
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Job alert body must be a JSON object");
-    if (body.dryRun !== undefined && typeof body.dryRun !== "boolean") return badRequest(reply, "dryRun must be a boolean");
-    if (body.force !== undefined && typeof body.force !== "boolean") return badRequest(reply, "force must be a boolean");
-    if (body.reason !== undefined && typeof body.reason !== "string") return badRequest(reply, "reason must be a string");
-    const deliveryId = normalizeOperatorDeliveryId(body.deliveryId);
-    if (!deliveryId) return badRequest(reply, "deliveryId is required and must be an opaque value of 160 characters or fewer");
-    const dryRun = body.dryRun === true;
-    const force = body.force === true;
-    const reason = typeof body.reason === "string" ? body.reason.slice(0, 240) : undefined;
-    const operations = adminJobOperations(store.state.jobs);
-    const before = { configured: Boolean(jobAlertWebhookUrl()), dryRun, force, actionRequired: operations.actionRequired, actionReasons: operations.actionReasons };
-    const result = await deliverJobAlert(operations, { dryRun, force, reason, adminUserId, deliveryId });
-    appendServerAuditLog(store, adminUserId, { action: "admin.jobs.alerts.deliver", targetType: "job_operations", before, after: { status: result.status, deliveryId, configured: result.configured, actionRequired: result.actionRequired, actionReasons: result.actionReasons, ...("webhookStatus" in result ? { webhookStatus: result.webhookStatus } : {}), ...("error" in result ? { error: result.error } : {}) } });
-    store.save();
-    if (result.status === "failed") return reply.code(502).send(result);
-    return result;
-  });
-
-  app.get<{ Params: { jobId: string } }>("/api/v1/admin/jobs/:jobId", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    const job = store.state.jobs.find((item) => item.id === request.params.jobId);
-    if (!job) return notFound(reply, "Job not found");
-    appendSerializedReadAudit(adminUserId, { action: "admin.jobs.inspect", targetType: "job", targetId: job.id, after: { type: job.type, status: job.status, attempts: job.attempts } });
-    return publicJobInfo(job);
-  });
-
-  app.patch<{ Params: { jobId: string }; Body: AdminJobPatchBody }>("/api/v1/admin/jobs/:jobId", async (request, reply) => {
-    let adminUserId: string | undefined;
-    let workerExecution: WorkerJobExecution | undefined;
-    if (workerAuthorizationRequested(request.headers)) {
-      const authorization = authorizeWorkerLeaseRoute(store, reply, request.headers, request.params.jobId);
-      if (!authorization.ok) return authorization.response;
-      workerExecution = authorization.execution;
-    } else {
-      const authorized = requireServerAdmin(store, reply, request.headers);
-      if (typeof authorized !== "string") return authorized;
-      adminUserId = authorized;
-    }
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Job updates require an Idempotency-Key header");
-    const job = workerExecution?.job ?? store.state.jobs.find((item) => item.id === request.params.jobId);
-    if (!job) return notFound(reply, "Job not found");
-    const before = publicJobInfo(job);
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Job update body must be a JSON object");
-    if (workerExecution) {
-      const leaseRevision = normalizeJobLeaseRevision(body.leaseRevision);
-      if (!leaseRevision || leaseRevision !== job.leaseRevision) return conflict(reply, "Worker leaseRevision does not match the active job lease");
-    } else {
-      const expectedUpdatedAt = normalizeJobExpectedUpdatedAt(body.expectedUpdatedAt);
-      if (!expectedUpdatedAt) return badRequest(reply, "expectedUpdatedAt is required for admin job updates");
-      if (expectedUpdatedAt !== job.updatedAt) return conflict(reply, "Job changed after it was inspected");
-    }
-    let progress: JobProgress | undefined;
-    if (body.progress !== undefined) {
-      const normalized = normalizeJobProgress(body.progress);
-      if ("error" in normalized) return badRequest(reply, normalized.error);
-      progress = normalized.value;
-    }
-    let error: string | undefined;
-    if (body.error !== undefined) {
-      if (typeof body.error !== "string") return badRequest(reply, "Job error must be a string");
-      error = body.error.slice(0, 1000);
-    }
-    let log: JobLogEntry | undefined;
-    if (body.log !== undefined) {
-      const normalized = normalizeJobLogEntry(body.log);
-      if ("error" in normalized) return badRequest(reply, normalized.error);
-      log = normalized.value;
-    }
-    let nextStatus: JobStatus | undefined;
-    if (body.status !== undefined) {
-      nextStatus = typeof body.status === "string" ? normalizeJobStatus(body.status) : undefined;
-      if (!nextStatus) return badRequest(reply, "Job status must be queued, running, succeeded, failed, or cancelled");
-      if (workerExecution && nextStatus !== "succeeded" && nextStatus !== "failed") return forbidden(reply, "Worker may only settle a job as succeeded or failed");
-      if (workerExecution && nextStatus === "succeeded" && !job.dispatchStartedAt) return conflict(reply, "Worker dispatch has not started");
-      const validationJob = { ...job, logs: job.logs.map((entry) => ({ ...entry })) };
-      const transition = transitionAdminJob(validationJob, nextStatus, adminUserId);
-      if ("error" in transition) return conflict(reply, transition.error);
-    }
-    if (workerExecution && !nextStatus) return forbidden(reply, "Worker job settlement requires a terminal status");
-    if (progress !== undefined) job.progress = progress;
-    if (body.output !== undefined) job.output = body.output;
-    if (body.error !== undefined) job.error = error;
-    if (log) appendJobLog(job, log);
-    if (nextStatus) transitionAdminJob(job, nextStatus, adminUserId);
-    job.updatedAt = nowIso();
-    if (adminUserId) job.updatedByUserId = adminUserId;
-    const audit = { action: "admin.jobs.update", targetType: "job", targetId: job.id, before, after: publicJobInfo(job) };
-    if (workerExecution) {
-      appendWorkerAuditLog(store, workerExecution, { action: audit.action, targetType: audit.targetType, targetId: audit.targetId, after: { status: job.status, progress: job.progress, completedAt: job.completedAt, error: job.error } });
-    } else {
-      appendServerAuditLog(store, adminUserId!, audit);
-    }
-    store.save();
-    return publicJobInfo(job);
-  });
-
-  app.post<{ Params: { jobId: string }; Body: AdminJobHeartbeatBody }>("/api/v1/admin/jobs/:jobId/heartbeat", async (request, reply) => {
-    let adminUserId: string | undefined;
-    let workerExecution: WorkerJobExecution | undefined;
-    if (workerAuthorizationRequested(request.headers)) {
-      const authorization = authorizeWorkerLeaseRoute(store, reply, request.headers, request.params.jobId);
-      if (!authorization.ok) return authorization.response;
-      workerExecution = authorization.execution;
-    } else {
-      const authorized = requireServerAdmin(store, reply, request.headers);
-      if (typeof authorized !== "string") return authorized;
-      adminUserId = authorized;
-    }
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Job heartbeats require an Idempotency-Key header");
-    const job = workerExecution?.job ?? store.state.jobs.find((item) => item.id === request.params.jobId);
-    if (!job) return notFound(reply, "Job not found");
-    if (job.status !== "running") return conflict(reply, "Only running jobs can receive heartbeats");
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Job heartbeat body must be a JSON object");
-    if (workerExecution) {
-      const leaseRevision = normalizeJobLeaseRevision(body.leaseRevision);
-      if (!leaseRevision || leaseRevision !== job.leaseRevision) return conflict(reply, "Worker leaseRevision does not match the active job lease");
-    } else {
-      const expectedUpdatedAt = normalizeJobExpectedUpdatedAt(body.expectedUpdatedAt);
-      if (!expectedUpdatedAt) return badRequest(reply, "expectedUpdatedAt is required for admin job heartbeats");
-      if (expectedUpdatedAt !== job.updatedAt) return conflict(reply, "Job changed after it was inspected");
-    }
-    if (body.workerId !== undefined && typeof body.workerId !== "string") return badRequest(reply, "workerId must be a string");
-    const workerId = normalizeWorkerId(body.workerId);
-    if (workerExecution && workerId && workerId !== workerExecution.workerId) return forbidden(reply, "Worker identity mismatch");
-    if (workerId && job.leasedBy && job.leasedBy !== workerId) return conflict(reply, "Job is leased by another worker");
-    const leaseSeconds = normalizeAdminJobLeaseSeconds(body.leaseSeconds);
-    if (!leaseSeconds) return badRequest(reply, "leaseSeconds must be an integer from 1 to 3600");
-    let progress: JobProgress | undefined;
-    if (body.progress !== undefined) {
-      const normalized = normalizeJobProgress(body.progress);
-      if ("error" in normalized) return badRequest(reply, normalized.error);
-      progress = normalized.value;
-    }
-    let log: JobLogEntry | undefined;
-    if (body.log !== undefined) {
-      const normalized = normalizeJobLogEntry(body.log);
-      if ("error" in normalized) return badRequest(reply, normalized.error);
-      log = normalized.value;
-    }
-    if (progress !== undefined) job.progress = progress;
-    if (log) appendJobLog(job, log);
-    const now = nowIso();
-    job.lastHeartbeatAt = now;
-    job.leaseExpiresAt = new Date(Date.parse(now) + leaseSeconds * 1000).toISOString();
-    job.updatedAt = now;
-    if (adminUserId) job.updatedByUserId = adminUserId;
-    const audit = { action: "admin.jobs.heartbeat", targetType: "job", targetId: job.id, after: { type: job.type, leasedBy: job.leasedBy, lastHeartbeatAt: job.lastHeartbeatAt, leaseExpiresAt: job.leaseExpiresAt } };
-    if (workerExecution) appendWorkerAuditLog(store, workerExecution, audit);
-    else appendServerAuditLog(store, adminUserId!, audit);
-    store.save();
-    return publicJobInfo(job);
-  });
-
-  app.post<{ Params: { jobId: string }; Body: AdminJobRetryBody }>("/api/v1/admin/jobs/:jobId/retry", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Job retries require an Idempotency-Key header");
-    const job = store.state.jobs.find((item) => item.id === request.params.jobId);
-    if (!job) return notFound(reply, "Job not found");
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Job retry body must be a JSON object");
-    const expectedUpdatedAt = normalizeJobExpectedUpdatedAt(body.expectedUpdatedAt);
-    if (!expectedUpdatedAt) return badRequest(reply, "expectedUpdatedAt is required for job retries");
-    if (expectedUpdatedAt !== job.updatedAt) return conflict(reply, "Job changed after it was inspected");
-    if (job.status !== "failed" && job.status !== "cancelled") return conflict(reply, "Only failed or cancelled jobs can be retried");
-    if (job.attempts >= job.maxAttempts) return conflict(reply, "Job has exhausted its retry attempts");
-    const before = publicJobInfo(job);
-    const now = nowIso();
-    job.status = "queued";
-    job.queuedAt = now;
-    job.startedAt = undefined;
-    job.completedAt = undefined;
-    job.cancelledAt = undefined;
-    job.cancelledByUserId = undefined;
-    job.leasedBy = undefined;
-    job.leaseExpiresAt = undefined;
-    job.lastHeartbeatAt = undefined;
-    job.dispatchStartedAt = undefined;
-    job.error = undefined;
-    job.updatedAt = now;
-    job.updatedByUserId = adminUserId;
-    appendJobLog(job, { at: now, level: "info", message: "Job requeued for retry" });
-    appendServerAuditLog(store, adminUserId, { action: "admin.jobs.retry", targetType: "job", targetId: job.id, before, after: publicJobInfo(job) });
-    store.save();
-    return publicJobInfo(job);
-  });
-
-  app.post<{ Params: { jobId: string }; Body: AdminJobCancelBody }>("/api/v1/admin/jobs/:jobId/cancel", async (request, reply) => {
-    const adminUserId = requireServerAdmin(store, reply, request.headers);
-    if (typeof adminUserId !== "string") return adminUserId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Job cancellation requires an Idempotency-Key header");
-    const job = store.state.jobs.find((item) => item.id === request.params.jobId);
-    if (!job) return notFound(reply, "Job not found");
-    if (job.status !== "queued" && job.status !== "running") return conflict(reply, "Only queued or running jobs can be cancelled");
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Job cancel body must be a JSON object");
-    const expectedUpdatedAt = normalizeJobExpectedUpdatedAt(body.expectedUpdatedAt);
-    if (!expectedUpdatedAt) return badRequest(reply, "expectedUpdatedAt is required for job cancellation");
-    if (expectedUpdatedAt !== job.updatedAt) return conflict(reply, "Job changed after it was inspected");
-    if (body.reason !== undefined && typeof body.reason !== "string") return badRequest(reply, "reason must be a string");
-    const before = publicJobInfo(job);
-    const now = nowIso();
-    job.status = "cancelled";
-    job.cancelledAt = now;
-    job.completedAt = now;
-    job.cancelledByUserId = adminUserId;
-    job.leasedBy = undefined;
-    job.leaseExpiresAt = undefined;
-    job.lastHeartbeatAt = undefined;
-    job.dispatchStartedAt = undefined;
-    job.updatedAt = now;
-    job.updatedByUserId = adminUserId;
-    const reason = typeof body.reason === "string" ? body.reason.slice(0, 240) : undefined;
-    appendJobLog(job, { at: now, level: "warning", message: reason ? `Job cancelled: ${reason}` : "Job cancelled" });
-    appendServerAuditLog(store, adminUserId, { action: "admin.jobs.cancel", targetType: "job", targetId: job.id, before, after: publicJobInfo(job) });
-    store.save();
-    return publicJobInfo(job);
-  });
+  registerAdminJobRoutes(app, adminRoutes);
 
   app.get("/api/v1/admin/ai/operations", async (request, reply) => {
     const adminUserId = requireServerAdmin(store, reply, request.headers);
@@ -4389,15 +4016,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   registerAdminAssetRoutes(app, {
-    store,
+    ...adminRoutes,
     flushAssetReadAudit: assetReadAudit.flush,
     assetStorage,
     uploadDir,
     assetCleanupScheduler,
     assetCdnPurgeTransport: options.assetCdnPurgeTransport,
-    requireServerAdmin: (reply, headers) => requireServerAdmin(store, reply, headers),
-    appendReadAudit: appendSerializedReadAudit,
-    appendAudit: (adminUserId, input) => appendServerAuditLog(store, adminUserId, input),
     workerAuthorizationRequested,
     authorizeWorker: (reply, headers, request) => authorizeWorkerDispatchRoute(store, reply, headers, request),
     workerExecutionUserId: (reply, execution) => workerExecutionUserId(store, reply, execution),
@@ -23058,46 +22682,6 @@ interface AdminAuditLogOptions {
   filters: { campaignId?: string; actorUserId?: string; actorType?: AuditLog["actorType"]; action?: string; targetType?: string; targetId?: string; since?: string; until?: string };
   limit: number;
   format: "json" | "ndjson";
-}
-
-function appendWorkerAuditLog(store: StateStore, execution: WorkerJobExecution, input: Omit<ServerAuditLogInput, "before"> & { after?: Record<string, unknown> }): AuditLog {
-  const log = createTimestamped("audit", { campaignId: input.campaignId, actorType: "system" as const, action: input.action, targetType: input.targetType, targetId: input.targetId, after: { ...(input.after ?? {}), workerId: execution.workerId, jobId: execution.job.id, jobType: execution.job.type } }) satisfies AuditLog;
-  store.state.auditLogs.push(log);
-  return log;
-}
-
-function authenticateWorkerRoute(reply: FastifyReply, headers: Record<string, string | string[] | undefined>): { ok: true; principal: WorkerPrincipal } | { ok: false; response: FastifyReply } {
-  const result = authenticateWorkerPrincipal(headers);
-  if (result.ok) return result;
-  return { ok: false, response: reply.code(result.statusCode).send({ error: result.statusCode === 401 ? "unauthorized" : "forbidden", message: result.message }) };
-}
-
-function authorizeWorkerLeaseRoute(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, jobId: string): WorkerRouteAuthorization {
-  const authentication = authenticateWorkerRoute(reply, headers);
-  if (!authentication.ok) return authentication;
-  const job = store.state.jobs.find((candidate) => candidate.id === jobId);
-  if (!job || activeWorkerLeaseError(job, authentication.principal, workerJobIdFromHeaders(headers), workerLeaseRevisionFromHeaders(headers))) {
-    return { ok: false, response: forbidden(reply, "Worker job lease rejected") };
-  }
-  return { ok: true, execution: { ...authentication.principal, job } };
-}
-
-function authorizeWorkerDispatchRoute(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, request: WorkerDispatchRequest): WorkerRouteAuthorization {
-  const jobId = workerJobIdFromHeaders(headers);
-  if (!jobId) return { ok: false, response: forbidden(reply, "Worker job lease rejected") };
-  const authorization = authorizeWorkerLeaseRoute(store, reply, headers, jobId);
-  if (!authorization.ok) return authorization;
-  const { execution } = authorization;
-  if (execution.job.dispatchStartedAt || !workerDispatchMatches(execution.job, request)) {
-    return { ok: false, response: forbidden(reply, "Worker operation is not authorized by this job lease") };
-  }
-  const now = nowIso();
-  execution.job.dispatchStartedAt = now;
-  execution.job.updatedAt = now;
-  appendJobLog(execution.job, { at: now, level: "info", message: `Dispatch claimed by ${execution.workerId}` });
-  appendWorkerAuditLog(store, execution, { action: "worker.job.dispatch", targetType: "job", targetId: execution.job.id, after: { method: request.method, path: request.path } });
-  store.save();
-  return authorization;
 }
 
 function workerExecutionUserId(store: StateStore, reply: FastifyReply, execution: WorkerJobExecution): string | FastifyReply {

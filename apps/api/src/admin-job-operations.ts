@@ -414,13 +414,16 @@ export function transitionAdminJob(job: WorkerJobRecord, nextStatus: JobStatus, 
     job.completedAt = now;
     job.cancelledByUserId = adminUserId!;
   }
-  if (["succeeded", "failed", "cancelled"].includes(nextStatus)) {
-    job.leasedBy = undefined;
-    job.leaseExpiresAt = undefined;
-    job.lastHeartbeatAt = undefined;
-  }
+  if (["succeeded", "failed", "cancelled"].includes(nextStatus)) clearJobLease(job);
   appendJobLog(job, { at: now, level: nextStatus === "failed" || nextStatus === "cancelled" ? "warning" : "info", message: `Job marked ${nextStatus}` });
   return { ok: true };
+}
+
+/** The lease request and revision remain available to fence old requests. */
+export function clearJobLease(job: WorkerJobRecord): void {
+  job.leasedBy = undefined;
+  job.leaseExpiresAt = undefined;
+  job.lastHeartbeatAt = undefined;
 }
 
 export function appendJobLog(job: WorkerJobRecord, log: JobLogEntry): void {
