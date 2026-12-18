@@ -1,5 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableSeat } from "./table-seats.js";
 
 declare global {
   interface Window {
@@ -84,6 +84,10 @@ function seat(page: Page) {
 async function showCall(page: Page, role: "gm" | "player") {
   await observe(page);
   await tableSeat(page, role);
+  return openCall(page, role);
+}
+
+async function openCall(page: Page, role: "gm" | "player") {
   const ui = seat(page);
   if (role === "player") await page.getByRole("button", { name: "Tools", exact: true }).tap();
   const open = page.getByRole("button", { name: "Table call", exact: true });
@@ -208,6 +212,7 @@ test("two real peers join muted, share media, step aside privately and return wi
     await page.getByRole("button", { name: "Table call", exact: true }).click();
     await gm.button("Stop sharing").click();
     await expect.poll(gm.liveTracks).toEqual(["audio"]);
+    await guest.remote.getByRole("button", { name: /^Silence .* on this device$/ }).click();
     await guest.button("Minimize table call").click();
     await inviteAside(gm);
     await expect.poll(gm.liveTracks).toEqual([]);
@@ -216,6 +221,10 @@ test("two real peers join muted, share media, step aside privately and return wi
     await expect(gm.panel).toContainText("You’re alone");
     await gm.button("Return muted to table").click();
     await Promise.all([guest.ready(), gm.ready()]);
+    // New peer IDs after a change of audience must not reset the listener's mix.
+    await expect(guest.remote.locator("audio")).toHaveJSProperty("muted", true);
+    await expect(guest.remote.getByRole("slider")).toHaveValue("40");
+    await expect(gm.remote.getByRole("slider")).toHaveValue("100");
     await guest.button("Unmute microphone").click();
     await expect.poll(guest.liveTracks).toEqual(["audio"]);
     await inviteAside(gm);
@@ -246,6 +255,27 @@ test("two real peers join muted, share media, step aside privately and return wi
     await expect(guest.panel).toHaveCount(0);
     expect(await guest.liveTracks()).toEqual([]);
     await expect(gm.remote).toHaveCount(0);
+    await gm.button("Leave table call").click();
+    for (const p of [page, player]) {
+      expect(await p.evaluate(() => window.mediaProbe.peers.every((pc) => pc.connectionState === "closed"))).toBe(true);
+      await p.goto("/");
+      await expectEmberTable(p);
+      await p.getByRole("button", { name: "Live Table", exact: true }).click();
+    }
+    await openCall(page, "gm");
+    await gm.button("Join muted").click();
+    await openCall(player, "player");
+    await guest.button("Join muted").click();
+    await Promise.all([guest.ready(), gm.ready()]);
+    await gm.zeroCapture();
+    await guest.zeroCapture();
+    await expect(gm.button("Enable push to talk")).toHaveAttribute("aria-pressed", "false");
+    await expect(guest.button("Unmute microphone")).toBeVisible();
+    await expect(guest.remote.locator("audio")).toHaveJSProperty("muted", true);
+    await expect(guest.remote.locator("audio")).toHaveJSProperty("volume", 0.4);
+    await guest.remote.getByRole("button", { name: /^Hear .* on this device$/ }).click();
+    await expect(guest.remote.getByRole("slider")).toBeEnabled();
+    await guest.button("Leave table call").click();
     await gm.button("Leave table call").click();
     for (const p of [page, player]) {
       expect(await p.evaluate(() => window.mediaProbe.peers.every((pc) => pc.connectionState === "closed"))).toBe(true);

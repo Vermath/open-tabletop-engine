@@ -56,6 +56,7 @@ function categories(seat: CampaignMemberInfo, apiBase: string) {
       if ((kind === "journal-edit" || kind === "handout") && identity.startsWith(legacy + ":") && identity.split(":").length === 3) return "drafts";
     }
     if (identity !== scope && !identity?.startsWith(scope + ":")) return;
+    if (family === "preference" && (kind === "call-push" || kind === "call-mix")) return "audio";
     if (family === "preference" || kind === "dice") return "settings";
     return "drafts";
   };

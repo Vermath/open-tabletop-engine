@@ -3508,7 +3508,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           )}
           <CampaignCallControl key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} campaignId={campaignId} />
           {liveMember && hasPermission("chat.read") && hasPermission("chat.write") && (
-            <NativeCallControl key={`native:${campaignId}:${currentUserId}:${sessionTransportEpoch}`} link={callLink} campaign={selectedCampaign?.name ?? "This table"} />
+            <NativeCallControl key={JSON.stringify(["native", campaignId, currentUserId, sessionTransportEpoch, liveMember.id, liveMember.role, liveMember.createdAt])}
+              seat={liveMember} link={callLink} campaign={selectedCampaign?.name ?? "This table"} />
           )}
           {!tableFocusMode && lastDndRulesUndo && (
             <button className="ghost-button small" type="button" onClick={() => void undoLastDndRulesMutation()}>

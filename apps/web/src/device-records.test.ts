@@ -36,6 +36,7 @@ describe("reviewing this seat's device data", () => {
       "otte:sessionTransport", "otte:sessionToken", "unrelated", "/t/tbl_other:" + notes, "otte:notebook",
       notebookKey({ ...seat, userId: "b" }), notebookKey({ ...seat, role: "player" }),
       localDraftKeyForSeat("chat", { ...seat, id: "rejoined" })!,
+      devicePreferenceKeyForSeat("call-mix", { ...seat, role: "player" }, "person")!,
       catchUpKey({ ...seat, id: "rejoined" }),
       localDraftKeyForSeat("chat", { ...seat, createdAt: "now2" })!,
       localDraftKey("handout", campaignId, userId + ":x", "new"),
@@ -49,12 +50,14 @@ describe("reviewing this seat's device data", () => {
       hotbarStoragePrefix(apiBase, userId, campaignId) + "page:Social:0",
       tableStorageKey(palettePinKey(campaignId, userId)), personalMacroKey(apiBase, campaignId, userId),
       deskKey(campaignId, userId) + ":listen",
+      devicePreferenceKeyForSeat("call-push", seat)!, devicePreferenceKeyForSeat("call-mix", seat, "person:gm")!,
     ];
     const { storage, data } = browser([...keep, ...remove]);
     expect(readDeviceGroups({ ...seat, active: false }, apiBase, storage)).toEqual([]);
     const groups = readDeviceGroups(seat, apiBase, storage);
     expect(storage.getItem.mock.calls.flat()).toEqual(remove);
     expect(groups.map(({ category }) => category)).toEqual(["notebook", "drafts", "settings", "views", "shortcuts", "macros", "audio"]);
+    expect(groups.find(({ category }) => category === "audio")?.copies.map(({ key }) => key)).toEqual(remove.slice(-3));
     expect(groups.reduce((total, group) => total + group.size, 0)).toBe(3 * remove.length);
     for (const group of groups) clearDeviceGroup(group, storage);
     expect([...data.keys()]).toEqual(keep);
