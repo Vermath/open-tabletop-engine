@@ -38,7 +38,8 @@ function sandbox() {
 }
 
 function verifyCards(game: StoredCardGame, size: number) {
-  const cards = [...game.table, ...game.discard, ...game.hands.flatMap((hand) => hand.cards)];
+  const answers = game.round?.phase === "revealed" ? game.round.answers : [];
+  const cards = [...game.table, ...game.discard, ...game.hands.flatMap((hand) => hand.cards), ...answers];
   expect(new Set(cards.map(({ id }) => id)).size).toBe(cards.length);
   expect([...game.drawPile, ...cards.map(({ position }) => position)].sort((a, b) => a - b))
     .toEqual(Array.from({ length: size }, (_, i) => i));
@@ -224,6 +225,124 @@ describe("card deck rules", () => {
       expect(store.state.chat.at(-1)).toEqual(message);
       expect(store.state.auditLogs.filter((log) => log.action === "cardDeck.shuffle")[0]?.after).toMatchObject({ shuffle: "fisher-yates-crypto-random-int-v1", draw: 3 });
       expect(JSON.stringify(store.state.auditLogs)).not.toContain("Falling star");
+    } finally { await app.close(); }
+  });
+
+  it("takes simultaneous answers without showing picks, shuffles fresh IDs, and awards a single public favorite", async () => {
+    const { app, store, create, act, view, listen, success } = await harness();
+    const watch = await listen(observer);
+    const prompt = "Which token would you leave at the gate?";
+    try {
+      const deck = await success(create());
+      const dealt = await success(act(deck, { type: "deal", count: 2, userIds: [player, other] }));
+      const started = await success(act(dealt, { type: "round.start", prompt }));
+      const [a] = await view(player), [b] = await view(other);
+      const mine = a!.hand[0]!, yours = b!.hand[0]!;
+      expect(started.round).toEqual({ phase: "choosing", prompt, answerCount: 0 });
+      expect(a!.round).toEqual({ ...started.round, choiceUpdatedAt: started.updatedAt });
+      const play = () => act(started, { type: "round.choose", cardId: mine.id }, player, "pick-once");
+      const baseline = store.state.chat.length;
+      const [left, right] = await Promise.all([success(play()), success(act(started, { type: "round.choose", cardId: yours.id }, other))]);
+      expect(left.round).toMatchObject({ selectedCardId: mine.id, choiceUpdatedAt: left.updatedAt });
+      expect(right.round).toMatchObject({ selectedCardId: yours.id, choiceUpdatedAt: right.updatedAt });
+      expect((await play()).headers["idempotency-replayed"]).toBe("true");
+      const stale = await act(started, { type: "round.withdraw" }, player);
+      expect(stale.statusCode).toBe(409);
+      expect(stale.body).not.toContain(yours.id);
+      const gmView = (await view(gm))[0]!;
+      expect(gmView.round).toEqual({ phase: "choosing", prompt, answerCount: 2 });
+      expect(gmView.handCounts).toEqual(started.handCounts);
+      await expect.poll(() => watch.events.at(-1)?.payload).toMatchObject({ updatedAt: gmView.updatedAt });
+      for (const event of watch.events.slice(-2)) {
+        expect(event.actorUserId).toBeUndefined();
+        expect(event.payload).not.toHaveProperty("round.selectedCardId");
+      }
+      for (const card of [mine, yours]) {
+        for (const data of [watch.events, gmView, store.state.auditLogs]) expect(JSON.stringify(data)).not.toContain(card.id);
+        expect(JSON.stringify(watch.events)).not.toContain(card.face.name);
+      }
+      expect(store.state.chat).toHaveLength(baseline);
+      const withdrawn = await success(act(left, { type: "round.withdraw" }, player));
+      expect(withdrawn.round).toEqual({ phase: "choosing", prompt, answerCount: 1, choiceUpdatedAt: withdrawn.updatedAt });
+      expect((await act(left, { type: "round.choose", cardId: mine.id }, player)).statusCode).toBe(409);
+      const again = await success(act(withdrawn, { type: "round.choose", cardId: mine.id }, player));
+      const last = a!.hand[1]!;
+      const revised = await success(act(again, { type: "round.choose", cardId: last.id }, player));
+      expect((await act(again, { type: "round.reveal" })).statusCode).toBe(409);
+      const shown = await success(act(revised, { type: "round.reveal" }));
+      if (shown.round?.phase !== "revealed") throw new Error("Expected the blind reveal");
+      const answers = shown.round.answers;
+      expect(answers.map((answer) => answer.face.name).sort()).toEqual([last.face.name, yours.face.name].sort());
+      for (const answer of answers) {
+        expect([last.id, yours.id]).not.toContain(answer.id);
+        expect(Object.keys(answer).sort()).toEqual(["face", "id"]);
+      }
+      expect((await view(observer))[0]!.round).toEqual(shown.round);
+      expect((await view(player))[0]!.hand).toEqual([mine]);
+      const game = () => store.state.cardDecks[0]!.game!;
+      verifyCards(game(), 54);
+      const winner = answers.find((answer) => answer.face.name === last.face.name)!;
+      const award: CardDeckAction = { type: "round.award", answerId: winner.id };
+      expect((await act(shown, award, other)).statusCode).toBe(403);
+      const saved = await success(act(shown, award, gm, "award-once"));
+      expect((await act(shown, award, gm, "award-once")).headers["idempotency-replayed"]).toBe("true");
+      expect((await act(saved, award)).statusCode).toBe(409);
+      expect(saved.round).toMatchObject({ winner: { answerId: winner.id, userId: player } });
+      expect(saved.scores).toEqual([{ userId: player, points: 1 }]);
+      const response = await app.inject({ method: "GET", url: campaign + "/export?scope=selected_collections&collections=cardDecks", headers: headers(gm) });
+      expect(response.statusCode, response.body.slice(0, 250)).toBe(200);
+      expect(response.json<CampaignArchive>().data.cardDecks[0]).not.toHaveProperty("game");
+      expect(response.body).not.toContain(winner.id);
+      const closed = await success(act(saved, { type: "round.close" }));
+      expect(closed.round).toBeUndefined();
+      expect(closed.discard.map((card) => card.face)).toEqual(answers.map((answer) => answer.face));
+      expect(closed.scores).toEqual(saved.scores);
+      verifyCards(game(), 54);
+      const recalled = await success(act(closed, { type: "recall", from: "all" }));
+      expect((await act(recalled, { type: "edit", input: custom })).statusCode).toBe(409);
+      const reset = await success(act(recalled, { type: "round.resetScores" }));
+      expect(reset.scores).toBeUndefined();
+      expect(reset.drawCount).toBe(54);
+    } finally { watch.close(); await app.close(); }
+  });
+
+  it("keeps rounds voluntary, recoverable and isolated from ordinary moves and departed players", async () => {
+    const { app, store, create, act, view, success } = await harness();
+    const start: CardDeckAction = { type: "round.start", prompt: "What rumor reaches the party?" };
+    try {
+      const deck = await success(create(custom));
+      expect((await act(deck, start)).statusCode).toBe(409);
+      const dealt = await success(act(deck, { type: "deal", count: 1, userIds: [player, other] }));
+      for (const prompt of ["", "  ", "two\nlines", "a".repeat(181)]) {
+        expect((await act(dealt, { type: "round.start", prompt })).statusCode).toBe(400);
+      }
+      expect((await act(dealt, start, player)).statusCode).toBe(403);
+      const started = await success(act(dealt, start));
+      const left = (await view(player))[0]!.hand[0]!;
+      const right = (await view(other))[0]!.hand[0]!;
+      const answer: CardDeckAction = { type: "round.choose", cardId: left.id };
+      expect((await act(started, answer, other)).statusCode).toBe(404);
+      expect((await act(started, answer, observer)).statusCode).toBe(403);
+      for (const action of [start, { type: "round.reveal" }, { type: "edit", input: custom }, { type: "recall", from: "all" },
+        { type: "shuffle" }, { type: "draw", count: 1 }] as const) expect((await act(started, action)).statusCode).toBe(409);
+      expect((await act(started, { type: "give", cardId: left.id, userId: other }, player)).statusCode).toBe(409);
+      const picked = await success(act(started, answer, player));
+      expect((await act(picked, { type: "round.close" }, player)).statusCode).toBe(403);
+      const cancelled = await success(act(picked, { type: "round.close" }));
+      expect(cancelled.round).toBeUndefined();
+      expect((await view(player))[0]!.hand).toEqual([left]);
+      const next = await success(act(cancelled, start));
+      expect((await act(started, answer, player)).statusCode).toBe(409);
+      await success(act(next, answer, player));
+      const both = await success(act(next, { type: "round.choose", cardId: right.id }, other));
+      store.state.users.find((row) => row.id === other)!.disabledAt = new Date().toISOString();
+      const revealed = await success(act(both, { type: "round.reveal" }));
+      expect(revealed.round).toMatchObject({ phase: "revealed", answers: [{ face: left.face }] });
+      expect(revealed.handCounts).toEqual([{ userId: other, count: 1 }]);
+      const closed = await success(act(revealed, { type: "round.close" }));
+      expect(closed.scores).toBeUndefined();
+      expect(closed.discard).toHaveLength(1);
+      verifyCards(store.state.cardDecks[0]!.game!, 3);
     } finally { await app.close(); }
   });
 

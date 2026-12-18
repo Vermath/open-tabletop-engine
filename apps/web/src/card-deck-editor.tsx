@@ -5,6 +5,7 @@ import type { CardDeckMutation } from "./card-deck-actions.js";
 import { CardArt, cardSymbols } from "./card-deck-art.js";
 import { CardPresetExport, CardPresetImport } from "./card-deck-import.js";
 import { maxCards, validCard } from "./card-deck-preset.js";
+import { storyCards } from "./card-deck-stories.js";
 
 const backNames: Record<CardBack, string> = { indigo: "Indigo", crimson: "Crimson", jade: "Jade", slate: "Slate" };
 const emptyCard: CustomCard = { name: "", symbol: "star", copies: 1 };
@@ -21,7 +22,7 @@ function CustomCards({ back, cards, total, update }: {
   back: CardBack;
   cards: CustomCard[];
   total: number;
-  update(cards: CustomCard[]): void;
+  update(cards: CustomCard[], presetName?: string): void;
 }) {
   const [index, choose] = useState(0);
   const card = cards[index]!;
@@ -29,10 +30,10 @@ function CustomCards({ back, cards, total, update }: {
   function change(fields: Partial<CustomCard>) {
     update(cards.map((item, i) => i === index ? { ...item, ...fields } : item));
   }
-  function add(items: CustomCard[], replace = false) {
+  function add(items: CustomCard[], replace = false, presetName?: string) {
     const retained = placeholder || replace ? [] : cards;
     choose(retained.length);
-    update([...retained, ...items]);
+    update([...retained, ...items], presetName);
   }
   function remove() {
     choose(Math.max(0, index - 1));
@@ -57,7 +58,10 @@ function CustomCards({ back, cards, total, update }: {
     </div>
     <label>Card text<textarea rows={2} maxLength={240} value={card.text ?? ""} onChange={(event) => change({ text: event.target.value })} placeholder="Effect or prompt (optional)" /></label>
     <div className="deck-line">
-      {placeholder ? <button className="ghost-button" type="button" onClick={() => add(omens)}><Sparkles size={15} /> Use six omens</button>
+      {placeholder ? <>
+        <button className="ghost-button" type="button" onClick={() => add(omens)}><Sparkles size={15} /> Use six omens</button>
+        <button className="ghost-button" type="button" onClick={() => add(storyCards, true, "Stories by Lanternlight")}>Use story deck · 24</button>
+      </>
         : <button className="ghost-button danger" type="button" onClick={remove}><Trash2 size={15} /> Remove card</button>}
       <span>{total} / {maxCards} cards</span>
     </div>
@@ -81,7 +85,7 @@ export function CardDeckEditor({ source, latest, busy, cancel, submit }: {
   const [jokers, setJokers] = useState(source?.contents?.kind === "standard" ? source.contents.jokers : true);
   const [cards, update] = useState(source?.contents?.kind === "custom" ? source.contents.cards : [emptyCard]);
   const total = kind === "custom" ? cards.reduce((sum, item) => sum + item.copies, 0) : jokers ? 54 : 52;
-  const locked = source && source.drawCount < source.size;
+  const locked = source && (source.drawCount < source.size || !!source.scores?.length);
   const stale = source && source.updatedAt !== latest?.updatedAt;
   const invalid = !name.trim() || (kind === "custom" && (total > maxCards || !cards.every(validCard)));
   function save() {
@@ -124,7 +128,10 @@ export function CardDeckEditor({ source, latest, busy, cancel, submit }: {
             if (!source && name === "Playing cards") setName("Custom deck");
           }}>Custom deck</button>
         </div>
-        {kind === "custom" ? <CustomCards back={back} cards={cards} total={total} update={update} /> :
+        {kind === "custom" ? <CustomCards back={back} cards={cards} total={total} update={(next, presetName) => {
+          if (!source && name === "Custom deck" && presetName) setName(presetName);
+          update(next);
+        }} /> :
           <>
             <div className="deck-fan">
               <CardArt back={back} />
@@ -134,7 +141,7 @@ export function CardDeckEditor({ source, latest, busy, cancel, submit }: {
             <label className="deck-check"><input type="checkbox" checked={jokers} onChange={(event) => setJokers(event.target.checked)} /> Include red and black jokers</label>
             <p>{total} cards · Four suits, ace through king</p>
           </>}
-        {locked && <p className="deck-warning"><LockKeyhole size={14} /> Recall all cards to change the faces or visibility.</p>}
+        {locked && <p className="deck-warning"><LockKeyhole size={14} /> Recall all cards{source.scores?.length ? " and clear scores" : ""} to change the faces or visibility.</p>}
       </fieldset>
     </div>
     <footer className="deck-footer">

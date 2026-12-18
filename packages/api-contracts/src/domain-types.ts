@@ -2168,6 +2168,10 @@ export type CardFace =
   | { name: string; suit: "clubs" | "diamonds" | "hearts" | "spades"; rank: "A" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | "J" | "Q" | "K" }
   | { name: string; suit: "joker"; rank: "Red" | "Black" };
 
+export type CardDeckRound =
+  | { phase: "choosing"; prompt: string; answerCount: number; choiceUpdatedAt?: string; selectedCardId?: ID }
+  | { phase: "revealed"; prompt: string; answers: Array<{ id: ID; face: CardFace }>; winner?: { answerId: ID; userId: ID } };
+
 /** Seat-specific view. A hidden card has no face or link to its position in the definition. */
 export interface CardDeck extends CardDeckSettings, Timestamps {
   id: ID;
@@ -2182,9 +2186,21 @@ export interface CardDeck extends CardDeckSettings, Timestamps {
   hand: Array<{ id: ID; face: CardFace }>;
   table: Array<{ id: ID; userId: ID; face?: CardFace }>;
   discard: Array<{ id: ID; face?: CardFace }>;
+  round?: CardDeckRound;
+  scores?: Array<{ userId: ID; points: number }>;
 }
 
+export type CardDeckRoundAction =
+  | { type: "round.start"; prompt: string }
+  | { type: "round.choose"; cardId: ID }
+  | { type: "round.withdraw" }
+  | { type: "round.reveal" }
+  | { type: "round.award"; answerId: ID }
+  | { type: "round.close" }
+  | { type: "round.resetScores" };
+
 export type CardDeckAction =
+  | CardDeckRoundAction
   | { type: "edit"; input: CardDeckInput }
   | { type: "shuffle" }
   | { type: "recall"; from: "all" | "table" | "discard" | "hands" }
@@ -2208,6 +2224,10 @@ export interface StoredCardGame {
   hands: Array<{ userId: ID; cards: Array<{ id: ID; position: number }> }>;
   table: Array<{ id: ID; userId: ID; position: number; faceDown: boolean }>;
   discard: Array<{ id: ID; position: number; faceDown: boolean }>;
+  round?:
+    | { phase: "choosing"; prompt: string; startedAt: string; choices: Array<{ userId: ID; updatedAt: string; cardId?: ID }> }
+    | { phase: "revealed"; prompt: string; answers: Array<{ id: ID; position: number; userId: ID }>; winnerId?: ID };
+  scores?: Array<{ userId: ID; points: number }>;
 }
 
 export interface StoredCardDeck extends Timestamps {

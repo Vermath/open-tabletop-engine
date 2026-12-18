@@ -3,6 +3,7 @@ import { createEvent, createTimestamped, type CardDeck, type CardDeckActionReque
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { applyCardDeckAction, cardDeckForSeat, cardDeckSeat, cardDeckSummary, freshCardGame, visibleCardDecks } from "./card-deck.js";
 import { readCardDeckInput } from "./card-deck-validation.js";
+import { privateCardChoice } from "./card-deck-round.js";
 import type { StateStore } from "./store.js";
 
 type Headers = FastifyRequest["headers"];
@@ -39,7 +40,7 @@ export function cardDeckReplayAllowed(store: StateStore, request: FastifyRequest
   return deck && seat.canRead && (seat.canManage || deck.input.visibility === "public");
 }
 
-function changed(before: StoredCardDeck | undefined, after: StoredCardDeck | undefined, actorUserId: string) {
+function changed(before: StoredCardDeck | undefined, after: StoredCardDeck | undefined, actorUserId?: string) {
   const { id: targetId, campaignId } = (after ?? before)!;
   return createEvent({
     campaignId, actorUserId, targetId, type: after ? "cardDeck.updated" : "cardDeck.deleted",
@@ -75,8 +76,8 @@ export function cardDeckEventForUser(store: StateStore, event: EngineEvent, user
 export function registerCardDeckRoutes(app: FastifyInstance, dependencies: Dependencies) {
   const { store, authorize, currentUserId, broadcast, appendAudit, requireExpectedRevision } = dependencies;
   const deckFor = ({ campaignId, deckId }: DeckParams) => store.state.cardDecks.find((deck) => deck.id === deckId && deck.campaignId === campaignId);
-  const checkRevision = (reply: FastifyReply, current: CardDeck, expectedUpdatedAt: unknown) => requireExpectedRevision(reply, {
-    resourceType: "card_deck", resourceId: current.id, currentUpdatedAt: current.updatedAt, expectedUpdatedAt, current, label: "Card deck",
+  const checkRevision = (reply: FastifyReply, current: CardDeck, expectedUpdatedAt: unknown, currentUpdatedAt = current.updatedAt) => requireExpectedRevision(reply, {
+    resourceType: "card_deck", resourceId: current.id, currentUpdatedAt, expectedUpdatedAt, current, label: "Card deck",
   });
 
   function commit(userId: string, action: string, before: StoredCardDeck | undefined, after: StoredCardDeck | undefined, shuffled = false, body?: string) {
@@ -89,7 +90,7 @@ export function registerCardDeckRoutes(app: FastifyInstance, dependencies: Depen
       before: before && cardDeckSummary(before),
       after: after ? { ...cardDeckSummary(after), ...(shuffled ? { shuffle: "fisher-yates-crypto-random-int-v1" } : {}) } : { deleted: true },
     });
-    broadcast(changed(before, after, userId));
+    broadcast(changed(before, after, action === "round.response" ? undefined : userId));
     if (body && after?.input.visibility === "public") {
       const message = createTimestamped("msg", {
         campaignId, userId, body, type: "system" as const, visibility: "public" as const, recipientUserIds: [], cardDeckId: id,
@@ -143,13 +144,18 @@ export function registerCardDeckRoutes(app: FastifyInstance, dependencies: Depen
     if (!current || !view) return error(reply, 404, "Deck unavailable.");
     const key = request.headers["idempotency-key"];
     if (typeof key !== "string" || !key.trim()) return error(reply, 400, "A card action requires an Idempotency-Key header.");
-    const revision = checkRevision(reply, view, request.body?.expectedUpdatedAt);
+    // Choices are independent for each player. A concurrent answer must not
+    // invalidate this player's revision. Reveal and close use the full deck.
+    const { action, expectedUpdatedAt } = request.body;
+    const privateMove = privateCardChoice(action);
+    const choiceTime = privateMove && view.round?.phase === "choosing" && expectedUpdatedAt !== view.updatedAt
+      ? view.round.choiceUpdatedAt : undefined;
+    const revision = checkRevision(reply, view, expectedUpdatedAt, choiceTime);
     if (revision !== true) return revision;
     // The executable OpenAPI union validates types, counts and distinct recipients before this handler.
-    const { action } = request.body;
     const move = applyCardDeckAction(store.state, current, seat, action);
     if (!move.ok) return error(reply, move.status, move.message);
-    commit(userId, action.type, current, move.deck, move.shuffled, move.message);
+    commit(userId, privateMove ? "round.response" : action.type, current, move.deck, move.shuffled, move.message);
     return cardDeckForSeat(move.deck, seat);
   });
 
@@ -166,6 +172,7 @@ export function registerCardDeckRoutes(app: FastifyInstance, dependencies: Depen
     if (typeof key !== "string" || !key.trim()) return error(reply, 400, "Deleting a deck requires an Idempotency-Key header.");
     const revision = checkRevision(reply, cardDeckForSeat(deck, seat)!, request.query.expectedUpdatedAt);
     if (revision !== true) return revision;
+    if (deck.game?.round) return error(reply, 409, "Finish the blind round before deleting the deck.");
     commit(userId, "delete", deck, undefined);
     return { id: deck.id };
   });

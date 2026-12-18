@@ -266,6 +266,8 @@ export type {
   CardDeckInput,
   CardFace,
   CardDeck,
+  CardDeckRound,
+  CardDeckRoundAction,
   CardDeckAction,
   CardDeckActionRequest,
   StoredCardGame,

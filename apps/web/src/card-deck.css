@@ -231,6 +231,38 @@
 .deck-seats { padding-top: var(--space-3); }
 .deck-seats span { font-size: var(--type-small); padding: 2px 9px; background: var(--surface-3); border-radius: 12px; overflow-wrap: anywhere; }
 .deck-seats strong { color: var(--accent-strong); margin-left: 3px; }
+.deck-felt.deck-round {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  gap: var(--space-3);
+  padding: var(--space-5);
+}
+.deck-round > h3 { font-size: var(--type-heading); }
+.round-count > :first-child { flex: 1 1 10em; }
+.round-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: var(--space-3);
+}
+.round-card {
+  display: grid;
+  grid-template-columns: var(--deck-width) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+  padding: var(--space-3);
+  border: 1px solid var(--deck-rule);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+}
+.round-card[data-highlight] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
+}
+.round-card > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); justify-items: start; }
+.round-card :is(.primary-button, .ghost-button) { min-width: 0; white-space: normal; text-align: left; }
+.round-card strong, .round-count strong, .round-scores > svg { color: var(--accent-strong); }
+.round-card strong, .round-count strong { display: inline-flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.round-scores .ghost-button:first-of-type { margin-left: auto; }
 .deck-hand { padding-top: var(--space-4); }
 .deck-hand > .deck-line { margin-bottom: var(--space-1); min-height: 36px; }
 .deck-hand .ghost-button { margin-left: auto; }
@@ -314,6 +346,8 @@
   .deck-give select { flex: 1; max-width: none; }
 }
 @media (max-width: 420px) {
+  .deck-felt.deck-round { padding: var(--space-3); }
+  .round-card { --deck-width: 60px; gap: var(--space-2); padding: var(--space-2); }
   .deck-dialog :is(.ghost-button, .primary-button, .icon-button) { padding-inline: 8px; }
   .deck-pile:first-child { gap: 5px; }
   .deck-header .deck-line { width: 100%; }

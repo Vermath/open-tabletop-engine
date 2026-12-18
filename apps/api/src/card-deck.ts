@@ -3,6 +3,7 @@ import { apiContractPolicy } from "@open-tabletop/api-contracts";
 import { hasPermission, type CardDeck, type CardDeckAction, type CardDeckContents, type CardFace, type EngineState, type PermissionName, type StoredCardDeck, type StoredCardGame } from "@open-tabletop/core";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { readCardDeckInput } from "./card-deck-validation.js";
+import { applyCardRound, cardRoundView, isCardRoundAction, privateCardChoice } from "./card-deck-round.js";
 
 const suits = ["clubs", "diamonds", "hearts", "spades"] as const;
 const ranks = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"] as const;
@@ -18,7 +19,7 @@ export function cardFaces(contents: CardDeckContents): CardFace[] {
 }
 
 /** Fisher–Yates. Each suffix is fixed once, using a uniform integer from the remaining prefix. */
-export function shuffleCards(pile: number[], randomBelow: (max: number) => number = randomInt): void {
+export function shuffleCards<T>(pile: T[], randomBelow: (max: number) => number = randomInt): void {
   for (let end = pile.length - 1; end > 0; end--) {
     const pick = randomBelow(end + 1);
     [pile[pick], pile[end]] = [pile[end]!, pile[pick]!];
@@ -72,6 +73,8 @@ export function cardDeckForSeat(deck: StoredCardDeck, seat: Seat): CardDeck | un
     hand: (cards ?? []).map((card) => ({ id: card.id, face: faces[card.position]! })),
     table: (game?.table ?? []).map((card) => ({ ...exposed(card), userId: card.userId })),
     discard: (game?.discard ?? []).map(exposed),
+    ...(game?.round && { round: cardRoundView(game.round, faces, cards?.length ? seat.userId : undefined) }),
+    ...(game?.scores?.length && { scores: game.scores }),
   };
 }
 
@@ -125,7 +128,7 @@ const missing = (): Transition => ({ ok: false, status: 404, message: "Card unav
 /** Prepare the entire move off to the side. No failed deal or permission check can consume a card. */
 export function applyCardDeckAction(state: EngineState, current: StoredCardDeck, seat: Seat, action: CardDeckAction): Transition {
   if (!visible(current, seat)) return denied("Cannot access this deck");
-  const managerAction = ["edit", "deal", "shuffle", "recall", "revealAll"].includes(action.type);
+  const managerAction = isCardRoundAction(action) ? !privateCardChoice(action) : ["edit", "deal", "shuffle", "recall", "revealAll"].includes(action.type);
   if (managerAction && !seat.canManage) return denied("Only campaign managers can do that");
   if (!managerAction && !seat.canPlay) return denied("Playing cards requires dice and chat permissions");
   const eligible = (userId: string) => {
@@ -137,6 +140,13 @@ export function applyCardDeckAction(state: EngineState, current: StoredCardDeck,
   const deck = { ...current, game, updatedAt: nextRevisionTimestamp(current.updatedAt) };
   const { userId } = seat;
   const faces = cardFaces(deck.input.contents);
+  if (isCardRoundAction(action)) {
+    const result = applyCardRound(game, action, { userId, updatedAt: deck.updatedAt, eligible, faces, shuffle: shuffleCards });
+    if (!result.ok) return result;
+    return { ok: true, deck, shuffled: action.type === "round.reveal",
+      message: result.message ? deck.input.name + " · " + result.message : undefined };
+  }
+  if (game.round) return conflict("Finish the blind round to play or edit this deck.");
   let shuffled = false;
   let message: string | undefined;
   switch (action.type) {
@@ -144,6 +154,9 @@ export function applyCardDeckAction(state: EngineState, current: StoredCardDeck,
       const input = readCardDeckInput(action.input);
       if (!input) return invalid("Use a name and up to 200 cards including copies.");
       const changed = JSON.stringify(deck.input.contents) !== JSON.stringify(input.contents);
+      if ((changed || deck.input.visibility !== input.visibility) && game.scores?.length) {
+        return conflict("Clear scores before changing faces or who can see this deck.");
+      }
       if ((changed || deck.input.visibility !== input.visibility) && game.drawPile.length !== faces.length) {
         return conflict("Recall all cards before changing the faces or who can see this deck.");
       }

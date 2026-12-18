@@ -14,16 +14,22 @@ export type MutateCardDeck = (mutation: CardDeckMutation, onApplied?: (deckId: s
 type Update = (current: Snapshot) => Snapshot;
 type DeckEvent = { type?: string; campaignId?: string; targetId?: string; payload?: Record<string, unknown> };
 
-function changeDeck(campaignId: string, userId: string, deckId: string, deck?: CardDeck, expectedUpdatedAt?: string): Update {
+function changeDeck(campaignId: string, userId: string, deckId: string, deck?: CardDeck, expectedUpdatedAt?: string, privateChoice = false): Update {
   return (current) => {
     const member = activeTableSeat(current, campaignId, userId);
     if (!member) return current;
     if (deck && (deck.campaignId !== campaignId || deck.viewerUserId !== userId || deck.id !== deckId)) return current;
+    if (deck && (deck.hand.length || deck.round?.phase === "choosing" && deck.round.choiceUpdatedAt)
+      && (!member.permissions.includes("dice.roll") || !member.permissions.includes("chat.write"))) return current;
     if (deck && (deck.contents || deck.visibility === "gm_only") && !member.permissions.includes("campaign.update")) return current;
     const decks = current.cardDecks ?? [];
     if (!deck && !decks.some((item) => item.id === deckId)) return current;
     // The socket can deliver a later play or removal before the HTTP response.
-    if (expectedUpdatedAt && decks.find((item) => item.id === deckId)?.updatedAt !== expectedUpdatedAt) return current;
+    if (expectedUpdatedAt) {
+      const live = decks.find((item) => item.id === deckId);
+      const choiceRevision = privateChoice && live?.round?.phase === "choosing" ? live.round.choiceUpdatedAt : undefined;
+      if (live?.updatedAt !== expectedUpdatedAt && choiceRevision !== expectedUpdatedAt) return current;
+    }
     const cardDecks = deck ? upsertNewestRealtimeRecord(decks, deck) : removeRealtimeRecord(decks, deckId);
     return cardDecks === decks ? current : { ...current, cardDecks };
   };
@@ -61,5 +67,6 @@ export async function submitCardDeckMutation(
   // A recovered creation may already have been hidden or deleted in another tab.
   const deck = replay ? (await apiGet<CardDeck[]>(collection, { signal: controller.signal })).find((item) => item.id === deckId) : result;
   complete(scope, attempt);
-  return { deckId, update: changeDeck(campaignId, userId, deckId, deck, mutation.kind === "action" ? mutation.expectedUpdatedAt : undefined) };
+  const privateChoice = mutation.kind === "action" && (mutation.action.type === "round.choose" || mutation.action.type === "round.withdraw");
+  return { deckId, update: changeDeck(campaignId, userId, deckId, deck, mutation.kind === "action" ? mutation.expectedUpdatedAt : undefined, privateChoice) };
 }
