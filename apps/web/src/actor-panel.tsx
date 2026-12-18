@@ -1,7 +1,7 @@
 import type { Actor, Combat, DeclarativeActorSheet as DeclarativeSheet, Item, MapAsset, Scene, Token, TokenLayer } from "@open-tabletop/core";
 import type { Dnd5eSrdSpellPreparationMutationResult } from "@open-tabletop/core";
 import { Boxes, Check, ChevronRight, ChevronUp, Crosshair, Dices, Eraser, Eye, FileText, Grip, Hand, LockKeyhole, MapPin, PencilLine, Pentagon, Plus, Shield, Swords, Timer, Upload, Users, WandSparkles, X, Zap } from "lucide-react";
-import { useEffect, useMemo, useReducer, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useId, useMemo, useReducer, useRef, useState, type ComponentProps } from "react";
 import { apiGet, apiPost, type Snapshot } from "./api.js";
 import { isAdversaryActor } from "./actor-rails.js";
 import { ActorPortrait, actorIdentityLabel } from "./actor-identity.js";
@@ -16,13 +16,14 @@ import type { HpReduction } from "./damage-prefill.js";
 import { HitDiceRestCard, type ActorRestOptions, type RestPreviewEnvelope } from "./hit-dice-rest-card.js";
 import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-card.js";
 import type { EndConcentration } from "./concentration-review.js";
+import { ActorCompendiumPanel } from "./actor-compendium-panel.js";
 import { ActorLoadoutPanel, filterActorLoadoutItems, type ActorAttunementChangeOptions, type ActorLoadoutFilter } from "./actor-loadout-panel.js";
 import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween } from "./tactical-map-aids.js";
 import { CalculationExplanationPanel } from "./calculation-explanation-panel.js";
 import { LazyDndInventoryCommercePanel } from "./deferred-panels.js";
-import { tokenCenter, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, tokenLayers } from "./scene-canvas.js";
-import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConcentrationLabel, actorConditionLabels, actorCoreStatistics, actorRageStatus, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, actorSheetItems, formatActorConditions, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, parseActorConditions, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type ActorCoreStatistics, type ActorSheetQuickRoll, type RulesCompendiumEntry } from "./actor-sheet-data.js";
-import { clampNumber, formatGp, formatNumber, numericValue, titleCaseLabel } from "./sheet-format.js";
+import { TabButton, tokenCenter, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, tokenLayers } from "./scene-canvas.js";
+import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConcentrationLabel, actorConditionLabels, actorCoreStatistics, actorRageStatus, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, actorSheetItems, formatActorConditions, isPointInsidePoints, itemDisplayLabel, parseActorConditions, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type ActorCoreStatistics, type ActorSheetQuickRoll, type RulesCompendiumEntry } from "./actor-sheet-data.js";
+import { formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { TokenSightEditor } from "./token-sight-editor.js";
 import type { TokenVisionPatch } from "./token-sight.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
@@ -204,6 +205,8 @@ export function actorActionPreviewRevisions(
   };
 }
 
+const sheetViews = ["stats", "loadout", "actions", "compendium"] as const;
+
 export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDemoCheck?(formula: string, label: string): Promise<void>; campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken(patch: Partial<Token>): void; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
   const props = inputProps.token && inputProps.token.actorId !== inputProps.actor?.id
     ? { ...inputProps, actor: undefined }
@@ -212,7 +215,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
     props.members.find((member) => member.userId === props.currentUserId)?.permissions.includes("actor.update")
   );
   const tokenAction = useRetryableAction(`${props.campaignId}:${props.actor?.id ?? "none"}:${props.token?.id ?? "none"}`);
-  const [sheetView, setSheetView] = useState<"stats" | "loadout" | "actions" | "compendium">("stats");
+  const [sheetView, setSheetView] = useState<(typeof sheetViews)[number]>("stats");
+  const sheetPanelId = useId();
   const [loadoutSearch, setLoadoutSearch] = useState("");
   const [placementSearch, setPlacementSearch] = useState(props.initialPlacementSearch ?? "");
   const [loadoutFilter, setLoadoutFilter] = useState<ActorLoadoutFilter>("all");
@@ -221,7 +225,6 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
   const [hpReduction, setHpReduction] = useState<HpReduction>();
   const [damagePending, setDamagePending] = useState(false);
   useEffect(() => { setHpReduction(undefined); }, [props.currentUserId, props.campaignId, props.scene?.id, props.actor?.id]);
-  const [purchaseQuantities, setPurchaseQuantities] = useState<Record<string, number>>({});
   const demoActor = props.onDemoCheck && isVaultDemoActor(props.actor) ? props.actor : undefined;
   const demoChecks = demoActor && vaultDemoChecks(demoActor);
   function rollStatistic(rollId: string) {
@@ -1037,9 +1040,6 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
     </div>
   );
   const armorClass = (coreStatistics?.actorId === props.actor.id ? coreStatistics.stats.armorClass : undefined) ?? actorArmorClass(props.actor, actorItems);
-  const normalizedCompendiumSearch = props.compendiumSearch.trim().toLocaleLowerCase();
-  const filteredCompendiumEntries = props.compendiumEntries
-    .filter((entry) => !normalizedCompendiumSearch || [entry.name, entry.type, entry.summary, entry.id].some((value) => value.toLocaleLowerCase().includes(normalizedCompendiumSearch)));
   const adversary = isAdversaryActor(props.actor, props.tokens);
   const sheetTone = props.token?.disposition ?? (adversary ? "hostile" : "friendly");
   const rollActions = actionOptions.filter((action) => actorActionDiceFormula(action));
@@ -1237,325 +1237,323 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
       />
       )}
       {standardSheet && <div className="tabs" role="tablist" aria-label="Actor sheet views">
-        <button className={sheetView === "stats" ? "tab active" : "tab"} type="button" role="tab" aria-selected={sheetView === "stats"} onClick={() => setSheetView("stats")}>
-          Stats
-        </button>
-        <button className={sheetView === "loadout" ? "tab active" : "tab"} type="button" role="tab" aria-selected={sheetView === "loadout"} onClick={() => setSheetView("loadout")}>
-          Loadout
-        </button>
-        <button className={sheetView === "actions" ? "tab active" : "tab"} type="button" role="tab" aria-selected={sheetView === "actions"} onClick={() => setSheetView("actions")}>
-          Actions
-        </button>
-        <button className={sheetView === "compendium" ? "tab active" : "tab"} type="button" role="tab" aria-selected={sheetView === "compendium"} onClick={() => setSheetView("compendium")}>
-          Compendium
-        </button>
+        {sheetViews.map((view) => (
+          <TabButton key={view} icon={null} tabId={sheetPanelId + "-" + view} panelId={sheetPanelId}
+            active={sheetView === view} label={titleCaseLabel(view)} onClick={() => setSheetView(view)} />
+        ))}
       </div>}
-      {standardSheet && sheetView === "stats" && (
-        <section className="operator-section" aria-label="Actor stats sheet">
-          {coreStatisticsLoading && !coreStatistics && <div className="empty-state compact">Loading core statistics...</div>}
-          {sheetError && <div className="admin-status" role="alert">{sheetError} <button className="ghost-button small" type="button" onClick={() => setSheetRefresh((value) => value + 1)}>Retry sheet</button></div>}
-          {coreStatistics?.actorId === props.actor.id && (
-            <CoreStatisticsSection
-              stats={coreStatistics.stats}
-              canRoll={props.canUseAction}
-              onRoll={rollStatistic}
-            />
-          )}
-          {!demoActor && !adversary && <CharacterExportControl key={`export:${actorSheetScope}`} actor={props.actor} userId={props.currentUserId} members={props.members} />}
-          {!demoActor && !adversary && coreStatistics?.actorId === props.actor.id && props.actor.ownerUserId === props.currentUserId && (
-            <OfflineSheetControl key={actorSheetScope} actor={props.actor} userId={props.currentUserId} stats={coreStatistics.stats}
-              hp={hp} armor={armorClass?.value} resources={resources} conditions={conditions} />
-          )}
-          {props.actor.systemId === "dnd-5e-srd" && (
-            <HeroicInspirationCard campaignId={props.campaignId} actor={props.actor} actors={props.actors} canManage={canManageActorRules} canReroll={props.canUseAction} />
-          )}
-          <div className="sheet-row">
-            <label htmlFor="actor-hp-tab">{damageRequiresReview ? "Target HP" : "Set HP"}</label>
-            <input id="actor-hp-tab" aria-label={damageRequiresReview ? "Actor sheet target HP" : "Actor sheet current HP"} aria-describedby={damageRequiresReview ? "actor-hp-tab-guidance" : undefined} key={`sheet:${props.actor.id}:${hp?.current ?? 0}`} type="number" min={0} max={hp?.max} defaultValue={hp?.current ?? 0} disabled={!props.canUpdateActor || damagePending} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-          </div>
-          {damageRequiresReview && <p id="actor-hp-tab-guidance" className="admin-status">Higher HP heals immediately. Lower HP opens a damage review for the difference before defenses.</p>}
-          {!demoActor && props.xpProgress && (
-            <div className="xp-row">
-              <div className="xp-bar" role="meter" aria-label={`Experience ${props.xpProgress.xp}${props.xpProgress.nextLevelXp ? ` of ${props.xpProgress.nextLevelXp}` : ""}`} aria-valuemin={props.xpProgress.previousLevelXp} aria-valuemax={props.xpProgress.nextLevelXp ?? props.xpProgress.xp} aria-valuenow={props.xpProgress.xp}>
-                <div className="xp-bar-fill" style={{ width: `${props.xpProgress.nextLevelXp ? Math.max(0, Math.min(100, Math.round(((props.xpProgress.xp - props.xpProgress.previousLevelXp) / Math.max(1, props.xpProgress.nextLevelXp - props.xpProgress.previousLevelXp)) * 100))) : 100}%` }} />
-                <span className="xp-bar-value">XP {formatNumber(props.xpProgress.xp)}{props.xpProgress.nextLevelXp !== undefined ? ` / ${formatNumber(props.xpProgress.nextLevelXp)}` : ""}</span>
-              </div>
-              {props.advancementReady && (
-                <button className="ghost-button level-up-button" type="button" onClick={() => props.onLevelUp()}>
-                  <ChevronUp size={14} /> Level Up
-                </button>
-              )}
-              {props.canAwardActorXp && (
-                <form className="xp-award" onSubmit={(event) => { event.preventDefault(); const input = event.currentTarget.elements.namedItem("xp-award-amount") as HTMLInputElement; const amount = Number(input.value); if (Number.isFinite(amount) && amount !== 0) void tokenAction.runAction(`Award ${props.actor!.name} XP`, async () => { await props.awardActorXp(props.actor!, amount); input.value = ""; }); }}>
-                  <input name="xp-award-amount" aria-label="Award XP amount" type="number" placeholder="XP" />
-                  <button className="ghost-button small" type="submit">Award</button>
-                </form>
-              )}
-            </div>
-          )}
-          {!demoActor && <details className="actor-maintenance-disclosure actor-rest-disclosure">
-            <summary>Rest &amp; recovery</summary>
-            <HitDiceRestCard actor={props.actor} canRest={props.canRestActor} onPreviewRest={props.onPreviewRestActor} onRest={props.onRestActor} />
-          </details>}
-          {props.actor.systemId === "dnd-5e-srd" && (
-            <details className="actor-maintenance-disclosure actor-damage-disclosure" open={damageReviewOpen} onToggle={(event) => setDamageReviewOpen(event.currentTarget.open)}>
-              <summary>Damage &amp; defenses</summary>
-              <section id={typedDamageSectionId} tabIndex={-1} aria-label="Reviewed typed damage">
-                <TypedDamageCard campaignId={props.campaignId} actor={props.actor} actors={props.actors}
-                  scope={{ viewerId: props.currentUserId, sceneId: props.scene?.id, tokens: sceneTargetTokens, manageAll: canManageActorRules }}
-                  prefill={hpReduction?.viewerId === props.currentUserId ? hpReduction : undefined}
-                  onDiscardPrefill={() => setHpReduction(undefined)} onPendingChange={setDamagePending}
-                  canApply={props.canUpdateActor} onApplied={(result) => {
-                    setHpReduction(undefined);
-                    props.onTypedDamageApplied(result);
-                  }} onEndConcentration={props.onEndConcentration} />
-              </section>
-            </details>
-          )}
-          <ActorConditionPicker entries={props.compendiumEntries} active={activeConditionIds}
-            canUpdate={props.canUpdateActor} toggle={toggleCondition} />
-          <details className="actor-maintenance-disclosure actor-condition-editor">
-            <summary>Custom conditions &amp; rulings{conditionOverrideReason.trim() && <span className="actor-override-active">Override active</span>}</summary>
-            <div className="actor-maintenance-body">
-          {props.actor.systemId === "dnd-5e-srd" && canManageActorRules && (
-            <label>
-              <span>Optional condition-immunity override</span>
-              <input
-                aria-label="Condition immunity override reason"
-                type="text"
-                maxLength={500}
-                value={conditionOverrideReason}
-                placeholder="Document the specific effect or table ruling"
-                onChange={(event) => setConditionOverrideReason(event.currentTarget.value)}
+      {standardSheet && <div id={sheetPanelId} role="tabpanel" aria-labelledby={sheetPanelId + "-" + sheetView} className="actor-sheet-content">
+        {sheetView === "stats" && (
+          <section className="operator-section" aria-label="Actor stats sheet">
+            {coreStatisticsLoading && !coreStatistics && <div className="empty-state compact">Loading core statistics...</div>}
+            {sheetError && <div className="admin-status" role="alert">{sheetError} <button className="ghost-button small" type="button" onClick={() => setSheetRefresh((value) => value + 1)}>Retry sheet</button></div>}
+            {coreStatistics?.actorId === props.actor.id && (
+              <CoreStatisticsSection
+                stats={coreStatistics.stats}
+                canRoll={props.canUseAction}
+                onRoll={rollStatistic}
               />
-            </label>
-          )}
-          <div className="sheet-row">
-            <label htmlFor="actor-conditions-tab">Custom conditions</label>
-            <input id="actor-conditions-tab" aria-label="Actor sheet conditions" key={formatActorConditions(props.actor)} defaultValue={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />
-          </div>
+            )}
+            {!demoActor && !adversary && <CharacterExportControl key={`export:${actorSheetScope}`} actor={props.actor} userId={props.currentUserId} members={props.members} />}
+            {!demoActor && !adversary && coreStatistics?.actorId === props.actor.id && props.actor.ownerUserId === props.currentUserId && (
+              <OfflineSheetControl key={actorSheetScope} actor={props.actor} userId={props.currentUserId} stats={coreStatistics.stats}
+                hp={hp} armor={armorClass?.value} resources={resources} conditions={conditions} />
+            )}
+            {props.actor.systemId === "dnd-5e-srd" && (
+              <HeroicInspirationCard campaignId={props.campaignId} actor={props.actor} actors={props.actors} canManage={canManageActorRules} canReroll={props.canUseAction} />
+            )}
+            <div className="sheet-row">
+              <label htmlFor="actor-hp-tab">{damageRequiresReview ? "Target HP" : "Set HP"}</label>
+              <input id="actor-hp-tab" aria-label={damageRequiresReview ? "Actor sheet target HP" : "Actor sheet current HP"} aria-describedby={damageRequiresReview ? "actor-hp-tab-guidance" : undefined} key={`sheet:${props.actor.id}:${hp?.current ?? 0}`} type="number" min={0} max={hp?.max} defaultValue={hp?.current ?? 0} disabled={!props.canUpdateActor || damagePending} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
             </div>
-          </details>
-          <details className="actor-rules-trace-disclosure" onToggle={(event) => setRulesTraceOpen(event.currentTarget.open)}>
-            <summary>Rules trace &amp; calculation sources</summary>
-            {rulesTraceOpen && <CalculationExplanationPanel campaignId={props.campaignId} actor={props.actor} canManageOverrides={props.canUpdateActor} />}
-          </details>
-        </section>
-      )}
-      {standardSheet && sheetView === "loadout" && (
-        <>
-          <ActorLoadoutPanel
-            actor={props.actor}
-            actors={props.actors}
-            items={sheetItems}
-            requestedItemId={props.focusItemId}
-            search={loadoutSearch}
-            filter={loadoutFilter}
-            canUpdateActor={props.canUpdateActor}
-            canManageActorRules={canManageActorRules}
-            onSearchChange={setLoadoutSearch}
-            onFilterChange={setLoadoutFilter}
-            updateItemData={props.updateItemData}
-            changeActorAttunement={props.changeActorAttunement}
-            assignItemToActor={props.assignItemToActor}
-            onSpellPreparationApplied={props.onSpellPreparationApplied}
-          />
-          {props.actor.systemId === "dnd-5e-srd" && (
-            <LazyDndInventoryCommercePanel
-              campaignId={props.campaignId}
-              actor={props.actor}
-              combat={props.combat}
-              canUpdateActor={props.canUpdateActor}
-              canManageCampaign={props.members.some((member) => member.userId === props.currentUserId && (member.role === "gm" || member.role === "assistant_gm"))}
-              canManageCombat={props.members.some((member) => member.userId === props.currentUserId && (member.role === "gm" || member.role === "assistant_gm"))}
-            />
-          )}
-        </>
-      )}
-      {standardSheet && sheetView === "actions" && (
-        <section className="operator-section actor-actions" aria-label="Actor action sheet">
-          {actionOptions.length === 0 ? (
-            <div className="empty-state compact">No system actions are currently available.</div>
-          ) : (
-            <>
-              {actionOptions.length > 1 && <div className="actor-action-setup">
-                <label className="actor-action-selector">
-                  <span>Choose an action <small>{formatNumber(actionOptions.length)} available</small></span>
-                  <select ref={actionSetupRef} aria-label="Choose an action" value={previewAction?.rollId ?? ""} disabled={!props.canUseAction}
-                    onChange={(event) => selectActionPreview(event.currentTarget.value, false)}>
-                    {actionOptions.map((action) => <option key={action.rollId} value={action.rollId}>{action.label}</option>)}
-                  </select>
-                </label>
-              </div>}
-              <div className="asset-pressure-list actor-action-setup" role="region" aria-label="Action resolution preview">
-                {actionControls}
-                <ActionContinuationTicketPicker
-                  tickets={availableActionContinuations}
-                  selectedContinuationId={selectedActionContinuationId}
-                  disabled={!props.canUseAction}
-                  actorName={actionSaveActorName}
-                  onSelect={selectActionContinuation}
-                />
-                {actionContinuationSelectionRequired && <p className="admin-status">Choose the exact committed attack before previewing this follow-up.</p>}
-                <div className="operator-row actor-preview-result">
-                  <div>
-                    <span>Previewed action</span>
-                    <strong>{previewAction?.label ?? "No action"}</strong>
-                  </div>
-                  {previewRoll && <div className="actor-preview-roll">
-                    <span>Roll preview</span>
-                    <strong>{previewRoll.formula === "0" ? "No dice" : previewRoll.formula}</strong>
-                  </div>}
-                  {previewRoll && sourcedD20Description(previewRoll) && <small>{sourcedD20Description(previewRoll)}</small>}
+            {damageRequiresReview && <p id="actor-hp-tab-guidance" className="admin-status">Higher HP heals immediately. Lower HP opens a damage review for the difference before defenses.</p>}
+            {!demoActor && props.xpProgress && (
+              <div className="xp-row">
+                <div className="xp-bar" role="meter" aria-label={`Experience ${props.xpProgress.xp}${props.xpProgress.nextLevelXp ? ` of ${props.xpProgress.nextLevelXp}` : ""}`} aria-valuemin={props.xpProgress.previousLevelXp} aria-valuemax={props.xpProgress.nextLevelXp ?? props.xpProgress.xp} aria-valuenow={props.xpProgress.xp}>
+                  <div className="xp-bar-fill" style={{ width: `${props.xpProgress.nextLevelXp ? Math.max(0, Math.min(100, Math.round(((props.xpProgress.xp - props.xpProgress.previousLevelXp) / Math.max(1, props.xpProgress.nextLevelXp - props.xpProgress.previousLevelXp)) * 100))) : 100}%` }} />
+                  <span className="xp-bar-value">XP {formatNumber(props.xpProgress.xp)}{props.xpProgress.nextLevelXp !== undefined ? ` / ${formatNumber(props.xpProgress.nextLevelXp)}` : ""}</span>
                 </div>
-                {actionPreview?.action?.ledger && (
-                  <div className="operator-row tool-call-row">
-                    <span>Action availability</span>
-                    <strong>{Math.max(0, 1 + actionPreview.action.ledger.actionSurgeGrants - actionPreview.action.ledger.actionsUsed)} remaining this turn</strong>
-                  </div>
+                {props.advancementReady && (
+                  <button className="ghost-button level-up-button" type="button" onClick={() => props.onLevelUp()}>
+                    <ChevronUp size={14} /> Level Up
+                  </button>
                 )}
-                {previewContinuation.continuationId && (
-                  <div className="operator-row tool-call-row">
-                    <span>Attack continuation</span>
-                    <strong title={previewContinuation.continuationId}>Bound to exact server ticket</strong>
-                  </div>
+                {props.canAwardActorXp && (
+                  <form className="xp-award" onSubmit={(event) => { event.preventDefault(); const input = event.currentTarget.elements.namedItem("xp-award-amount") as HTMLInputElement; const amount = Number(input.value); if (Number.isFinite(amount) && amount !== 0) void tokenAction.runAction(`Award ${props.actor!.name} XP`, async () => { await props.awardActorXp(props.actor!, amount); input.value = ""; }); }}>
+                    <input name="xp-award-amount" aria-label="Award XP amount" type="number" placeholder="XP" />
+                    <button className="ghost-button small" type="submit">Award</button>
+                  </form>
                 )}
-                {previewContinuation.criticalOutcomes.length > 0 && (
-                  <div className="operator-row tool-call-row">
-                    <span>Critical outcome</span>
-                    <strong>{previewContinuation.criticalOutcomes.map((outcome) => `${actionSaveActorName(outcome.targetActorId)}: ${outcome.finalCritical ? "critical hit" : outcome.criticalNegated ? "critical negated" : outcome.outcome} (d20 ${outcome.naturalD20 ?? "?"}, threshold ${outcome.criticalMinimum})`).join(", ")}</strong>
-                  </div>
-                )}
-                <WeaponMasteryControls
-                  selection={previewWeaponMasterySelection}
-                  draft={weaponMasteryDraft}
-                  actors={actionTargetActors}
-                  sourceActorId={props.actor.id}
-                  primaryTargetActorId={actionTargetActorId}
-                  disabled={!props.canUseAction}
-                  onChange={selectWeaponMasteryDraft}
+              </div>
+            )}
+            {!demoActor && <details className="actor-maintenance-disclosure actor-rest-disclosure">
+              <summary>Rest &amp; recovery</summary>
+              <HitDiceRestCard actor={props.actor} canRest={props.canRestActor} onPreviewRest={props.onPreviewRestActor} onRest={props.onRestActor} />
+            </details>}
+            {props.actor.systemId === "dnd-5e-srd" && (
+              <details className="actor-maintenance-disclosure actor-damage-disclosure" open={damageReviewOpen} onToggle={(event) => setDamageReviewOpen(event.currentTarget.open)}>
+                <summary>Damage &amp; defenses</summary>
+                <section id={typedDamageSectionId} tabIndex={-1} aria-label="Reviewed typed damage">
+                  <TypedDamageCard campaignId={props.campaignId} actor={props.actor} actors={props.actors}
+                    scope={{ viewerId: props.currentUserId, sceneId: props.scene?.id, tokens: sceneTargetTokens, manageAll: canManageActorRules }}
+                    prefill={hpReduction?.viewerId === props.currentUserId ? hpReduction : undefined}
+                    onDiscardPrefill={() => setHpReduction(undefined)} onPendingChange={setDamagePending}
+                    canApply={props.canUpdateActor} onApplied={(result) => {
+                      setHpReduction(undefined);
+                      props.onTypedDamageApplied(result);
+                    }} onEndConcentration={props.onEndConcentration} />
+                </section>
+              </details>
+            )}
+            <ActorConditionPicker entries={props.compendiumEntries} active={activeConditionIds}
+              canUpdate={props.canUpdateActor} toggle={toggleCondition} />
+            <details className="actor-maintenance-disclosure actor-condition-editor">
+              <summary>Custom conditions &amp; rulings{conditionOverrideReason.trim() && <span className="actor-override-active">Override active</span>}</summary>
+              <div className="actor-maintenance-body">
+            {props.actor.systemId === "dnd-5e-srd" && canManageActorRules && (
+              <label>
+                <span>Optional condition-immunity override</span>
+                <input
+                  aria-label="Condition immunity override reason"
+                  type="text"
+                  maxLength={500}
+                  value={conditionOverrideReason}
+                  placeholder="Document the specific effect or table ruling"
+                  onChange={(event) => setConditionOverrideReason(event.currentTarget.value)}
                 />
-                {actionPreview?.weaponMastery && (
-                  <div className="operator-row tool-call-row" role="status" aria-label="Weapon Mastery resolution">
-                    <span>{titleCaseLabel(actionPreview.weaponMastery.property)} Weapon Mastery</span>
-                    <strong>{titleCaseLabel(actionPreview.weaponMastery.capability)} / {titleCaseLabel(actionPreview.weaponMastery.status)}</strong>
-                    <small>{actionPreview.weaponMastery.message}</small>
-                    {actionPreview.weaponMastery.geometry && <small>Geometry inferred: no; reviewed: {actionPreview.weaponMastery.geometry.confirmedByUser ? "yes" : "no"}. {actionPreview.weaponMastery.geometry.instruction}</small>}
-                    <small><a href={actionPreview.weaponMastery.sourceUrl} target="_blank" rel="noreferrer">{actionPreview.weaponMastery.source}, page {formatNumber(actionPreview.weaponMastery.sourcePage)}</a></small>
+              </label>
+            )}
+            <div className="sheet-row">
+              <label htmlFor="actor-conditions-tab">Custom conditions</label>
+              <input id="actor-conditions-tab" aria-label="Actor sheet conditions" key={formatActorConditions(props.actor)} defaultValue={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />
+            </div>
+              </div>
+            </details>
+            <details className="actor-rules-trace-disclosure" onToggle={(event) => setRulesTraceOpen(event.currentTarget.open)}>
+              <summary>Rules trace &amp; calculation sources</summary>
+              {rulesTraceOpen && <CalculationExplanationPanel campaignId={props.campaignId} actor={props.actor} canManageOverrides={props.canUpdateActor} />}
+            </details>
+          </section>
+        )}
+        {sheetView === "loadout" && (
+          <>
+            <ActorLoadoutPanel
+              actor={props.actor}
+              actors={props.actors}
+              items={sheetItems}
+              requestedItemId={props.focusItemId}
+              search={loadoutSearch}
+              filter={loadoutFilter}
+              canUpdateActor={props.canUpdateActor}
+              canManageActorRules={canManageActorRules}
+              onSearchChange={setLoadoutSearch}
+              onFilterChange={setLoadoutFilter}
+              updateItemData={props.updateItemData}
+              changeActorAttunement={props.changeActorAttunement}
+              assignItemToActor={props.assignItemToActor}
+              onSpellPreparationApplied={props.onSpellPreparationApplied}
+            />
+            {props.actor.systemId === "dnd-5e-srd" && (
+              <LazyDndInventoryCommercePanel
+                campaignId={props.campaignId}
+                actor={props.actor}
+                combat={props.combat}
+                canUpdateActor={props.canUpdateActor}
+                canManageCampaign={props.members.some((member) => member.userId === props.currentUserId && (member.role === "gm" || member.role === "assistant_gm"))}
+                canManageCombat={props.members.some((member) => member.userId === props.currentUserId && (member.role === "gm" || member.role === "assistant_gm"))}
+              />
+            )}
+          </>
+        )}
+        {sheetView === "actions" && (
+          <section className="operator-section actor-actions" aria-label="Actor action sheet">
+            {actionOptions.length === 0 ? (
+              <div className="empty-state compact">No system actions are currently available.</div>
+            ) : (
+              <>
+                {actionOptions.length > 1 && <div className="actor-action-setup">
+                  <label className="actor-action-selector">
+                    <span>Choose an action <small>{formatNumber(actionOptions.length)} available</small></span>
+                    <select ref={actionSetupRef} aria-label="Choose an action" value={previewAction?.rollId ?? ""} disabled={!props.canUseAction}
+                      onChange={(event) => selectActionPreview(event.currentTarget.value, false)}>
+                      {actionOptions.map((action) => <option key={action.rollId} value={action.rollId}>{action.label}</option>)}
+                    </select>
+                  </label>
+                </div>}
+                <div className="asset-pressure-list actor-action-setup" role="region" aria-label="Action resolution preview">
+                  {actionControls}
+                  <ActionContinuationTicketPicker
+                    tickets={availableActionContinuations}
+                    selectedContinuationId={selectedActionContinuationId}
+                    disabled={!props.canUseAction}
+                    actorName={actionSaveActorName}
+                    onSelect={selectActionContinuation}
+                  />
+                  {actionContinuationSelectionRequired && <p className="admin-status">Choose the exact committed attack before previewing this follow-up.</p>}
+                  <div className="operator-row actor-preview-result">
+                    <div>
+                      <span>Previewed action</span>
+                      <strong>{previewAction?.label ?? "No action"}</strong>
+                    </div>
+                    {previewRoll && <div className="actor-preview-roll">
+                      <span>Roll preview</span>
+                      <strong>{previewRoll.formula === "0" ? "No dice" : previewRoll.formula}</strong>
+                    </div>}
+                    {previewRoll && sourcedD20Description(previewRoll) && <small>{sourcedD20Description(previewRoll)}</small>}
                   </div>
-                )}
-                {actionPreview && <RulesSupportBoundaryNotice boundary={previewRulesBoundary} />}
-                {actionPreview?.resourceConsumption && actionPreview.resourceConsumption.length > 0 && (
-                  <div className="operator-row tool-call-row">
-                    <span>Spend</span>
-                    <strong>{actionPreview.resourceConsumption.map((resource) => `${resource.label} ${resource.amount} (${resource.remaining} left)`).join(", ")}</strong>
-                  </div>
-                )}
-                {actionPreview?.conditions && actionPreview.conditions.length > 0 && (
-                  <div className="operator-row tool-call-row">
-                    <span>Conditions</span>
-                    <strong>{actionPreview.conditions.map((condition) => condition.conditionName ?? condition.operation).join(", ")}</strong>
-                  </div>
-                )}
-                {actionPreview?.pendingSaves?.map((save) => (
-                  <div className="operator-row tool-call-row" key={`action-save-${save.actorId}-${save.ability}-${save.reason}`}>
-                    <span>{actionSaveActorName(save.actorId)} {titleCaseLabel(save.ability)} save{save.dc ? ` DC ${save.dc}` : ""}</span>
-                    {save.requiredForCommit === true ? (
-                      <div className="button-row" role="group" aria-label={`${actionSaveActorName(save.actorId)} ${save.ability} save outcome`}>
-                        <button className={actionSaveOutcomes[save.actorId] === "success" ? "ghost-button active" : "ghost-button"} type="button" aria-pressed={actionSaveOutcomes[save.actorId] === "success"} onClick={() => updateActionSaveOutcome(save.actorId, "success")}>
-                          <Check size={14} /> Success
-                        </button>
-                        <button className={actionSaveOutcomes[save.actorId] === "failure" ? "ghost-button active" : "ghost-button"} type="button" aria-pressed={actionSaveOutcomes[save.actorId] === "failure"} onClick={() => updateActionSaveOutcome(save.actorId, "failure")}>
-                          <X size={14} /> Failure
-                        </button>
-                      </div>
-                    ) : (
-                      <strong>{save.reason}</strong>
+                  {actionPreview?.action?.ledger && (
+                    <div className="operator-row tool-call-row">
+                      <span>Action availability</span>
+                      <strong>{Math.max(0, 1 + actionPreview.action.ledger.actionSurgeGrants - actionPreview.action.ledger.actionsUsed)} remaining this turn</strong>
+                    </div>
+                  )}
+                  {previewContinuation.continuationId && (
+                    <div className="operator-row tool-call-row">
+                      <span>Attack continuation</span>
+                      <strong title={previewContinuation.continuationId}>Bound to exact server ticket</strong>
+                    </div>
+                  )}
+                  {previewContinuation.criticalOutcomes.length > 0 && (
+                    <div className="operator-row tool-call-row">
+                      <span>Critical outcome</span>
+                      <strong>{previewContinuation.criticalOutcomes.map((outcome) => `${actionSaveActorName(outcome.targetActorId)}: ${outcome.finalCritical ? "critical hit" : outcome.criticalNegated ? "critical negated" : outcome.outcome} (d20 ${outcome.naturalD20 ?? "?"}, threshold ${outcome.criticalMinimum})`).join(", ")}</strong>
+                    </div>
+                  )}
+                  <WeaponMasteryControls
+                    selection={previewWeaponMasterySelection}
+                    draft={weaponMasteryDraft}
+                    actors={actionTargetActors}
+                    sourceActorId={props.actor.id}
+                    primaryTargetActorId={actionTargetActorId}
+                    disabled={!props.canUseAction}
+                    onChange={selectWeaponMasteryDraft}
+                  />
+                  {actionPreview?.weaponMastery && (
+                    <div className="operator-row tool-call-row" role="status" aria-label="Weapon Mastery resolution">
+                      <span>{titleCaseLabel(actionPreview.weaponMastery.property)} Weapon Mastery</span>
+                      <strong>{titleCaseLabel(actionPreview.weaponMastery.capability)} / {titleCaseLabel(actionPreview.weaponMastery.status)}</strong>
+                      <small>{actionPreview.weaponMastery.message}</small>
+                      {actionPreview.weaponMastery.geometry && <small>Geometry inferred: no; reviewed: {actionPreview.weaponMastery.geometry.confirmedByUser ? "yes" : "no"}. {actionPreview.weaponMastery.geometry.instruction}</small>}
+                      <small><a href={actionPreview.weaponMastery.sourceUrl} target="_blank" rel="noreferrer">{actionPreview.weaponMastery.source}, page {formatNumber(actionPreview.weaponMastery.sourcePage)}</a></small>
+                    </div>
+                  )}
+                  {actionPreview && <RulesSupportBoundaryNotice boundary={previewRulesBoundary} />}
+                  {actionPreview?.resourceConsumption && actionPreview.resourceConsumption.length > 0 && (
+                    <div className="operator-row tool-call-row">
+                      <span>Spend</span>
+                      <strong>{actionPreview.resourceConsumption.map((resource) => `${resource.label} ${resource.amount} (${resource.remaining} left)`).join(", ")}</strong>
+                    </div>
+                  )}
+                  {actionPreview?.conditions && actionPreview.conditions.length > 0 && (
+                    <div className="operator-row tool-call-row">
+                      <span>Conditions</span>
+                      <strong>{actionPreview.conditions.map((condition) => condition.conditionName ?? condition.operation).join(", ")}</strong>
+                    </div>
+                  )}
+                  {actionPreview?.pendingSaves?.map((save) => (
+                    <div className="operator-row tool-call-row" key={`action-save-${save.actorId}-${save.ability}-${save.reason}`}>
+                      <span>{actionSaveActorName(save.actorId)} {titleCaseLabel(save.ability)} save{save.dc ? ` DC ${save.dc}` : ""}</span>
+                      {save.requiredForCommit === true ? (
+                        <div className="button-row" role="group" aria-label={`${actionSaveActorName(save.actorId)} ${save.ability} save outcome`}>
+                          <button className={actionSaveOutcomes[save.actorId] === "success" ? "ghost-button active" : "ghost-button"} type="button" aria-pressed={actionSaveOutcomes[save.actorId] === "success"} onClick={() => updateActionSaveOutcome(save.actorId, "success")}>
+                            <Check size={14} /> Success
+                          </button>
+                          <button className={actionSaveOutcomes[save.actorId] === "failure" ? "ghost-button active" : "ghost-button"} type="button" aria-pressed={actionSaveOutcomes[save.actorId] === "failure"} onClick={() => updateActionSaveOutcome(save.actorId, "failure")}>
+                            <X size={14} /> Failure
+                          </button>
+                        </div>
+                      ) : (
+                        <strong>{save.reason}</strong>
+                      )}
+                    </div>
+                  ))}
+                  {actionPreview?.pendingReactions && actionPreview.pendingReactions.length > 0 && (
+                    <div className="operator-row tool-call-row">
+                      <span>Reactions</span>
+                      <strong>{actionPreview.pendingReactions.map((reaction) => reaction.reason).join(", ")}</strong>
+                    </div>
+                  )}
+                  {actionPreview?.attunement && actionPreview.attunement.overLimitBy > 0 && (
+                    <div className="operator-row tool-call-row">
+                      <span>Attunement</span>
+                      <strong>{actionPreview.attunement.attunedItemIds.length}/{actionPreview.attunement.limit}</strong>
+                    </div>
+                  )}
+                  {previewAction && previewAction.description !== previewAction.label + ": " + previewRoll?.formula &&
+                    previewAction.description !== previewAction.label && <p className="actor-preview-description">{previewAction.description}</p>}
+                  {previewAction && actionApplyEffect && !previewActionSupportsEffect && <p className="admin-status">Effect unsupported: clear Apply action effect to roll this action.</p>}
+                  {actionPreview?.blocked && !previewRulesBoundary.explanation.includes(actionPreview.blocked.reason) &&
+                    <p className="admin-status">{actionPreview.blocked.reason}</p>}
+                  {actionPreview?.pendingChoice && (
+                    <div className="operator-row tool-call-row">
+                      <span>{actionPreview.pendingChoice.reason}</span>
+                      <select aria-label="Action effect choice" value={actionEffectChoice} onChange={(event) => selectActionEffectChoice(event.target.value)}>
+                        <option value="">Choose option</option>
+                        {actionPreview.pendingChoice.options.map((option) => (
+                          <option key={`action-choice-${option}`} value={option}>
+                            {option}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {actionPreview?.warnings?.map((warning) => <p className="admin-status" key={`action-preview-warning-${warning}`}>{warning}</p>)}
+                  <div className="operator-row actor-preview-status" role="status" aria-label="Action review progress"
+                    data-ready={actionPreviewReady && canCommitPreview || undefined}>
+                    <span>Resolver</span>
+                    <strong>{!props.canUseAction ? "View only" : actionPreviewReady ? "Preview ready - nothing committed"
+                      : resourcePlan.problem || actionContinuationSelectionRequired ? "Choose an input to preview" : actionPreviewStatus || "Preparing preview"}</strong>
+                    {actionPreviewState.phase === "error" && actionPreviewState.fingerprint === actionPreviewFingerprint && (
+                      <button className="ghost-button small" type="button" onClick={invalidateActionPreview}>Retry preview</button>
                     )}
                   </div>
-                ))}
-                {actionPreview?.pendingReactions && actionPreview.pendingReactions.length > 0 && (
-                  <div className="operator-row tool-call-row">
-                    <span>Reactions</span>
-                    <strong>{actionPreview.pendingReactions.map((reaction) => reaction.reason).join(", ")}</strong>
+                  <div className="actor-preview-decisions">
+                    <ActionPreviewUseButton state={actionPreviewState} fingerprint={actionPreviewFingerprint} canCommit={canCommitPreview} onUse={useCurrentActionPreviewNow} />
+                    <ActionPreviewCommitButton state={actionPreviewState} fingerprint={actionPreviewFingerprint} canCommit={canCommitPreview} onCommit={commitCurrentActionPreview} />
                   </div>
-                )}
-                {actionPreview?.attunement && actionPreview.attunement.overLimitBy > 0 && (
-                  <div className="operator-row tool-call-row">
-                    <span>Attunement</span>
-                    <strong>{actionPreview.attunement.attunedItemIds.length}/{actionPreview.attunement.limit}</strong>
-                  </div>
-                )}
-                {previewAction && previewAction.description !== previewAction.label + ": " + previewRoll?.formula &&
-                  previewAction.description !== previewAction.label && <p className="actor-preview-description">{previewAction.description}</p>}
-                {previewAction && actionApplyEffect && !previewActionSupportsEffect && <p className="admin-status">Effect unsupported: clear Apply action effect to roll this action.</p>}
-                {actionPreview?.blocked && !previewRulesBoundary.explanation.includes(actionPreview.blocked.reason) &&
-                  <p className="admin-status">{actionPreview.blocked.reason}</p>}
-                {actionPreview?.pendingChoice && (
-                  <div className="operator-row tool-call-row">
-                    <span>{actionPreview.pendingChoice.reason}</span>
-                    <select aria-label="Action effect choice" value={actionEffectChoice} onChange={(event) => selectActionEffectChoice(event.target.value)}>
-                      <option value="">Choose option</option>
-                      {actionPreview.pendingChoice.options.map((option) => (
-                        <option key={`action-choice-${option}`} value={option}>
-                          {option}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                {actionPreview?.warnings?.map((warning) => <p className="admin-status" key={`action-preview-warning-${warning}`}>{warning}</p>)}
-                <div className="operator-row actor-preview-status" role="status" aria-label="Action review progress"
-                  data-ready={actionPreviewReady && canCommitPreview || undefined}>
-                  <span>Resolver</span>
-                  <strong>{!props.canUseAction ? "View only" : actionPreviewReady ? "Preview ready - nothing committed"
-                    : resourcePlan.problem || actionContinuationSelectionRequired ? "Choose an input to preview" : actionPreviewStatus || "Preparing preview"}</strong>
-                  {actionPreviewState.phase === "error" && actionPreviewState.fingerprint === actionPreviewFingerprint && (
-                    <button className="ghost-button small" type="button" onClick={invalidateActionPreview}>Retry preview</button>
-                  )}
+                  {actionPreviewReady && <p className="account-summary">Use action applies a resolved result or sends it to the GM. Continue to final review shows the exact outcome first. Rulings always open review.</p>}
                 </div>
-                <div className="actor-preview-decisions">
-                  <ActionPreviewUseButton state={actionPreviewState} fingerprint={actionPreviewFingerprint} canCommit={canCommitPreview} onUse={useCurrentActionPreviewNow} />
-                  <ActionPreviewCommitButton state={actionPreviewState} fingerprint={actionPreviewFingerprint} canCommit={canCommitPreview} onCommit={commitCurrentActionPreview} />
-                </div>
-                {actionPreviewReady && <p className="account-summary">Use action applies a resolved result or sends it to the GM. Continue to final review shows the exact outcome first. Rulings always open review.</p>}
-              </div>
-              <div className="actor-sheet-subheading"><span>All actions</span><strong>{formatNumber(actionOptions.length)}</strong></div>
-              {actionOptions.map((action) => {
-                const supportsEffect = actorActionSupportsEffect(action);
-                const unsupportedEffect = actionApplyEffect && !supportsEffect;
-                const isPreviewed = action.rollId === previewAction?.rollId;
-                const previewBlocked = isPreviewed ? actionPreview?.blocked : undefined;
-                const previewRequiresInput = isPreviewed ? actionPreviewRequiresInput : false;
-                return (
-                  <article className="operator-item admin-item actor-action-card" data-selected={isPreviewed || undefined} key={action.rollId}>
-                    <strong>{action.label}</strong>
-                    <p>{action.description}</p>
-                    {action.resolutionNote && <p className="admin-status">{action.resolutionNote}</p>}
-                    <div className="admin-meta">
-                      <span>{supportsEffect ? "effect supported" : "roll only action"}</span>
-                    </div>
-                    {unsupportedEffect && <p className="admin-status">Effect unsupported: clear Apply action effect to roll this action.</p>}
-                    {previewBlocked && <p className="admin-status">{previewBlocked.reason}</p>}
-                    {previewRequiresInput && <p className="admin-status">Resolve pending inputs before committing.</p>}
-                    <div className="button-row">
-                      <button className={isPreviewed ? "ghost-button active" : "ghost-button"} type="button" aria-pressed={isPreviewed} disabled={!props.canUseAction} onClick={() => selectActionPreview(action.rollId)}>
-                        <Eye size={14} /> Preview
-                      </button>
-                      <button className="primary-button" type="button" aria-label={`Use ${action.label} now`} title="Commit at once when fully resolved; you can undo it" disabled={!props.canUseAction || !isPreviewed || !actionPreviewReady || unsupportedEffect || Boolean(previewBlocked) || previewRequiresInput} onClick={useCurrentActionPreviewNow}>
-                        <Zap size={14} /> Use
-                      </button>
-                      <button className="ghost-button" type="button" aria-label="Continue to final review" aria-haspopup="dialog" disabled={!props.canUseAction || !isPreviewed || !actionPreviewReady || unsupportedEffect || Boolean(previewBlocked) || previewRequiresInput} onClick={commitCurrentActionPreview}>
-                        <WandSparkles size={14} /> Review
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </>
-          )}
-        </section>
-      )}
+                <div className="actor-sheet-subheading"><span>All actions</span><strong>{formatNumber(actionOptions.length)}</strong></div>
+                {actionOptions.map((action) => {
+                  const supportsEffect = actorActionSupportsEffect(action);
+                  const unsupportedEffect = actionApplyEffect && !supportsEffect;
+                  const isPreviewed = action.rollId === previewAction?.rollId;
+                  const previewBlocked = isPreviewed ? actionPreview?.blocked : undefined;
+                  const previewRequiresInput = isPreviewed ? actionPreviewRequiresInput : false;
+                  return (
+                    <article className="operator-item admin-item actor-action-card" data-selected={isPreviewed || undefined} key={action.rollId}>
+                      <strong>{action.label}</strong>
+                      <p>{action.description}</p>
+                      {action.resolutionNote && <p className="admin-status">{action.resolutionNote}</p>}
+                      <div className="admin-meta">
+                        <span>{supportsEffect ? "effect supported" : "roll only action"}</span>
+                      </div>
+                      {unsupportedEffect && <p className="admin-status">Effect unsupported: clear Apply action effect to roll this action.</p>}
+                      {previewBlocked && <p className="admin-status">{previewBlocked.reason}</p>}
+                      {previewRequiresInput && <p className="admin-status">Resolve pending inputs before committing.</p>}
+                      <div className="button-row">
+                        <button className={isPreviewed ? "ghost-button active" : "ghost-button"} type="button" aria-pressed={isPreviewed} disabled={!props.canUseAction} onClick={() => selectActionPreview(action.rollId)}>
+                          <Eye size={14} /> Preview
+                        </button>
+                        <button className="primary-button" type="button" aria-label={`Use ${action.label} now`} title="Commit at once when fully resolved; you can undo it" disabled={!props.canUseAction || !isPreviewed || !actionPreviewReady || unsupportedEffect || Boolean(previewBlocked) || previewRequiresInput} onClick={useCurrentActionPreviewNow}>
+                          <Zap size={14} /> Use
+                        </button>
+                        <button className="ghost-button" type="button" aria-label="Continue to final review" aria-haspopup="dialog" disabled={!props.canUseAction || !isPreviewed || !actionPreviewReady || unsupportedEffect || Boolean(previewBlocked) || previewRequiresInput} onClick={commitCurrentActionPreview}>
+                          <WandSparkles size={14} /> Review
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </>
+            )}
+          </section>
+        )}
+        {sheetView === "compendium" && <ActorCompendiumPanel key={actorSheetScope}
+          actor={props.actor} systemLabel={props.systemLabel} entries={props.compendiumEntries} search={props.compendiumSearch}
+          onSearch={props.setCompendiumSearch} status={props.compendiumStatus} canEdit={props.canUpdateActor}
+          onAdd={props.onImportCompendiumEntry} onPurchase={props.onPurchaseCompendiumEntry} />}
+      </div>}
       {tokenEditor}
       <details className="operator-section actor-detail-disclosure actor-advanced-details" onToggle={(event) => setActorDetailsOpen(event.currentTarget.open)}>
         <summary>Actor details</summary>
@@ -1692,72 +1690,6 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
         </section>
       )}
       </details>
-      {standardSheet && sheetView === "compendium" && (
-      <section className="operator-section compendium-browser" aria-label="Actor compendium browser">
-        <div className="operator-heading">
-          <div>
-            <div className="section-title">Compendium</div>
-            <p>{formatNumber(props.compendiumEntries.length)} entries for {props.actor.systemId}</p>
-          </div>
-        </div>
-        <label>
-          <span>Search</span>
-          <input aria-label="Compendium search" value={props.compendiumSearch} placeholder="Spell, item, condition" onChange={(event) => props.setCompendiumSearch(event.target.value)} />
-        </label>
-        <div className="admin-status" role="status" aria-live="polite">{props.compendiumStatus}</div>
-        <div className="compendium-list">
-          {filteredCompendiumEntries.length === 0 ? (
-            <div className="empty-state compact">No compendium entries match this search.</div>
-          ) : (
-            filteredCompendiumEntries.map((entry) => {
-              const purchasable = isPurchasableCompendiumEntry(props.actor!, entry);
-              const purchaseQuantity = purchaseQuantities[entry.id] ?? 1;
-              return (
-                <article className="compendium-entry" key={entry.id}>
-                  <div>
-                    <strong>{entry.name}</strong>
-                    <p>{entry.summary}</p>
-                    <div className="admin-meta">
-                      <span>{titleCaseLabel(entry.type)}</span>
-                      <span>{entry.id}</span>
-                      <span>{entry.provenance.sourceName} v{entry.provenance.contentVersion}</span>
-                      <span>{entry.provenance.license.name}</span>
-                      {entry.data.level !== undefined && <span>level {String(entry.data.level)}</span>}
-                      {entry.data.costGp !== undefined && <span>{formatGp(numericValue(entry.data.costGp, 0))}</span>}
-                      {purchasable && <span>{formatGp(numericValue(entry.data.costGp, 0) * purchaseQuantity)} total</span>}
-                    </div>
-                  </div>
-                  <div className="admin-actions">
-                    {purchasable && (
-                      <label>
-                        <span>Qty</span>
-                        <input
-                          aria-label={`${entry.name} purchase quantity`}
-                          type="number"
-                          min={1}
-                          max={99}
-                          value={purchaseQuantity}
-                          disabled={!props.canUpdateActor}
-                          onChange={(event) => setPurchaseQuantities({ ...purchaseQuantities, [entry.id]: clampNumber(Number(event.target.value), 1, 99) })}
-                        />
-                      </label>
-                    )}
-                    <button className="ghost-button" type="button" disabled={!props.canUpdateActor} onClick={() => void props.onImportCompendiumEntry(entry)}>
-                      <Plus size={14} /> Add
-                    </button>
-                    {purchasable && (
-                      <button className="ghost-button" type="button" disabled={!props.canUpdateActor} onClick={() => void props.onPurchaseCompendiumEntry(entry, purchaseQuantity)}>
-                        <Boxes size={14} /> Purchase
-                      </button>
-                    )}
-                  </div>
-                </article>
-              );
-            })
-          )}
-        </div>
-      </section>
-      )}
     </div>
   );
 }

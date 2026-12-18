@@ -4,7 +4,9 @@
   padding: 14px 15px 22px;
   grid-template-columns: minmax(0, 1fr);
 }
-.actor-sidebar-summary > .operator-section:not(.placement-tray) {
+.actor-sheet-content { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.actor-sidebar-summary > .operator-section:not(.placement-tray),
+.actor-sheet-content > .operator-section {
   padding: 0;
   border: 0;
   background: transparent;
@@ -173,6 +175,35 @@
   background: var(--accent-soft);
   font-weight: 700;
 }
+.actor-sidebar-summary > .tabs .tab:focus-visible { outline-offset: -2px; }
+.actor-catalog-search { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 8px; }
+.actor-compendium .actor-catalog-search label { min-width: 0; }
+.actor-compendium :is(input, select) { min-width: 0; min-height: 36px; padding-inline: 8px; }
+.actor-catalog-pages { display: flex; gap: 6px; align-items: center; font-size: var(--type-small); color: var(--muted); }
+.actor-catalog-pages span { margin-right: auto; }
+.actor-catalog-pages .icon-button { width: 36px; height: 36px; }
+.actor-compendium .compendium-entry {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 11px;
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+.actor-compendium .compendium-entry header { display: flex; gap: 6px; align-items: baseline; justify-content: space-between; }
+.actor-compendium .compendium-entry strong { font-size: var(--type-control); }
+.actor-compendium .compendium-entry header span { color: var(--accent-strong); font-size: var(--type-small); text-align: end; }
+.actor-compendium .compendium-entry p { margin: 0; line-height: 1.4; color: var(--paper); font-size: var(--type-body); }
+.actor-compendium .compendium-entry :is(details, .actor-catalog-cost) {
+  font-size: var(--type-small);
+  line-height: 1.4;
+  color: var(--muted);
+}
+.actor-compendium .compendium-entry summary { cursor: pointer; padding-block: 4px; }
+.actor-catalog-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: end; }
+.actor-catalog-actions button { min-height: 36px; padding-inline: 9px; }
+.actor-catalog-actions .ghost-button:first-child { margin-right: auto; }
+.actor-catalog-actions label { width: 54px; }
+.actor-compendium .compendium-entry .actor-catalog-cost { text-align: end; }
 .actor-core-statistics { display: grid; min-width: 0; container-type: inline-size; }
 .actor-core-statistics .actor-sheet-subheading { margin-bottom: 5px; }
 .actor-core-statistics .actor-sheet-subheading strong { color: var(--paper); }
@@ -248,7 +279,9 @@
   .actor-sidebar-summary > .tabs .tab,
   .actor-core-statistics .metric-row .ghost-button,
   .actor-core-statistics .actor-rules-trace-disclosure > summary,
+  .actor-compendium :is(button, input, select),
   .hp-step { min-height: 44px; }
+  .actor-catalog-pages .icon-button { width: 44px; }
 }
 @media (max-width: 460px) {
   .actor-sheet-popout .actor-sheet-header { gap: 6px; padding: 9px; }

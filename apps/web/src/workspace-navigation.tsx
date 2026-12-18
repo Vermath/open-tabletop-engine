@@ -1,6 +1,6 @@
 import { shortLandscape, useMedia } from "./use-media.js";
 import type { Campaign, MapAsset, Scene } from "@open-tabletop/core";
-import { BookOpen, Boxes, Brain, ChevronDown, ChevronLeft, ChevronRight, Eye, FileText, Globe2, Map as MapIcon, MessageSquare, PencilLine, Plus, ScrollText, Search, Shield, Swords, Timer, Trash2, Upload, Users } from "lucide-react";
+import { BookOpen, Boxes, Brain, ChevronDown, Eye, FileText, Globe2, Map as MapIcon, MessageSquare, PanelRightClose, PanelRightOpen, PencilLine, Plus, ScrollText, Search, Shield, Swords, Timer, Trash2, Upload, Users } from "lucide-react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { MapThumbnail } from "./animated-map.js";
 import { isMapBackground } from "./map-media.js";
@@ -168,7 +168,7 @@ export function WorkspaceViewControls({
         </button>
       )}
       <button className="ghost-button inspector-toggle" type="button" aria-label={viewAction} title={viewAction} aria-controls={targetsScene ? "scene-workspace" : "workspace-inspector"} aria-expanded={targetsScene ? false : inspectorVisible} aria-describedby={!inspectorVisible && chatUnreadCount > 0 ? "inspector-chat-unread" : undefined} onClick={onToggleInspector}>
-        {targetsScene ? <MapIcon size={15} /> : inspectorVisible ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+        {targetsScene ? <MapIcon size={17} /> : inspectorVisible ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
         <span className="inspector-toggle-label">{viewAction}</span>
         {!inspectorVisible && chatUnreadCount > 0 && <>
           <span className="inspector-unread-badge" aria-hidden="true">Chat {formatNumber(chatUnreadCount)}</span>
@@ -294,8 +294,8 @@ export function WorkspaceHeading({
 }: WorkspaceHeadingProps) {
   return (
     <div className="workspace-heading">
-      <div className="eyebrow"><span aria-label="Current campaign">{campaignName ?? "No campaign selected"}</span><span aria-hidden="true"> · </span>{workspaceEyebrow}</div>
-      <h1>{heading}</h1>
+      <div className="eyebrow" title={[campaignName, workspaceEyebrow].filter(Boolean).join(" · ")}><span aria-label="Current campaign">{campaignName ?? "No campaign selected"}</span><span aria-hidden="true"> · </span>{workspaceEyebrow}</div>
+      <h1 title={heading}>{heading}</h1>
       {localDemo ? <div className="session-pulse" role="status">Local demo · Only in this tab</div> :
       <div className="session-pulse" data-connection-state={realtimeUiState} role="status" aria-live="polite" aria-atomic="true" aria-label={`Session connection: ${sessionPulseStatus}; ${onlineParticipantLabel}`}>
         <span aria-hidden="true" />
