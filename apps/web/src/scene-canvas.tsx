@@ -1363,6 +1363,12 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   });
 
   return (<>
+    <RetryableActionNotice
+      operation={mutationAction.operation}
+      onRetry={mutationAction.retryAction ? () => void mutationAction.retryAction?.() : undefined}
+      onDismiss={mutationAction.clearAction}
+      className="scene-action-failure"
+    />
     <div
       ref={viewportRef}
       className={`scene-viewport ${mapPanning ? "panning" : ""}`}
@@ -1384,12 +1390,6 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       onContextMenu={(event) => event.preventDefault()}
     >
       {pinSelection && <ScenePinDialog key={props.scene.id} {...props} selection={pinSelection} onClose={() => selectPin(undefined)} />}
-      <RetryableActionNotice
-        operation={mutationAction.operation}
-        onRetry={mutationAction.retryAction ? () => void mutationAction.retryAction?.() : undefined}
-        onDismiss={mutationAction.clearAction}
-        className="scene-action-failure"
-      />
       <p id={keyboardInstructionsId} className="sr-only">
         {props.readOnly ? "Read-only player map. Scroll to zoom and drag to pan." : "Scroll to zoom the map and right-drag to pan it. Focus a movable token and use arrow keys to move it by one cell. Use Page Up and Page Down for the other hex directions. Hold Shift for one-pixel movement and press Shift+F10 for token actions. For measurement, drawing, fog, and calibration tools, focus the board, use arrow keys to position the cursor, Enter or Space to start and finish, and Escape to cancel."}
         {measuringRoute && " Shift Enter pins a ruler waypoint. Backspace removes the last one."}

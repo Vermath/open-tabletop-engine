@@ -312,15 +312,37 @@ a[href]:focus-visible,
   box-shadow: 0 16px 40px color-mix(in srgb, var(--color-black) 42%, transparent);
 }
 
+/* Keep updates out of the scrolling grid. Adding a row above the board
+   shifts its camera on every move, including when the server replies. */
 .scene-action-failure {
-  position: sticky;
-  z-index: 9;
-  top: 8px;
-  grid-area: 1 / 1;
-  align-self: start;
-  justify-self: center;
+  position: absolute;
+  z-index: 10;
+  top: 12px;
+  inset-inline: 0;
+  margin-inline: auto;
   width: min(420px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  box-shadow: var(--shadow-1);
+}
+
+.initiative-strip ~ .scene-action-failure {
+  top: min(76px, 30%);
+  max-height: calc(70% - 12px);
+}
+
+.scene-action-failure[role="alert"] {
   border-color: color-mix(in srgb, var(--red) 65%, transparent);
+}
+
+.scene-action-failure[role="status"] {
+  pointer-events: none;
+  animation: scene-update-delay 250ms step-end;
+}
+
+@keyframes scene-update-delay {
+  from { opacity: 0; }
 }
 
 .workspace {
