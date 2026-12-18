@@ -1,7 +1,10 @@
+import { validResultLink } from "@open-tabletop/api-contracts/rollable-table-draw";
 import type { RollableTable, RollableTableEntry } from "@open-tabletop/core";
 import type { CampaignMemberInfo, Snapshot } from "./api.js";
 import { journalWriterAccess } from "./journal-commands.js";
 import { titleCaseLabel } from "./sheet-format.js";
+
+export { validResultLink };
 
 export type ResultLink = NonNullable<RollableTableEntry["link"]>;
 export type TableSources = Pick<Snapshot, "journals" | "items" | "rollableTables">;
@@ -13,12 +16,6 @@ export interface TableLinks {
   choices(): readonly TableTarget[];
   get(link: ResultLink): TableTarget | undefined;
   table(id: string): RollableTable | undefined;
-}
-
-export function validResultLink(value: unknown): value is ResultLink {
-  const link = value as ResultLink;
-  return (link?.kind === "journal" || link?.kind === "actor" || link?.kind === "item") &&
-    typeof link.id === "string" && link.id.trim() !== "" && link.id.length <= 256 && Object.keys(link).length === 2;
 }
 
 export const linkKey = ({ kind, id }: ResultLink) => kind + ":" + id;

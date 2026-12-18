@@ -13,6 +13,26 @@ describe("rollable table contracts", () => {
     expect(draw?.requestBody).toMatchObject({ content: { "application/json": { schema: { $ref: "#/components/schemas/RollableTableDraw" } } } });
   });
 
+  it("restricts row links to typed records and keeps weighted tickets server-owned", () => {
+    const { schemas } = openApiSpec.components;
+    expect(schemas.RollableTableFields.properties.entries.items.properties.link).toMatchObject({
+      additionalProperties: false, required: ["kind", "id"],
+      properties: { kind: { enum: ["journal", "actor", "item"] }, id: { minLength: 1 } },
+    });
+    expect(schemas.ChatMessageCreateRequest.properties).not.toHaveProperty("tableDraws");
+    expect(schemas.ChatMessage.properties.tableDraws).toMatchObject({
+      minItems: 1, maxItems: 6, items: { $ref: "#/components/schemas/TableDrawReceipt" },
+    });
+    expect(schemas.TableDrawReceipt).toMatchObject({
+      additionalProperties: false, required: ["tableId", "tableUpdatedAt", "entryIndex", "ticket", "ticketCount"],
+      properties: {
+        entryIndex: { minimum: 0, maximum: 99 },
+        ticket: { minimum: 1, maximum: 1_000_000 },
+        ticketCount: { minimum: 1, maximum: 1_000_000 },
+      },
+    });
+  });
+
   it("retains single draws and requires exact revisions for both multi-result modes", () => {
     const modes = openApiSpec.components.schemas.RollableTableDraw.oneOf;
     expect(modes[0]?.required).toEqual(["visibility"]);

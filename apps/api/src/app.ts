@@ -470,7 +470,7 @@ import { registerTableRulesRoutes } from "./table-rules-routes.js";
 import { ruleManager, tableRulesForUser } from "./table-rules-preview.js";
 import { registerTableToolsRoutes } from "./table-tools-routes.js";
 import { tableToolsForEvent, tableToolsForUser } from "./table-tools.js";
-import { visibleRollableTables } from "./rollable-tables.js";
+import { tableForUser, visibleRollableTables } from "./rollable-tables.js";
 import { broadcastCardDeckChanges, cardDeckEventForUser, cardDeckReplayBody, registerCardDeckRoutes } from "./card-deck-routes.js";
 import { visibleCardDecks } from "./card-deck.js";
 import { registerCampaignSessionRoutes } from "./campaign-session-routes.js";
@@ -17058,6 +17058,11 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     const undoData = request.routeOptions.url === "/api/v1/campaigns/:campaignId/dnd/rules-mutations/:mutationId/undo";
     const vitalsData = request.routeOptions.url?.endsWith("/combat-vitals");
     let responseBody: unknown = replayBody;
+    // A record can change audience independently of a saved table or seat.
+    if (record.userId && (request.routeOptions.url === "/api/v1/campaigns/:campaignId/rollable-tables" ||
+        request.routeOptions.url === "/api/v1/campaigns/:campaignId/rollable-tables/:tableId") && record.responseBody.includes('"link":')) {
+      responseBody = tableForUser(store, record.userId, JSON.parse(record.responseBody));
+    }
     if (record.userId && (sceneData || creatureData || undoData || vitalsData)) {
       const parsed = JSON.parse(record.responseBody);
       responseBody = creatureData && Array.isArray(parsed?.actors) && Array.isArray(parsed?.records)
@@ -19716,7 +19721,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
     handouts: canHandout ? store.state.handouts.filter((handout) => handout.campaignId === campaignId && canReadHandout(store, userId, handout)).map((handout) => handoutPayloadForUser(store, userId, handout)) : [],
     chat: history?.chat ?? [],
     rolls: history?.rolls ?? [],
-    rollableTables: canDice || canManage ? visibleRollableTables(store.state.rollableTables, campaignId, canManage) : [],
+    rollableTables: canDice || canManage ? visibleRollableTables(store, campaignId, userId, canManage) : [],
     cardDecks: visibleCardDecks(store.state, campaignId, userId),
     diceMacros: canDice ? store.state.diceMacros.filter((macro) => macro.campaignId === campaignId && (macro.visibility === "public" || canManage)) : [],
     encounters: visibleEncountersForUser(store, userId, campaignId),
