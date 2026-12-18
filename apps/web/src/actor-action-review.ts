@@ -248,6 +248,7 @@ export function typedDamageConsequenceReview(input: {
   prepared: PreparedTypedDamageResponse;
   roll?: TemplateHit["roll"];
   saves?: TemplateHit["saves"];
+  separate?: TemplateHit["separate"];
   ended?: string[];
 }): ConsequenceReviewRequest {
   const roll = input.roll ?? input.prepared.preparation?.damageRoll;
@@ -270,17 +271,26 @@ export function typedDamageConsequenceReview(input: {
     return [heading, ...changes.map((change) => ({ label: `${target.actorName} ${change.path}`, value: `${displayValue(change.before)} to ${displayValue(change.after)}`, detail: change.operation }))];
   });
   const blockingIssues = input.prepared.batch.targets.flatMap((target) => (target.preview.blockers ?? []).map((blocker) => `${target.actorName}: ${blocker.message}`));
+  const separate = input.separate?.map(({ name, outcomeLabel, amount }) => ({
+    label: name, value: formatNumber(amount) + " " + input.damageType + " before defenses", detail: outcomeLabel
+  })) ?? [];
   return {
     title: input.label,
-    summary: "Check each character’s damage and saves. Confirm to apply the changes together.",
+    summary: separate.length
+      ? "D&D sheets update together. The other figures update individually afterward. A later conflict leaves earlier changes in place."
+      : "Check each character’s damage and saves. Confirm to apply the changes together.",
     notice: input.ended?.length
       ? "Damage is still pending. Cancelling leaves any concentration changes you already confirmed in place."
       : "Damage is still pending. Cancel or press Escape to leave HP unchanged.",
     source: "D&D 5e SRD typed-damage resolver",
     boundary: { status: "automated", label: "Automated", explanation: "The server calculated each target's typed damage and defenses.", sources: ["D&D 5e SRD typed-damage resolver"] },
-    sections: [section("damage", "Damage", damageItems), section("targets", "Targets and exact changes", targetItems)].filter((value): value is ConsequenceReviewSection => Boolean(value)),
+    sections: [
+      section("damage", "Damage", damageItems),
+      section("targets", "Targets and exact changes", targetItems),
+      section("separate", "Applied separately afterward", separate)
+    ].filter((value): value is ConsequenceReviewSection => Boolean(value)),
     ...(blockingIssues.length > 0 ? { blockingIssues } : {}),
-    confirmLabel: "Apply every target atomically"
+    confirmLabel: separate.length ? "Apply D&D, then other figures" : "Apply every target atomically"
   };
 }
 

@@ -5,6 +5,35 @@
 }
 .consequence-review-dialog .consequence-choices button {
   flex: 1 1 auto;
+}
+.consequence-review-dialog footer button {
   min-height: 44px;
   white-space: normal;
+}
+.modal-dialog.consequence-review-dialog {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+/* Keep the receipt and decisions within reach when headings and choices wrap.
+   A nested scrolling list can collapse to zero height on small screens. */
+@media (max-width: 600px), (max-height: 650px) {
+  .modal-dialog.consequence-review-dialog {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    grid-auto-rows: max-content;
+  }
+  .consequence-review-dialog .consequence-review-sections {
+    overflow: visible;
+  }
+}
+@media (max-width: 480px) {
+  .consequence-review-dialog .consequence-review-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .consequence-review-dialog .rest-choice-grid {
+    grid-template-columns: 1fr;
+  }
 }

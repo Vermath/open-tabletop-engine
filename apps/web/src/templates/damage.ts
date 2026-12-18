@@ -18,10 +18,11 @@ export interface TemplateHit {
   roll: Pick<DiceRoll, "formula" | "total">;
   label: string;
   saves?: ReadonlyMap<string, TemplateSave>;
+  separate?: readonly { name: string; amount: number; outcomeLabel?: string }[];
 }
 
 /** Recheck the placement and all selected pieces, including links to shared sheets. */
-export function templateHitCurrent(hit: TemplateHit, sceneId: string, snapshot: Pick<Snapshot, "scenes" | "tokens" | "actors">) {
+export function templateHitCurrent(hit: Pick<TemplateHit, "annotation" | "tokens" | "targets">, sceneId: string, snapshot: Pick<Snapshot, "scenes" | "tokens" | "actors">) {
   if (sceneId !== hit.annotation.sceneId) return false;
   const scene = snapshot.scenes.find((entry) => entry.id === sceneId);
   const area = scene?.annotations.find((entry) => entry.id === hit.annotation.id);
@@ -63,6 +64,12 @@ export async function reviewTemplateConcentration(hit: TemplateHit, initialPlan:
     assertTemplateCurrent(isCurrent);
     const prepared = await actions.prepare(plan.request);
     assertTemplateCurrent(isCurrent);
+    // A saved roll belongs to that sheet revision. Ending a spell is the one
+    // reviewed change that intentionally carries it forward to a new preview.
+    if (hit.saves && !plan.ended?.length && hit.targets.some((actor) => {
+      const revision = prepared.preparation?.actorUpdatedAt[actor.id];
+      return actions.currentActor(actor.id)?.updatedAt !== actor.updatedAt || (revision && revision !== actor.updatedAt);
+    })) throw new Error("A character changed after the save. Check the template and resolve saves again.");
     const { targets } = prepared.batch;
     if (targets.length !== ids.length || targets.some((target, index) => target.actorId !== ids[index])) {
       throw new Error("The reviewed characters changed. Check the template targets.");

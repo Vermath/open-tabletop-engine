@@ -261,7 +261,7 @@ export function useActorActions(options: ActorActionOptions) {
       })
     });
     const review = typedDamageConsequenceReview({
-      label: hit.label, amount, damageType, prepared, roll: hit.roll, saves: hit.saves, ended: plan.ended
+      label: hit.label, amount, damageType, prepared, roll: hit.roll, saves: hit.saves, separate: hit.separate, ended: plan.ended
     });
     const approved = await consequenceReview.review({ ...review, isCurrent });
     assertTemplateCurrent(isCurrent);

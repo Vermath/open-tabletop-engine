@@ -1,4 +1,4 @@
-import type { Actor } from "@open-tabletop/core";
+import { createTimestamped, type Actor } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 
 import { buildApp } from "./app.js";
@@ -32,6 +32,56 @@ function applyRequest(primary: Actor, preview: {
 }
 
 describe("prepared mixed damage", () => {
+  it("keeps area saves private and uses the current sheet without spending a turn, changing HP or using resources", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const created = await app.inject({
+        method: "POST", url: system + "/characters", headers: headers("area-mage"),
+        payload: { templateId: "wizard", name: "Luna", ownerUserId: "usr_demo_gm" }
+      });
+      expect(created.statusCode, created.body).toBe(200);
+      const actor = store.state.actors.find((item) => item.id === created.json().actor.id)!;
+      store.state.combats = [createTimestamped("cmb", {
+        campaignId: actor.campaignId, active: true, round: 2, turnIndex: 0,
+        combatants: [{ id: "caster", actorId: actor.id, name: actor.name, tokenId: "luna", initiative: 15, defeated: false, conditions: [] }]
+      })];
+      const before = structuredClone({ actor, combats: store.state.combats, items: store.state.items });
+      const save = (key: string, rollId = "save-intelligence", userId?: string, expectedUpdatedAt = actor.updatedAt) => app.inject({
+        method: "POST", url: system + "/actors/" + actor.id + "/roll", headers: headers(key, userId),
+        payload: { rollId, expectedUpdatedAt, visibility: "gm_only", consumeResources: false, applyEffect: false }
+      });
+      expect((await save("no-access", "save-intelligence", "usr_demo_player")).statusCode).toBe(403);
+      expect((await save("old", "save-intelligence", undefined, "2000-01-01T00:00:00.000Z")).statusCode).toBe(409);
+      const first = await save("area-int");
+      expect(first.statusCode, first.body).toBe(200);
+      const result = first.json();
+      expect(result.roll).toMatchObject({ actorId: actor.id, formula: "1d20+5", label: "Intelligence Save", visibility: "gm_only" });
+      expect(result.chat).toMatchObject({ visibility: "gm_only", rollId: result.roll.id });
+      expect(result.updatedActors).toEqual([]);
+      expect(result.rulesMutationId).toBeUndefined();
+      expect((await save("area-int")).json().roll).toEqual(result.roll);
+      expect({ actor, combats: store.state.combats, items: store.state.items }).toEqual(before);
+      expect(store.state.rolls.filter((roll) => roll.actorId === actor.id)).toHaveLength(1);
+
+      actor.data.conditions = [{ id: "paralyzed" }];
+      actor.updatedAt = new Date(Date.parse(actor.updatedAt) + 1).toISOString();
+      const failed = await save("area-dex", "save-dexterity");
+      expect(failed.statusCode, failed.body).toBe(200);
+      expect(failed.json().quickRoll.metadata).toMatchObject({ automaticFailure: true });
+      expect(failed.json().roll).toMatchObject({ actorId: actor.id, visibility: "gm_only", total: 0, formula: "0" });
+      expect(failed.json().rulesMutationId).toBeUndefined();
+      for (const url of ["/api/v1/campaigns/camp_demo/rolls", "/api/v1/chat/messages?campaignId=camp_demo"]) {
+        const publicFeed = await app.inject({ method: "GET", url, headers: { "x-user-id": "usr_demo_player" } });
+        expect(publicFeed.statusCode, publicFeed.body).toBe(200);
+        expect(publicFeed.body).not.toContain(result.roll.id);
+        expect(publicFeed.body).not.toContain(failed.json().roll.id);
+      }
+    } finally {
+      await app.close();
+    }
+  }, 30_000);
+
   it("reviews an active spell, then reapplies the original roll as a total after a separately confirmed failed save", async () => {
     const app = await buildApp({ store: new MemoryStateStore() });
     try {
