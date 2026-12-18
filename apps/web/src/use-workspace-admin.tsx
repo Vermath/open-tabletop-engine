@@ -1,7 +1,7 @@
 import { DeferredPanel, LazyAdminPanel } from "./deferred-panels.js";
 import type { EmailOutboxMessage, OrganizationMemberRole, OrganizationWorkspace } from "@open-tabletop/core";
-import { useEffect, useState } from "react";
-import { apiGet, createAdminScimGroupRoleMapping, deleteAdminScimGroupRoleMapping, loadAdminSnapshot, loadOrganizationMembers, removeOrganizationMember, updateOrganizationMemberRole, updateWorkspaceDefaults, upsertOrganizationMember, type AdminPluginReviewInfo, type AdminScimGroupRoleMapping, type AdminScimGroupRoleMappingInput, type AdminSessionInfo, type AdminSnapshot, type AdminUserInfo, type OrganizationMemberInfo, type PluginReviewStatus, type Snapshot } from "./api.js";
+import { useEffect, useRef, useState } from "react";
+import { apiGet, createAdminScimGroupRoleMapping, deleteAdminScimGroupRoleMapping, getSessionTransportEpoch, loadAdminSnapshot, loadOrganizationMembers, removeOrganizationMember, updateOrganizationMemberRole, updateWorkspaceDefaults, upsertOrganizationMember, type AdminPluginReviewInfo, type AdminScimGroupRoleMapping, type AdminScimGroupRoleMappingInput, type AdminSessionInfo, type AdminSnapshot, type AdminUserInfo, type OrganizationMemberInfo, type PluginReviewStatus, type Snapshot } from "./api.js";
 import { type WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { scimMappingLabel } from "./admin-panel-utils.js";
 import { cleanupAdminStoredAssets, migrateAdminStoredAssets, purgeAdminAssetCdnCache, quarantineAdminAssetIntegrityFailures } from "./admin-asset-client.js";
@@ -32,11 +32,18 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
     campaignId, currentUserId, manageCategory, workspaceMode, blankCanvasDemoOpen
   } = options;
   const { runWorkspaceBoundAction, beginAppendMutation, completeAppendMutation } = requests;
-  const [adminSnapshot, setAdminSnapshot] = useState<AdminSnapshot>();
+  const epoch = getSessionTransportEpoch();
+  const organizationId = snapshot.session?.organization?.id;
+  const hasAccess = snapshot.session?.serverAdmin && snapshot.session.user.id === currentUserId;
+  const scope = JSON.stringify([epoch, organizationId, campaignId, currentUserId]);
+  const readVersion = useRef(0);
+  const [report, setAdminSnapshot] = useState<{ scope: string; data: AdminSnapshot }>();
+  const adminSnapshot = hasAccess && report?.scope === scope ? report.data : undefined;
   const [adminStatus, setAdminStatus] = useState("Admin idle");
   const registryRevision = adminSnapshot?.pluginOperations.registryRevision ?? adminSnapshot?.pluginReviews.registryRevision;
 
   function clearAdminSnapshot() {
+    readVersion.current++;
     setAdminSnapshot(undefined);
   }
 
@@ -46,16 +53,40 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
   }
 
   useEffect(() => {
-    if (blankCanvasDemoOpen || workspaceMode !== "manage" || manageCategory !== "serverAdmin" || !snapshot.session?.serverAdmin) return;
-    refreshAdmin().catch((error) => setAdminStatus(error instanceof Error ? error.message : String(error)));
-  }, [blankCanvasDemoOpen, campaignId, currentUserId, manageCategory, workspaceMode, snapshot.session?.serverAdmin]);
+    if (!hasAccess) clearAdminState();
+  }, [hasAccess]);
+
+  function currentAdmin() {
+    const session = snapshotRef.current.session;
+    return session?.serverAdmin && session.user.id === currentUserId &&
+      session.organization?.id === organizationId && getSessionTransportEpoch() === epoch &&
+      realtimeSelectionRef.current.campaignId === campaignId && realtimeSelectionRef.current.userId === currentUserId;
+  }
+
+  // A manual refresh and a post-command read can overlap. Only the newest
+  // complete report for this session can update the panel or its sync badge.
+  async function readAdmin(request: WorkspaceBoundRequest) {
+    const version = ++readVersion.current;
+    try {
+      const data = await loadAdminSnapshot({ signal: request.controller.signal });
+      return { version, data };
+    } catch (error) {
+      if (version === readVersion.current && !request.controller.signal.aborted && currentAdmin()) {
+        clearAdminSnapshot();
+        setAdminStatus(`Admin refresh failed. ${error instanceof Error ? error.message : String(error)}`);
+      }
+      throw error;
+    }
+  }
 
   async function refreshAdmin() {
+    if (!currentAdmin()) return;
     setAdminStatus("Loading admin operations");
     await runWorkspaceBoundAction(
-      (request) => loadAdminSnapshot({ signal: request.controller.signal }),
-      (next) => {
-        setAdminSnapshot(next);
+      readAdmin,
+      ({ version, data }) => {
+        if (!currentAdmin() || version !== readVersion.current) return;
+        setAdminSnapshot({ scope, data });
         setAdminStatus("Admin operations synced");
       }
     );
@@ -65,12 +96,15 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
     await runWorkspaceBoundAction(
       async (request) => {
         const result = await task(request);
-        const admin = await loadAdminSnapshot({ signal: request.controller.signal });
+        const admin = await readAdmin(request);
         return { result, admin };
       },
       async ({ result, admin }, request) => {
-        setAdminSnapshot(admin);
-        setAdminStatus(successMessage(result));
+        if (!currentAdmin()) return;
+        if (admin.version === readVersion.current) {
+          setAdminSnapshot({ scope, data: admin.data });
+          setAdminStatus(successMessage(result));
+        }
         if (options.refreshWorkspace) await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       }
     );
@@ -329,9 +363,10 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
     );
   }
 
-  const adminPanel = snapshot.session?.serverAdmin ? (
+  const adminPanel = hasAccess && !blankCanvasDemoOpen && workspaceMode === "manage" && manageCategory === "serverAdmin" ? (
     <DeferredPanel label="server administration">
       <LazyAdminPanel
+        key={scope}
         admin={adminSnapshot}
         campaigns={snapshot.campaigns}
         systems={snapshot.systems}

@@ -3392,28 +3392,61 @@ export interface AdminSnapshot {
   scimGroupRoleMappings: AdminScimGroupRoleMapping[];
 }
 
+const adminEndpoints = {
+  users: "/api/v1/admin/users",
+  sessions: "/api/v1/admin/sessions",
+  emailOutbox: "/api/v1/admin/email-outbox",
+  audit: "/api/v1/admin/audit-logs?limit=12",
+  jobs: "/api/v1/admin/jobs?limit=12",
+  jobOperations: "/api/v1/admin/jobs/operations",
+  authOperations: "/api/v1/admin/auth/operations",
+  storageOperations: "/api/v1/admin/storage/operations",
+  operationsMetrics: "/api/v1/admin/operations/metrics",
+  retentionOperations: "/api/v1/admin/retention/operations",
+  assetStorage: "/api/v1/admin/assets/storage",
+  assetIntegrity: "/api/v1/admin/assets/integrity",
+  renderingOperations: "/api/v1/admin/rendering/operations",
+  systemOperations: "/api/v1/admin/systems/operations",
+  aiOperations: "/api/v1/admin/ai/operations",
+  pluginReviews: "/api/v1/admin/plugins/reviews",
+  pluginOperations: "/api/v1/admin/plugins/operations",
+  scimGroupRoleMappings: "/api/v1/admin/scim/group-role-mappings"
+} satisfies Record<keyof AdminSnapshot, string>;
+
 export async function loadAdminSnapshot(options: ApiRequestOptions = {}): Promise<AdminSnapshot> {
-  const [users, sessions, emailOutbox, audit, jobs, jobOperations, authOperations, storageOperations, operationsMetrics, retentionOperations, assetStorage, assetIntegrity, renderingOperations, systemOperations, aiOperations, pluginReviews, pluginOperations, scimGroupRoleMappings] = await Promise.all([
-    apiGet<AdminUserInfo[]>("/api/v1/admin/users", options),
-    apiGet<AdminSessionInfo[]>("/api/v1/admin/sessions", options),
-    apiGet<EmailOutboxMessage[]>("/api/v1/admin/email-outbox", options),
-    apiGet<AdminAuditLogExport>("/api/v1/admin/audit-logs?limit=12", options),
-    apiGet<AdminJob[]>("/api/v1/admin/jobs?limit=12", options),
-    apiGet<AdminJobOperations>("/api/v1/admin/jobs/operations", options),
-    apiGet<AdminAuthOperations>("/api/v1/admin/auth/operations", options),
-    apiGet<AdminStorageOperations>("/api/v1/admin/storage/operations", options),
-    apiGet<AdminOperationsMetrics>("/api/v1/admin/operations/metrics", options),
-    apiGet<AdminOperationalRetentionDiagnostics>("/api/v1/admin/retention/operations", options),
-    apiGet<AdminAssetStorageInfo>("/api/v1/admin/assets/storage", options),
-    apiGet<AdminAssetIntegrityReport>("/api/v1/admin/assets/integrity", options),
-    apiGet<AdminRenderingOperations>("/api/v1/admin/rendering/operations", options),
-    apiGet<AdminSystemOperations>("/api/v1/admin/systems/operations", options),
-    apiGet<AdminAiOperations>("/api/v1/admin/ai/operations", options),
-    apiGet<AdminPluginReviewSnapshot>("/api/v1/admin/plugins/reviews", options),
-    apiGet<AdminPluginOperations>("/api/v1/admin/plugins/operations", options),
-    apiGet<AdminScimGroupRoleMapping[]>("/api/v1/admin/scim/group-role-mappings", options)
-  ]);
-  return { users, sessions, emailOutbox, audit, jobs, jobOperations, authOperations, storageOperations, operationsMetrics, retentionOperations, assetStorage, assetIntegrity, renderingOperations, systemOperations, aiOperations, pluginReviews, pluginOperations, scimGroupRoleMappings };
+  options.signal?.throwIfAborted();
+  const headers = await sessionHeaders();
+  const epoch = getSessionTransportEpoch();
+  // Leave connections available for workspace traffic. Each free worker takes
+  // the next read immediately, even when a slower diagnostic is still running.
+  const remaining = Object.keys(adminEndpoints) as (keyof AdminSnapshot)[];
+  const snapshot: Partial<AdminSnapshot> = {};
+  const controller = new AbortController();
+  const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
+
+  function assertCurrent() {
+    signal.throwIfAborted();
+    if (getSessionTransportEpoch() !== epoch) throw new DOMException("Admin session changed.", "AbortError");
+  }
+
+  async function worker() {
+    for (let key = remaining.shift(); key; key = remaining.shift()) {
+      assertCurrent();
+      const response = await apiFetch(`${baseUrl}${adminEndpoints[key]}`, { headers, signal });
+      if (!response.ok) throw await apiErrorFromResponse(response);
+      snapshot[key] = await response.json();
+    }
+  }
+
+  try {
+    await Promise.all(Array.from({ length: 4 }, worker));
+    assertCurrent();
+    // Every required key has resolved. Never publish a partially filled report.
+    return snapshot as AdminSnapshot;
+  } catch (error) {
+    controller.abort(error);
+    throw error;
+  }
 }
 
 type DisplayMapAsset = MapAsset & { deliveryUrl?: string };

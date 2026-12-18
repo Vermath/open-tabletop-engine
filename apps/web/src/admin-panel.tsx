@@ -1,6 +1,6 @@
 import type { Campaign, EmailOutboxMessage, OrganizationMemberRole, OrganizationWorkspace, ScimAssignableRole, UserRole } from "@open-tabletop/core";
 import { Activity, Check, Download, KeyRound, Mail, RefreshCw, RotateCcw, Send, Shield, Timer, Trash2, Upload, UserCog, UserPlus, UserX, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { apiGet, apiPost, type AdminAuthConnectionTestResult, type AdminJob, type AdminJobAlertResult, type AdminOperationalRetentionPlan, type AdminOperationalRetentionRecordClass, type AdminPluginReviewInfo, type AdminScimGroupRoleMapping, type AdminScimGroupRoleMappingInput, type AdminSessionInfo, type AdminSnapshot, type AdminStorageBackupResult, type AdminStorageRestoreDrillResult, type AdminStorageRestoreResult, type AdminUserInfo, type OrganizationMemberInfo, type PluginReviewStatus, type SystemRuntimeInfo } from "./api.js";
 import { campaignPermissionTemplates, identityProviderSetupGuides, type CampaignPermissionTemplateId } from "./admin-data.js";
 import { scimMappingLabel } from "./admin-panel-utils.js";
@@ -14,6 +14,16 @@ interface AdminWorkspaceRequest {
 
 
 export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]; systems: SystemRuntimeInfo[]; workspaceDefaults?: OrganizationWorkspace; organizationMembers: OrganizationMemberInfo[]; currentUserId: string; workspaceKey: string; status: string; onRefresh(): Promise<void>; onDisableUser(user: AdminUserInfo): Promise<void>; onEnableUser(user: AdminUserInfo): Promise<void>; onRequireReset(user: AdminUserInfo): Promise<void>; onIssueReset(user: AdminUserInfo): Promise<void>; onRevokeUserSessions(user: AdminUserInfo): Promise<void>; onRevokeSession(session: AdminSessionInfo): Promise<void>; onRevokeRiskSessions(): Promise<void>; onPruneExpiredPasswordResets(): Promise<void>; onRetryEmail(email: EmailOutboxMessage): Promise<void>; onRetryAllEmails(): Promise<void>; onRetryAiToolCall(toolCallId: string, toolName: string): Promise<void>; onFailStaleAiThreads(): Promise<void>; onFailStaleAiToolCalls(): Promise<void>; onRejectStaleAiProposals(includeApproved?: boolean): Promise<void>; onCleanupStoredAssetBytes(): Promise<void>; onMigrateStoredAssetBytes(): Promise<void>; onQuarantineAssetIntegrityFailures(): Promise<void>; onPurgeAssetCdnCache(assetId: string, assetName: string, assetUpdatedAt: string): Promise<void>; onUpdatePluginReview(review: AdminPluginReviewInfo, status: PluginReviewStatus): Promise<void>; onSyncPluginRegistries(): Promise<void>; onUpdateWorkspaceDefaults(input: Partial<OrganizationWorkspace>): Promise<void>; onAddOrganizationMember(input: { email: string; role: Exclude<OrganizationMemberRole, "owner"> }): Promise<void>; onUpdateOrganizationMember(member: OrganizationMemberInfo, role: Exclude<OrganizationMemberRole, "owner">): Promise<void>; onRemoveOrganizationMember(member: OrganizationMemberInfo): Promise<void>; onCreateScimMapping(input: AdminScimGroupRoleMappingInput): Promise<void>; onDeleteScimMapping(mapping: AdminScimGroupRoleMapping): Promise<void> }) {
+  // Start the report only after the lazy panel commits. A suspended or
+  // failed chunk must never compete with the diagnostics for a connection.
+  const opened = useRef(false);
+  const openReport = useEffectEvent(() => props.onRefresh());
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    void openReport().catch(() => { /* The workspace hook reports failures here. */ });
+  }, []);
+
   const users = props.admin?.users ?? [];
   const sessions = props.admin?.sessions ?? [];
   const emails = props.admin?.emailOutbox.slice().reverse() ?? [];
@@ -557,15 +567,24 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
     }
   }
 
-  return (
-    <div className="panel-stack admin-panel">
+  const failed = !props.admin && props.status.startsWith("Admin refresh failed.");
+  const loading = props.status === "Loading admin operations" || (!props.admin && !failed);
+  const heading = (
+    <>
       <div className="panel-heading">
         <div className="section-title">Server Admin</div>
-        <button className="icon-button" title="Refresh admin operations" aria-label="Refresh admin operations" onClick={() => props.onRefresh().catch(console.error)}>
-          <RefreshCw size={16} />
+        <button className={failed ? "ghost-button" : "icon-button"} title="Refresh admin operations" aria-label={failed ? "Retry admin operations" : "Refresh admin operations"} disabled={loading} onClick={() => props.onRefresh().catch(() => { /* Show the refresh error below. */ })}>
+          <RefreshCw size={16} aria-hidden="true" />{failed && "Retry"}
         </button>
       </div>
-      <div className="admin-status">{props.status}</div>
+      <div className="admin-status" role={failed ? "alert" : "status"}>{loading ? "Loading admin operations" : props.status}</div>
+    </>
+  );
+  if (!props.admin) return <div className="panel-stack admin-panel" aria-busy={loading}>{heading}</div>;
+
+  return (
+    <div className="panel-stack admin-panel">
+      {heading}
 
       <section className="admin-section production-readiness" aria-label="Production readiness">
         <div className="operator-heading">
