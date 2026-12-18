@@ -345,7 +345,7 @@ a[href]:focus-visible,
 
 .scene-action-failure[role="status"] {
   pointer-events: none;
-  animation: scene-update-delay 250ms step-end;
+  animation: scene-update-delay var(--motion-slow) step-end;
 }
 
 @keyframes scene-update-delay {
