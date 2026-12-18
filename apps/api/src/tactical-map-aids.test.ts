@@ -8,6 +8,38 @@ const gmHeaders = { "x-user-id": "usr_demo_gm" };
 const playerHeaders = { "x-user-id": "usr_demo_player" };
 
 describe("tactical map aids", () => {
+  it("clears the shared note only when requested and keeps an old receipt from restoring it", async () => {
+    const store = new MemoryStateStore();
+    const source = store.state.tokens.find((token) => token.id === "tok_valen")!;
+    const scene = store.state.scenes.find((item) => item.id === source.sceneId)!;
+    scene.permissions = { usr_demo_player: ["scene.update"] };
+    store.state.tokens.push({ ...structuredClone(source), id: "tok_scout", name: "Scout" });
+    const app = await buildApp({ store, requestLogStream: { write() {} } });
+    const url = "/api/v1/scenes/" + scene.id + "/cover-overrides";
+    const pair = { sourceTokenId: source.id, targetTokenId: "tok_scout" };
+    const first = scene.updatedAt;
+    const save = () => app.inject({ method: "POST", url,
+      headers: { ...playerHeaders, "idempotency-key": "pair-editor" },
+      payload: { ...pair, level: "half", note: "Withdrawn note", expectedUpdatedAt: first } });
+    try {
+      const result = await save();
+      expect(result.statusCode, result.body).toBe(200);
+      expect(result.json().coverOverrides[0]).toMatchObject({ ...pair, note: "Withdrawn note" });
+      const edited = await app.inject({ method: "POST", url, headers: { ...gmHeaders, "idempotency-key": "pair-level" },
+        payload: { ...pair, level: "total", expectedUpdatedAt: result.json().updatedAt } });
+      expect(edited.json().coverOverrides[0]).toMatchObject({ ...pair, level: "total", note: "Withdrawn note" });
+      const cleared = await app.inject({ method: "POST", url, headers: { ...gmHeaders, "idempotency-key": "pair-clear" },
+        payload: { ...pair, level: "total", note: "  ", expectedUpdatedAt: edited.json().updatedAt } });
+      expect(cleared.statusCode, cleared.body).toBe(200);
+      expect(cleared.json().coverOverrides[0]).not.toHaveProperty("note");
+      const replay = await save();
+      expect(replay.headers["idempotency-replayed"]).toBe("true");
+      expect(replay.body).not.toContain("Withdrawn note");
+      expect(scene.coverOverrides).toHaveLength(1);
+      expect(scene.coverOverrides?.[0]).not.toHaveProperty("note");
+    } finally { await app.close(); }
+  });
+
   it("validates texture changes and projects private GM content out of a delegated painter's replies", async () => {
     const state = seedState();
     const scene = state.scenes.find((s) => s.active)!;

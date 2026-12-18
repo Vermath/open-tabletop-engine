@@ -83,7 +83,18 @@ describe("template controls", () => {
         async rollTemplateDamage() {}, async applyTemplateDamage() {} }} />);
     expect(html).toContain(token.name);
     expect(html).toContain("Target affected");
-    expect(html).not.toMatch(/Resolve saves|Apply damage|Roll damage/);
+    expect(html).not.toMatch(/Resolve saves|Apply damage|Roll damage|Check cover/);
+  });
+
+  it("only enables the GM geometry preview for a current, nonempty area", () => {
+    const render = (saved: string[]) => renderToStaticMarkup(<TemplateReview scene={scene}
+      area={{ ...area, affectedTokenIds: saved }} reviewer={{ sceneId: scene.id, userId: "gm", map: undefined }}
+      tokens={[token]} local canRoll canApply report={() => {}} refresh={async () => {}}
+      actions={{ setTokenTargets() {}, async resolveTemplateSaves() {}, async rollTemplateDamage() {}, async applyTemplateDamage() {} }} />);
+    expect(render([token.id])).toContain("Check cover");
+    const stale = render([]);
+    expect(stale).toContain("Refresh targets");
+    expect(stale).not.toContain("Check cover");
   });
 
   it.each(Object.values(examples))("highlights the actual $shape footprint only while aiming", (brush) => {

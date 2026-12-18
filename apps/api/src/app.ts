@@ -4003,6 +4003,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     let coverOverride: SceneCoverOverride;
     if (existing) {
       Object.assign(existing, normalized.value, { updatedAt: changedAt });
+      if (request.body.note !== undefined && !normalized.value.note) delete existing.note;
       coverOverride = existing;
     } else {
       coverOverride = { id: createId("cover"), sceneId: scene.id, ...normalized.value, createdByUserId: userId, createdAt: changedAt, updatedAt: changedAt };
@@ -19429,7 +19430,7 @@ function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: stri
       return event.type === "scene.activated" && readableScene.levels ? levelRefreshEvent(event) : undefined;
     }
     if (!readableScene && !canAccessPreparedScenes(store, userId, event.campaignId)) return undefined;
-    if (scene && (Array.isArray(scene.annotations) || Array.isArray(scene.foregroundTiles) || scene.levels || Array.isArray(scene.walls))) return redactedRealtimeEvent(event, scenePayloadForUser(store, userId, scene as Scene));
+    if (scene && (Array.isArray(scene.annotations) || Array.isArray(scene.coverOverrides) || Array.isArray(scene.foregroundTiles) || scene.levels || Array.isArray(scene.walls))) return redactedRealtimeEvent(event, scenePayloadForUser(store, userId, scene as Scene));
     if (scene && "fogHistory" in scene && !canCampaign(store, userId, event.campaignId, "token.reveal")) {
       const { fogHistory: _fogHistory, ...playerScene } = scene;
       return { ...event, payload: withoutSceneEditHistory(playerScene as Scene) };
@@ -20696,7 +20697,7 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
   const hasArt = scene.mapPins !== undefined || scene.foregroundTiles !== undefined;
   const protectSetup = (scene.walls?.length || scene.soundZones !== undefined) && !canManageSceneSecrets(store, userId, scene.campaignId);
   const publicWalls = scene.walls?.length && protectSetup;
-  const stored = hasArt || publicWalls || (!reveal && (scene.annotations?.length || scene.annotationHistory?.length))
+  const stored = hasArt || publicWalls || (!reveal && (scene.annotations?.length || scene.annotationHistory?.length || scene.coverOverrides?.length))
     ? store.state.scenes.find((item) => item.id === scene.id && item.campaignId === scene.campaignId) : undefined;
   if (hasArt) {
     const current = stored && canReadSceneRecord(store, userId, stored) ? stored : undefined;
@@ -20729,6 +20730,10 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
   // An older receipt may refer to a deletion since evicted from history.
   // Only a current scene or a proposed change can introduce new IDs.
   const canIntroduce = !scene.updatedAt || scene.updatedAt >= current.updatedAt;
+  // A pair may have become visible after the GM cleared a private ruling.
+  // A replay of the previous revision must not resurrect the old note.
+  const liveCovers = !canIntroduce && scene.coverOverrides?.length
+    ? new Map(current.coverOverrides?.map((cover) => [cover.id, cover.updatedAt])) : undefined;
   const allowed = (id: string) => publicIds.get(id) ?? canIntroduce;
   // A proposal can include new, unnumbered annotations. Evaluate their
   // audiences independently, even if there are several without IDs.
@@ -20740,7 +20745,9 @@ function scenePayloadForUser(store: StateStore, userId: string, scene: Scene): S
     : new Set<string>();
   return {
     ...playerScene,
-    ...(scene.coverOverrides ? { coverOverrides: scene.coverOverrides.filter((cover) => visibleTokenIds.has(cover.sourceTokenId) && visibleTokenIds.has(cover.targetTokenId)) } : {}),
+    ...(scene.coverOverrides ? { coverOverrides: scene.coverOverrides.filter((cover) =>
+      (!liveCovers || liveCovers.get(cover.id) === cover.updatedAt) &&
+      visibleTokenIds.has(cover.sourceTokenId) && visibleTokenIds.has(cover.targetTokenId)) } : {}),
     annotations: publicAnnotations.map((annotation) => {
       if (!annotation.affectedTokenIds && annotation.kind !== "template") return annotation;
       return annotationWithTargets(annotation, annotation.affectedTokenIds?.filter((id) => visibleTokenIds.has(id)));
@@ -20770,17 +20777,18 @@ function projectSceneResponseForUser(store: StateStore, userId: string, payload:
     const projected = sceneCampaignId ? scenePayloadForUser(store, userId, {
       ...data, id: sceneId ?? "", campaignId: sceneCampaignId,
       ...(data.walls !== undefined ? { walls: Array.isArray(data.walls) ? data.walls.filter(isRecord) : [] } : {}),
+      ...(data.coverOverrides !== undefined ? { coverOverrides: Array.isArray(data.coverOverrides) ? data.coverOverrides.filter(isRecord) : [] } : {}),
       annotations: annotationRecords(data.annotations),
       ...(data.annotationHistory !== undefined ? { annotationHistory: annotationRecords(data.annotationHistory) } : {}),
     } as unknown as Scene) : undefined;
-    for (const key of ["walls", "levels", "soundZones", "foregroundTiles", "mapPins", "annotations", "annotationHistory", "sceneEditHistory", "fogHistory"] as const) {
+    for (const key of ["walls", "levels", "soundZones", "foregroundTiles", "mapPins", "annotations", "annotationHistory", "coverOverrides", "sceneEditHistory", "fogHistory"] as const) {
       if (data[key] === undefined) continue;
       if (projected && key in projected) projectedData[key] = projected[key];
       else delete projectedData[key];
     }
     return { ...payload, data: projectedData };
   }
-  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.annotations) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels) || Array.isArray(payload.walls) || payload.soundZones !== undefined)) return scenePayloadForUser(store, userId, payload as unknown as Scene);
+  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.annotations) || Array.isArray(payload.coverOverrides) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels) || Array.isArray(payload.walls) || payload.soundZones !== undefined)) return scenePayloadForUser(store, userId, payload as unknown as Scene);
   // Include proposal wrappers and rollback guards: their expected scenes are
   // authoritative internally, but must use the same caller projection on the wire.
   let result = payload;

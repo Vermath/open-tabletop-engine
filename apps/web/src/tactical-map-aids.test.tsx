@@ -38,7 +38,21 @@ describe("TacticalMapAids", () => {
     expect(html).toContain("Rubble");
     expect(html).toContain("Three-quarters cover");
     expect(html).toContain("no geometry is inferred");
-    expect(html).not.toMatch(/Add rectangle|Paint terrain|Save ruling|>Delete</);
+    expect(html).not.toMatch(/Add rectangle|Paint terrain|Save ruling|Line of fire|>Delete</);
+  });
+
+  it("opens a local trace for the selected pair without replacing the GM's recorded decision", () => {
+    const reviewer = { userId: "gm", sceneId: scene.id, map: undefined };
+    const render = (local: boolean) => renderToStaticMarkup(<TacticalMapAids scene={scene} tokens={[tokens[1]!, tokens[0]!]}
+      local={local} canManage canMoveTokens reviewer={reviewer} selected={tokens[0]!.id}
+      onSceneChange={vi.fn()} onTokenChange={vi.fn()} onStatus={vi.fn()} />);
+    const table = render(false);
+    expect(table).toContain("Line of fire");
+    expect(table).toContain("Saved rulings and notes are shared");
+    expect(table).toContain('<option value="three_quarters" selected="">Three-quarters</option>');
+    expect(table).toContain('value="Arrow slit"');
+    expect(render(true)).toContain("Line of fire");
+    expect(render(true)).not.toContain("Save ruling");
   });
 
   it("offers a direct brush to editors and keeps coordinate entry available on connected maps", () => {

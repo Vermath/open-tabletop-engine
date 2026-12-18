@@ -15,6 +15,7 @@ import { useTerrainBrush } from "./terrain/brush.js";
 import { aimArea, blankTemplate, brushFromArea, templateFields } from "./templates/aim.js";
 import { TemplatePalette } from "./templates/palette.js";
 import { TemplateReview, type TemplateActions } from "./templates/review.js";
+import type { Reviewer } from "./line-of-fire/control.js";
 import { sketchPath, type DrawingStyle } from "./sketch/stroke.js";
 import type { TableSignals } from "./table-signals.js";
 import type { WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
@@ -27,6 +28,7 @@ export { hasUnmodeledMixedDamageType } from "./templates/aim.js";
 
 export interface SceneToolOptions extends Omit<SceneEditOptions, "runSharedMutation"> {
   disableMapMemory?: boolean;
+  reviewer?: Reviewer;
   sceneId: string;
   currentUserId: string;
   sketchTable?: TableSignals;
@@ -582,6 +584,7 @@ export function useSceneTools(options: SceneToolOptions) {
               <summary>Area template</summary>
               <div role="region" aria-label="Area template automation">
                 {area && selectedScene ? <TemplateReview key={area.id + ":" + area.updatedAt} area={area} scene={selectedScene}
+                  reviewer={options.reviewer}
                   tokens={snapshot.tokens} actions={actions} local={!!options.localGeometry} report={reportError}
                   canRoll={hasPermission("dice.roll")} canApply={hasPermission("actor.update") || hasPermission("token.update")}
                   refresh={() => editMark(area, "refresh", { radius: area.radius })}

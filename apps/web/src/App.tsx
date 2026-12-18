@@ -105,6 +105,7 @@ import type { WorldAtlasWorld } from "./world-atlas-panel.js";
 import type { HandoutLibraryItem } from "./handout-library-panel.js";
 import { CampaignSearchPanel, campaignSearchAnchorId, campaignSearchDestination, campaignSearchTypeHasRenderedAnchor, type CampaignSearchResult } from "./campaign-search-panel.js";
 import { TacticalMapAids } from "./tactical-map-aids.js";
+import { fireReviewer } from "./line-of-fire/control.js";
 import {
   LazyEncounterBuilderDialog as EncounterBuilderDialog,
   LazyCombatPanel as CombatPanel,
@@ -497,6 +498,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     .filter((asset) => assetMatchesFolderFilter(asset, canvasAssetFolder))
     .filter((asset) => !normalizedCanvasAssetSearch || [asset.name, asset.folder ?? "", ...(asset.tags ?? [])].some((value) => value.toLocaleLowerCase().includes(normalizedCanvasAssetSearch)));
   const selectedMapAsset = snapshot.assets.find((asset) => asset.id === selectedScene?.backgroundAssetId);
+  const reviewer = !playerPreview.open && selectedScene?.campaignId === campaignId
+    ? fireReviewer(currentMember, blankCanvasDemoOpen ? currentUserId : snapshot.session?.user.id, selectedScene, selectedMapAsset) : undefined;
   const selectedCanvasAsset = visibleCanvasImageAssets.find((asset) => asset.id === canvasAssetId);
   const {
     selectedToken, selectedTokens, selectedSceneTokens, selectedTokenId, selectedTokenIds, selectedActorId,
@@ -1384,6 +1387,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     selectedScene, selectedToken, selectedCurrentAnnotations, campaignId, sceneId, currentUserId,
     localGeometry: geometry.localGeometry,
     disableMapMemory: playerPreview.open || blankCanvasDemoOpen,
+    reviewer,
     sketchTable: workspaceMode === "live" && !playerPreview.open && !blankCanvasDemoOpen && (selectedScene?.active || selectedScene?.occupiedLevel)
       && hasPermission("scene.read") && hasPermission("chat.write") && hasPermission("chat.read") ? tableSignals : undefined,
     snapshotRef, snapshot, realtimeSelectionRef, requests, refresh, hasPermission, applySceneToSnapshot,
@@ -4219,6 +4223,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               {mapDockOpen && <LiveMapLayerStack visionStore={visionStore} vision={snapshot.vision} userId={currentUserId} scene={selectedScene} tokens={snapshot.tokens} activeTokenLayer={activeTokenLayer} visibleAnnotationLayers={visibleAnnotationLayers} onSelectTokenLayer={selectTokenLayer} onToggleAnnotationLayer={setAnnotationLayerVisible}
                 showGeometry={geometry.shown} onToggleGeometry={geometry.toggle} onEditGeometry={geometry.open} />}
               {mapDockOpen && selectedScene && <TacticalMapAids key={`tactical:${selectedScene.id}`} scene={selectedScene} tokens={snapshot.tokens}
+                reviewer={reviewer} selected={selectedToken?.id}
                 canManage={hasPermission("scene.update")} canMoveTokens={hasPermission("token.move")} local={blankCanvasDemoOpen}
                 onPaintTerrain={() => { toggleMapDock(); openTerrain(); }} combat={activeCombat} onSceneChange={applySceneToSnapshot}
                 onTokenChange={(token) => applyTokensToSnapshot([token])} onStatus={setStatus} />}

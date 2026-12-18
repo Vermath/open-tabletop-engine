@@ -15,6 +15,7 @@ Use **Area template** to mark a circle, cone or line and check who would be affe
 
 Each seat receives only the target names and counts it is allowed to know. A GM’s list may include hidden figures. When figures move into or out of an area, **Refresh targets** updates the stored list. Review the new list before resolving. Untick anyone spared. Those exclusions apply to the current review.
 
+- [**Check cover**](line-of-fire.md#check-a-burst-cone-or-line) lets a GM inspect paths from the origin and optionally uncheck figures behind movement barriers.
 - **Target affected** marks the checked figures.
 - **Roll damage** rolls without changing hit points.
 - **Apply damage** makes its own damage roll for the checked figures.

@@ -1,10 +1,15 @@
 import { movementAdjacent, tokenCenter } from "@open-tabletop/core";
-import type { Combat, CoverLevel, Scene, SceneCoverOverride, ScenePathMeasurement, Token, VisionPoint } from "@open-tabletop/core";
+import type { Combat, Scene, ScenePathMeasurement, Token, VisionPoint } from "@open-tabletop/core";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
 import { isStaleWriteError } from "./shared-mutation.js";
+import { CoverRulings, type Ruling } from "./line-of-fire/cover.js";
+import type { Reviewer } from "./line-of-fire/control.js";
+export { coverLevelLabel, sceneCoverOverrideBetween } from "./line-of-fire/ruling.js";
 
 interface TacticalMapAidsProps {
+  reviewer?: Reviewer;
+  selected?: string;
   scene: Scene;
   tokens: Token[];
   canManage: boolean;
@@ -27,19 +32,7 @@ export function terrainRectanglePoints(x: number, y: number, width: number, heig
   return [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }];
 }
 
-export function coverLevelLabel(level: CoverLevel): string {
-  if (level === "three_quarters") return "Three-quarters cover";
-  if (level === "half") return "Half cover";
-  if (level === "total") return "Total cover";
-  return "No cover";
-}
-
-export function sceneCoverOverrideBetween(scene: Scene | undefined, sourceTokenId: string | undefined, targetTokenId: string | undefined): SceneCoverOverride | undefined {
-  if (!scene || !sourceTokenId || !targetTokenId) return undefined;
-  return (scene.coverOverrides ?? []).find((cover) => cover.sourceTokenId === sourceTokenId && cover.targetTokenId === targetTokenId);
-}
-
-export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, local, onPaintTerrain, combat, onSceneChange, onTokenChange, onStatus }: TacticalMapAidsProps) {
+export function TacticalMapAids({ scene, tokens, reviewer, selected, canManage, canMoveTokens, local, onPaintTerrain, combat, onSceneChange, onTokenChange, onStatus }: TacticalMapAidsProps) {
   const [terrainLabel, setTerrainLabel] = useState("Difficult terrain");
   const [terrainX, setTerrainX] = useState("0");
   const [terrainY, setTerrainY] = useState("0");
@@ -47,9 +40,6 @@ export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, local
   const [terrainHeight, setTerrainHeight] = useState(String(scene.gridSize * 2));
   const [terrainColor, setTerrainColor] = useState("#d97706");
   const [sourceTokenId, setSourceTokenId] = useState(tokens[0]?.id ?? "");
-  const [targetTokenId, setTargetTokenId] = useState(tokens.find((token) => token.id !== tokens[0]?.id)?.id ?? "");
-  const [coverLevel, setCoverLevel] = useState<CoverLevel>("half");
-  const [coverNote, setCoverNote] = useState("");
   const [measurement, setMeasurement] = useState<ScenePathMeasurement>();
   const [movementReviewOpen, setMovementReviewOpen] = useState(false);
   const [opportunityReviewed, setOpportunityReviewed] = useState(false);
@@ -57,9 +47,6 @@ export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, local
   const retryRef = useRef<RetryableSceneOperation | undefined>(undefined);
   const sceneTokens = tokens.filter((token) => token.sceneId === scene.id);
   const selectedSourceTokenId = sceneTokens.some((token) => token.id === sourceTokenId) ? sourceTokenId : sceneTokens[0]?.id ?? "";
-  const selectedTargetTokenId = sceneTokens.some((token) => token.id === targetTokenId && token.id !== selectedSourceTokenId)
-    ? targetTokenId
-    : sceneTokens.find((token) => token.id !== selectedSourceTokenId)?.id ?? "";
   const latestRuler = [...(scene.annotations ?? [])].reverse().find((annotation) => annotation.kind === "ruler" && annotation.points.length >= 2);
   const sourceToken = sceneTokens.find((token) => token.id === selectedSourceTokenId);
   const movementLocked = sourceToken?.locked && !canManage;
@@ -162,21 +149,13 @@ export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, local
     }
   }
 
-  function saveCover(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    if (!selectedSourceTokenId || !selectedTargetTokenId) {
-      setOperationStatus({ kind: "error", message: "Save cover ruling failed: choose two different scene tokens" });
-      return;
-    }
+  function saveCover(draft: Ruling): void {
     const expectedUpdatedAt = scene.updatedAt;
     const idempotencyKey = newIdempotencyKey();
     void runSceneOperation({
       label: "Save cover ruling",
       run: () => apiPost<Scene>(`/api/v1/scenes/${encodeURIComponent(scene.id)}/cover-overrides`, {
-        sourceTokenId: selectedSourceTokenId,
-        targetTokenId: selectedTargetTokenId,
-        level: coverLevel,
-        note: coverNote.trim() || undefined,
+        ...draft,
         expectedUpdatedAt
       }, { idempotencyKey })
     });
@@ -213,6 +192,10 @@ export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, local
       <summary>Terrain &amp; cover</summary>
       <div className="tactical-map-aids-body">
         {canManage && onPaintTerrain && <button className="primary-button small" type="button" disabled={busy} onClick={onPaintTerrain}>Paint terrain</button>}
+        {((reviewer && canManage) || (!local && (canManage || !!scene.coverOverrides?.length))) && <CoverRulings
+          scene={scene} tokens={sceneTokens} selected={selected} reviewer={canManage ? reviewer : undefined} busy={busy}
+          save={canManage && !local ? saveCover : undefined} remove={canManage && !local ? deleteCover : undefined} />}
+
         <section aria-label="Path measurement assistance">
           <h3>Path assistance</h3>
           <p>Drag the ruler over difficult ground to see the travel distance and total movement cost.</p>
@@ -271,26 +254,6 @@ export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, local
           </ul>
         </section>}
 
-        {!local && (canManage || !!scene.coverOverrides?.length) && <section aria-label="Manual cover rulings">
-          <h3>Manual cover</h3>
-          <p>Cover is an explicit ruling for one source-target pair; no geometry is inferred.</p>
-          {canManage && <form className="tactical-grid-form" onSubmit={saveCover}>
-            <label><span>Source</span><select value={selectedSourceTokenId} disabled={!canManage || busy} onChange={(event) => setSourceTokenId(event.target.value)}>{sceneTokens.map((token) => <option key={token.id} value={token.id}>{token.name}</option>)}</select></label>
-            <label><span>Target</span><select value={selectedTargetTokenId} disabled={!canManage || busy} onChange={(event) => setTargetTokenId(event.target.value)}>{sceneTokens.filter((token) => token.id !== selectedSourceTokenId).map((token) => <option key={token.id} value={token.id}>{token.name}</option>)}</select></label>
-            <label><span>Cover</span><select value={coverLevel} disabled={!canManage || busy} onChange={(event) => setCoverLevel(event.target.value as CoverLevel)}><option value="none">None</option><option value="half">Half</option><option value="three_quarters">Three-quarters</option><option value="total">Total</option></select></label>
-            <label className="tactical-note"><span>Note</span><input value={coverNote} maxLength={500} disabled={!canManage || busy} onChange={(event) => setCoverNote(event.target.value)} /></label>
-            <button className="ghost-button small" type="submit" disabled={!canManage || busy || sceneTokens.length < 2}>Save ruling</button>
-          </form>}
-          <ul className="tactical-aid-list">
-            {(scene.coverOverrides ?? []).map((cover) => (
-              <li key={cover.id}>
-                <span>{tokenName(sceneTokens, cover.sourceTokenId)} → {tokenName(sceneTokens, cover.targetTokenId)}: {coverLevelLabel(cover.level)}{cover.note ? ` — ${cover.note}` : ""}</span>
-                {canManage && <button className="ghost-button small" type="button" disabled={busy} onClick={() => deleteCover(cover.id)}>Delete</button>}
-              </li>
-            ))}
-          </ul>
-        </section>}
-
         {operationStatus && (
           <div className={`tactical-operation ${operationStatus.kind}`} role={operationStatus.kind === "error" ? "alert" : "status"}>
             <span>{operationStatus.message}</span>
@@ -304,10 +267,6 @@ export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, local
 
 function formatDistance(distance: number, unit: ScenePathMeasurement["unit"]): string {
   return `${Number.isInteger(distance) ? distance.toFixed(0) : distance.toFixed(1)}${unit === "feet" ? " ft" : " units"}`;
-}
-
-function tokenName(tokens: readonly Token[], tokenId: string): string {
-  return tokens.find((token) => token.id === tokenId)?.name ?? tokenId;
 }
 
 function newIdempotencyKey(): string {
