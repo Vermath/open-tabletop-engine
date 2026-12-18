@@ -37,13 +37,13 @@ import { compendiumPlacementActions, type PlacementAttempts } from "./compendium
 import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceScene, retrySceneSwitch } from "./workspace-states.js";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
-import type { Actor, AiMemoryFact, AiThread, AiToolCall, ChatMessage, Combat, ContentImportBatch, ContentImportEntityKind, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
+import type { Actor, AiMemoryFact, AiThread, AiToolCall, ChatMessage, Combat, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
 import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RefreshCw, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PhotoMapLauncher } from "./photo-map/control.js";
 import { LazyCombatSetupDialog, LazyDeviceStoragePanel, LazyFirstSessionSetupChecklist, LazyUniversalVttImportPanel } from "./deferred-panels.js";
-import { ApiError, apiAnalyzePdfContentImport, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
 import { actorForSelection, actorRoster, campaignParty } from "./actor-rails.js";
 import { ActorRailList } from "./actor-rail-list.js";
 import { boardArtPlacement } from "./board-art.js";
@@ -104,7 +104,6 @@ import { prepareDeclarativeRoll, rollDeclarativeActor } from "./declarative-syst
 import { LiveMapLayerStack, LiveSceneCanvas } from "./live-scene-canvas.js";
 import { MapSelectionStatus, MapZoomControls, Toolbar, battleMapZoomStep, isUsableImageAsset, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, useAnnotationExpiryClock } from "./scene-canvas.js";
 import { MetricTile } from "./metric-tile.js";
-import { contentImportEntityData, type ContentImportDraftEntity, type ContentImportPreviewSource } from "./content-import-data.js";
 import { prepareEncounterCombatants, type EncounterStagingPlan } from "./encounter-staging.js";
 import { canonicalSceneIdForWorldFilter, selectedSceneForWorldFilter, worldFilterMatchesScene, type LoreCollectionLoadState, type WorldAtlasFilter } from "./world-scene-filter.js";
 import type { WorldAtlasWorld } from "./world-atlas-panel.js";
@@ -415,10 +414,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [encounterBuilderOpen, setEncounterBuilderOpen] = useState(false);
   const [campaignSearchFocus, setCampaignSearchFocus] = useState<Pick<CampaignSearchResult, "type" | "title" | "target">>();
   const [universalVttImportOpen, setUniversalVttImportOpen] = useState(false);
-  const [contentImportKind, setContentImportKind] = useState<ContentImportEntityKind>("journal");
-  const [contentImportName, setContentImportName] = useState("");
-  const [contentImportBody, setContentImportBody] = useState("");
-  const [contentImportStatus, setContentImportStatus] = useState("No content import previewed this session");
   const encounterMonsterPlacementAttemptsRef = useRef(new Map<string, { idempotencyKey: string; input: EncounterMonsterPlacementBatchInput }>());
   const [newTokenName, setNewTokenName] = useState("");
   const [newTokenActorId, setNewTokenActorId] = useState("");
@@ -2977,81 +2972,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setStatus(`Prepared ${formatNumber(tokenIds.length)} combatants (${formatNumber(partyTokens.length)} party, ${formatNumber(placedTokens.length)} hostile); review initiative to start.`);
   }
 
-  async function previewContentImport(entities?: ContentImportDraftEntity[], source?: ContentImportPreviewSource) {
-    const importEntities = entities && entities.length > 0 ? entities : [{ kind: contentImportKind, name: contentImportName, body: contentImportBody }];
-    const normalizedEntities = importEntities.map((entity) => ({ ...entity, name: entity.name.trim() })).filter((entity) => entity.name.length > 0);
-    if (normalizedEntities.length === 0) return;
-    const payload = {
-      source: source ?? {
-        sourceType: "manual",
-        sourceName: "Web manual content import",
-        license: {
-          name: "User-provided private table content",
-          usage: "private_home_game"
-        }
-      },
-      entities: normalizedEntities.map((entity) => ({
-        kind: entity.kind,
-        name: entity.name,
-        selectedByDefault: true,
-        data: entity.data ?? contentImportEntityData(entity.kind, entity.body)
-      }))
-    };
-    const scope = `content-import:preview:${campaignId}`;
-    const attempt = beginAppendMutation(scope, payload);
-    const batch = await apiPost<ContentImportBatch>(`/api/v1/campaigns/${campaignId}/content-imports/preview`, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    setContentImportStatus(`Previewed ${batch.entities.length} ${batch.entities.length === 1 ? "record" : "records"}`);
-    setStatus("Content import previewed");
-    await refresh(campaignId, sceneId);
-  }
-
-  async function analyzePdfContentImport(file: File) {
-    setContentImportStatus(`Analyzing ${file.name || "PDF"} with Codex PDF import`);
-    const scope = `content-import:pdf:${campaignId}`;
-    const attempt = beginAppendMutation(scope, { name: file.name, type: file.type, size: file.size, lastModified: file.lastModified });
-    const expectedUpdatedAt = snapshotRef.current.campaigns.find((candidate) => candidate.id === campaignId)?.updatedAt;
-    if (!expectedUpdatedAt) throw new Error("Reload the campaign before analyzing a PDF.");
-    const batch = await apiAnalyzePdfContentImport({ campaignId, file, expectedUpdatedAt }, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
-    setContentImportStatus(`Previewed ${batch.entities.length} PDF ${batch.entities.length === 1 ? "record" : "records"}`);
-    setStatus("PDF content import previewed");
-    await refresh(campaignId, sceneId);
-  }
-
-  async function applyContentImport(batch: ContentImportBatch, selectedEntityIds?: string[]) {
-    const latest = snapshotRef.current.contentImports.find((item) => item.id === batch.id) ?? batch;
-    const entityIds = selectedEntityIds ?? (batch.selectedEntityIds.length > 0 ? batch.selectedEntityIds : batch.entities.filter((entity) => entity.selectedByDefault).map((entity) => entity.id));
-    const payload = { selectedEntityIds: entityIds, expectedUpdatedAt: latest.updatedAt };
-    const updated = await apiPost<ContentImportBatch>(`/api/v1/content-imports/${batch.id}/apply`, payload, {
-      idempotencyKey: sharedMutationIdempotencyKey(`content-import:apply:${batch.id}`, latest.updatedAt, payload)
-    });
-    setContentImportStatus(`Applied ${updated.appliedRecords.length} ${updated.appliedRecords.length === 1 ? "record" : "records"}`);
-    setStatus("Content import applied");
-    await refresh(campaignId, sceneId);
-  }
-
-  async function rollbackContentImport(batch: ContentImportBatch) {
-    const latest = snapshotRef.current.contentImports.find((item) => item.id === batch.id) ?? batch;
-    const payload = { expectedUpdatedAt: latest.updatedAt };
-    await apiPost<ContentImportBatch>(`/api/v1/content-imports/${batch.id}/rollback`, payload, {
-      idempotencyKey: sharedMutationIdempotencyKey(`content-import:rollback:${batch.id}`, latest.updatedAt, payload)
-    });
-    await refresh(campaignId, sceneId, { syncStatus: false });
-    setContentImportStatus(`Rolled back ${batch.source.sourceName}`);
-    setStatus("Content import rolled back");
-  }
-
-  async function deleteContentImport(batch: ContentImportBatch) {
-    const latest = snapshotRef.current.contentImports.find((item) => item.id === batch.id) ?? batch;
-    await apiDelete<ContentImportBatch>(`/api/v1/content-imports/${batch.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, {
-      idempotencyKey: sharedMutationIdempotencyKey(`content-import:delete:${batch.id}`, latest.updatedAt, {})
-    });
-    setContentImportStatus(`Deleted ${batch.source.sourceName}`);
-    setStatus("Content import deleted");
-    await refresh(campaignId, sceneId);
-  }
-
   const loreIsCurrent = () => sessionTransportEpoch === getSessionTransportEpoch() && workspaceRequestIsCurrent(campaignId, currentUserId);
   const loreCallbacks = workspaceLoreCallbacks({
     current: loreIsCurrent,
@@ -4114,7 +4034,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {tab === "search" && <CampaignSearchPanel key={`search:${campaignId}:${currentUserId}`} campaignId={campaignId} worlds={worlds} revision={snapshot.eventSequence} storageKey={`otte:campaign-search:${campaignId}:${currentUserId}`} onOpenResult={openCampaignSearchResult} />}
             {tab === "chat" && chatElement}
             {tab === "combat" && <CombatPanel campaignId={campaignId} currentUserId={currentUserId} sceneId={selectedScene?.id} combat={activeCombat} recentCombats={recentEndedCombats} auditLogs={snapshot.combatAudit} actors={snapshot.actors} tokens={selectedSceneTokens} portraits={roster.portraits} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onStart={openCombatSetup} onPlanEncounter={planSystemEncounter} onNext={(combat) => advanceCombatTurn(combat, 1)} onPrevious={(combat) => advanceCombatTurn(combat, -1)} onEnd={endCombat} onAwardPartyXp={awardPartyXp} onAwardPartyGold={awardPartyGold} onRecordLoot={recordCombatLoot} canAwardRewards={hasPermission("combat.manage") && hasPermission("actor.update")} onUpdateCombatant={updateCombatant} onConfirmAction={confirmCombatAction} onRejectAction={rejectCombatAction} onCombatUpdated={(combat) => setSnapshot((current) => ({ ...current, combats: current.combats.map((candidate) => candidate.id === combat.id ? combat : candidate) }))} onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} onStatus={setStatus} onRulesMutationApplied={setLastDndRulesUndo} onTypedDamageApplied={applyTypedDamageResult} onEndConcentration={endConcentration} onAdjustVitals={adjustCombatVitals} onAddCombatant={addCombatantToActiveCombat} onRemoveCombatant={removeCombatantFromActiveCombat} onSpendLegendaryAction={spendLegendaryAction} canManage={hasPermission("combat.manage")} canManageEffects={hasPermission("combat.manage") && hasPermission("actor.update")} canPreviewEffects={hasPermission("actor.readPrivate")} canAdjustVitals={hasPermission("combat.manage") && hasPermission("actor.update")} vitalsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} canManageRoster={hasPermission("combat.manage")} rosterDisabledReason="Requires combat.manage permission" canManageLegendaryActions={hasPermission("combat.manage") && hasPermission("actor.update")} legendaryActionsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} />}
-            {tab === "content" && <LazyContentImportPanel worldImportContext={{ campaignId, snapshot }} assets={snapshot.assets} assetStorage={snapshot.assetStorage} selectedScene={selectedScene} {...tableAssets.library} onPlaceAssetToken={placeCanvasAssetTokens} imports={snapshot.contentImports} kind={contentImportKind} setKind={setContentImportKind} name={contentImportName} setName={setContentImportName} body={contentImportBody} setBody={setContentImportBody} status={contentImportStatus} onPreview={previewContentImport} onAnalyzePdf={analyzePdfContentImport} onApply={applyContentImport} onRollback={rollbackContentImport} onDelete={deleteContentImport} canManage={hasPermission("campaign.update")} canProposeAiChanges={hasPermission("ai.proposeChanges")} canCreateAsset={hasPermission("scene.create")} canUpdateScene={hasPermission("scene.update")} canCreateToken={hasPermission("token.create")} />}
+            {tab === "content" && <LazyContentImportPanel
+              key={JSON.stringify([campaignId, currentUserId, sessionTransportEpoch, deviceSeat?.id, deviceSeat?.role, deviceSeat?.createdAt, hasPermission("campaign.update")])}
+              context={{ campaignId, currentUserId, sessionTransportEpoch, seat: deviceSeat, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus }}
+              worldImportContext={{ campaignId, snapshot }} assets={snapshot.assets} assetStorage={snapshot.assetStorage} selectedScene={selectedScene}
+              {...tableAssets.library} onPlaceAssetToken={placeCanvasAssetTokens} imports={snapshot.contentImports}
+              canManage={hasPermission("campaign.update")} canProposeAiChanges={hasPermission("ai.proposeChanges")} canCreateAsset={hasPermission("scene.create")} canUpdateScene={hasPermission("scene.update")} canCreateToken={hasPermission("token.create")} />}
             {tab === "plugins" && <LazySdkPanel systemManagement={selectedCampaign ? { campaign: selectedCampaign, currentUserId, members: snapshot.members, seat: deviceSeat, canRegisterSystem: Boolean(snapshot.session?.serverAdmin) && hasPermission("campaign.update"), onChanged: async (actor) => { if (actor) applyActorToSnapshot(actor); await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }, onOpenActorSheet: (actor) => selectActor(actor.id) } : undefined} plugins={snapshot.plugins} systems={snapshot.systems} characterTemplates={snapshot.characterTemplates} actor={selectedActor} {...advancementFields} importedActor={importedActor} createdMonster={createdMonster} onSyncPluginRegistries={syncPluginRegistries} onInstallPlugin={installPlugin} onInstallSystem={installSystem} onCreateCharacter={createCharacterFromTemplate} onOpenCharacterCreator={() => void openCharacterCreator()} onImportCharacter={() => setCharacterImportOpen(true)} onCreateMonster={createSystemMonster} onPreviewActor={previewSelectedActorAdvancement} onAdvanceActor={advanceSelectedActor} onCancelPendingAdvancement={cancelSelectedActorPendingAdvancement} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onRunCommand={runPluginCommand} onSystemRoll={rollSystemCheck} canInstall={hasPermission("plugin.install")} canSyncRegistries={Boolean(snapshot.session?.serverAdmin) && hasPermission("plugin.install")} canInstallSystem={hasPermission("campaign.update")} canCreateActor={hasPermission("actor.create")} canImportActor={!blankCanvasDemoOpen && supportsCharacterFiles(activeSystemId) && hasPermission("actor.read")} canAdvanceActor={canUpdateSelectedActor} canRestActor={canUpdateSelectedActor} canRollSystem={hasPermission("dice.roll")} />}
             </DeferredPanel>
             </InspectorPanelContent>

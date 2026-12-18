@@ -39,7 +39,7 @@ export const deferredPanelImporters = {
   campaignWebhooks: () => import("./campaign-webhooks-panel.js"),
   compendium: () => import("./compendium-panel.js"),
   compatibility: () => import("./compatibility-panel.js"),
-  contentImport: () => import("./content-import-panel.js"),
+  contentImport: () => import("./content-import-workspace.js"),
   universalVttImport: () => import("./universal-vtt-import-panel.js"),
   controlledCreatures: () => import("./controlled-creatures-panel.js"),
   characterImport: () => import("./character-import-dialog.js"),
@@ -86,7 +86,7 @@ export const LazyCampaignMemoryPanel = lazy(async () => ({ default: (await defer
 export const LazyCampaignWebhooksPanel = lazy(async () => ({ default: (await deferredPanelImporters.campaignWebhooks()).CampaignWebhooksPanel }));
 export const LazyCompendiumPanel = lazy(async () => ({ default: (await deferredPanelImporters.compendium()).CompendiumPanel }));
 export const LazyCompatibilityPanel = lazy(async () => ({ default: (await deferredPanelImporters.compatibility()).CompatibilityPanel }));
-export const LazyContentImportPanel = lazy(async () => ({ default: (await deferredPanelImporters.contentImport()).ContentImportPanel }));
+export const LazyContentImportPanel = lazy(async () => ({ default: (await deferredPanelImporters.contentImport()).ContentImportWorkspace }));
 export const LazyUniversalVttImportPanel = lazy(async () => ({ default: (await deferredPanelImporters.universalVttImport()).UniversalVttImportPanel }));
 export const LazyControlledCreaturesPanel = lazy(async () => ({ default: (await deferredPanelImporters.controlledCreatures()).ControlledCreaturesPanel }));
 export const LazyCharacterImportDialog = lazy(async () => ({ default: (await deferredPanelImporters.characterImport()).CharacterImportDialog }));

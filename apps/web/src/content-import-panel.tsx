@@ -1,3 +1,5 @@
+import { adapterDefaults, afterImportPreview, emptyImportDraft, importEntry, importKinds, queueImportEntry, storedImportDraft, validImportDraft } from "./content-import-draft.js";
+import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import { EmptyState } from "./workspace-states.js";
 import { foundryAdapterId, type ContentImportBatch, type ContentImportEntityKind, type ContentImportSource, type MapAsset, type Scene } from "@open-tabletop/core";
 import { Boxes, Check, ChevronDown, ChevronRight, Download, Eye, FileText, Image as ImageIcon, MapPin, Plus, RefreshCw, RotateCcw, Trash2, Upload, X } from "lucide-react";
@@ -40,14 +42,9 @@ export function ContentImportPanel(props: {
   onUpdateAssetLifecycle(asset: MapAsset, status: AssetLifecycleStatus): Promise<void>;
   onCreateAssetDeliveryUrl(asset: MapAsset): Promise<void>;
   imports: ContentImportBatch[];
-  kind: ContentImportEntityKind;
-  setKind(kind: ContentImportEntityKind): void;
-  name: string;
-  setName(value: string): void;
-  body: string;
-  setBody(value: string): void;
+  draftKey?: string;
   status: string;
-  onPreview(entities?: ContentImportDraftEntity[], source?: ContentImportPreviewSource): Promise<void>;
+  onPreview(entities: ContentImportDraftEntity[], source: ContentImportPreviewSource): Promise<void>;
   onAnalyzePdf(file: File): Promise<void>;
   onApply(batch: ContentImportBatch, selectedEntityIds?: string[]): Promise<void>;
   onRollback(batch: ContentImportBatch): Promise<void>;
@@ -58,12 +55,13 @@ export function ContentImportPanel(props: {
   canUpdateScene: boolean;
   canCreateToken: boolean;
 }) {
-  const kinds: ContentImportEntityKind[] = ["journal", "handout", "actor", "item", "encounter"];
   const [assetFolderFilter, setAssetFolderFilter] = useState("all");
   const [assetLifecycleFilter, setAssetLifecycleFilter] = useState<AssetLifecycleStatus | "all">("all");
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [importSelections, setImportSelections] = useState<Record<string, string[]>>({});
-  const [draftEntities, setDraftEntities] = useState<ContentImportDraftEntity[]>([]);
+  const [draft, setDraft, device] = useDeviceDraft(props.draftKey, emptyImportDraft, validImportDraft, storedImportDraft);
+  const { kind, name, body, queued: draftEntities, adapter: adapterPresetId, sourceName: adapterSourceName, config: adapterConfig } = draft;
+  const change = (values: Partial<typeof draft>) => setDraft((previous) => ({ ...previous, ...values }));
   const [worldOpen, setWorldOpen] = useState(false);
   const [newPreview, setNewPreview] = useState("");
   const reportsRef = useRef<HTMLDivElement>(null);
@@ -78,10 +76,7 @@ export function ContentImportPanel(props: {
       setNewPreview("");
     }
   }, [newPreview, props.imports]);
-  const [adapterPresetId, setAdapterPresetId] = useState<ContentImportAdapterPresetId>("manual");
-  const [adapterSourceName, setAdapterSourceName] = useState("");
   const [adapterSourceUrl, setAdapterSourceUrl] = useState("");
-  const [adapterConfig, setAdapterConfig] = useState("columns=name,body;delimiter=,;kind=item");
   const [pdfFile, setPdfFile] = useState<File | undefined>();
   const canAnalyzePdf = props.canManage && props.canProposeAiChanges;
   const pdfImportDisabledReason = props.canManage
@@ -155,21 +150,15 @@ export function ContentImportPanel(props: {
   const uploadInputId = "asset-library-upload";
   const backgroundInputId = "asset-library-background-upload";
   const pdfInputId = "content-import-pdf-upload";
-  const currentDraftEntity = { kind: props.kind, name: props.name.trim(), body: props.body };
+  const currentDraftEntity = importEntry(draft);
   const selectedAdapterPreset = contentImportAdapterPresets.find((preset) => preset.id === adapterPresetId) ?? contentImportAdapterPresets[0]!;
-  const adapterEntities = contentImportAdapterEntities(adapterPresetId, props.body, currentDraftEntity, adapterConfig);
-  const previewEntities = adapterPresetId === "manual" ? (currentDraftEntity.name ? [...draftEntities, currentDraftEntity] : draftEntities) : adapterEntities;
+  const adapterEntities = contentImportAdapterEntities(adapterPresetId, body, currentDraftEntity, adapterConfig);
+  const previewEntities = adapterPresetId === "manual" ? (currentDraftEntity.name ? [...draftEntities, currentDraftEntity] : draftEntities).map(importEntry) : adapterEntities;
   const previewSource = contentImportPreviewSource(selectedAdapterPreset, adapterSourceName, adapterSourceUrl, adapterConfig);
-  useEffect(() => {
-    const preset = contentImportAdapterPresets.find((candidate) => candidate.id === adapterPresetId) ?? contentImportAdapterPresets[0]!;
-    setAdapterSourceName(preset.sourceName);
-    setAdapterConfig(preset.id === "csv_items" ? "columns=name,body;delimiter=,;kind=item" : preset.id === "srd_json" ? "entries[].name,entries[].summary" : "");
-  }, [adapterPresetId]);
-  function addDraftEntity() {
-    if (!currentDraftEntity.name) return;
-    setDraftEntities((current) => [...current, currentDraftEntity]);
-    props.setName("");
-    props.setBody("");
+  function setAdapter(id: ContentImportAdapterPresetId) {
+    if (id === adapterPresetId) return;
+    setAdapterSourceUrl("");
+    change(adapterDefaults(id));
   }
   function setAssetSelected(assetId: string, selected: boolean) {
     setSelectedAssetIds((current) => {
@@ -608,10 +597,15 @@ export function ContentImportPanel(props: {
               event.preventDefault();
               void action.runAction("Preview content import", async () => {
                 await props.onPreview(previewEntities, previewSource);
-                setDraftEntities([]);
+                setDraft((current) => afterImportPreview(current, draft));
+                setAdapterSourceUrl((value) => value === adapterSourceUrl ? "" : value);
               });
             }}
           >
+        {props.draftKey && <div className="admin-actions">
+          <DeviceDraftNotice status={device.status} />
+          <small>Text drafts stay on this device. Reattach files and re-enter source URLs after reopening.</small>
+        </div>}
         <section className="operator-section compact" aria-label="Content import adapter setup">
           <div className="operator-heading">
             <div>
@@ -622,7 +616,7 @@ export function ContentImportPanel(props: {
           <div className="admin-form-grid">
             <label>
               <span>Adapter</span>
-              <select aria-label="Content import adapter" value={adapterPresetId} onChange={(event) => setAdapterPresetId(event.target.value as ContentImportAdapterPresetId)}>
+              <select aria-label="Content import adapter" value={adapterPresetId} onChange={(event) => setAdapter(event.target.value as ContentImportAdapterPresetId)}>
                 {contentImportAdapterPresets.map((preset) => (
                   <option key={preset.id} value={preset.id}>
                     {preset.label}
@@ -632,7 +626,7 @@ export function ContentImportPanel(props: {
             </label>
             <label>
               <span>Source name</span>
-              <input aria-label="Adapter source name" value={adapterSourceName} placeholder={selectedAdapterPreset.sourceName} onChange={(event) => setAdapterSourceName(event.target.value)} />
+              <input aria-label="Adapter source name" value={adapterSourceName} placeholder={selectedAdapterPreset.sourceName} onChange={(event) => change({ sourceName: event.target.value })} />
             </label>
             <label>
               <span>Source URL</span>
@@ -640,7 +634,7 @@ export function ContentImportPanel(props: {
             </label>
             <label>
               <span>Config</span>
-              <input aria-label="Adapter configuration" value={adapterConfig} placeholder="columns=name,body;delimiter=,;kind=item" onChange={(event) => setAdapterConfig(event.target.value)} />
+              <input aria-label="Adapter configuration" value={adapterConfig} placeholder="columns=name,body;delimiter=,;kind=item" onChange={(event) => change({ config: event.target.value })} />
             </label>
           </div>
           <div className="admin-meta" aria-label="Adapter preview summary">
@@ -687,8 +681,8 @@ export function ContentImportPanel(props: {
         <div className="admin-form-grid">
           <label>
             <span>Kind</span>
-            <select aria-label="Content import kind" value={props.kind} onChange={(event) => props.setKind(event.target.value as ContentImportEntityKind)}>
-              {kinds.map((kind) => (
+            <select aria-label="Content import kind" value={kind} onChange={(event) => change({ kind: event.target.value as ContentImportEntityKind })}>
+              {importKinds.map((kind) => (
                 <option key={kind} value={kind}>
                   {titleCaseLabel(kind)}
                 </option>
@@ -697,18 +691,18 @@ export function ContentImportPanel(props: {
           </label>
           <label>
             <span>Name</span>
-            <input aria-label="Content import name" value={props.name} placeholder="Imported note" onChange={(event) => props.setName(event.target.value)} />
+            <input aria-label="Content import name" value={name} placeholder="Imported note" onChange={(event) => change({ name: event.target.value })} />
           </label>
         </div>
         <label>
-          <span>{props.kind === "actor" || props.kind === "item" ? "Notes" : "Body"}</span>
-          <textarea aria-label="Content import body" value={props.body} placeholder="Content body" onChange={(event) => props.setBody(event.target.value)} />
+          <span>{kind === "actor" || kind === "item" ? "Notes" : "Body"}</span>
+          <textarea aria-label="Content import body" value={body} placeholder="Content body" onChange={(event) => change({ body: event.target.value })} />
         </label>
         <div className="admin-actions">
-          <button className="ghost-button" type="button" disabled={!props.canManage || adapterPresetId !== "manual" || !currentDraftEntity.name} onClick={addDraftEntity} title={adapterPresetId === "manual" ? (props.canManage ? "Add this entity to the pending import batch" : "Requires campaign.update") : "Manual batches only"}>
+          <button className="ghost-button" type="button" disabled={!props.canManage || adapterPresetId !== "manual" || !currentDraftEntity.name} onClick={() => setDraft(queueImportEntry)} title={adapterPresetId === "manual" ? (props.canManage ? "Add this entity to the pending import batch" : "Requires campaign.update") : "Manual batches only"}>
             <Plus size={16} /> Add Entity
           </button>
-          <button className="primary-button" type="submit" disabled={!props.canManage || previewEntities.length === 0} title={props.canManage ? "Preview content import" : "Requires campaign.update"}>
+          <button className="primary-button" type="submit" disabled={!props.canManage || action.operation?.kind === "pending" || previewEntities.length === 0} title={props.canManage ? "Preview content import" : "Requires campaign.update"}>
             <Upload size={16} /> Preview Batch
           </button>
         </div>
@@ -717,7 +711,7 @@ export function ContentImportPanel(props: {
             {draftEntities.map((entity, index) => (
               <div className="operator-row tool-call-row" key={`${entity.kind}-${entity.name}-${index}`}>
                 <span>{titleCaseLabel(entity.kind)}: {entity.name}</span>
-                <button className="ghost-button" type="button" onClick={() => setDraftEntities((current) => current.filter((_, currentIndex) => currentIndex !== index))}>
+                <button className="ghost-button" type="button" onClick={() => change({ queued: draftEntities.filter((_, currentIndex) => currentIndex !== index) })}>
                   <X size={14} /> Remove
                 </button>
               </div>
