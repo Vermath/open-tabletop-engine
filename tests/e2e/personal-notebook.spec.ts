@@ -173,6 +173,7 @@ test("two tabs protect local drafts and report quota failures without losing the
   await other.close();
   await page.evaluate(() => {
     const save = Storage.prototype.setItem;
+    window.addEventListener("release-test-quota", () => { Storage.prototype.setItem = save; }, { once: true });
     Storage.prototype.setItem = function (key, value) {
       if (key.startsWith("otte:personal-notes:")) throw new DOMException("Unavailable", "QuotaExceededError");
       save.call(this, key, value);
@@ -189,4 +190,70 @@ test("two tabs protect local drafts and report quota failures without losing the
   await expect(note(page)).toHaveValue("A newer clue");
   expect(await saved(page)).toContain("The first clue");
   expect(await saved(page)).not.toContain("A newer clue");
+  const button = (name: string) => notebook(page).getByRole("button", { name, exact: true });
+  await button("Review saved copy").click();
+  const comparison = notebook(page).getByRole("region", { name: "Compare drafts" });
+  await expect(comparison).toContainText("The first clue");
+  await expect(comparison).toContainText("A newer clue");
+  await expect(button("Keep editing")).toBeFocused();
+  await expect(button("Keep both")).toHaveCount(0);
+  await button("Restore saved draft").click();
+  await expect(note(page)).toBeFocused();
+  await expect(note(page)).toHaveValue("The first clue");
+  await note(page).fill("The clue to keep");
+  await expect(button("Retry autosave")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("release-test-quota")));
+  await button("Retry autosave").click();
+  await expect(note(page)).toBeFocused();
+  await expect(button("Retry autosave")).toHaveCount(0);
+  expect(await saved(page)).toContain("The clue to keep");
+});
+
+test("a player can compare and keep two drafts without overriding a later edit or device opt-out", async ({ page, context }, info) => {
+  test.setTimeout(90_000);
+  await tableSeat(page, "player");
+  await openNotes(page);
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 390, height: 844 });
+  await other.goto(page.url());
+  await expectEmberTable(other);
+  await openNotes(other);
+  const note = (tab: Page) => notebook(tab).getByRole("textbox", { name: "Personal note", exact: true });
+  const button = (name: string) => notebook(other).getByRole("button", { name, exact: true });
+  const comparison = notebook(other).getByRole("region", { name: "Compare drafts" });
+  await note(page).fill("A mirror in the crypt");
+  await expect(notebook(other)).toContainText("changed in another tab");
+  await note(other).fill("Ask the ferryman for his name");
+  await notebook(other).getByRole("checkbox", { name: "Task", exact: true }).check();
+  await button("Review saved copy").click();
+  await expect(comparison).toContainText("A mirror in the crypt");
+  await note(page).fill("Two mirrors under the bridge");
+  await button("Keep both").click();
+  await expect(notebook(other)).toContainText("changed again");
+  await expect(button("Review saved copy")).toBeFocused();
+  await expect(note(other)).toHaveValue("Ask the ferryman for his name");
+  expect(await saved(other)).not.toContain("ferryman");
+  await button("Review saved copy").click();
+  await expect(comparison).toContainText("Two mirrors under the bridge");
+  await expect(comparison).toContainText("Ask the ferryman for his name");
+  expect(await comparison.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  if (process.env.OTTE_E2E_EVIDENCE) await other.screenshot({ path: info.outputPath("draft-recovery-phone.png") });
+  await button("Keep both").click();
+  await expect(note(other)).toHaveValue("Two mirrors under the bridge");
+  await expect(notebook(other).getByText(/Your text was added separately/)).toBeVisible();
+  await expect(notebook(other).getByRole("list", { name: "Personal notes" })).toContainText("Ask the ferryman for his name");
+  await expect(notebook(other).getByRole("checkbox", { name: "To do" })).not.toBeChecked();
+
+  await button("Files and storage").click();
+  await button("Use session only").click();
+  await button("Remove saved copy").click();
+  await expect(notebook(other)).toContainText("Browser copy removed");
+  await notebook(page).getByRole("button", { name: "Review saved copy" }).click();
+  await expect(notebook(page)).toContainText("Device storage was turned off");
+  await expect(notebook(page).getByRole("button", { name: "Keep both" })).toHaveCount(0);
+  await notebook(page).getByRole("button", { name: "Load saved copy" }).click();
+  await expect(note(page)).toHaveValue("");
+  await expect(notebook(page)).toContainText("Session only");
+  expect(await saved(page)).not.toMatch(/ferryman|mirrors/);
+  await other.close();
 });

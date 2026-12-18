@@ -6,7 +6,10 @@ import { readOfflineNotebook } from "./offline-notebook.js";
 import { downloadNotebook } from "./personal-notebook-download.js";
 import type { NotebookFiles } from "./personal-notebook-files.js";
 import { useNotebookFocus } from "./personal-notebook-focus.js";
-import { discardDamagedCopy, loadNotebook, saveNotebook } from "./personal-notebook-store.js";
+import { NotebookRecovery } from "./personal-notebook-recovery.js";
+import {
+  discardDamagedCopy, loadNotebook, NotebookChangedError, restoreNotebook, reviewSavedNotebook, saveNotebook, type Notebook,
+} from "./personal-notebook-store.js";
 import {
   savedLink, matchingNotes, notebookLimits, notebookTargets, noteId, targetKey,
   type NotebookContext, type NoteDraft, type NoteFilter, type NoteLink, type NoteTarget, type PersonalNote,
@@ -45,6 +48,8 @@ export function NotebookEditor({ storageKey, online, close }: {
   const searchBox = useRef<HTMLInputElement>(null);
   const focusNext = useNotebookFocus();
   const [book, setBook] = useState(() => loadNotebook(storageKey, session));
+  const [review, setReview] = useState<Notebook>();
+  const compare = useRef<HTMLButtonElement>(null);
   const [files, setFiles] = useState(false);
   const [filter, setFilter] = useState<NoteFilter>("all");
   const [search, setSearch] = useState("");
@@ -53,7 +58,7 @@ export function NotebookEditor({ storageKey, online, close }: {
   const [closing, setClosing] = useState(false);
   const [changed, setChanged] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ message: string; visible?: boolean }>();
   const { seat, context, actors, journals } = online ?? {};
   const targets = useMemo(() => seat && journals && actors && context
     ? notebookTargets(seat, journals, actors, context.scenes) : new Map<string, NoteTarget>(),
@@ -87,19 +92,62 @@ export function NotebookEditor({ storageKey, online, close }: {
     return () => window.removeEventListener("storage", check);
   }, [device, book.key, book.raw]);
 
+  function checkAccess(persistent = device) {
+    if (!online && (!persistent || readOfflineNotebook() !== storageKey)) {
+      throw new Error("Offline access changed. Save your draft to a file and return to the table.");
+    }
+  }
+
   function save(next: PersonalNote[], message: string, persistent = device, nextDraft: NoteDraft | null = dirty ? draft : null) {
     try {
-      if (!online && (!persistent || readOfflineNotebook() !== storageKey)) {
-        throw new Error("Offline access changed. Save your draft to a file and return to the table.");
-      }
+      checkAccess(persistent);
       setBook(saveNotebook(session, book, next, persistent, nextDraft ?? undefined));
-      setNotice(message);
+      setNotice({ message });
       setError("");
       setDeleting(undefined);
       return true;
     } catch (cause) {
+      if (device && cause instanceof NotebookChangedError) setChanged(true);
       setError(errorMessage(cause));
       return false;
+    }
+  }
+
+  function downloadDraft() {
+    try { downloadBlob("my-draft.txt", new Blob([draft.text], { type: "text/plain;charset=utf-8" })); }
+    catch (cause) { setError(errorMessage(cause)); }
+  }
+
+  function reviewDraft() {
+    try {
+      checkAccess();
+      setReview(reviewSavedNotebook(book));
+      setDeleting(undefined);
+      setError("");
+    } catch (cause) { setError(errorMessage(cause)); }
+  }
+
+  function loadReview(keep: boolean) {
+    if (!review) return;
+    try {
+      checkAccess();
+      const latest = restoreNotebook(session, book, review, keep ? draft : undefined);
+      setBook(latest);
+      setDraft(latest.draft ?? blank);
+      setReview(undefined);
+      setChanged(false);
+      setSearch("");
+      setFilter("all");
+      setError("");
+      setNotice({ visible: true, message: keep ? "Your text was added separately. The saved draft was left intact." : "Saved copy loaded." });
+      focusNext(() => input.current);
+    } catch (cause) {
+      if (cause instanceof NotebookChangedError) {
+        setChanged(true);
+        setReview(undefined);
+        focusNext(() => compare.current);
+      }
+      setError(errorMessage(cause));
     }
   }
 
@@ -162,8 +210,9 @@ export function NotebookEditor({ storageKey, online, close }: {
   }
 
   function cancelPrompt() {
-    if (closing) {
+    if (closing || review) {
       setClosing(false);
+      setReview(undefined);
       focusNext(() => files ? filesButton.current : input.current);
     } else if (deleting) {
       setDeleting(undefined);
@@ -180,8 +229,8 @@ export function NotebookEditor({ storageKey, online, close }: {
     <header>
       <NotebookPen size={20} aria-hidden="true" />
       <h2>{files ? "Files & storage" : "My notes"}</h2>
-      {online ? <button ref={filesButton} type="button" className="ghost-button" disabled={closing} aria-label={files ? "Back to notes" : "Files and storage"}
-        onClick={() => { setNotice(""); setDeleting(undefined); if (!dirty && !unsaved) startEdit(); setFiles(!files); }}>
+      {online ? <button ref={filesButton} type="button" className="ghost-button" disabled={closing || !!review} aria-label={files ? "Back to notes" : "Files and storage"}
+        onClick={() => { setNotice(undefined); setDeleting(undefined); if (!dirty && !unsaved) startEdit(); setFiles(!files); }}>
         {files ? <ArrowLeft size={16} aria-hidden="true" /> : <HardDrive size={16} aria-hidden="true" />} {files ? "Notes" : "Files"}
       </button> : <button type="button" className="ghost-button" disabled={closing || !notes.length} onClick={() => {
         try { downloadNotebook(notes); } catch (cause) { setError(errorMessage(cause)); }
@@ -201,11 +250,19 @@ export function NotebookEditor({ storageKey, online, close }: {
       {book.problem && <p role="alert">{book.problem === "damaged"
         ? "The saved notebook could not be read. Its contents are untouched. You can still take temporary notes."
         : "Browser storage is unavailable. You can still take temporary notes."}</p>}
-      {changed && <p role="alert">These notes changed in another tab. Download this copy or reopen My notes to see the latest version.</p>}
+      {changed && !review && <p role="alert">These notes changed in another tab. Autosave is paused until you review the saved copy.</p>}
       {error && <p role="alert">{error}</p>}
-      <div className="sr-only" role="status">{notice}</div>
+      {!files && !review && (changed || unsaved) && <div className="notebook-actions">
+        {!changed && <button type="button" className="ghost-button" onClick={() => {
+          if (save(notes, "Draft changes saved.")) focusNext(() => input.current);
+        }}>Retry autosave</button>}
+        <button ref={compare} type="button" className="ghost-button" onClick={reviewDraft}>Review saved copy</button>
+      </div>}
+      <div className={notice?.visible && !changed && !error ? "notebook-result" : "sr-only"} role="status">{notice?.message}</div>
       {!online && <p className="notebook-status">Open the live table to follow links. Backups include finished entries only.</p>}
-      {online && files ? <online.Files seat={online.seat} book={book} save={save} changed={changed} clear={() => {
+      {review ? <NotebookRecovery current={book} saved={review} draft={draft}
+        cancel={cancelPrompt} load={loadReview} download={downloadDraft} />
+        : online && files ? <online.Files seat={online.seat} book={book} save={save} changed={changed} clear={() => {
           if (!save([], "Notebook erased.", device, null)) return false;
           startEdit();
           return true;
@@ -236,9 +293,9 @@ export function NotebookEditor({ storageKey, online, close }: {
           <div className="notebook-actions">
             <label><input type="checkbox" checked={draft.task} onChange={(event) => changeDraft({ ...draft, task: event.target.checked })} /> Task</label>
             {(error || changed || unsaved) && dirty && draft.text.trim() && <button type="button" className="ghost-button"
-              onClick={() => downloadBlob("my-draft.txt", new Blob([draft.text], { type: "text/plain;charset=utf-8" }))}>Save draft file</button>}
-            {(editing || dirty || unsaved) && <button type="button" className="ghost-button" onClick={() => {
-              if (!book.draft || changed || save(notes, "Draft discarded.", device, null)) startEdit();
+              onClick={downloadDraft}>Save draft file</button>}
+            {!changed && !unsaved && (editing || dirty) && <button type="button" className="ghost-button" onClick={() => {
+              if (!book.draft || save(notes, "Draft discarded.", device, null)) startEdit();
             }}>{dirty ? "Discard draft" : "Cancel"}</button>}
             <button type="submit" className="primary-button" disabled={changed || !dirty || !draft.text.trim()}>
               {editing ? "Save edit" : draft.task ? "Add task" : "Add note"}

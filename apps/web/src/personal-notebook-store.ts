@@ -1,5 +1,5 @@
 import { forgetOfflineNotebook, sessionOnlyMarker } from "./offline-notebook.js";
-import { decodeNotebook, encodeNotebook, type NoteDraft, type PersonalNote } from "./personal-notebook.js";
+import { decodeNotebook, encodeNotebook, notebookLimits, noteId, type NoteDraft, type PersonalNote } from "./personal-notebook.js";
 
 export interface Notebook {
   key: string;
@@ -27,10 +27,12 @@ export function loadNotebook(key: string, session: Map<string, string>): Noteboo
   } catch { return { ...blank, raw, problem: "damaged" }; }
 }
 
+export class NotebookChangedError extends Error {}
+
 function checkDeviceCopy(book: Notebook) {
   let stored;
   try { stored = localStorage.getItem(book.key); } catch { throw new Error("Cannot read the saved notebook. The current notes are unchanged."); }
-  if (stored !== book.raw) throw new Error(book.device || book.problem
+  if (stored !== book.raw) throw new NotebookChangedError(book.device || book.problem
     ? "The saved notebook changed in another tab. Download this copy before reopening My notes."
     : "Another tab saved a notebook. Download your temporary notes, then clear this session’s notes and reopen My notes.");
 }
@@ -67,4 +69,43 @@ export function saveNotebook(
   if (device || (!notes.length && !draft)) session.delete(key);
   else session.set(key, encoded);
   return { ...book, notes, draft, device, raw };
+}
+
+/** A temporary notebook always restores its own session, never another tab's copy. */
+export function reviewSavedNotebook(book: Notebook): Notebook {
+  if (!book.device) return book;
+  const saved = loadNotebook(book.key, new Map());
+  if (saved.problem) throw new Error("Unable to read the saved copy. Your current writing is still here.");
+  return saved;
+}
+
+export function canKeepBoth(current: Notebook, reviewed: Notebook, draft: NoteDraft) {
+  const text = draft.text.trim();
+  return current.key === reviewed.key && current.device && reviewed.device
+    && reviewed.raw !== null && reviewed.raw !== current.raw && !reviewed.problem
+    && reviewed.notes.length < notebookLimits.count && !!text
+    && reviewed.draft?.text.trim() !== text && !reviewed.notes.some(note => note.text === text);
+}
+
+/** Loading a copy is read-only. Keeping both appends a fresh unlinked entry
+ * without replacing a newer draft, reviving an erased notebook or changing a
+ * storage preference. Recheck even if the browser missed a storage event. */
+export function restoreNotebook(
+  session: Map<string, string>, current: Notebook, reviewed: Notebook, keep?: NoteDraft
+): Notebook {
+  if (current.key !== reviewed.key || (current.device && session.has(current.key))) {
+    throw new Error("This review belongs to a different notebook. Reopen My notes.");
+  }
+  const latest = reviewSavedNotebook(current);
+  if (latest.raw !== reviewed.raw || (!current.device && latest !== reviewed)) {
+    throw new NotebookChangedError("The saved copy changed again. Review the latest version before choosing.");
+  }
+  if (!keep) return latest;
+  if (!canKeepBoth(current, latest, keep)) throw new Error("This copy cannot accept a separate entry.");
+  const now = Date.now();
+  const copy = {
+    id: noteId(), text: keep.text.trim(), task: keep.task,
+    done: false, pinned: false, createdAt: now, updatedAt: now,
+  };
+  return saveNotebook(session, latest, [copy, ...latest.notes], true, latest.draft);
 }

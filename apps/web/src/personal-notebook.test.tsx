@@ -6,7 +6,9 @@ import { JournalPanel } from "./journal-panel.js";
 import { clearSession } from "./api.js";
 import { allowOfflineNotebook, forgetOfflineNotebook, offlineNotebookPointer, readOfflineNotebook, reconcileOfflineNotebook } from "./offline-notebook.js";
 import PersonalNotebook from "./personal-notebook-panel.js";
-import { discardDamagedCopy, loadNotebook, saveNotebook } from "./personal-notebook-store.js";
+import {
+  canKeepBoth, discardDamagedCopy, loadNotebook, NotebookChangedError, restoreNotebook, reviewSavedNotebook, saveNotebook,
+} from "./personal-notebook-store.js";
 import {
   decodeNotes, encodeNotes, matchingNotes, notebookKey, notebookLimits, notebookTargets, notesAsText, reviewNotebook,
   type NotebookContext, type PersonalNote,
@@ -221,6 +223,76 @@ describe("personal notes stay with the signed-in seat", () => {
     expect(render([journal])).toContain("Lake crossing");
     expect(render([])).toContain("Reference unavailable");
     expect(render([])).not.toMatch(/Lake crossing|folio-1|Other text/);
+  });
+});
+
+describe("local notebook recovery", () => {
+  const mine = { text: " My task ", task: true, link: "actor:friend", edit: entry.id };
+  const theirs = { text: "Other tab", task: false, link: "journal:folio-1" };
+
+  it("adds a separate unlinked entry without taking over the newer draft or its records", () => {
+    const { memory } = storageFixture();
+    const current = saveNotebook(memory, loadNotebook(key, memory), [entry], true, mine);
+    saveNotebook(new Map(), current, [memo], true, theirs);
+    const reviewed = reviewSavedNotebook(current);
+    expect(canKeepBoth(current, reviewed, mine)).toBe(true);
+    expect(canKeepBoth(current, reviewed, theirs)).toBe(false);
+    expect(canKeepBoth(current, reviewed, { ...mine, text: memo.text })).toBe(false);
+    const next = restoreNotebook(memory, current, reviewed, mine);
+    expect(next.notes).toEqual([{
+      id: expect.any(String), text: "My task", done: false, task: true, pinned: false,
+      createdAt: expect.any(Number), updatedAt: expect.any(Number),
+    }, memo]);
+    expect(next.notes[0]?.id).not.toBe(entry.id);
+    expect(next.draft).toEqual(theirs);
+    expect(loadNotebook(key, new Map())).toEqual(next);
+  });
+
+  it("requires a new review after another edit and rejects unrelated or damaged copies", () => {
+    const { memory, saved } = storageFixture();
+    const current = loadNotebook(key, memory);
+    const reviewed = saveNotebook(new Map(), current, [memo], true, theirs);
+    const latest = saveNotebook(new Map(), reviewed, [memo, entry], true, { ...theirs, text: "One more change" });
+    expect(() => restoreNotebook(memory, current, reviewed)).toThrow(NotebookChangedError);
+    expect(() => restoreNotebook(memory, current, reviewed, mine)).toThrow(NotebookChangedError);
+    expect(() => restoreNotebook(memory, current, { ...latest, key: "different-seat" })).toThrow("different notebook");
+    expect(saved.get(key)).toBe(latest.raw);
+    saved.set(key, "{");
+    expect(() => reviewSavedNotebook(current)).toThrow("Unable to read");
+    expect(saved.get(key)).toBe("{");
+  });
+
+  it("cannot revive an erased notebook or a device copy switched to session-only", () => {
+    const { memory, saved } = storageFixture();
+    const old = saveNotebook(memory, loadNotebook(key, memory), [entry], true, mine);
+    const temporary = saveNotebook(new Map(), old, [memo], false, theirs);
+    const optedOut = reviewSavedNotebook(old);
+    expect(optedOut).toMatchObject({ device: false, notes: [] });
+    expect(canKeepBoth(old, optedOut, mine)).toBe(false);
+    expect(() => restoreNotebook(memory, old, optedOut, mine)).toThrow("separate entry");
+    expect(restoreNotebook(memory, old, optedOut)).toEqual(optedOut);
+    expect(saved.get(key)).toBe(temporary.raw);
+    saved.delete(key);
+    const erased = reviewSavedNotebook(old);
+    expect(canKeepBoth(old, erased, mine)).toBe(false);
+    expect(() => restoreNotebook(memory, old, erased, mine)).toThrow("separate entry");
+    expect(restoreNotebook(memory, old, erased).notes).toEqual([]);
+    expect(saved.has(key)).toBe(false);
+  });
+
+  it("recovers the prior draft without writing and leaves a temporary session isolated", () => {
+    const { memory, saved, storage } = storageFixture();
+    const current = saveNotebook(memory, loadNotebook(key, memory), [entry], true, mine);
+    storage.setItem.mockImplementationOnce(() => { throw new Error("quota"); });
+    expect(() => saveNotebook(memory, current, [entry], true, theirs)).toThrow("saved copy");
+    storage.setItem.mockClear();
+    expect(restoreNotebook(memory, current, reviewSavedNotebook(current)).draft).toEqual(mine);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    const temporary = saveNotebook(memory, current, [entry], false, mine);
+    saved.set(key, encodeNotes([memo]));
+    expect(reviewSavedNotebook(temporary)).toBe(temporary);
+    expect(restoreNotebook(memory, temporary, temporary)).toBe(temporary);
+    expect(saved.get(key)).toBe(encodeNotes([memo]));
   });
 });
 

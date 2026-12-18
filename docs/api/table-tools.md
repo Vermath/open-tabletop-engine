@@ -30,6 +30,8 @@ The local bookmark contains a timestamp, scene, combat and visible turn identifi
 
 Anyone who can read the Journal can open **Journal → My notes** while signed in. Write a clue or check **Task** to track something you need to do. Choose **Add note** or **Add task**, or press Ctrl+Enter or Command+Enter. Pin an important entry, search the text or filter by **To do** and **Done**.
 
+For quick keyboard entry, press Ctrl+K or Command+K, type **private notes** and press Enter. Focus moves to the editor. Escape cancels an open confirmation or returns from **Files**. Closing the notebook returns focus to **My notes** in the Journal.
+
 You can link a journal entry, character or scene available to your seat. Select that link later to open the record. The notebook looks up the name when it opens and displays **Reference unavailable** if you lose access. Your writing stays separate from shared journal entries, campaign archives, chat and AI tools.
 
 **My notes autosaves on this device.** Your unfinished text, task choice and optional link return when you reopen the notebook, even after a reload or sign-out. Choose **Discard draft** to go back to the original. Adding a note or saving an edit finishes the entry and clears the draft in one write. Pins, completions and edits save immediately. A different table, campaign, account, membership or role opens a separate notebook.
@@ -38,8 +40,13 @@ You can link a journal entry, character or scene available to your seat. Select 
 - **Files → Use session only** removes the browser copy after confirmation. Use it before writing on a shared computer. This notebook remembers your choice. Temporary notes and drafts disappear on reload, sign-out, account changes or closing the tab. **Keep on device** turns permanent storage back on.
 - Device copies are unencrypted. Anyone with access to this browser profile could read them. **Clear notebook** erases the entries and draft after confirmation. Clearing site data removes local notebooks too. Neither action erases downloaded files.
 - **Save backup** creates a JSON file you can open on another device. **Save text** creates a readable transcript. Downloads contain finished entries, status and dates in plain text. They omit drafts, local record links and IDs. Keep the files somewhere private.
-- If the browser blocks storage you can keep working in this session. If storage fills up or another tab changes your copy, save the draft as a text file before leaving the editor.
-- **Review backup** shows new entries before adding anything. Matching text of the same type keeps its local state. Each notebook can hold up to 200 entries of 4,000 characters each, with a total limit of 512 KiB. If another tab changes the saved notebook, download your current copy before reopening and merging.
+- **Review backup** shows new entries before adding anything. Matching text of the same type keeps its local state. Each notebook can hold up to 200 entries of 4,000 characters each, with a total limit of 512 KiB.
+
+### Recovering a personal draft
+
+If storage fills up, your current text stays in the editor. Use **Save draft file** before leaving the page. After freeing space, choose **Retry autosave**. To go back to the previous draft, choose **Review saved copy** and compare it with your text before restoring it. If your browser blocks storage altogether, you can still write temporary notes in this session.
+
+When another tab changes the notebook, autosave pauses. **Review saved copy** shows both drafts. **Keep editing** returns to your text. **Load saved copy** replaces this tab’s version with the saved one. When available, **Keep both** adds your text as a separate note or task without its link and keeps the newer draft intact. If another tab changes the copy again, review it again before choosing. Erasing the saved copy or switching to session-only storage removes the option to append to it.
 
 ## Recovering journal and handout drafts
 
