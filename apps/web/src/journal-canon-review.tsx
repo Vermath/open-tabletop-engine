@@ -1,6 +1,7 @@
 import type { JournalCanonStatus, JournalEntry } from "@open-tabletop/core";
 import { BookOpenCheck } from "lucide-react";
 import { useState } from "react";
+import { useDraftDiscard } from "./editor-draft-discard.js";
 import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 
 interface ReviewDraft {
@@ -26,6 +27,7 @@ interface CanonReviewProps {
 /** Keep the private text on this device. A decision always belongs to the current review. */
 export function JournalCanonReview({ storageKey, revision, journal, busy, onApply }: CanonReviewProps) {
   const [draft, setDraft, device] = useDeviceDraft<ReviewDraft | undefined>(storageKey, undefined, isReviewDraft);
+  const removal = useDraftDiscard(device, draft, undefined);
   const [choice, setChoice] = useState<{ revision: string; status: JournalCanonStatus }>();
   const status = choice?.revision === revision ? choice.status : journal.canonStatus ?? "draft";
   const stale = draft && draft.revision !== revision;
@@ -58,14 +60,14 @@ export function JournalCanonReview({ storageKey, revision, journal, busy, onAppl
             else setDraft({ revision, note: event.target.value });
           }} />
       </label>
-      <DeviceDraftNotice status={device.status} />
+      {removal.notice ?? <DeviceDraftNotice status={device.status} />}
       {stale && <p role="alert">This entry changed. Copy any text you want to keep before loading the latest review.</p>}
       {stale && <p className="muted-copy">{saved ? "Saved note · " + saved : "The latest review has no note."}</p>}
       <div className="button-row wrap">
         <button className="primary-button" type="button" disabled={stale} onClick={() => void apply()}>
           <BookOpenCheck size={14} /> Apply review
         </button>
-        {draft && <button className="ghost-button" type="button" onClick={() => device.reset(undefined)}>
+        {draft && <button className="ghost-button" type="button" onClick={removal.discard}>
           {stale ? "Discard draft and load latest review" : "Discard review draft"}
         </button>}
       </div>

@@ -350,7 +350,7 @@ describe("handout collection updates", () => {
 
   it("unmounts both existing and new editors on close or discard without conflating close with recovery deletion", () => {
     expect(panelSource).toContain('onCancel={() => { setCreating(false); setSelectedId(""); deletion.cancel(); }}');
-    expect(panelSource).toContain("editor.reset();\n    props.onCancel();");
+    expect(panelSource).toContain("if (editor.discard()) props.onCancel();");
     expect(panelSource).toContain('onClick={props.onCancel}><Check size={14} /> Close and keep draft');
   });
 

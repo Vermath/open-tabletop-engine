@@ -450,8 +450,7 @@ export function HandoutEditor(props: {
     await clearHandoutDraftAfterConfirmedSave(draft, props.onSave, editor.reset);
   };
   const discardDraft = () => {
-    editor.reset();
-    props.onCancel();
+    if (editor.discard()) props.onCancel();
   };
 
   return (
@@ -486,7 +485,7 @@ export function HandoutEditor(props: {
             <p>Tags: {props.item.tags.join(", ") || "None"}</p>
             <p>Assets: {props.assets.filter((asset) => props.item?.assetIds.includes(asset.id)).map((asset) => asset.name).join(", ") || "None"}</p>
           </details>
-          <button className="ghost-button small" type="button" disabled={props.busy} onClick={editor.reset}>Discard draft and load latest</button>
+          <button className="ghost-button small" type="button" disabled={props.busy} onClick={editor.discard}>Discard draft and load latest</button>
         </div>
       )}
       <label>

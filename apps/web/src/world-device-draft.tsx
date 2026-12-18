@@ -1,4 +1,5 @@
 import type { CampaignMemberInfo } from "./api.js";
+import { useDraftDiscard } from "./editor-draft-discard.js";
 import { localDraftKeyForSeat, seatStorageScope } from "./table-seat.js";
 import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import { loreCreateAttempt, validCreateRevision, type RecoverableCreate } from "./lore-create-attempt.js";
@@ -62,6 +63,7 @@ export function useWorldDraft<T extends object>(options: Options<T>) {
       (creating ? row.revision === null : typeof row.revision === "string" && !!row.revision && row.revision.length <= 64);
   });
   const local = editable && stored?.target === target ? stored : undefined;
+  const removal = useDraftDiscard(device, local, undefined);
   const revision = local ? local.revision : source?.updatedAt ?? null;
   const stale = !!source && source.updatedAt !== revision;
   const creation = loreCreateAttempt<Stored<T>>(local, { fields: initial, target, revision }, setStored, editable && !!creating, busy);
@@ -80,8 +82,8 @@ export function useWorldDraft<T extends object>(options: Options<T>) {
       });
     },
     reset,
-    notice: editable && <><DeviceDraftNotice status={device.status} />{creation.notice}</>,
-    discard: local && <button type="button" className="ghost-button small" disabled={busy} onClick={reset}>
+    notice: editable && <>{removal.notice ?? <DeviceDraftNotice status={device.status} />}{creation.notice}</>,
+    discard: local && <button type="button" className="ghost-button small" disabled={busy} onClick={removal.discard}>
       {stale ? "Discard draft and load latest" : "Discard draft"}
     </button>,
   };

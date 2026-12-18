@@ -233,7 +233,7 @@ export function JournalPanel(props: JournalPanelProps) {
   }
 
   function discardCreateDraft() {
-    creation.reset();
+    if (!creation.discard()) return;
     createAttemptRef.current = null;
     setCreateError("");
     setCreateStatus("Draft discarded.");
@@ -627,8 +627,7 @@ export function JournalEntryEditor({ campaignId, currentUserId, journal, folders
     if (saved) onSaved();
   };
   const discardDraft = () => {
-    editor.reset();
-    onCancel();
+    if (editor.discard()) onCancel();
   };
   return (
     <form className="operator-section content-import-form journal-edit-form" aria-label={`Edit journal ${journal.title}`} onSubmit={(event) => { event.preventDefault(); void saveDraft(); }}>
@@ -641,7 +640,7 @@ export function JournalEntryEditor({ campaignId, currentUserId, journal, folders
           <p>{journal.body}</p>
           <p>Tags · {journal.tags.join(", ") || "None"}</p>
         </details>
-        <button className="ghost-button small" type="button" disabled={busy} onClick={editor.reset}>Discard draft and load latest</button>
+        <button className="ghost-button small" type="button" disabled={busy} onClick={editor.discard}>Discard draft and load latest</button>
       </div>}
       <label><span>Type</span><select aria-label="Edit journal record type" value={draft.kind} disabled={busy} onChange={(event) => updateDraft((current) => ({ ...current, kind: event.target.value as "folder" | "entry" }))}><option value="entry">Entry</option><option value="folder">Folder</option></select></label>
       <label><span>Parent folder</span><select aria-label="Edit journal parent folder" value={draft.parentId ?? ""} disabled={busy} onChange={(event) => updateDraft((current) => ({ ...current, parentId: event.target.value || undefined }))}><option value="">Top level</option>{folders.filter((folder) => folder.id !== journal.id).map((folder) => <option key={folder.id} value={folder.id}>{folder.title}</option>)}</select></label>
