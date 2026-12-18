@@ -106,6 +106,9 @@ export default function FireDialog({ scene, reviewer, tokens, request, launcher,
           </div>
           {manual && <p className="fire-manual"><strong>GM ruling · {coverLevelLabel(manual.level)}</strong> {manual.note}</p>}
           <p>Five samples to the center and inset corners. Physical paths use movement barriers. Sight checks walls and windows. Check narrow gaps, creatures, height, light and fog separately.</p>
+          {scene.visibilityMode === "dynamic" && scene.daylight && <p>
+            {scene.daylight === "night" ? "At night, ordinary sight needs a light." : "Daylight illuminates this scene."} Use the sentry preview to check a token’s actual view.
+          </p>}
           {request.kind === "pair" && source && request.choose &&
             <button type="button" className="primary-button" onClick={() => { request.choose?.(source.id, target.id); close(); }}>
               Use pair for ruling

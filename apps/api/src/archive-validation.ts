@@ -3,7 +3,7 @@ import { validArchivedCardDeck } from "./card-deck-validation.js";
 import { isTokenFaceList, validSoundZones } from "@open-tabletop/core";
 import { validMapPinCollection } from "./scene-map-pins.js";
 import { terrainSurfaces } from "@open-tabletop/api-contracts";
-import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, isTokenLamp, isTokenVisionCone, mapVideoLimits, validWallSight } from "@open-tabletop/core";
+import { isMapVideoMetadata, isMapVideoMimeType, isSceneDaylight, isSceneWeather, isTokenLamp, isTokenVisionCone, mapVideoLimits, validWallSight } from "@open-tabletop/core";
 import { validArchivedTableRules } from "./table-rules-validation.js";
 import { validArchivedTableClock } from "./table-tools.js";
 import { validForegroundCollection } from "./scene-foreground.js";
@@ -496,6 +496,7 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
         return "walls must contain a valid sight direction for each one-way barrier";
       }
       if (gridState.weather !== undefined && !isSceneWeather(gridState.weather)) return "weather needs a supported effect and intensity from 1 to 100";
+      if (gridState.daylight !== undefined && !isSceneDaylight(gridState.daylight)) return "daylight must be day, dusk or night";
       if (gridState.soundZones !== undefined && (typeof gridState.width !== "number" || typeof gridState.height !== "number" ||
           !validSoundZones(gridState.soundZones, { width: gridState.width, height: gridState.height }))) return "soundZones must be valid map sounds inside the scene";
       if (gridState.difficultTerrain !== undefined) {

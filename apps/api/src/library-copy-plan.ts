@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import {
   libraryCopyLimits, type LibraryCopyDraft, type LibraryCopyKind, type LibraryCopyPreview, type LibraryItem,
 } from "@open-tabletop/api-contracts";
-import type { ContentImportLicense, EngineState, Scene } from "@open-tabletop/core";
+import { isSceneDaylight, type ContentImportLicense, type EngineState, type Scene } from "@open-tabletop/core";
 import { libraryKey, LibraryCopyError, type CopySource, type LibraryContext } from "./library-copy-catalog.js";
 import { reviewEncounter } from "./library-copy-encounters.js";
 
@@ -43,9 +43,10 @@ function namesFor(state: EngineState, campaignId: string) {
 /** Only reviewed map geometry crosses the campaign boundary. In particular, no
  * arbitrary metadata, vision memory, histories or actor ownership is retained. */
 export function sceneTemplate(scene: Scene) {
-  const { width, height, gridType, gridSize, visibilityMode, weather, gridOrigin } = scene;
+  const { width, height, gridType, gridSize, visibilityMode, weather, daylight, gridOrigin } = scene;
   return {
     width, height, gridType, gridSize, visibilityMode,
+    daylight: isSceneDaylight(daylight) ? daylight : undefined,
     gridOrigin: gridOrigin && { x: gridOrigin.x, y: gridOrigin.y },
     weather: weather && { kind: weather.kind, intensity: weather.intensity },
     metadata: {

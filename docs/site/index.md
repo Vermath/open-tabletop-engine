@@ -21,6 +21,7 @@ This page is the Markdown source for the public documentation site. `pnpm docs:s
 - [Floors, stairs and portals](../dogfood/scene-levels.md)
 - [Plan solo and group movement through doors and difficult terrain](../dogfood/movement-planner.md)
 - [Explore a map with individual or shared memory](../dogfood/map-memory.md)
+- [Switch from daylight to night, change weather and add animated maps](../dogfood/living-maps.md)
 - [Carry a torch or aim a bullseye lantern](../dogfood/carried-light.md)
 - [Rehearse a sentry’s view and use senses from the sheet](../dogfood/token-sight.md)
 - [Give a balcony a one-way view](../dogfood/walls-and-lights.md#give-a-balcony-a-one-way-view)

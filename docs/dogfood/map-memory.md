@@ -4,7 +4,7 @@ A scout walks down a dim hall and turns a corner. The hall stays on the scout’
 
 ## Set up a scene
 
-1. Give each player control of a token, turn on its vision and set a useful range. On a [dynamic map](../api/universal-vtt.md), place lights, attach a [carried lantern](carried-light.md) or give the character a suitable sense.
+1. Give each player control of a token, turn on its vision and set a useful range. On a [dynamic map](../api/universal-vtt.md), choose [daylight](living-maps.md#change-the-time-of-day), place lights, attach a [carried lantern](carried-light.md) or give the character a suitable sense.
 2. In **Map tools → More → Fog and vision → Map memory**, choose **Each player** for independent maps or **Party map** to share discoveries among players who can access that floor. Save the setting. New scenes start with memory **Off**.
 3. Use **Preview player view** to check a starting position. A preview, camera pan or hover leaves discovery history untouched.
 4. Move an owned piece. The host records what that piece could see at the start and end of the confirmed move. A [planned move](movement-planner.md) uses the same two endpoints. Undo restores position while the things already seen stay on the map.

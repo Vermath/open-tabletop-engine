@@ -24,6 +24,7 @@ import { WaypointRuler, type RulerActions } from "./ruler/waypoints.js";
 import { AnimatedMap } from "./animated-map.js";
 import { hasLampMotion, mapHasMotion, useBoardMotionPaused } from "./scene-motion.js";
 import { SceneWeatherLayer } from "./scene-weather.js";
+import { DaylightTint } from "./scene-daylight.js";
 import { BrickWall, ChevronLeft, ChevronRight, Circle, Crosshair, Eraser, Eye, Grip, Image as ImageIcon, Layers, Map as MapIcon, MapPin, Paintbrush, PencilLine, Pentagon, Plus, Ruler, Swords, Trash2, Triangle, X, ZoomIn, ZoomOut, RefreshCw, Hand, RotateCcw, Boxes, ScrollText, Download, Upload, UserX } from "lucide-react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -1455,6 +1456,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         ? <span className="scene-map-media"><AnimatedMap key={props.backgroundAsset.id + (props.backgroundAsset.checksum ?? "")} asset={props.backgroundAsset} paused={motionPaused} /></span>
         : <img ref={mapImageRef} className="scene-map" src={assetBlobUrl(props.backgroundAsset)} alt="" draggable={false} />)}
       {canvasLayers.mapCanvas}
+      {props.scene.daylight && <DaylightTint daylight={props.scene.daylight} />}
       {isSceneWeather(props.scene.weather) && <SceneWeatherLayer {...props.scene.weather} width={props.scene.width} height={props.scene.height} paused={motionPaused} />}
       <ScenePinMarkers scene={props.scene} onOpen={props.pinJournals ? (id) => selectPin({ kind: "open", id }) : undefined} />
       {props.onSelectLevel && <SceneLevelMarkers scene={props.scene} />}

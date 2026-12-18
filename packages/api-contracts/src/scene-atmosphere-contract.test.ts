@@ -15,6 +15,11 @@ describe("scene weather and video maps", () => {
     expect(Scene.required).not.toContain("weather");
     for (const schema of [Scene, SceneCreateRequest]) expect(schema.properties).toMatchObject({ weather });
     expect(ScenePatchRequest.properties).toMatchObject({ weather: { anyOf: [weather, { type: "null" }] } });
+    const daylight = { $ref: "#/components/schemas/SceneDaylight" };
+    expect(openApiSpec.components.schemas.SceneDaylight).toMatchObject({ type: "string", enum: ["day", "dusk", "night"] });
+    expect(Scene.required).not.toContain("daylight");
+    for (const schema of [Scene, SceneCreateRequest]) expect(schema.properties).toMatchObject({ daylight });
+    expect(ScenePatchRequest.properties).toMatchObject({ daylight: { anyOf: [daylight, { type: "null" }] } });
   });
 
   it("documents both raw upload types and inspected video dimensions", () => {

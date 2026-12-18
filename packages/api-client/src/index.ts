@@ -3453,9 +3453,10 @@ export class OpenTabletopClient {
 
   async updateScene(
     sceneId: string,
-    input: Omit<Partial<Scene>, "worldId" | "mapPins" | "foregroundTiles" | "levels" | "occupiedLevel" | "weather" | "backgroundAssetId"> & {
+    input: Omit<Partial<Scene>, "worldId" | "mapPins" | "foregroundTiles" | "levels" | "occupiedLevel" | "weather" | "daylight" | "backgroundAssetId"> & {
       worldId?: string | null;
       weather?: Scene["weather"] | null;
+      daylight?: Scene["daylight"] | null;
       backgroundAssetId?: string | null;
       mapPin?: NonNullable<Scene["mapPins"]>[number] | { remove: string };
       foregroundTile?: NonNullable<Scene["foregroundTiles"]>[number] | { remove: string };

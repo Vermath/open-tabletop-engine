@@ -7,6 +7,7 @@ import { assetBlobUrl } from "../api.js";
 import { AnimatedMap } from "../animated-map.js";
 import { BoardLightingLayer, polygonPoints } from "../board-layers.js";
 import { ProjectedGridOverlay } from "../projected-grid.js";
+import { DaylightTint } from "../scene-daylight.js";
 import type { Geometry } from "./edit.js";
 import type { Point } from "./placement.js";
 
@@ -14,6 +15,7 @@ export const MapBackdrop = memo(function MapBackdrop({ scene, asset, grid }: { s
   return <>
     {asset && (isMapVideoMimeType(asset.mimeType) ? <AnimatedMap asset={asset} paused preview />
       : <img src={assetBlobUrl(asset)} alt="" draggable={false} />)}
+    <DaylightTint daylight={scene.daylight} />
     {grid && scene.gridType !== "gridless" && <ProjectedGridOverlay scene={scene} preview />}
   </>;
 });

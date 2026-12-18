@@ -76,6 +76,7 @@ export const BoardLightingLayer = memo(function BoardLightingLayer(props: {
     <svg className="lighting-layer" viewBox={`0 0 ${props.width} ${props.height}`} aria-hidden="true" style={{ "--light-feather": "url(#" + feather + ")" } as CSSProperties}>
       <defs><FeatherInside id={feather} /></defs>
       {props.polygons.map((polygon, index) => {
+        if (polygon.opacity === 0) return null;
         const light = polygon.lamp ?? lights.get(polygon.sourceId);
         const color = safeLightCssColor(polygon.color, polygon.lightingEffect);
         const id = feather + "-glow-" + index;

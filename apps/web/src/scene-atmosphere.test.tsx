@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AnimatedMap, MapThumbnail } from "./animated-map.js";
 import { assetFileType, isMapBackground, isTableDisplayVideo, isVideoMap, readLocalMapVideo } from "./map-media.js";
 import { SceneAtmosphere } from "./scene-atmosphere.js";
+import { DaylightControls, DaylightTint } from "./scene-daylight.js";
 import { mapHasMotion, mapMotionMode, setMapMotionPaused } from "./scene-motion.js";
 import { weatherPainter, weatherSurfaceSize } from "./scene-weather.js";
 
@@ -116,6 +117,28 @@ describe("personal motion preferences", () => {
     expect(editor).toContain("Scene weather and motion");
     expect(mapHasMotion({ lights: [{ animation: "pulse" }] as Scene["lights"] })).toBe(true);
     expect(mapHasMotion({ lights: [{ animation: "flicker", kind: "darkness" }] as Scene["lights"] })).toBe(false);
+  });
+});
+
+describe("outdoor lighting", () => {
+  it("renders a static tint without establishing visibility, map motion or permission to make changes", () => {
+    const scene = { ...empty, daylight: "dusk" as const };
+    expect(renderToStaticMarkup(<DaylightTint />)).toBe("");
+    expect(renderToStaticMarkup(<DaylightTint daylight={scene.daylight} />)).toContain('data-daylight="dusk"');
+    expect(renderToStaticMarkup(<SceneAtmosphere scene={scene} userId="player" />)).toBe("");
+    expect(mapHasMotion(scene)).toBe(false);
+    const editor = renderToStaticMarkup(<SceneAtmosphere scene={scene} userId="gm" onSave={vi.fn()} />);
+    expect(editor).toContain('data-active="true"');
+    expect(editor).toContain("dusk");
+  });
+
+  it("explains the actual effect of the preview in both visibility modes", () => {
+    const controls = (dynamic: boolean, current?: Scene["daylight"]) =>
+      renderToStaticMarkup(<DaylightControls current={current} dynamic={dynamic} pending={false} onChange={vi.fn()} />);
+    expect(controls(true, "dusk")).toContain("including interiors");
+    expect(controls(true, "night")).toContain("need a nearby light");
+    expect(controls(false, "day")).toContain("manual fog");
+    expect(controls(true).match(/aria-pressed="true"/g)).toHaveLength(1);
   });
 });
 

@@ -237,6 +237,7 @@ describe("cross-campaign library copy", () => {
 
   it("reviews exact chosen content privately and commits selected links, independent artwork and reset definitions", async () => {
     const { store, get, source, scene, clue, destination, review, copy } = await setup(undefined, true);
+    scene().daylight = "dusk";
     scene().walls.push(
       { id: "trapdoor", kind: "door", x1: 25, y1: 25, x2: 75, y2: 25, blocksVision: true, blocksMovement: true, concealed: true, playerAccess: "operate" },
       { id: "balcony", kind: "wall", x1: 25, y1: 75, x2: 75, y2: 75, blocksVision: true, blocksVisionFrom: "right" },
@@ -273,6 +274,7 @@ describe("cross-campaign library copy", () => {
     expect(mapped).toMatchObject({ active: false, campaignId: destinationId, backgroundAssetId: imageId, fog: [{ mode: "hide", hidden: false }] });
     expect(mapped.mapPins).toMatchObject([{ targetType: "handout", targetId: clueId, audience: "gm" }]);
     expect(mapped.walls[0]!.id).not.toBe(scene().walls[0]!.id);
+    expect(mapped.daylight).toBe("dusk");
     expect(mapped.walls.slice(-2)).toMatchObject([{ kind: "door", concealed: true }, { kind: "wall", blocksVisionFrom: "right" }]);
     expect(mapped.walls.at(-2)?.playerAccess).toBeUndefined();
     expect(mapped.permissions).toBeUndefined();

@@ -231,6 +231,22 @@ export function computeLightVisionPolygons(scene: Pick<Scene, "width" | "height"
   ];
 }
 
+/** Outdoor light is illumination only. Keep token sight, darkness, roofs
+ * and authored fog on the normal visibility path for every viewer. The
+ * tint is drawn separately, behind the grid, counters and structures. */
+export function computeSceneLightPolygons(scene: Pick<Scene, "id" | "width" | "height" | "walls" | "lights" | "visibilityMode" | "daylight">) {
+  const polygons = scene.lights.flatMap((light) => computeLightVisionPolygons(scene, light));
+  const { id, width, height, daylight } = scene;
+  if (scene.visibilityMode === "dynamic" && (daylight === "day" || daylight === "dusk")) {
+    polygons.push({
+      id: "daylight_" + id, source: "light", sourceId: id, lightingEffect: "light", opacity: 0,
+      lightLevel: daylight === "day" ? "bright" : "dim",
+      points: [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }],
+    });
+  }
+  return polygons;
+}
+
 export function computeFogRevealPolygon(scene: Pick<Scene, "width" | "height">, fog: FogRegion): VisionPolygon | undefined {
   if (fog.hidden) return undefined;
   const points = fog.shape === "polygon" && fog.points?.length ? computePolygonRegion(scene, fog.points) : computeCirclePolygon(scene, { x: fog.x, y: fog.y }, fog.radius);

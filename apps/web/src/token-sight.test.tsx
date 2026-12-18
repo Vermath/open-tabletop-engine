@@ -20,6 +20,22 @@ function fixture() {
 }
 
 describe("sight controls", () => {
+  it("keeps sentry cones and roof cover at midday and falls back to ordinary light rules at night", () => {
+    const { scene, eye, tokens, seen } = fixture();
+    expect(seen()).toEqual([]);
+    scene.daylight = "day";
+    expect(seen()).toEqual(["north"]);
+    const html = renderToStaticMarkup(<TokenSightPreview scene={scene} token={eye} tokens={tokens} />);
+    expect(html).toContain('data-daylight="day"');
+    expect(html).not.toContain("Eastern guard");
+    scene.foregroundTiles = [{ id: "hut", kind: "canopy", audience: "players", label: "Hut", x: 350, y: 150, width: 100, height: 90 }];
+    expect(seen()).toEqual([]);
+    scene.foregroundTiles[0]!.lifted = true;
+    expect(seen()).toEqual(["north"]);
+    scene.daylight = "night";
+    expect(seen()).toEqual([]);
+  });
+
   it("keeps the preview closed until requested and offers only applicable linked-sheet distances", () => {
     const { actor, scene, eye, tokens } = fixture();
     const save = vi.fn();

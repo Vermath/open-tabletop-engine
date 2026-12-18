@@ -3939,11 +3939,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               <div className="map-motion-controls">
                 {selectedScene && <SceneAtmosphere key={`${currentUserId}:${selectedScene.id}`} userId={currentUserId} scene={selectedScene} asset={selectedMapAsset}
                   lampMotion={snapshot.vision?.sceneId === selectedScene.id && hasLampMotion(snapshot.vision.polygons)}
-                  onSave={hasPermission("scene.update") ? async (weather) => {
+                  canSetDaylight={hasPermission("token.reveal") && !playerPreview.open}
+                  onSave={hasPermission("scene.update") ? async (weather, daylight) => {
                     const request = currentWorkspaceRequestIdentity();
                     const next = blankCanvasDemoOpen
-                      ? { ...selectedScene, weather, updatedAt: new Date().toISOString() }
-                      : await patchSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}`, { weather: weather ?? null }, "scene:weather");
+                      ? { ...selectedScene, weather, daylight, updatedAt: new Date().toISOString() }
+                      : await patchSceneChildMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}`, {
+                          weather: weather ?? null, ...(daylight !== selectedScene.daylight && { daylight: daylight ?? null }),
+                        }, "scene:weather");
                     if (workspaceIdentityIsCurrent(request)) applySceneToSnapshot(next);
                   } : undefined} />}
                 <MapZoomControls zoom={battleMapZoom} onZoomOut={() => zoomBattleMap(-battleMapZoomStep)} onZoomIn={() => zoomBattleMap(battleMapZoomStep)} onReset={resetBattleMapZoom} />

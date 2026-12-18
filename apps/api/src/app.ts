@@ -144,7 +144,7 @@ import {
   approveProposal,
   buildSmoothFogBrushPolygon,
   computeFogRevealPolygon,
-  computeLightVisionPolygons,
+  computeSceneLightPolygons,
   computeTokenVisionPolygons,
   createEvent,
   createId,
@@ -375,7 +375,7 @@ import type { CampaignWebhookDelivery, CampaignWebhookEnvelopeV1, CampaignWebhoo
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { assetStorageKey, createAssetStorage, createAssetStorageForProvider, type AssetStorage } from "./asset-storage.js";
 import { runtimeApiBuildFingerprint } from "./build-fingerprint.js";
-import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, mapVideoLimits } from "@open-tabletop/core";
+import { isMapVideoMetadata, isMapVideoMimeType, isSceneDaylight, isSceneWeather, mapVideoLimits } from "@open-tabletop/core";
 import { terrainSurfaces } from "@open-tabletop/api-contracts";
 import { inspectMapVideo } from "./map-video.js";
 import { starterRenditions } from "./starter-renditions.js";
@@ -676,7 +676,7 @@ interface CampaignOwnershipTransferBody {
   expectedUpdatedAt?: unknown;
   reason?: unknown;
 }
-type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "soundZones" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
+type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "daylight" | "soundZones" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
 type TokenPatchBody = LampPatch & Partial<Pick<Token, "actorId" | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked" | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "imageAssetId" | "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds" | "metadata">> & { faceChange?: TokenFaceCommand; visionCone?: Token["visionCone"] | null; brightVisionRadius?: number | null; dimVisionRadius?: number | null; expectedUpdatedAt?: unknown };
 type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type ItemPatchBody = Omit<Partial<Item>, "actorId" | "worldId"> & { actorId?: string | null; worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
@@ -3243,9 +3243,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (request.body.walls && !request.body.walls.every(validWallSight)) return badRequest(reply, wallSightError);
     if (exceedsSceneVisionBudget(request.body.walls ?? [], request.body.lights ?? [], [])) throw new SceneVisionBudgetError();
     if (request.body.weather !== undefined && !isSceneWeather(request.body.weather)) return badRequest(reply, "Scene weather needs a supported effect and intensity from 1 to 100");
+    if (request.body.daylight !== undefined && !isSceneDaylight(request.body.daylight)) return badRequest(reply, "Scene daylight must be day, dusk or night");
     const gridFields = normalizeSceneGridFields(request.body);
     if (!gridFields.ok) return badRequest(reply, gridFields.error);
     const userId = currentUserId(store, request.headers);
+    if (request.body.daylight !== undefined && !canManageSceneSecrets(store, userId!, request.params.campaignId)) return forbidden(reply, "Only a GM can change daylight.");
     if (request.body.soundZones !== undefined) {
       if (!canManageSceneSecrets(store, userId!, request.params.campaignId)) return forbidden(reply, "Only a GM can place map sounds.");
       if (!validSoundZones(request.body.soundZones, { width: request.body.width ?? 1200, height: request.body.height ?? 800 })) {
@@ -3276,7 +3278,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         }
       }
     }
-    const scene = createTimestamped("scn", { campaignId: request.params.campaignId, worldId, name: request.body.name ?? "New Scene", width: request.body.width ?? 1200, height: request.body.height ?? 800, gridType: request.body.gridType ?? "square", gridSize: request.body.gridSize ?? 50, gridOrigin: gridFields.value.gridOrigin, visibilityMode: gridFields.value.visibilityMode, backgroundAssetId: request.body.backgroundAssetId, weather: request.body.weather, soundZones: request.body.soundZones?.length ? request.body.soundZones : undefined, folder: normalizeAssetFolder(request.body.folder), active: shouldActivate, sortOrder: request.body.sortOrder ?? store.state.scenes.filter((item) => item.campaignId === request.params.campaignId).length + 1, fog: request.body.fog ?? [], fogHistory: [], walls: request.body.walls ?? [], lights: request.body.lights ?? [], annotations: request.body.annotations ?? [], difficultTerrain: request.body.difficultTerrain ?? [], coverOverrides: request.body.coverOverrides ?? [], metadata: request.body.metadata ?? {} }) satisfies Scene;
+    const scene = createTimestamped("scn", { campaignId: request.params.campaignId, worldId, name: request.body.name ?? "New Scene", width: request.body.width ?? 1200, height: request.body.height ?? 800, gridType: request.body.gridType ?? "square", gridSize: request.body.gridSize ?? 50, gridOrigin: gridFields.value.gridOrigin, visibilityMode: gridFields.value.visibilityMode, backgroundAssetId: request.body.backgroundAssetId, weather: request.body.weather, daylight: request.body.daylight, soundZones: request.body.soundZones?.length ? request.body.soundZones : undefined, folder: normalizeAssetFolder(request.body.folder), active: shouldActivate, sortOrder: request.body.sortOrder ?? store.state.scenes.filter((item) => item.campaignId === request.params.campaignId).length + 1, fog: request.body.fog ?? [], fogHistory: [], walls: request.body.walls ?? [], lights: request.body.lights ?? [], annotations: request.body.annotations ?? [], difficultTerrain: request.body.difficultTerrain ?? [], coverOverrides: request.body.coverOverrides ?? [], metadata: request.body.metadata ?? {} }) satisfies Scene;
     if (scene.active) {
       appendSceneActivationHistory(scene, { activatedAt, activatedByUserId: userId, previousActiveSceneId: deactivatedSceneIds[0], deactivatedSceneIds, source: "create" });
     }
@@ -4091,9 +4093,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const normalizedBody = normalizeScenePatch(request.body);
     if (!normalizedBody.ok) return badRequest(reply, normalizedBody.error);
     const body = normalizedBody.value;
-    if (body.soundZones !== undefined) {
-      if (!canManageSceneSecrets(store, userId!, campaignId)) return forbidden(reply, "Only a GM can place map sounds.");
-      const guarded = requireSceneTacticalMutationGuard(request, reply, scene, body.expectedUpdatedAt, "Editing map sounds");
+    if ("daylight" in body || body.soundZones !== undefined) {
+      const daylight = "daylight" in body;
+      if (!canManageSceneSecrets(store, userId!, campaignId)) return forbidden(reply, daylight ? "Only a GM can change daylight." : "Only a GM can place map sounds.");
+      const guarded = requireSceneTacticalMutationGuard(request, reply, scene, body.expectedUpdatedAt, daylight ? "Editing daylight" : "Editing map sounds");
       if (guarded !== true) return guarded;
     }
     const zones = body.soundZones ?? scene.soundZones;
@@ -4182,6 +4185,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (JSON.stringify(privateState(scene.annotations)) !== JSON.stringify(privateState(previous))) return forbidden(reply, "Undoing GM annotation changes requires token.reveal permission");
     }
     const undoState = scene.sceneEditHistory?.at(-1)?.state;
+    if (undoState && undoState.daylight !== scene.daylight && !canManageSceneSecrets(store, userId, campaignId)) return forbidden(reply, "Only a GM can restore daylight.");
     if (undoState && !canManageSceneSecrets(store, userId, campaignId) &&
         JSON.stringify(undoState.soundZones ?? []) !== JSON.stringify(scene.soundZones ?? [])) return forbidden(reply, "Only a GM can restore map sounds.");
     if (undoState && !doorManager(store, userId, campaignId) && (hasDoorAccess(scene) || hasDoorAccess(undoState)) &&
@@ -16190,7 +16194,7 @@ function normalizeUserProfilePatch(value: unknown, currentPreferences?: UserPref
   return { ok: true, value: patch };
 }
 
-const SCENE_PATCH_FIELDS = new Set<keyof ScenePatchBody>(["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "weather", "soundZones", "folder", "active", "sortOrder", "fog", "walls", "lights", "annotations", "metadata", "expectedUpdatedAt"]);
+const SCENE_PATCH_FIELDS = new Set<keyof ScenePatchBody>(["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "weather", "daylight", "soundZones", "folder", "active", "sortOrder", "fog", "walls", "lights", "annotations", "metadata", "expectedUpdatedAt"]);
 
 type SceneGridFields = Partial<Pick<Scene, "width" | "height" | "gridSize" | "gridOrigin" | "gridType" | "visibilityMode">>;
 
@@ -16236,6 +16240,10 @@ function normalizeScenePatch(rawBody: unknown): { ok: true; value: ScenePatchBod
   const gridFields = normalizeSceneGridFields(rawBody);
   if (!gridFields.ok) return gridFields;
   Object.assign(patch, gridFields.value);
+  if ("daylight" in rawBody) {
+    if (rawBody.daylight !== null && !isSceneDaylight(rawBody.daylight)) return { ok: false, error: "Scene daylight must be day, dusk or night" };
+    patch.daylight = rawBody.daylight ?? undefined;
+  }
   if ("weather" in rawBody) {
     if (rawBody.weather !== null && !isSceneWeather(rawBody.weather)) return { ok: false, error: "Scene weather needs a supported effect and intensity from 1 to 100" };
     patch.weather = rawBody.weather ?? undefined;
@@ -18099,7 +18107,7 @@ function sceneVisibilityForCache(store: StateStore, scene: Scene, cache?: TokenV
 function computeSceneVisibility(scene: Scene, key: string, tokens: readonly Token[]): CachedSceneVisibility {
   const activeFog = scene.fog.filter((region) => !region.hidden);
   const fogPolygons = activeFog.map((region) => computeFogRevealPolygon(scene, region)).filter((polygon): polygon is VisionPolygon => Boolean(polygon));
-  const lightPolygons = scene.lights.flatMap((light) => computeLightVisionPolygons(scene, light));
+  const lightPolygons = computeSceneLightPolygons(scene);
   return { key, sightScene: scene, carried: lampFrames(scene, tokens), activeFog, fogPolygons, hidePolygons: fogPolygons.filter((polygon) => polygon.mode === "hide"), revealPolygons: fogPolygons.filter((polygon) => polygon.mode !== "hide"), lightPolygons, darknessPolygons: lightPolygons.filter((polygon) => polygon.lightingEffect === "darkness"), ownedVisionByStoreTokens: new Map(), ownedVisionByProvidedTokens: new WeakMap() };
 }
 
@@ -18154,7 +18162,7 @@ function sceneRenderingDiagnostics(store: StateStore, scene: Scene) {
   const overBudget = exceedsSceneVisionBudget(scene.walls, scene.lights, sceneTokens, scene.id);
   const fogPolygons = scene.fog.map((region) => computeFogRevealPolygon(scene, region)).filter((polygon): polygon is VisionPolygon => Boolean(polygon));
   const carried = overBudget ? [] : lampFrames(scene, sceneTokens);
-  const lightPolygons = overBudget ? [] : [...scene.lights.flatMap((light) => computeLightVisionPolygons(scene, light)), ...visibleLamps(carried)];
+  const lightPolygons = overBudget ? [] : [...computeSceneLightPolygons(scene), ...visibleLamps(carried)];
   const tokenPolygons = overBudget ? [] : sceneTokens.filter((token) => token.visionEnabled && tokenVisionOuterRadius(token) > 0).flatMap((token) => computeTokenVisionPolygons(scene, token));
   const polygons = [...fogPolygons, ...lightPolygons, ...tokenPolygons];
   const complexity = sceneRenderingComplexity(polygons);
@@ -20226,7 +20234,7 @@ function buildCampaignSnapshot(store: StateStore, userId: string, campaign: Camp
 }
 
 const SCENE_EDIT_HISTORY_LIMIT = 50;
-const SCENE_EDITABLE_PATCH_FIELDS: Array<keyof Scene> = ["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "weather", "soundZones", "folder", "fog", "walls", "lights", "annotations", "difficultTerrain", "coverOverrides", "metadata"];
+const SCENE_EDITABLE_PATCH_FIELDS: Array<keyof Scene> = ["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "weather", "daylight", "soundZones", "folder", "fog", "walls", "lights", "annotations", "difficultTerrain", "coverOverrides", "metadata"];
 
 function refersToMapVideo(store: StateStore, campaignId: string, assetId: unknown): boolean {
   return typeof assetId === "string" && store.state.assets.some((asset) =>
@@ -20258,7 +20266,7 @@ function resetSceneMapCalibration(scene: Scene): void {
 }
 
 function cloneSceneEditableState(scene: Scene): SceneEditableState {
-  return structuredClone({ worldId: scene.worldId, name: scene.name, width: scene.width, height: scene.height, gridType: scene.gridType, gridSize: scene.gridSize, gridOrigin: scene.gridOrigin, visibilityMode: scene.visibilityMode, backgroundAssetId: scene.backgroundAssetId, weather: scene.weather, soundZones: scene.soundZones, folder: scene.folder, fog: scene.fog, walls: scene.walls, lights: scene.lights, annotations: scene.annotations, foregroundTiles: scene.foregroundTiles, difficultTerrain: scene.difficultTerrain ?? [], coverOverrides: scene.coverOverrides ?? [], metadata: scene.metadata });
+  return structuredClone({ worldId: scene.worldId, name: scene.name, width: scene.width, height: scene.height, gridType: scene.gridType, gridSize: scene.gridSize, gridOrigin: scene.gridOrigin, visibilityMode: scene.visibilityMode, backgroundAssetId: scene.backgroundAssetId, weather: scene.weather, daylight: scene.daylight, soundZones: scene.soundZones, folder: scene.folder, fog: scene.fog, walls: scene.walls, lights: scene.lights, annotations: scene.annotations, foregroundTiles: scene.foregroundTiles, difficultTerrain: scene.difficultTerrain ?? [], coverOverrides: scene.coverOverrides ?? [], metadata: scene.metadata });
 }
 
 /** Snapshots the scene's editable state before a mutation so a GM can undo the last N scene edits. */
@@ -20284,6 +20292,7 @@ function undoSceneEdit(scene: Scene, tokens: Token[]): SceneEditSnapshot | undef
   scene.visibilityMode = restored.visibilityMode;
   scene.backgroundAssetId = restored.backgroundAssetId;
   scene.weather = restored.weather;
+  scene.daylight = restored.daylight;
   scene.soundZones = restored.soundZones;
   scene.folder = restored.folder;
   scene.fog = restored.fog;

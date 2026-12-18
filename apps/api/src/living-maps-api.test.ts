@@ -88,9 +88,9 @@ describe("animated map backgrounds and weather", () => {
         expect(rejected.body).toContain("Choose an image");
       }
       const draft = await app.inject({ method: "POST", url: "/api/v1/campaigns/camp_demo/scenes", headers: headers(), payload: {
-        name: "River", weather: storm, backgroundAssetId: asset.id, expectedUpdatedAt: campaign.updatedAt,
+        name: "River", weather: storm, daylight: "day", backgroundAssetId: asset.id, expectedUpdatedAt: campaign.updatedAt,
       } });
-      expect(draft.json()).toMatchObject({ active: false, weather: storm, backgroundAssetId: asset.id });
+      expect(draft.json()).toMatchObject({ active: false, weather: storm, daylight: "day", backgroundAssetId: asset.id });
       const blob = () => app.inject({ method: "GET", url: asset.url, headers: player });
       expect((await blob()).statusCode).toBe(404);
       const duplicate = await send(webm, "video/webm", `${upload}?sceneId=${scene.id}&setAsBackground=true&expectedSceneUpdatedAt=${encodeURIComponent(scene.updatedAt)}`);
@@ -119,7 +119,7 @@ describe("animated map backgrounds and weather", () => {
       const uploaded = await app.inject({ method: "POST", url: upload, headers: { ...headers(), "content-type": "video/mp4" }, payload: mp4 });
       expect(uploaded.statusCode).toBe(200);
       const patch = await app.inject({ method: "PATCH", url: `/api/v1/scenes/${scene.id}`, headers: headers(), payload: {
-        backgroundAssetId: uploaded.json().asset.id, expectedUpdatedAt: store.state.scenes[0]!.updatedAt, weather: storm,
+        backgroundAssetId: uploaded.json().asset.id, expectedUpdatedAt: store.state.scenes[0]!.updatedAt, weather: storm, daylight: "dusk",
       } });
       expect(patch.statusCode, patch.body).toBe(200);
       const exported = await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/export", headers: gm });
@@ -129,6 +129,9 @@ describe("animated map backgrounds and weather", () => {
       const badWeather = structuredClone(archive);
       badWeather.data.scenes[0]!.weather!.intensity = 150;
       expect((await dryRun(badWeather)).statusCode).toBe(400);
+      const badDaylight = structuredClone(archive);
+      Object.assign(badDaylight.data.scenes[0]!, { daylight: "sunrise" });
+      expect((await dryRun(badDaylight)).statusCode).toBe(400);
       const badArt = structuredClone(archive);
       badArt.data.actors[0]!.imageAssetId = uploaded.json().asset.id;
       expect((await dryRun(badArt)).statusCode).toBe(400);
@@ -146,6 +149,7 @@ describe("animated map backgrounds and weather", () => {
         const target = response.json().importedCampaignIds[0];
         const restored = store.state.scenes.find((candidate: Scene) => candidate.campaignId === target)!;
         expect(restored.weather).toEqual(storm);
+        expect(restored.daylight).toBe("dusk");
         expect(restored.backgroundAssetId).not.toEqual(scene.backgroundAssetId);
         const asset = store.state.assets.find((candidate) => candidate.id === restored.backgroundAssetId)!;
         expect(asset.video).toEqual(river);

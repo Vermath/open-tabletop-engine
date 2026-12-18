@@ -277,6 +277,10 @@ export interface SceneMapPin extends VisionPoint {
   audience: "gm" | "readers";
 }
 
+/** Day and dusk provide ambient illumination on dynamic scenes. Night and
+ * an omitted setting require individual lights or a suitable sense. */
+export type SceneDaylight = "day" | "dusk" | "night";
+
 /** Ambient map effect. Omit for clear conditions. Motion preferences belong to each viewer. */
 export interface SceneWeather {
   kind: "rain" | "snow" | "mist" | "embers" | "storm";
@@ -391,6 +395,7 @@ export interface Scene extends Timestamps {
   visibilityMode?: "fog" | "dynamic";
   backgroundAssetId?: ID;
   weather?: SceneWeather;
+  daylight?: SceneDaylight;
   /** Private placement. A listening player receives only audible layers in the seat's vision. */
   soundZones?: SceneSoundZone[];
   folder?: string;
@@ -497,6 +502,7 @@ export interface SceneEditableState {
   visibilityMode?: "fog" | "dynamic";
   backgroundAssetId?: ID;
   weather?: SceneWeather;
+  daylight?: SceneDaylight;
   soundZones?: SceneSoundZone[];
   folder?: string;
   fog: FogRegion[];
