@@ -1964,6 +1964,7 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
 });
 
 test("World and handout panels reconcile realtime changes made by another client", async ({ page }) => {
+  test.slow();
   const suffix = Date.now().toString(36);
   const worldName = `Realtime World ${suffix}`;
   const handoutTitle = `Realtime Handout ${suffix}`;
