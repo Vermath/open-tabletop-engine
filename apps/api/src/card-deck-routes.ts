@@ -139,6 +139,9 @@ export function registerCardDeckRoutes(app: FastifyInstance, dependencies: Depen
       if (prior.creation?.inputHash !== creation.inputHash) return error(reply, 409, "Idempotency-Key was already used for a different deck.");
       return reply.header("Idempotency-Replayed", "true").send(cardDeckForSeat(store.state, prior, seat));
     }
+    if (request.headers["x-otte-replay-only"] === "1") {
+      return error(reply, 409, "No matching deck is available. Check your decks before starting a new save.");
+    }
     const deck = createTimestamped("deck", { campaignId, input, creation, game: freshCardGame(input.contents) });
     commit(userId, "create", undefined, deck, true);
     return cardDeckForSeat(store.state, deck, seat);

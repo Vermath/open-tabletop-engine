@@ -1,4 +1,5 @@
 import { canCampaign } from "./campaign-record-access.js";
+import { creationIdentity } from "./creation-identity.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { hashStableJson } from "./stable-json.js";
 import { badRequest, forbidden, notFound, conflict } from "./route-errors.js";
@@ -33,12 +34,24 @@ export function registerRollableTableRoutes(app: FastifyInstance, dependencies: 
     const { campaignId } = request.params;
     const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "campaign.update");
     if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Creating a rollable table requires an Idempotency-Key header");
+    const key = opaqueHeaderText(request.headers["idempotency-key"]);
+    if (!key) return badRequest(reply, "Creating a rollable table requires an Idempotency-Key header");
     const input = validatedTable(request.body);
     if (!input) return badRequest(reply, "Provide a name, category, visibility and 1–100 text entries with integer weights from 1 to 10000");
-    const table = createTimestamped("tbl", { campaignId, ...input }) satisfies RollableTable;
+    // The original request remains identifiable even after edits and receipt rotation.
+    const userId = currentUserId(store, request.headers)!;
+    const { prefix, id } = creationIdentity("tbl", campaignId, userId, key, input);
+    const prior = store.state.rollableTables.find((table) => table.campaignId === campaignId && table.id.startsWith(prefix));
+    if (prior) {
+      if (prior.id !== id) return conflict(reply, "Idempotency-Key was already used for a different table");
+      return reply.header("Idempotency-Replayed", "true").send(prior);
+    }
+    if (request.headers["x-otte-replay-only"] === "1") {
+      return conflict(reply, "No matching table is available. Check your tables before starting a new save.");
+    }
+    const table = createTimestamped("tbl", { id, campaignId, ...input }) satisfies RollableTable;
     store.state.rollableTables.push(table);
-    publishTableChange(store, campaignId, currentUserId(store, request.headers)!, broadcast);
+    publishTableChange(store, campaignId, userId, broadcast);
     return table;
   });
 

@@ -2,6 +2,7 @@ import type { CardDeck, CardDeckInput, ChatMessage } from "@open-tabletop/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api.js";
 import { blankCanvasChatMessage, blankCanvasTableRoll, createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
+import { newCreationKey } from "./creation-receipt.js";
 import type { MacroControls } from "./dice-macro-state.js";
 import type { TableOutbox } from "./table-outbox.js";
 import { useTableChat } from "./use-table-chat.js";
@@ -693,6 +694,35 @@ describe("table chat actions", () => {
     expect(remove).toHaveBeenLastCalledWith("/api/v1/chat/messages/one?expectedUpdatedAt=" + encodeURIComponent(edited.updatedAt),
       expect.objectContaining({ idempotencyKey: expect.stringMatching(/^shared:chat:delete:one:/) }));
     expect(t.refreshTable.mock.calls).toEqual([[false], [true]]);
+  });
+
+  it("binds collection drafts to the reviewed seat before sending and before clearing on success", async () => {
+    const t = table(false, true);
+    const { rail } = t.render();
+    const applied = vi.fn();
+    const seat = t.snapshot().members[0]!;
+    const post = vi.spyOn(api, "apiPost");
+    const creation = { idempotencyKey: newCreationKey(), draftKey: rail.deckDraftKey!, replayOnly: false };
+    const deck: CardDeckInput = { name: "Test", back: "jade", contents: { kind: "standard", jokers: false }, visibility: "public", allowPlayerDraw: true };
+    const create = () => rail.onCardDeckMutation({ kind: "create", input: deck, creation }, applied);
+    t.snapshot().membershipScope = { userId: t.userId, campaignId: t.campaignId, sessionEpoch: api.getSessionTransportEpoch() + 1 };
+    await expect(create()).rejects.toThrow("seat changed");
+    t.snapshot().membershipScope!.sessionEpoch = api.getSessionTransportEpoch();
+    const original = seat.id;
+    seat.id = "reissued";
+    await expect(create()).rejects.toThrow("seat changed");
+    seat.id = original;
+    expect(post).not.toHaveBeenCalled();
+    const input = { name: "Gifts", category: "loot" as const, entries: [{ text: "Ruby", weight: 1 }], visibility: "public" as const };
+    post.mockImplementationOnce(async () => {
+      seat.permissions = ["chat.read"];
+      return { ...input, campaignId: t.campaignId, id: "saved", updatedAt: "1" };
+    });
+    await expect(rail.onTableMutation({ kind: "create", input, creation: { ...creation, draftKey: rail.tableDraftKey! } }, applied))
+      .rejects.toThrow("seat changed");
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(applied).not.toHaveBeenCalled();
+    expect(t.invalidate).not.toHaveBeenCalled();
   });
 
   it("uses the existing seat-checked responses for table draws and private card decks", async () => {

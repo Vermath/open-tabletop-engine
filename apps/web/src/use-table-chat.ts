@@ -1,6 +1,6 @@
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
 import { useMemo } from "react";
-import { apiChatExport, apiDelete, apiPatch, type CampaignMemberInfo, type Snapshot } from "./api.js";
+import { apiChatExport, apiDelete, apiPatch, getSessionTransportEpoch, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { blankCanvasPost } from "./blank-canvas-demo.js";
 import { submitCardDeckMutation } from "./card-deck-actions.js";
 import { chatBodyError, parseChatCommand } from "./chat-command.js";
@@ -8,6 +8,7 @@ import { inlineRollPreview } from "./chat-inline-roll.js";
 import type { ChatRailProps } from "./chat-rail.js";
 import { chatAudience } from "./chat-recipient.js";
 import { chatSpeakers, reviewSpeaker } from "./chat-speaker.js";
+import type { CollectionCreation } from "./creation-receipt.js";
 import type { MacroControls } from "./dice-macro-state.js";
 import { submitTableMutation } from "./rollable-table-actions.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -15,6 +16,7 @@ import { downloadBlob, titleCaseLabel } from "./sheet-format.js";
 import { plainDraft, tableControlsKey, tableDraftKey, useDiceFormulas, validChatDraft, type ChatDraft } from "./table-device.js";
 import type { TableOutbox } from "./table-outbox.js";
 import type { OutboundAction } from "./table-outbox-store.js";
+import { activeTableSeat } from "./table-seat.js";
 import { useDeviceDraft } from "./use-device-draft.js";
 import type { SnapshotUpdates, WorkspaceRequests } from "./use-workspace-requests.js";
 import type { ChatExportFormat, ChatModerationResolution } from "./workspace-types.js";
@@ -284,6 +286,14 @@ export function useTableChat(options: TableChatOptions) {
     setSnapshot(update);
   }
 
+  function checkCreation(kind: "deck" | "table", creation?: CollectionCreation) {
+    if (!creation) return;
+    const current = activeTableSeat(snapshotRef.current, campaignId, currentUserId, getSessionTransportEpoch());
+    if (!current || !creation.draftKey || tableDraftKey(kind, current) !== creation.draftKey) {
+      throw new Error("Your campaign seat changed. Reopen the collection to review your draft.");
+    }
+  }
+
   const rail = {
     command, replyTarget, replyAudience, commandAudience, inlinePreview, savedDiceFormulas, recentDiceCount,
     speakerOptions, speaker, onSpeakAs: (actor) => updateComposer({ speakAs: actor }),
@@ -302,16 +312,21 @@ export function useTableChat(options: TableChatOptions) {
     onModerateMessage: (message, moderationStatus) => changeMessage(message, { kind: "moderate", moderationStatus }),
     async onCardDeckMutation(mutation, onApplied?: (deckId: string) => void) {
       requireCampaign();
+      const creation = mutation.kind === "create" ? mutation.creation : undefined;
+      checkCreation("deck", creation);
       await runWorkspaceBoundAction(
         (request) => submitCardDeckMutation(request, mutation, beginAppendMutation, completeAppendMutation),
-        ({ update, deckId }) => { apply(update); onApplied?.(deckId); }
+        ({ update, deckId }) => { checkCreation("deck", creation); apply(update); onApplied?.(deckId); }
       );
     },
-    async onTableMutation(mutation, onApplied?: () => void) {
+    async onTableMutation(mutation, onApplied?: (createdId?: string) => void) {
       requireCampaign();
+      const creation = mutation.kind === "create" ? mutation.creation : undefined;
+      checkCreation("table", creation);
+      let createdId: string | undefined;
       await runWorkspaceBoundAction(
-        (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation),
-        (update) => { apply(update); onApplied?.(); }
+        (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation, (id) => { createdId = id; }),
+        (update) => { checkCreation("table", creation); apply(update); onApplied?.(createdId); }
       );
     }
   } satisfies Partial<ChatRailProps>;

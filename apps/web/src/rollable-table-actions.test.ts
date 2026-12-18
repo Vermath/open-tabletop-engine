@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { RollableTable } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
+import { newCreationKey } from "./creation-receipt.js";
 import { submitTableMutation, type TableMutation } from "./rollable-table-actions.js";
 
 const api = vi.hoisted(() => ({ apiPost: vi.fn(), apiPatch: vi.fn(), apiDelete: vi.fn(), apiGet: vi.fn() }));
@@ -43,6 +44,28 @@ it("binds a lost grouped result to the same attempt and reconciles one chat entr
   expect(api.apiPost).toHaveBeenLastCalledWith(path, { visibility: "gm_only", count: 3, expectedUpdatedAt: "edited" }, options);
   await draw(single);
   expect(api.apiPost).toHaveBeenLastCalledWith(path, { visibility: "gm_only" }, options);
+});
+
+it("reuses the exact table request after a lost response and checks the live version before confirming", async () => {
+  const input = { name: "Gifts", category: "loot" as const, visibility: "gm_only" as const, entries: [{ text: "Ruby", weight: 1 }] };
+  const table = { ...input, id: "gift", campaignId: request.campaignId, createdAt: "1", updatedAt: "1" };
+  const changed = { ...table, name: "New name", updatedAt: "2" };
+  const creation = { draftKey: "seat-key", idempotencyKey: newCreationKey() };
+  const created = vi.fn();
+  const run = (replayOnly: boolean) => submitTableMutation(request, { kind: "create", input, creation: { ...creation, replayOnly } }, vi.fn(), vi.fn(), created);
+  api.apiPost.mockRejectedValueOnce(new Error("response lost"));
+  await expect(run(false)).rejects.toThrow("response lost");
+  const options = { idempotencyKey: creation.idempotencyKey, signal: request.controller.signal, onReplay: expect.any(Function) };
+  const path = "/api/v1/campaigns/bar%20%2F%20bay/rollable-tables";
+  expect(api.apiPost).toHaveBeenLastCalledWith(path, input, { ...options, replayOnly: false });
+  for (const visible of [[], [changed]]) {
+    api.apiPost.mockImplementationOnce((_path, _body, { onReplay }) => { onReplay(); return table; });
+    api.apiGet.mockResolvedValueOnce(visible);
+    if (!visible.length) await expect(run(true)).rejects.toThrow("available");
+    else expect((await run(true))(snapshot()).rollableTables).toEqual([changed]);
+    expect(api.apiPost).toHaveBeenLastCalledWith(path, input, { ...options, replayOnly: true });
+  }
+  expect(created).toHaveBeenCalledExactlyOnceWith(changed.id);
 });
 
 it("keeps table changes with the active GM and ignores replayed creations after deletion", async () => {

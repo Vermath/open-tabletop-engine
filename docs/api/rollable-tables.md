@@ -6,6 +6,8 @@ Opening the table controls temporarily hides the dice tray so you can see new re
 
 Reopen **New table** on the same device and seat to recover unfinished results and weights. The [device draft](chat-replies.md#recover-a-draft) includes imports after you apply them. Source files, unconfirmed previews and edits to existing tables stay out of the draft. **Discard draft** clears it. **Save table** stores the table in the campaign database and clears the draft after success.
 
+If a save is unconfirmed, reopen **New table** and choose **Retry save**. This checks the original request and preserves later edits, even after a reload. It cannot recreate a deleted table. Check the list before using **Edit as new** to start a separate save. Keep the editor open if the browser reports that it could not save the draft.
+
 This seat remembers your selected table and draw mode on this device, including a unique count or the other tables in a mix. The picker stores IDs and visibility so it can check each choice against the live collection. Missing tables and changed visibility require a fresh selection. Always choose the audience with **Draw to chat** or **Draw GM only**. Opening a saved selection never draws.
 
 ## Make an encounter in a minute
@@ -63,6 +65,8 @@ The server chooses a uniform integer ticket using `crypto.randomInt`. Matching i
 ## REST and SDK
 
 Paths below are relative to `/api/v1/campaigns/{campaignId}/rollable-tables`. Send an `Idempotency-Key` with each write. Reuse the same key only for the same request after an uncertain response.
+
+For an uncertain creation, repeat the collection `POST` with the original key, body and `X-OTTE-Replay-Only: 1`. The same authorized creator receives the current definition and `Idempotency-Replayed: true` if the table still exists. A missing or mismatched creation returns 409 without writing another table.
 
 | Request | Contract |
 | --- | --- |
