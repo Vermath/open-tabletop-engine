@@ -15,7 +15,8 @@ function cards(page: Page) {
   const launch = page.getByRole("button", { name: "Card decks", exact: true });
   async function open() {
     await launch.click();
-    await expect(dialog).toBeVisible();
+    // The deck editor is a deferred module, including when launched from a phone.
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
   }
   async function create(name: string) {
     await open();
