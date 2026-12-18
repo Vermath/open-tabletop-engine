@@ -74,9 +74,9 @@ describe("keyboard-complete scene canvas", () => {
   });
 
   it("wires named keyboard help, token movement, gesture completion, and visible focus into the actual canvas", () => {
-    expect(canvasSource).toContain('aria-keyshortcuts={props.readOnly ? undefined : "ArrowUp ArrowDown ArrowLeft ArrowRight Enter Space Escape"}');
-    expect(canvasSource).toContain("onKeyDown={props.readOnly ? undefined : handleBoardKeyDown}");
-    expect(boardTokenSource).toContain("onKeyDown={props.readOnly ? undefined : (event) => handlers.keyDown(id, event)}");
+    expect(canvasSource).toContain('aria-keyshortcuts={props.readOnly ? undefined : picking ? "Enter Space Escape" : "ArrowUp ArrowDown ArrowLeft ArrowRight Enter Space Escape"}');
+    expect(canvasSource).toContain("onKeyDown={props.readOnly || picking ? undefined : handleBoardKeyDown}");
+    expect(boardTokenSource).toContain("onKeyDown={picking || props.readOnly ? undefined : (event) => handlers.keyDown(id, event)}");
     expect(canvasSource).toContain("keyDown(tokenId, event) {\n      const token = boardTokenById.get(tokenId);\n      if (token) moveTokenFromKeyboard(token, event);");
     expect(canvasSource).toContain("readOnly={Boolean(props.readOnly)}");
     expect(canvasSource).toContain("nudgeToken(token, delta);");

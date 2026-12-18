@@ -95,6 +95,8 @@ import { useDungeonBuilder } from "./dungeon/control.js";
 import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { ProfilePreferences } from "./profile-preferences.js";
 import { saveScenePin } from "./scene-pin-client.js";
+import type { ActionMapPick } from "./action-map-target.js";
+import { useMedia } from "./use-media.js";
 import { ChatSplitter, PhonePanels, useLiveLayout } from "./live-layout.js";
 import { MemoizedChatRail as ChatRail } from "./chat-rail.js";
 import { campaignPeopleCount } from "./campaign-people-state.js";
@@ -366,7 +368,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [aiAgentOpen, setAiAgentOpen] = useState(false);
   const [mapDockOpen, setMapDockOpen] = useState(() => initialStoredPanelFlag(mapDockOpenStorageKey, false));
   const [tableFocusMode, setTableFocusMode] = useState(false);
-  const inspectorVisible = inspectorOpen && !tableFocusMode;
+  const [actionPick, setActionPick] = useState<ActionMapPick>();
+  const compactMap = useMedia("(max-width: 900px)");
+  const inspectorVisible = inspectorOpen && !tableFocusMode && !(actionPick && compactMap);
   const liveLayout = useLiveLayout(workspaceMode === "live", tab);
   const chatPanelVisible = workspaceMode === "live" && (tab === "chat" || liveLayout.docked) && inspectorVisible;
   const [quickCreateOpen, setQuickCreateOpen] = useState(() => initialStoredPanelFlag(quickCreateOpenStorageKey, false));
@@ -1381,6 +1385,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   const handleBoardKeyboard = useEffectEvent((event: KeyboardEvent) => {
     const modal = activeShortcutModal();
+    if (actionPick && !modal) {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        actionPick.finish();
+      }
+      return;
+    }
     const action = tableShortcut(event, {
       previewOpen: playerPreview.open, modal, workspaceMode, commandPaletteOpen,
       canReadScene: hasPermission("scene.read"), canUpdateScene: hasPermission("scene.update"), canSketch
@@ -3707,6 +3718,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
               {canJumpToMap && inspectorVisible && <TableSkipLink targetId={inspectorTabId}>Back to inspector</TableSkipLink>}
               {selectedScene ? <LiveSceneCanvas
+                actionPick={actionPick}
                 {...lampTools.props} boardOverlay={adventure?.overlay} boardFrame={adventure?.frame}
                 showGeometry={geometry.shown}
                 drawing={annotationTool === "drawing" ? drawing : undefined} onEraseDrawing={deleteSceneAnnotation}
@@ -3820,12 +3832,16 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           </section>
 
           {inspectorVisible && <InspectorResizeHandle inspectorId="workspace-inspector" onResize={inspectorWidth.setWidth} />}
-          <aside id="workspace-inspector" className="inspector" aria-label="Inspector" hidden={!inspectorVisible} {...liveLayout.inspectorProps}>
+          <aside id="workspace-inspector" className="inspector" aria-label="Inspector" hidden={!inspectorVisible} inert={Boolean(actionPick)} {...liveLayout.inspectorProps}>
             {canJumpToMap && inspectorVisible && <TableSkipLink targetId="table-battle-map">Back to map</TableSkipLink>}
             <WorkspaceInspectorTabs inspectorTabs={liveLayout.docked ? inspectorTabs.filter((item) => item !== "chat") : inspectorTabs} tab={tab} chatUnreadCount={chatUnreadCount} onSelectTab={selectInspectorTab} />
             <InspectorPanelContent key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} tab={tab}>
             <DeferredPanel label={`${tab} panel`}>
-            {tab === "actors" && <ActorPanel {...lampTools.props} deviceSeat={deviceSeat} tokenNoteDrafts={tokenNoteDrafts} tokenFaceSets={playerPreview.open ? undefined : snapshot.tokenFaceSets} onFaceChange={boardHistory.changeTokenFace} onDemoCheck={blankCanvasDemoOpen ? rollDice : undefined} key={`actor-panel:${campaignId}:${selectedActor?.id ?? "none"}:${selectedScene?.id ?? "none"}:${activeCombat?.id ?? "none"}`} campaignId={campaignId} actor={selectedActor} token={selectedToken} systemLabel={snapshot.systems.find((system) => system.id === selectedActor?.systemId)?.name ?? selectedActor?.systemId} scene={selectedScene} currentUserId={currentUserId} actors={snapshot.actors} tokens={snapshot.tokens} combat={activeCombat} members={snapshot.members} assets={snapshot.assets} items={snapshot.items} focusItemId={campaignSearchFocus?.type === "item" ? campaignSearchFocus.target.id : undefined} compendiumEntries={compendiumEntries} compendiumSearch={compendiumSearch} setCompendiumSearch={setCompendiumSearch} compendiumStatus={compendiumStatus} updateActorHp={updateActorHp} adjustActorHp={adjustActorHp} awardActorXp={awardActorXp} xpProgress={xpProgress} advancementReady={canUpdateSelectedActor && advancementReady} onLevelUp={() => setAdvancementModalOpen(true)} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onTypedDamageApplied={applyTypedDamageResult} onEndConcentration={endConcentration} updateActorData={updateActorData} onActorUpdated={applyActorToSnapshot} toggleActorCondition={toggleActorCondition} updateItemData={updateItemData} changeActorAttunement={changeActorAttunement} assignItemToActor={assignItemToActor} onSpellPreparationApplied={(result) => { const returnedItems = new Map(result.items.map((item) => [item.id, item])); setSnapshot((current) => ({ ...current, actors: current.actors.map((actor) => actor.id === result.actor.id ? result.actor : actor), items: current.items.map((item) => returnedItems.get(item.id) ?? item) })); }} updateToken={updateSelectedToken} onUploadTokenImage={tableAssets.uploadSelectedTokenImage} targetToken={setTokenTarget} targetTokens={setTokenTargets} deleteToken={deleteSelectedToken} deleteActor={deleteActor} updateTokenVision={updateSelectedTokenVision} useActorAction={commitActorAction} onImportCompendiumEntry={importCompendiumEntry} onPurchaseCompendiumEntry={purchaseCompendiumEntry} onPlaceActor={placeActorOnSelectedScene} canCreateToken={hasPermission("token.create")} canUpdateActor={canUpdateSelectedActor} canAwardActorXp={hasPermission("actor.update")} canRestActor={canUpdateSelectedActor} canUpdateToken={hasPermission("token.update")} canDeleteToken={hasPermission("token.delete")} canDeleteActor={!blankCanvasDemoOpen && hasPermission("actor.delete")} canUseAction={canUpdateSelectedActor && hasPermission("dice.roll")} />}
+            {tab === "actors" && <ActorPanel {...lampTools.props}
+              setActionPick={inspectorOpen && !tableFocusMode && !playerPreview.open && !blankCanvasDemoOpen &&
+                !gridAlignment && !annotationTool && !fogBrushMode && activeTokenLayer === "player" &&
+                hasPermission("token.read") && hasPermission("scene.read") ? setActionPick : undefined}
+              deviceSeat={deviceSeat} tokenNoteDrafts={tokenNoteDrafts} tokenFaceSets={playerPreview.open ? undefined : snapshot.tokenFaceSets} onFaceChange={boardHistory.changeTokenFace} onDemoCheck={blankCanvasDemoOpen ? rollDice : undefined} key={`actor-panel:${campaignId}:${selectedActor?.id ?? "none"}:${selectedScene?.id ?? "none"}:${activeCombat?.id ?? "none"}`} campaignId={campaignId} actor={selectedActor} token={selectedToken} systemLabel={snapshot.systems.find((system) => system.id === selectedActor?.systemId)?.name ?? selectedActor?.systemId} scene={selectedScene} currentUserId={currentUserId} actors={snapshot.actors} tokens={snapshot.tokens} combat={activeCombat} members={snapshot.members} assets={snapshot.assets} items={snapshot.items} focusItemId={campaignSearchFocus?.type === "item" ? campaignSearchFocus.target.id : undefined} compendiumEntries={compendiumEntries} compendiumSearch={compendiumSearch} setCompendiumSearch={setCompendiumSearch} compendiumStatus={compendiumStatus} updateActorHp={updateActorHp} adjustActorHp={adjustActorHp} awardActorXp={awardActorXp} xpProgress={xpProgress} advancementReady={canUpdateSelectedActor && advancementReady} onLevelUp={() => setAdvancementModalOpen(true)} onPreviewRestActor={previewSelectedActorRest} onRestActor={restSelectedActor} onTypedDamageApplied={applyTypedDamageResult} onEndConcentration={endConcentration} updateActorData={updateActorData} onActorUpdated={applyActorToSnapshot} toggleActorCondition={toggleActorCondition} updateItemData={updateItemData} changeActorAttunement={changeActorAttunement} assignItemToActor={assignItemToActor} onSpellPreparationApplied={(result) => { const returnedItems = new Map(result.items.map((item) => [item.id, item])); setSnapshot((current) => ({ ...current, actors: current.actors.map((actor) => actor.id === result.actor.id ? result.actor : actor), items: current.items.map((item) => returnedItems.get(item.id) ?? item) })); }} updateToken={updateSelectedToken} onUploadTokenImage={tableAssets.uploadSelectedTokenImage} targetToken={setTokenTarget} targetTokens={setTokenTargets} deleteToken={deleteSelectedToken} deleteActor={deleteActor} updateTokenVision={updateSelectedTokenVision} useActorAction={commitActorAction} onImportCompendiumEntry={importCompendiumEntry} onPurchaseCompendiumEntry={purchaseCompendiumEntry} onPlaceActor={placeActorOnSelectedScene} canCreateToken={hasPermission("token.create")} canUpdateActor={canUpdateSelectedActor} canAwardActorXp={hasPermission("actor.update")} canRestActor={canUpdateSelectedActor} canUpdateToken={hasPermission("token.update")} canDeleteToken={hasPermission("token.delete")} canDeleteActor={!blankCanvasDemoOpen && hasPermission("actor.delete")} canUseAction={canUpdateSelectedActor && hasPermission("dice.roll")} />}
             {tab === "compendium" && (
               <>
                 <LazyCompendiumPanel

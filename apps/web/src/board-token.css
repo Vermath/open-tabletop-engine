@@ -132,3 +132,34 @@
 /* Keep the fallback initials when the image is missing or fails to load. */
 .scene-board .token-image:not([hidden]) + .token-label,
 .scene-board .token-image[hidden] { display: none; }
+
+.scene-board .token[data-action-target="true"] {
+  cursor: crosshair;
+  outline: 2px dashed var(--accent-strong);
+  outline-offset: 3px;
+}
+.scene-board .token[data-action-target="true"]:is(:hover, :focus-visible) {
+  outline: 3px solid var(--ring);
+}
+.scene-board .token[data-action-target="false"] { pointer-events: none; }
+
+.scene-canvas-tools.action-map-pick {
+  max-width: calc(100% - 24px);
+  padding-inline-start: var(--space-3);
+  background: var(--surface-1);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-2);
+}
+.action-map-pick strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.action-map-pick button { min-height: 44px; flex-shrink: 0; }
+
+@media (min-width: 901px) and (max-width: 1250px) {
+  .map-play-surface > .scene-canvas-tools.action-map-pick {
+    top: 2px;
+    bottom: auto;
+    left: 118px;
+    max-width: calc(100% - 126px);
+  }
+  .map-play-surface:has(> .initiative-strip) > .scene-canvas-tools.action-map-pick { top: 72px; }
+}

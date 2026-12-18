@@ -1,3 +1,4 @@
+import type { ActionMapPick } from "./action-map-target.js";
 import { frameOnBoard, type BoardFrame } from "./board-framing.js";
 import { ProjectedGridOverlay, templateSpan } from "./projected-grid.js";
 import type { GridAlignment } from "./grid-alignment.js";
@@ -354,7 +355,7 @@ const TokenMoveDistances = memo(function TokenMoveDistances({ scene, orderedToke
   });
 });
 
-export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & DoorProps & { deviceSeat?: CampaignMemberInfo; boardOverlay?: React.ReactNode; boardFrame?: BoardFrame; showGeometry?: boolean; tableSignals?: TableSignals; canShareRuler?: boolean; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibration?: GridAlignment; templateShape: SceneTemplateShape; templateBrush?: TemplateBrush; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onBoardImages?: BoardImages; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean | "reveal"): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
+export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & DoorProps & { actionPick?: ActionMapPick; deviceSeat?: CampaignMemberInfo; boardOverlay?: React.ReactNode; boardFrame?: BoardFrame; showGeometry?: boolean; tableSignals?: TableSignals; canShareRuler?: boolean; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibration?: GridAlignment; templateShape: SceneTemplateShape; templateBrush?: TemplateBrush; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onBoardImages?: BoardImages; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean | "reveal"): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
   boardRenderCounts.scene += 1;
   const [showTokenNames, setShowTokenNames] = useState(false);
   useEffect(() => {
@@ -688,14 +689,14 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   useEffect(() => {
     setTokenMenu(null);
-  }, [props.scene.id, props.zoom, props.readOnly]);
+  }, [props.scene.id, props.zoom, props.readOnly, props.actionPick]);
 
   function tokenButton(tokenId: string) {
     return boardRef.current?.querySelector<HTMLElement>(`[data-token-id="${CSS.escape(tokenId)}"]`) ?? null;
   }
 
   function openTokenMenu(tokenId: string, position: ViewportPoint) {
-    if (props.readOnly || calibrationActive) return;
+    if (props.actionPick || props.readOnly || calibrationActive) return;
     tokenPointer.clear();
     tokenMenuOpenerRef.current = tokenButton(tokenId);
     setTokenMenu({ tokenId, x: position.x, y: position.y });
@@ -837,7 +838,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const menuLamp = !props.readOnly && !props.visionPreviewLabel && lampAccess(props, tokenMenuToken, props.boardCurrentUserId, props.actors);
   const closePlanner = useCallback(() => planFor(undefined), [planFor]);
   const plannerToken = planner ? boardTokenById.get(planner) : undefined;
-  const planningEnabled = !calibrationActive && !props.annotationTool && !props.fogBrushMode && !tokenMotion;
+  const picking = Boolean(props.actionPick);
+  const planningEnabled = !picking && !calibrationActive && !props.annotationTool && !props.fogBrushMode && !tokenMotion;
   const selectedMovers = planningEnabled && planningSelection(props, props.selectedTokenIds, boardTokenById);
   const planLabel = selectedMovers && selectedMovers.length > 1 ? "Plan group move" : "Plan move";
   const plannerRole = planningEnabled && planningSeat(props, plannerToken);
@@ -887,7 +889,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     clearMapTouches();
     tokenPointer.clear();
     pointerSelectedTokenRef.current = null;
-  }, [tokenPointer, menuScope, props.activeTokenLayer, props.readOnly, props.visionPreviewLabel, props.canMoveToken,
+  }, [tokenPointer, menuScope, picking, props.activeTokenLayer, props.readOnly, props.visionPreviewLabel, props.canMoveToken,
     props.canResizeToken, props.annotationTool, props.fogBrushMode, props.scene.width, props.scene.height, calibrationActive]);
 
   const frame = props.boardFrame;
@@ -941,7 +943,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       startScrollLeft: viewport.scrollLeft,
       startScrollTop: viewport.scrollTop,
       moved: false,
-      clearSelectionOnClick: !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.button === 0
+      clearSelectionOnClick: !picking && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.button === 0
     };
     setMapPanning(true);
     tokenPointer.clear();
@@ -1153,7 +1155,13 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     window.setTimeout(() => setLocalPings((current) => current.filter((ping) => ping.id !== localPing.id)), pingAnnotationTtlSeconds * 1000);
   }
 
-  function takeOverBoardWithPointer(): void {
+  function takeOverBoardWithPointer(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (picking) {
+      // Keep pinch and pan available, but never start a drag or change the acting selection.
+      event.stopPropagation();
+      if (!(event.target as Element).closest("[data-action-target=true]")) startMapPan(event);
+      return;
+    }
     setKeyboardCursorVisible(false);
     if (!keyboardGesture) return;
     setKeyboardGesture(null);
@@ -1385,6 +1393,10 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       onDismiss={resumeOnBoard(mutationAction.clearAction)}
       className="scene-action-failure"
     />
+    {props.actionPick && <div className="scene-canvas-tools action-map-pick" role="group" aria-label="Pick an action target">
+      <strong role="status" title={props.actionPick.label}>Pick a target · {props.actionPick.label}</strong>
+      <button autoFocus className="primary-button" type="button" onClick={() => props.actionPick?.finish()}>Cancel</button>
+    </div>}
     <div
       ref={viewportRef}
       className={`scene-viewport ${mapPanning ? "panning" : ""}`}
@@ -1407,7 +1419,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     >
       {pinSelection && <ScenePinDialog key={props.scene.id} {...props} selection={pinSelection} onClose={() => selectPin(undefined)} />}
       <p id={keyboardInstructionsId} className="sr-only">
-        {props.readOnly ? "Read-only player map. Scroll to zoom and drag to pan." : "Scroll to zoom the map and right-drag to pan it. Focus a movable token and use arrow keys to move it by one cell. Use Page Up and Page Down for the other hex directions. Hold Shift for one-pixel movement and press Shift+F10 for token actions. For measurement, drawing, fog, and calibration tools, focus the board, use arrow keys to position the cursor, Enter or Space to start and finish, and Escape to cancel."}
+        {picking ? "Choose a highlighted token or press Tab and Enter. Escape cancels." : props.readOnly ? "Read-only player map. Scroll to zoom and drag to pan." : "Scroll to zoom the map and right-drag to pan it. Focus a movable token and use arrow keys to move it by one cell. Use Page Up and Page Down for the other hex directions. Hold Shift for one-pixel movement and press Shift+F10 for token actions. For measurement, drawing, fog, and calibration tools, focus the board, use arrow keys to position the cursor, Enter or Space to start and finish, and Escape to cancel."}
         {measuringRoute && " Shift Enter pins a ruler waypoint. Backspace removes the last one."}
         {props.onBoardImages && " Drop or paste an image to preview it before placing it."}
       </p>
@@ -1425,15 +1437,20 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         role="group"
         aria-label={`${props.scene.name} ${props.readOnly ? "read-only player map" : "interactive battle map"}`}
         aria-describedby={keyboardInstructionsId}
-        aria-keyshortcuts={props.readOnly ? undefined : "ArrowUp ArrowDown ArrowLeft ArrowRight Enter Space Escape"}
-        tabIndex={0}
-        onKeyDown={props.readOnly ? undefined : handleBoardKeyDown}
+        aria-keyshortcuts={props.readOnly ? undefined : picking ? "Enter Space Escape" : "ArrowUp ArrowDown ArrowLeft ArrowRight Enter Space Escape"}
+        tabIndex={picking ? -1 : 0}
+        onKeyDown={props.readOnly || picking ? undefined : handleBoardKeyDown}
         onPointerDownCapture={takeOverBoardWithPointer}
+        onClickCapture={!picking ? undefined : (event) => {
+          event.stopPropagation();
+          const id = (event.target as Element).closest<HTMLElement>("[data-action-target=true]")?.dataset.tokenId;
+          if (id) props.actionPick?.finish(id);
+        }}
         {...boardDropEvents({
-          enabled: !props.readOnly && !props.visionPreviewLabel && !calibrationActive && !props.fogBrushMode && !props.annotationTool,
+          enabled: !picking && !props.readOnly && !props.visionPreviewLabel && !calibrationActive && !props.fogBrushMode && !props.annotationTool,
           active: dropActive, setActive: setDropActive, point: boardPoint, contains: isClientPointInsideBoard,
           images: props.onBoardImages,
-          pin: props.onSavePin ? (target, point) => selectPin({ kind: "add", target, point }) : undefined,
+          pin: !picking && props.onSavePin ? (target, point) => selectPin({ kind: "add", target, point }) : undefined,
           token: props.canDropToken ? (payload, point) => {
             void mutationAction.runAction(`Place ${payload.name ?? "token"}`, () => props.onTokenDrop(payload, point));
           } : undefined
@@ -1693,7 +1710,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         const selected = selectedTokenIdSet.has(token.id);
         const layer = tokenLayer(token);
         const activeLayerToken = activeLayerTokenIds.has(token.id);
-        const canResize = props.canResizeToken && selected && activeLayerToken && !calibrationActive && !props.fogBrushMode && !props.annotationTool;
+        const canResize = !picking && props.canResizeToken && selected && activeLayerToken && !calibrationActive && !props.fogBrushMode && !props.annotationTool;
         const linkedActor = token.actorId ? actorById.get(token.actorId) : undefined;
         const tokenHpRatio = actorHealth(linkedActor)?.ratio;
         const showTokenVitals = tokenHpRatio !== undefined && canShowVitals(linkedActor, token, props.boardCurrentUserId, props.canSeeAllVitals);
@@ -1709,6 +1726,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
             layer={layer}
             layerLabel={tokenLayerLabel(layer)}
             activeLayer={activeLayerToken}
+            actionTarget={props.actionPick?.targets.has(token.id)}
             disposition={token.disposition}
             imageUrl={tokenImageAsset ? assetBlobUrl(tokenImageAsset) : undefined}
             selected={selected}
@@ -1781,7 +1799,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         smallCells={props.scene.gridType === "gridless" || props.scene.gridSize / drawingPixel < 32}
         arrowDelta={boardArrowDelta} onPersist={props.onTokenMovePersist} onClose={closePlanner} />
     </DeferredPanel>}
-    {!props.readOnly && Boolean(actionCount || hasBoardPrompt) && <BoardActions key={menuScope} crowded={actionCount > 2}>
+    {!picking && !props.readOnly && Boolean(actionCount || hasBoardPrompt) && <BoardActions key={menuScope} crowded={actionCount > 2}>
       {doors.button}
       {props.onSavePin && <button className="ghost-button scene-pin-tools" type="button" aria-label="Place map pin" title="Place map pin" onClick={() => selectPin({ kind: "add" })}>
         <MapPin size={16} aria-hidden="true" /><span>Place map pin</span>

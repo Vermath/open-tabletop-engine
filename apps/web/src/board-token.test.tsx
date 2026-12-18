@@ -38,6 +38,18 @@ describe("board token", () => {
     expect(markup).not.toContain("tabindex");
   });
 
+  it("keeps acting selection but presents eligible tokens as choices without movement shortcuts", () => {
+    const choice = render({ selected: true, actionTarget: true });
+    expect(choice).toContain('aria-label="Target Valen Ash"');
+    expect(choice).toContain('aria-pressed="true"');
+    expect(choice).toContain('data-action-target="true"');
+    expect(choice).not.toMatch(/aria-haspopup|aria-keyshortcuts|tabindex="-1"/);
+    const excluded = render({ actionTarget: false });
+    expect(excluded).toContain('aria-disabled="true"');
+    expect(excluded).toContain('tabindex="-1"');
+    expect(render()).not.toContain("data-action-target");
+  });
+
   it("carries every state class in the same order the stylesheet and tests expect", () => {
     const markup = render({ layer: "gm", activeLayer: false, disposition: "hostile", imageUrl: "blob:art", selected: true, primarySelected: true, targeted: true, auraCount: 2, dragging: true, turnState: "current", hpRatio: 0.4 });
     expect(markup).toContain('class="token layer-gm inactive-layer hostile has-image selected primary-selected targeted has-aura dragging turn-current  bloodied"');
