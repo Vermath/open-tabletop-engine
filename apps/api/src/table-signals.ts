@@ -3,7 +3,7 @@ import type { RealtimeClient, RealtimeHub } from "./realtime.js";
 
 interface SignalPolicy {
   authorized(client: RealtimeClient): boolean;
-  allowed(userId: string, campaignId: string, permission: "chat.write" | "chat.read"): boolean;
+  allowed(userId: string, campaignId: string, permission: "chat.write" | "chat.read" | "scene.update"): boolean;
   name(campaignId: string, userId: string): string | undefined;
   castAudience(campaignId: string, cast: MapSignal): (userId: string) => boolean;
 }
@@ -16,6 +16,8 @@ export function receiveTableSignal(hub: RealtimeHub, policy: SignalPolicy, sende
     hub.deliver(sender, JSON.stringify({ channel: "table.signal.rejected", campaignId, reason }));
   const signal = parseTableSignal(input);
   if (!signal || !policy.allowed(userId, campaignId, "chat.write")) return reject("unavailable");
+
+  if (signal.kind === "spotlight" && !policy.allowed(userId, campaignId, "scene.update")) return reject("unavailable");
 
   // Share a short cooldown across tabs. It disappears with the last socket.
   const now = performance.now();

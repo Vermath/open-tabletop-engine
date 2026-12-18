@@ -19133,6 +19133,7 @@ function mapCastAudience(store: StateStore, campaignId: string, cast: MapSignal)
   const visible = (userId: string) => {
     if (!canReadSceneRecord(store, userId, scene)) return false;
     if (canReadHiddenTokens(store, userId, campaignId)) return true;
+    if (cast.kind === "spotlight") return isScenePositionVisible(store, userId, scene, cast.at, cache);
     if (cast.kind === "effect") {
       return isScenePositionVisible(store, userId, scene, cast.from, cache) && isScenePositionVisible(store, userId, scene, cast.to, cache);
     }

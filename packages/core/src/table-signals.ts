@@ -9,7 +9,10 @@ export type MapCast = { kind: "effect"; effect: MapEffect; sceneId: string; from
 /** Every bend of the actual stroke is checked against the audience's sight.
  * No client text, arbitrary SVG, user names or template data are accepted. */
 export type MapSketch = { kind: "sketch"; sceneId: string; points: VisionPoint[]; color: string };
-export type MapSignal = MapCast | MapSketch;
+/** Highlights a point on the recipient's own board. Never transmits a
+ * rendered view, camera bookmark name, token identity or scene contents. */
+export type MapSpotlight = { kind: "spotlight"; sceneId: string; at: VisionPoint; zoom: number };
+export type MapSignal = MapCast | MapSketch | MapSpotlight;
 export type TableSignal = MapSignal | { kind: "reaction"; reaction: TableReaction };
 export const maxSketchPoints = 64;
 export const sketchDurationSeconds = 12;
@@ -43,6 +46,14 @@ export function parseTableSignal(input: unknown): TableSignal | undefined {
     return reaction && { kind: "reaction", reaction };
   }
   if (typeof input.sceneId !== "string" || !input.sceneId.length || input.sceneId.length > 256) return;
+  if (input.kind === "spotlight") {
+    const at = point(input.at);
+    const zoom = input.zoom;
+    if (at && typeof zoom === "number" && Number.isFinite(zoom) && zoom >= .5 && zoom <= 6) {
+      return { kind: "spotlight", sceneId: input.sceneId, at, zoom };
+    }
+    return;
+  }
   if (input.kind === "sketch") {
     const { color, points } = input;
     if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color) || !Array.isArray(points) || points.length < 2 || points.length > maxSketchPoints) return;
@@ -63,6 +74,6 @@ export function parseTableSignal(input: unknown): TableSignal | undefined {
 }
 
 export function castFitsScene(cast: MapSignal, scene: Pick<Scene, "id" | "width" | "height">): boolean {
-  const points = cast.kind === "sketch" ? cast.points : [cast.from, cast.to];
+  const points = cast.kind === "sketch" ? cast.points : cast.kind === "spotlight" ? [cast.at] : [cast.from, cast.to];
   return scene.id === cast.sceneId && points.every(({ x, y }) => x >= 0 && y >= 0 && x <= scene.width && y <= scene.height);
 }
