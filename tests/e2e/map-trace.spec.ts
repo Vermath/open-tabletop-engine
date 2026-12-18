@@ -26,10 +26,10 @@ async function prep(page: Page, request: APIRequestContext, scene: Scene, path: 
   const initial = await read();
   await tableSeat(page, "gm");
   await page.getByRole("button", { name: "Prep", exact: true }).click();
-  await page.locator(".scene-tab").filter({ hasText: scene.name }).click();
+  await page.locator(".scene-tab").filter({ hasText: initial.name }).click();
   const show = page.getByRole("button", { name: "Show scene", exact: true });
   if (await show.isVisible()) await show.click();
-  await expect(page.getByRole("group", { name: scene.name + " interactive battle map", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: initial.name + " interactive battle map", exact: true })).toBeVisible();
   const launch = page.getByRole("button", { name: "Trace map", exact: true });
   const dialog = page.getByRole("dialog", { name: "Trace map", exact: true });
   const open = async () => {
@@ -159,7 +159,7 @@ test("a printed grid yields editable calibration points and no spurious walls, w
   test.setTimeout(100_000);
   await page.setViewportSize({ width: 1344, height: 882 });
   const { read, initial, open, dialog, apply } = await prep(page, request, activeTestScene, "tests/e2e/fixtures/offset-grid.png", {
-    width: 1020, height: 760, gridSize: 50,
+    name: activeTestScene.name + " · South Bank stairs and bell tower", width: 1020, height: 760, gridSize: 50,
   });
   await page.getByRole("button", { name: "Calibrate grid", exact: true }).click();
   await page.getByRole("button", { name: "Find printed grid" }).click();
@@ -175,7 +175,17 @@ test("a printed grid yields editable calibration points and no spurious walls, w
   await open();
   await expect(dialog.locator(".trace-proposal")).toHaveCount(0);
   await expect(apply).toBeDisabled();
-  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await expect(dialog.locator("header p")).toContainText(initial.name);
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => dialog.evaluate((root) => {
+      const panels = [root, ...root.querySelectorAll("header, .trace-body, .trace-tools, .trace-inspector, footer")];
+      return panels.filter((panel) => panel.scrollWidth > panel.clientWidth)
+        .map((panel) => [panel.className || panel.tagName, panel.scrollWidth, panel.clientWidth]);
+    }), { message: "Trace panels fit a " + width + "px phone" }).toEqual([]);
+    await expect(dialog.getByRole("button", { name: "Close map trace" })).toBeInViewport({ ratio: 1 });
+  }
   await dialog.getByRole("button", { name: "Draw wall" }).click();
   const drawing = dialog.locator(".trace-drawing svg");
   const bounds = (await drawing.boundingBox())!;
