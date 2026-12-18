@@ -78,6 +78,10 @@
   .rail-play > .rail-utility .rail-utility-label-compact { display: inline; }
 }
 
+@media (max-width: 374px) {
+  .rail-play .workspace-mode-switcher .rail-utility-label-full { display: none; }
+  .rail-play .workspace-mode-switcher .rail-utility-label-compact { display: inline; }
+}
 @media (max-width: 360px) {
   .rail-play > .workspace-mode-switcher .ghost-button,
   .rail-play > .rail-utility,

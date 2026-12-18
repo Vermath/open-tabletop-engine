@@ -3749,7 +3749,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         <div className="rail-mode workspace-mode-switcher" role="group" aria-label="Workspace mode">
           {workspaceModeOptions.map((mode) => (
             <button ref={(element) => { workspaceModeButtonRefs.current[mode.id] = element; }} className={workspaceMode === mode.id ? "ghost-button active" : "ghost-button"} key={mode.id} type="button" aria-label={mode.label} aria-pressed={workspaceMode === mode.id} title={mode.label} onClick={() => selectWorkspaceMode(mode.id)}>
-              {mode.icon} {mode.label}
+              {mode.icon}
+              {(mode.id === "live" || mode.id === "ai") ? <>
+                <span className="rail-utility-label-full">{mode.label}</span>
+                <span className="rail-utility-label-compact" aria-hidden="true">{mode.id === "live" ? "Live" : "AI"}</span>
+              </> : mode.label}
             </button>
           ))}
           {workspaceMode === "live" && workspaceModeOptions.length === 2 && (
