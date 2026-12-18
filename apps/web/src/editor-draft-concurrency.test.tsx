@@ -78,6 +78,10 @@ import { HandoutEditor, HandoutLibraryPanel, type HandoutDraft, type HandoutLibr
 import { JournalEntryEditor, JournalPanel, type JournalDraft } from "./journal-panel.js";
 import { JournalCanonReview } from "./journal-canon-review.js";
 import { TokenNotesEditor } from "./token-notes-editor.js";
+import { useGeometryHistory } from "./map-geometry/use-geometry-history.js";
+import { MapSoundEditor } from "./map-sound-editor.js";
+import { movementDraftKey, privatePlan, useMovementDraft } from "./movement-draft.js";
+import { privateMapDraftKey } from "./private-map-draft-key.js";
 import { localDraftKey, readLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import { SessionDeskPanel, SessionEditor, sessionDraftFromSession } from "./session-desk-panel.js";
 import { MarkdownDocument } from "./markdown-document.js";
@@ -227,6 +231,87 @@ function blockNextRemoval() {
 }
 
 describe("discarding device drafts", () => {
+  const scene: Scene = { id: "bridge", campaignId: member.campaignId, createdAt: oldRevision, updatedAt: oldRevision,
+    name: "Bridge", width: 800, height: 600, gridType: "square", gridSize: 50, active: true, sortOrder: 1,
+    walls: [], lights: [], fog: [], annotations: [], metadata: {} };
+
+  it("retains map edits and undo history until Load latest removes the reviewed copy", () => {
+    const key = localDraftKeyForSeat("map-geometry", member, scene.id)!;
+    const edits = { walls: [{ id: "wall", x1: 0, y1: 0, x2: 100, y2: 0, blocksVision: true }],
+      lights: [{ id: "light", x: 50, y: 50, radius: 25, color: "#ffaa00" }] };
+    const latest = { ...scene, updatedAt: newRevision };
+    let history!: ReturnType<typeof useGeometryHistory>;
+    const view = (map: Scene) => render(() => {
+      history = useGeometryHistory(map, undefined, key);
+      return history.notice;
+    });
+    view(scene);
+    history.commit({ geometry: edits });
+    view(latest);
+    blockNextRemoval();
+    expect(history.latest()).toBe(false);
+    expect(text(view(latest))).toContain("Couldn’t remove the draft");
+    expect(history.base).toBe(scene);
+    expect(history.geometry).toEqual(edits);
+    expect(history.canUndo).toBe(true);
+    expect(readLocalDraft(key)).toMatchObject({ after: edits });
+    expect(history.latest()).toBe(true);
+    expect(text(view(latest))).toBe("");
+    expect(history.base).toBe(latest);
+    expect(history.canUndo).toBe(false);
+    expect(readLocalDraft(key)).toBeUndefined();
+  });
+
+  it("keeps stale sound edits and the preview until a successful reload", () => {
+    const deviceSeat: CampaignMemberInfo = { ...member, permissions: ["campaign.update", "scene.read", "scene.update", "token.reveal"] };
+    const key = privateMapDraftKey("map-sounds", scene, deviceSeat)!;
+    const draft = { revision: oldRevision, selected: 0,
+      zones: [{ x: 120, y: 100, radius: 200, volume: 0.6, walls: "muffle", sound: "forge" }] };
+    writeLocalDraft(key, draft);
+    const endPreview = vi.fn();
+    const view = () => render(() => MapSoundEditor({
+      editor: { scene: { ...scene, updatedAt: newRevision }, deviceSeat, save: vi.fn() }, active: true, quiet: false,
+      busy: false, run: vi.fn(), play: vi.fn(), toggle: vi.fn(), tracks: [], endPreview, preview: vi.fn(),
+    }));
+    blockNextRemoval();
+    call(button(view(), "Reload sounds"), "onClick");
+    expect(text(view())).toContain("Couldn’t remove the draft");
+    expect(readLocalDraft(key)).toEqual(draft);
+    expect(endPreview).not.toHaveBeenCalled();
+    call(button(view(), "Reload sounds"), "onClick");
+    expect(endPreview).toHaveBeenCalledOnce();
+    expect(readLocalDraft(key)).toBeUndefined();
+  });
+
+  it("never activates a recovered route or switches leaders after a failed discard", () => {
+    const eligible = ["scout", "guide"].map(id => ({ id, sceneId: scene.id, updatedAt: oldRevision } as Token));
+    const deviceSeat: CampaignMemberInfo = { ...member, permissions: ["token.move"] };
+    const scope = { deviceSeat, userId: member.userId, scene, eligible, order: ["scout"], setOrder: vi.fn() };
+    const key = movementDraftKey(scope)!;
+    const plan = privatePlan(scene, eligible, false, {
+      budgetText: "25", mode: "single-file", dash: false, avoid: false, via: [], selected: { x: 100, y: 100 }
+    });
+    writeLocalDraft(key, plan);
+    let movement!: ReturnType<typeof useMovementDraft>;
+    const view = () => render(() => {
+      movement = useMovementDraft(scope, [eligible[0]!], noop);
+      return <>{movement.warning}{movement.notice(noop)}</>;
+    });
+    blockNextRemoval();
+    call(button(view(), "Discard draft"), "onClick");
+    expect(text(view())).toContain("Couldn’t remove the draft");
+    expect(movement.active).toBeUndefined();
+    expect(text(view())).toContain("Resume plan");
+    expect(readLocalDraft(key)).toEqual(plan);
+    blockNextRemoval();
+    movement.setOrder(["guide"]);
+    expect(scope.setOrder).not.toHaveBeenCalled();
+    view();
+    movement.setOrder(["guide"]);
+    expect(scope.setOrder).toHaveBeenCalledWith(["guide"]);
+    expect(readLocalDraft(key)).toBeUndefined();
+  });
+
   it("retains unsent token notes through a blocked removal and remount until retry", () => {
     Object.assign(window, { addEventListener: vi.fn(), removeEventListener: vi.fn() });
     const drafts = new Map();
