@@ -301,6 +301,24 @@ describe("desktop runtime startup", () => {
     expect(startup.events).toEqual(["web", "web", "api", "window", "load"]);
   });
 
+  it.each([false, true])("never assigns a new origin to a completed profile with no port file (restore %s)", async restore => {
+    const path = join(startup.profile, "desktop-web-port");
+    writeFileSync(join(startup.profile, "desktop-table"), "OpenTabletop desktop table 1\n");
+    if (restore) startup.showMessageBox.mockImplementationOnce(async () => {
+      writeFileSync(path, "43127\n");
+      return { response: 0 };
+    });
+    await import("./main.js");
+    await vi.waitFor(() => expect(restore ? startup.loadURL : startup.quit).toHaveBeenCalledOnce());
+    expect(startup.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
+      detail: expect.stringMatching(/desktop-web-port.*backup.*private notes/),
+      buttons: ["Try again", "Quit"],
+    }));
+    expect(startup.onWebBind.mock.calls).toEqual(restore ? [[43127]] : []);
+    expect(startup.startApi).toHaveBeenCalledTimes(restore ? 1 : 0);
+    expect(existsSync(path)).toBe(restore);
+  });
+
   it("only retries the saved address after explicit confirmation", async () => {
     writeFileSync(join(startup.profile, "desktop-web-port"), "43127\n");
     startup.onWebBind.mockImplementationOnce(() => {
