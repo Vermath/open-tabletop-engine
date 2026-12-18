@@ -15,7 +15,8 @@ import {
   type Scene
 } from "@open-tabletop/core";
 import {
-  DND_5E_SRD_SYSTEM_ID, DND5E_LOOT_DATA_KEY, DND5E_MERCHANT_DATA_KEY, DND5E_PARTY_STASH_ITEM_TYPE
+  DND_5E_SRD_SYSTEM_ID, DND5E_LOOT_DATA_KEY, DND5E_MERCHANT_DATA_KEY, DND5E_PARTY_STASH_ITEM_TYPE,
+  readDndControlledCreature
 } from "@open-tabletop/system-sdk";
 import { isRecord } from "./route-input.js";
 import type { StateStore } from "./store.js";
@@ -96,6 +97,34 @@ export function actorPayloadForUser(store: StateStore, userId: string, actor: Ac
   return canReadActorPrivateData(store, userId, actor.campaignId, actor) ? actor : redactedActorPayload(actor);
 }
 
+// A transformation detaches suppressed equipment for rules resolution. The
+// original sheet still owns it until the restoration snapshot is applied.
+function suppressionId(item: Item): string | undefined {
+  const marker = item.data?.dnd5eTransformationSuppressedBy;
+  return !item.actorId && typeof marker === "string" ? marker : undefined;
+}
+
+function suppressedEquipment(actor: Actor) {
+  if (actor.systemId !== DND_5E_SRD_SYSTEM_ID) return undefined;
+  const record = readDndControlledCreature(actor);
+  if (record?.kind !== "transformation" || record.status !== "active" ||
+    record.campaignId !== actor.campaignId || record.linkedActorId !== actor.id) return undefined;
+  const items = record.transformation?.snapshot?.items;
+  return Array.isArray(items) ? { id: record.id, items } : undefined;
+}
+
+function canReadSuppressedEquipment(store: StateStore, userId: string, item: Item): boolean {
+  const marker = suppressionId(item);
+  if (marker === undefined) return true;
+  return store.state.actors.some((actor) => {
+    if (actor.campaignId !== item.campaignId) return false;
+    const suppression = suppressedEquipment(actor);
+    return suppression?.id === marker &&
+      suppression.items.some((saved) => saved?.id === item.id && saved.actorId === actor.id) &&
+      canReadActorPrivateData(store, userId, item.campaignId, actor);
+  });
+}
+
 // A public stash or shop can still contain private fields. Omit them from a
 // copy, including on older records with incomplete or unrecognized metadata.
 function sharedInventoryItem(item: Item, userId: string, canManage: boolean): Item {
@@ -119,15 +148,25 @@ export function visibleItemsForUser(store: StateStore, userId: string, campaignI
   // out of listings even for callers with campaign-wide private access.
   const allActors = canCampaign(store, userId, campaignId, "actor.readPrivate");
   const visibleActors = new Map<string, boolean>();
+  const visibleSuppression = new Map<string, string>();
   for (const actor of store.state.actors) {
     if (actor.campaignId === campaignId && !visibleActors.has(actor.id)) {
-      visibleActors.set(actor.id, allActors || actorGrantsPrivateRead(actor, userId));
+      const visible = allActors || actorGrantsPrivateRead(actor, userId);
+      visibleActors.set(actor.id, visible);
+      const suppression = visible && suppressedEquipment(actor);
+      if (suppression) {
+        for (const saved of suppression.items) {
+          if (saved?.actorId === actor.id) visibleSuppression.set(saved.id, suppression.id);
+        }
+      }
     }
   }
   const canManage = canCampaign(store, userId, campaignId, "campaign.update");
   const result: Item[] = [];
   for (const item of store.state.items) {
     if (item.campaignId !== campaignId || (item.actorId && !visibleActors.get(item.actorId))) continue;
+    const marker = suppressionId(item);
+    if (marker !== undefined && visibleSuppression.get(item.id) !== marker) continue;
     result.push(sharedInventoryItem(item, userId, canManage));
   }
   return result;
@@ -138,7 +177,7 @@ export function listedItemForUser(store: StateStore, userId: string, item: Item)
   if (item.actorId) {
     const actor = store.state.actors.find((entry) => entry.id === item.actorId && entry.campaignId === item.campaignId);
     if (!actor || !canReadActorPrivateData(store, userId, item.campaignId, actor)) return undefined;
-  }
+  } else if (!canReadSuppressedEquipment(store, userId, item)) return undefined;
   return sharedInventoryItem(item, userId, canCampaign(store, userId, item.campaignId, "campaign.update"));
 }
 
@@ -160,7 +199,8 @@ export function inventoryEventForUser(store: StateStore, userId: string, event: 
 }
 
 export function canReadItemPrivateData(store: StateStore, userId: string, campaignId: string, item: Item): boolean {
-  return item.campaignId === campaignId && (!item.actorId || canReadActorPrivateDataById(store, userId, campaignId, item.actorId));
+  if (item.campaignId !== campaignId) return false;
+  return item.actorId ? canReadActorPrivateDataById(store, userId, campaignId, item.actorId) : canReadSuppressedEquipment(store, userId, item);
 }
 
 export function canReadItemPrivateDataById(store: StateStore, userId: string, campaignId: string, itemId: string): boolean {
@@ -170,7 +210,9 @@ export function canReadItemPrivateDataById(store: StateStore, userId: string, ca
 
 export function itemPayloadForUser(store: StateStore, userId: string, item: Item, actorIds: Array<string | undefined> = [item.actorId]): Item & { redacted?: true } {
   const hiddenActor = actorIds.filter((actorId): actorId is string => typeof actorId === "string").some((actorId) => !canReadActorPrivateDataById(store, userId, item.campaignId, actorId));
-  if (!hiddenActor) return sharedInventoryItem(item, userId, canCampaign(store, userId, item.campaignId, "campaign.update"));
+  if (!hiddenActor && canReadSuppressedEquipment(store, userId, item)) {
+    return sharedInventoryItem(item, userId, canCampaign(store, userId, item.campaignId, "campaign.update"));
+  }
   return { ...item, name: "Redacted item", type: "redacted", data: {}, redacted: true };
 }
 

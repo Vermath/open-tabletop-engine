@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { createTimestamped, makeArchive, type Actor, type DndControlledCreatureActionHandoff, type DndControlledCreatureCreateRequest, type DndControlledCreaturePreview, type DndControlledCreatureRevisionSet, type Item, type UserSession } from "@open-tabletop/core";
+import { createEvent, createTimestamped, makeArchive, type Actor, type DndControlledCreatureActionHandoff, type DndControlledCreatureCreateRequest, type DndControlledCreaturePreview, type DndControlledCreatureRevisionSet, type Item, type UserSession } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./fixtures/legacy-build-app.js";
+import { inventoryEventForUser } from "./campaign-record-access.js";
 import { MemoryStateStore } from "./store.js";
 
 const headers = { "x-user-id": "usr_demo_gm" };
@@ -124,6 +125,27 @@ async function preview(app: Awaited<ReturnType<typeof buildApp>>, request: DndCo
   const response = await app.inject({ method: "POST", url: `${base}/preview`, headers, payload: request });
   expect(response.statusCode).toBe(200);
   return response.json() as DndControlledCreaturePreview;
+}
+
+function transformationFixture() {
+  const store = new MemoryStateStore();
+  const source = addDndSource(store, "feature");
+  const target = createTimestamped("act", { id: "act_transform_target", campaignId: "camp_demo", systemId: "dnd-5e-srd", ownerUserId: "usr_demo_gm", type: "character", name: "Original Hero", data: { hp: { current: 7, max: 20 }, rulesVersion: "SRD 5.2.1", homebrewField: { preserved: true } }, permissions: {} }) satisfies Actor;
+  const equipment = createTimestamped("itm", { id: "itm_transform_gear", campaignId: "camp_demo", systemId: "dnd-5e-srd", actorId: target.id, type: "equipment", name: "Homebrew Gear", data: { homebrew: true } }) satisfies Item;
+  store.state.actors.push(target);
+  store.state.items.push(equipment);
+  const transformRequest: DndControlledCreatureCreateRequest = {
+    ...requestFor(source),
+    kind: "transformation",
+    sceneId: undefined,
+    targetActorId: target.id,
+    token: undefined,
+    actor: { name: "Reviewed Form", type: "transformed", data: { hp: { current: 30, max: 30 }, rulesVersion: "SRD 5.2.1" } },
+    duration: { mode: "until_dismissed" },
+    concentration: undefined,
+    transformation: { hpCarryover: "preserve", equipmentCarryover: "suppress" },
+  };
+  return { store, source, target, equipment, transformRequest };
 }
 
 describe("D&D controlled-creature API", () => {
@@ -444,26 +466,89 @@ describe("D&D controlled-creature API", () => {
     }
   });
 
+  it("keeps the original sheet and suppressed gear private when a transformation has a different controller", async () => {
+    const { store, target, equipment, transformRequest } = transformationFixture();
+    const controller = { "x-user-id": "usr_demo_player" };
+    const playerId = controller["x-user-id"];
+    transformRequest.controllerUserId = playerId;
+    const app = await buildApp({ store });
+    const sheet = () => store.state.actors.find((actor) => actor.id === target.id)!;
+    const entry = async (viewer = controller) => {
+      const listed = await app.inject({ method: "GET", url: base, headers: viewer });
+      expect(listed.statusCode, listed.body).toBe(200);
+      return listed.json().records.find((candidate: { actor: Actor }) => candidate.actor.id === target.id);
+    };
+    const command = (key: string, expectedUpdatedAt: DndControlledCreatureRevisionSet) => app.inject({
+      method: "POST", url: `${base}/${target.id}/command`,
+      headers: { ...controller, "idempotency-key": key }, payload: { note: "Move", expectedUpdatedAt },
+    });
+    const gear = (viewer = controller) => app.inject({ method: "GET", url: `/api/v1/items/${equipment.id}`, headers: viewer });
+
+    try {
+      const initial = await preview(app, transformRequest);
+      const transformed = await app.inject({
+        method: "POST", url: base, headers: { ...headers, "idempotency-key": "delegated-form" },
+        payload: { request: transformRequest, previewToken: initial.previewToken, expectedUpdatedAt: initial.requiredRevisions },
+      });
+      expect(transformed.statusCode, transformed.body).toBe(200);
+      expect((await entry(headers)).record.transformation.snapshot.actor.data.homebrewField).toEqual({ preserved: true });
+      expect((await gear(headers)).json()).toMatchObject({ id: equipment.id, name: equipment.name });
+
+      const delegated = await entry();
+      expect(delegated.actor).toMatchObject({ id: target.id, redacted: true });
+      expect(delegated.record).toMatchObject({ controllerUserId: playerId, kind: "transformation", status: "active" });
+      expect(delegated.record).not.toHaveProperty("transformation");
+      expect((await gear()).statusCode).toBe(404);
+      for (const suffix of ["items", "snapshot", "dnd/inventory", "search?q=Homebrew%20Gear"]) {
+        const result = await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/" + suffix, headers: controller });
+        expect(result.statusCode, suffix).toBe(200);
+        expect(result.body, suffix).not.toContain(equipment.name);
+      }
+      const suppressed = store.state.items.find((item) => item.id === equipment.id)!;
+      const event = createEvent({ campaignId: target.campaignId, type: "item.updated", targetId: equipment.id, payload: suppressed });
+      expect(inventoryEventForUser(store, playerId, event)).toBeUndefined();
+      const publicCommand = await command("delegated-command", delegated.requiredRevisions);
+      expect(publicCommand.statusCode, publicCommand.body).toBe(200);
+      expect(publicCommand.body).not.toContain("homebrewField");
+      expect(publicCommand.json().records[0]).not.toHaveProperty("transformation");
+
+      sheet().permissions[playerId] = ["actor.readPrivate"];
+      const shared = await entry();
+      expect(shared.record.transformation.snapshot.items[0].data).toEqual({ homebrew: true });
+      expect((await gear()).json()).toMatchObject({ id: equipment.id, name: equipment.name });
+      expect(inventoryEventForUser(store, playerId, event)?.payload).toMatchObject({ id: equipment.id });
+      const privateCommand = await command("shared-command", shared.requiredRevisions);
+      expect(privateCommand.statusCode).toBe(200);
+      expect(privateCommand.body).toContain("homebrewField");
+
+      delete sheet().permissions[playerId];
+      const replay = await command("shared-command", shared.requiredRevisions);
+      expect(replay.headers["idempotency-replayed"]).toBe("true");
+      expect(replay.body).not.toContain("homebrewField");
+      expect(replay.json().records[0]).not.toHaveProperty("transformation");
+      expect(replay.json().actors[0]).toMatchObject({ id: target.id, redacted: true });
+      const latest = await entry();
+      const reverted = await app.inject({
+        method: "POST", url: `${base}/${target.id}/end`,
+        headers: { ...controller, "idempotency-key": "delegated-end" },
+        payload: { reason: "dismissed", expectedUpdatedAt: latest.requiredRevisions },
+      });
+      expect(reverted.statusCode, reverted.body).toBe(200);
+      expect(reverted.json()).toMatchObject({ action: "reverted", actors: [{ id: target.id, redacted: true }] });
+      expect(reverted.body).not.toContain("homebrewField");
+      expect(sheet().data.homebrewField).toEqual({ preserved: true });
+      expect((await gear(headers)).json()).toMatchObject({ actorId: target.id, data: { homebrew: true } });
+      expect((await gear()).statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
+
   it("reverts transformation snapshots and keeps dismissed persistent companions archiveable", async () => {
-    const store = new MemoryStateStore();
-    const source = addDndSource(store, "feature");
-    const target = createTimestamped("act", { id: "act_transform_target", campaignId: "camp_demo", systemId: "dnd-5e-srd", ownerUserId: "usr_demo_gm", type: "character", name: "Original Hero", data: { hp: { current: 7, max: 20 }, rulesVersion: "SRD 5.2.1", homebrewField: { preserved: true } }, permissions: {} }) satisfies Actor;
-    const equipment = createTimestamped("itm", { id: "itm_transform_gear", campaignId: "camp_demo", systemId: "dnd-5e-srd", actorId: target.id, type: "equipment", name: "Homebrew Gear", data: { homebrew: true } }) satisfies Item;
-    store.state.actors.push(target);
-    store.state.items.push(equipment);
+    const { store, source, target, equipment, transformRequest } = transformationFixture();
     const app = await buildApp({ store });
     try {
-      const transformRequest: DndControlledCreatureCreateRequest = {
-        ...requestFor(source),
-        kind: "transformation",
-        sceneId: undefined,
-        targetActorId: target.id,
-        token: undefined,
-        actor: { name: "Reviewed Form", type: "transformed", data: { hp: { current: 30, max: 30 }, rulesVersion: "SRD 5.2.1" } },
-        duration: { mode: "until_dismissed" },
-        concentration: undefined,
-        transformation: { hpCarryover: "preserve", equipmentCarryover: "suppress" },
-      };
       const transformPreview = await preview(app, transformRequest);
       expect(transformPreview.ready).toBe(true);
       const transformed = await app.inject({ method: "POST", url: base, headers: { ...headers, "idempotency-key": "controlled-transform" }, payload: { request: transformRequest, previewToken: transformPreview.previewToken, expectedUpdatedAt: transformPreview.requiredRevisions } });

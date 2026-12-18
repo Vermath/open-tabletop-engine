@@ -13,7 +13,7 @@ import {
   dnd5eSrdCommitInputMessage,
   dnd5eSrdResolutionWithConcentrationCleanups
 } from "./actor-action-resolution.js";
-import { registerControlledCreatureRoutes } from "./controlled-creature-routes.js";
+import { controlledCreatureMutationPayload, registerControlledCreatureRoutes } from "./controlled-creature-routes.js";
 import { createPreparedPreviewReader } from "./prepared-preview.js";
 import { type SystemActorRollBody, type FairActionRollResult, type VerifiedActorRoll, verifyPreparedActorRoll, reviewedRollConflict, sameReviewedRolls } from "./prepared-actor-roll.js";
 import { registerCharacterReviewRoutes } from "./character-review-routes.js";
@@ -17595,11 +17595,20 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     // a token, template or other map feature referenced by the receipt.
     const sceneData = record.contentType?.includes("json") &&
       /"(?:annotations|annotationHistory|coverOverrides|mapPins|playerAccess|walls|foregroundTiles|soundZones|levels)"\s*:/.test(record.responseBody);
+    const creatureData = record.contentType?.includes("json") && request.routeOptions.url?.includes("/controlled-creatures");
+    let responseBody: unknown = record.responseBody;
+    if (record.userId && (sceneData || creatureData)) {
+      const parsed = JSON.parse(record.responseBody);
+      responseBody = creatureData && Array.isArray(parsed?.actors) && Array.isArray(parsed?.records)
+        ? controlledCreatureMutationPayload(store, record.userId, parsed)
+        : parsed;
+      if (sceneData) responseBody = projectSceneResponseForUser(store, record.userId, responseBody);
+    }
     reply
       .code(record.statusCode)
       .header("Idempotency-Replayed", "true")
       .type(record.contentType ?? "application/json")
-      .send(sceneData && record.userId ? projectSceneResponseForUser(store, record.userId, JSON.parse(record.responseBody)) : record.responseBody);
+      .send(responseBody);
     return true;
   };
 

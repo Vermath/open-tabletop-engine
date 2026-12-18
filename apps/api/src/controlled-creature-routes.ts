@@ -1,6 +1,13 @@
 import { reviewedRollConflict } from "./prepared-actor-roll.js";
 import { broadcastActorUpdated } from "./campaign-record-write.js";
-import { canCampaign, canReadActorPrivateData, canUpdateActorForUser, actorPayloadForUser } from "./campaign-record-access.js";
+import {
+  canCampaign,
+  canReadActorPrivateData,
+  canReadActorPrivateDataById,
+  canUpdateActorForUser,
+  actorPayloadForUser,
+  redactedActorPayload,
+} from "./campaign-record-access.js";
 import { isRecord, opaqueHeaderText } from "./route-input.js";
 import { badRequest, forbidden, notFound, conflict } from "./route-errors.js";
 import { appendServerAuditLog, type ServerAuditLogInput } from "./server-audit.js";
@@ -100,7 +107,7 @@ export function registerControlledCreatureRoutes(app: FastifyInstance, dependenc
         )
         .map(({ actor, record }) => ({
           actor: actorPayloadForUser(store, userId, actor),
-          record,
+          record: creatureRecordForUser(store, userId, record),
           requiredRevisions: controlledCreatureLifecycleRevisions(store.state, actor),
         })),
     };
@@ -518,12 +525,25 @@ function controlledCreatureStaleWrite(reply: FastifyReply, mismatch: ControlledC
     });
 }
 
-function controlledCreatureMutationPayload(
+function creatureRecordForUser(store: StateStore, userId: string, record: DndControlledCreatureRecord): DndControlledCreatureRecord {
+  if (!record.transformation || canReadActorPrivateDataById(store, userId, record.campaignId, record.linkedActorId)) return record;
+  const { transformation: _privateSnapshot, ...publicRecord } = record;
+  return publicRecord;
+}
+
+/** Resolve sheet access from current state, including when a command returns its stored receipt. */
+export function controlledCreatureMutationPayload(
   store: StateStore,
   userId: string,
   result: DndControlledCreatureMutationResult,
 ): DndControlledCreatureMutationResult {
-  return { ...result, actors: result.actors.map((actor) => actorPayloadForUser(store, userId, actor)) };
+  return {
+    ...result,
+    records: result.records.map((record) => creatureRecordForUser(store, userId, record)),
+    actors: result.actors.map((actor) =>
+      canReadActorPrivateDataById(store, userId, actor.campaignId, actor.id) ? actor : redactedActorPayload(actor),
+    ),
+  };
 }
 
 function mergeControlledCreatureMutationResults(
