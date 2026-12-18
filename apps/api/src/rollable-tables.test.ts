@@ -56,14 +56,22 @@ describe("campaign rollable tables", () => {
       expect((await app.inject({ method: "GET", url: collection, headers: player })).json()).toEqual([]);
       expect((await draw("player-hidden", "gm_only", player)).statusCode).toBe(404);
       expect((await draw("public-hidden", "public")).statusCode).toBe(400);
+      const rollsBefore = store.state.rolls.length;
       const responses = await Promise.all([draw("private-draw", "gm_only"), draw("private-draw", "gm_only")]);
       for (const response of responses) expect(response.statusCode, response.body).toBe(200);
       const privateResult = responses[0]!.json<ChatMessage>();
       expect(responses[1]!.json()).toEqual(privateResult);
-      expect(privateResult).toMatchObject({ rollableTableId: table.id, body: "Treasury: Silver crown", visibility: "gm_only" });
+      expect(privateResult).toMatchObject({ type: "system", rollableTableId: table.id, body: "Treasury: Silver crown", visibility: "gm_only" });
+      expect(privateResult.tableDraws).toEqual([
+        { tableId: table.id, tableUpdatedAt: table.updatedAt, entryIndex: 0, ticket: expect.any(Number), ticketCount: 7 },
+      ]);
+      expect([1, 2, 3, 4, 5, 6, 7]).toContain(privateResult.tableDraws![0]!.ticket);
+      expect(privateResult.rollId).toBeUndefined();
+      expect(store.state.rolls).toHaveLength(rollsBefore);
       const snapshot = await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/snapshot", headers: player });
       expect(snapshot.json().rollableTables).toEqual([]);
       expect(snapshot.body).not.toContain(privateResult.body);
+      expect(snapshot.body).not.toContain(table.id);
 
       await app.close();
       store.close();
@@ -96,6 +104,8 @@ describe("campaign rollable tables", () => {
       expect((await draw("player-private", "gm_only", player)).statusCode).toBe(403);
       const publicDraw = await draw("player-public", "public", player);
       expect(publicDraw.statusCode, publicDraw.body).toBe(200);
+      expect(publicDraw.json<ChatMessage>().tableDraws?.[0]?.tableUpdatedAt).toBe(edit.json<RollableTable>().updatedAt);
+      expect((await draw("private-draw", "gm_only")).json()).toEqual(privateResult);
       expect((await draw("player-public", "gm_only", player)).statusCode).toBe(409);
       const visible = (await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/snapshot", headers: player })).json();
       expect(visible.rollableTables).toEqual([edit.json()]);
