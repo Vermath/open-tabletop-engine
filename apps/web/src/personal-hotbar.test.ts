@@ -1,10 +1,80 @@
-import type { Actor, PermissionName, Token } from "@open-tabletop/core";
+import type { Actor, Item, PermissionName, Token } from "@open-tabletop/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { canUseHotbarActor, hotbarAttackTarget, hotbarStoragePrefix, readHotbar, validHotbarFormula } from "./personal-hotbar-state.js";
+import {
+  activeHotbarPage, canOpenHotbarActor, canUseHotbarActor, hotbarAttackTarget, hotbarItems, hotbarPagePrefix, hotbarShortcut,
+  hotbarStoragePrefix, hotbarTokens, readHotbar, saveHotbarPage, validHotbarFormula, writeHotbar,
+} from "./personal-hotbar-state.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("personal hotbar", () => {
+  it("preserves legacy slots on Play, isolates other pages and persists only references", () => {
+    const values = new Map<string, string>();
+    const tabs = new Map<string, string>();
+    const storage = (map: Map<string, string>) => ({
+      getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => map.set(key, value),
+      removeItem: (key: string) => map.delete(key),
+    });
+    vi.stubGlobal("window", { localStorage: storage(values), sessionStorage: storage(tabs), dispatchEvent: vi.fn() });
+    const prefix = hotbarStoragePrefix("api", "player", "campaign");
+    const combat = hotbarPagePrefix(prefix, "Combat"), social = hotbarPagePrefix(prefix, "Social");
+    expect(activeHotbarPage(prefix)).toBe("Play");
+    expect(hotbarPagePrefix(prefix, "Play")).toBe(prefix);
+    const sheet = { kind: "sheet", actorId: "hero", name: "Private hero" } as const;
+    const item = { kind: "item", actorId: "hero", itemId: "vial", name: "Private potion" } as const;
+    const draft = { kind: "chat", draft: "gm", command: "Confidential GM note" } as const;
+    writeHotbar(prefix, 0, sheet);
+    writeHotbar(combat, 0, item);
+    writeHotbar(social, 0, draft);
+    expect(readHotbar(prefix)[0]).toEqual({ kind: "sheet", actorId: "hero" });
+    expect(readHotbar(combat)[0]).toEqual({ kind: "item", actorId: "hero", itemId: "vial" });
+    expect(readHotbar(social)[0]).toEqual({ kind: "chat", draft: "gm" });
+    expect([...values.values()].join(" ")).not.toMatch(/Private|Confidential/);
+    saveHotbarPage(prefix, "Combat");
+    expect(activeHotbarPage(prefix)).toBe("Combat");
+    expect(activeHotbarPage(hotbarStoragePrefix("api", "other", "campaign"))).toBe("Play");
+    tabs.clear();
+    expect(activeHotbarPage(prefix)).toBe("Play");
+    writeHotbar(combat, 0);
+    expect(readHotbar(combat)[0]).toBeUndefined();
+    expect(readHotbar(prefix)[0]?.kind).toBe("sheet");
+    values.set(combat + 1, '{"kind":"chat","draft":"roll","command":"/r 1d20"}');
+    expect(readHotbar(combat)[1]).toBeUndefined();
+  });
+
+  it("separates page keys from slots and yields while composing or reviewing a dialog", () => {
+    class Input { closest() { return true; } }
+    const query = vi.fn().mockReturnValue(null);
+    vi.stubGlobal("Element", Input);
+    vi.stubGlobal("document", { querySelector: query });
+    const press = (options: object = {}) => hotbarShortcut({ key: "2", code: "Digit2", composedPath: () => [], ...options } as unknown as KeyboardEvent);
+    expect(press()).toEqual({ slot: 1 });
+    expect(press({ key: "@", shiftKey: true })).toEqual({ page: "Combat" });
+    expect(press({ key: "#", code: "Digit3", shiftKey: true })).toEqual({ page: "Social" });
+    for (const blocked of [{ repeat: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true },
+      { defaultPrevented: true }, { shiftKey: true, code: "Digit6" }, { composedPath: () => [new Input()] }]) {
+      expect(press(blocked)).toBeUndefined();
+    }
+    query.mockReturnValue({});
+    expect(press()).toBeUndefined();
+    expect(press({ shiftKey: true })).toBeUndefined();
+  });
+
+  it("allows navigation without dice rights and filters changed ownership, systems, campaigns and scenes", () => {
+    const actor = { id: "hero", ownerUserId: "player", campaignId: "campaign", systemId: "system", permissions: {} } as Actor;
+    const item = { ...actor, id: "kit", actorId: actor.id } as unknown as Item;
+    const permissions: PermissionName[] = ["actor.read", "actor.updateOwned", "token.read", "scene.read", "token.move"];
+    expect(canOpenHotbarActor(actor, "player", permissions)).toBe(true);
+    expect(canUseHotbarActor(actor, "player", permissions)).toBe(false);
+    expect(canOpenHotbarActor({ ...actor, ownerUserId: "other" }, "player", permissions)).toBeFalsy();
+    expect(hotbarItems(actor, [item, { ...item, actorId: "other" }, { ...item, campaignId: "elsewhere" },
+      { ...item, systemId: "other" }])).toEqual([item]);
+    const token = { id: "piece", actorId: actor.id, sceneId: "map" } as Token;
+    expect(hotbarTokens("map", [token, { ...token, actorId: undefined }, { ...token, sceneId: "secret" }], [actor], "player", permissions)).toEqual([token]);
+    expect(hotbarTokens("map", [token], [], "player", permissions)).toEqual([]);
+    expect(hotbarTokens("map", [token], [actor], "player", ["scene.read", "token.read"])).toEqual([]);
+  });
+
   it("restores only this server, player and campaign, keeping valid slots when a slot is damaged", () => {
     const values = new Map<string, string>();
     vi.stubGlobal("window", { localStorage: { getItem: (key: string) => values.get(key) ?? null } });

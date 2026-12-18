@@ -1500,7 +1500,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setStatus, setRollStatusAfterDiceReveal,
     refresh: refreshTable,
   });
-  const { rail: chatActions, rollDice, resetComposer, exportChatHistory } = useTableChat({
+  const { rail: chatActions, rollDice, resetComposer, exportChatHistory, beginChatDraft } = useTableChat({
     campaignId, currentUserId, messages: snapshot.chat, diceFormula, diceVisibility, requests,
     snapshotRef, setSnapshot, outbox, macroDesk, refreshTable, invalidateInFlightRefreshes,
     demo: blankCanvasDemoOpen ? { sceneId: selectedScene?.id, nextId: nextBlankCanvasDemoId } : undefined,
@@ -4140,7 +4140,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               {workspaceMode === "live" && !sceneWorkspaceHidden && !playerPreview.open && !blankCanvasDemoOpen && selectedScene?.campaignId === campaignId && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId &&
                 <PersonalHotbar key={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} storagePrefix={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} campaignId={campaignId} userId={currentUserId}
                   actors={snapshot.actors} selectedActorId={selectedActor?.id} sceneId={selectedScene.id} tokens={snapshot.tokens} selectedTokenId={selectedToken?.id} items={snapshot.items} permissions={currentMember.permissions} savedFormulas={savedDiceFormulas} tables={snapshot.rollableTables ?? []} onDrawTable={(tableId, visibility) => mutateRollableTable({ kind: "draw", tableId, visibility })}
-                  macroTools={macroDesk.controls}
+                  macroTools={macroDesk.controls} onOpenActor={selectActor} onSelectToken={selectSingleToken}
+                  onDraftChat={(mode) => { if (!liveLayout.docked) selectInspectorTab("chat"); beginChatDraft(mode); }}
                   onDiceRoll={rollDice} onActorRoll={commitActorAction} onError={reportError} onDeclarativeRoll={(sheet, rollId) => runWorkspaceBoundAction(
                     (request) => rollDeclarativeActor(prepareDeclarativeRoll(request.campaignId, sheet, rollId, crypto.randomUUID()), request.controller.signal),
                     (result) => { applyActorToSnapshot(result.actor); setStatus(`${result.quickRoll.label}: ${result.roll.total}`); })} />}

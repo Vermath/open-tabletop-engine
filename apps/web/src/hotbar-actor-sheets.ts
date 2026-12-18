@@ -6,6 +6,14 @@ import type { ActorSheetQuickRoll } from "./actor-sheet-data.js";
 export type HotbarSheet = DeclarativeActorSheet | { kind?: undefined; quickRolls: ActorSheetQuickRoll[] };
 type SheetResult = { revision: string; sheet?: HotbarSheet; error?: string };
 
+export function hotbarRolls(actor: Actor, sheet: HotbarSheet | undefined, canWriteChat: boolean) {
+  if (sheet?.kind === "declarative-v1") {
+    return canWriteChat && sheet.actorUpdatedAt === actor.updatedAt && sheet.system.systemId === actor.systemId && sheet.actorId === actor.id
+      ? sheet.quickRolls.filter((roll) => roll.available) : [];
+  }
+  return sheet?.quickRolls ?? [];
+}
+
 /** Only request the actors needed for assigned slots and the open picker. */
 export function useHotbarSheets(actors: Actor[], items: Item[], requestedIds: Set<string>) {
   const requests = actors.filter((actor) => requestedIds.has(actor.id)).map((actor) => ({

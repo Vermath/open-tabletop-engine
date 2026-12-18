@@ -234,5 +234,22 @@ export function useTableChat(options: TableChatOptions) {
     }
   } satisfies Partial<ChatRailProps>;
 
-  return { rail, rollDice, exportChatHistory, resetComposer: () => setDraft(empty) };
+  function beginChatDraft(mode: "gm" | "emote") {
+    requireCampaign();
+    if (command || replyId) {
+      setStatus("Finish your current message or reply before starting a new draft.");
+      return;
+    }
+    const prefix = mode === "gm" ? "/gm " : "/me ";
+    setDraft((value) => sameSeat(value) && (value.command || value.replyId) ? value : { ...empty, command: prefix });
+    window.requestAnimationFrame(() => {
+      if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+      const box = document.querySelector<HTMLTextAreaElement>(".chat-composer-row textarea:not([inert] *)");
+      if (box?.value !== prefix) return;
+      box.focus();
+      box.setSelectionRange(prefix.length, prefix.length);
+    });
+  }
+
+  return { rail, rollDice, exportChatHistory, beginChatDraft, resetComposer: () => setDraft(empty) };
 }

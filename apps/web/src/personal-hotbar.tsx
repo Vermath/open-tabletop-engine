@@ -1,14 +1,22 @@
 import type { Actor, DeclarativeActorSheet, Item, PermissionName, RollableTable, Token } from "@open-tabletop/core";
-import { Pencil, Plus, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { actorActionOptions } from "./actor-sheet-data.js";
+import { Backpack, BookOpen, MessageCircle, Pencil, Plus, Scan } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { actorActionOptions, itemDisplayLabel } from "./actor-sheet-data.js";
 import { actorActionTargetLabel, scopedActorActionTargetIds } from "./action-preview-state.js";
-import { useHotbarSheets } from "./hotbar-actor-sheets.js";
+import { hotbarRolls, useHotbarSheets } from "./hotbar-actor-sheets.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
-import { canUseHotbarActor, hotbarAttackTarget, hotbarChange, hotbarKeyIndex, readHotbar, validHotbarFormula, writeHotbar, type HotbarPin } from "./personal-hotbar-state.js";
-import { macroPin, privateMacro, type MacroControls } from "./dice-macro-state.js";
+import {
+  activeHotbarPage, canOpenHotbarActor, hotbarAttackTarget, hotbarChange, hotbarItems, hotbarPagePrefix, hotbarPages,
+  hotbarShortcut, hotbarTokens, readHotbar, saveHotbarPage, writeHotbar, type HotbarPage, type HotbarPin,
+} from "./personal-hotbar-state.js";
+import { HotbarItemCard, hotbarItemRolls } from "./personal-hotbar-item.js";
+import { privateMacro, type MacroControls } from "./dice-macro-state.js";
 import type { ActorActionCommitOptions } from "./workspace-types.js";
 import "./personal-hotbar.css";
+
+const HotbarEditor = lazy(() => import("./personal-hotbar-editor.js"));
+type ItemPin = Extract<HotbarPin, { kind: "item" }>;
+type ActorPin = Extract<HotbarPin, { kind: "actor" }> & { itemId?: string };
 
 interface Props {
   storagePrefix: string;
@@ -28,69 +36,44 @@ interface Props {
   onActorRoll(rollId: string, options: ActorActionCommitOptions, actor: Actor): Promise<void>;
   onDeclarativeRoll(sheet: DeclarativeActorSheet, rollId: string): Promise<void>;
   onDiceRoll(formula: string): Promise<void>;
+  onOpenActor(id: string): void;
+  onSelectToken(id: string): void;
+  onDraftChat(draft: "gm" | "emote"): void;
   onError(error: unknown): void;
 }
 
 export function PersonalHotbar(props: Props) {
-  const [pins, setPins] = useState(() => readHotbar(props.storagePrefix));
+  const [page, setPage] = useState(() => activeHotbarPage(props.storagePrefix));
+  const prefix = hotbarPagePrefix(props.storagePrefix, page);
+  const [pins, setPins] = useState(() => readHotbar(prefix));
   const [editIndex, setEditIndex] = useState<number>();
-  const [source, setSource] = useState<HotbarPin["kind"] | "personal">("actor");
-  const [actorId, setActorId] = useState("");
-  const [rollId, setRollId] = useState("");
-  const [formula, setFormula] = useState("");
-  const [tableId, setTableId] = useState("");
-  const [drawAudience, setDrawAudience] = useState<RollableTable["visibility"]>("public");
-  const [macroId, setMacroId] = useState("");
+  const [itemRequest, showItem] = useState<ItemPin>();
+  const [targetRequest, setTargetRequest] = useState<{ pin: ActorPin; sceneId: string }>();
   const [busy, setBusy] = useState(false);
-  const [targetRequest, setTargetRequest] = useState<{ pin: Extract<HotbarPin, { kind: "actor" }>; sceneId: string }>();
   const pending = useRef(false);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-  const dialog = useModalAccessibility<HTMLDivElement>(() => setEditIndex(undefined), { enabled: editIndex !== undefined });
   const canRoll = props.permissions.includes("dice.roll");
-  const actors = props.actors.filter((actor) => actor.campaignId === props.campaignId && canUseHotbarActor(actor, props.userId, props.permissions));
-  const macros = (props.macroTools?.entries ?? []).filter((macro) => canRoll && macro.scope === (source === "personal" ? "device" : "campaign"));
+  const canWriteChat = props.permissions.includes("chat.write");
+  const canDraft = canWriteChat && props.permissions.includes("chat.read");
   const canManage = props.permissions.includes("campaign.update");
-  const tables = props.tables.filter((table) => canRoll && props.permissions.includes("chat.write") && table.campaignId === props.campaignId && (table.visibility === "public" || canManage));
-  const pickedTable = tables.find((table) => table.id === tableId) ?? tables[0];
-  const requestedActors = new Set(pins.flatMap((pin) => pin?.kind === "actor" ? [pin.actorId] : []));
-  const pickingActor = actors.find((actor) => actor.id === actorId) ?? actors[0];
-  if (editIndex !== undefined && source === "actor" && pickingActor) requestedActors.add(pickingActor.id);
-  const sheets = useHotbarSheets(actors, props.items, requestedActors);
+  const actors = props.actors.filter((actor) => actor.campaignId === props.campaignId && canOpenHotbarActor(actor, props.userId, props.permissions));
+  const tokens = hotbarTokens(props.sceneId, props.tokens, props.actors, props.userId, props.permissions);
+  const tables = props.tables.filter((table) => canRoll && canWriteChat && table.campaignId === props.campaignId && (table.visibility === "public" || canManage));
+  const requested = new Set(pins.flatMap((pin) => pin?.kind === "actor" ? [pin.actorId] : []));
+  if (itemRequest) requested.add(itemRequest.actorId);
+  if (targetRequest) requested.add(targetRequest.pin.actorId);
+  const sheets = useHotbarSheets(canRoll ? actors : [], props.items, requested);
 
-  function rollsFor(actor: Actor) {
-    const sheet = sheets.resultFor(actor.id)?.sheet;
-    if (sheet?.kind === "declarative-v1") {
-      return props.permissions.includes("chat.write") && sheet.actorUpdatedAt === actor.updatedAt && sheet.system.systemId === actor.systemId && sheet.actorId === actor.id
-        ? sheet.quickRolls.filter((roll) => roll.available) : [];
-    }
-    return sheet?.quickRolls ?? [];
+  function changePage(next: HotbarPage) {
+    if (pending.current || next === page) return;
+    saveHotbarPage(props.storagePrefix, next);
+    setPins(readHotbar(hotbarPagePrefix(props.storagePrefix, next)));
+    setPage(next);
+    buttons.current[0]?.parentElement?.scrollTo({ left: 0 });
   }
-  const rolls = pickingActor ? rollsFor(pickingActor) : [];
-  const pickedRoll = rolls.find((roll) => roll.id === rollId) ?? rolls[0];
-  const pickedMacro = macros.find((macro) => macro.id === macroId) ?? macros[0];
-  function draftPin(): HotbarPin | undefined {
-    if (!canRoll) return;
-    if (source === "actor" && pickingActor && pickedRoll) return { kind: "actor", actorId: pickingActor.id, rollId: pickedRoll.id };
-    if (source === "table" && pickedTable) return { kind: "table", tableId: pickedTable.id, visibility: pickedTable.visibility === "gm_only" ? "gm_only" : canManage ? drawAudience : "public" };
-    if ((source === "macro" || source === "personal") && pickedMacro) return macroPin(pickedMacro);
-    if (source === "formula" && validHotbarFormula(formula.trim())) return { kind: "formula", formula: formula.trim() };
-  }
-
-  function edit(index: number) {
-    const pin = pins[index];
-    setEditIndex(index);
-    setSource(pin?.kind === "macro" && pin.personal ? "personal" : pin?.kind ?? (actors.length ? "actor" : "formula"));
-    setActorId(pin?.kind === "actor" ? pin.actorId : props.selectedActorId ?? "");
-    setRollId(pin?.kind === "actor" ? pin.rollId : "");
-    setTableId(pin?.kind === "table" ? pin.tableId : "");
-    setDrawAudience(pin?.kind === "table" ? pin.visibility : "public");
-    setMacroId(pin?.kind === "macro" ? pin.macroId : "");
-    setFormula(pin?.kind === "formula" ? pin.formula : props.savedFormulas[0] ?? "");
-  }
-  function save(pin?: HotbarPin) {
-    if (editIndex === undefined) return;
+  function save(index: number, pin?: HotbarPin) {
     try {
-      writeHotbar(props.storagePrefix, editIndex, pin);
+      writeHotbar(prefix, index, pin);
       setEditIndex(undefined);
     } catch {
       props.onError(new Error("Your browser could not save this hotbar slot."));
@@ -98,51 +81,55 @@ export function PersonalHotbar(props: Props) {
   }
   useEffect(() => {
     function reload(event: StorageEvent) {
-      if (!event.key || event.key.startsWith(props.storagePrefix)) setPins(readHotbar(props.storagePrefix));
+      if (!event.key || event.key.startsWith(prefix)) setPins(readHotbar(prefix));
     }
     function reloadLocal(event: Event) {
-      if ((event as CustomEvent<string>).detail === props.storagePrefix) setPins(readHotbar(props.storagePrefix));
+      if ((event as CustomEvent<string>).detail === prefix) setPins(readHotbar(prefix));
     }
     window.addEventListener("storage", reload);
     window.addEventListener(hotbarChange, reloadLocal);
     return () => { window.removeEventListener("storage", reload); window.removeEventListener(hotbarChange, reloadLocal); };
-  }, [props.storagePrefix]);
+  }, [prefix]);
   useEffect(() => {
-    if (editIndex !== undefined) return;
+    if (editIndex !== undefined || busy || itemRequest || targetRequest) return;
     function activateKey(event: KeyboardEvent) {
-      const index = hotbarKeyIndex(event);
-      const button = index === undefined ? undefined : buttons.current[index];
+      const shortcut = hotbarShortcut(event);
+      if (!shortcut || !buttons.current[0]?.getClientRects().length) return;
+      if (shortcut.page) {
+        event.preventDefault();
+        changePage(shortcut.page);
+        return;
+      }
+      const button = buttons.current[shortcut.slot];
       if (!button || button.disabled || !button.hasAttribute("data-assigned")) return;
       event.preventDefault();
       button.click();
     }
     window.addEventListener("keydown", activateKey);
     return () => window.removeEventListener("keydown", activateKey);
-  }, [editIndex]);
+  }, [editIndex, busy, itemRequest, targetRequest, page]);
 
-  function resolve(pin: HotbarPin, chosenTarget?: string) {
+  function bagItem(pin: ItemPin) {
+    const actor = actors.find((candidate) => candidate.id === pin.actorId);
+    const item = actor && hotbarItems(actor, props.items).find((candidate) => candidate.id === pin.itemId);
+    if (actor && item) return { actor, item };
+  }
+
+  function actorAction(pin: ActorPin, chosenTarget?: string) {
     if (!canRoll) return;
-    if (pin.kind === "formula") return { label: pin.formula, run: () => props.onDiceRoll(pin.formula) };
-    if (pin.kind === "table") {
-      const table = tables.find((entry) => entry.id === pin.tableId);
-      if (!table || (table.visibility === "gm_only" && pin.visibility !== "gm_only") || (pin.visibility === "gm_only" && !canManage)) return;
-      return { label: table.name, detail: pin.visibility === "gm_only" ? "GM only" : "Public", run: () => props.onDrawTable(table.id, pin.visibility) };
-    }
-    if (pin.kind === "macro") {
-      const tools = props.macroTools;
-      const macro = tools?.entries.find((item) => item.id === pin.macroId && item.scope === (pin.personal ? "device" : "campaign"));
-      if (tools && macro) return { label: macro.name, detail: pin.privateOnly || privateMacro(macro) ? "GM only" : undefined,
-        run: () => tools.run(macro, pin.privateOnly) };
-      return;
-    }
     const actor = actors.find((candidate) => candidate.id === pin.actorId);
     if (!actor) return;
     const sheet = sheets.resultFor(actor.id)?.sheet;
-    const roll = rollsFor(actor).find((entry) => entry.id === pin.rollId);
+    const roll = hotbarRolls(actor, sheet, canWriteChat).find((entry) => entry.id === pin.rollId);
     if (!sheet || !roll) return;
+    const items = hotbarItems(actor, props.items);
+    if (pin.itemId) {
+      const item = items.find((entry) => entry.id === pin.itemId);
+      if (!item || !hotbarItemRolls(actor, item, sheet).some((row) => row.id === roll.id)) return;
+    }
     return { label: roll.label, detail: actor.name, run: async () => {
       if (sheet.kind === "declarative-v1") return props.onDeclarativeRoll(sheet, roll.id);
-      const action = actorActionOptions(actor, props.items.filter((item) => item.actorId === actor.id)).some((entry) => entry.rollId === roll.id);
+      const action = actorActionOptions(actor, items).some((entry) => entry.rollId === roll.id);
       if (!action) return props.onActorRoll(roll.id, { consumeResources: false }, actor);
       const descriptor = sheet.quickRolls.find((entry) => entry.id === roll.id)?.metadata;
       const offensive = descriptor?.effectKind === "attack" || descriptor?.effectKind === "damage" || /-(attack|damage)$/.test(roll.id);
@@ -154,73 +141,105 @@ export function PersonalHotbar(props: Props) {
           return;
         }
       }
-      return props.onActorRoll(roll.id, { targetActorId: targetActorId || undefined, consumeResources: true, oneStep: true }, actor);
+      return props.onActorRoll(roll.id, { targetActorId: targetActorId || undefined, consumeResources: true, oneStep: !pin.itemId }, actor);
     } };
   }
-  async function activate(run: () => Promise<void>) {
+
+  function resolve(pin: HotbarPin) {
+    if (pin.kind === "actor") return actorAction(pin);
+    if (pin.kind === "sheet") {
+      const actor = actors.find((candidate) => candidate.id === pin.actorId);
+      return actor && { label: actor.name, detail: "Open sheet", icon: BookOpen, run: () => props.onOpenActor(actor.id) };
+    }
+    if (pin.kind === "item") {
+      const card = bagItem(pin);
+      return card && { label: itemDisplayLabel(card.item), detail: card.actor.name, icon: Backpack, run: () => showItem(pin) };
+    }
+    if (pin.kind === "token") {
+      const token = tokens.find((candidate) => candidate.id === pin.tokenId && candidate.sceneId === pin.sceneId);
+      return token && { label: token.name, detail: "Select token", icon: Scan, run: () => {
+        props.onSelectToken(token.id);
+        const boardToken = document.querySelector<HTMLButtonElement>(`button.token[data-token-id="${CSS.escape(token.id)}"]`);
+        boardToken?.focus({ preventScroll: true });
+        boardToken?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      } };
+    }
+    if (pin.kind === "chat") {
+      if (canDraft) return { label: pin.draft === "gm" ? "Message GMs" : "Emote", detail: "Draft", icon: MessageCircle, run: () => props.onDraftChat(pin.draft) };
+      return;
+    }
+    if (!canRoll) return;
+    if (pin.kind === "formula") return { label: pin.formula, run: () => props.onDiceRoll(pin.formula) };
+    if (pin.kind === "table") {
+      const table = tables.find((entry) => entry.id === pin.tableId);
+      if (!table || (table.visibility === "gm_only" && pin.visibility !== "gm_only") || (pin.visibility === "gm_only" && !canManage)) return;
+      return { label: table.name, detail: pin.visibility === "gm_only" ? "GM only" : "Public", run: () => props.onDrawTable(table.id, pin.visibility) };
+    }
+    const tools = props.macroTools;
+    const macro = tools?.entries.find((item) => item.id === pin.macroId && item.scope === (pin.personal ? "device" : "campaign"));
+    if (tools && macro) return { label: macro.name, detail: pin.privateOnly || privateMacro(macro) ? "GM only" : undefined,
+      run: () => tools.run(macro, pin.privateOnly) };
+  }
+  async function activate(run: () => void | Promise<void>) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
     try { await run(); } catch (error) { props.onError(error); }
     finally { pending.current = false; setBusy(false); }
   }
+  const card = itemRequest && bagItem(itemRequest);
+  const cardResult = card && sheets.resultFor(card.actor.id);
   const targetPin = targetRequest?.sceneId === props.sceneId ? targetRequest.pin : undefined;
-  const targetAction = targetPin && resolve(targetPin);
+  const targetAction = targetPin && actorAction(targetPin);
+  useEffect(() => {
+    if (itemRequest && !card) showItem(undefined);
+    if (targetRequest && (!targetPin || !targetAction)) setTargetRequest(undefined);
+  }, [itemRequest, !!card, targetRequest, !!targetPin, !!targetAction]);
   return <>
     <div className="personal-hotbar" role="group" aria-label="Personal action hotbar">
-      {pins.map((pin, index) => {
-        const action = pin && resolve(pin);
-        const label = pin ? action?.label ?? "Unavailable" : "Assign";
-        const title = `Slot ${index + 1}: ${label}${action?.detail ? ` (${action.detail})` : ""}`;
-        return <button type="button" className="ghost-button" key={index} ref={(button) => { buttons.current[index] = button; }} data-assigned={pin ? true : undefined}
-          aria-label={title} title={title} aria-keyshortcuts={pin ? String(index + 1) : undefined} disabled={busy || Boolean(pin && !action)}
-          onClick={() => action ? void activate(action.run) : edit(index)}>
-          <kbd>{index + 1}</kbd>{pin ? <span>{label}</span> : <Plus size={12} aria-hidden="true" />}
-        </button>;
-      })}
-      <button className="icon-button" type="button" aria-label="Edit hotbar" title="Edit hotbar" onClick={() => edit(0)}><Pencil size={15} /></button>
+      <select aria-label="Hotbar page" aria-keyshortcuts="Shift+1 Shift+2 Shift+3" value={page} disabled={busy}
+        title="Shift+1 Play · Shift+2 Combat · Shift+3 Social" onChange={(event) => changePage(event.target.value as HotbarPage)}>
+        {hotbarPages.map((name) => <option key={name}>{name}</option>)}
+      </select>
+      <span className="sr-only" role="status">{page} hotbar. Use keys 1 through 6 for this page.</span>
+      <div className="hotbar-slots">
+        {pins.map((pin, index) => {
+          const action = pin && resolve(pin);
+          const Icon = action && "icon" in action ? action.icon : undefined;
+          const label = pin ? action?.label ?? "Unavailable" : "Assign";
+          const title = `Slot ${index + 1}: ${label}${action?.detail ? ` (${action.detail})` : ""}`;
+          return <button type="button" className="ghost-button" key={index} ref={(button) => { buttons.current[index] = button; }} data-assigned={pin ? true : undefined}
+            aria-label={title} title={title} aria-keyshortcuts={pin ? String(index + 1) : undefined} disabled={busy || Boolean(pin && !action)}
+            onClick={() => action ? void activate(action.run) : setEditIndex(index)}>
+            <kbd>{index + 1}</kbd>{Icon && <Icon size={14} aria-hidden="true" />}{pin ? <span>{label}</span> : <Plus size={12} aria-hidden="true" />}
+          </button>;
+        })}
+      </div>
+      <button className="icon-button" type="button" aria-label="Edit hotbar" title="Edit hotbar" disabled={busy} onClick={() => setEditIndex(0)}><Pencil size={15} /></button>
     </div>
+    {card && <HotbarItemCard {...card} rolls={hotbarItemRolls(card.actor, card.item, cardResult?.sheet)}
+      loading={canRoll && !cardResult} retry={cardResult?.error ? sheets.retry : undefined}
+      onSheet={() => { showItem(undefined); props.onOpenActor(card.actor.id); }} close={() => showItem(undefined)}
+      onUse={(rollId) => {
+        const action = actorAction({ kind: "actor", actorId: card.actor.id, itemId: card.item.id, rollId });
+        showItem(undefined);
+        if (action) void activate(action.run);
+      }} />}
     {targetPin && targetAction && <HotbarTargetChoice actorId={targetPin.actorId} action={targetAction.label} sceneId={props.sceneId} actors={props.actors} tokens={props.tokens}
       onCancel={() => setTargetRequest(undefined)} onChoose={(id) => {
         setTargetRequest(undefined);
-        const action = resolve(targetPin, id);
+        const action = actorAction(targetPin, id);
         if (action) void activate(action.run);
       }} />}
-    {editIndex !== undefined && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditIndex(undefined); }}>
-      <div className="modal-dialog hotbar-editor" role="dialog" aria-modal="true" aria-label="Edit hotbar" ref={dialog} tabIndex={-1}>
-        <div className="operator-heading"><h2>Edit hotbar</h2><button className="icon-button" aria-label="Close hotbar editor" onClick={() => setEditIndex(undefined)}><X size={16} /></button></div>
-        <label>Slot<select value={editIndex} onChange={(event) => edit(Number(event.target.value))}>{pins.map((_, index) => <option key={index} value={index}>{index + 1}</option>)}</select></label>
-        <label>Shortcut type<select value={source} onChange={(event) => setSource(event.target.value as typeof source)}>
-          <option value="actor">Actor action</option><option value="formula">Dice formula</option><option value="macro">Campaign dice macro</option>
-          <option value="personal">Personal macro</option><option value="table">Rollable table</option>
-        </select></label>
-        {source === "actor" && <>
-          <label>Actor<select value={pickingActor?.id ?? ""} onChange={(event) => { setActorId(event.target.value); setRollId(""); }}>{actors.map((actor) => <option key={actor.id} value={actor.id}>{actor.name}</option>)}</select></label>
-          <label>Action<select value={pickedRoll?.id ?? ""} onChange={(event) => setRollId(event.target.value)}>{rolls.map((roll) => <option key={roll.id} value={roll.id}>{roll.label}</option>)}</select></label>
-          {!actors.length && <p>No controllable actors.</p>}
-          {pickingActor && !sheets.resultFor(pickingActor.id) && <p role="status">Loading character sheet…</p>}
-          {sheets.resultFor(pickingActor?.id)?.error && <button type="button" className="ghost-button" onClick={sheets.retry}>Retry loading character sheet</button>}
-        </>}
-        {source === "formula" && <label>Dice formula<input list="hotbar-saved-formulas" value={formula} onChange={(event) => setFormula(event.target.value)} placeholder="1d20+5" />
-          <datalist id="hotbar-saved-formulas">{props.savedFormulas.map((saved) => <option key={saved} value={saved} />)}</datalist></label>}
-        {source === "table" && <>
-          <label>Rollable table<select value={pickedTable?.id ?? ""} onChange={(event) => setTableId(event.target.value)}>{tables.map((table) => <option key={table.id} value={table.id}>{table.name}</option>)}</select></label>
-          {pickedTable && <label>Draw audience<select value={pickedTable.visibility === "gm_only" ? "gm_only" : canManage ? drawAudience : "public"} onChange={(event) => setDrawAudience(event.target.value as RollableTable["visibility"])}>
-            {pickedTable.visibility === "public" && <option value="public">Public</option>}{canManage && <option value="gm_only">GM only</option>}
-          </select></label>}
-        </>}
-        {(source === "macro" || source === "personal") && <label>{source === "personal" ? "Personal macro" : "Campaign dice macro"}
-          <select value={pickedMacro?.id ?? ""} onChange={(event) => setMacroId(event.target.value)}>
-            {macros.map((macro) => <option key={macro.id} value={macro.id}>{macro.name} · {macro.formula}{privateMacro(macro) && " · GM only"}</option>)}
-          </select>{!macros.length && <span>Save a macro from Chat first.</span>}</label>}
-        <div className="button-row">
-          <button type="button" className="primary-button" disabled={!draftPin()} onClick={() => save(draftPin())}>Pin to slot {editIndex + 1}</button>
-          {pins[editIndex] && <button type="button" className="ghost-button" onClick={() => save()}>Clear slot</button>}
-        </div>
-      </div>
-    </div>}
+    {editIndex !== undefined && <Suspense fallback={<span className="sr-only" role="status">Loading shortcuts…</span>}>
+      <HotbarEditor page={page} index={editIndex} pins={pins} actors={actors} items={props.items} selectedActorId={props.selectedActorId}
+        tokens={tokens} selectedTokenId={props.selectedTokenId} savedFormulas={props.savedFormulas} tables={tables}
+        macros={props.macroTools?.entries ?? []} canManage={canManage} canRoll={canRoll} canDraft={canDraft} canWriteChat={canWriteChat}
+        save={save} close={() => setEditIndex(undefined)} />
+    </Suspense>}
   </>;
 }
+
 
 function HotbarTargetChoice(props: { actorId: string; action: string; sceneId: string; actors: Actor[]; tokens: Token[]; onCancel(): void; onChoose(id: string): void }) {
   const [target, setTarget] = useState("");

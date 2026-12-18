@@ -77,6 +77,26 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("table chat actions", () => {
+  it("starts unsent GM and emote drafts without replacing a pending message or reply", () => {
+    const t = table();
+    const frame = vi.fn();
+    vi.stubGlobal("window", { requestAnimationFrame: frame });
+    t.render().beginChatDraft("gm");
+    expect(t.render().rail.command).toBe("/gm ");
+    expect(frame).toHaveBeenCalledOnce();
+    t.draft("A note for the group");
+    t.render().beginChatDraft("gm");
+    expect(t.render().rail.command).toBe("A note for the group");
+    t.draft("", t.first);
+    t.render().beginChatDraft("emote");
+    expect(t.render().rail).toMatchObject({ command: "", replyTarget: t.first });
+    t.render().resetComposer();
+    t.render().beginChatDraft("emote");
+    expect(t.render().rail.command).toBe("/me ");
+    expect(frame).toHaveBeenCalledTimes(2);
+    expect(t.post).not.toHaveBeenCalled();
+  });
+
   it("sends tray and slash rolls through the outbox with separate retry scopes and clear-on-success drafts", async () => {
     const t = table();
     const roll = blankCanvasTableRoll({ id: "roll", campaignId: t.campaignId, userId: t.userId }, "1d20", "public", "Table roll");

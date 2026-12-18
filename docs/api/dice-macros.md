@@ -9,7 +9,7 @@ In **Chat**, choose **Macros** to review a saved roll or build one from a formul
 3. Choose **This device** for a personal shortcut. Campaign managers can choose **Campaign**, which starts at **GM only**. Choosing **Public** shares a campaign macro’s name and formula with seats that can roll.
 4. Open the macro, check your character and the values being used, enter any adjustments and inspect the exact dice and modifiers. For a leading d20, choose normal, advantage or disadvantage. Confirm the audience with **Roll for everyone** or **Roll for GM**.
 
-Pin a macro to a numbered hotbar slot for a single-key roll with a fixed expression. Sheet fields or prompts always open a review. The command palette behaves the same way. Typing `/macro Hold the bridge` in chat opens a review for an exact name. If several names match, the library opens with the search already filled. Use `/macros` to browse.
+Pin a macro to a numbered slot on the current [personal hotbar page](../dogfood/personal-hotbar.md) for a single-key roll with a fixed expression. Sheet fields or prompts always open a review. The command palette behaves the same way. Typing `/macro Hold the bridge` in chat opens a review for an exact name. If several names match, the library opens with the search already filled. Use `/macros` to browse.
 
 A character or macro edit during review requires checking the current version. Removed characters, lost control and missing numeric fields prevent the roll. **Roll again** in your own chat breakdown reviews the recorded numbers. Use the original macro to fetch current sheet values. **Replay recorded roll** checks the existing result without rolling again.
 

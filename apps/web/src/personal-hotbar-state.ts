@@ -1,16 +1,40 @@
-import type { Actor, PermissionName, Token } from "@open-tabletop/core";
+import type { Actor, Item, PermissionName, Token } from "@open-tabletop/core";
 import { parseDiceMacro, parseFormula } from "@open-tabletop/dice-engine";
 
 export const hotbarSize = 6;
 export const hotbarChange = "otte:hotbar-change";
+export const hotbarPages = ["Play", "Combat", "Social"] as const;
+export type HotbarPage = typeof hotbarPages[number];
 export type HotbarPin =
   | { kind: "actor"; actorId: string; rollId: string }
+  | { kind: "sheet"; actorId: string }
+  | { kind: "item"; actorId: string; itemId: string }
+  | { kind: "token"; tokenId: string; sceneId: string }
+  | { kind: "chat"; draft: "gm" | "emote" }
   | { kind: "formula"; formula: string }
   | { kind: "macro"; macroId: string; personal?: true; privateOnly?: true }
   | { kind: "table"; tableId: string; visibility: "gm_only" | "public" };
 
 export function hotbarStoragePrefix(apiBase: string, userId: string, campaignId: string) {
   return `otte:hotbar:${JSON.stringify([apiBase, userId, campaignId])}:`;
+}
+
+// Keep legacy slots on Play. A different tab may be running another page
+// while both tabs share the same saved shortcuts.
+export function hotbarPagePrefix(base: string, page: HotbarPage) {
+  return page === "Play" ? base : base + "page:" + page + ":";
+}
+
+export function activeHotbarPage(base: string): HotbarPage {
+  try {
+    const page = window.sessionStorage.getItem(base + "page");
+    return hotbarPages.find((label) => label === page) ?? "Play";
+  } catch { return "Play"; }
+}
+
+export function saveHotbarPage(base: string, page: HotbarPage) {
+  try { window.sessionStorage.setItem(base + "page", page); }
+  catch { /* The visible page still works without per-tab storage. */ }
 }
 
 export function validHotbarFormula(formula: string): boolean {
@@ -33,6 +57,10 @@ function readPin(value: string | null): HotbarPin | undefined {
       return { kind: "macro", macroId: pin.macroId, ...(pin.personal && { personal: true }), ...(pin.privateOnly && { privateOnly: true }) };
     }
     if (pin?.kind === "actor" && typeof pin.actorId === "string" && pin.actorId && typeof pin.rollId === "string" && pin.rollId) return { kind: "actor", actorId: pin.actorId, rollId: pin.rollId };
+    if (pin?.kind === "sheet" && typeof pin.actorId === "string" && pin.actorId) return { kind: "sheet", actorId: pin.actorId };
+    if (pin?.kind === "item" && typeof pin.actorId === "string" && pin.actorId && typeof pin.itemId === "string" && pin.itemId) return { kind: "item", actorId: pin.actorId, itemId: pin.itemId };
+    if (pin?.kind === "token" && typeof pin.tokenId === "string" && pin.tokenId && typeof pin.sceneId === "string" && pin.sceneId) return { kind: "token", tokenId: pin.tokenId, sceneId: pin.sceneId };
+    if (pin?.kind === "chat" && (pin.draft === "gm" || pin.draft === "emote")) return { kind: "chat", draft: pin.draft };
   } catch {
     // A damaged slot can be assigned again independently of the others.
   }
@@ -46,17 +74,37 @@ export function readHotbar(prefix: string): (HotbarPin | undefined)[] {
 
 export function writeHotbar(prefix: string, index: number, pin?: HotbarPin) {
   if (!Number.isInteger(index) || index < 0 || index >= hotbarSize) throw new Error("Choose a hotbar slot.");
-  if (pin) window.localStorage.setItem(prefix + index, JSON.stringify(pin));
-  else window.localStorage.removeItem(prefix + index);
+  if (pin) {
+    // Persist a reference and any public slot settings, never the source
+    // character, fetched item details or a composed message.
+    const reference = readPin(JSON.stringify(pin));
+    if (!reference) throw new Error("Choose a valid shortcut.");
+    window.localStorage.setItem(prefix + index, JSON.stringify(reference));
+  } else window.localStorage.removeItem(prefix + index);
   // Storage events only reach other tabs. A macro may also be pinned from the current tab.
   window.dispatchEvent(new CustomEvent(hotbarChange, { detail: prefix }));
 }
 
-export function canUseHotbarActor(actor: Actor, userId: string, permissions: PermissionName[]) {
+export function canOpenHotbarActor(actor: Actor, userId: string, permissions: PermissionName[]) {
   const owned = actor.ownerUserId === userId;
-  return permissions.includes("dice.roll") && permissions.includes("actor.read")
-    && (owned || permissions.includes("actor.readPrivate") || actor.permissions?.[userId]?.includes("actor.readPrivate"))
+  return permissions.includes("actor.read")
+    && (owned || permissions.includes("actor.readPrivate") || actor.permissions?.[userId]?.includes("actor.readPrivate") === true)
     && (permissions.includes("actor.update") || (owned && permissions.includes("actor.updateOwned")));
+}
+
+export function canUseHotbarActor(actor: Actor, userId: string, permissions: PermissionName[]) {
+  return permissions.includes("dice.roll") && canOpenHotbarActor(actor, userId, permissions);
+}
+
+export function hotbarTokens(sceneId: string, tokens: Token[], actors: Actor[], userId: string, permissions: PermissionName[]) {
+  if (!permissions.includes("scene.read") || !permissions.includes("token.read")) return [];
+  const owned = new Set(actors.filter((actor) => actor.ownerUserId === userId).map((actor) => actor.id));
+  return tokens.filter((token) => token.sceneId === sceneId && (permissions.includes("token.update") ||
+    (permissions.includes("token.move") && (token.ownerUserIds?.includes(userId) || !!token.actorId && owned.has(token.actorId)))));
+}
+
+export function hotbarItems(actor: Actor, items: Item[]) {
+  return items.filter((item) => item.campaignId === actor.campaignId && item.actorId === actor.id && item.systemId === actor.systemId);
 }
 
 /** The sheet permits the source and visible actors on this scene. Never infer self as an attack target. */
@@ -69,10 +117,12 @@ export function hotbarAttackTarget(userId: string, sceneId: string, tokens: Toke
   if (selected && selected !== sourceId) return selected;
 }
 
-export function hotbarKeyIndex(event: KeyboardEvent): number | undefined {
-  if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  if (event.key.length !== 1 || event.key < "1" || event.key > String(hotbarSize)) return;
+export function hotbarShortcut(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+  const key = event.shiftKey ? event.code?.replace(/^Digit/, "") : event.key;
+  if (!key || key.length !== 1 || key < "1" || key > String(event.shiftKey ? hotbarPages.length : hotbarSize)) return;
   if (event.composedPath().some((node) => node instanceof Element && node.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="spinbutton"], [role="slider"], [role="dialog"], [role="menu"]'))) return;
   if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
-  return Number(event.key) - 1;
+  const index = Number(key) - 1;
+  return event.shiftKey ? { page: hotbarPages[index]! } : { slot: index };
 }

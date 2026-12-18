@@ -8,7 +8,7 @@ import {
   findMacro, macroKey, macroPin, macroReference, macroVisibility, privateMacro,
   type MacroEntry, type MacroFields, type MacroReference, type MacroRoll, type MacroScreen, type MacroUpdate,
 } from "./dice-macro-state.js";
-import { readHotbar, writeHotbar } from "./personal-hotbar-state.js";
+import { activeHotbarPage, hotbarPagePrefix, readHotbar, writeHotbar, type HotbarPage } from "./personal-hotbar-state.js";
 import { errorMessage } from "./sheet-format.js";
 import "./dice-macro.css";
 
@@ -28,18 +28,19 @@ interface PanelProps {
   onClose(): void;
 }
 
-function PinPicker({ prefix, onChoose }: { prefix: string; onChoose(index: number): void }) {
-  const slots = readHotbar(prefix);
+function PinPicker({ prefix, onChoose }: { prefix: string; onChoose(index: number, page: HotbarPage): void }) {
+  const page = activeHotbarPage(prefix);
+  const slots = readHotbar(hotbarPagePrefix(prefix, page));
   const [replace, setReplace] = useState<number>();
   return <div className="macro-pin">
-    <p>Choose a hotbar slot. Use its number key to roll during play.</p>
+    <p>Pin to the <strong>{page}</strong> hotbar. Use its number key to roll on this page.</p>
     <div className="macro-segment" role="group" aria-label="Pin to hotbar">
       {slots.map((pin, index) => <button type="button" key={index} aria-pressed={replace === index} data-occupied={!!pin || undefined}
-        aria-label={"Slot " + (index + 1) + (pin ? " occupied" : " empty")} onClick={() => pin ? setReplace(index) : onChoose(index)}>
+        aria-label={"Slot " + (index + 1) + (pin ? " occupied" : " empty")} onClick={() => pin ? setReplace(index) : onChoose(index, page)}>
         {index + 1}{pin && <span />}
       </button>)}
     </div>
-    {replace !== undefined && <button type="button" className="ghost-button" onClick={() => onChoose(replace)}>Replace slot {replace + 1}</button>}
+    {replace !== undefined && <button type="button" className="ghost-button" onClick={() => onChoose(replace, page)}>Replace slot {replace + 1}</button>}
   </div>;
 }
 
@@ -91,11 +92,11 @@ function Library({ entries, hotbarPrefix, canManage, diceVisibility, diceFormula
               title={canEdit ? "Edit macro" : "Copy to personal macros"} onClick={() => edit(entry, !canEdit)}>
               {canEdit ? <PencilLine size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
             </button>
-            {pin === key && <PinPicker prefix={hotbarPrefix} onChoose={(index) => {
+            {pin === key && <PinPicker prefix={hotbarPrefix} onChoose={(index, page) => {
               try {
-                writeHotbar(hotbarPrefix, index, macroPin(entry));
+                writeHotbar(hotbarPagePrefix(hotbarPrefix, page), index, macroPin(entry));
                 setPin("");
-                notify("Pinned to slot " + (index + 1));
+                notify("Pinned to slot " + (index + 1) + " on " + page);
               } catch { notify("Unable to save a hotbar slot in this browser."); }
             }} />}
           </div>;
