@@ -22,6 +22,8 @@ The **Prep** shortcut can create a draft from settings you entered in this tab. 
 
 Scene Manager saves unfinished field changes under the current membership, campaign and scene. Closing a tab does not submit the form. Return to **Manage → Scenes** with that scene selected to continue. To publish an inactive map, check **Activate for players on save** again. If the settings changed elsewhere, check your edits against the current fields. **Keep my edits on the latest scene** keeps only the fields you changed. Review the resulting form and choose **Save**. **Discard** removes the local changes.
 
+If a draft shows **Unavailable background**, the scene keeps its current map. Choose an available map to keep or replace the background, or choose **No background** to remove it. You can then save your other edits with that choice.
+
 For owners and GMs, **Walls & lights** keeps a device copy of each completed edit to a wall, door, window or light. Close the editor and choose **Keep draft** to come back later, or **Discard changes** to remove your copy. Reopening the same scene after a reload restores the draft as one undo step. Only **Save map edits** changes the campaign. Assistant GMs and delegated editors work in memory.
 
 If another GM edits the map, use **Review latest** to check your changes alongside theirs. A change to the same feature, background or grid blocks merging. Close to keep the draft or choose **Load latest** to discard it. Under **Account → On this device**, clearing **Unsent drafts** also removes these drafts. A changed GM membership cannot restore an earlier seat’s copy through the editor. Local drafts may include secret doors. Use a private browser profile on shared computers.

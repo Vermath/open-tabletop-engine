@@ -14,7 +14,7 @@ import { changedSceneSettings, editSettings, sceneSettings, settingsDraftKey, st
 import { useDeviceDraft } from "./use-device-draft.js";
 import { formatNumber } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
-import { SceneBackgroundOptions, SceneSizePresets } from "./scene-manager-fields.js";
+import { resolveSceneBackground, SceneBackgroundField, SceneSizePresets } from "./scene-manager-fields.js";
 import { SceneComparisonPanel } from "./scene-comparison-panel.js";
 import type { DemoSceneInput } from "./use-scene-creation.js";
 import type { SceneLibrary } from "./use-scene-library.js";
@@ -115,19 +115,17 @@ export function useSceneEditor(options: SceneEditorOptions) {
     const draftGridSize = Number(sceneFormValue(form, "sceneEditGridSize", String(draft.gridSize)));
     const draftVisibilityMode = normalizeSceneVisibilityMode(sceneFormValue(form, "sceneEditVisibilityMode", draft.visibilityMode));
     const draftBackgroundAssetId = sceneFormValue(form, "sceneEditBackgroundAssetId", draft.backgroundAssetId);
+    const asset = resolveSceneBackground(snapshotRef.current.assets, targetScene.campaignId, draftBackgroundAssetId);
     const draftActive = sceneFormChecked(form, "sceneEditActive", draft.active);
     const draftGridOverlayVisible = sceneFormChecked(form, "sceneEditGridOverlayVisible", draft.gridOverlayVisible);
     const normalizedDraftGridSize = normalizeSceneGridSize(draftGridSize, targetScene.gridSize);
     const mapConfiguration = { backgroundAssetId: draftBackgroundAssetId || null, gridType: draftGridType, gridSize: normalizedDraftGridSize, width: Math.max(1, normalizeSceneSizeValue(draftWidth, targetScene.width)), height: Math.max(1, normalizeSceneSizeValue(draftHeight, targetScene.height)) };
-    const backgroundChanged = Boolean(draftBackgroundAssetId && draftBackgroundAssetId !== targetScene.backgroundAssetId);
     const scope = `scene-settings-map:${targetScene.id}`;
     const attempt = beginAppendMutation(scope, { sceneId: targetScene.id, assetId: draftBackgroundAssetId });
     await runWorkspaceBoundAction(
       async (request) => {
         let gridOrigin: Scene["gridOrigin"];
-        if (backgroundChanged) {
-          const asset = snapshotRef.current.assets.find((candidate) => candidate.id === draftBackgroundAssetId);
-          if (!asset) throw new Error("Reload the selected background asset before saving scene settings.");
+        if (asset && asset.id !== targetScene.backgroundAssetId) {
           const input = { scene: targetScene, tokens: snapshotRef.current.tokens, asset, canCreateScene: hasPermission("scene.create"), signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey, review: sceneMapPreparation.review };
           const preparation = await reviewSceneMapPreparation(input);
           if (preparation.choice === "cancel") return undefined;
@@ -264,6 +262,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
   function renderSceneEditor(view: SceneEditorView) {
     if (!selectedScene || !hasPermission("scene.update")) return null;
     const { snapshot, activeScene, selectedMapAsset, campaignMapAssets, annotationExpiryNow, reportError } = view;
+    const missing = Boolean(draft.backgroundAssetId && !campaignMapAssets.some(({ id }) => id === draft.backgroundAssetId));
     const selectedSceneIndex = orderedScenes.findIndex((scene) => scene.id === selectedScene.id);
     const sceneDeleteImpact = {
       tokens: snapshot.tokens.filter((token) => token.sceneId === selectedScene.id).length,
@@ -335,17 +334,8 @@ export function useSceneEditor(options: SceneEditorOptions) {
           </label>
           <SceneGridFields mode="edit" gridType={draft.gridType} gridSize={draft.gridSize} overlayVisible={draft.gridOverlayVisible} onGridTypeChange={(gridType) => updateDraft({ gridType })} onGridSizeChange={(gridSize) => updateDraft({ gridSize })} onOverlayVisibleChange={(visible) => updateDraft({ gridOverlayVisible: visible })} />
           <SceneVisibilityField mode="edit" value={draft.visibilityMode} onChange={(mode) => updateDraft({ visibilityMode: mode })} />
-          <label className="span-full">
-            <span>Background</span>
-            <select
-              aria-label="Edit scene background asset"
-              name="sceneEditBackgroundAssetId"
-              value={draft.backgroundAssetId}
-              onChange={(event) => updateDraft({ backgroundAssetId: event.target.value })}
-            >
-              <SceneBackgroundOptions campaignMapAssets={campaignMapAssets} />
-            </select>
-          </label>
+          <SceneBackgroundField mode="edit" assets={campaignMapAssets} value={draft.backgroundAssetId}
+            missing={missing} onChange={(backgroundAssetId) => updateDraft({ backgroundAssetId })} />
         </div>
         <SceneSizePresets
           mode="edit"
@@ -367,7 +357,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
         </label>
         <SceneComparisonPanel selectedScene={selectedScene} activeScene={activeScene} snapshot={snapshot} annotationExpiryNow={annotationExpiryNow} />
         <div className="button-row">
-          <button className="ghost-button" type="submit" disabled={!draft.name.trim() || changed.length > 0}>
+          <button className="ghost-button" type="submit" disabled={missing || !draft.name.trim() || changed.length > 0}>
             <Check size={16} /> Save
           </button>
           <button className="ghost-button" type="button" disabled={!sceneEditDirty} onClick={discardSceneEdits}>

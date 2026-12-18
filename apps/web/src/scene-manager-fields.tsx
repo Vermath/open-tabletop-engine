@@ -1,21 +1,42 @@
 import type { GridType, MapAsset, PermissionName, Scene } from "@open-tabletop/core";
 import { Upload } from "lucide-react";
 import { sceneSizePresets, type SceneSizePreset } from "./scene-size.js";
-import { mapAccept } from "./map-media.js";
+import { isMapBackground, mapAccept } from "./map-media.js";
 import { sceneGridFormSummary } from "./scene-grid-fields.js";
 import { errorMessage } from "./sheet-format.js";
 
-export function SceneBackgroundOptions({ campaignMapAssets }: { campaignMapAssets: MapAsset[] }) {
-  return (
-    <>
+const missingBackgroundMessage = "Choose another background or select No background.";
+
+export function resolveSceneBackground(assets: MapAsset[], campaignId: string, id: string) {
+  if (!id) return;
+  const selected = assets.find((asset) => asset.id === id && asset.campaignId === campaignId && isMapBackground(asset));
+  if (!selected) throw new Error(missingBackgroundMessage);
+  return selected;
+}
+
+/** Keep a missing choice selected so the browser never substitutes the first option. */
+export function SceneBackgroundField({ mode, assets, value, missing, onChange }: {
+  mode: "create" | "edit";
+  assets: MapAsset[];
+  value: string;
+  missing: boolean;
+  onChange(id: string): void;
+}) {
+  return <label className="span-full">
+    <span>Background</span>
+    <select aria-label={mode === "edit" ? "Edit scene background asset" : "Scene background asset"}
+      name={mode === "edit" ? "sceneEditBackgroundAssetId" : undefined}
+      value={value} onChange={(event) => onChange(event.target.value)}>
+      {missing && <option disabled value={value}>Unavailable background</option>}
       <option value="">No background</option>
-      {campaignMapAssets.map((asset) => (
+      {assets.map((asset) => (
         <option key={asset.id} value={asset.id}>
           {asset.name}{asset.video ? " · Video" : ""}
         </option>
       ))}
-    </>
-  );
+    </select>
+    {missing && <small role="alert">{missingBackgroundMessage}</small>}
+  </label>;
 }
 
 interface SceneSizePresetsProps {

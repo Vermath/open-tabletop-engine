@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
-import type { Scene } from "../../packages/core/src/types.js";
+import type { MapAsset, Scene } from "../../packages/core/src/types.js";
 import { test } from "./active-scene-fixture.js";
 import { blockNextDraftRemoval } from "./device-drafts.js";
 import { button, gm } from "./map-drawing.js";
-import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 async function edit(page: Page) {
   const manage = button(page, "Manage");
@@ -64,6 +64,71 @@ test("unsent scene changes survive closing the tab, require review over newer se
     expect(await draftExists(reopen)).toBe(false);
     expect((await read()).name).toBe(nextName);
   } finally { await reopen.close(); }
+});
+
+test("a restored draft with an unavailable background keeps the current map until the GM chooses", async ({ page, request, activeTestScene: scene }) => {
+  test.setTimeout(105_000);
+  const url = tableApi + "/scenes/" + scene.id;
+  const headers = () => ({ ...gm, "idempotency-key": randomUUID() });
+  const read = async () => (await (await request.get(url, { headers: gm })).json()) as Scene;
+  const created = new Set<MapAsset>();
+  async function upload(current: boolean) {
+    const id = randomUUID();
+    const result = await request.post(tableApi + "/campaigns/" + scene.campaignId + "/assets/upload", {
+      params: current ? { sceneId: scene.id, setAsBackground: true, expectedSceneUpdatedAt: scene.updatedAt } : {},
+      headers: { ...headers(), "content-type": "image/svg+xml", "x-asset-name": id + ".svg" },
+      data: `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect id="map-${id}" width="800" height="600" fill="#${id.slice(0, 6)}"/></svg>`,
+    });
+    expect(result.ok(), await result.text()).toBe(true);
+    const { asset, deduplicated } = await result.json() as { asset: MapAsset; deduplicated?: boolean };
+    expect(deduplicated).not.toBe(true);
+    created.add(asset);
+    return asset;
+  }
+  async function remove(asset: MapAsset) {
+    const result = await request.patch(tableApi + "/assets/" + asset.id + "/lifecycle", {
+      headers: headers(), data: { status: "deleted", expectedUpdatedAt: asset.updatedAt },
+    });
+    expect(result.ok(), await result.text()).toBe(true);
+    created.delete(asset);
+  }
+  try {
+    const current = await upload(true);
+    const replacement = await upload(false);
+    await tableSeat(page, "gm");
+    await page.locator(".scene-tab").filter({ hasText: scene.name }).click();
+    await edit(page);
+    const form = page.getByRole("form", { name: "Edit scene " + scene.name, exact: true });
+    const background = form.getByLabel("Edit scene background asset");
+    const save = button(form, "Save");
+    await expect(background).toHaveValue(current.id);
+    await background.selectOption(replacement.id);
+    await form.getByLabel("Edit scene folder").fill("Gatehouse");
+    await expect(form.getByText("Draft saved on this device.")).toBeVisible();
+    const before = await read();
+    await remove(replacement);
+    await page.reload();
+    await expectEmberTable(page);
+    await edit(page);
+    await expect(form.getByText("Draft restored from this device.")).toBeVisible();
+    await expect(background).toHaveValue(replacement.id);
+    await expect(background.locator("option:checked")).toHaveText("Unavailable background");
+    await expect(form.getByRole("alert")).toContainText("Choose another background");
+    await expect(save).toBeDisabled();
+    await form.getByLabel("Edit scene folder").press("Enter");
+    expect(await read()).toMatchObject({ updatedAt: before.updatedAt, backgroundAssetId: current.id });
+    await background.selectOption({ label: "No background" });
+    await expect(save).toBeEnabled();
+    const matches = tableRoute(url);
+    const response = page.waitForResponse((r) => matches(r.url()) && r.request().method() === "PATCH");
+    await save.click();
+    const updated = await response;
+    expect(updated.ok(), await updated.text()).toBe(true);
+    expect(updated.request().postDataJSON()).toMatchObject({ backgroundAssetId: null, folder: "Gatehouse" });
+    expect((await read()).backgroundAssetId).toBeUndefined();
+  } finally {
+    for (const asset of created) await remove(asset);
+  }
 });
 
 test("restored scene setup stays private until submitted and never restores activation", async ({ page, request, activeTestScene: scene }) => {
