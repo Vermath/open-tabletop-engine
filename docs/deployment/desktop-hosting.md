@@ -51,7 +51,7 @@ When several players share an internet connection, they also share per-IP limits
 | Campaign snapshot, call state, character claims, transfers and worlds (GET or HEAD only) | 120 |
 | All other traffic, including sign-in, invites, WebSocket connections, chat and table actions | 120 |
 
-This lets players rejoin without using their group’s remaining moves to refresh the table. Limits on simultaneous transfers, bytes, sockets and the host API still apply. Update a self-hosted Worker along with the desktop app to get these limits and preserve text WebSocket frames. The web client also reads events from older relays.
+Ordinary campaign refreshes leave room for the group’s next chat message or token move. Limits on simultaneous transfers, bytes, sockets and the host API still apply. Update a self-hosted Worker along with the desktop app to get these limits and preserve text WebSocket frames. The web client also reads events from older relays.
 
 The desktop validates the assigned public address against the configured relay origin and table slug. Browser requests for the page, assets, API and WebSocket stay under `/t/{slug}/`. The tunnel checks a supplied browser origin before translating it for the local web server. It scopes session cookies to the publication path and preserves HttpOnly and Secure protections on HTTPS. A public deployment requires HTTPS.
 
@@ -69,6 +69,7 @@ Run `pnpm e2e:desktop` with Electron and Playwright Chromium installed. On a hea
 
 - A full quit and restart verifies the same web address, personal notes and drafts, and the shared message in SQLite.
 - A local Wrangler instance handles an invitation and a phone-sized browser joins. The player reloads their notebook and sends chat. The host stops sharing at 200% zoom. The player checks the old link and exports a note and draft from the still-open table tab. No public relay is needed.
+- Five players share a single relay address with a desktop GM. They listen for the GM’s message, send chat together, save private drafts and reload all five profiles. They resume chat and check all 14 public lines on the host. The test checks for private writing in network requests, WebSocket frames and SQLite.
 
 These checks cover the development build. Verify signed installers and a real public relay separately.
 

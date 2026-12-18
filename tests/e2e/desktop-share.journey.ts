@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { createOwner, launchDesktop, startLocalRelay, watchForNote } from "./desktop-fixtures.js";
+import { createOwner, invitePlayers, joinDesktopTable, launchDesktop, sendChat, startLocalRelay, watchForNote } from "./desktop-fixtures.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expectCurrentCampaign } from "./table-seats.js";
 
@@ -40,15 +40,7 @@ test("a player joins the desktop relay, recovers a private note and sees shared 
       await host.getByRole("button", { name: "Live Table", exact: true }).click();
       await expect(share).toBeVisible();
       await expect(copy).toBeDisabled();
-      await host.getByRole("button", { name: "Manage", exact: true }).click();
-      const people = host.getByRole("region", { name: "Manage workspace panel" });
-      await people.getByRole("button", { name: /^People\b/ }).click();
-      await people.getByRole("textbox", { name: "Invite email", exact: true }).fill(email);
-      await people.getByRole("combobox", { name: "Invite role" }).selectOption("player");
-      await people.getByRole("button", { name: "Invite", exact: true }).click();
-      await expect(people.getByRole("textbox", { name: "Invite token", exact: true })).toHaveValue(/^oti_/);
-      await people.getByRole("button", { name: "Close", exact: true }).click();
-      await host.getByRole("button", { name: "Live Table", exact: true }).click();
+      await invitePlayers(host, [email]);
       await selectInspectorPanel(host, "Chat");
 
       await window.evaluate((win) => win.setContentSize(1024, 768));
@@ -67,12 +59,7 @@ test("a player joins the desktop relay, recovers a private note and sees shared 
       await expect(tools).toBeFocused();
 
       await player.setViewportSize({ width: 390, height: 844 });
-      await player.goto(invitation.href);
-      await player.getByRole("textbox", { name: "Join email" }).fill(email);
-      await player.getByRole("textbox", { name: "Display name" }).fill("Scout");
-      await player.getByLabel("Join password").fill(randomUUID());
-      await player.getByRole("button", { name: "Accept Invite" }).click();
-      await expectCurrentCampaign(player, campaign);
+      await joinDesktopTable(player, invitation, campaign, email, "Scout");
       await selectInspectorPanel(player, "Journal");
       const book = player.getByRole("dialog", { name: "My notes" });
       const note = book.getByRole("textbox", { name: "Personal note", exact: true });
@@ -92,8 +79,7 @@ test("a player joins the desktop relay, recovers a private note and sees shared 
       await expect(book.getByRole("checkbox", { name: "Open My notes offline" })).toHaveCount(0);
       await book.getByRole("button", { name: "Close my notes" }).click();
       await selectInspectorPanel(player, "Chat");
-      await player.getByRole("textbox", { name: "Chat message", exact: true }).fill(shared);
-      await player.getByRole("button", { name: "Send chat command" }).click();
+      await sendChat(player, shared);
       await expect(player.getByLabel("Chat messages")).toContainText(shared);
       await expect(host.getByLabel("Chat messages")).toContainText(shared);
       expect(leaks).toEqual([]);
