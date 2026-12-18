@@ -119,7 +119,17 @@ test("phone GM can set a cone length, aim with the keyboard and undo without lea
   await map.press("Enter");
   await expect(templates(page)).toHaveClass(/cone-template/);
   await page.setViewportSize({ width: 1450, height: 940 });
+  await button(page, "Select").click();
+  const endpoint = button(map, "Edit end Template annotation in Session prep");
+  const readout = map.locator(".template-readout");
+  await endpoint.press("ArrowRight");
+  await expect(readout).toContainText("Cone 20 ft");
+  await endpoint.press("Escape");
+  await expect(readout).toHaveText("Cone 15 ft");
+  await endpoint.press("ArrowRight");
+  await endpoint.press("Enter");
+  await expect(readout).toHaveText("Cone 20 ft");
   await button(page, "Undo scene edit").click();
-  await expect(templates(page)).toHaveCount(0);
+  await expect(readout).toHaveText("Cone 15 ft");
   expect(writes).toEqual([]);
 });

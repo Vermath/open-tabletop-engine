@@ -1,0 +1,25 @@
+# Aim an area template
+
+Use **Area template** to mark a circle, cone or line and check who would be affected. Open it from the map toolbar or press **A**. On a phone, choose **More** → **Area template**. Placing a template does no damage.
+
+## Try a burst
+
+1. Choose **Burst**. It fills in a 15-foot radius, Dexterity save DC 14 and 3d6 fire damage on a gridded map. **Frost** fills in a cone and **Bolt** a line. These are editable examples. Adjust the numbers to match the effect at your table.
+2. Check **Visible to**. Select **GM only** for private prep. Close the settings and press on the map. Rings show which token footprints the area touches. Check cover, walls and other exceptions yourself.
+3. Release to place the circle. For a cone or line, drag from the origin toward the target. A fixed length stops at the map edge. Clear **Radius** or **Length** to size by dragging. Fixed sizes can snap just the origin. Free dragging can snap both ends. A gridless map uses map pixels.
+4. With a keyboard, focus the map and use the arrow keys to position the cursor. Enter begins the preview. Aim with the arrows and press Enter again to place. A fixed circle can be placed with two presses of Enter. Escape cancels the preview.
+5. Return to **Select**. Move a template by its centre handle, or drag its edge handle to resize. From the keyboard, Tab to the handle and use arrows to preview. Enter saves and Escape cancels. Hold Shift for one-pixel adjustments on an unsnapped template.
+6. Reopen **Area template** to review the selected template or the most recent one. Choose **Reuse** to load its visibility, shape, reach, colour, save and damage settings.
+
+## Review before resolving
+
+Each seat receives only the target names and counts it is allowed to know. A GM’s list may include hidden figures. When figures move into or out of an area, **Refresh targets** updates the stored list. Review the new list before resolving. Untick anyone spared. Those exclusions apply to the current review.
+
+- **Target affected** marks the checked figures.
+- **Roll damage** rolls without changing hit points.
+- **Apply damage** makes its own damage roll for the checked figures.
+- **Resolve saves** rolls damage once, rolls a save per checked figure and halves damage on success. Named saves stay GM-only. Damage rolls for private templates also stay GM-only. Shared templates use the current dice audience for damage.
+
+Use one damage type for automatic resolution. For mixed damage such as “fire / cold”, resolve the components separately. **Try Blank Canvas** lets you practise aiming and targeting locally. Applying damage requires a connected campaign and suitable permissions.
+
+For movement costs, use [terrain painting](terrain-painting.md). To mark an idea during play, [sketch a route](tactical-sketches.md).

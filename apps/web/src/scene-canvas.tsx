@@ -1,5 +1,5 @@
 import { ProjectedGridOverlay, templateSpan } from "./projected-grid.js";
-import { gridMetrics, gridPathLength, isHexGrid, isProjectedGrid, sceneGridOverlayVisible, snapTokenCenterToGrid, annotationTranslationDelta, clampScenePoint, sceneGridOrigin, sceneGridSize, snapScenePointToGrid, translatedAnnotationPoints } from "@open-tabletop/core";
+import { gridMetrics, gridPathLength, isHexGrid, isProjectedGrid, sceneGridOverlayVisible, snapTokenCenterToGrid, annotationTranslationDelta, clampScenePoint, normalizeAnnotationRadius, sceneGridOrigin, sceneGridSize, snapScenePointToGrid, translatedAnnotationPoints } from "@open-tabletop/core";
 import type { Actor, FogMode, MapAsset, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneTemplateShape, Token, TokenLayer, VisionPoint, VisionPolygon, VisionSnapshot } from "@open-tabletop/core";
 import { assetBlobUrl } from "./api.js";
 import { isMapVideoMimeType, isSceneWeather } from "@open-tabletop/core";
@@ -102,8 +102,11 @@ export interface AnnotationDraft {
 }
 
 
+const keyboardHandle = -1;
+
 export interface AnnotationMoveDraft {
   annotationId: string;
+  originalUpdatedAt?: string;
   pointerId: number;
   mode: "move" | "point";
   pointIndex?: number;
@@ -239,13 +242,10 @@ export function keyboardTokenPositions(
   );
 }
 
-export function editedAnnotationPoints(scene: Pick<Scene, "width" | "height"> & Partial<Pick<Scene, "gridSize" | "gridType">>, draft: AnnotationMoveDraft, point: VisionPoint): VisionPoint[] {
+export function editedAnnotationPoints(scene: Pick<Scene, "width" | "height"> & Partial<Pick<Scene, "gridSize" | "gridType" | "gridOrigin">>, draft: AnnotationMoveDraft, point: VisionPoint): VisionPoint[] {
   if (draft.mode === "point" && draft.pointIndex !== undefined) {
-    return draft.originalPoints.map((annotationPoint, index) =>
-      index === draft.pointIndex
-        ? { x: clampSceneCoordinate(point.x, 0, scene.width), y: clampSceneCoordinate(point.y, 0, scene.height) }
-        : annotationPoint
-    );
+    const place = draft.snapToGrid ? snapScenePointToGrid : clampScenePoint;
+    return draft.originalPoints.map((prior, index) => place(scene, index === draft.pointIndex ? point : prior));
   }
   return translatedAnnotationPoints(scene, draft.originalPoints, { x: point.x - draft.start.x, y: point.y - draft.start.y }, draft.snapToGrid);
 }
@@ -662,7 +662,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       visibleAnnotations.map((annotation) => {
         const points = annotationMoveDraft?.annotationId === annotation.id ? annotationMoveDraft.points : annotationOverrides[annotation.id];
         if (!points) return annotation;
-        const radius = annotation.kind === "template" && points.length >= 2 && !annotationTranslationDelta(annotation.points, points) ? templateSpan(props.scene, annotation.templateShape, points[0]!, points[1]!) : annotation.radius;
+        const radius = annotation.kind === "template" && points.length >= 2 && !annotationTranslationDelta(annotation.points, points)
+          ? normalizeAnnotationRadius(undefined, props.scene, points, annotation.templateShape) : annotation.radius;
         return { ...annotation, points, radius };
       }),
     [visibleAnnotations, annotationMoveDraft, annotationOverrides, props.scene]
@@ -738,7 +739,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     setFogStroke(null);
     setAnnotationDraft(null);
     setAnnotationMoveDraft(null);
-  }, [calibrationActive, props.annotationTool, props.fogBrushMode, props.drawing?.shape, props.drawing?.temporary,
+  }, [calibrationActive, props.readOnly, props.visionPreviewLabel, props.canUpdateAnnotations, props.annotationTool, props.fogBrushMode, props.drawing?.shape, props.drawing?.temporary,
     props.drawing?.surface, props.templateShape, props.scene.id, props.boardCurrentUserId]);
 
   useEffect(() => {
@@ -1473,19 +1474,17 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     void mutationAction.runAction(`Create ${titleCaseLabel(kind)}`, () => props.onAnnotationCreate(kind, points, radius));
   }
 
-  function startAnnotationMove(annotation: SceneAnnotation, clientX: number, clientY: number, pointerId: number, mode: AnnotationMoveDraft["mode"], pointIndex?: number) {
-    const point = boardPoint(clientX, clientY);
+  function startAnnotationMove(annotation: SceneAnnotation, point: VisionPoint | undefined, pointerId: number, mode: AnnotationMoveDraft["mode"], pointIndex?: number) {
     if (!point) return;
-    const next = { annotationId: annotation.id, pointerId, mode, pointIndex, start: point, current: point, originalPoints: annotation.points, points: annotation.points, snapToGrid: annotation.snapToGrid };
+    const next = { annotationId: annotation.id, originalUpdatedAt: annotation.updatedAt, pointerId, mode, pointIndex,
+      start: point, current: point, originalPoints: annotation.points, points: annotation.points, snapToGrid: annotation.snapToGrid };
     annotationMoveDraftRef.current = next;
     setAnnotationMoveDraft(next);
   }
 
-  function moveAnnotationDraft(clientX: number, clientY: number, pointerId: number) {
+  function moveAnnotationDraft(point: VisionPoint | undefined, pointerId: number) {
     const current = annotationMoveDraftRef.current;
-    if (!current || current.pointerId !== pointerId) return;
-    const point = boardPoint(clientX, clientY);
-    if (!point) return;
+    if (!current || current.pointerId !== pointerId || !point) return;
     const next = { ...current, current: point, points: editedAnnotationPoints(props.scene, current, point) };
     annotationMoveDraftRef.current = next;
     setAnnotationMoveDraft(next);
@@ -1511,7 +1510,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     setAnnotationOverrides((overrides) => ({ ...overrides, [annotation.id]: current.points }));
     void mutationAction.runAction(`Move ${titleCaseLabel(annotation.kind)}`, async () => {
       try {
-        await props.onAnnotationMove(annotation, current.points);
+        await props.onAnnotationMove({ ...annotation, points: current.originalPoints,
+          updatedAt: current.originalUpdatedAt ?? annotation.updatedAt }, current.points);
       } finally {
         // The callback applies the authoritative scene before resolving. Drop
         // this preview even if normalization changed it, but keep newer drags.
@@ -1523,6 +1523,29 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         });
       }
     });
+  }
+
+  function editHandleFromKeyboard(event: ReactKeyboardEvent<HTMLButtonElement>, mark: SceneAnnotation, handle: ReturnType<typeof annotationEditHandles>[number]) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const draft = annotationMoveDraftRef.current;
+    if (draft && draft.pointerId !== keyboardHandle) return;
+    const delta = boardArrowDelta(event.key, props.scene, event.shiftKey && !mark.snapToGrid);
+    if (!delta && event.key !== "Enter" && event.key !== " " && !(draft && event.key === "Escape")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      cancelSinglePointerGestures(keyboardHandle);
+      setKeyboardStatus("Annotation edit cancelled");
+      return;
+    }
+    if (!draft) startAnnotationMove(mark, handle.point, keyboardHandle, handle.mode, handle.pointIndex);
+    if (!delta) {
+      finishAnnotationMove(keyboardHandle);
+      return;
+    }
+    const cursor = movedKeyboardCursor(props.scene, draft?.current ?? handle.point, delta);
+    moveAnnotationDraft(cursor, keyboardHandle);
+    setKeyboardStatus(`${handle.label} at ${Math.round(cursor.x)}, ${Math.round(cursor.y)}. Enter saves. Escape cancels.`);
   }
 
   function showLocalPing(point: VisionPoint): void {
@@ -1911,7 +1934,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
           return;
         }
         if (annotationMoveDraftRef.current?.pointerId === event.pointerId) {
-          moveAnnotationDraft(event.clientX, event.clientY, event.pointerId);
+          moveAnnotationDraft(boardPoint(event.clientX, event.clientY), event.pointerId);
           return;
         }
         moveTokenDrag(event.clientX, event.clientY, event.pointerId);
@@ -2058,7 +2081,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       )}
       {props.tableSignals && !props.readOnly && <PartySketches key={"sketch:" + props.scene.id} scene={props.scene}
         table={props.tableSignals} pixel={drawingPixel} still={motionPaused} />}
-      {props.canUpdateAnnotations && !calibrationActive && !props.fogBrushMode && !props.annotationTool && renderedAnnotations.length > 0 && (
+      {!props.readOnly && !props.visionPreviewLabel && props.canUpdateAnnotations && !calibrationActive && !props.fogBrushMode && !props.annotationTool && renderedAnnotations.length > 0 && (
         <div className="annotation-handles" aria-label="Annotation drag handles">
           {renderedAnnotations.flatMap((annotation) =>
             annotationEditHandles(annotation).map((handle) => (
@@ -2068,19 +2091,23 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
                 type="button"
                 style={{ left: `${(handle.point.x / props.scene.width) * 100}%`, top: `${(handle.point.y / props.scene.height) * 100}%` }}
                 aria-label={`${handle.label} ${annotationToolLabel(annotation.kind)} annotation in ${annotationGroupKey(annotation)}`}
-                title={`${handle.label} ${annotationToolLabel(annotation.kind)} annotation - click to select, Delete to remove`}
+                title={`${handle.label} ${annotationToolLabel(annotation.kind)} annotation · Drag or use arrows, Enter saves, Escape cancels. Click to select, Delete to remove.`}
+                aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Enter Escape"
+                onKeyDown={(event) => editHandleFromKeyboard(event, annotation, handle)}
+                onBlur={() => cancelSinglePointerGestures(keyboardHandle)}
                 onPointerDown={(event) => {
+                  if (event.button !== 0) return;
                   event.preventDefault();
                   event.stopPropagation();
                   event.currentTarget.setPointerCapture(event.pointerId);
                   tokenDragRef.current = null;
                   setTokenDrag(null);
-                  startAnnotationMove(annotation, event.clientX, event.clientY, event.pointerId, handle.mode, handle.pointIndex);
+                  startAnnotationMove(annotation, boardPoint(event.clientX, event.clientY), event.pointerId, handle.mode, handle.pointIndex);
                 }}
                 onPointerMove={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
-                  moveAnnotationDraft(event.clientX, event.clientY, event.pointerId);
+                  moveAnnotationDraft(boardPoint(event.clientX, event.clientY), event.pointerId);
                 }}
                 onPointerUp={(event) => {
                   event.preventDefault();
@@ -2090,9 +2117,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
                 onPointerCancel={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
-                  annotationMoveDraftRef.current = null;
-                  setAnnotationMoveDraft(null);
+                  cancelSinglePointerGestures(event.pointerId);
                 }}
+                onLostPointerCapture={(event) => cancelSinglePointerGestures(event.pointerId)}
               />
             ))
           )}

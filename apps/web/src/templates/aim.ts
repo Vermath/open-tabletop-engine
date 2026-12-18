@@ -1,5 +1,5 @@
 import {
-  clampScenePoint, normalizeAnnotationRadius, sceneGridSize, snapScenePointToGrid,
+  clampScenePoint, gridMetrics, isHexGrid, isProjectedGrid, normalizeAnnotationRadius, sceneGridSize, snapScenePointToGrid,
   type Scene, type SceneAnnotation, type SceneTemplateShape, type VisionPoint,
 } from "@open-tabletop/core";
 
@@ -45,6 +45,30 @@ export function brushFromArea(scene: Scene, area: SceneAnnotation): TemplateBrus
   };
 }
 
+/** Place the rim control inside the map. On a projected grid each candidate
+ * follows a grid axis, so its length is measured in the same units as the area. */
+function circleHandle(scene: Scene, start: VisionPoint, radius: number, dx: number, dy: number) {
+  const { q, r } = gridMetrics(scene);
+  const axes = [q, r];
+  if (isHexGrid(scene.gridType)) axes.push({ x: q.x - r.x, y: q.y - r.y });
+  const rays = axes.flatMap(({ x, y }) => [{ x, y }, { x: -x, y: -y }]);
+  if (!isProjectedGrid(scene.gridType) && (dx || dy)) {
+    const scale = sceneGridSize(scene) / Math.hypot(dx, dy);
+    rays.unshift({ x: dx * scale, y: dy * scale });
+  }
+  const score = (ray: VisionPoint) => (ray.x * dx + ray.y * dy) / Math.hypot(ray.x, ray.y);
+  let best = start, reach = 0;
+  for (const ray of rays.sort((a, b) => score(b) - score(a))) {
+    const scale = radius / sceneGridSize(scene);
+    const p = { x: start.x + ray.x * scale, y: start.y + ray.y * scale };
+    const inside = clampScenePoint(scene, p);
+    if (p.x === inside.x && p.y === inside.y) return p;
+    const distance = Math.hypot(inside.x - start.x, inside.y - start.y);
+    if (distance > reach) { best = inside; reach = distance; }
+  }
+  return best;
+}
+
 /** A locked range snaps the origin only. Snapping the far end again would
  * change diagonal reach, so the saved geometry is marked free. */
 export function aimArea(scene: Scene, brush: TemplateBrush, raw: VisionPoint[]) {
@@ -59,17 +83,18 @@ export function aimArea(scene: Scene, brush: TemplateBrush, raw: VisionPoint[]) 
   if (fixed) {
     const dx = pointer.x - raw[0]!.x, dy = pointer.y - raw[0]!.y;
     const length = Math.hypot(dx, dy);
-    // A click places a circle. On the right side, point its handle left.
-    const ux = length ? dx / length : start.x > scene.width / 2 ? -1 : 1;
-    const uy = length ? dy / length : 0;
-    const toEdge = (p: number, d: number, max: number) => d === 0 ? Infinity : d < 0 ? -p / d : (max - p) / d;
-    const along = Math.min(desired, toEdge(start.x, ux, scene.width), toEdge(start.y, uy, scene.height));
-    end = clampScenePoint(scene, { x: start.x + ux * along, y: start.y + uy * along });
-    if (brush.shape === "circle") radius = desired;
-    else if (!length) end = start;
+    if (brush.shape === "circle") {
+      radius = normalizeAnnotationRadius(desired, scene, [], brush.shape)!;
+      end = circleHandle(scene, start, radius, dx, dy);
+    } else if (length) {
+      const ux = dx / length, uy = dy / length;
+      const toEdge = (p: number, d: number, max: number) => d === 0 ? Infinity : d < 0 ? -p / d : (max - p) / d;
+      const along = Math.min(desired, toEdge(start.x, ux, scene.width), toEdge(start.y, uy, scene.height));
+      end = clampScenePoint(scene, { x: start.x + ux * along, y: start.y + uy * along });
+    } else end = start;
   }
   const points = [start, end];
-  return { points, radius: normalizeAnnotationRadius(radius, scene, points, brush.shape)!, snapToGrid: snap && !fixed };
+  return { points, radius: radius ?? normalizeAnnotationRadius(undefined, scene, points, brush.shape)!, snapToGrid: snap && !fixed };
 }
 
 export function templateFields(brush: TemplateBrush) {

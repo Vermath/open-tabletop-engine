@@ -1,4 +1,4 @@
-import { seedState, templateTargets, type Scene, type SceneAnnotation } from "@open-tabletop/core";
+import { gridPathLength, seedState, templateTargets, type Scene, type SceneAnnotation } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { aimArea, blankTemplate, brushFromArea, examples, hasUnmodeledMixedDamageType, templateFields } from "./aim.js";
@@ -39,6 +39,22 @@ describe("template controls", () => {
     expect(area.radius).toBe(150);
     expect(brushFromArea(scene, area)).toEqual({ ...examples.Burst, snap: false });
     expect(templateTargets(scene, area, [token])).toEqual([token]);
+  });
+
+  it.each(["square", "hex-flat", "hex-pointy", "isometric", "dimetric"] as const)("puts a fixed circle handle on its %s rim", (gridType) => {
+    const projected = { ...scene, gridType };
+    for (const raw of [[origin], [origin, { x: 424, y: 410 }]]) {
+      const { points, radius } = aimArea(projected, examples.Burst, raw);
+      expect(gridPathLength(projected, points[0]!, points[1]!)).toBeCloseTo(radius);
+      expect(radius).toBe(150);
+    }
+  });
+
+  it("keeps a rim handle separate from the centre even when dragging out of the map", () => {
+    const corner = { x: scene.width, y: 0 };
+    const { points, radius } = aimArea(scene, { ...examples.Burst, snap: false }, [corner, { x: corner.x + 1, y: -1 }]);
+    expect(points[0]).toEqual(corner);
+    expect(gridPathLength(scene, points[0]!, points[1]!)).toBe(radius);
   });
 
   it("uses raw pixels without snapping on a gridless scene", () => {

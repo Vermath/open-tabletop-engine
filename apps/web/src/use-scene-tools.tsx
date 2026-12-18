@@ -1,8 +1,7 @@
-import { annotationTranslationDelta, createTimestamped, templateTargets, translatedAnnotationPoints, type FogHistoryEntry, type FogMode, type SceneAnnotation, type SceneAnnotationKind, type SceneAnnotationLayer, type VisionPoint, type VisionPointSample } from "@open-tabletop/core";
+import { annotationTranslationDelta, createTimestamped, normalizeAnnotationRadius, templateTargets, translatedAnnotationPoints, type FogHistoryEntry, type FogMode, type Scene, type SceneAnnotation, type SceneAnnotationKind, type SceneAnnotationLayer, type VisionPoint, type VisionPointSample } from "@open-tabletop/core";
 import { Grip, Hand, X } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
 import { apiDelete, apiGet, apiPost, type Snapshot } from "./api.js";
-import { templateSpan } from "./projected-grid.js";
 import { annotationColor, annotationGroupKey, annotationToolLabel, annotationToolShowsSettings, defaultAnnotationLayer, tokenCenter } from "./scene-canvas.js";
 import { formatFogHistoryEntry, formatNumber, formatVisionPointSample, titleCaseLabel } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -87,6 +86,11 @@ export function useSceneTools(options: SceneToolOptions) {
     setAnnotationTool(null);
     setAnnotationPanelOpen(false);
   }, [campaignId, currentUserId, sceneId, canSave, canSketch]);
+  useEffect(() => {
+    setAnnotationVisibility("public");
+    setAnnotationGroupLabel("Session prep");
+    setLayers({});
+  }, [campaignId, currentUserId]);
   const [fogPresetName, setFogPresetName] = useState("");
   const [fogPresetMode, setFogPresetMode] = useState<"replace" | "append">("replace");
   const [visionSampleX, setVisionSampleX] = useState("");
@@ -239,6 +243,17 @@ export function useSceneTools(options: SceneToolOptions) {
     await deleteSceneAnnotation(annotation);
   }
 
+  function patchLocalMark(scene: Scene, mark: SceneAnnotation, patch: Partial<SceneAnnotation>) {
+    const next = { ...mark, ...patch, updatedAt: new Date().toISOString() };
+    if (next.kind === "template") next.affectedTokenIds = templateTargets(scene, next, snapshot.tokens).map(({ id }) => id);
+    return next;
+  }
+
+  function guardMark(scene: Scene, mark: SceneAnnotation) {
+    const current = objects.currentSceneForMutation(scene).annotations?.find(({ id }) => id === mark.id);
+    if (!current || current.updatedAt !== mark.updatedAt) throw new Error("This annotation changed. Review the latest map first.");
+  }
+
   async function editAnnotationGroup(group: string, action: "delete" | "nudge" | "recolor") {
     if (!selectedScene || !canSave) return;
     const annotations = selectedCurrentAnnotations.filter((annotation) => annotationGroupKey(annotation) === group);
@@ -255,9 +270,10 @@ export function useSceneTools(options: SceneToolOptions) {
       const ids = new Set(annotations.map(({ id }) => id));
       options.localGeometry.commit(scene, { annotations: (scene.annotations ?? []).flatMap((mark) => {
         if (!ids.has(mark.id)) return [mark];
-        return action === "delete" ? [] : [{ ...mark, ...patchFor(mark) }];
+        return action === "delete" ? [] : [patchLocalMark(scene, mark, patchFor(mark))];
       }) });
     } else for (const annotation of annotations) {
+      guardMark(scene, annotation);
       const path = "/api/v1/scenes/" + selectedScene.id + "/annotations/" + annotation.id;
       const scope = "scene:annotation:" + action + ":" + annotation.id;
       if (action === "delete") {
@@ -273,13 +289,11 @@ export function useSceneTools(options: SceneToolOptions) {
 
   async function editMark(annotation: SceneAnnotation, action: "visibility" | "move" | "delete" | "refresh", patch?: Partial<SceneAnnotation>) {
     if (!selectedScene || annotation.sceneId !== selectedScene.id || !canSave) return;
+    guardMark(selectedScene, annotation);
     if (options.localGeometry) {
       options.localGeometry.commit(selectedScene, { annotations: (selectedScene.annotations ?? []).flatMap((mark) => {
         if (mark.id !== annotation.id) return [mark];
-        if (!patch) return [];
-        const next = { ...mark, ...patch, updatedAt: new Date().toISOString() };
-        if (next.kind === "template") next.affectedTokenIds = templateTargets(selectedScene, next, snapshot.tokens).map(({ id }) => id);
-        return [next];
+        return patch ? [patchLocalMark(selectedScene, mark, patch)] : [];
       }) });
       return;
     }
@@ -306,7 +320,7 @@ export function useSceneTools(options: SceneToolOptions) {
     if (!selectedScene || points.length === 0) return;
     const patch: { points: VisionPoint[]; radius?: number } = { points };
     if (annotation.kind === "template" && points.length >= 2 && !annotationTranslationDelta(annotation.points, points)) {
-      patch.radius = templateSpan(selectedScene, annotation.templateShape, points[0]!, points[1]!);
+      patch.radius = normalizeAnnotationRadius(undefined, selectedScene, points, annotation.templateShape);
     }
     await editMark(annotation, "move", patch);
     setQuietStatus(`Moved ${annotationToolLabel(annotation.kind)} annotation`);
@@ -573,6 +587,7 @@ export function useSceneTools(options: SceneToolOptions) {
                   refresh={() => editMark(area, "refresh", { radius: area.radius })}
                   reuse={() => {
                     setTemplateBrush(brushFromArea(selectedScene, area));
+                    setAnnotationVisibility(area.visibility ?? "public");
                     if (annotationTool !== "template") toggleAnnotationTool("template");
                     setQuietStatus("Template ready. Aim on the map.");
                   }} /> : <span className="panel-empty">Place a template to review affected figures.</span>}
