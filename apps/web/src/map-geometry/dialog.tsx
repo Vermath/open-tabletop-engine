@@ -107,7 +107,7 @@ export default function GeometryDialog(props: EditorProps) {
   }
 
   function latest(merge: boolean) {
-    history.latest(merge ? review.merged : undefined);
+    if (!history.latest(merge ? review.merged : undefined)) return;
     setConfirm(undefined);
     select(undefined);
   }
@@ -222,14 +222,17 @@ export default function GeometryDialog(props: EditorProps) {
     </div>
     <footer>
       {confirm ? <>
-        <strong role="alert">{confirm === "reload" ? "Discard the draft and load the latest map?" : "Close without saving to the table?"}</strong>
+        <div>
+          <strong role="alert">{confirm === "reload" ? "Discard the draft and load the latest map?" : "Close without saving to the table?"}</strong>
+          {history.notice && <div>{history.notice}</div>}
+        </div>
         <div className="trace-actions">
           <button type="button" autoFocus className="ghost-button" onClick={() => setConfirm(undefined)}>Keep editing</button>
           {confirm === "discard" && (history.status === "saved" || history.status === "restored") &&
             <button type="button" className="primary-button" onClick={keepDraft}>Keep draft</button>}
           <button type="button" className="ghost-button" onClick={() => {
             if (confirm === "reload") latest(false);
-            else { history.clear(); props.onClose(); }
+            else if (history.discard()) props.onClose();
           }}>Discard changes</button>
         </div>
       </> : <>

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import type { Token, TokenMoveBatchRequest, TokenMoveBatchResult } from "../../packages/core/src/types.js";
 import { openTable, test } from "./active-scene-fixture.js";
+import { blockNextDraftRemoval } from "./device-drafts.js";
 import { tableApi, tableRoute } from "./table-seats.js";
 
 test.use({ hasTouch: true, reducedMotion: "reduce" });
@@ -56,6 +57,11 @@ test("a player threads a party through a narrow gate, undoes both and reviews a 
   await piece(leader).press("Shift+F10");
   await page.getByRole("menuitem", { name: "Plan move", exact: true }).click();
   await expect(panel.getByRole("button", { name: "Confirm move", exact: true })).toBeDisabled();
+  await blockNextDraftRemoval(page, "movement");
+  await panel.getByRole("button", { name: "Discard draft" }).click();
+  await expect(panel.getByRole("alert")).toContainText("Couldn’t remove the draft");
+  await expect(panel.getByRole("button", { name: "Confirm move", exact: true })).toBeDisabled();
+  expect(await privateDraft()).toEqual(saved);
   await panel.getByRole("button", { name: "Resume plan" }).click();
   await expect(panel.getByRole("button", { name: "Single file" })).toHaveAttribute("aria-pressed", "true");
   await expect(panel.getByRole("spinbutton", { name: "Movement budget in ft" })).toHaveValue("15");

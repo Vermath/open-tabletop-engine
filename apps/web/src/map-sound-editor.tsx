@@ -10,6 +10,7 @@ import { SceneMix } from "./scene-mix.js";
 import { describeMix, mapLayerUrl } from "./map-audio.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { privateMapDraftKey } from "./private-map-draft-key.js";
+import { useDraftDiscard } from "./editor-draft-discard.js";
 import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import { MapSoundStage } from "./map-sound-stage.js";
 import "./map-sound-editor.css";
@@ -52,6 +53,7 @@ export function MapSoundEditor(props: Props) {
   const scene = editor.scene;
   const key = privateMapDraftKey("map-sounds", scene, editor.deviceSeat);
   const [draft, setDraft, device] = useDeviceDraft<SoundDraft | undefined>(key, undefined, isSoundDraft);
+  const removal = useDraftDiscard(device, draft, undefined);
   const [index, setIndex] = useState(draft?.selected ?? 0);
   const [listener, listen] = useState<VisionPoint>();
   if (!props.active) return null;
@@ -160,12 +162,12 @@ export function MapSoundEditor(props: Props) {
         </button>
       </div>
     </>}
-    {!stale && <DeviceDraftNotice status={device.status} />}
+    {removal.notice ?? (!stale && <DeviceDraftNotice status={device.status} />)}
     {stale && <p className="audio-warning" role="alert">This scene changed. Reload its sounds to discard your draft.</p>}
     {draft && live && !stale && <p>Map ambience is live. Saving will change what players hear.</p>}
     {draft ? <div className="audio-row audio-tools">
       <button type="button" className="ghost-button small" disabled={busy}
-        onClick={() => { endPreview(); device.reset(undefined); listen(undefined); }}>{stale ? "Reload sounds" : "Discard"}</button>
+        onClick={() => { if (removal.discard()) { endPreview(); listen(undefined); } }}>{stale ? "Reload sounds" : "Discard"}</button>
       <button type="button" className="primary-button small" disabled={disabled} onClick={save}>Save map sounds</button>
     </div> : scene.active && (zone || live) ? <>
       <button type="button" className="primary-button small" disabled={disabled || (!live && !zones.some((row) => row.volume))}

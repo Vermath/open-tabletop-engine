@@ -81,9 +81,10 @@ export default function MovementPlanner(props: PlannerProps) {
   const members = useMemo(() => props.order.flatMap((id) => props.eligible.find((piece) => piece.id === id) ?? []),
     [props.order, props.eligible]);
   const draft = useMovementDraft(props, members, setMode);
-  const cancel = () => { draft.discard(); props.onClose(); };
+  const cancel = () => { if (draft.discard()) props.onClose(); };
   if (!receipt && members.length !== props.order.length) return <section className="movement-plan">
     <p role="alert">A group member is no longer available. Select the pieces again.</p>
+    {draft.warning}
     <button type="button" className="ghost-button small" onClick={cancel}>Close</button>
   </section>;
   return <>
@@ -91,7 +92,7 @@ export default function MovementPlanner(props: PlannerProps) {
       scene={props.scene} token={member} receipt={receipt} />)}
     {receipt ? <MoveReceipt receipt={receipt} onClose={props.onClose} /> :
       <Plan key={JSON.stringify(props.order)} {...props} draft={draft} members={members} mode={mode} setMode={setMode}
-        setOrder={draft.setOrder} onClose={cancel} onCommitted={(next) => { draft.discard(); setReceipt(next); }} />}
+        setOrder={draft.setOrder} onClose={cancel} onCommitted={(next) => { draft.committed(); setReceipt(next); }} />}
   </>;
 }
 
@@ -169,7 +170,8 @@ function Plan({ board, scene, draft, members, mode, setMode, eligible, order, se
   }
 
   function reset() {
-    draft.discard(); setHover(undefined); setReviewed(""); setError(""); setOpened(revision);
+    if (!draft.discard()) return;
+    setHover(undefined); setReviewed(""); setError(""); setOpened(revision);
     overlay.current?.focus({ preventScroll: true });
   }
 
@@ -278,6 +280,7 @@ function Plan({ board, scene, draft, members, mode, setMode, eligible, order, se
     <div className="movement-meter" aria-hidden="true" data-dash={dash}>
       <div style={{ width: (allowance > 0 ? Math.min(100, 100 * cost / allowance) : 0) + "%" }} />
     </div>
+    {draft.warning}
     {!changed && draft.notice(() => overlay.current?.focus({ preventScroll: true }))}
     {group && <PartyChoices eligible={eligible} members={members} followers={followers} order={order} setOrder={setOrder}
       unit={unit} busy={busy} mode={mode} setMode={(next) => { setMode(next); edit({ mode: next }); setReviewed(""); setError(""); }} />}

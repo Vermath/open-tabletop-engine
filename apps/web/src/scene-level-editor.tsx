@@ -9,6 +9,7 @@ import { foregroundFrameValid } from "./scene-foreground-geometry.js";
 import { initialLevelArea, levelArea, LevelEndpoint } from "./scene-level-endpoint.js";
 import type { LevelToolsProps } from "./scene-level-tools.js";
 import { errorMessage } from "./sheet-format.js";
+import { useDraftDiscard } from "./editor-draft-discard.js";
 import { DeviceDraftNotice, useDeviceDraft, type DeviceDraftStatus } from "./use-device-draft.js";
 
 type EditorProps = LevelToolsProps & {
@@ -42,6 +43,7 @@ export default function SceneLevelEditor(props: EditorProps) {
   const undo = scene.levels?.undo;
   const inverse = undo && canMoveLevelParty && (!undo.activated || canActivateLevel) && canUndoCrossing(scene, floors, props.tokens);
   const [draft, write, device] = useDeviceDraft<PassageDraft | undefined>(props.draftKey, undefined, isPassageDraft);
+  const removal = useDraftDiscard(device, draft, undefined);
   const [view, setView] = useState<View>(() => !draft && !links.length && destinations.length ? { kind: "edit" } : { kind: "home" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -85,7 +87,8 @@ export default function SceneLevelEditor(props: EditorProps) {
     <fieldset disabled={busy}>
       {view.kind === "home" && <>
         <h3>{scene.name}</h3>
-        {draft && <AreaRecovery kind="passage" discard={() => { device.reset(undefined); home(); }}
+        {removal.notice}
+        {draft && <AreaRecovery kind="passage" discard={() => { if (removal.discard()) home(); }}
           resume={canResumePassage(scene, destinations, draft)
             ? () => show({ kind: "edit", link: links.find((item) => item.id === draft.id) }) : undefined} />}
         {connected.size > 1 && <>

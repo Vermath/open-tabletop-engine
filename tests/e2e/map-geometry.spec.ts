@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { Scene } from "../../packages/core/src/types.js";
 import { test } from "./active-scene-fixture.js";
+import { blockNextDraftRemoval } from "./device-drafts.js";
 import { expectEmberTable, openGmDeviceStorage, tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const gm = { "x-user-id": "usr_demo_gm" };
@@ -162,6 +163,13 @@ test("wall and light edits survive a reload privately, require fresh review and 
   await page.reload();
   await prep();
   await expect(editor).toContainText("Draft restored from this device.");
+  await expect(editor.locator("[data-light]")).toHaveCount(1);
+  await tool("Close walls and lights").click();
+  await blockNextDraftRemoval(page, "map-geometry");
+  await tool("Discard changes").click();
+  await expect(editor).toContainText("Couldn’t remove the draft");
+  expect(await drafts()).toHaveLength(1);
+  await tool("Keep editing").click();
   await expect(editor.locator("[data-light]")).toHaveCount(1);
   await tool("Undo map edit").click();
   expect(await drafts()).toHaveLength(0);

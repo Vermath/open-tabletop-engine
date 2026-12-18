@@ -11,6 +11,7 @@ import { createPreparedSceneMap, newPreparedSceneMapPayload, reviewSceneMapPrepa
 import { sceneMapConfigurationChanged, sceneMapConfigurationMetadata } from "./scene-background-calibration.js";
 import { normalizeSceneGridType, normalizeSceneVisibilityMode, SceneGridFields, SceneVisibilityField, sceneGridSummary } from "./scene-grid-fields.js";
 import { changedSceneSettings, editSettings, sceneSettings, settingsDraftKey, storedSceneEdits, validSettingsDraft, type SceneSettingsDraft } from "./scene-settings-draft.js";
+import { useDraftDiscard } from "./editor-draft-discard.js";
 import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import { formatNumber } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -75,6 +76,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
   const draftKey = blankCanvasDemoOpen ? undefined : settingsDraftKey(selectedScene, options.editingSeat);
   const [stored, setChanges, device] = useDeviceDraft<SceneSettingsDraft | null>(draftKey, null,
     (value): value is SceneSettingsDraft => validSettingsDraft(value, selectedScene?.id), storedSceneEdits);
+  const removal = useDraftDiscard(device, stored, null);
   const pending = stored && stored.sceneId === selectedScene?.id ? stored : null;
   const sceneEditDirty = !!pending;
   const draft = { ...sceneSettings(selectedScene), ...pending?.changes };
@@ -180,8 +182,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
   }
 
   function discardSceneEdits() {
-    if (!selectedScene) return;
-    device.reset(null);
+    if (!selectedScene || !removal.discard()) return;
     setStatus("Unsaved scene changes discarded");
   }
 
@@ -278,7 +279,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
     return (
       <SceneSettingsForm sceneName={selectedScene.name} onSave={saveSceneSettings} onError={reportError}>
         <div className="section-title">Scene Manager</div>
-        {draftKey && <DeviceDraftNotice status={device.status} />}
+        {draftKey && (removal.notice ?? <DeviceDraftNotice status={device.status} />)}
         {changed.length > 0 && pending && <div role="alert" className="panel-stack">
           <p>Scene settings changed elsewhere ({changed.join(", ")}). The fields below show your edits on the latest scene.</p>
           <button type="button" className="ghost-button" onClick={() => setChanges(editSettings(selectedScene, pending.changes))}>

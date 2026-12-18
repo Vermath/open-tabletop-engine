@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 import type { Scene } from "../../packages/core/src/types.js";
 import { test } from "./active-scene-fixture.js";
+import { blockNextDraftRemoval } from "./device-drafts.js";
 import { button, gm } from "./map-drawing.js";
 import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
 
@@ -52,7 +53,13 @@ test("unsent scene changes survive closing the tab, require review over newer se
     expect(await read()).toMatchObject({ folder: "Upstairs", name: nextName });
     await expect.poll(() => draftExists(reopen)).toBe(false);
     await restored.getByLabel("Edit scene name").fill("Abandoned revision");
-    await button(restored.getByRole("form", { name: "Edit scene " + nextName }), "Discard").click();
+    const discard = button(restored.getByRole("form", { name: "Edit scene " + nextName }), "Discard");
+    await blockNextDraftRemoval(reopen, "scene-settings");
+    await discard.click();
+    await expect(restored.getByRole("alert")).toContainText("Couldn’t remove the draft");
+    await expect(restored.getByLabel("Edit scene name")).toHaveValue("Abandoned revision");
+    expect(await draftExists(reopen)).toBe(true);
+    await discard.click();
     await expect(restored.getByLabel("Edit scene name")).toHaveValue(nextName);
     expect(await draftExists(reopen)).toBe(false);
     expect((await read()).name).toBe(nextName);
@@ -99,6 +106,11 @@ test("restored scene setup stays private until submitted and never restores acti
     await expect(restored.setup.getByText("Draft restored from this device.")).toBeVisible();
     await expect(restored.setup.getByLabel("Scene name")).toHaveValue(title);
     await expect(restored.setup.getByLabel("Activate for players")).not.toBeChecked();
+    // Failed removal must not opt this recovered draft into quick creation.
+    await blockNextDraftRemoval(page, "scene-create");
+    await button(restored.setup, "Discard new scene draft").click();
+    await expect(restored.setup.getByRole("alert")).toContainText("Couldn’t remove the draft");
+    await expect(restored.setup.getByLabel("Scene name")).toHaveValue(title);
     await button(restored.manager, "Close").click();
     await button(page, "Prep").click();
     const quick = await submit("Add draft scene after newest scene");

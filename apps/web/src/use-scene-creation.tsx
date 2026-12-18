@@ -5,6 +5,7 @@ import { apiPost, type CampaignMemberInfo } from "./api.js";
 import { isMapBackground } from "./map-media.js";
 import { creationDraftKey, newSceneDraft, validNewSceneDraft } from "./scene-settings-draft.js";
 import { activeTableSeat } from "./table-seat.js";
+import { useDraftDiscard } from "./editor-draft-discard.js";
 import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { normalizeSceneSizeValue, normalizeSceneGridSize, sceneDimensionsFromCells, type SceneSizePreset } from "./scene-size.js";
@@ -39,6 +40,7 @@ export function useSceneCreation(options: SceneCreationOptions) {
   const { currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent, runSharedMutation } = requests;
   const draftKey = blankCanvasDemoOpen ? undefined : creationDraftKey(selectedCampaignId, options.seat);
   const [draft, setDraft, device] = useDeviceDraft(draftKey, newSceneDraft, validNewSceneDraft);
+  const removal = useDraftDiscard(device, draft, newSceneDraft());
   const [newSceneActive, setNewSceneActive] = useState(false);
   const [pending, setPending] = useState(false);
   const { width: newSceneWidth, height: newSceneHeight, gridSize: newSceneGridSize,
@@ -64,7 +66,7 @@ export function useSceneCreation(options: SceneCreationOptions) {
     const current = () => workspaceIdentityIsCurrent(request) && (blankCanvasDemoOpen ||
       (!!draftKey && draftKey === creationDraftKey(request.campaignId, activeTableSeat(snapshotRef.current, request.campaignId, request.userId))));
     if (!current()) return;
-    const useDraft = options.source === "form" || (options.source === "prep" && device.status !== "restored" && device.status !== "conflict");
+    const useDraft = options.source === "form" || (options.source === "prep" && !device.restored && device.status !== "conflict");
     const input = useDraft ? draft : newSceneDraft();
     const gridSize = normalizeSceneGridSize(input.gridSize, 50);
     const backgroundAsset = snapshotRef.current.assets.find((asset) => asset.id === input.backgroundAssetId &&
@@ -124,7 +126,7 @@ export function useSceneCreation(options: SceneCreationOptions) {
           }}
         >
           <div className="section-title">Scene Setup</div>
-          <DeviceDraftNotice status={device.status} />
+          {removal.notice ?? <DeviceDraftNotice status={device.status} />}
           <div className="admin-form-grid scene-field-grid">
             <label className="span-full">
               <span>Name</span>
@@ -174,7 +176,7 @@ export function useSceneCreation(options: SceneCreationOptions) {
             <Plus size={16} /> Add Scene
           </button>
           {device.status !== "idle" && <button className="ghost-button" type="button" disabled={pending}
-            onClick={() => { device.reset(newSceneDraft()); setNewSceneActive(false); }}>Discard new scene draft</button>}
+            onClick={() => { if (removal.discard()) setNewSceneActive(false); }}>Discard new scene draft</button>}
         </form>
       </details>
     );
