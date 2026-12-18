@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { expectCurrentCampaign, prepareTableSeat, tableApi, tableSeat, temporaryCampaign } from "./table-seats.js";
 
 test("chat follows the live tail, leaves a reader in history and resumes after a jump", async ({ page }) => {
   test.setTimeout(75_000);
@@ -40,5 +40,54 @@ test("chat follows the live tail, leaves a reader in history and resumes after a
       });
       expect(result.ok(), await result.text()).toBe(true);
     }
+  }
+});
+
+test("a player receives a post made between the first campaign read and the live connection", async ({ page, browser }) => {
+  const suffix = randomUUID().slice(0, 8);
+  const table = "Camp " + suffix;
+  const campaign = await temporaryCampaign(page, table, "dnd-5e-srd");
+  const player = await browser.newPage();
+  const clue = "The cove is empty " + suffix;
+  const secret = "Three hidden guards " + suffix;
+  const headers = () => ({ "idempotency-key": randomUUID() });
+  try {
+    await prepareTableSeat(player, "player");
+    const invite = await page.request.post(campaign.url + "/invites", {
+      data: { email: "player@example.test", role: "player" }, headers: headers(),
+    });
+    await expect(invite).toBeOK();
+    const { token, invite: invitation } = await invite.json();
+    await expect(await player.request.post(tableApi + "/invites/accept", {
+      data: { token, expectedUpdatedAt: invitation.updatedAt }, headers: headers(),
+    })).toBeOK();
+
+    const copies: string[] = [];
+    await player.route("**/api/v1/campaigns/" + campaign.id + "/snapshot*", async route => {
+      const response = await route.fetch();
+      await expect(response).toBeOK();
+      copies.push(await response.text());
+      if (copies.length === 1) {
+        // The first response has already left SQLite. Neither message is in it.
+        for (const [body, visibility] of [[secret, "gm_only"], [clue, "public"]]) {
+          await expect(await page.request.post(tableApi + "/chat/messages", {
+            data: { campaignId: campaign.id, body, visibility }, headers: headers(),
+          })).toBeOK();
+        }
+      }
+      await route.fulfill({ response });
+    });
+    await player.goto(campaign.live);
+    await expectCurrentCampaign(player, table);
+    await selectInspectorPanel(player, "Chat");
+    const chat = player.getByRole("region", { name: "Chat messages", exact: true });
+    await expect(chat.locator(".chat-body").filter({ hasText: clue })).toHaveCount(1);
+    await expect(chat).not.toContainText(secret);
+    expect(copies[0]).not.toContain(clue);
+    expect(copies.slice(1).some(snapshot => snapshot.includes(clue))).toBe(true);
+    expect(copies.some(snapshot => snapshot.includes(secret))).toBe(false);
+  } finally {
+    await player.close();
+    await campaign.remove();
   }
 });

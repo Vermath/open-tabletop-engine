@@ -93,7 +93,7 @@ export async function temporaryCampaign(page: Page, name: string, defaultSystemI
   const { id } = await created.json() as { id: string };
   const url = tableApi + "/campaigns/" + id;
   return {
-    url,
+    id, url,
     live: "/#/c/" + id + "/live",
     async remove() {
       const current = await page.request.get(url);
