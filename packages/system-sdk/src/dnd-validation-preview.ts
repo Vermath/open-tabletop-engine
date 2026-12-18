@@ -22,6 +22,7 @@ import {
   dnd5eSrdWeaponMasteryEligibleWeaponIds,
   dnd5eSrdResolveDamageComponents,
   resolveDnd5eSrdAction,
+  resolveDnd5eSrdConcentrationDamage,
   type SystemRestOptions,
   type SystemRestType
 } from "./index.js";
@@ -1321,18 +1322,32 @@ function previewTypedDamage(request: Dnd5eSrdTypedDamagePreviewRequest, envelope
         return id !== "unconscious" && id !== "stable" && id !== "dead";
       });
       for (const conditionId of result.lifecycle.conditionIds) conditions.push({ id: conditionId, appliedAt: "1970-01-01T00:00:00.000Z" });
-      const proposedData = {
+      // A fully absorbed defense or a zero ruling leaves the current lifecycle alone.
+      // As with a single hit, temporary HP absorbs damage after defenses.
+      const damaged = result.totalDamage === 0 ? actor.data : {
         ...actor.data,
         hp: { ...hp, current: result.hitPointsAfter },
-        [temporaryKey]: isRecord(temporaryValue) ? { ...temporaryValue, current: result.temporaryHitPointsAfter } : result.temporaryHitPointsAfter,
+        ...(result.absorbedByTemporaryHitPoints > 0 ? {
+          [temporaryKey]: isRecord(temporaryValue) ? { ...temporaryValue, current: result.temporaryHitPointsAfter } : result.temporaryHitPointsAfter
+        } : {}),
         conditions,
         deathSaves: { successes: result.lifecycle.deathSaveSuccesses, failures: result.lifecycle.deathSaveFailures },
         lifeState: result.lifecycle.state,
         ...(result.lifecycle.state === "defeated" || result.lifecycle.state === "dead" ? { defeated: true } : {})
       };
+      const concentration = result.totalDamage > 0
+        ? resolveDnd5eSrdConcentrationDamage({ ...actor, data: damaged }, result.totalDamage, undefined, "1970-01-01T00:00:00.000Z", "preview-typed-damage")
+        : undefined;
+      if (concentration?.pendingSave) block(envelope, "", "rules.save_required", concentration.pendingSave.reason);
+      const proposedData = concentration?.data ?? damaged;
       envelope.proposedData = cloneValue(proposedData);
       envelope.changes = diffData(request.actor.data, proposedData, "typed-damage");
-      envelope.details = { components: cloneValue(result.components), totalDamage: result.totalDamage, absorbedByTemporaryHitPoints: result.absorbedByTemporaryHitPoints, criticalHit: request.criticalHit === true, lifecycle: cloneValue(result.lifecycle) };
+      envelope.details = {
+        components: cloneValue(result.components), totalDamage: result.totalDamage,
+        absorbedByTemporaryHitPoints: result.absorbedByTemporaryHitPoints, criticalHit: request.criticalHit === true,
+        ...(result.totalDamage > 0 ? { lifecycle: cloneValue(result.lifecycle) } : {}),
+        pendingSaves: concentration?.pendingSave ? [cloneValue(concentration.pendingSave)] : []
+      };
       return finalize(envelope);
     }
     const damageType = types[0]!;

@@ -714,7 +714,15 @@ describe("api contracts", () => {
       },
     });
     expect(openApiSpec.components.schemas.Dnd5eSrdRulesPreviewRequest.oneOf[2]).toMatchObject({
-      properties: { criticalHit: { type: "boolean" } },
+      required: ["operation"],
+      oneOf: [
+        { required: ["damageType"], not: { required: ["components"] } },
+        { required: ["components"], not: { anyOf: expect.arrayContaining([{ required: ["targetDamages"] }]) } },
+      ],
+      properties: {
+        criticalHit: { type: "boolean" },
+        components: { minItems: 1, maxItems: 50, items: { properties: { amount: { type: "integer", minimum: 0 } } } },
+      },
     });
     expect(openApiSpec.components.schemas.Dnd5eSrdRulesPreviewResponse.properties.preparation.properties).toMatchObject({
       combatId: { type: "string" },

@@ -10355,7 +10355,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (body.criticalHit !== undefined && typeof body.criticalHit !== "boolean") return "Typed damage criticalHit must be true or false";
       if (body.amount !== undefined && (typeof body.amount !== "number" || !Number.isFinite(body.amount))) return "Typed damage amount must be a finite number";
       if (body.formula !== undefined && typeof body.formula !== "string") return "Typed damage formula must be a string";
-      if (typeof body.damageType !== "string" && (!Array.isArray(body.damageType) || body.damageType.some((value) => typeof value !== "string"))) return "Typed damage damageType must be a string or an array of strings";
+      if (body.components !== undefined) {
+        if (body.damageType !== undefined || body.amount !== undefined || body.formula !== undefined || body.targetDamages !== undefined) return "Provide typed components separately from a single damage type, amount, formula or target amounts";
+        if (!Array.isArray(body.components) || body.components.length === 0 || body.components.length > 50) return "Typed damage supports 1 to 50 components";
+        for (const component of body.components) {
+          if (!isRecord(component) || typeof component.amount !== "number" || !Number.isSafeInteger(component.amount) || component.amount < 0 ||
+              typeof component.damageType !== "string" || !component.damageType.trim() || component.damageType.length > 80) {
+            return "Every damage component requires a non-negative whole amount and a damage type of 1 to 80 characters";
+          }
+        }
+      } else if (typeof body.damageType !== "string" && (!Array.isArray(body.damageType) || body.damageType.some((value) => typeof value !== "string"))) return "Typed damage damageType must be a string or an array of strings";
       if (body.items !== undefined) return "Typed damage items are resolved from the stored actor and cannot be supplied by the client";
       if (body.targetActorIds !== undefined && (!Array.isArray(body.targetActorIds) || body.targetActorIds.some((value) => typeof value !== "string" || !value.trim()))) return "Typed damage targetActorIds must contain non-empty actor IDs";
       if (Array.isArray(body.targetActorIds) && body.targetActorIds.length > 50) return "Typed damage supports at most 50 targets";

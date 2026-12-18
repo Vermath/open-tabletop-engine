@@ -78,6 +78,7 @@ import type {
   Dnd5eSrdSpellPreparationPreviewResponse,
   Dnd5eSrdTypedDamageApplyRequest,
   Dnd5eSrdTypedDamageApplyResult,
+  Dnd5eSrdTypedDamageInput,
   DndControlledCreatureCommandRequest,
   DndControlledCreatureConcentrationEndRequest,
   DndControlledCreatureConfirmRequest,
@@ -2283,22 +2284,7 @@ type Dnd5eSrdRestRulesPreviewInput = {
   arcaneRecovery?: Record<string, number>;
 };
 
-export interface Dnd5eSrdTypedDamageRulesPreviewInput {
-  operation: "typed-damage";
-  amount?: number;
-  formula?: string;
-  damageType: string | string[];
-  /** Marks the reviewed damage as a critical hit for the 0-HP Death Save rule. */
-  criticalHit?: boolean;
-  /** Additional targets; the actor in the route is always included. */
-  targetActorIds?: string[];
-  /** Optional per-target reviewed amounts, used for save-for-half and similar all-or-none batches. */
-  targetDamages?: Array<{
-    actorId: string;
-    amount: number;
-    damageType?: string | string[];
-  }>;
-}
+export type Dnd5eSrdTypedDamageRulesPreviewInput = Dnd5eSrdTypedDamageInput;
 
 export type Dnd5eSrdUnpreparedRulesPreviewInput =
   | (Dnd5eSrdAdvancementPreviewInput & { prepare?: false })

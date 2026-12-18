@@ -1140,6 +1140,28 @@ export interface Dnd5eSrdPreparedActionCommitRequest {
   expectedUpdatedAt: string;
 }
 
+/** A single total (possibly rolled by the server), or independently defended components. */
+export type Dnd5eSrdTypedDamageInput = {
+  operation: "typed-damage";
+  /** A critical hit against a creature at 0 HP causes two failed Death Saves. */
+  criticalHit?: boolean;
+  /** Additional recipients. The actor in the route is always included. */
+  targetActorIds?: ID[];
+} & ({
+  amount?: number;
+  formula?: string;
+  damageType: string | string[];
+  components?: never;
+  /** Per-target totals for known saving throw outcomes and manual rulings. */
+  targetDamages?: Array<{ actorId: ID; amount: number; damageType?: string | string[] }>;
+} | {
+  components: Array<{ amount: number; damageType: string }>;
+  amount?: never;
+  formula?: never;
+  damageType?: never;
+  targetDamages?: never;
+});
+
 export interface Dnd5eSrdTypedDamageApplyRequest {
   preparedPreviewKey: string;
   expectedActorUpdatedAt: Record<ID, string>;

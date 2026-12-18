@@ -11692,7 +11692,15 @@ const componentSchemas = {
       {
         type: "object",
         additionalProperties: false,
-        required: ["operation", "damageType"],
+        required: ["operation"],
+        oneOf: [
+          { required: ["damageType"], not: { required: ["components"] } },
+          {
+            required: ["components"],
+            not: { anyOf: [{ required: ["amount"] }, { required: ["formula"] }, { required: ["damageType"] }, { required: ["targetDamages"] }] },
+          },
+        ],
+        description: "Provide one damage type and a total or formula, or independent typed components. Up to 50 unique actors including the route actor.",
         properties: {
           operation: { type: "string", enum: ["typed-damage"] },
           prepare: { type: "boolean" },
@@ -11701,13 +11709,14 @@ const componentSchemas = {
           formula: stringSchema,
           components: {
             type: "array",
+            minItems: 1,
             maxItems: 50,
             items: {
               type: "object",
               additionalProperties: false,
               required: ["amount", "damageType"],
               properties: {
-                amount: { type: "number", minimum: 0 },
+                amount: { type: "integer", minimum: 0 },
                 damageType: { type: "string", minLength: 1, maxLength: 80 },
               },
             },

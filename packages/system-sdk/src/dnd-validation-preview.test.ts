@@ -721,6 +721,28 @@ describe("pure D&D rules previews", () => {
     expect(preview.status).toBe("blocked");
     expect(preview.blockers).toContainEqual(expect.objectContaining({ code: "rules.save_required" }));
     expect(preview.proposedData).toEqual(expect.objectContaining({ hp: { current: 12, max: 20 } }));
+
+    const mixed = previewDnd5eSrdRules({
+      operation: "typed-damage", actor: concentrating,
+      components: [{ amount: 5, damageType: "slashing" }, { amount: 3, damageType: "cold" }]
+    });
+    expect(mixed.status).toBe("blocked");
+    expect(mixed.blockers).toEqual(preview.blockers);
+    expect(mixed.proposedData).toEqual(preview.proposedData);
+    expect(mixed.details?.pendingSaves).toEqual([expect.objectContaining({ ability: "constitution", dc: 10 })]);
+  });
+
+  it("leaves a stabilized creature alone when all damage components are resisted to zero", () => {
+    const stable = deepFreeze({ ...actor, data: { ...actor.data, hp: { current: 0, max: 10 },
+      lifeState: "stable", deathSaves: { successes: 2, failures: 1 }, conditions: [{ id: "unconscious" }], resistances: ["fire"] } });
+    const response = previewDnd5eSrdRules({
+      operation: "typed-damage", actor: stable, criticalHit: true,
+      components: [{ amount: 1, damageType: "fire" }, { amount: 0, damageType: "cold" }]
+    });
+    expect(response.status).toBe("ready");
+    expect(response.proposedData).toEqual(stable.data);
+    expect(response.changes).toEqual([]);
+    expect(response.details?.totalDamage).toBe(0);
   });
 
   it("bounds malformed runtime inputs as blockers instead of throwing", () => {
