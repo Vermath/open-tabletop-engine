@@ -4,7 +4,7 @@ import { parseDiceMacro } from "@open-tabletop/dice-engine";
 import { apiDelete, apiPatch, apiPost, baseUrl, getSessionTransportEpoch, type Snapshot } from "./api.js";
 import { DeferredPanel, LazyDiceMacroPanel } from "./deferred-panels.js";
 import {
-  findMacro, macroKey, macroPalette, macroReference, macroSeat, macroVisibility, normalizeMacro, personalMacroKey,
+  currentPersonalMacro, findMacro, macroKey, macroPalette, macroReference, macroSeat, macroVisibility, normalizeMacro, personalMacroKey, privateMacro,
   prepareMacroRoll, readPersonalMacros, updatePersonalMacros, type MacroControls, type MacroEntry,
   type MacroRoll, type MacroScreen, type MacroUpdate,
 } from "./dice-macro-state.js";
@@ -129,12 +129,13 @@ export function useDiceMacros(options: MacroOptions) {
   }
 
   function review(entry: MacroEntry, privateOnly = false) {
-    show({ kind: "review", source: macroReference(entry), visibility: macroVisibility(entry, privateOnly ? "gm_only" : diceVisibility), privateOnly });
+    show({ kind: "review", source: macroReference(entry), visibility: macroVisibility(entry, privateOnly ? "gm_only" : diceVisibility),
+      privateOnly: privateOnly || privateMacro(entry) });
   }
 
   async function run(entry: MacroEntry, privateOnly = false) {
     assertCurrent();
-    const latest = findMacro(entry.scope === "device" ? readPersonalMacros(key) : entries, entry);
+    const latest = entry.scope === "device" ? currentPersonalMacro(key, entry) : findMacro(entries, entry);
     if (!latest || latest.updatedAt !== entry.updatedAt) throw new Error("This macro changed. Reopen it before rolling.");
     const plan = parseDiceMacro(latest.formula);
     if (plan.fields.length || plan.prompts.length) return review(latest, privateOnly);
@@ -189,7 +190,8 @@ export function useDiceMacros(options: MacroOptions) {
         selectedActorId={options.selectedActorId} entries={entries} canManage={seat.canManage}
         diceFormula={diceFormula} diceVisibility={diceVisibility} busy={pending === identity}
         onSave={saveCurrentDiceFormula} onClose={() => setLaunch(undefined)}
-        onRoll={async (data) => {
+        onRoll={async (data, source) => {
+          if (source?.scope === "device") currentPersonalMacro(key, source);
           await sendRoll(data);
           assertCurrent();
           if (launch.screen.kind === "review" && launch.screen.source.scope === "inline"

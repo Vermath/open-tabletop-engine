@@ -92,7 +92,7 @@ export function macroVisibility(source: MacroSource, requested: DiceRoll["visibi
 /** Repeating a numeric table roll never reruns sheet actions or promotes private records. */
 export function repeatableRoll(roll: DiceRoll, message: ChatMessage, userId: string): InlineMacro | undefined {
   if (roll.actorId || roll.heroicInspiration || roll.userId !== userId || message.userId !== userId || message.rollId !== roll.id
-    || roll.campaignId !== message.campaignId || message.type !== "roll" || message.recipientUserIds.length
+    || roll.campaignId !== message.campaignId || message.type !== "roll" || message.recipientUserIds?.length !== 0
     || roll.visibility === "whisper" || message.visibility === "whisper" || roll.formula.includes("@")) return;
   return {
     scope: "inline", formula: roll.formula,
@@ -149,6 +149,14 @@ function parsePersonalMacros(raw: string | null): MacroEntry[] {
 
 export function readPersonalMacros(key: string) {
   try { return parsePersonalMacros(localStorage.getItem(key)); } catch { return []; }
+}
+
+export function currentPersonalMacro(key: string, source: MacroReference) {
+  const current = findMacro(readPersonalMacros(key), source);
+  if (!current || current.updatedAt !== source.updatedAt) {
+    throw new Error("This macro changed in another tab. Reopen it to review the latest version.");
+  }
+  return current;
 }
 
 export function updatePersonalMacros(key: string, source?: MacroReference, fields?: MacroFields): MacroEntry[] {

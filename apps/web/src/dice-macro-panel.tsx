@@ -6,7 +6,7 @@ import { DiceMacroEditor } from "./dice-macro-editor.js";
 import { DiceMacroReview } from "./dice-macro-review.js";
 import {
   findMacro, macroKey, macroPin, macroReference, macroVisibility, privateMacro,
-  type MacroEntry, type MacroRoll, type MacroScreen, type MacroUpdate,
+  type MacroEntry, type MacroFields, type MacroReference, type MacroRoll, type MacroScreen, type MacroUpdate,
 } from "./dice-macro-state.js";
 import { readHotbar, writeHotbar } from "./personal-hotbar-state.js";
 import { errorMessage } from "./sheet-format.js";
@@ -24,7 +24,7 @@ interface PanelProps {
   hotbarPrefix: string;
   busy: boolean;
   onSave(update: MacroUpdate): Promise<void>;
-  onRoll(data: MacroRoll): Promise<void>;
+  onRoll(data: MacroRoll, source?: MacroReference): Promise<void>;
   onClose(): void;
 }
 
@@ -80,7 +80,7 @@ function Library({ entries, hotbarPrefix, canManage, diceVisibility, diceFormula
           const canEdit = canManage || device;
           return <div className="macro-row" key={key}>
             <button type="button" className="macro-choose" aria-label={"Review " + entry.name}
-              onClick={() => navigate({ kind: "review", source: macroReference(entry), visibility: macroVisibility(entry, diceVisibility) })}>
+              onClick={() => navigate({ kind: "review", source: macroReference(entry), visibility: macroVisibility(entry, diceVisibility), privateOnly: privateMacro(entry) })}>
               <Dices size={20} aria-hidden="true" /><span><strong>{entry.name}</strong>
                 {privateMacro(entry) && <small><LockKeyhole size={12} aria-hidden="true" /> GM only</small>}
                 <code>{entry.formula}</code></span>
@@ -110,7 +110,7 @@ export function DiceMacroPanel(props: PanelProps) {
   const scroll = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [screen, setScreen] = useState(props.start);
-  const [dirty, setDirty] = useState(false);
+  const [edits, setEdits] = useState<MacroFields>();
   const [discard, setDiscard] = useState<"close" | "back">();
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -131,10 +131,10 @@ export function DiceMacroPanel(props: PanelProps) {
   useLayoutEffect(() => {
     scroll.current?.scrollTo({ top: 0 });
     heading.current?.focus({ preventScroll: true });
-  }, [screen]);
+  }, [screen, stale]);
 
   function navigate(next: MacroScreen, message = "") {
-    setDirty(false);
+    setEdits(undefined);
     setDiscard(undefined);
     setError("");
     setStatus(message);
@@ -142,7 +142,7 @@ export function DiceMacroPanel(props: PanelProps) {
   }
   function leave(destination: "close" | "back", confirmed = false) {
     if (props.busy) return;
-    if (dirty && !confirmed && !stale) return setDiscard(destination);
+    if (edits && !confirmed && (!stale || current)) return setDiscard(destination);
     if (destination === "close") props.onClose();
     else navigate({ kind: "library" });
   }
@@ -169,19 +169,26 @@ export function DiceMacroPanel(props: PanelProps) {
       <button type="button" className="icon-button" disabled={props.busy} aria-label="Close dice macros" onClick={() => leave("close")}><X size={17} /></button>
     </header>
     {status && <div className="macro-notice" role="status"><Check size={14} aria-hidden="true" /> {status}</div>}
-    <div className="macro-scroll" ref={scroll}>
+    <div className="macro-scroll" ref={scroll} inert={props.busy}>
       {stale ? <div className="macro-changed" role="alert">
         <p>{current ? "The macro changed. Check the latest version before continuing." : "This macro is no longer available."}</p>
-        {current && <button type="button" className="ghost-button" onClick={() => reload(current)}>Load latest version</button>}
+        {current && edits && <>
+          <p>Copy your unsaved expression before reloading.</p>
+          <label>{edits.name}<textarea aria-label="Unsaved formula" rows={2} value={edits.formula} readOnly /></label>
+        </>}
+        {current && <button type="button" className="ghost-button" onClick={() => reload(current)}>
+          {edits ? "Discard edits and load latest version" : "Load latest version"}
+        </button>}
       </div> : <>
         {screen.kind === "library" && <Library {...props} initialQuery={screen.query} navigate={navigate} notify={setStatus} />}
-        {screen.kind === "edit" && <DiceMacroEditor {...props} screen={screen} onChange={() => { setDirty(true); setDiscard(undefined); setError(""); }}
+        {screen.kind === "edit" && <DiceMacroEditor {...props} screen={screen} onChange={(values) => { setEdits(values); setDiscard(undefined); setError(""); }}
           onSave={(update) => void act(async () => {
             await props.onSave(update);
             navigate({ kind: "library" }, update.fields ? "Macro saved" : "Macro deleted");
           })} />}
         {screen.kind === "review" && <DiceMacroReview {...props} source={screen.source.scope === "inline" ? screen.source : current!}
-          visibility={screen.visibility} privateOnly={screen.privateOnly} onRoll={(data) => void act(() => props.onRoll(data))} />}
+          visibility={screen.visibility} privateOnly={screen.privateOnly}
+          onRoll={(data) => void act(() => props.onRoll(data, screen.source.scope === "inline" ? undefined : screen.source))} />}
       </>}
     </div>
     {error && <p className="macro-error" role="alert">{error}</p>}

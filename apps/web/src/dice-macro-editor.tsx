@@ -13,7 +13,7 @@ interface EditProps {
   canManage: boolean;
   busy: boolean;
   onSave(update: MacroUpdate): void;
-  onChange(): void;
+  onChange(draft: MacroFields): void;
 }
 
 export function DiceMacroEditor({ screen, actors, selectedActorId, canManage, busy, onSave, onChange }: EditProps) {
@@ -32,10 +32,11 @@ export function DiceMacroEditor({ screen, actors, selectedActorId, canManage, bu
   const visibility = gmCommand ? "gm_only" : fields.visibility;
   const publishing = !!source && scope === "campaign" && draft.visibility === "gm_only" && visibility === "public";
   function change(values: Partial<MacroFields>) {
-    setFields((current) => ({ ...current, ...values }));
+    const next = { ...fields, ...values };
+    setFields(next);
     setShare(false);
     setRemove(false);
-    onChange();
+    onChange(next);
   }
   function insert(path: string) {
     const current = fields.formula.trim();

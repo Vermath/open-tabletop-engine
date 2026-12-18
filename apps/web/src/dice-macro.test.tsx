@@ -5,7 +5,7 @@ import type { Snapshot } from "./api.js";
 import { DiceMacroEditor } from "./dice-macro-editor.js";
 import { DiceMacroReview } from "./dice-macro-review.js";
 import {
-  macroPalette, macroPin, macroReference, macroSeat, macroVisibility, normalizeMacro, personalMacroKey,
+  currentPersonalMacro, macroPalette, macroPin, macroReference, macroSeat, macroVisibility, normalizeMacro, personalMacroKey,
   prepareMacroRoll, readPersonalMacros, repeatableRoll, updatePersonalMacros, type MacroEntry,
 } from "./dice-macro-state.js";
 import { readHotbar, validHotbarFormula } from "./personal-hotbar-state.js";
@@ -87,6 +87,8 @@ describe("macro availability", () => {
       expect(readPersonalMacros(other)).toHaveLength(0);
     }
     expect(() => updatePersonalMacros(key, saved)).toThrow("changed");
+    expect(() => currentPersonalMacro(key, saved)).toThrow("changed");
+    expect(currentPersonalMacro(key, updated)).toEqual(updated);
     data.set(key, JSON.stringify([null, {}, { ...saved, formula: "@arbitrary.path" }, updated]));
     expect(readPersonalMacros(key)).toEqual([updated]);
     expect(updatePersonalMacros(key, updated)).toEqual([]);
