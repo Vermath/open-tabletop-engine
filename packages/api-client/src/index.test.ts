@@ -2424,6 +2424,11 @@ describe("OpenTabletopClient", () => {
         "macro-delete-client",
       ),
       client.audioTracks(campaignId),
+      client.applyAudioCue(campaignId, {
+        mode: "mix",
+        layers: [{ sound: "rain", volume: 0.5 }],
+        expectedPlaying: [],
+      }, "audio-cue-client"),
       client.createAudioTrack(
         campaignId,
         {

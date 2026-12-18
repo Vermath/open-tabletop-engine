@@ -1,4 +1,6 @@
 import { tableToolsSchemas } from "./table-tools.js";
+import { audioCueSchemas } from "./audio-cue.js";
+export { tableSounds, tableSoundUrl, tableSoundFromUrl, type TableSound, type AudioCueLayer, type AudioCueScene, type AudioCueCommand, type AudioCueResult } from "./audio-cue.js";
 import { characterPortabilitySchemas } from "./character-portability.js";
 export type * from "./character-portability.js";
 import { sceneLevelSchemas } from "./scene-level-schemas.js";
@@ -304,6 +306,8 @@ export const routes = {
     `/api/v1/campaigns/${pathPart(campaignId)}/dice-macros`,
   campaignAudio: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/audio`,
+  audioCue: (campaignId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/audio/cue`,
   audioTrack: (trackId: string) => `/api/v1/audio/${pathPart(trackId)}`,
   diceMacro: (macroId: string) => `/api/v1/dice-macros/${pathPart(macroId)}`,
   encounters: (campaignId: string) =>
@@ -978,6 +982,7 @@ const endpointSpecs = [
   ["POST", "/api/v1/campaigns/{campaignId}/dice-macros"],
   ["GET", "/api/v1/campaigns/{campaignId}/audio"],
   ["POST", "/api/v1/campaigns/{campaignId}/audio"],
+  ["POST", "/api/v1/campaigns/{campaignId}/audio/cue"],
   ["PATCH", "/api/v1/audio/{trackId}"],
   ["DELETE", "/api/v1/audio/{trackId}"],
   ["PATCH", "/api/v1/dice-macros/{macroId}"],
@@ -9057,6 +9062,7 @@ const componentSchemas = {
       visibility: { type: "string", enum: ["public", "gm_only"] },
     },
   },
+  ...audioCueSchemas,
   AudioTrack: {
     type: "object",
     additionalProperties: true,
@@ -16032,6 +16038,13 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     requestBody: jsonRequestBody(schemaRef("AudioTrackRequest")),
     responses: {
       "200": jsonResponse("Created audio track", schemaRef("AudioTrack")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/audio/cue": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("AudioCueCommand")),
+    responses: {
+      "200": jsonResponse("Applied the reviewed sound mix and optional scene changes", schemaRef("AudioCueResult")),
     },
   },
   "PATCH /api/v1/audio/{trackId}": {

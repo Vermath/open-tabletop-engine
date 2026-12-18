@@ -12314,6 +12314,7 @@ describe("api", () => {
       { method: "PATCH", url: "/api/v1/dice-macros/mac_demo_attack", payload: { name: "No Auth Macro Rename" } },
       { method: "DELETE", url: "/api/v1/dice-macros/mac_demo_attack" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/audio" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/audio/cue", payload: { mode: "mix", expectedPlaying: [], layers: [] } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/audio", payload: { name: "No Auth Track", url: "https://example.test/x.mp3" } },
       { method: "PATCH", url: "/api/v1/audio/aud_auth_matrix", payload: { playing: true } },
       { method: "DELETE", url: "/api/v1/audio/aud_auth_matrix" },

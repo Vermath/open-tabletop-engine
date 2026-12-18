@@ -6,6 +6,8 @@ import {
   routes,
 } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdRageActionKind } from "@open-tabletop/api-contracts";
+import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts";
+export type { AudioCueCommand, AudioCueResult, AudioCueScene, AudioCueLayer, TableSound } from "@open-tabletop/api-contracts";
 import type { CharacterImportDraft, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
 export type { CharacterImportDraft, CharacterFile, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
 import type {
@@ -165,6 +167,7 @@ import type {
 
 export { campaignArchiveStreamContentType };
 export type { TableDisplayBoard, TableDisplayResponse } from "@open-tabletop/api-contracts";
+export type { PageClipInput, PageClipResult };
 export type { DeclarativeActionRequest, DeclarativeActorSheet, DeclarativeQuickRoll, DeclarativeResourceCost, SystemManifestIdentity };
 
 export interface OpenTabletopClientOptions {
@@ -4281,6 +4284,16 @@ export class OpenTabletopClient {
 
   async audioTracks(campaignId: string): Promise<AudioTrack[]> {
     return this.get(routes.campaignAudio(campaignId));
+  }
+
+  async applyAudioCue(
+    campaignId: string,
+    input: AudioCueCommand,
+    idempotencyKey: string,
+  ): Promise<AudioCueResult> {
+    return this.post(routes.audioCue(campaignId), input, {
+      "Idempotency-Key": idempotencyKey,
+    });
   }
 
   async createAudioTrack(

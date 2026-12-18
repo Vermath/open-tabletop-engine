@@ -24,6 +24,7 @@ import {
   canReadChatMessage,
   canReadDiceRoll
 } from "./campaign-record-access.js";
+import { registerAudioRoutes } from "./audio-routes.js";
 import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
 import { isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
 import { stableJson, hashStableJson } from "./stable-json.js";
@@ -77,7 +78,6 @@ import {
   tokenCenter as centerOfToken,
   type Actor,
   type AudioTrack,
-  type AudioTrackKind,
   type AiEvaluationCheck,
   type AiEvaluationRun,
   type AiMemoryFact,
@@ -7238,80 +7238,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return macro;
   });
 
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/audio", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.read");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    return store.state.audioTracks.filter((track) => track.campaignId === request.params.campaignId && (canAccessPreparedScenes(store, userId, request.params.campaignId) || track.playing));
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: Partial<AudioTrack> }>("/api/v1/campaigns/:campaignId/audio", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "scene.update");
-    if (allowed !== true) return allowed;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Audio track creation requires an Idempotency-Key header");
-    const userId = currentUserId(store, request.headers)!;
-    const name = typeof request.body.name === "string" ? request.body.name.trim() : "";
-    if (!name) return badRequest(reply, "Audio track name is required");
-    const url = normalizeAudioTrackUrl(request.body.url);
-    if (!url) return badRequest(reply, "Audio track url must be a valid http(s) or relative URL");
-    const track = createTimestamped("aud", { campaignId: request.params.campaignId, createdBy: userId, name: name.slice(0, 120), url, kind: normalizeAudioTrackKind(request.body.kind), loop: request.body.loop ?? true, playing: false, volume: normalizeAudioVolume(request.body.volume) }) satisfies AudioTrack;
-    store.state.audioTracks.push(track);
-    store.save();
-    broadcast(createEvent({ campaignId: track.campaignId, type: "audio.updated", actorUserId: userId, targetId: track.id, payload: track }));
-    return track;
-  });
-
-  app.patch<{ Params: { trackId: string }; Body: Partial<AudioTrack> }>("/api/v1/audio/:trackId", async (request, reply) => {
-    const track = store.state.audioTracks.find((item) => item.id === request.params.trackId);
-    if (!track) return notFound(reply, "Audio track not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, track.campaignId, "scene.update");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    if (request.body.name !== undefined) {
-      const name = typeof request.body.name === "string" ? request.body.name.trim() : "";
-      if (!name) return badRequest(reply, "Audio track name is required");
-      track.name = name.slice(0, 120);
-    }
-    if (request.body.url !== undefined) {
-      const url = normalizeAudioTrackUrl(request.body.url);
-      if (!url) return badRequest(reply, "Audio track url must be a valid http(s) or relative URL");
-      track.url = url;
-    }
-    if (request.body.kind !== undefined) track.kind = normalizeAudioTrackKind(request.body.kind);
-    if (typeof request.body.loop === "boolean") track.loop = request.body.loop;
-    if (request.body.volume !== undefined) track.volume = normalizeAudioVolume(request.body.volume);
-    if (typeof request.body.playing === "boolean") {
-      const wasPlaying = track.playing;
-      track.playing = request.body.playing;
-      if (track.playing && !wasPlaying) track.startedAt = nowIso();
-      if (!track.playing) track.startedAt = undefined;
-      if (track.playing && track.kind !== "sfx") {
-        for (const other of store.state.audioTracks) {
-          if (other.id !== track.id && other.campaignId === track.campaignId && other.kind === track.kind && other.playing) {
-            other.playing = false;
-            other.startedAt = undefined;
-            other.updatedAt = nowIso();
-            broadcast(createEvent({ campaignId: other.campaignId, type: "audio.updated", actorUserId: userId, targetId: other.id, payload: other }));
-          }
-        }
-      }
-    }
-    track.updatedAt = nextRevisionTimestamp(track.updatedAt);
-    store.save();
-    broadcast(createEvent({ campaignId: track.campaignId, type: "audio.updated", actorUserId: userId, targetId: track.id, payload: track }));
-    return track;
-  });
-
-  app.delete<{ Params: { trackId: string } }>("/api/v1/audio/:trackId", async (request, reply) => {
-    const track = store.state.audioTracks.find((item) => item.id === request.params.trackId);
-    if (!track) return notFound(reply, "Audio track not found");
-    const allowed = requireCampaignPermission(store, reply, request.headers, track.campaignId, "scene.update");
-    if (allowed !== true) return allowed;
-    const userId = currentUserId(store, request.headers)!;
-    store.state.audioTracks = store.state.audioTracks.filter((item) => item.id !== track.id);
-    store.save();
-    broadcast(createEvent({ campaignId: track.campaignId, type: "audio.deleted", actorUserId: userId, targetId: track.id, payload: track }));
-    return track;
+  registerAudioRoutes(app, {
+    store, broadcast, requireCampaignPermission, currentUserId, captureSceneEditSnapshot,
+    activateScene: (scene, userId, at) => activateSceneForCampaignSession(store, scene, userId, at),
   });
 
   app.get<{ Querystring: { campaignId?: string } & ListPaginationQuery }>("/api/v1/chat/messages", async (request, reply) => {
@@ -24256,28 +24185,6 @@ function normalizeChatReplyToMessageId(store: StateStore, campaignId: string, us
 
 function normalizeChatModerationStatus(value: unknown): ChatMessage["moderationStatus"] | undefined {
   return value === "open" || value === "follow_up" || value === "reviewed" ? value : undefined;
-}
-
-function normalizeAudioTrackKind(value: unknown): AudioTrackKind {
-  return value === "music" || value === "ambient" || value === "sfx" ? value : "ambient";
-}
-
-function normalizeAudioVolume(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return 0.8;
-  return Math.max(0, Math.min(1, value));
-}
-
-function normalizeAudioTrackUrl(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.length > 2000) return undefined;
-  if (trimmed.startsWith("/")) return trimmed;
-  try {
-    const url = new URL(trimmed);
-    return url.protocol === "http:" || url.protocol === "https:" ? trimmed : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 interface CampaignSnapshotResult {
