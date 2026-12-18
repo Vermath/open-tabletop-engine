@@ -106,6 +106,8 @@ Before play, use [Check table](./session-check.md) to preview the starting map t
 
 ## Privacy and storage
 
+Closing a ready check or named poll keeps only answers from active players at that moment. Returning to the player role later cannot add a previously excluded answer. The poll totals stay fixed even if a voter later leaves.
+
 The server checks the current campaign membership on each action. A concealed poll sends neither voter identities nor individual choices to other seats, including GMs. Each voter can recover and revise their own choice after reconnecting. A poll-specific account digest keeps the same voter from casting a second ballot after leaving and rejoining. Removing a player leaves their concealed vote in the tally. Closing a concealed poll removes the individual ballots from live state.
 
 Pause events omit sender metadata, even while a named roll call is active. The API stores the time of the signal and retry digests without a requester ID. Timing, presence and small-group totals can still let people infer who acted. Hosting operators can access server data, and infrastructure logs or backups may retain earlier information. Avoid sensitive details in shared questions and labels.
