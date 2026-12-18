@@ -4,6 +4,7 @@ All notable OpenTabletop Engine release-track changes are recorded here. Release
 
 ## Unreleased
 
+- Run `pnpm table` to [keep a campaign on this computer](docs/deployment/self-hosting.md#run-a-persistent-local-table). It reuses one local address for browser notes and stores shared records and uploads in your own profile.
 - Try the two-seat [Ember Vault adventure](docs/dogfood/ember-vault-tour.md) with `pnpm sample`. The GM and player can use separate browser profiles on the same computer. The sample resets on restart.
 - [My notes and unfinished edits](docs/api/device-storage.md) save as you type in this browser. Export a notebook, open it offline on a trusted device, compare competing drafts and review storage before clearing a category.
 - Deal and trade hidden cards, compare dice odds, run blind checks and private votes, set shared clocks and review session highlights. Players can reconnect to shared records with their current permissions.

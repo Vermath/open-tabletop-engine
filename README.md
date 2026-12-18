@@ -71,7 +71,9 @@ pnpm check
 
 API defaults to `http://localhost:4000`. Web defaults to `http://localhost:5173`.
 
-Start the API and web client in separate terminals:
+To keep a local campaign on this computer, run `pnpm table` after installing dependencies. Open the address printed in the terminal and create your owner account. The same command reopens that address, SQLite database and uploads. Private notes stay in the browser profile. Read [Run a persistent local table](docs/deployment/self-hosting.md#run-a-persistent-local-table) for backups, alternate folders and player invitations.
+
+For development, start the API and web client in separate terminals:
 
 ```bash
 pnpm --filter @open-tabletop/api dev

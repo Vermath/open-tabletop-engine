@@ -4,7 +4,7 @@ Open **Journal → My notes** to write privately. Your notes and unfinished edit
 
 To share something, create a journal entry, handout or message and choose its audience. The host checks that audience before saving and sending it. A GM opening the campaign on another computer can see shared records they have access to. They cannot fetch a player's notebook.
 
-The [desktop app](../deployment/desktop-hosting.md) reuses the same local web address when you reopen your profile. Keep your profile and its `desktop-web-port` file together. If you use an older version that changes addresses each launch, export your notes before upgrading. Browser and desktop copies are separate.
+The [desktop app](../deployment/desktop-hosting.md) and [`pnpm table`](../deployment/self-hosting.md#run-a-persistent-local-table) each reuse the same local web address when you reopen their own profile. Keep your profile and its `desktop-web-port` file together. If you use an older version that changes addresses each launch, export your notes before upgrading. Browser and desktop copies are separate.
 
 ## Before joining a new link or changing roles
 
