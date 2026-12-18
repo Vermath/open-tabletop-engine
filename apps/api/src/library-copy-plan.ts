@@ -4,8 +4,9 @@ import {
 } from "@open-tabletop/api-contracts";
 import type { ContentImportLicense, EngineState, Scene } from "@open-tabletop/core";
 import { libraryKey, LibraryCopyError, type CopySource, type LibraryContext } from "./library-copy-catalog.js";
+import { reviewEncounter } from "./library-copy-encounters.js";
 
-export type PlannedCopy = { source: CopySource; item: LibraryItem; name: string };
+export type PlannedCopy = { source: CopySource; item: LibraryItem; name: string; encounter?: ReturnType<typeof reviewEncounter> };
 export type LibraryPlan = { destinationId: string; userId: string; entries: PlannedCopy[]; preview: LibraryCopyPreview };
 const invalid = (message: string) => new LibraryCopyError(400, message);
 const changed = () => new LibraryCopyError(409, "A campaign or selected record has changed. Reload the library and review your choices again.");
@@ -20,6 +21,7 @@ function namesFor(state: EngineState, campaignId: string) {
   add("scene", state.scenes);
   add("journal", state.journals);
   add("handout", state.handouts);
+  add("encounter", state.encounters);
   add("table", state.rollableTables);
   add("deck", state.cardDecks);
   add("image", state.assets);
@@ -108,6 +110,7 @@ function reviewText(source: CopySource, selected: Set<string>) {
       return [source.row.body, ...labels].join("\n");
     }
     case "handout": return source.row.body;
+    case "encounter": return "";
     case "deck": {
       const definition = source.row.input.contents;
       const faces = definition.kind === "standard" ? (definition.jokers ? "52 cards and two jokers" : "52 cards") :
@@ -148,7 +151,10 @@ export function prepareLibraryCopy(state: EngineState, context: LibraryContext, 
       name = name.replace(/\.(?:png|jpe?g|webp)$/i, "").replace(/[^\p{L}\p{N}._ -]/gu, "").replace(/^[. ]+|[. ]+$/g, "") || "Image";
       extension = record.row.mimeType === "image/png" ? ".png" : ".webp";
     }
-    return { item, source: record, name: uniqueName(item.kind, name, extension) };
+    return {
+      item, source: record, name: uniqueName(item.kind, name, extension),
+      encounter: record.kind === "encounter" ? reviewEncounter(state, destination.id, record.row) : undefined,
+    };
   });
   if (imageBytes > libraryCopyLimits.imageBytes) throw new LibraryCopyError(413, "Select at most 48 MiB of original images per copy.");
   const credits = {
@@ -156,15 +162,18 @@ export function prepareLibraryCopy(state: EngineState, context: LibraryContext, 
     body: [credit, ...entries.map(noticesFor(state, source.id))].join("\n\n"),
   };
   if (credits.body.length > 100_000) throw new LibraryCopyError(413, "Choose fewer items so all license notices fit in the credits journal.");
-  const reviewed = entries.map(({ item, source, name }) => {
+  const reviewed = entries.map(({ item, source, name, encounter }) => {
     const linked = item.dependencies.filter((target) => selected.has(libraryKey(target))).length;
     if (source.kind === "handout" && !source.row.body.trim() && !linked) throw invalid(`Select an image for “${name}” or remove this empty handout.`);
-    return { id: item.id, kind: item.kind, name, linked, omitted: item.dependencies.length - linked, details: reviewText(source, selected) };
+    return {
+      id: item.id, kind: item.kind, name, linked, omitted: item.dependencies.length - linked,
+      details: encounter?.template.summary ?? reviewText(source, selected), encounter: encounter?.preview,
+    };
   });
   if (Buffer.byteLength(JSON.stringify(reviewed)) > 2 * 1024 * 1024) throw new LibraryCopyError(413, "Review fewer items at a time. The preview exceeds 2 MiB.");
-  const identity = entries.map(({ item, source }) => [
+  const identity = entries.map(({ item, source, encounter }) => [
     item,
-    source.kind === "image" ? source.row.checksum : source.kind === "scene" ? sceneTemplate(source.row) : undefined,
+    source.kind === "image" ? source.row.checksum : source.kind === "scene" ? sceneTemplate(source.row) : encounter,
   ]);
   const fingerprint = createHash("sha256").update(JSON.stringify([userId, source, destination, credits, identity, reviewed])).digest("hex");
   return { userId, destinationId: destination.id, entries, preview: { fingerprint, items: reviewed, credits, imageBytes } };

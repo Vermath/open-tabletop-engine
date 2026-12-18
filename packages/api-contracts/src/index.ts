@@ -11400,6 +11400,7 @@ const componentSchemas = {
       encounterId: idSchema,
       systemId: idSchema,
       expectedUpdatedAt: dateTimeSchema,
+      expectedEncounterUpdatedAt: dateTimeSchema,
       placements: {
         type: "array",
         minItems: 1,

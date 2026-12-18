@@ -1,7 +1,7 @@
-export const libraryCopyKinds = ["scene", "journal", "handout", "table", "deck", "image"] as const;
+export const libraryCopyKinds = ["scene", "journal", "handout", "encounter", "table", "deck", "image"] as const;
 export type LibraryCopyKind = typeof libraryCopyKinds[number];
 export const libraryCopyLimits = { records: 40, credit: 300, imageBytes: 48 * 1024 * 1024 } as const;
-const reasons = ["background", "attachment", "pin", "journal link", "folder"] as const;
+const reasons = ["background", "attachment", "pin", "journal link", "folder", "encounter map"] as const;
 
 export type LibraryReference = { kind: LibraryCopyKind; id: string };
 export type LibraryDependency = LibraryReference & { relation: typeof reasons[number] };
@@ -19,6 +19,7 @@ export type LibraryCatalog = {
   sources: LibraryCampaign[];
   items: LibraryItem[];
   unavailable: number;
+  unavailableEncounters?: number;
 };
 export type LibrarySelection = LibraryReference & { expectedUpdatedAt: string; name?: string };
 export type LibraryCopyDraft = {
@@ -37,6 +38,11 @@ export type LibraryPreviewItem = LibraryReference & {
   details: string;
   linked: number;
   omitted: number;
+  encounter?: {
+    roster: Array<{ name: string; count: number }>;
+    partySize: number;
+    difficulty?: string;
+  };
 };
 export type LibraryCopyPreview = {
   fingerprint: string;
@@ -71,18 +77,21 @@ const draft = {
 };
 export const libraryCopySchemas = {
   LibraryCatalog: shape({
-    destination: campaign, sources: list(campaign), unavailable: count,
+    destination: campaign, sources: list(campaign), unavailable: count, unavailableEncounters: count,
     items: list(shape({
       ...reference, name: text, updatedAt: revision, summary: text, omissions: list(text),
       dependencies: list(shape({ ...reference, relation: { type: "string", enum: reasons } })),
       image: shape({ mimeType: text, sizeBytes: count }),
     }, ["image"])),
-  }),
+  }, ["unavailableEncounters"]),
   LibraryCopyDraft: shape(draft),
   LibraryCopyRequest: shape({ ...draft, fingerprint, confirmRights: { type: "boolean", enum: [true] } }),
   LibraryCopyPreview: shape({
     fingerprint, credits: shape({ title: text, body: text }), imageBytes: count,
-    items: list(shape({ ...reference, name: text, details: text, linked: count, omitted: count })),
+    items: list(shape({
+      ...reference, name: text, details: text, linked: count, omitted: count,
+      encounter: shape({ roster: list(shape({ name: text, count })), partySize: count, difficulty: text }, ["difficulty"]),
+    }, ["encounter"])),
   }),
   LibraryCopyReceipt: shape({
     campaignUpdatedAt: revision, created: list(shape({ ...reference, name: text })), creditsJournalId: id, storedBytes: count,

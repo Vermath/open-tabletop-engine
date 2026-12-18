@@ -128,6 +128,90 @@ async function setup(store = new MemoryStateStore(), images = false) {
 }
 
 describe("cross-campaign library copy", () => {
+  it("rebuilds compatible encounter rosters for the receiving party without copying notes, the source party, live tokens or combat", async () => {
+    const { store, get, source, review, copy } = await setup();
+    const { state } = store;
+    const base = {
+      createdAt: source().createdAt, updatedAt: source().updatedAt, id: "enc_old", campaignId: sourceId,
+      worldId: "old_world", name: "The Watch", systemId: "dnd-5e-srd", summary: "Secret source notes",
+      partyActorIds: ["act_source"], difficulty: "source rating", tokenIds: ["tok_old", "tok_absent"],
+      threats: [{ id: "animated-armor", count: 3 }],
+    };
+    state.encounters.push(base,
+      { ...base, id: "freeform", name: "Legacy scene", threats: [] },
+      { ...base, id: "custom", name: "Unknown threat", threats: [{ id: "hidden-private-boss", count: 1 }] },
+      { ...base, id: "other", name: "Mismatched system", systemId: "generic-fantasy" },
+      { ...base, id: "bad-count", name: "Too many", threats: [{ id: "animated-armor", count: 100 }] });
+    const journal = state.journals.find((row) => row.id === "jnl_old")!;
+    journal.links = [{ id: "enc_link", targetType: "encounter", targetId: base.id, label: "Gate guards" }];
+    const catalogResponse = await get(catalogPath);
+    const catalog = catalogResponse.json<LibraryCatalog>();
+    expect(catalog.unavailableEncounters).toBe(4);
+    expect(catalog.items.filter((entry) => entry.kind === "encounter")).toEqual([expect.objectContaining({
+      id: base.id, dependencies: [{ kind: "scene", id: "scn_old", relation: "encounter map" }],
+    })]);
+    expect(catalog.items.find((item) => item.id === journal.id)?.dependencies).toContainEqual({ kind: "encounter", id: base.id, relation: "journal link" });
+    const { plan, approved } = await review([base.id, journal.id]);
+    expect(plan.items[0]).toMatchObject({
+      linked: 0, omitted: 1, encounter: { roster: [{ name: "Animated Armor", count: 3 }], partySize: 1, difficulty: expect.any(String) },
+    });
+    for (const secret of [base.worldId, base.summary, base.difficulty, "act_source", "tok_old", "tok_absent", "hidden-private-boss", "Mismatched system"]) {
+      expect(catalogResponse.body + JSON.stringify(plan)).not.toContain(secret);
+    }
+    const key = randomUUID();
+    const result = await copy(approved, key);
+    expect(result.statusCode, result.body.slice(0, 260)).toBe(201);
+    const receipt = result.json<LibraryCopyReceipt>();
+    expect((await copy(approved, key)).json()).toEqual(receipt);
+    const saved = store.state.encounters.find((row) => row.id === receipt.created[0]!.id)!;
+    expect(saved).toEqual({
+      campaignId: destinationId, id: receipt.created[0]!.id, name: base.name, systemId: base.systemId, threats: base.threats,
+      summary: plan.items[0]!.details, difficulty: plan.items[0]!.encounter!.difficulty, tokenIds: [],
+      updatedAt: receipt.campaignUpdatedAt, createdAt: receipt.campaignUpdatedAt,
+    });
+    for (const id of [receipt.created[1]!.id, receipt.creditsJournalId]) {
+      expect(store.state.journals.find((row) => row.id === id)?.links).toContainEqual(expect.objectContaining({ targetType: "encounter", targetId: saved.id }));
+    }
+    expect(store.state.encounters).toHaveLength(state.encounters.length + 1);
+    expect(store.state.tokens).toEqual(state.tokens);
+    expect(store.state.actors).toEqual(state.actors);
+    expect(store.state.combats).toEqual(state.combats);
+    expect((await get("/api/v1/campaigns/camp_demo/snapshot", player)).body).not.toContain(saved.id);
+    expect(store.state.encounters.find((row) => row.id === base.id)).toEqual(base);
+  });
+
+  it("rechecks roster and local character revisions, skips unscaled difficulty without a party and disallows incompatible destinations", async () => {
+    const { store, source, destination, review, copy, get } = await setup();
+    const saved = {
+      id: "enc_pending", name: "Iron gates", campaignId: sourceId, createdAt: source().createdAt,
+      updatedAt: source().updatedAt, systemId: "dnd-5e-srd", summary: "Private", tokenIds: [],
+      threats: [{ id: "animated-armor", count: 2 }],
+    };
+    store.state.encounters.push(saved);
+    const { approved } = await review([saved.id]);
+    const party = store.state.actors.find((row) => row.campaignId === destinationId && row.systemId === saved.systemId)!;
+    const change = (revision: string) => new Date(Date.parse(revision) + 1000).toISOString();
+    party.updatedAt = change(party.updatedAt);
+    expect((await copy(approved)).statusCode).toBe(409);
+    const latest = await review([saved.id]);
+    saved.threats[0]!.count = 5;
+    expect((await copy(latest.approved)).statusCode).toBe(409);
+    destination().defaultSystemId = "generic-fantasy";
+    const incompatible = await get(catalogPath);
+    expect(incompatible.body).not.toContain(saved.id);
+    expect((await copy(latest.approved)).statusCode).toBe(409);
+    destination().defaultSystemId = saved.systemId;
+    store.state.actors = store.state.actors.filter((row) => row.id !== party.id);
+    const unscaled = await review([saved.id]);
+    expect(unscaled.plan.items[0]!.encounter).toEqual({ partySize: 0, roster: [{ name: "Animated Armor", count: 5 }] });
+    expect(unscaled.plan.items[0]!.details).toBe("5 × Animated Armor");
+    expect((await copy(unscaled.approved, randomUUID(), player)).statusCode).toBe(403);
+    expect((await copy(unscaled.approved)).statusCode).toBe(201);
+    const result = store.state.encounters.filter((row) => row.name === saved.name && row.campaignId === destinationId);
+    expect(result).toHaveLength(1);
+    expect(result[0]!.difficulty).toBeUndefined();
+  });
+
   it("lists only eligible libraries, omits record text, and rejects grant-only seats, other organizations and archives", async () => {
     const { store, get, draft, preview } = await setup();
     const result = await get(url);

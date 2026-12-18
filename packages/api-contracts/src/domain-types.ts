@@ -2333,6 +2333,8 @@ export interface EncounterMonsterPlacementBatchInput {
   encounterId: ID;
   systemId: ID;
   expectedUpdatedAt: string;
+  /** For a reviewed formation, guard the saved roster and only stage its missing threats. */
+  expectedEncounterUpdatedAt?: string;
   placements: EncounterMonsterPlacementDraft[];
 }
 

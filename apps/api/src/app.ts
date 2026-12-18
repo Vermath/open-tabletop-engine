@@ -40,6 +40,8 @@ import {
 } from "./campaign-compendium.js";
 import { registerDndInventoryRoutes } from "./dnd-inventory-routes.js";
 import { registerDndLootRoutes } from "./dnd-loot-routes.js";
+import { normalizedEncounterThreatSelections } from "./encounter-selections.js";
+import { canStageEncounter, validateEncounterStaging } from "./encounter-staging.js";
 import { ratio, sortTimestampsDesc } from "./operation-summary.js";
 import {
   DEFAULT_SYSTEM_ID,
@@ -8716,6 +8718,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (!("result" in placement)) return placement;
       prepared.push(placement);
     }
+    const staging = validateEncounterStaging(reply, store, userId, scene, encounter, systemId, rawBody.expectedEncounterUpdatedAt, prepared);
+    if (staging !== true) return staging;
     const placedTokenIds = prepared.map((placement) => placement.token.id);
     if (exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, prepared.map(({ token }) => token))) throw new SceneVisionBudgetError();
     const encounterTokenIdsBefore = [...encounter.tokenIds];
@@ -17352,29 +17356,6 @@ function normalizedEncounterPartyActorIds(store: StateStore, campaignId: string,
   return { ok: true, value: actorIds };
 }
 
-function normalizedEncounterThreatSelections(value: unknown, systemId: string): { ok: true; value: Array<{ id: string; count: number }> } | { ok: false; error: string } {
-  if (value === undefined) return { ok: true, value: [] };
-  if (!Array.isArray(value) || value.length > 100) return { ok: false, error: "Encounter threats must be an array with at most 100 selections" };
-  const catalogIds = new Set(encounterThreatsForSystem(systemId).map((threat) => threat.id));
-  const seen = new Set<string>();
-  const threats: Array<{ id: string; count: number }> = [];
-  for (const selection of value) {
-    if (!isRecord(selection) || typeof selection.id !== "string" || selection.id.trim().length === 0 || selection.id.trim().length > 160) {
-      return { ok: false, error: "Each encounter threat must include a valid id" };
-    }
-    const id = selection.id.trim();
-    if (seen.has(id)) return { ok: false, error: "Encounter threat IDs must be unique" };
-    if (!catalogIds.has(id)) return { ok: false, error: `Encounter threat ${id} does not exist in system ${systemId}` };
-    const count = selection.count === undefined ? 1 : selection.count;
-    if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 99) {
-      return { ok: false, error: "Encounter threat counts must be integers from 1 to 99" };
-    }
-    seen.add(id);
-    threats.push({ id, count });
-  }
-  return { ok: true, value: threats };
-}
-
 function normalizeAiMemoryPatch(store: StateStore, campaignId: string, rawBody: unknown, create = false): { ok: true; value: NormalizedAiMemoryPatch } | { ok: false; error: string } {
   if (!isRecord(rawBody)) return { ok: false, error: "AI memory body must be a JSON object" };
   const patch: NormalizedAiMemoryPatch = {};
@@ -17820,7 +17801,10 @@ function sharedMutationCallerMayMutate(store: StateStore, userId: string, pathna
       const undo = pathname.endsWith("/history") && isRecord(body) && body.direction === "undo";
       return canReadSceneRecord(store, userId, scene) && campaignPermission(scene.campaignId, undo ? "actor.delete" : "actor.create") && campaignPermission(scene.campaignId, undo ? "token.delete" : "token.create");
     }
-    if (/\/encounter-monster-placements$/.test(pathname)) return campaignPermission(scene.campaignId, "actor.create") && campaignPermission(scene.campaignId, "token.create") && campaignPermission(scene.campaignId, "combat.manage");
+    if (/\/encounter-monster-placements$/.test(pathname)) {
+      return campaignPermission(scene.campaignId, "actor.create") && campaignPermission(scene.campaignId, "token.create") &&
+        campaignPermission(scene.campaignId, "combat.manage") && (!isRecord(body) || body.expectedEncounterUpdatedAt === undefined || canStageEncounter(store, userId, scene));
+    }
     if (/\/tokens$/.test(pathname)) return campaignPermission(scene.campaignId, "token.create");
     if (/\/delegations(?:\/|$)/.test(pathname)) return campaignPermission(scene.campaignId, "scene.update");
     if (method === "DELETE" && /^\/api\/v1\/scenes\/[^/]+$/.test(pathname)) return campaignPermission(scene.campaignId, "scene.delete");
