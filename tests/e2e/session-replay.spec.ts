@@ -7,6 +7,41 @@ import { tableApi, tableSeat } from "./table-seats.js";
 const journals = tableApi + "/campaigns/camp_demo/journal";
 const mutation = () => ({ "idempotency-key": "replay:" + randomUUID() });
 
+test("keeping highlights checks both drafts again after a second tab clears the hidden copy", async ({ page, context }) => {
+  test.slow();
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await tableSeat(page, "gm");
+  await selectInspectorPanel(page, "Journal");
+  await page.getByLabel("Recap scope", { exact: true }).selectOption("");
+  await page.getByRole("button", { name: "Generate campaign activity recap" }).click();
+  const editor = page.getByRole("dialog", { name: "Session highlights" });
+  const title = editor.getByLabel("Recap title");
+  const button = (name: string) => editor.getByRole("button", { name, exact: true });
+  await title.fill("The crossing");
+  await button("GM only").click();
+  await title.fill("Secret crossing");
+  await button("For the table").click();
+  await editor.press("Escape");
+  await expect(button("Keep drafts and close")).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/");
+  const removed = await other.evaluate(() => {
+    const key = Object.keys(localStorage).find(value => value.startsWith("otte:draft:session-recap:") && value.endsWith(":gm_only"));
+    if (!key) return false;
+    localStorage.removeItem(key);
+    return true;
+  });
+  expect(removed).toBe(true);
+  await other.close();
+  await button("Keep drafts and close").click();
+  await expect(editor.getByRole("alert")).toContainText("A saved draft changed");
+  await expect(title).toHaveValue("The crossing");
+  await expect(button("Keep drafts and close")).toHaveCount(0);
+  await button("Keep editing").click();
+  await button("GM only").click();
+  await expect(title).toHaveValue("Secret crossing");
+});
+
 test("a GM reviews public highlights and a phone player replays the saved journal offline", async ({ page, browser, baseURL }, info) => {
   test.setTimeout(150_000);
   const phone = await browser.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL! },

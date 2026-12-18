@@ -67,6 +67,7 @@ export function useReplayDraft(seat: CampaignMemberInfo | undefined, current: Se
   const draft = useMemo(() => saved ? restoreReplayEdits(saved) : initialReplayDraft(scope, audience), [saved, scope, audience]);
   return {
     draft, scope, edited: !!saved, status: device.status,
+    canKeep: () => !saved || device.hasStoredCopy(),
     update: (next: ReplayDraft) => setSaved(saveReplayEdits(next, scope, audience)),
     clear: () => device.reset(undefined),
   };

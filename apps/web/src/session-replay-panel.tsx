@@ -112,7 +112,6 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
   const active = restricted ? privateCopy : shared;
   const { draft, scope } = active;
   const dirty = shared.edited || privateCopy.edited;
-  const recoverable = [shared, privateCopy].every((copy) => !copy.edited || copy.status === "restored" || copy.status === "saved");
   const [earlier, setEarlier] = useState(() => initialReplayHistory(source));
   const more = earlier.chat.more || earlier.rolls.more;
   const history = useMemo(() => withReplayHistory(source, earlier), [source, earlier]);
@@ -122,7 +121,7 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
   const replay = buildReplay(draft, sources.filter((source) => picked.has(source.key)), partial);
   const ready = replayReady(replay);
   const [cursor, setCursor] = useState("");
-  const [confirmClose, setConfirmClose] = useState(false);
+  const [confirmClose, setConfirmClose] = useState<false | "ready" | "changed">(false);
   const [preview, setPreview] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -132,6 +131,14 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
   const fingerprint = JSON.stringify({ audience, replay });
   const stale = preview && preview !== fingerprint;
   useEffect(() => () => abort.current?.abort(), []);
+
+  function requestClose(keep = false) {
+    if (!dirty) return onClose();
+    // Either copy may have been cleared in another tab during confirmation.
+    if (!shared.canKeep() || !privateCopy.canKeep()) return setConfirmClose("changed");
+    if (keep) return onClose();
+    setConfirmClose("ready");
+  }
 
   function update(patch: Partial<ReplayDraft>) {
     active.update({ ...draft, ...patch });
@@ -193,7 +200,7 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
     }
   }
 
-  return <ReplayDialog label="Session highlights" busy={busy} onClose={() => dirty ? setConfirmClose(true) : onClose()}>
+  return <ReplayDialog label="Session highlights" busy={busy} onClose={() => requestClose()}>
     {preview ? <ReplayReader replay={replay} restricted={restricted} /> :
       <div className="replay-scroll">
         <div className="replay-intro">
@@ -210,8 +217,8 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
         </div>
         <p>{restricted ? "Separate GM draft with private rolls and combat records. Whispers stay out."
           : "Public chat and rolls only. Whispers and GM edits stay out."}</p>
-        {active.status === "restored" && <small>Draft restored from this device.</small>}
-        {active.status === "saved" && <small>Draft saved on this device.</small>}
+        {confirmClose !== "changed" && active.status === "restored" && <small>Draft restored from this device.</small>}
+        {confirmClose !== "changed" && active.status === "saved" && <small>Draft saved on this device.</small>}
         {(active.status === "failed" || active.status === "conflict") &&
           <p role="alert">This device couldn’t save your draft. Keep this editor open.</p>}
         {draft.picked && picked.size < draft.picked.size &&
@@ -245,9 +252,10 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
       {stale ? "Sources changed while you were reading. Return to the editor and review your picks." : error}
     </p>}
     {confirmClose ? <footer>
-      <span>{recoverable ? "Keep your drafts on this device?" : "Closing will lose unsaved edits."}</span>
+      {confirmClose === "ready" ? <span>Keep your drafts on this device?</span>
+        : <span role="alert">A saved draft changed or could not be verified. Keep editing and copy your work before closing.</span>}
       <button type="button" className="ghost-button" onClick={() => setConfirmClose(false)}>Keep editing</button>
-      {recoverable && <button type="button" className="primary-button" onClick={onClose}>Keep drafts and close</button>}
+      {confirmClose === "ready" && <button type="button" className="primary-button" onClick={() => requestClose(true)}>Keep drafts and close</button>}
       <button type="button" className="ghost-button" onClick={() => { shared.clear(); privateCopy.clear(); onClose(); }}>Discard</button>
     </footer> : preview ? <footer>
       <button type="button" className="ghost-button" disabled={busy} onClick={() => { setPreview(undefined); setError(""); }}>

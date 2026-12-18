@@ -46,7 +46,7 @@ Replies, slash commands, whispers and GM notes stay in the open editor until you
 
 The dice tray remembers its selected audience and last valid numeric expression together. Commands, unresolved sheet references and invalid expressions reopen with an empty formula. Sent chat and recorded rolls are stored in the campaign database and filtered for each reader.
 
-Under **Saved formulas**, choose one of your last twelve distinct public dice expressions to put it back in the tray. Check the current audience and choose **Roll dice** when ready. This device list accepts confirmed numeric rolls up to 512 characters from the tray, hotbar, palette or slash rolls. It excludes private rolls, inline prose, actor and macro results, unsent requests and older browser presets with no known owner.
+Under **Saved formulas**, choose one of your last twelve distinct public dice expressions to put it back in the tray. Check the current audience and choose **Roll dice** when ready. This device list accepts numeric rolls up to 512 characters confirmed directly from the tray, hotbar, palette or slash commands. Rolls delivered later through the outbox appear in chat and stay out of this list. Private rolls, inline prose, actor and macro results, unsent requests and older browser presets with no known owner also stay out.
 
 People with direct access to this browser’s storage can read saved drafts. Use a separate browser profile on a shared computer. Clearing site data removes local drafts. If storage is unavailable, keep your editor open. A draft saved by another tab takes precedence over later edits made against an older copy.
 
