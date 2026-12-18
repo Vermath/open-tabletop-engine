@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { Scene } from "../../packages/core/src/types.js";
 import { test } from "./active-scene-fixture.js";
-import { tableApi, tableRoute, tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const gm = { "x-user-id": "usr_demo_gm" };
 const mutation = () => ({ ...gm, "idempotency-key": randomUUID() });
@@ -130,6 +130,77 @@ test("a GM draws a room, cuts a working door, edits shared corners and previews 
   expect(await read()).toMatchObject({ lights: [], metadata: latest.metadata });
 });
 
+test("wall and light edits survive a reload privately, require fresh review and respect a device reset", async ({ page, request, activeTestScene: scene }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 1440, height: 940 });
+  const url = tableApi + "/scenes/" + scene.id;
+  const read = async () => (await (await request.get(url, { headers: gm })).json()) as Scene;
+  const editor = page.getByRole("dialog", { name: "Walls and lights" });
+  const surface = editor.getByRole("application", { name: "Map drawing surface" });
+  const tool = (name: string) => editor.getByRole("button", { name, exact: true });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const drafts = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes("otte:draft:map-geometry:")));
+  async function prep() {
+    await expectEmberTable(page);
+    await button("Prep").click();
+    await page.locator(".scene-tab").filter({ hasText: scene.name }).click();
+    if (await button("Show scene").isVisible()) await button("Show scene").click();
+    await button("Walls & lights").click();
+    await expect(surface).toBeVisible({ timeout: 20_000 });
+  }
+  async function keep() {
+    await tool("Close walls and lights").click();
+    await tool("Keep draft").click();
+    await expect(editor).toBeHidden();
+  }
+  await tableSeat(page, "gm");
+  await prep();
+  await tool("Light").click();
+  await surface.press("Enter");
+  await expect(editor).toContainText("Draft saved on this device.");
+  expect(await drafts()).toHaveLength(1);
+  await page.reload();
+  await prep();
+  await expect(editor).toContainText("Draft restored from this device.");
+  await expect(editor.locator("[data-light]")).toHaveCount(1);
+  await tool("Undo map edit").click();
+  expect(await drafts()).toHaveLength(0);
+  await tool("Redo map edit").click();
+  await keep();
+  expect((await read()).updatedAt).toBe(scene.updatedAt);
+  const other = await request.patch(url, { headers: mutation(), data: {
+    expectedUpdatedAt: scene.updatedAt, metadata: { independent: "kept" },
+  } });
+  expect(other.ok(), await other.text()).toBe(true);
+  await page.reload();
+  await prep();
+  await expect(tool("Save map edits")).toBeDisabled();
+  await tool("Review latest").click();
+  await tool("Save map edits").click();
+  await expect(editor).toBeHidden({ timeout: 15_000 });
+  expect(await drafts()).toHaveLength(0);
+  expect(await read()).toMatchObject({ metadata: { independent: "kept" }, lights: [{ kind: "light" }] });
+
+  await button("Walls & lights").click();
+  await tool("Wall").click();
+  await surface.press("Enter");
+  await surface.press("ArrowRight");
+  await surface.press("Enter");
+  await keep();
+  expect(await drafts()).toHaveLength(1);
+  await button("Account").click();
+  const device = page.locator("#device-storage");
+  await device.locator("summary").click();
+  await device.getByRole("button", { name: "Clear Unsent drafts", exact: true }).click();
+  await device.getByRole("button", { name: "Clear from device", exact: true }).click();
+  expect(await drafts()).toHaveLength(0);
+  await page.reload();
+  await prep();
+  await expect(editor.locator("[data-wall]")).toHaveCount(0);
+  await expect(editor.locator("[data-light]")).toHaveCount(1);
+  await expect(tool("Save map edits")).toBeDisabled();
+});
+
 test("phone keyboard placement, discard, door toggle and undo stay local in Blank Canvas", async ({ page }, info) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -152,6 +223,8 @@ test("phone keyboard placement, discard, door toggle and undo stay local in Blan
   await surface.press("Enter");
   await expect(editor.locator("[data-wall]")).toHaveCount(1);
   await editor.getByRole("button", { name: "Close walls and lights" }).click();
+  await expect(editor.getByRole("button", { name: "Keep draft" })).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.includes("otte:draft:map-geometry:")))).toBe(false);
   await editor.getByRole("button", { name: "Discard changes" }).click();
   await expect(open).toBeFocused();
   await open.click();

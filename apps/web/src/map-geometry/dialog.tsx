@@ -11,6 +11,7 @@ import { GeometryInspector } from "./inspector.js";
 import type { Point } from "./placement.js";
 import { reviewGeometry } from "./review.js";
 import { GeometryStage, type StageOptions } from "./stage.js";
+import { useGeometryHistory } from "./use-geometry-history.js";
 import { sightTestPoint, wallSightSetting, type SightProbe } from "./wall-sight.js";
 import "../map-trace/trace.css";
 import "./geometry.css";
@@ -34,6 +35,7 @@ export function validGeometryTools(value: unknown): value is typeof defaultGeome
 
 export interface EditorProps {
   preferenceKey?: string;
+  draftKey?: string;
   scene: Scene;
   asset?: MapAsset;
   tokens: Token[];
@@ -44,15 +46,10 @@ export interface EditorProps {
   onClose(): void;
 }
 
-function initial(scene: Scene, selection?: Selection): Change {
-  return { geometry: { walls: scene.walls, lights: scene.lights }, selection };
-}
-
 export default function GeometryDialog(props: EditorProps) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [base, setBase] = useState(props.scene);
-  const [history, setHistory] = useState([initial(base, props.selection)]);
-  const [redo, setRedo] = useState<Change[]>([]);
+  const history = useGeometryHistory(props.scene, props.selection, props.draftKey);
+  const { base, geometry, blocked } = history;
   const [selection, setSelection] = useState(props.selection);
   const [anchor, setAnchor] = useState<Point>();
   const [probe, setProbe] = useState<SightProbe>();
@@ -63,12 +60,11 @@ export default function GeometryDialog(props: EditorProps) {
   const [pending, setPending] = useState(false);
   const [confirm, setConfirm] = useState<"discard" | "reload">();
   const [error, setError] = useState("");
-  const { geometry } = history.at(-1)!;
   const feature = featureFor(geometry, selection);
   const probePoint = probe && feature && "x1" in feature && feature.id === probe.id &&
     ["left", "right"].includes(wallSightSetting(feature)) ? sightTestPoint(base, feature, probe.side) : undefined;
   const review = useMemo(() => reviewGeometry(base, props.scene, geometry, props.tokens), [base, props.scene, geometry, props.tokens]);
-  const stale = props.scene.updatedAt !== base.updatedAt;
+  const stale = !!blocked || props.scene.updatedAt !== base.updatedAt;
   const cell = sceneGridSize(base);
 
   useLayoutEffect(() => {
@@ -97,41 +93,31 @@ export default function GeometryDialog(props: EditorProps) {
     const issue = problem(base, next.geometry);
     if (issue) { setError(issue); return false; }
     setError("");
-    setHistory([...history.slice(-47), next]);
-    setSelection(next.selection);
-    setRedo([]);
+    setSelection(history.commit(next));
     return true;
   }
 
   function undo() {
-    if (history.length < 2) return;
-    setRedo([...redo, history.at(-1)!]);
-    setHistory(history.slice(0, -1));
-    select(history.at(-2)?.selection);
+    if (history.canUndo) select(history.undo());
   }
 
   function restore() {
-    if (!redo.length) return;
-    setHistory([...history, redo.at(-1)!]);
-    setRedo(redo.slice(0, -1));
-    select(redo.at(-1)?.selection);
+    if (history.canRedo) select(history.restore());
   }
 
   function latest(merge: boolean) {
-    const current = props.scene;
-    setHistory(merge && review.merged ? [initial(current), { geometry: review.merged }] : [initial(current)]);
-    setRedo([]);
-    setBase(current);
+    history.latest(merge ? review.merged : undefined);
     setConfirm(undefined);
     select(undefined);
   }
 
   async function save() {
-    if (!review.patch || pending) return;
+    if (!review.patch || pending || blocked) return;
     setPending(true);
     setError("");
     try {
       await props.onSave(base, review.patch);
+      history.clear();
       props.onClose();
     } catch (reason) {
       setError(errorMessage(reason));
@@ -141,8 +127,16 @@ export default function GeometryDialog(props: EditorProps) {
 
   function finish() {
     if (pending) return;
-    if (review.changed) setConfirm("discard");
-    else props.onClose();
+    if (review.changed && !blocked) { setConfirm("discard"); return; }
+    // A save may have reached the server before a refresh interrupted its reply.
+    if (!blocked && history.status === "restored") history.clear();
+    props.onClose();
+  }
+
+  function keepDraft() {
+    if (history.hasStoredCopy()) { props.onClose(); return; }
+    setConfirm(undefined);
+    setError("The device copy changed or was cleared. Your edits are still open here.");
   }
 
   function shortcut(event: KeyboardEvent) {
@@ -169,11 +163,11 @@ export default function GeometryDialog(props: EditorProps) {
     <header>
       <BrickWall size={22} aria-hidden="true" />
       <div><h2>Walls &amp; lights</h2><p>{base.name} · {base.width} × {base.height} px</p></div>
-      <button type="button" className="icon-button" aria-label="Undo map edit" title="Undo" disabled={history.length < 2 || disabled} onClick={undo}><Undo2 size={17} /></button>
-      <button type="button" className="icon-button" aria-label="Redo map edit" title="Redo" disabled={!redo.length || disabled} onClick={restore}><Redo2 size={17} /></button>
+      <button type="button" className="icon-button" aria-label="Undo map edit" title="Undo" disabled={!history.canUndo || disabled} onClick={undo}><Undo2 size={17} /></button>
+      <button type="button" className="icon-button" aria-label="Redo map edit" title="Redo" disabled={!history.canRedo || disabled} onClick={restore}><Redo2 size={17} /></button>
       <button type="button" className="icon-button" aria-label="Close walls and lights" disabled={disabled} onClick={finish}><X size={18} /></button>
     </header>
-    <div className="trace-body" inert={disabled}>
+    <div className="trace-body" inert={disabled || !!blocked}>
       <section className="trace-stage" aria-label="Map geometry">
         <div className="trace-tools">
           <div role="group" aria-label="Map drawing tools">
@@ -227,22 +221,31 @@ export default function GeometryDialog(props: EditorProps) {
     </div>
     <footer>
       {confirm ? <>
-        <strong role="alert">{confirm === "reload" ? "Discard the draft and load the latest map?" : "Discard unsaved changes?"}</strong>
+        <strong role="alert">{confirm === "reload" ? "Discard the draft and load the latest map?" : "Close without saving to the table?"}</strong>
         <div className="trace-actions">
           <button type="button" autoFocus className="ghost-button" onClick={() => setConfirm(undefined)}>Keep editing</button>
-          <button type="button" className="primary-button" onClick={() => confirm === "reload" ? latest(false) : props.onClose()}>Discard changes</button>
+          {confirm === "discard" && (history.status === "saved" || history.status === "restored") &&
+            <button type="button" className="primary-button" onClick={keepDraft}>Keep draft</button>}
+          <button type="button" className="ghost-button" onClick={() => {
+            if (confirm === "reload") latest(false);
+            else { history.clear(); props.onClose(); }
+          }}>Discard changes</button>
         </div>
       </> : <>
         <div role="status">
-          {error || review.message ? <p className="trace-warning">{error || review.message}</p>
+          {error || blocked || review.message ? <p className="trace-warning">{error || blocked || review.message}</p>
             : <><strong>{count} {count === 1 ? "barrier" : "barriers"} · {doors} {doors === 1 ? "door" : "doors"} · {geometry.lights.length} {geometry.lights.length === 1 ? "light" : "lights"}</strong>
-              <p>{review.patch ? "Save all changes as one scene edit." : "Changes stay private until saved."}</p></>}
+              {history.status === "idle" && <p>{review.patch ? "Save all changes as one scene edit." : "Changes stay private until saved."}</p>}</>}
+          {!blocked && !error && (history.status === "restored" || history.status === "saved") &&
+            <small>{history.status === "restored" ? "Draft restored from this device." : "Draft saved on this device."}</small>}
+          {(history.status === "failed" || history.status === "conflict") &&
+            <p className="trace-warning">No device backup for these edits. Keep this editor open until you save.</p>}
         </div>
         <div className="trace-actions">
-          {stale && (review.merged
+          {stale && (!blocked && review.merged
             ? <button type="button" className="ghost-button" disabled={pending} onClick={() => latest(true)}>Review latest</button>
             : <button type="button" className="ghost-button" disabled={pending} onClick={() => setConfirm("reload")}>Load latest</button>)}
-          <button type="button" className="primary-button" disabled={pending || !review.patch} onClick={() => void save()}>
+          <button type="button" className="primary-button" disabled={pending || !!blocked || !review.patch} onClick={() => void save()}>
             {pending ? "Saving…" : "Save map edits"}
           </button>
         </div>

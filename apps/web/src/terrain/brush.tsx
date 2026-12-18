@@ -1,6 +1,6 @@
 import { createTimestamped, type DifficultTerrainRegion, type Scene, type TerrainSurface, type VisionPoint } from "@open-tabletop/core";
 import { Circle, Eraser, PenLine, Square } from "lucide-react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useDevicePreference } from "../device-preference.js";
 import type { LocalGeometry } from "../map-geometry/use-scene-geometry.js";
 import type { sceneEditCommands } from "../scene-edit-commands.js";
@@ -50,9 +50,12 @@ interface Options {
 /** Reuse scene revisions, history and per-region endpoints. An explicit
  * redraw applies once and never replaces a concurrent change. */
 export function useTerrainBrush({ scene, local, userId, canSave, objects, apply, status, report, showSettings, preferenceKey }: Options) {
-  const [saved, setSaved] = useDevicePreference(preferenceKey, terrainPreferences(start), validTerrainPreferences);
+  const [saved, setSaved, resetVersion] = useDevicePreference(preferenceKey, terrainPreferences(start), validTerrainPreferences);
   const fresh = { ...start, ...saved };
   const [brush, setBrush] = useState<TerrainBrush>();
+  useLayoutEffect(() => {
+    if (resetVersion) setBrush((current) => current && !current.target ? start : current);
+  }, [resetVersion]);
   const working = useRef(false);
   const [busy, setBusy] = useState(false);
   const active = canSave && scene ? brush : undefined;

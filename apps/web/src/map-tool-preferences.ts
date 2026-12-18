@@ -53,7 +53,7 @@ const unchanged = (a: Style | Preferences["area"], b: Style | Preferences["area"
  * erase gestures and template targets end with their editing session. */
 export function useMapToolPreferences(seat: CampaignMemberInfo | undefined, scene: Scene | undefined, canSave: boolean, canSketch: boolean) {
   const key = devicePreferenceKeyForSeat("map-tools", seat, canSave ? "edit" : "play");
-  const [settings, set] = useDevicePreference<Preferences>(key, {
+  const [settings, set, resetVersion] = useDevicePreference<Preferences>(key, {
     ink: { shape: canSave ? "ink" : "arrow", color: blankTemplate.color, snap: false },
     area: areaStyle(blankTemplate), visibility: "public", layers: {}
   }, validMapTools);
@@ -65,7 +65,7 @@ export function useMapToolPreferences(seat: CampaignMemberInfo | undefined, scen
   useLayoutEffect(() => {
     changeInk({ ...settings.ink, temporary: false, label: "" });
     changeTemplate({ ...blankTemplate, ...settings.area });
-  }, [key, scene?.id, canSave, canSketch]);
+  }, [key, scene?.id, canSave, canSketch, resetVersion]);
 
   function changeBrush(patch: Partial<DrawingStyle>) {
     const next = { ...drawingStyle, ...patch };

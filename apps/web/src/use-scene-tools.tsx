@@ -1,6 +1,6 @@
 import { annotationTranslationDelta, createTimestamped, normalizeAnnotationRadius, templateTargets, tokenCenter, translatedAnnotationPoints, type FogHistoryEntry, type FogMode, type Scene, type SceneAnnotation, type SceneAnnotationKind, type SceneAnnotationLayer, type VisionPoint, type VisionPointSample } from "@open-tabletop/core";
 import { Grip, Hand, X } from "lucide-react";
-import { lazy, useEffect, useState, type RefObject } from "react";
+import { lazy, useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import { apiGet, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { DeferredPanel, deferredPanelImporters } from "./deferred-panels.js";
 import { annotationLayers, useMapToolPreferences } from "./map-tool-preferences.js";
@@ -82,12 +82,12 @@ export function useSceneTools(options: SceneToolOptions) {
   const painting = annotationTool === "drawing" && !!terrain.active;
   const temporary = annotationTool === "drawing" && drawing.temporary;
   const annotationGroupColor = annotationTool === "template" ? templateBrush.color : drawing.color;
-  useEffect(() => {
+  useLayoutEffect(() => {
     terrain.close();
     setAnnotationGroupLabel("Session prep");
     setAnnotationTool(null);
     setAnnotationPanelOpen(false);
-  }, [campaignId, currentUserId, sceneId, canSave, canSketch]);
+  }, [campaignId, currentUserId, sceneId, canSave, canSketch, options.mapSeat?.id, options.mapSeat?.role, options.mapSeat?.createdAt]);
   const [presetDialog, setPresetDialog] = useState<string>();
   const presetScope = options.mapSeat && selectedScene && !options.localGeometry && !options.disableMapMemory && hasPermission("token.reveal")
     ? JSON.stringify([campaignId, currentUserId, options.mapSeat.id, options.mapSeat.role, options.mapSeat.createdAt, selectedScene.id])

@@ -84,7 +84,7 @@
 .geometry-dialog .wall-sight [role="status"] { color: var(--paper); }
 .geometry-dialog .trace-focus { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .geometry-dialog footer > div:first-child { min-width: 0; }
-.geometry-dialog footer .trace-actions { flex: none; }
+.geometry-dialog footer .trace-actions { flex: none; max-width: 100%; justify-content: end; }
 @media (max-width: 780px) {
   .geometry-dialog { width: calc(100vw - 10px); height: calc(100dvh - 10px); }
   .geometry-dialog .trace-tools [role="group"]:first-child { width: 100%; justify-content: space-between; }

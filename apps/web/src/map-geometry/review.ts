@@ -2,7 +2,7 @@ import { exceedsSceneVisionBudget, type Scene, type Token, type Wall } from "@op
 import { sameTraceGeometry, type TracePatch } from "../map-trace/draft.js";
 import { problem, type Feature, type Geometry } from "./edit.js";
 
-function same(a: Feature | undefined, b: Feature | undefined) {
+export function sameFeature(a: Feature | undefined, b: Feature | undefined) {
   if (a === b) return true;
   if (!a || !b) return false;
   const fields = new Set([...Object.keys(a), ...Object.keys(b)]);
@@ -26,14 +26,14 @@ function delta<T extends Feature>(old: T[], current: T[], local: T[]): Delta<T> 
   const merged: T[] = [];
   for (const id of new Set([...live.keys(), ...before.keys(), ...proposed.keys()])) {
     const original = before.get(id), updated = live.get(id), edit = proposed.get(id);
-    if (same(original, edit)) {
+    if (sameFeature(original, edit)) {
       if (updated) merged.push(updated);
       continue;
     }
     if (edit) merged.push(edit);
-    if (same(edit, updated)) continue;
+    if (sameFeature(edit, updated)) continue;
     changed = true;
-    if (!same(original, updated)) conflict = true;
+    if (!sameFeature(original, updated)) conflict = true;
   }
   return { changed, conflict, merged: current === old ? local : merged };
 }
@@ -53,7 +53,7 @@ function overlaps(a: Wall, b: Wall) {
 export function hasNewOverlap(existing: Wall[], walls: Wall[]) {
   if (existing === walls) return false;
   const initial = new Map(existing.map((wall) => [wall.id, wall]));
-  return walls.some((wall) => !same(initial.get(wall.id), wall) &&
+  return walls.some((wall) => !sameFeature(initial.get(wall.id), wall) &&
     walls.some((other) => other.id !== wall.id && overlaps(wall, other)));
 }
 

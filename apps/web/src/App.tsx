@@ -19,7 +19,7 @@ import { useActorSheet } from "./use-actor-sheet.js";
 import { useInventoryActions } from "./use-inventory-actions.js";
 import { useSceneLibrary } from "./use-scene-library.js";
 import { useSceneEditor } from "./use-scene-editor.js";
-import { activeTableSeat, devicePreferenceKeyForSeat } from "./table-seat.js";
+import { activeTableSeat } from "./table-seat.js";
 import { useSceneCreation, type DemoSceneInput } from "./use-scene-creation.js";
 import { SceneMapUpload } from "./scene-manager-fields.js";
 import { useCampaignSettings } from "./use-campaign-settings.js";
@@ -1368,7 +1368,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     disabled: playerPreview.open || blankCanvasDemoOpen,
   });
   const geometry = useSceneGeometry({
-    preferenceKey: devicePreferenceKeyForSeat("geometry-tools", deviceSeat),
+    seat: deviceSeat,
     canManageDoors: hasPermission("token.reveal") && !blankCanvasDemoOpen,
     scene: selectedScene, asset: selectedMapAsset, tokens: snapshot.tokens, userId: currentUserId, live: workspaceMode === "live",
     canEdit: hasPermission("scene.update") && !playerPreview.open, disabled: sceneEditDirty, local: blankCanvasDemoOpen,

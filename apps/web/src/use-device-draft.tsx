@@ -34,6 +34,9 @@ export function createDeviceDraft<T>(key: string | undefined, initial: Initial<T
   return {
     key,
     snapshot: () => current,
+    hasStoredCopy(submitted: DraftSnapshot<T>) {
+      return submitted === current && (current.status === "saved" || current.status === "restored") && copy.unchanged();
+    },
     subscribe(notify: () => void) {
       listeners.add(notify);
       return () => { listeners.delete(notify); };
@@ -64,6 +67,7 @@ export function useDeviceDraft<T>(key: string | undefined, initial: Initial<T>, 
   const snapshot = useSyncExternalStore(editor.subscribe, editor.snapshot, editor.snapshot);
   const device = useMemo(() => ({
     status: snapshot.status,
+    hasStoredCopy: () => editor.hasStoredCopy(snapshot),
     reset: (next: T) => editor.reset(next, snapshot),
   }), [editor, snapshot]);
   return [snapshot.value, editor.setValue, device] as const;
