@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Toolbar } from "./scene-canvas.js";
+import { workspaceInspectorTabs } from "./workspace-ui-constants.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
 const sceneToolsSource = readFileSync(resolve(__dirname, "use-scene-tools.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -260,7 +261,7 @@ describe("desktop layout regressions", () => {
     expect(panelSource).toContain('role={closing ? undefined : "tabpanel"} id={closing ? undefined : "inspector-panel-" + view.tab}');
     expect(panelSource).toContain('aria-labelledby={closing ? undefined : "inspector-tab-" + view.tab}');
     expect(sceneCanvasSource).toContain('["ArrowLeft", "ArrowRight", "Home", "End"]');
-    expect(appSource).toContain('? ["actors", "compendium", "sessions", "worlds", "handouts", "journal", "memory", "search", "content", "plugins"]');
+    expect(workspaceInspectorTabs.prep).toEqual(["actors", "compendium", "sessions", "worlds", "handouts", "journal", "memory", "search", "content", "plugins"]);
     expect(navigationSource).toContain('search: "Search"');
     expect(navigationSource).toContain('memory: "Canon"');
     expect(navigationSource).toContain('content: "Assets"');
