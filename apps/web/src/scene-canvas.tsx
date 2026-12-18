@@ -7,7 +7,7 @@ import type { Actor, FogMode, MapAsset, Scene, SceneAnnotation, SceneAnnotationK
 import { assetBlobUrl, type CampaignMemberInfo } from "./api.js";
 import { isMapVideoMimeType, isSceneWeather, snapScenePointToGrid } from "@open-tabletop/core";
 import { MapEffects } from "./map-effects.js";
-import { useMapCamera } from "./use-map-camera.js";
+import { openingVaultView, useMapCamera } from "./use-map-camera.js";
 import { PartySketches } from "./sketch/marks.js";
 import { drawingUnderPoint, type DrawingStyle } from "./sketch/stroke.js";
 import { createPointerFrame } from "./board-pointer-frame.js";
@@ -847,7 +847,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   useMapCamera({
     scene: props.scene, boardRef, viewportRef, zoom: props.zoom, zoomRequestRef, requestZoom, skipTokenRecentreRef,
     table: cameraActive ? props.tableSignals : undefined,
-    seat: cameraActive && !frame ? props.deviceSeat : undefined,
+    seat: cameraActive && !frame ? authorSeat : undefined,
+    opening: (size) => openingVaultView(props.scene, authorSeat, size, battleMapBoardDimensions(props.scene, size, 1),
+      tokens, actorById, selectedViewportToken),
   });
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
