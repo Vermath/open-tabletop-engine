@@ -3521,6 +3521,23 @@ export interface ContentImportBatch extends Timestamps {
 
 export type CampaignArchiveVersion = "0.1.0" | "0.2.0";
 
+export type CampaignArchiveApplyMode = "upsert" | "reject_conflicts" | "skip_conflicts";
+
+export interface CampaignArchiveReviewOptions {
+  /** Rename a single complete campaign while regenerating IDs. */
+  copyName?: string;
+  /** Request an action-specific fingerprint with a dry run. */
+  reviewFor?: CampaignArchiveApplyMode;
+  /** Check the reviewed file, scope, caller and destination records before applying. */
+  expectedReviewFingerprint?: string;
+}
+
+export interface CampaignArchiveReview {
+  fingerprint: string;
+  mode: CampaignArchiveApplyMode;
+  targets: Array<Pick<Campaign, "id" | "name" | "updatedAt">>;
+}
+
 export interface CampaignArchive {
   format: "ottx";
   version: CampaignArchiveVersion;

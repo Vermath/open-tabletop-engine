@@ -365,6 +365,8 @@ import { starterRenditions } from "./starter-renditions.js";
 import { buildAssetImageRenditions, type AssetRenditionBuildResult, type AssetRenditionBuildWarning, type BuiltAssetRendition } from "./asset-renditions.js";
 import { ArchiveAssetRestoreError, restoreArchivedAssetFiles, restoreStagedArchivedAssetFiles, type ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
 import { registerDndMonsterVariantRoutes } from "./dnd-monster-variant-routes.js";
+import type { CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
+import { checkArchiveReview } from "./archive-review.js";
 import { campaignArchiveAssetMaxFiles, campaignArchiveEmbeddedAssetMaxBytes, campaignArchiveImportMaxBytes, validateCampaignArchiveShape } from "./archive-validation.js";
 import { CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE, CampaignArchiveStreamError, ParsedCampaignArchiveStream, assertCampaignArchiveStreamExportSize, createCampaignArchiveStream, isParsedCampaignArchiveStream, parseCampaignArchiveStream } from "./archive-stream.js";
 import { extractPdfTextPages, parsePdfContentImportEntities, pdfContentImportPagePrompt, type PdfTextExtractor, type PdfTextPage } from "./pdf-content-import.js";
@@ -804,7 +806,7 @@ interface CombatStartBody {
   expectedUpdatedAt?: unknown;
 }
 
-type CampaignImportPayload = CampaignArchive | { archive: CampaignArchive; mode?: "upsert" | "reject_conflicts" | "skip_conflicts" | "dry_run"; scope?: "all" | "assets_only" | "selected_collections"; collections?: Array<keyof EngineState>; regenerateIds?: boolean; expectedUpdatedAt?: string };
+type CampaignImportPayload = CampaignArchive | (CampaignArchiveReviewOptions & { archive: CampaignArchive; mode?: "upsert" | "reject_conflicts" | "skip_conflicts" | "dry_run"; scope?: "all" | "assets_only" | "selected_collections"; collections?: Array<keyof EngineState>; regenerateIds?: boolean; expectedUpdatedAt?: string });
 
 interface OrganizationWorkspaceDefaultsBody {
   name?: unknown;
@@ -10852,6 +10854,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         if (allowed !== true) return allowed;
       }
     }
+    const reviewed = checkArchiveReview(store.state, {
+      userId, organizationId: workspace.id, mode, scope, collections: selectedCollections.value, regenerateIds,
+      source: archiveShape.value, incoming: scopedArchive, protectedCampaignIds, conflicts, options: wrappedPayload ? payload : {},
+    });
+    if (reviewed.status !== 200) return reviewed.status === 400 ? badRequest(reply, reviewed.error) : conflict(reply, reviewed.error);
     if (mode !== "dry_run" && protectedCampaignIds.size > 0) {
       if (!wrappedPayload) return badRequest(reply, "Existing campaign imports require a wrapped payload with expectedUpdatedAt");
       if (protectedCampaignIds.size > 1) return badRequest(reply, "Import one existing campaign at a time so its exact revision can be verified");
@@ -10899,7 +10906,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     const restoredAssetFiles = assetRestore.restoredFiles;
     if (mode === "dry_run") {
-      return { importedCampaignIds: scopedArchive.data.campaigns.map((item) => item.id), counts: countArchiveRecords(scopedArchive), conflicts, assetFiles: restoredAssetFiles, dryRun: true, importScope: scope, importCollections: selectedCollections.value, importWarnings };
+      return { importedCampaignIds: scopedArchive.data.campaigns.map((item) => item.id), counts: countArchiveRecords(scopedArchive), conflicts, assetFiles: restoredAssetFiles, dryRun: true, importScope: scope, importCollections: selectedCollections.value, importWarnings, review: reviewed.review };
     }
     Reflect.set(request, archiveImportAssetRestoreSymbol, assetRestore);
     Reflect.set(request, archiveImportStateSnapshotSymbol, stateBeforeImport);
@@ -10935,7 +10942,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
   });
 
-  app.post<{ Body: ParsedCampaignArchiveStream; Querystring: { mode?: string; scope?: string; collections?: string; regenerateIds?: boolean | string; expectedUpdatedAt?: string } }>("/api/v1/import/campaign/stream", async (request, reply) => {
+  app.post<{ Body: ParsedCampaignArchiveStream; Querystring: CampaignArchiveReviewOptions & { mode?: string; scope?: string; collections?: string; regenerateIds?: boolean | string; expectedUpdatedAt?: string } }>("/api/v1/import/campaign/stream", async (request, reply) => {
     if (!isParsedCampaignArchiveStream(request.body)) return badRequest(reply, "Campaign archive stream payload is invalid");
     const parsed = request.body;
     try {
@@ -10991,6 +10998,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           if (allowed !== true) return allowed;
         }
       }
+      const reviewed = checkArchiveReview(store.state, {
+        userId, organizationId: workspace.id, mode, scope, collections: selectedCollections.value, regenerateIds,
+        source: archiveShape.value, streamDigest: parsed.requestDigest, incoming: scopedArchive, protectedCampaignIds, conflicts, options: request.query,
+      });
+      if (reviewed.status !== 200) return reviewed.status === 400 ? badRequest(reply, reviewed.error) : conflict(reply, reviewed.error);
       if (mode !== "dry_run" && protectedCampaignIds.size > 0) {
         if (protectedCampaignIds.size > 1) return badRequest(reply, "Import one existing campaign at a time so its exact revision can be verified");
         const campaignId = [...protectedCampaignIds][0]!;
@@ -11035,7 +11047,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
       const restoredAssetFiles = assetRestore.restoredFiles;
       if (mode === "dry_run") {
-        return { importedCampaignIds: scopedArchive.data.campaigns.map((item) => item.id), counts: countArchiveRecords(scopedArchive), conflicts, assetFiles: restoredAssetFiles, dryRun: true, importScope: scope, importCollections: selectedCollections.value, importWarnings };
+        return { importedCampaignIds: scopedArchive.data.campaigns.map((item) => item.id), counts: countArchiveRecords(scopedArchive), conflicts, assetFiles: restoredAssetFiles, dryRun: true, importScope: scope, importCollections: selectedCollections.value, importWarnings, review: reviewed.review };
       }
 
       Reflect.set(request, archiveImportAssetRestoreSymbol, assetRestore);

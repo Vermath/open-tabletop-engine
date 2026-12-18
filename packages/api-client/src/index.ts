@@ -6,6 +6,8 @@ import {
   routes,
 } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdRageActionKind } from "@open-tabletop/api-contracts";
+import type { CampaignArchiveReview, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
+export type { CampaignArchiveApplyMode, CampaignArchiveReview, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
 import type { CampaignPluginCommand, CampaignPluginReceipt, CampaignPluginReview } from "@open-tabletop/api-contracts";
 export type { CampaignPluginCommand, CampaignPluginReceipt, CampaignPluginReview, CampaignPluginInstallation } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
@@ -385,6 +387,7 @@ export interface CampaignArchiveImportResult {
   importScope?: "all" | "assets_only" | "selected_collections";
   importCollections?: string[];
   importWarnings?: string[];
+  review?: CampaignArchiveReview;
   operation?: CampaignArchiveImportOperationSummary;
 }
 
@@ -759,7 +762,7 @@ export interface SceneDelegationListResult {
   delegations: SceneDelegation[];
 }
 
-export interface CampaignArchiveImportOptions {
+export interface CampaignArchiveImportOptions extends CampaignArchiveReviewOptions {
   mode?: "upsert" | "reject_conflicts" | "skip_conflicts" | "dry_run";
   scope?: "all" | "assets_only" | "selected_collections";
   collections?: string[];
@@ -6460,6 +6463,9 @@ export class OpenTabletopClient {
       options.scope !== undefined ||
       options.collections !== undefined ||
       options.regenerateIds !== undefined ||
+      options.copyName !== undefined ||
+      options.reviewFor !== undefined ||
+      options.expectedReviewFingerprint !== undefined ||
       options.expectedUpdatedAt !== undefined;
     return this.post(
       routes.importCampaign,
@@ -6480,6 +6486,9 @@ export class OpenTabletopClient {
       query.set("collections", options.collections.join(","));
     if (options.regenerateIds !== undefined)
       query.set("regenerateIds", String(options.regenerateIds));
+    if (options.copyName !== undefined) query.set("copyName", options.copyName);
+    if (options.reviewFor !== undefined) query.set("reviewFor", options.reviewFor);
+    if (options.expectedReviewFingerprint !== undefined) query.set("expectedReviewFingerprint", options.expectedReviewFingerprint);
     if (options.expectedUpdatedAt)
       query.set("expectedUpdatedAt", options.expectedUpdatedAt);
     const suffix = query.size > 0 ? `?${query.toString()}` : "";

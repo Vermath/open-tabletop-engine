@@ -932,6 +932,7 @@ describe("OpenTabletopClient", () => {
       "campaign-import-dry-run-test",
       {
         mode: "dry_run",
+        reviewFor: "skip_conflicts",
         scope: "selected_collections",
         collections: ["journals", "assets"],
       },
@@ -939,13 +940,14 @@ describe("OpenTabletopClient", () => {
     await client.importCampaign(
       { format: "ottx" },
       "campaign-import-regenerate-test",
-      { regenerateIds: true },
+      { regenerateIds: true, copyName: "A fresh campaign", expectedReviewFingerprint: "a".repeat(64) },
     );
     await client.importCampaignStream(
       new Blob(["framed archive"]),
       "campaign-import-stream-test",
       {
         mode: "dry_run",
+        reviewFor: "upsert",
         scope: "assets_only",
         regenerateIds: true,
         expectedUpdatedAt: "2026-07-13T12:34:56.000Z",
@@ -985,6 +987,7 @@ describe("OpenTabletopClient", () => {
       JSON.stringify({
         archive: { format: "ottx" },
         mode: "dry_run",
+        reviewFor: "skip_conflicts",
         scope: "selected_collections",
         collections: ["journals", "assets"],
       }),
@@ -993,6 +996,8 @@ describe("OpenTabletopClient", () => {
       JSON.stringify({
         archive: { format: "ottx" },
         regenerateIds: true,
+        copyName: "A fresh campaign",
+        expectedReviewFingerprint: "a".repeat(64),
       }),
     );
     expect(requests[6]!.headers["content-type"]).toBe(
@@ -1002,6 +1007,7 @@ describe("OpenTabletopClient", () => {
       "campaign-import-stream-test",
     );
     expect(requests[6]!.url.searchParams.get("mode")).toBe("dry_run");
+    expect(requests[6]!.url.searchParams.get("reviewFor")).toBe("upsert");
     expect(requests[6]!.url.searchParams.get("scope")).toBe("assets_only");
     expect(requests[6]!.url.searchParams.get("regenerateIds")).toBe("true");
     expect(requests[6]!.url.searchParams.get("expectedUpdatedAt")).toBe(

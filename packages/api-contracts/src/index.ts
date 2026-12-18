@@ -13035,6 +13035,9 @@ const componentSchemas = {
           },
           collections: { type: "array", items: { type: "string" } },
           regenerateIds: { type: "boolean" },
+          copyName: { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" },
+          reviewFor: { type: "string", enum: ["upsert", "reject_conflicts", "skip_conflicts"] },
+          expectedReviewFingerprint: { type: "string", pattern: "^[a-f0-9]{64}$" },
           expectedUpdatedAt: dateTimeSchema,
         },
       },
@@ -13060,6 +13063,17 @@ const componentSchemas = {
       },
       importCollections: { type: "array", items: { type: "string" } },
       importWarnings: { type: "array", items: { type: "string" } },
+      review: {
+        type: "object", additionalProperties: false, required: ["fingerprint", "mode", "targets"],
+        properties: {
+          fingerprint: { type: "string", pattern: "^[a-f0-9]{64}$" },
+          mode: { type: "string", enum: ["upsert", "reject_conflicts", "skip_conflicts"] },
+          targets: arrayOf({
+            type: "object", additionalProperties: false, required: ["id", "name", "updatedAt"],
+            properties: { id: idSchema, name: stringSchema, updatedAt: dateTimeSchema },
+          }),
+        },
+      },
       operation: schemaRef("CampaignArchiveImportOperationSummary"),
     },
   },
@@ -17625,6 +17639,9 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
       { name: "scope", in: "query", required: false, schema: { type: "string", enum: ["all", "assets_only", "selected_collections"] } },
       { name: "collections", in: "query", required: false, schema: { type: "string" } },
       { name: "regenerateIds", in: "query", required: false, schema: { type: "boolean" } },
+      { name: "copyName", in: "query", required: false, schema: { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" } },
+      { name: "reviewFor", in: "query", required: false, schema: { type: "string", enum: ["upsert", "reject_conflicts", "skip_conflicts"] } },
+      { name: "expectedReviewFingerprint", in: "query", required: false, schema: { type: "string", pattern: "^[a-f0-9]{64}$" } },
       { name: "expectedUpdatedAt", in: "query", required: false, schema: dateTimeSchema, description: "Required for a non-dry-run import that targets an existing campaign; must equal that campaign's current revision." },
     ],
     requestBody: binaryRequestBody(
