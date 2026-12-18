@@ -1,8 +1,9 @@
-import { Check, ChevronLeft, ChevronRight, Dices, KeyRound, LockKeyhole, Mail, Map as MapIcon, Send, Shield, UserPlus, Users } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, KeyRound, LockKeyhole, Mail, Map as MapIcon, Send, Shield, UserPlus, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { acceptInviteSession, ApiError, bootstrapOwnerSession, confirmPasswordResetSession, consumeSsoRedirect, getSessionToken, loadBootstrapStatus, loadOidcConfig, loginSession, loginPasswordSession, registerSession, requestPasswordReset, startOidcLogin } from "./api.js";
 import { seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./seeded-demo-access.js";
 import { InvitePreview } from "./invite-preview.js";
+import { VaultInvitation } from "./vault-invitation.js";
 import { clearJoinUrl, clearResetUrl, initialInviteToken, initialResetMode, initialResetToken, mfaCredential } from "./startup-state.js";
 import { baseUrl as apiBase } from "./api.js";
 import { tableMount } from "./table-path.js";
@@ -22,7 +23,7 @@ export function apiOfflineStatus(detail?: unknown): string {
 }
 
 export interface SessionLaunch {
-  kind: "restore" | "login" | "register" | "reset" | "bootstrap" | "invite" | "demo" | "blank";
+  kind: "restore" | "login" | "register" | "reset" | "bootstrap" | "invite" | "demo" | "blank" | "vault";
   campaignId?: string;
   sceneId?: string;
 }
@@ -274,11 +275,11 @@ export function useSessionEntry() {
     });
   }
 
-  function startBlankCanvasDemo() {
+  function startLocalDemo(kind: "blank" | "vault") {
     cancelInviteAcceptance();
     sessionCredentialCommitQueueRef.current.invalidate();
     setAuthRequired(false);
-    setLaunch({ kind: "blank" });
+    setLaunch({ kind });
   }
 
   function renderSessionEntry() {
@@ -395,11 +396,7 @@ export function useSessionEntry() {
     if (authRequired) {
       return (
         <main className="auth-shell entry-shell">
-          <div className="entry-brand">
-            <div className="entry-eyebrow"><Dices size={22} aria-hidden="true" /> OpenTabletop</div>
-            <h2>Your table, ready to play.</h2>
-            <p>Build your world, gather your party, and bring the next session to life.</p>
-          </div>
+          <VaultInvitation onPlay={joinFormOpen ? undefined : () => startLocalDemo("vault")} />
           <section className="reset-panel auth-panel" aria-labelledby="auth-title">
             <div className="reset-heading">
               <div className="reset-mark" aria-hidden="true"><KeyRound size={22} /></div>
@@ -523,7 +520,7 @@ export function useSessionEntry() {
                   <Users size={16} /> Explore demo
                 </button>
               )}
-              <button className="ghost-button wide" type="button" onClick={startBlankCanvasDemo}>
+              <button className="ghost-button wide" type="button" onClick={() => startLocalDemo("blank")}>
                 <MapIcon size={16} /> Try Blank Canvas
               </button>
               <div className="auth-actions-heading">Account help</div>

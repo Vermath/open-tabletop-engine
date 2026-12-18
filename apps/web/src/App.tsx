@@ -146,6 +146,8 @@ import { mergeUniversalVttImportResult } from "./universal-vtt-import.js";
 import { assetTagsFromInput, compareScenesForDisplay, type ChatExportFormat, type ChatModerationResolution, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
 
 import { baseUrl as apiBase } from "./api.js";
+import { createVaultDemoSnapshot } from "./ember-vault-demo.js";
+import { VaultGuide } from "./vault-guide.js";
 import "./table-styles.css";
 const aiAgentAuthRetryIntervalMs = 3_000;
 const aiAgentAuthRetryTimeoutMs = 10 * 60_000;
@@ -1156,7 +1158,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   // A single transition for sign-in, invitation, recovery and returning players.
   // Live scene and identity changes go through the normal workspace selectors.
   useLayoutEffect(() => {
-    if (launch.kind === "blank") {
+    if (launch.kind === "blank" || launch.kind === "vault") {
       startBlankCanvasDemo();
       return;
     }
@@ -1608,9 +1610,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   function startBlankCanvasDemo() {
     revokeBlankCanvasAssetUrls();
-    const snapshot = createBlankCanvasDemoSnapshot();
+    const trial = launch.kind === "vault";
+    const snapshot = trial ? createVaultDemoSnapshot() : createBlankCanvasDemoSnapshot();
     blankCanvasDemoIdRef.current = 0;
-    clearSession();
     setStatelessDemoApiMode(true);
     setSnapshot(snapshot);
     setSessionToken("");
@@ -1622,7 +1624,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     resetBattleMapZoom();
     setFogBrushMode(null);
     setAnnotationTool(null);
-    resetWorkspaceNavigation("prep", "content");
+    if (trial) {
+      resetWorkspaceNavigation();
+      const lead = snapshot.tokens[0]!;
+      selectSingleToken(lead.id, lead.actorId);
+      if (window.matchMedia("(max-width: 900px)").matches) setInspectorOpen(false);
+    } else {
+      resetWorkspaceNavigation("prep", "content");
+    }
     clearCompendiumEntries();
     resetAdvancementCatalog();
     setAiAgentOpen(false);
@@ -1636,7 +1645,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setBootstrapRequired(false);
     setBlankCanvasDemoOpen(true);
     setStatus(blankCanvasDemoNotice);
-    setAuthStatus("Blank canvas demo");
+    setAuthStatus(trial ? "Ember Vault demo" : "Blank canvas demo");
   }
 
   function exitBlankCanvasDemo() {
@@ -4530,6 +4539,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                     )}
                   </>}
                 </div>
+              )}
+              {launch.kind === "vault" && blankCanvasDemoOpen && workspaceMode === "live" && selectedScene?.id === blankCanvasDemoSceneId && (
+                <VaultGuide scene={selectedScene} snapshot={snapshot} roll={rollDice} move={persistSceneCanvasTokenMove}
+                  openDoor={toggleScenePortal} reset={startBlankCanvasDemo} showLog={() => selectInspectorTab("chat")} reportError={reportError} />
               )}
               {workspaceMode === "live" && !sceneWorkspaceHidden && !playerPreview.open && !blankCanvasDemoOpen && selectedScene?.campaignId === campaignId && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId &&
                 <PersonalHotbar key={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} storagePrefix={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} campaignId={campaignId} userId={currentUserId}

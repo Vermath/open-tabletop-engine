@@ -174,7 +174,7 @@ describe("workspace-bound async operations", () => {
     expect(appSource).toContain("if (!login || !requestIsCurrent()) return;");
     const switchBody = appSource.slice(appSource.indexOf("async function switchSession"), appSource.indexOf("function nextBlankCanvasDemoId"));
     expect(switchBody).toContain("commitDeferredCredential(login, credentialTicket, requestIsCurrent");
-    const demoBody = sessionEntrySource.slice(sessionEntrySource.indexOf("async function startDemoGmSession"), sessionEntrySource.indexOf("function startBlankCanvasDemo"));
+    const demoBody = sessionEntrySource.slice(sessionEntrySource.indexOf("async function startDemoGmSession"), sessionEntrySource.indexOf("function startLocalDemo"));
     expect(demoBody).toContain('loginSession("usr_demo_gm", { persist: false })');
     expect(demoBody.indexOf("commitDeferredCredential(login")).toBeGreaterThan(0);
     expect(demoBody.indexOf("commitDeferredCredential(login")).toBeLessThan(demoBody.indexOf('setLaunch({ kind: "demo"'));

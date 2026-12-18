@@ -1,0 +1,52 @@
+.table-area:has(.vault-guide) { --guide-height: 108px; }
+.table-area:has(.vault-guide[data-collapsed="true"]) { --guide-height: 46px; }
+.map-play-surface:has(> .vault-guide) { grid-template-rows: minmax(0, 1fr) auto; }
+.map-play-surface:has(> .vault-guide) > .scene-canvas-tools { bottom: calc(var(--guide-height) + 12px); }
+
+.vault-guide {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--accent-border);
+  background: linear-gradient(105deg, var(--accent-soft), transparent 80%), var(--surface-1);
+  padding: 12px;
+  min-width: 0;
+  height: var(--guide-height);
+  overflow-y: auto;
+}
+
+.vault-guide-message { display: grid; flex: 1; gap: 5px; min-width: 0; font-size: var(--type-body); color: var(--muted); }
+.vault-guide-eyebrow { display: flex; align-items: center; gap: 6px; font-size: var(--type-small); color: var(--accent-strong); font-weight: 650; }
+.vault-guide-eyebrow span { padding-left: 8px; margin-left: 4px; border-left: 1px solid var(--accent-border); }
+.vault-guide-message strong { font: 600 var(--type-heading)/1.05 var(--font-display); color: var(--paper); }
+.vault-guide-actions { display: flex; gap: 8px; }
+.vault-guide .vault-guide-actions button { flex: 1 1 auto; padding: 8px 12px; min-height: 44px; white-space: nowrap; }
+.vault-guide .ghost-button { display: grid; justify-items: start; gap: 4px; background: var(--surface-2); }
+.vault-guide .ghost-button:hover { border-color: var(--accent-strong); }
+.vault-guide small { display: flex; align-items: center; gap: 6px; color: var(--accent-strong); font-size: var(--type-small); }
+.vault-guide .icon-button { flex: none; }
+.vault-guide[data-collapsed="true"] { padding-block: 3px; }
+
+@media (min-width: 901px) {
+  .table-area:has(.vault-guide) > .map-layer-dock[data-collapsed="true"] { bottom: calc(var(--guide-height) + 14px); }
+  body:has(.vault-guide) .toast-stack { bottom: 172px; }
+}
+@media (max-width: 1220px) {
+  .table-area:has(.vault-guide) { --guide-height: 152px; }
+  .vault-guide { padding: 8px 12px; gap: 6px; }
+  .vault-guide[data-collapsed="false"] { display: grid; grid-template-columns: 1fr auto; }
+  .vault-guide-actions { grid-row: 2; grid-column: 1 / -1; }
+  .vault-guide .vault-guide-actions button { padding: 6px 8px; justify-content: center; gap: 2px; }
+  .vault-guide-message { gap: 3px; font-size: var(--type-small); }
+  .vault-guide-message strong { font-size: var(--type-title); }
+  .vault-guide .icon-button { width: 40px; height: 44px; }
+}
+@media (max-width: 520px) {
+  .vault-guide .vault-guide-eyebrow { font-size: var(--type-label); gap: 4px; }
+  .vault-guide-message span { overflow-wrap: anywhere; }
+  .vault-guide .vault-guide-actions button { font-size: var(--type-small); }
+}
+@media (max-height: 490px) {
+  .table-area:has(.vault-guide) { --guide-height: 104px; }
+  .vault-guide { align-items: start; }
+}
