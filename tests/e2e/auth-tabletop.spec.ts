@@ -2478,8 +2478,11 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   await expect(archiveRecovery.getByLabel("Archive rollback impact confirmation")).toContainText("delete 1 records");
   await archiveRecovery.getByRole("textbox", { name: "Type operation id to confirm rollback" }).fill(selectedImportOperationId);
   await archiveRecovery.getByRole("button", { name: "Roll back this import" }).click();
-  await expect(statusMessage(page, "Archive import rolled back")).toBeVisible();
   await expect(operationPicker.locator(`option[value="${selectedImportOperationId}"]`)).toContainText("rolled_back");
+  // A transient toast can't stand in for the result after the history refresh.
+  const rollbackStatus = page.locator('aside > .status[role="status"]');
+  await expect(rollbackStatus).toBeVisible();
+  await expect(rollbackStatus).toHaveText("Archive import rolled back");
   await reopenedImportWizard.getByRole("combobox", { name: "Archive import scope" }).selectOption("all");
 
   await reopenedImportWizard.getByRole("combobox", { name: "Archive import mode" }).selectOption("skip_conflicts");
