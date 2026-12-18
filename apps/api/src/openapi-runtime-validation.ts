@@ -279,20 +279,16 @@ function mapComponentRefs(schema: JsonSchema, resolve: (name: string) => JsonSch
 
 function mergeRouteSchemas(existing: FastifySchema | undefined, runtime: FastifySchema): FastifySchema {
   if (!existing) return runtime;
-  return {
-    ...runtime,
-    ...existing,
-    body: mergeJsonSchemas(runtime.body, existing.body),
-    params: mergeJsonSchemas(runtime.params, existing.params),
-    querystring: mergeJsonSchemas(runtime.querystring, existing.querystring),
-    headers: mergeJsonSchemas(runtime.headers, existing.headers),
-  };
-}
-
-function mergeJsonSchemas(runtime: unknown, existing: unknown): unknown {
-  if (runtime === undefined) return existing;
-  if (existing === undefined) return runtime;
-  return { allOf: [runtime, existing] };
+  const merged = { ...runtime, ...existing };
+  // Fastify treats an own key with an undefined schema as a broken route.
+  for (const key of ["body", "params", "querystring", "headers"] as const) {
+    const published = runtime[key];
+    const extension = existing[key];
+    if (published === undefined && extension === undefined) delete merged[key];
+    else if (extension === undefined) merged[key] = published;
+    else if (published !== undefined) merged[key] = { allOf: [published, extension] };
+  }
+  return merged;
 }
 
 function fastifyPathToOpenApiPath(path: string): string {

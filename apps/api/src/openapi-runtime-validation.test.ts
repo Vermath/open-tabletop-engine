@@ -34,6 +34,11 @@ describe("OpenAPI runtime request validation", () => {
     const servers = ["published", "extension", "hook", "published"].map((mode) => {
       const app = Fastify();
       registerOpenApiRuntimeValidation(app);
+      if (mode === "extension") app.addHook("onRoute", ({ schema }) => {
+        expect(schema?.body).toHaveProperty("allOf");
+        expect(schema).not.toHaveProperty("params");
+        expect(schema).not.toHaveProperty("querystring");
+      });
       if (mode === "hook") app.addHook("onRoute", ({ schema }) => {
         if (schema?.body) Object.assign(schema.body, { required: ["description"] });
       });
