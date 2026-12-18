@@ -12,6 +12,7 @@ export const deferredPanelImporters = {
   levels: () => import("./scene-level-editor.js"),
   tableSchedule: () => import("./table-schedule-planner.js"),
   sessionReplay: () => import("./session-replay-panel.js"),
+  sessionCheck: () => import("./session-check-panel.js"),
   admin: () => import("./admin-panel.js"),
   ai: () => import("./ai-panel.js"),
   actor: () => import("./actor-panel.js"),
@@ -41,6 +42,7 @@ export const LazyTableToolsPanel = lazy(async () => ({ default: (await deferredP
 export const LazyTableSchedulePlanner = lazy(async () => ({ default: (await deferredPanelImporters.tableSchedule()).TableSchedulePlanner }));
 export const LazySessionReplayEditor = lazy(async () => ({ default: (await deferredPanelImporters.sessionReplay()).SessionReplayEditor }));
 export const LazySessionReplayViewer = lazy(async () => ({ default: (await deferredPanelImporters.sessionReplay()).SessionReplayViewer }));
+export const LazySessionCheckPanel = lazy(async () => ({ default: (await deferredPanelImporters.sessionCheck()).SessionCheckPanel }));
 export const LazyAdminPanel = lazy(async () => ({ default: (await deferredPanelImporters.admin()).AdminPanel }));
 export const LazyAiPanel = lazy(async () => ({ default: (await deferredPanelImporters.ai()).AiPanel }));
 export const LazyActorPanel = lazy(async () => ({ default: (await deferredPanelImporters.actor()).LiveActorPanel }));

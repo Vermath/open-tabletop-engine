@@ -125,6 +125,51 @@ function expectNoSnapshot(response: { body: string; json(): Record<string, unkno
 }
 
 describe("read-only player preview", () => {
+  it("projects a prepared map through real player visibility without activating or leaking it", async () => {
+    const { app, store, scene } = await fixture();
+    const draft = { ...structuredClone(scene), id: "scn_session_preview", name: "Prepared map", active: false };
+    store.state.scenes.push(draft);
+    store.state.tokens.push(...["tok_valen", "tok_preview_hidden"].map((id) => ({
+      ...structuredClone(store.state.tokens.find((item) => item.id === id)!), id: id + "_copy", sceneId: draft.id,
+    })));
+    const before = domainState(store);
+    const url = "/api/v1/scenes/" + draft.id + "/player-preview?userId=" + playerId;
+    const request = (query: string, headers = gmHeaders) => app.inject({ method: "GET", url: url + query, headers });
+    expect((await request("")).statusCode).toBe(404);
+    expect((await request("&projection=other")).statusCode).toBe(400);
+    expect((await request("&projection=activation", playerHeaders)).statusCode).toBe(403);
+    const response = await request("&projection=activation");
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(response.body).not.toMatch(/PREVIEW_SECRET|PREVIEW_PRIVATE|Visible reply|Public clue|Visible public message/);
+    expect(response.json()).toMatchObject({
+      projection: "activation", readOnly: true, player: { id: playerId },
+      snapshot: {
+        selectedSceneId: draft.id, scenes: [{ id: draft.id, active: true }], tokens: [{ id: "tok_valen_copy" }],
+        vision: { sceneId: draft.id, userId: playerId }, chat: [], handouts: [], combats: [],
+      },
+    });
+    expect((await request("")).statusCode).toBe(404);
+    const actual = await app.inject({ method: "GET", url: "/api/v1/campaigns/" + campaignId + "/snapshot", headers: playerHeaders });
+    expect(actual.json().activeSceneId).toBe(scene.id);
+    expect(actual.body).not.toContain(draft.name);
+    expect(domainState(store)).toEqual(before);
+  });
+
+  it("supports observers only for board projections and rechecks their eligibility", async () => {
+    const { app, store } = await fixture();
+    store.state.members.find((member) => member.userId === playerId)!.role = "observer";
+    const projected = () => app.inject({ method: "GET", url: baseUrl + "?projection=activation&userId=" + playerId, headers: gmHeaders });
+    expect((await preview(app)).statusCode).toBe(404);
+    const response = await projected();
+    expect(response.statusCode).toBe(200);
+    expect(response.json().snapshot).toMatchObject({ chat: [], handouts: [], combats: [] });
+    store.state.users.find((user) => user.id === playerId)!.disabledAt = new Date().toISOString();
+    const denied = await projected();
+    expect(denied.statusCode).toBe(404);
+    expectNoSnapshot(denied);
+  });
+
   it("matches the selected player's authoritative snapshot and omits GM-only content", async () => {
     const { app, store } = await fixture();
     const stateBefore = domainState(store);
@@ -248,6 +293,9 @@ describe("read-only player preview", () => {
     expectNoSnapshot(campaignOnly);
     grant.permissions.push("actor.readPrivate");
     expect((await preview(app, playerId, headers)).statusCode).toBe(200);
+    const projection = await app.inject({ method: "GET", url: baseUrl + "?userId=" + playerId + "&projection=activation", headers });
+    expect(projection.statusCode).toBe(403);
+    expectNoSnapshot(projection);
     grant.permissions = ["actor.readPrivate"];
     const revokedCampaign = await preview(app, playerId, headers);
     expect(revokedCampaign.statusCode).toBe(403);

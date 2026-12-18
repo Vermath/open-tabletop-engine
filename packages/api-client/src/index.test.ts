@@ -84,6 +84,20 @@ const delegatedUserId = "usr_delegated_client";
 const archiveImportOperationId = "arcimp_client";
 
 describe("OpenTabletopClient", () => {
+  it("requests a board activation preview only when explicitly selected", async () => {
+    const requests: string[] = [];
+    const client = new OpenTabletopClient("https://api.test", {
+      fetch: async (input) => {
+        requests.push(input.toString());
+        return Response.json({ readOnly: true });
+      },
+    });
+    await client.scenePlayerPreview("a/b", "p&1");
+    await client.scenePlayerPreview("a/b", "p&1", { projection: "activation" });
+    const base = "https://api.test/api/v1/scenes/a%2Fb/player-preview?userId=p%261";
+    expect(requests).toEqual([base, base + "&projection=activation"]);
+  });
+
   it("upgrades a legacy bearer to a confirmed cookie session without crossing user identity", async () => {
     const requests: Array<{ url: URL; init?: RequestInit }> = [];
     const client = new OpenTabletopClient("https://api.test", {

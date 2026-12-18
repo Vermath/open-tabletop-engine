@@ -1,11 +1,12 @@
 import type { Encounter, JournalEntry, Scene } from "@open-tabletop/core";
-import { CalendarDays, CheckCircle2, ClipboardList, Clock3, Film, Play, Plus, Save, Trash2, X } from "lucide-react";
+import { CalendarDays, CheckCircle2, ClipboardCheck, ClipboardList, Clock3, Film, Play, Plus, Save, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, type CampaignMemberInfo, type CampaignSessionInfo } from "./api.js";
 import type { ReceivedTableTools, TableToolsUpdate } from "./table-tools-state.js";
 import type { SessionRecapSnapshot } from "./session-recap.js";
+import type { SessionCheckContext } from "./session-check-navigation.js";
 import type { JournalCreateOptions } from "./journal-panel.js";
-import { DeferredPanel, LazySessionReplayEditor, LazyTableSchedulePlanner } from "./deferred-panels.js";
+import { DeferredPanel, LazySessionCheckPanel, LazySessionReplayEditor, LazyTableSchedulePlanner } from "./deferred-panels.js";
 import { prepareSessionReportAttempt, type SessionReportAttempt } from "./session-report.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 
@@ -172,6 +173,7 @@ export function SessionDeskPanel(props: {
   canStart: boolean;
   canCreateReport?: boolean;
   recapSource?: SessionRecapSnapshot;
+  tableCheck?: SessionCheckContext;
   onCreateRecap?(options: JournalCreateOptions): Promise<void>;
   onSessionsChange(sessions: CampaignSessionInfo[]): void;
   onSceneActivated(sceneId: string): void;
@@ -188,6 +190,7 @@ export function SessionDeskPanel(props: {
   const sessions = campaignSessionSort(props.sessions);
   const [schedulingId, setSchedulingId] = useState("");
   const [recapId, setRecapId] = useState("");
+  const [checking, setChecking] = useState<{ preferredSceneId?: string; unsaved: boolean }>();
   const canRecap = selected && selected.status !== "planned" && selected.startedAt && props.canManage
     && props.canCreateReport && !!props.recapSource && !!props.onCreateRecap;
   const sharedDates = selected && props.tools?.schedules.find((plan) => plan.sessionId === selected.id);
@@ -336,7 +339,11 @@ export function SessionDeskPanel(props: {
             <div className="section-title">Session Desk</div>
             <h2>Your campaign sessions</h2>
           </div>
-          {props.canManage && <button className="primary-button" type="button" aria-label="Plan session" title="Plan session" onClick={() => { setCreating(true); setSelectedId(""); }}><Plus size={15} aria-hidden="true" /> Plan session</button>}
+          {props.canManage && <div className="button-row wrap">
+            {props.tableCheck && !selected && !creating && <button type="button" className="ghost-button" aria-haspopup="dialog"
+              onClick={() => setChecking({ unsaved: false })}><ClipboardCheck size={15} aria-hidden="true" /> Check table</button>}
+            <button className="primary-button" type="button" aria-label="Plan session" title="Plan session" onClick={() => { setCreating(true); setSelectedId(""); }}><Plus size={15} aria-hidden="true" /> Plan session</button>
+          </div>}
         </div>
         <p className="account-summary">Prepare an agenda, link scenes and encounters, and keep your session notes together.</p>
       </div>
@@ -376,6 +383,9 @@ export function SessionDeskPanel(props: {
               key={selected?.id ?? "new-session"}
               session={selected}
               onRecap={canRecap && selected ? () => setRecapId(selected.id) : undefined}
+              onCheck={props.canManage && props.tableCheck ? (preferredSceneId, unsaved) => setChecking({
+                preferredSceneId: preferredSceneId || props.scenes.find((scene) => scene.active)?.id, unsaved,
+              }) : undefined}
               dates={canSchedule && selected?.status === "planned" ? {
                 shared: !!sharedDates, label: !sharedDates ? "Plan with the table" : sharedDates.times.length === 1 ? "Manage RSVPs" : "Review availability",
                 open: () => setSchedulingId(selected.id),
@@ -402,6 +412,10 @@ export function SessionDeskPanel(props: {
           </div>
         )}
       </div>
+      {checking && props.canManage && props.tableCheck && <DeferredPanel label="table check">
+        <LazySessionCheckPanel campaignId={props.campaignId} context={props.tableCheck} session={selected}
+          {...checking} onClose={() => setChecking(undefined)} />
+      </DeferredPanel>}
       {canRecap && props.recapSource && props.onCreateRecap && selected?.id === recapId &&
         <DeferredPanel label="session highlights">
           <LazySessionReplayEditor campaignId={props.campaignId} source={props.recapSource} sessionId={recapId} canReadPrivate
@@ -420,6 +434,7 @@ export function SessionEditor(props: {
   session?: CampaignSessionInfo;
   dates?: { shared: boolean; label: string; open(): void };
   onRecap?(): void;
+  onCheck?(preferredSceneId: string, unsaved: boolean): void;
   nextNumber: number;
   scenes: Scene[];
   encounters: Encounter[];
@@ -477,7 +492,12 @@ export function SessionEditor(props: {
   }
   return (
     <form className="lore-editor session-editor" aria-label={props.session ? `Edit session ${props.session.title}` : "Plan campaign session"} onSubmit={(event) => { event.preventDefault(); void saveDraft(); }}>
-      <div className="lore-editor-title"><strong>{props.session ? `Session ${props.session.number}` : `Session ${props.nextNumber}`}</strong>{props.session && <span className={`session-status status-${props.session.status}`}>{props.session.status}</span>}</div>
+      <div className="lore-editor-title">
+        <strong>{props.session ? `Session ${props.session.number}` : `Session ${props.nextNumber}`}</strong>
+        {props.session && <span className={`session-status status-${props.session.status}`}>{props.session.status}</span>}
+        {props.onCheck && <button type="button" className="ghost-button" aria-haspopup="dialog" disabled={props.busy}
+          onClick={() => props.onCheck?.(validActivateSceneId, dirty)}><ClipboardCheck size={15} aria-hidden="true" /> Check table</button>}
+      </div>
       {stale && dirty && props.session && (
         <div className="lore-load-state error editor-conflict" role="alert">
           <span>This session changed elsewhere. Your draft is preserved; review the latest saved content before saving.</span>

@@ -447,6 +447,7 @@ export type CampaignCallResponse =
 
 export interface PlayerPreviewResponse {
   readOnly: true;
+  projection?: "activation";
   player: Pick<User, "id" | "displayName">;
   snapshot: PlayerPreviewSnapshot;
 }
@@ -3323,9 +3324,10 @@ export class OpenTabletopClient {
     );
   }
 
-  /** Read-only player table projection; the server enforces the caller's GM authority. */
-  async scenePlayerPreview(sceneId: string, userId: string): Promise<PlayerPreviewResponse> {
-    return this.get(`${routes.scenePlayerPreview(sceneId)}?userId=${encodeURIComponent(userId)}`);
+  /** Activation previews return board data only and leave the live scene unchanged. */
+  async scenePlayerPreview(sceneId: string, userId: string, options: { projection?: "activation" } = {}): Promise<PlayerPreviewResponse> {
+    const query = options.projection === "activation" ? "&projection=activation" : "";
+    return this.get(`${routes.scenePlayerPreview(sceneId)}?userId=${encodeURIComponent(userId)}${query}`);
   }
   async sampleSceneVision(
     sceneId: string,

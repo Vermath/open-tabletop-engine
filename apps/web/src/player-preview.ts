@@ -11,12 +11,21 @@ export interface PlayerPreviewSnapshot extends Pick<Snapshot, "scenes" | "tokens
 }
 export interface PlayerPreviewResponse {
   readOnly: true;
+  projection?: "activation";
   player: { id: string; displayName: string };
   snapshot: PlayerPreviewSnapshot;
 }
 export interface PlayerPreviewContext { campaignId: string; sceneId: string; userId: string; viewerId: string; sessionEpoch: number }
 export interface PlayerPreviewState { key: string; loading: boolean; data?: PlayerPreviewResponse; error?: string }
 export function playerPreviewKey(context: PlayerPreviewContext): string { return JSON.stringify(context); }
+
+export function validatePlayerPreview(context: PlayerPreviewContext, data: PlayerPreviewResponse, projection?: "activation") {
+  if (data.readOnly !== true || data.projection !== projection || data.player.id !== context.userId
+    || data.snapshot.campaign.id !== context.campaignId || data.snapshot.selectedSceneId !== context.sceneId
+    || !data.snapshot.scenes.some((scene) => scene.id === context.sceneId)) {
+    throw new Error("Player preview no longer matches this table. Refresh to try again.");
+  }
+}
 
 /** Keep a validated board during same-context refreshes; identity changes and failures clear it. */
 export function createPlayerPreviewLoader(publish: (state: PlayerPreviewState) => void) {
@@ -32,7 +41,7 @@ export function createPlayerPreviewLoader(publish: (state: PlayerPreviewState) =
       try {
         const data = await fetchPreview();
         if (ticket !== generation) return;
-        if (data.readOnly !== true || data.player.id !== context.userId || data.snapshot.campaign.id !== context.campaignId || data.snapshot.selectedSceneId !== context.sceneId || !data.snapshot.scenes.some((scene) => scene.id === context.sceneId)) throw new Error("Player preview no longer matches this table. Refresh to try again.");
+        validatePlayerPreview(context, data);
         update({ key, loading: false, data });
       } catch (error) {
         if (ticket === generation) update({ key, loading: false, error: error instanceof Error ? error.message : "Player preview is unavailable" });

@@ -5271,6 +5271,7 @@ const componentSchemas = {
     type: "object", additionalProperties: false, required: ["readOnly", "player", "snapshot"],
     properties: {
       readOnly: { type: "boolean", enum: [true] },
+      projection: { type: "string", enum: ["activation"] },
       player: { type: "object", additionalProperties: false, required: ["id", "displayName"], properties: { id: idSchema, displayName: stringSchema } },
       snapshot: schemaRef("PlayerPreviewSnapshot"),
     },
@@ -14911,7 +14912,11 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   },
   "GET /api/v1/scenes/{sceneId}/player-preview": {
     description: "Read-only table projection for one active player in the scene's campaign. Requires scene.update on this scene plus campaign.update and actor.readPrivate, and never changes the caller's identity. Uses the player's authoritative scene, token, actor, and handout visibility. Private player conversations are excluded unless the requesting user is a sender or recipient. No preview data is a mutation authorization.",
-    parameters: [{ name: "userId", in: "query", required: true, schema: idSchema, description: "Active player member whose table to preview." }],
+    parameters: [
+      { name: "userId", in: "query", required: true, schema: idSchema, description: "Active player member to preview. The activation projection also accepts an observer." },
+      { name: "projection", in: "query", required: false, schema: { type: "string", enum: ["activation"] },
+        description: "Preview this scene as active without changing campaign state. Requires scene.activate and token.reveal in addition to preview access. Returns board data only with empty chat, handouts and combats." },
+    ],
     responses: {
       "200": jsonResponse("Permission-filtered read-only player table preview", schemaRef("PlayerPreviewResponse")),
       "400": jsonResponse("No player selected", schemaRef("ErrorResponse")),

@@ -4730,22 +4730,26 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   registerPlayerPreviewRoutes(app, {
     store,
-    requirePreviewAccess: (reply, headers, scene) => {
+    requirePreviewAccess: (reply, headers, scene, projected) => {
       const allowed = requireScenePermission(store, reply, headers, scene, "scene.update");
       if (allowed !== true) return allowed;
       for (const permission of ["campaign.update", "actor.readPrivate"] as const) {
         const permitted = requireCampaignPermission(store, reply, headers, scene.campaignId, permission);
         if (permitted !== true) return permitted;
       }
-      if (scene.foregroundTiles?.length || scene.levels) return requireCampaignPermission(store, reply, headers, scene.campaignId, "token.reveal");
+      if (projected) {
+        const activate = requireCampaignPermission(store, reply, headers, scene.campaignId, "scene.activate");
+        if (activate !== true) return activate;
+      }
+      if (projected || scene.foregroundTiles?.length || scene.levels) return requireCampaignPermission(store, reply, headers, scene.campaignId, "token.reveal");
       return true;
     },
     requesterUserId: (headers) => currentUserId(store, headers)!,
-    canReadScene: (userId, scene) => canReadSceneRecord(store, userId, scene),
+    canReadScene: canReadSceneRecord,
     canReadCampaign: (userId, campaignId) => canCampaign(store, userId, campaignId, "campaign.read"),
     isActiveUserId: (userId) => isActiveUserId(store, userId),
-    snapshot: (userId, campaign, sceneId, requesterUserId) => {
-      const snapshot = boundCampaignSnapshotHistory(buildCampaignSnapshot(store, userId, campaign, { sceneId, assetStorage, pluginRegistry }));
+    snapshot: (userId, campaign, sceneId, requesterUserId, projection) => {
+      const snapshot = boundCampaignSnapshotHistory(buildCampaignSnapshot(projection ?? store, userId, campaign, { sceneId, assetStorage, pluginRegistry }));
       const requester = buildCampaignSnapshot(store, requesterUserId, campaign, { sceneId, assetStorage, pluginRegistry });
       // Preview access never expands the caller's own read scope. Explicitly
       // select UI fields so private profile, AI, and unrelated campaign data
@@ -4758,7 +4762,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const tokens = withinCallerScope(snapshot.tokens.filter((token) => token.sceneId === sceneId), requester.tokens);
       const tokenIds = new Set(tokens.map((token) => token.id));
       const actorIds = new Set(tokens.flatMap((token) => token.actorId ? [token.actorId] : []));
-      const handouts = withinCallerScope(snapshot.handouts, requester.handouts);
+      const handouts = projection ? [] : withinCallerScope(snapshot.handouts, requester.handouts);
       const assetIds = new Set([...scenes.flatMap((scene) => scene.backgroundAssetId ? [scene.backgroundAssetId] : []),
         ...scenes.flatMap((scene) => scene.foregroundTiles?.flatMap((tile) => tile.imageAssetId ? [tile.imageAssetId] : []) ?? []), ...tokens.flatMap((token) => token.imageAssetId ? [token.imageAssetId] : []), ...handouts.flatMap((handout) => handout.assetIds)]);
       return {
@@ -4770,8 +4774,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         actors: withinCallerScope(snapshot.actors.filter((actor) => actorIds.has(actor.id)), requester.actors),
         assets: withinCallerScope(snapshot.assets.filter((asset) => assetIds.has(asset.id)), requester.assets),
         vision: snapshot.vision ? { ...snapshot.vision, polygons: snapshot.vision.polygons.filter((polygon) => polygon.source !== "token" || tokenIds.has(polygon.sourceId)) } : undefined,
-        chat: withinCallerScope(snapshot.chat.filter((message) => message.visibility === "public" || message.userId === requesterUserId || message.recipientUserIds.includes(requesterUserId)), requester.chat),
-        combats: withinCallerScope(snapshot.combats.filter((combat) => combat.active), requester.combats).map((combat) => {
+        chat: projection ? [] : withinCallerScope(snapshot.chat.filter((message) => message.visibility === "public" || message.userId === requesterUserId || message.recipientUserIds.includes(requesterUserId)), requester.chat),
+        combats: projection ? [] : withinCallerScope(snapshot.combats.filter((combat) => combat.active), requester.combats).map((combat) => {
           const readable = requester.combats.find((candidate) => candidate.id === combat.id)!;
           const combatants = withinCallerScope(combat.combatants, readable.combatants).map(({ id, tokenId }) => ({ id, ...(tokenId ? { tokenId } : {}) }));
           const ids = new Set(combatants.map((combatant) => combatant.id));

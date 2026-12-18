@@ -3454,6 +3454,17 @@ async function mapBlobResponse(assetId: string, signal: AbortSignal, tableDispla
   return response;
 }
 
+/** Check only the engine's managed blob route, never a URL supplied by an asset record. */
+export async function apiCheckMapAsset(asset: MapAsset, signal: AbortSignal): Promise<boolean> {
+  if (!asset.storage || asset.url !== "/api/v1/assets/" + asset.id + "/blob") throw new Error("Only managed media can be checked.");
+  const response = await apiFetch(`${baseUrl}/api/v1/assets/${encodeURIComponent(asset.id)}/blob`, {
+    method: "HEAD", headers: await sessionHeaders(), signal, cache: "no-store", redirect: "error",
+  });
+  if (response.status === 404 || response.status === 410) return false;
+  if (!response.ok) throw new Error("File check unavailable. Review your connection and permissions.");
+  return response.headers.get("content-type")?.split(";")[0] === asset.mimeType;
+}
+
 /** Use the authorized original for local pixel analysis, independent of CDN CORS. */
 export async function apiMapImageBlob(asset: MapAsset, signal: AbortSignal): Promise<Blob> {
   const response = await mapBlobResponse(asset.id, signal);
