@@ -155,6 +155,7 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `GET /api/v1/campaigns/{campaignId}/rolls`
 - `GET|POST /api/v1/campaigns/{campaignId}/dice-macros` lists or saves [named dice macros with sheet fields and prompts](./dice-macros.md).
 - `GET|POST /api/v1/campaigns/{campaignId}/card-decks`, `POST .../{deckId}/actions` and `DELETE .../{deckId}` manage [playing cards, custom decks, private hands and shared plays](./card-decks.md).
+- `GET|POST /api/v1/campaigns/{campaignId}/rollable-tables`, `PATCH|DELETE .../{tableId}` and `POST .../{tableId}/draw` support [weighted tables, unique draws and linked results](./rollable-tables.md).
 - `PATCH|DELETE /api/v1/dice-macros/{macroId}`
 - `GET|POST /api/v1/chat/messages`
 - `DELETE /api/v1/chat/messages/{messageId}` requires `chat.moderate`; whisper posts require campaign-member `recipientUserIds`.
@@ -382,6 +383,14 @@ GMs can opt a scene into [individual or shared map memory](../dogfood/map-memory
 [Carried lights](../dogfood/carried-light.md) use a token’s optional `lamp` field. A scene and token editor can attach one on creation, or submit a standalone revision-guarded token PATCH with `lamp` set to a complete `TokenLamp` or `null` to detach. An unlocked, visible player token with `ownerControl` enabled accepts a standalone `lampControl` object from its owner with `lit`, a beam’s `facing` or both. Send `expectedUpdatedAt` and an `Idempotency-Key`. Facing runs clockwise from north. Total reach is 1–4096 map pixels. Beam angles run from 15° to 180°, or 360° for a circle. Lamp polygons in a vision response contain the admitted origin and animation. Their per-view source numbers cannot identify a token or persist across snapshots.
 
 GM seats can drag a journal entry or handout onto the map, or use **Place map pin** and enter scene coordinates. A marker opens its linked entry. The scene PATCH accepts `mapPin` with `id`, `label`, `x`, `y`, `targetType` (`journal` or `handout`), `targetId`, and `audience` (`gm` or `readers`). Sending the same ID moves or edits that marker. Sending `mapPin: { "remove": "<id>" }` removes it. Each request edits one pin and requires the scene's `expectedUpdatedAt`, an `Idempotency-Key`, and `scene.update`, `campaign.update`, and `token.reveal` permissions. Readers see shared markers only while they can read the scene and linked entry. GM markers also require `token.reveal`. Scoped scene archives include the linked entries. Human exports require access to the restricted content included in the selected scope.
+
+### Area templates
+
+[Area templates](../dogfood/area-templates.md) use the scene annotation routes with `kind: "template"`, `templateShape` (`circle`, `line` or `cone`), scene-space `points` and optional `radius`. Optional fields include `templateSaveAbility`, `templateSaveDc`, `templateDamageFormula` and `templateDamageType`. Creating or updating a template calculates `affectedTokenIds` from current token positions. Moving a token alone leaves that snapshot intact. Reapply the current radius to refresh the list.
+
+The server and browser share `templateTargets` in `@open-tabletop/core`. A line is one grid cell wide with rounded ends. The cone endpoint is the midpoint of the far edge. Projected circles use grid distance and account for oversized figures. Only overlap is assessed. Cover and exceptional conditions need a ruling.
+
+Scene responses filter target IDs and the count in `effectHint` for the receiving seat. Private templates require `token.reveal`. Placing a template requires `scene.update` and has no automatic dice, resource or hit-point changes.
 
 ### Terrain, distance and cover
 
