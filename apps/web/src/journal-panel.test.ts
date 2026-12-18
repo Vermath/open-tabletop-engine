@@ -3,9 +3,9 @@ import { resolve } from "node:path";
 import type { JournalEntry } from "@open-tabletop/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { currentJournalBacklinks, clearJournalDraftAfterConfirmedSave, JournalEntryEditor, JournalPanel, journalDraftPayload, journalHierarchyRows, journalLinkDisplay, journalRevisionStateKey, journalUpdateIdempotencyKey, journalVisibilityHasTargets, storedJournalDraft, type JournalDraft } from "./journal-panel.js";
-import { removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
+import { localDraftKey, removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
 import { journalWriterAccess } from "./journal-commands.js";
@@ -21,20 +21,51 @@ describe("journal visibility targeting", () => {
     ...draftMember, role: "player", permissions: ["campaign.read", "journal.read", "journal.create", "journal.update"],
   };
 
+  const render = (member: CampaignMemberInfo, canCreate = true) => renderToStaticMarkup(createElement(JournalPanel, {
+    campaignId: member.campaignId, currentUserId: member.userId, members: [member],
+    notebook: { session: new Map(), scenes: [], openActor() {}, openScene() {} }, onOpenJournal() {},
+    journals: [], actors: [], linkTargets: [], canCreate, canUpdate: true, canDelete: false,
+    canReadHistory: member.permissions.includes("journal.readSecret"), canCanonReview: false,
+    onCreate: async () => undefined, onUpdate: async () => undefined, onDelete: async () => undefined,
+    onGenerateRecap: async () => undefined, onCanonReview: async () => undefined,
+  }));
+
   it("keeps the GM audience by default and points a player to My notes before submitting", () => {
-    const render = (member: CampaignMemberInfo) => renderToStaticMarkup(createElement(JournalPanel, {
-      campaignId: member.campaignId, currentUserId: member.userId, members: [member],
-      notebook: { session: new Map(), scenes: [], openActor() {}, openScene() {} }, onOpenJournal() {},
-      journals: [], actors: [], linkTargets: [], canCreate: true, canUpdate: true, canDelete: false,
-      canReadHistory: member.permissions.includes("journal.readSecret"), canCanonReview: false,
-      onCreate: async () => undefined, onUpdate: async () => undefined, onDelete: async () => undefined,
-      onGenerateRecap: async () => undefined, onCanonReview: async () => undefined,
-    }));
     const player = render(writer);
     expect(player).toMatch(/<option value="gm_only" selected="">GM only/);
     expect(player).toContain("This record goes to GMs.");
     expect(player).toContain("For private writing, use <strong>My notes</strong>");
     expect(render(draftMember)).not.toContain("This record goes to GMs.");
+  });
+
+  it("only recovers the active player author's own new writing under the current creation grant", () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value); },
+      removeItem: (key: string) => { values.delete(key); },
+    };
+    const draft: JournalDraft = {
+      kind: "entry", title: "My unshared clue", body: "For the GM", visibility: "gm_only",
+      visibleToUserIds: [], visibleToActorIds: [], tags: "clue", links: [],
+    };
+    vi.stubGlobal("window", { localStorage: storage });
+    try {
+      const key = localDraftKeyForSeat("journal-create", writer, "author", writer.updatedAt)!;
+      writeLocalDraft(localDraftKeyForSeat("journal-create", writer)!, { ...draft, title: "From secret access" });
+      writeLocalDraft(localDraftKey("journal-create", writer.campaignId, writer.userId), { ...draft, title: "Legacy copy" });
+      expect(render(writer)).not.toMatch(/From secret access|Legacy copy|Recover for review/);
+      writeLocalDraft(key, draft);
+      expect(render(writer)).toContain("My unshared clue");
+      expect(render(writer, false)).not.toContain("My unshared clue");
+      const changes: Partial<CampaignMemberInfo>[] = [
+        { active: false }, { permissions: ["campaign.read", "journal.read"] }, { permissions: draftMember.permissions },
+        { updatedAt: "2026-01-02T00:00:00Z" }, { id: "rejoined" }, { role: "gm" },
+      ];
+      for (const change of changes) expect(render({ ...writer, ...change })).not.toContain("My unshared clue");
+      writeLocalDraft(key, { ...draft, expectedUpdatedAt: writer.updatedAt });
+      expect(render(writer)).not.toContain("My unshared clue");
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("warns an editor before saving outside their audience and allows the choice", () => {

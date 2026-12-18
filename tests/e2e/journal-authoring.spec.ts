@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { expectCurrentCampaign, prepareTableSeat, tableApi } from "./table-seats.js";
+import { expectCurrentCampaign, prepareTableSeat, tableApi, watchForSentText } from "./table-seats.js";
 
 const headers = () => ({ "idempotency-key": randomUUID() });
 
@@ -38,6 +38,7 @@ test("a player author can send the GM a record without adding it to the player's
     const warning = page.getByRole("status").filter({ hasText: "This record goes to GMs." });
     const clue = "The key is a decoy";
     const shared = "We found a brass key";
+    const sent = watchForSentText(page, clue);
     await page.goto("/#/c/" + campaign.id + "/live/" + scene.id);
     await expectCurrentCampaign(page, name);
     await selectInspectorPanel(page, "Journal");
@@ -45,8 +46,23 @@ test("a player author can send the GM a record without adding it to the player's
     await expect(visibility).toHaveValue("gm_only");
     await expect(warning).toContainText("For private writing, use My notes.");
     await title.fill(clue);
+    await expect(page.getByRole("status").filter({ hasText: "Journal draft saved in this browser." })).toBeVisible();
+    await page.reload();
+    await expectCurrentCampaign(page, name);
+    await selectInspectorPanel(page, "Journal");
+    await expect(title).toHaveValue(clue);
+    await expect(visibility).toHaveValue("gm_only");
+    await expect(warning).toBeVisible();
+    expect(sent).toEqual([]);
     await create.click();
     await expect(page.locator(".panel-success").filter({ hasText: "Saved for GMs." })).toBeVisible();
+    await expect(journal).not.toContainText(clue);
+    await expect(title).toHaveValue("");
+    await page.reload();
+    await expectCurrentCampaign(page, name);
+    await selectInspectorPanel(page, "Journal");
+    if (!await title.isVisible()) await page.getByText("New journal record", { exact: true }).click();
+    await expect(title).toHaveValue("");
     await expect(journal).not.toContainText(clue);
 
     await title.fill(shared);
