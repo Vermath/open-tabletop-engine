@@ -64,6 +64,12 @@ export function useDeviceDraft<T>(key: string | undefined, initial: Initial<T>, 
   // Change scope during render so no child can display or submit the old seat's draft.
   const editor = bound.key === key ? bound : createDeviceDraft(key, initial, validate, forStorage);
   if (editor !== bound) switchEditor(editor);
+  return useDraftEditor(editor);
+}
+
+/** A handoff can reserve a copy before opening another editor. Keep the
+ * original conflict checks even while that editor's module is loading. */
+export function useDraftEditor<T>(editor: ReturnType<typeof createDeviceDraft<T>>) {
   const snapshot = useSyncExternalStore(editor.subscribe, editor.snapshot, editor.snapshot);
   const device = useMemo(() => ({
     status: snapshot.status,

@@ -4,7 +4,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import type { Scene } from "../../packages/core/src/types.js";
 import { test } from "./active-scene-fixture.js";
 import { button, capture, spread } from "./map-drawing.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
 
 const gm = { "x-user-id": "usr_demo_gm" };
 const mutation = () => ({ ...gm, "idempotency-key": randomUUID() });
@@ -99,6 +99,61 @@ test("a local painted-map trace finds openings and lamps, adds reviewed features
   expect(await read()).toMatchObject({ walls: latest.walls, lights: latest.lights, metadata: latest.metadata, gridOrigin: latest.gridOrigin });
 });
 
+test("a newer wall draft blocks refinement without losing the reviewed trace in another tab", async ({ page, request, activeTestScene: scene }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 1420, height: 920 });
+  const { initial, read, open, dialog, launch } = await prep(page, request, scene, "apps/api/demo-art/ember-vault.webp", {
+    width: 2800, height: 2100, gridSize: 100, metadata: { mapCalibrationComplete: true },
+  });
+  const copy = () => page.evaluate(() => Object.entries(localStorage).find(([key]) => key.includes("otte:draft:map-geometry:"))?.[1]);
+  const refine = button(dialog, "Refine in Walls & lights");
+  const selected = dialog.locator('.trace-proposal[data-kind="wall"]');
+  await open();
+  await dialog.getByRole("checkbox", { name: "Lights", exact: true }).uncheck();
+  const count = await selected.count();
+  expect(count).toBeGreaterThan(5);
+  expect(await copy()).toBeUndefined();
+
+  const second = await page.context().newPage();
+  try {
+    await second.setViewportSize({ width: 1420, height: 920 });
+    await second.goto(page.url());
+    await expectEmberTable(second);
+    await button(second, "Prep").click();
+    await second.locator(".scene-tab").filter({ hasText: scene.name }).click();
+    if (await button(second, "Show scene").isVisible()) await button(second, "Show scene").click();
+    const other = second.getByRole("dialog", { name: "Walls and lights" });
+    await button(second, "Walls & lights").click();
+    await button(other, "Light").click();
+    await other.getByRole("application", { name: "Map drawing surface" }).press("Enter");
+    await button(other, "Close walls and lights").click();
+    await button(other, "Keep draft").click();
+    const protectedCopy = await copy();
+    expect(protectedCopy).toContain("light_");
+    await refine.click();
+    await expect(dialog).toContainText("Walls & lights draft already exists");
+    await expect(selected).toHaveCount(count);
+    expect(await copy()).toBe(protectedCopy);
+    await button(second, "Walls & lights").click();
+    await expect(other.locator("[data-light]")).toHaveCount(1);
+    await button(other, "Close walls and lights").click();
+    await button(other, "Discard changes").click();
+  } finally { await second.close(); }
+  await refine.click();
+  const editor = page.getByRole("dialog", { name: "Walls and lights" });
+  await expect(editor.locator("[data-wall]")).toHaveCount(count, { timeout: 20_000 });
+  await expect(editor.locator("[data-light]")).toHaveCount(0);
+  const selectedOnly = await copy();
+  expect(selectedOnly).toContain("wall_");
+  expect(selectedOnly).not.toMatch(/score|candidate|include|prepared|pixels/);
+  await button(editor, "Undo map edit").click();
+  await expect(editor.locator("[data-wall]")).toHaveCount(0);
+  await button(editor, "Close walls and lights").click();
+  await expect(launch).toBeFocused();
+  expect(await copy()).toBeUndefined();
+  expect((await read()).updatedAt).toBe(initial.updatedAt);
+});
+
 test("a printed grid yields editable calibration points and no spurious walls, with phone-friendly manual refinement", async ({ page, request, activeTestScene }) => {
   test.setTimeout(100_000);
   await page.setViewportSize({ width: 1344, height: 882 });
@@ -136,13 +191,19 @@ test("a printed grid yields editable calibration points and no spurious walls, w
   await dialog.getByRole("spinbutton", { name: "Light Y" }).fill("150");
   await dialog.getByRole("spinbutton", { name: "Light Y" }).press("Enter");
   expect((await read()).updatedAt).toBe(calibrated.updatedAt);
-  await apply.click();
+  await button(dialog, "Refine in Walls & lights").click();
   await expect(dialog).toBeHidden();
+  const editor = page.getByRole("dialog", { name: "Walls and lights" });
+  await expect(editor.getByLabel("Light Y")).toHaveValue("150", { timeout: 20_000 });
+  await editor.getByRole("combobox", { name: "Glow", exact: true }).selectOption("pulse");
+  expect((await read()).updatedAt).toBe(calibrated.updatedAt);
+  await button(editor, "Save map edits").click();
+  await expect(editor).toBeHidden({ timeout: 15_000 });
   const result = await read();
   expect(result).toMatchObject({
     width: 1020, height: 760, gridOrigin: calibrated.gridOrigin, gridSize: calibrated.gridSize,
     walls: [{ kind: "wall" }, { kind: "door", open: false }, { kind: "wall" }],
-    lights: [{ x: 510, y: 150 }],
+    lights: [{ x: 510, y: 150, animation: "pulse" }],
   });
   expect(result.walls[0]!.x2).toBe(result.walls[1]!.x1);
   expect(result.walls[2]!.x1).toBe(result.walls[1]!.x2);

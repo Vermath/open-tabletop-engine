@@ -11,7 +11,7 @@ import { GeometryInspector } from "./inspector.js";
 import type { Point } from "./placement.js";
 import { reviewGeometry } from "./review.js";
 import { GeometryStage, type StageOptions } from "./stage.js";
-import { useGeometryHistory } from "./use-geometry-history.js";
+import { useGeometryHistory, type GeometryEditor } from "./use-geometry-history.js";
 import { sightTestPoint, wallSightSetting, type SightProbe } from "./wall-sight.js";
 import "../map-trace/trace.css";
 import "./geometry.css";
@@ -36,6 +36,7 @@ export function validGeometryTools(value: unknown): value is typeof defaultGeome
 export interface EditorProps {
   preferenceKey?: string;
   draftKey?: string;
+  incoming?: GeometryEditor;
   scene: Scene;
   asset?: MapAsset;
   tokens: Token[];
@@ -48,7 +49,7 @@ export interface EditorProps {
 
 export default function GeometryDialog(props: EditorProps) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const history = useGeometryHistory(props.scene, props.selection, props.draftKey);
+  const history = useGeometryHistory(props.scene, props.selection, props.draftKey, props.incoming);
   const { base, geometry, blocked } = history;
   const [selection, setSelection] = useState(props.selection);
   const [anchor, setAnchor] = useState<Point>();

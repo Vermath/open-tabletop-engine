@@ -10,6 +10,7 @@ import { privateMapDraftKey } from "../private-map-draft-key.js";
 import { devicePreferenceKeyForSeat } from "../table-seat.js";
 import type { WorkspaceRequests } from "../use-workspace-requests.js";
 import type { Selection } from "./edit.js";
+import type { GeometryEditor } from "./use-geometry-history.js";
 
 const Editor = lazy(() => import("./dialog.js"));
 
@@ -45,7 +46,7 @@ export function useSceneGeometry(options: Options) {
   const preferenceKey = devicePreferenceKeyForSeat("geometry-tools", seat);
   const draftKey = scene && options.canManageDoors ? privateMapDraftKey("map-geometry", scene, seat) : undefined;
   const scope = JSON.stringify([userId, scene?.campaignId, scene?.id, getSessionTransportEpoch(), preferenceKey, draftKey, options.canManageDoors]);
-  const [session, setSession] = useState<{ scope: string; launcher?: HTMLElement; selection?: Selection }>();
+  const [session, setSession] = useState<{ scope: string; launcher?: HTMLElement; selection?: Selection; incoming?: GeometryEditor }>();
   useEffect(() => {
     if (session && (!canEdit || session.scope !== scope)) setSession(undefined);
   }, [canEdit, scope, session]);
@@ -117,12 +118,13 @@ export function useSceneGeometry(options: Options) {
       <button type="button" className="ghost-button" aria-haspopup="dialog" disabled={disabled} onClick={open}>
         <BrickWall size={14} aria-hidden="true" /> Walls &amp; lights
       </button>
-      <TraceMapControl key={scope + ":" + asset?.id} scene={scene} asset={asset} disabled={disabled}
+      <TraceMapControl key={scope + ":" + asset?.id} scene={scene} asset={asset} disabled={disabled} draftKey={draftKey}
+        onRefine={(ready, launcher) => setSession({ scope, launcher, ...ready })}
         onSave={(base, patch) => save(base, patch, "trace")} />
     </>,
     dialog: open && session?.scope === scope && scene && createPortal(<Suspense fallback={<span role="status">Opening walls and lights…</span>}>
       <Editor key={scope} scene={scene} asset={asset} tokens={tokens} selection={session.selection} launcher={session.launcher}
-        canManageDoors={options.canManageDoors} preferenceKey={preferenceKey} draftKey={draftKey}
+        canManageDoors={options.canManageDoors} preferenceKey={preferenceKey} draftKey={draftKey} incoming={session.incoming}
         onSave={(base, patch) => save(base, patch, "geometry")} onClose={() => setSession((current) => current === session ? undefined : current)} />
     </Suspense>, document.body),
   };

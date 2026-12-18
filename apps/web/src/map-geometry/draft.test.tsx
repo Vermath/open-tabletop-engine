@@ -3,11 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBlankCanvasDemoSnapshot } from "../blank-canvas-demo.js";
 import { clearDeviceGroup, readDeviceGroups } from "../device-records.js";
+import { reviewTrace, type TraceDraft } from "../map-trace/draft.js";
+import { refineTrace } from "../map-trace/refine.js";
 import { privateMapDraftKey } from "../private-map-draft-key.js";
-import { createDeviceDraft } from "../use-device-draft.js";
-import { geometryDraft, recoverGeometry, validGeometryDraft, type GeometryDraft } from "./draft.js";
+import { geometryDraft, recoverGeometry, validGeometryDraft } from "./draft.js";
 import { reviewGeometry } from "./review.js";
-import { useGeometryHistory } from "./use-geometry-history.js";
+import { openGeometryDraft as open, useGeometryHistory } from "./use-geometry-history.js";
 
 const demo = createBlankCanvasDemoSnapshot("2026-12-18T01:00:00.000Z");
 const gm = { ...demo.members[0]!, active: true };
@@ -21,7 +22,6 @@ const moved = { ...wall, x2: 160 };
 const local = { walls: [moved, untouched, door], lights: [] };
 const copy = geometryDraft(base, local)!;
 const key = privateMapDraftKey("map-geometry", base, gm);
-const open = (key?: string) => createDeviceDraft<GeometryDraft | null>(key, null, validGeometryDraft, (value) => value ?? undefined);
 
 function browser() {
   const values = new Map<string, string>();
@@ -36,6 +36,72 @@ function browser() {
   return storage;
 }
 afterEach(() => vi.unstubAllGlobals());
+
+describe("refining reviewed trace additions", () => {
+  const scan: TraceDraft = {
+    cell: 50, existing: 1, detail: "balanced", enabled: { wall: true, light: true, door: false },
+    items: [
+      { id: "line", kind: "wall", x1: 300, y1: 250, x2: 440, y2: 250, score: .97, open: false },
+      { id: "candidate", kind: "door", x1: 440, y1: 250, x2: 520, y2: 250, score: 1, open: true },
+      { id: "glow", kind: "light", x: 380, y: 340, color: "#ab34ef", radius: 60, score: .96 },
+    ],
+  };
+  const patch = reviewTrace(base, base, scan).patch!;
+
+  it("retains the selection and accepted features, with no rejected candidates or image data", () => {
+    const storage = browser();
+    const { incoming, selection } = refineTrace(base, patch, key, "glow");
+    expect(selection).toEqual({ type: "light", id: "glow" });
+    const raw = storage.getItem(key!)!;
+    expect(raw).toContain("glow");
+    expect(raw).not.toMatch(/score|include|candidate|existing|untouched|torch|unrelated/);
+    function Editor() {
+      const history = useGeometryHistory(base, selection, key, incoming);
+      expect(history.hasStoredCopy()).toBe(true);
+      expect(history.canUndo).toBe(true);
+      expect(history.status).toBe("saved");
+      expect(reviewGeometry(history.base, base, history.geometry, []).patch).toEqual(patch);
+      return null;
+    }
+    renderToStaticMarkup(<Editor />);
+    expect(storage.getItem(key!)).toBe(raw);
+    const practice = refineTrace(base, patch, undefined, "candidate");
+    expect(practice.selection.id).toBe("line");
+    expect(practice.incoming.snapshot().status).toBe("idle");
+    expect(practice.incoming.snapshot().value).toEqual(incoming.snapshot().value);
+    expect(storage.length).toBe(1);
+  });
+
+  it("rejects stale or destructive patches and never overwrites an existing or racing draft", () => {
+    const storage = browser();
+    expect(() => refineTrace({ ...base, updatedAt: later }, patch, key)).toThrow("latest scene");
+    expect(() => refineTrace(base, { ...patch, lights: [] }, key)).toThrow("Only new");
+    expect(storage.length).toBe(0);
+    open(key).setValue(copy);
+    const original = storage.getItem(key!)!;
+    expect(() => refineTrace(base, patch, key)).toThrow("draft already exists");
+    expect(storage.getItem(key!)).toBe(original);
+    storage.removeItem(key!);
+    storage.getItem.mockImplementationOnce(() => { storage.setItem(key!, original); return null; });
+    expect(() => refineTrace(base, patch, key)).toThrow("draft already exists");
+    expect(storage.getItem(key!)).toBe(original);
+    storage.setItem(key!, "newer editor format");
+    expect(() => refineTrace(base, patch, key)).toThrow("draft already exists");
+    expect(storage.getItem(key!)).toBe("newer editor format");
+  });
+
+  it("keeps the same conflict check while the editor loads", () => {
+    const storage = browser();
+    const { incoming } = refineTrace(base, patch, key);
+    const approved = incoming.snapshot();
+    const other = open(key);
+    other.setValue(copy);
+    incoming.reset(null, approved);
+    expect(incoming.snapshot().status).toBe("conflict");
+    expect(open(key).snapshot().value).toEqual(copy);
+    expect(storage.length).toBe(1);
+  });
+});
 
 describe("private wall and light recovery", () => {
   it("keeps only the touched IDs and recovers them as one undoable edit", () => {

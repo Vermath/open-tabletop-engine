@@ -1,6 +1,6 @@
 import type { Scene } from "@open-tabletop/core";
 import { useState } from "react";
-import { useDeviceDraft } from "../use-device-draft.js";
+import { createDeviceDraft, useDraftEditor } from "../use-device-draft.js";
 import { geometryDraft, recoverGeometry, validGeometryDraft, type GeometryDraft } from "./draft.js";
 import type { Change, Geometry, Selection } from "./edit.js";
 
@@ -18,10 +18,17 @@ function start(base: Scene, selection?: Selection, local?: Geometry): History {
   return { base, edits, redo: [] };
 }
 
+export function openGeometryDraft(key?: string) {
+  return createDeviceDraft<GeometryDraft | null>(key, null, validGeometryDraft, (value) => value ?? undefined);
+}
+
+export type GeometryEditor = ReturnType<typeof openGeometryDraft>;
+
 /** Bound to a single keyed editor. Recovery itself is read-only. A recovered
  * set of features is one undo step, not a copy of the whole undo stack. */
-export function useGeometryHistory(scene: Scene, selection?: Selection, key?: string) {
-  const [draft, save, device] = useDeviceDraft<GeometryDraft | null>(key, null, validGeometryDraft, (value) => value ?? undefined);
+export function useGeometryHistory(scene: Scene, selection?: Selection, key?: string, incoming?: GeometryEditor) {
+  const [editor] = useState(() => incoming && incoming.key === key ? incoming : openGeometryDraft(key));
+  const [draft, save, device] = useDraftEditor(editor);
   const [history, set] = useState<History>(() => {
     const { base, local, blocked } = recoverGeometry(scene, draft);
     return { ...start(base, selection, local), blocked };

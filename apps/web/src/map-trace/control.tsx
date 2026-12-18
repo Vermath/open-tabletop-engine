@@ -5,13 +5,16 @@ import { lazy, Suspense, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { TracePatch } from "./draft.js";
 import { canTraceImage } from "./frame.js";
+import type { TraceRefinement } from "./refine.js";
 
 const TraceDialog = lazy(() => import("./dialog.js"));
 
-export function TraceMapControl({ scene, asset, disabled, onSave }: {
+export function TraceMapControl({ scene, asset, disabled, onSave, draftKey, onRefine }: {
   scene: Scene;
   asset?: MapAsset;
   disabled: boolean;
+  draftKey?: string;
+  onRefine(ready: TraceRefinement, launcher?: HTMLButtonElement): void;
   onSave(base: Scene, patch: TracePatch): Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -25,7 +28,8 @@ export function TraceMapControl({ scene, asset, disabled, onSave }: {
       <ScanLine size={14} aria-hidden="true" /> Trace map
     </button>
     {open && createPortal(<Suspense fallback={<span role="status">Opening map trace…</span>}>
-      <TraceDialog scene={scene} asset={asset} launcher={launcher.current} onSave={onSave} onClose={() => setOpen(false)} />
+      <TraceDialog scene={scene} asset={asset} launcher={launcher.current} onSave={onSave} onClose={() => setOpen(false)}
+        draftKey={draftKey} onRefine={disabled ? undefined : (ready) => onRefine(ready, launcher.current ?? undefined)} />
     </Suspense>, document.body)}
   </>;
 }

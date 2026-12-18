@@ -9,6 +9,7 @@ import {
 import { precision } from "./frame.js";
 import { TraceInspector } from "./inspector.js";
 import { loadTrace, type PreparedTrace } from "./load.js";
+import { refineTrace, type TraceRefinement } from "./refine.js";
 import { TraceStage, type DrawingTool } from "./stage.js";
 import "./trace.css";
 
@@ -16,6 +17,8 @@ interface DialogProps {
   scene: Scene;
   asset: MapAsset;
   launcher: HTMLButtonElement | null;
+  draftKey?: string;
+  onRefine?(ready: TraceRefinement): void;
   onClose(): void;
   onSave(base: Scene, patch: TracePatch): Promise<void>;
 }
@@ -27,8 +30,8 @@ interface Loaded {
 
 interface HistoryItem { draft: TraceDraft; id?: string }
 
-function Review({ scene, initial, prepared, source, onSave, onClose, tool, onTool, pending, onPending }:
-  Pick<DialogProps, "scene" | "onSave" | "onClose"> & Loaded & {
+function Review({ scene, initial, prepared, source, onSave, onClose, draftKey, onRefine, tool, onTool, pending, onPending }:
+  Pick<DialogProps, "scene" | "onSave" | "onClose" | "draftKey" | "onRefine"> & Loaded & {
     source: Scene; tool: DrawingTool; onTool(tool: DrawingTool): void; pending: boolean; onPending(value: boolean): void;
   }) {
   const [base, setBase] = useState(source);
@@ -84,6 +87,16 @@ function Review({ scene, initial, prepared, source, onSave, onClose, tool, onToo
     place({ x: precision(width / 2 - half), y }, { x: precision(width / 2 + half), y });
   }
 
+  function refine() {
+    if (!patch || !onRefine || pending) return;
+    try {
+      onRefine(refineTrace(scene, patch, draftKey, selected?.id));
+      onClose();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  }
+
   async function apply() {
     if (!patch || pending) return;
     onPending(true);
@@ -115,6 +128,8 @@ function Review({ scene, initial, prepared, source, onSave, onClose, tool, onToo
         {stale && <button type="button" className="ghost-button" disabled={pending}
           onClick={() => { setBase(scene); setError(""); }}>Review latest</button>}
         {problemId && <button type="button" className="ghost-button" onClick={() => select(problemId)}>Show issue</button>}
+        {onRefine && <button type="button" className="ghost-button" aria-haspopup="dialog" disabled={!patch || pending}
+          title="Edit these selections together before saving anything to the map" onClick={refine}>Refine in Walls &amp; lights</button>}
         <button type="button" className="primary-button" disabled={!patch || pending} onClick={() => void apply()}>
           {pending ? "Applying…" : "Apply map trace"}
         </button>
@@ -123,7 +138,7 @@ function Review({ scene, initial, prepared, source, onSave, onClose, tool, onToo
   </>;
 }
 
-export default function TraceDialog({ scene, asset, onSave, launcher, onClose }: DialogProps) {
+export default function TraceDialog({ scene, asset, onSave, launcher, onClose, draftKey, onRefine }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [source] = useState({ scene, asset });
   const [pending, setPending] = useState(false);
@@ -168,7 +183,7 @@ export default function TraceDialog({ scene, asset, onSave, launcher, onClose }:
       </button>
     </header>
     {loaded ? <Review {...loaded} scene={scene} source={source.scene} onSave={onSave} onClose={onClose} tool={tool}
-      onTool={setTool} pending={pending} onPending={setPending} />
+      draftKey={draftKey} onRefine={onRefine} onTool={setTool} pending={pending} onPending={setPending} />
       : <div className="trace-loading" role="status">
         <p>{error || "Looking for walls, openings and lights on this device…"}</p>
         {error && <button type="button" className="ghost-button" onClick={() => setAttempt(attempt + 1)}>Try again</button>}
