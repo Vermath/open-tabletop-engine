@@ -3,6 +3,7 @@ interface ObjectSnapshot {
   values: unknown[];
   arrayLength: number | undefined;
   changedAt: number;
+  visitedAt: number;
 }
 
 /**
@@ -12,19 +13,31 @@ interface ObjectSnapshot {
  */
 export class SqliteRecordChanges {
   private generation = 1;
-  private readonly snapshots = new WeakMap<object, ObjectSnapshot>();
+  private visit = 0;
+  private readonly snapshots = new WeakMap<object, ObjectSnapshot | number>();
 
   committed(): void {
     this.generation += 1;
   }
 
   changed(record: object): boolean {
-    return this.inspect(record, new WeakSet());
+    if (!record || typeof record !== "object") return false;
+    return this.inspect(record, ++this.visit);
   }
 
-  private inspect(value: unknown, visited: WeakSet<object>): boolean {
-    if (!value || typeof value !== "object" || visited.has(value)) return false;
-    visited.add(value);
+  private inspect(value: object, visit: number): boolean {
+    // Mark each row walk in the existing weak index. Use just a number while
+    // visiting a new object so even a cycle encountered on a first save ends.
+    // Another owner gets its own visit, but shares the commit generation.
+    const saved = this.snapshots.get(value);
+    const previous = typeof saved === "number" ? undefined : saved;
+    if (previous) {
+      if (previous.visitedAt === visit) return false;
+      previous.visitedAt = visit;
+    } else {
+      if (saved === visit) return false;
+      this.snapshots.set(value, visit);
+    }
     const arrayLength = Array.isArray(value) ? value.length : undefined;
     const prototype = Object.getPrototypeOf(value);
     if ("toJSON" in value || (arrayLength === undefined && prototype !== Object.prototype && prototype !== null)) {
@@ -33,7 +46,6 @@ export class SqliteRecordChanges {
     }
 
     const keys = Object.keys(value);
-    const previous = this.snapshots.get(value);
     let next: unknown[] | undefined = !previous || previous.arrayLength !== arrayLength || previous.keys.length !== keys.length
       ? []
       : undefined;
@@ -47,10 +59,10 @@ export class SqliteRecordChanges {
         next = previous.values.slice(0, index);
       }
       next?.push(field);
-      if (this.inspect(field, visited)) nestedChange = true;
+      if (field !== null && typeof field === "object" && this.inspect(field, visit)) nestedChange = true;
     }
     if (next) {
-      this.snapshots.set(value, { keys, values: next, arrayLength, changedAt: this.generation });
+      this.snapshots.set(value, { keys, values: next, arrayLength, changedAt: this.generation, visitedAt: visit });
       return true;
     }
     return nestedChange || previous?.changedAt === this.generation;

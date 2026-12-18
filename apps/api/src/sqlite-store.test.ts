@@ -415,6 +415,26 @@ describe("SqliteStateStore", () => {
     for (const asset of store.state.assets) expect(asset.storage?.key).toBe("camp_alpha/changed.png");
   });
 
+  it("detects cycles on new and tracked children and retries each owner after repair", () => {
+    const metadata: { edition: number; self?: unknown } = { edition: 1 };
+    const first = { ...mapAsset(), metadata };
+    const second = { ...first, id: "asset_second" };
+    store.state.assets.push(first, second);
+    for (const event of ["insert", "update"]) {
+      store.db.exec("delete from write_audit");
+      metadata.self = metadata;
+      store.save();
+      expect(() => store.flush()).toThrow(/circular/i);
+      expect(writeAudit(store)).toEqual([]);
+      delete metadata.self;
+      metadata.edition++;
+      store.flush();
+      expect(writeAudit(store)).toMatchObject([{ event, id: first.id }, { event, id: second.id }]);
+    }
+    store.restoreDurableState();
+    expect(store.state.assets).toMatchObject([{ metadata: { edition: 3 } }, { metadata: { edition: 3 } }]);
+  });
+
   it("persists changes outside enumerable keys when a child defines its own JSON output", () => {
     let revision = 1;
     const metadata = Object.defineProperty({}, "toJSON", { value: () => ({ revision }) });
@@ -527,6 +547,29 @@ describe("SqliteStateStore", () => {
     expect(writeAudit(store)).toMatchObject([{ event: "update", id: alphaCampaign.id }]);
     store.restoreDurableState();
     expect(store.state.campaigns[0]?.name).toBe("Pending");
+  });
+
+  it("separates identical IDs in different collections and detects a removal plus an insertion of equal size", () => {
+    store.state.assets.push({ ...mapAsset(), id: alphaCampaign.id }, { ...mapAsset(), id: betaCampaign.id });
+    store.save();
+    store.flush();
+    store.restoreDurableState();
+    // Persist any campaign defaults supplied on load before checking the delta.
+    store.save();
+    store.flush();
+    store.db.exec("delete from write_audit");
+    store.state.assets[1] = { ...mapAsset(), id: "asset_replacement" };
+    store.state.campaigns[1]!.name = "Renamed";
+    store.save();
+    store.flush();
+    expect(writeAudit(store)).toMatchObject([
+      { event: "delete", collection: "assets", id: betaCampaign.id },
+      { event: "update", collection: "campaigns", id: betaCampaign.id },
+      { event: "insert", collection: "assets", id: "asset_replacement" },
+    ]);
+    store.restoreDurableState();
+    expect(store.state.campaigns[1]).toMatchObject({ id: betaCampaign.id, name: "Renamed" });
+    expect(store.state.assets.map((asset) => asset.id)).toEqual([alphaCampaign.id, "asset_replacement"]);
   });
 
   it("deletes removed engine records without rewriting survivors", () => {

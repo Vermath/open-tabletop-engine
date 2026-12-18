@@ -82,8 +82,12 @@ interface StoredEngineRecordRow {
   data: string;
 }
 
+// Match the database's (collection, id) key without serializing a tuple for
+// every unchanged row on every flush.
+type PersistedRecordIndex = Map<string, Map<string, PersistedEngineRecord>>;
+
 interface PendingEngineRecords {
-  records: Map<string, PersistedEngineRecord>;
+  records: PersistedRecordIndex;
   writes: { record: PersistedEngineRecord; insert: boolean }[];
   deleted: PersistedEngineRecord[];
 }
@@ -340,7 +344,7 @@ export class SqliteStateStore implements StateStore {
   db: SqliteDatabase;
   private stateValue: EngineState = emptyState();
   private readonly writer: CoalescedStateWriter;
-  private persistedRecords = new Map<string, PersistedEngineRecord>();
+  private persistedRecords: PersistedRecordIndex = new Map();
   private readonly changes = new SqliteRecordChanges();
   private closed = false;
 
@@ -1037,32 +1041,34 @@ export class SqliteStateStore implements StateStore {
     `,
       )
       .all() as StoredEngineRecordRow[];
+    const records: PersistedRecordIndex = new Map();
     for (const row of rows) {
+      let collection = records.get(row.collection);
+      if (!collection) {
+        collection = new Map();
+        records.set(row.collection, collection);
+      }
+      collection.set(row.id, {
+        collection: row.collection,
+        id: row.id,
+        campaignId: row.campaign_id,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        data: row.data,
+      });
       if (!isStateCollection(row.collection)) continue;
       (state[row.collection] as unknown[]).push(JSON.parse(row.data));
     }
     for (const collection of newestFirstCollections) state[collection].reverse();
     const normalizedState = normalizeEngineState(state);
     assertDeclarativeSystemState(normalizedState);
-    this.persistedRecords = new Map(
-      rows.map((row) => [
-        engineRecordKey(row.collection, row.id),
-        {
-          collection: row.collection,
-          id: row.id,
-          campaignId: row.campaign_id,
-          createdAt: row.created_at,
-          updatedAt: row.updated_at,
-          data: row.data,
-        },
-      ]),
-    );
+    this.persistedRecords = records;
     this.initializeRecordTracking(normalizedState);
     return normalizedState;
   }
 
   private pendingRecords(): PendingEngineRecords {
-    const records = new Map<string, PersistedEngineRecord>();
+    const records: PersistedRecordIndex = new Map();
     const writes: PendingEngineRecords["writes"] = [];
     const deleted: PersistedEngineRecord[] = [];
     const declarativeChanges: DeclarativeStateRecordChange[] = [];
@@ -1079,6 +1085,11 @@ export class SqliteStateStore implements StateStore {
 
     for (const collection of stateCollections) {
       const rows = this.state[collection] as IdentifiedRecord[];
+      const persisted = this.persistedRecords.get(collection);
+      if (rows.length === 0 && !persisted) continue;
+      const current = new Map<string, PersistedEngineRecord>();
+      if (rows.length) records.set(collection, current);
+      let retained = 0;
       // Insert older rows first even when several changes are flushed at once.
       const oldestFirst = newestFirstCollections.has(collection) ? rows.slice().reverse() : rows;
       for (const source of oldestFirst) {
@@ -1086,10 +1097,10 @@ export class SqliteStateStore implements StateStore {
           throw new Error(`State record is not an object: ${collection}`);
         }
         const id = stateRecordId(collection, source);
-        const key = engineRecordKey(collection, id);
-        if (records.has(key)) throw new Error(`Duplicate engine record key: ${collection}/${id}`);
+        if (current.has(id)) throw new Error(`Duplicate engine record key: ${collection}/${id}`);
 
-        const previous = this.persistedRecords.get(key);
+        const previous = persisted?.get(id);
+        if (previous) retained++;
         const dirty = this.changes.changed(source) || previous?.source !== source;
         const data = !previous || dirty ? recordJson(collection, id, source) : previous.data;
         if (dirty && isDeclarativeStateCollection(collection)) {
@@ -1117,21 +1128,24 @@ export class SqliteStateStore implements StateStore {
         // A byte-identical replacement still becomes the tracked object for
         // the next flush. Only a database change belongs in the write list.
         if (unchanged && previous.source === source) {
-          records.set(key, previous);
+          current.set(id, previous);
           continue;
         }
         const record = { collection, id, campaignId, createdAt, updatedAt, data, source };
-        records.set(key, record);
+        current.set(id, record);
         if (!unchanged) writes.push({ record, insert: !previous });
       }
+      // Duplicate IDs were rejected above, so only scan for removals when
+      // some old IDs went missing. Unknown collections stay untouched.
+      if (persisted && retained !== persisted.size) {
+        for (const [id, record] of persisted) {
+          if (!current.has(id)) deleted.push(record);
+        }
+      }
     }
-    for (const [key, record] of this.persistedRecords) {
-      // A newer engine may have written an unfamiliar collection. Its absence
-      // from the in-memory schema does not represent a user deletion.
-      if (records.has(key) || !isStateCollection(record.collection)) continue;
-      deleted.push(record);
-      if (isDeclarativeStateCollection(record.collection)) {
-        declarativeChanges.push({ collection: record.collection, id: record.id, beforeJson: record.data });
+    for (const { collection, id, data } of deleted) {
+      if (isDeclarativeStateCollection(collection)) {
+        declarativeChanges.push({ collection, id, beforeJson: data });
       }
     }
     // Keep raw fields that JSON may omit available for validation.
@@ -1144,11 +1158,8 @@ export class SqliteStateStore implements StateStore {
       for (const record of state[collection] as IdentifiedRecord[]) {
         if (!record || typeof record !== "object") continue;
         this.changes.changed(record);
-        const key = engineRecordKey(
-          collection,
-          stateRecordId(collection, record),
-        );
-        const persisted = this.persistedRecords.get(key);
+        const id = stateRecordId(collection, record);
+        const persisted = this.persistedRecords.get(collection)?.get(id);
         // Normalization may have supplied defaults missing from the database.
         // Only byte-equivalent rows may reuse their serialized data on save.
         if (persisted && JSON.stringify(record) === persisted.data) persisted.source = record;
@@ -2306,10 +2317,6 @@ function sha256Text(value: string): string {
 
 function uniqueStrings(values: string[]): string[] {
   return [...new Set(values)];
-}
-
-function engineRecordKey(collection: string, id: string): string {
-  return JSON.stringify([collection, id]);
 }
 
 function recordJson(collection: StateCollection, id: string, record: IdentifiedRecord): string {
