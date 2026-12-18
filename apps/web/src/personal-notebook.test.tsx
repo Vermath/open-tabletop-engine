@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CampaignMemberInfo } from "./api.js";
 import { JournalPanel } from "./journal-panel.js";
 import { clearSession } from "./api.js";
+import { watchNotebookSession } from "./notebook-session.js";
 import { allowOfflineNotebook, forgetOfflineNotebook, offlineNotebookPointer, readOfflineNotebook, reconcileOfflineNotebook } from "./offline-notebook.js";
 import PersonalNotebook from "./personal-notebook-panel.js";
 import {
@@ -48,6 +49,40 @@ function storageFixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("personal notes stay with the signed-in seat", () => {
+  it.each([
+    { reason: "logout", name: "otte:sessionTransport", before: "cookie", after: null },
+    { reason: "account switch", name: "otte:userId", before: userId, after: "gm" },
+  ])("clears only this tab’s temporary writing on a sibling tab’s $reason", ({ name, before, after }) => {
+    const { storage, memory, saved } = storageFixture();
+    const browser = Object.assign(new EventTarget(), { localStorage: storage });
+    vi.stubGlobal("window", browser);
+    saveNotebook(memory, loadNotebook(key, memory), [entry], false);
+    const other = notebookKey({ ...seat, campaignId: "another" });
+    saveNotebook(memory, loadNotebook(other, memory), [memo]);
+    // A second login can finish before this tab processes the sign-out event.
+    saved.set("otte:userId", userId);
+    saved.set("otte:sessionTransport", "cookie");
+    saved.set(offlineNotebookPointer, other);
+    const persisted = new Map(saved);
+    const end = vi.fn();
+    const stop = watchNotebookSession(userId, memory, end);
+    const send = (key: string, oldValue: string | null, newValue: string | null, storageArea: object = storage) =>
+      browser.dispatchEvent(Object.assign(new Event("storage"), { key, oldValue, newValue, storageArea }));
+    browser.dispatchEvent(new Event("offline"));
+    send("/t/tbl_another_public_table:" + name, before, after);
+    send(name, before, after, {});
+    send("otte:userId", null, userId);
+    send("otte:sessionTransport", null, "cookie");
+    expect(end).not.toHaveBeenCalled();
+    expect(loadNotebook(key, memory).notes).toEqual([entry]);
+    send(name, before, after);
+    send("otte:sessionTransport", null, "cookie");
+    expect(end).toHaveBeenCalledOnce();
+    expect(memory.size).toBe(0);
+    expect(saved).toEqual(persisted);
+    stop();
+  });
+
   it("explains expiring links and keeps a second publication separate until a backup is reviewed", async () => {
     const { memory, saved } = storageFixture();
     const context: NotebookContext = { session: memory, openActor: vi.fn(), openScene: vi.fn(), scenes: [] };

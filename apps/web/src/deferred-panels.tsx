@@ -1,6 +1,7 @@
 import { RefreshCw } from "lucide-react";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { CampaignMemberInfo } from "./api.js";
+import { watchNotebookSession } from "./notebook-session.js";
 import { canUseNotebook } from "./offline-notebook.js";
 import { DeferredPanelErrorBoundary, type DeferredPanelBoundaryProps } from "./deferred-panel-boundary.js";
 
@@ -62,8 +63,15 @@ export const nonAiPanelImporters = deferredPanelImporters;
 /** Load just the code while the host is reachable. Opening a journal or
  * downloading a draft in this tab must still work after sharing stops.
  * Don't inspect device writing or opt anyone into an offline shortcut. */
-export function useNotebookAccess(seat?: CampaignMemberInfo) {
-  const enabled = Boolean(seat && canUseNotebook(seat));
+export function useNotebookAccess(seat: CampaignMemberInfo | undefined, userId: string, epoch: number) {
+  const writing = useMemo(() => new Map<string, string>(), [userId, epoch]);
+  const [endedEpoch, setEndedEpoch] = useState<number>();
+  const eligible = Boolean(seat && seat.userId === userId && canUseNotebook(seat));
+  const enabled = eligible && endedEpoch !== epoch;
+  useEffect(() => {
+    if (!userId || endedEpoch === epoch) return;
+    return watchNotebookSession(userId, writing, () => setEndedEpoch(epoch));
+  }, [userId, writing, epoch, endedEpoch]);
   useEffect(() => {
     if (!enabled) return;
     let disposed = false;
@@ -78,7 +86,7 @@ export function useNotebookAccess(seat?: CampaignMemberInfo) {
       window.removeEventListener("online", prepare);
     };
   }, [enabled]);
-  return enabled;
+  return { session: enabled ? writing : undefined, needsRefresh: eligible && !enabled };
 }
 
 export const LazyPersonalNotebook = lazy(deferredPanelImporters.notebook);

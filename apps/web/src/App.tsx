@@ -518,8 +518,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const roster = useMemo(() => actorRoster(snapshot.actors, snapshot.tokens, selectedScene?.id, snapshot.assets),
     [snapshot.actors, snapshot.tokens, selectedScene?.id, snapshot.assets]);
   const { partyActors, adversaryActors } = roster;
-  const notebookAvailable = useNotebookAccess(deviceSeat);
-  const personalNotes = useMemo(() => new Map<string, string>(), [currentUserId, sessionTransportEpoch]);
+  const personalNotes = useNotebookAccess(deviceSeat, currentUserId, sessionTransportEpoch);
   const tokenNoteDrafts = useMemo<TokenNoteDrafts>(() => new Map(), [campaignId, currentUserId, sessionTransportEpoch,
     librarySeat?.id, librarySeat?.role, librarySeat?.createdAt, librarySeat?.updatedAt]);
   const {
@@ -3937,8 +3936,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               onHandoutsChange={(update) => { if (loreIsCurrent()) setHandouts(update); }} {...loreCallbacks} />}
             {tab === "journal" && (
               <JournalPanel
-                notebook={notebookAvailable ? {
-                  session: personalNotes, scenes: accessibleScenes,
+                notebookNeedsRefresh={personalNotes.needsRefresh}
+                notebook={personalNotes.session ? {
+                  session: personalNotes.session, scenes: accessibleScenes,
                   openScene: (id) => { if (selectScene(id) && sceneWorkspaceHidden) toggleInspector(); },
                   openActor: (id) => { selectActor(id); selectInspectorTab("actors"); }
                 } : undefined}

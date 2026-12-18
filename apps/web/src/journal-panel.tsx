@@ -114,6 +114,7 @@ function toggleTarget(values: string[], value: string, checked: boolean): string
 interface JournalPanelProps {
   campaignId: string;
   notebook?: NotebookContext;
+  notebookNeedsRefresh?: boolean;
   activeJournalId?: string;
   onOpenJournal?(id: string): void;
   currentUserId: string;
@@ -262,6 +263,10 @@ export function JournalPanel(props: JournalPanelProps) {
         {seat && props.notebook && props.onOpenJournal && <button type="button" className="ghost-button" aria-haspopup="dialog"
           ref={notebookButton} onClick={openNotebook}><NotebookPen size={15} aria-hidden="true" /> My notes</button>}
       </header>
+      {props.notebookNeedsRefresh && <p className="account-summary" role="status">
+        Your session changed in another tab. Temporary notes were cleared.{" "}
+        <button type="button" className="ghost-button" onClick={() => window.location.reload()}>Refresh for My notes</button>
+      </p>}
       {seat && props.notebook && props.onOpenJournal && props.notebook.session === openSession &&
         <DeferredPanel label="personal notebook">
           <PersonalNotebook key={JSON.stringify([seat.id, seat.role, seat.createdAt])} seat={seat} context={props.notebook}

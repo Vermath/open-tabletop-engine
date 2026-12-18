@@ -224,6 +224,57 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
   }
 });
 
+test("temporary notes survive a disconnect but close when another live tab signs out", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  // Keep the editor tab free of fixture login scripts so Refresh reads the new identity.
+  const other = await context.newPage();
+  await tableSeat(other, "player");
+  await page.goto(other.url());
+  await expectEmberTable(page);
+  await openNotes(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const input = notebook(page).getByRole("textbox", { name: "Personal note", exact: true });
+  await button("Files and storage").click();
+  await button("Use session only").click();
+  await button("Remove saved copy").click();
+  await button("Back to notes").click();
+  const text = "Temporary clue " + randomUUID();
+  await context.setOffline(true);
+  try {
+    await input.fill(text);
+    await expect(notebook(page)).toContainText("Draft kept in this session");
+    await button("Close my notes").click();
+    await notebookButton(page).click();
+    await expect(input).toHaveValue(text);
+    expect(await saved(page)).not.toContain(text);
+  } finally {
+    await context.setOffline(false);
+  }
+  const account = other.getByRole("button", { name: "Account", exact: true });
+  await (await account.isVisible() ? account : other.getByRole("button", { name: "Manage", exact: true })).click();
+  const panel = other.getByRole("region", { name: "Manage workspace panel" });
+  await panel.locator(".manage-category-button", { hasText: "Account" }).click();
+  await expect(input).toHaveValue(text);
+  await panel.getByRole("button", { name: "Logout", exact: true }).click();
+  await expect(other.getByRole("heading", { name: "Sign In" })).toBeVisible();
+  await expect(notebook(page)).toHaveCount(0);
+  await expect(notebookButton(page)).toHaveCount(0);
+  const refresh = button("Refresh for My notes");
+  await expect(refresh).toBeVisible();
+  await other.close();
+
+  // Another login alone cannot restore the old editor or hand it to a new seat.
+  await tableSeat(await context.newPage(), "gm");
+  await expect(refresh).toBeVisible();
+  await expect(notebookButton(page)).toHaveCount(0);
+  await Promise.all([page.waitForEvent("load"), refresh.click()]);
+  await expectEmberTable(page);
+  await openNotes(page);
+  await expect(input).toHaveValue("");
+  await expect(notebook(page)).toContainText("Autosaves on this device");
+  expect(await saved(page)).toBe("session-only");
+});
+
 test("a long paste stays intact and protects the last saved draft until it fits", async ({ page }) => {
   await tableSeat(page, "player");
   await openNotes(page);
