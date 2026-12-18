@@ -65,6 +65,11 @@ These are local development measurements with fictional records. Each pair compa
 | Sign-in CSS | 327,176 bytes | 15,750 bytes | Same HTML and builds. Larger map and workspace resources still load when entering a campaign. |
 | One large player snapshot | 63.3 ms | 17.1 ms | Median process CPU of 11 in-memory API reads per version after three warm-ups. The room had 240 pieces, 96 walls and 10 lights. |
 | Chat and roll visibility for six viewers | 145.0 ms | 27.6 ms | Median thread CPU over seven samples. A shared history held 14,400 public, whispered and GM messages and 4,800 rolls. Membership and permission lists included 25 other campaigns. |
+| Offline writing with 200 notes | 15.8–17.4 ms | 7.3–10.3 ms | Median input handling time in each of two runs per build, taking turns in opposite order. Synthetic edits in Chromium at 390 × 844, from `372b642` to `82208a1`. |
+| Party placement | 17.07 ms | 2.12 ms | Median process CPU in the local Node fixture with 200 actors, 50 tokens and 150 placements. Checked 994 paired outputs with six grid types, overlapping pieces and blocked rooms. |
+| SQLite change detection | 63.62 ms | 33.03 ms | Median process CPU to find pending records under shared load, excluding the transaction. Thirty alternating chat and movement edits on a 4,367-record fixture produced matching writes and deletions. |
+
+For the offline writing test, the notebook was about 471,000 characters long. Each run dispatched 77 individual input events and confirmed each saved draft by reading it back. The timings exclude the first ten events and the reads. They cover synchronous input handling through the next microtask. Screen painting, a mobile device’s keyboard and real storage pressure can add time.
 
 The visibility comparison checked 60 response pairs across scene and viewer changes. All matched after excluding generated server times and transient pending plugin review IDs and dates. Separate history checks covered 512 input orders and limits, including tied timestamps. Archive merging now indexes requested IDs in one pass when importing a batch. All 600 comparison cases matched, including repeated IDs and host account controls. A one-row change uses a direct lookup.
 

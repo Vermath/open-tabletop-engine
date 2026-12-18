@@ -12,6 +12,8 @@ To share something, create a journal entry, handout or message and choose its au
 | Start a campaign | This browser, for your account, organization and starting campaign | Resume within seven days. After creation, matching progress can also be resumed in the new campaign. One-time invite links are excluded. |
 | Choose Step away | This browser, for your current seat | Catch up uses the saved position on your return. It only shows activity you can still access. |
 | Draft a character, journal, handout or session plan | Browser storage for this seat | Review it on return. The table changes only when you submit. |
+| Edit a campaign’s name or description | This browser, for the current campaign editor | **Keep my text** reviews a newer version without publishing. **Save Campaign** sends only changed fields. A reload drops unsubmitted visibility and rules changes. |
+| Prepare custom D&D content, a monster variant or a reusable monster template | This browser, for the current campaign editor | Unfinished lines return as typed. Review the sources again before creating anything. Edits to existing shared entries, reviews and license URLs stay in memory. |
 | Type an import in **Prep → Assets → Content import** | This browser, for the current editor’s seat | Pasted text and queued records return on this device. Re-enter the source URL or choose any required file again. **Preview Batch** sends the selected content to the host. |
 | Prepare a scene, edit a wall or light, place a sound, or sketch a passage | Browser storage for eligible editors | The editor checks the current scene before applying saved work. Recovering an edit never activates the map for players. |
 | Pan, zoom, save a view, pin tools, set up a hotbar or write personal macros | This browser, scoped to a table, account or seat | Different players can arrange the same table differently. Rolling a macro submits the roll to the server. |
@@ -22,6 +24,12 @@ To share something, create a journal entry, handout or message and choose its au
 | Change a map, token, character, inventory, combat, playlist or campaign | Host database and, for uploaded media, host file or object storage | Connected clients receive the allowed change. Reopening the campaign loads the current state. |
 
 Private and shared refer to the intended audience. A GM-only handout, a face-down card and a delegated character sheet still need server-enforced permissions. A personal shortcut can point to a shared record without copying the record or granting access to it. Live pointers, temporary gestures and call media do not become campaign records.
+
+### Reopen a campaign draft
+
+If a different editor saved first, compare the current name, description, visibility and rules with your draft. **Keep my text** keeps only the text you edited and takes the latest visibility and rules. **Discard draft and load latest** abandons the local edit. Check the resulting values before saving.
+
+In **Prep → Compendium**, the builders keep new entries separate from changes to existing ones. If a referenced monster or template changed, select it again. Re-enter any missing license URL or explicitly continue without it. Text with links or oversized fields can leave a draft in the editor only. Check the save notice before closing it. A review sends the proposed content to the host for validation. Creating a reviewed item publishes it to the campaign under its own permissions.
 
 ## Keep writing offline
 
