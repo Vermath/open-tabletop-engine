@@ -55,7 +55,12 @@ pnpm --filter @open-tabletop/desktop build
 pnpm --filter @open-tabletop/desktop dist --publish never
 ```
 
-Run `pnpm e2e:desktop` on a machine with a display and the project’s Electron binary. On a headless Linux worker use `xvfb-run -a pnpm e2e:desktop`. The check creates a temporary profile and fictional table, sends a shared message, writes a note and a draft, quits and reopens the app, and checks both the saved address and SQLite. It removes the test profile afterward. This covers the development build. Verify signed installers separately.
+Run `pnpm e2e:desktop` with Electron and Playwright Chromium installed. On a headless Linux worker use `xvfb-run -a -s "-screen 0 1536x1080x24" pnpm e2e:desktop`. The checks create temporary profiles and fictional tables, then remove them.
+
+- A full quit and restart verifies the same web address, personal notes and drafts, and the shared message in SQLite.
+- A local Wrangler instance handles an invitation and a phone-sized browser joins. The player reloads their notebook and sends chat. The host stops sharing at 200% zoom. No public relay is needed.
+
+These checks cover the development build. Verify signed installers and a real public relay separately.
 
 For an unpacked application directory without an installer, use `pnpm --filter @open-tabletop/desktop dist --dir --publish never`. Pass build flags directly after `dist`; an extra `--` separator reaches electron-builder as an end-of-options marker.
 

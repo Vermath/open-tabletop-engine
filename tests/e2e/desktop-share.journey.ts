@@ -1,0 +1,122 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import { createOwner, launchDesktop, startLocalRelay, watchForNote } from "./desktop-fixtures.js";
+import { selectInspectorPanel } from "./inspector-navigation.js";
+import { expectCurrentCampaign } from "./table-seats.js";
+
+test("a player joins the desktop relay, recovers a private note and sees shared chat before the host stops at 200% zoom", async ({ page: player }) => {
+  player.setDefaultTimeout(15_000);
+  const root = await mkdtemp(join(tmpdir(), "otte-relay-"));
+  const profile = join(root, "host");
+  const campaign = "Winter trail";
+  const email = "scout@example.test";
+  const marker = "My clue " + randomUUID();
+  const shared = "The pass is open " + randomUUID();
+  const leaks = watchForNote(player, marker);
+  const failures: number[] = [];
+  player.on("response", (res) => {
+    if (res.status() === 429 || res.status() >= 500) failures.push(res.status());
+  });
+
+  let relay: Awaited<ReturnType<typeof startLocalRelay>> | undefined;
+  try {
+    relay = await startLocalRelay(root);
+    const { origin } = relay;
+    const app = await launchDesktop(profile, origin);
+    try {
+      const host = await app.firstWindow();
+      host.setDefaultTimeout(15_000);
+      await createOwner(host, campaign, "host@example.test", randomUUID());
+      await expectCurrentCampaign(host, campaign);
+      const window = await app.browserWindow(host);
+      const panel = host.getByRole("region", { name: "Desktop host" });
+      const tools = host.getByRole("button", { name: "Tools", exact: true });
+      const share = panel.getByRole("button", { name: "Share", exact: true });
+      const stop = panel.getByRole("button", { name: "Stop", exact: true });
+      const copy = panel.getByRole("button", { name: "Copy", exact: true });
+      await host.getByRole("button", { name: "Live Table", exact: true }).click();
+      await expect(share).toBeVisible();
+      await expect(copy).toBeDisabled();
+      await host.getByRole("button", { name: "Manage", exact: true }).click();
+      const people = host.getByRole("region", { name: "Manage workspace panel" });
+      await people.getByRole("button", { name: /^People\b/ }).click();
+      await people.getByRole("textbox", { name: "Invite email", exact: true }).fill(email);
+      await people.getByRole("combobox", { name: "Invite role" }).selectOption("player");
+      await people.getByRole("button", { name: "Invite", exact: true }).click();
+      await expect(people.getByLabel("Invite token", { exact: true })).toHaveValue(/^oti_/);
+      await people.getByRole("button", { name: "Close", exact: true }).click();
+      await host.getByRole("button", { name: "Live Table", exact: true }).click();
+      await selectInspectorPanel(host, "Chat");
+
+      await window.evaluate((win) => win.setContentSize(1024, 768));
+      await expect(tools).toBeVisible();
+      await tools.click();
+      await expect(share).toBeInViewport();
+      await share.press("Enter");
+      await expect(stop).toHaveAccessibleDescription(/My notes/);
+      await expect(copy).toBeEnabled();
+      await expect(copy).toBeFocused();
+      const invitation = new URL(await panel.locator(".desktop-host-url").innerText());
+      expect(invitation.origin).toBe(origin);
+      expect(invitation.pathname).toMatch(/^\/t\/tbl_[\w-]+\/join$/);
+      expect(invitation.searchParams.has("invite")).toBe(true);
+      await copy.press("Escape");
+      await expect(tools).toBeFocused();
+
+      await player.setViewportSize({ width: 390, height: 844 });
+      await player.goto(invitation.href);
+      await player.getByRole("textbox", { name: "Join email" }).fill(email);
+      await player.getByRole("textbox", { name: "Display name" }).fill("Scout");
+      await player.getByLabel("Join password").fill(randomUUID());
+      await player.getByRole("button", { name: "Accept Invite" }).click();
+      await expectCurrentCampaign(player, campaign);
+      await selectInspectorPanel(player, "Journal");
+      const book = player.getByRole("dialog", { name: "My notes" });
+      const note = book.getByRole("textbox", { name: "Personal note", exact: true });
+      await player.getByRole("button", { name: "My notes", exact: true }).click();
+      await expect(book).toContainText("This link can expire");
+      await note.fill(marker);
+      await expect(book).toContainText("Draft saved on this device");
+      await player.reload();
+      await expectCurrentCampaign(player, campaign);
+      await selectInspectorPanel(player, "Journal");
+      await player.getByRole("button", { name: "My notes", exact: true }).click();
+      await expect(note).toHaveValue(marker);
+      await book.getByRole("button", { name: "Files and storage" }).click();
+      await expect(book).toContainText("before the host stops sharing");
+      await expect(book.getByRole("checkbox", { name: "Open My notes offline" })).toHaveCount(0);
+      await book.getByRole("button", { name: "Close my notes" }).click();
+      await selectInspectorPanel(player, "Chat");
+      await player.getByRole("textbox", { name: "Chat message", exact: true }).fill(shared);
+      await player.getByRole("button", { name: "Send chat command" }).click();
+      await expect(host.getByLabel("Chat messages")).toContainText(shared);
+      expect(leaks).toEqual([]);
+      expect(failures).toEqual([]);
+
+      await window.evaluate((win) => win.webContents.setZoomFactor(2));
+      await expect.poll(() => host.evaluate(() => innerWidth)).toBeLessThanOrEqual(520);
+      await tools.click();
+      await stop.scrollIntoViewIfNeeded();
+      await expect(stop).toBeInViewport({ ratio: 1 });
+      await stop.click();
+      await expect(share).toBeEnabled();
+      await expect(copy).toBeDisabled();
+      const slug = invitation.pathname.split("/")[2];
+      await expect.poll(async () => {
+        const status = await fetch(origin + "/v1/tables/" + slug + "/status");
+        return (await status.json() as { hostConnected: boolean }).hostConnected;
+      }).toBe(false);
+    } finally {
+      await app.close();
+    }
+    const db = await readFile(join(profile, "data", "opentabletop.sqlite"));
+    expect(db.includes(shared)).toBe(true);
+    expect(db.includes(marker)).toBe(false);
+  } finally {
+    try { await relay?.stop(); }
+    finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
+  }
+});
