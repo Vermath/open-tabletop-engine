@@ -304,7 +304,9 @@ export interface OpenTabletopRealtimeOptions {
   protocols?: string | string[];
 }
 
+export type RealtimeMessageData = string | ArrayBuffer;
 export const openTabletopRealtimePath = "/api/v1/realtime";
+let realtimeDecoder: TextDecoder | undefined;
 
 export interface CampaignInviteInfo {
   id: string;
@@ -2636,6 +2638,7 @@ export class OpenTabletopClient {
     return url.toString();
   }
 
+  /** Request ArrayBuffers for relays that forward JSON as binary frames. */
   connectRealtime(
     campaignId: string,
     options: OpenTabletopRealtimeOptions = {},
@@ -2645,20 +2648,38 @@ export class OpenTabletopClient {
       throw new Error(
         "WebSocket is not available; pass a WebSocket constructor in OpenTabletopRealtimeOptions.",
       );
-    return new WebSocketCtor(
+    const socket = new WebSocketCtor(
       this.realtimeUrl(campaignId, options),
       realtimeProtocols(
         options.protocols,
         options.token ?? (this.cookieSessionConfirmed ? undefined : this.options.token),
       ),
     );
+    if ("binaryType" in socket) {
+      try {
+        socket.binaryType = "arraybuffer";
+      } catch {
+        // Injected text-only transports can expose a read-only binaryType.
+      }
+    }
+    return socket;
   }
 
+  /** Decode each text or UTF-8 frame synchronously, preserving delivery order.
+   * Set binaryType to "arraybuffer" on externally constructed browser sockets.
+   * Invalid UTF-8 and malformed JSON throw. */
   parseRealtimeMessage<TEvent extends EngineEvent = EngineEvent>(
-    message: string | MessageEvent<string>,
+    message: RealtimeMessageData | MessageEvent<RealtimeMessageData>,
   ): TEvent {
-    const data = typeof message === "string" ? message : message.data;
-    return JSON.parse(data) as TEvent;
+    const data = typeof message === "object" && message !== null && "data" in message ? message.data : message;
+    const text = typeof data === "string"
+      ? data
+      : (realtimeDecoder ??= new TextDecoder("utf-8", { fatal: true })).decode(data);
+    const event: unknown = JSON.parse(text);
+    if (!event || typeof event !== "object" || Array.isArray(event)) {
+      throw new TypeError("Expected a realtime JSON object.");
+    }
+    return event as TEvent;
   }
 
   async organizations(): Promise<OrganizationWorkspaceInfo[]> {
