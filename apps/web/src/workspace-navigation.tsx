@@ -5,6 +5,7 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEven
 import { MapThumbnail } from "./animated-map.js";
 import { useBoardDisclosure } from "./board-actions.js";
 import { isMapBackground } from "./map-media.js";
+import { memoWithEventProps } from "./memo-with-event-props.js";
 import { TabButton } from "./scene-canvas.js";
 import { sceneQuickCreateIndex, sceneTabWrapClass, showTrailingSceneCreate } from "./scene-tabs.js";
 import { ActionMenu } from "./action-menu.js";
@@ -104,7 +105,7 @@ function focusAdjacentScene(event: KeyboardEvent<HTMLButtonElement>) {
   buttons[destination]?.focus();
 }
 
-export function WorkspaceSceneTabs({
+function SceneTabs({
   visibleScenes, assets, sceneId, selectedPrepSceneIds, accessibleSceneCount,
   canSelectPrepScenes, canQuickCreateScene, canQuickDeleteScenes,
   onSelectScene, onToggleSceneSelection, onCreateScene, onDeleteScene
@@ -189,6 +190,10 @@ export function WorkspaceSceneTabs({
     </div>
   );
 }
+
+export const WorkspaceSceneTabs = memoWithEventProps(SceneTabs, [
+  "onSelectScene", "onToggleSceneSelection", "onCreateScene", "onDeleteScene"
+]);
 
 interface WorkspaceViewControlsProps {
   shortPhone: boolean;

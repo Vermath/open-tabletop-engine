@@ -156,6 +156,16 @@ describe("desktop layout regressions", () => {
 
   it("does not show token creation chrome to users who cannot create tokens", () => {
     expect(appSource.match(/const showQuickCreate = (.*);/)?.[1]).toBe('showTableWorkspace && !sceneWorkspaceHidden && hasPermission("token.create")');
+    expect(appSource).toContain("{showQuickCreate && quickCreateOpen && <form");
+  });
+
+  it("skips party planning and scene filters outside visible Prep while keeping map editors mounted", () => {
+    expect(appSource).toContain('const showScenePrepControls = workspaceMode === "prep" && !sceneWorkspaceHidden;');
+    expect(appSource).toContain("{showScenePrepControls && <ScenePartyPlacementControl");
+    expect(appSource).toContain('{showScenePrepControls && <details className="scene-management-disclosure"');
+    expect(appSource).toContain('<div className="workspace-scene-tools" hidden={!showScenePrepControls}>');
+    expect(appSource).toContain("<PhotoMapLauncher ");
+    expect(appSource).toContain("{geometry.controls}");
   });
 
   it("keeps the dice roller visible inside the chat rail instead of leaving dead dice handlers", () => {

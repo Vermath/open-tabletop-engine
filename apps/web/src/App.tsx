@@ -3685,33 +3685,34 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           />}
           <div className="workspace-scene-tools" hidden={!showScenePrepControls}>
             <div className="button-row prep-primary-actions" aria-label="Primary preparation actions" inert={Boolean(sceneSwitchTarget)}>
-              {!blankCanvasDemoOpen && hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty} onClick={() => setUniversalVttImportOpen(true)}><Upload size={14} aria-hidden="true" /> Import map</button>}
+              {showScenePrepControls && !blankCanvasDemoOpen && hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty} onClick={() => setUniversalVttImportOpen(true)}><Upload size={14} aria-hidden="true" /> Import map</button>}
+              {/* Photo and tracing controls also own palette actions and open editors. */}
               {!blankCanvasDemoOpen && !playerPreview.open && selectedCampaign && hasPermission("scene.create") &&
                 <PhotoMapLauncher key={`${campaignId}:${currentUserId}:${getSessionTransportEpoch()}`} disabled={sceneEditDirty} campaignId={campaignId}
                   campaignUpdatedAt={selectedCampaign.updatedAt} onImported={finishMapImport} refresh={async () => { await refresh(); }} />}
-              {hasPermission("combat.manage") && (
+              {showScenePrepControls && hasPermission("combat.manage") && (
                 <button className="ghost-button" type="button" onClick={planSystemEncounter}>
                   <Swords size={14} /> Encounters
                 </button>
               )}
-              <ScenePartyPlacementControl scene={selectedScene} partyActors={partyActors} tokens={snapshot.tokens} canCreateToken={hasPermission("token.create")} busy={campaignAction.operation?.kind === "pending"} onPlaceMissingParty={(placementAttemptId) => { if (!selectedScene) return; showScene(); const current = snapshotRef.current; const targetScene = current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene; void campaignAction.runAction(`Place missing party on ${targetScene.name}`, () => runWorkspaceBoundAction((request) => placeMissingPartyTokens({ scene: targetScene, partyActors: campaignParty(current.actors, current.tokens), tokens: current.tokens, placementAttemptId, createToken: (options) => createToken(options, request) }), ({ placed, sceneName }) => setStatus(placed === 0 ? `Every party actor already has a token on ${sceneName}` : `Placed ${placed} missing party ${placed === 1 ? "token" : "tokens"} on ${sceneName}`))); }} />
-              {selectedScene && selectedScene.gridType !== "gridless" && hasPermission("scene.update") && (
+              {showScenePrepControls && <ScenePartyPlacementControl scene={selectedScene} partyActors={partyActors} tokens={snapshot.tokens} canCreateToken={hasPermission("token.create")} busy={campaignAction.operation?.kind === "pending"} onPlaceMissingParty={(placementAttemptId) => { if (!selectedScene) return; showScene(); const current = snapshotRef.current; const targetScene = current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene; void campaignAction.runAction(`Place missing party on ${targetScene.name}`, () => runWorkspaceBoundAction((request) => placeMissingPartyTokens({ scene: targetScene, partyActors: campaignParty(current.actors, current.tokens), tokens: current.tokens, placementAttemptId, createToken: (options) => createToken(options, request) }), ({ placed, sceneName }) => setStatus(placed === 0 ? `Every party actor already has a token on ${sceneName}` : `Placed ${placed} missing party ${placed === 1 ? "token" : "tokens"} on ${sceneName}`))); }} />}
+              {showScenePrepControls && selectedScene && selectedScene.gridType !== "gridless" && hasPermission("scene.update") && (
                 <button className={gridCalibrationOpen ? "ghost-button active" : "ghost-button"} type="button" aria-expanded={gridCalibrationOpen} onClick={() => { const next = !gridCalibrationOpen; setGridCalibrationOpen(next); if (next) { showScene(); setFogBrushMode(null); setAnnotationTool(null); setAnnotationPanelOpen(false); } }}>
                   <Crosshair size={14} /> Calibrate grid
                 </button>
               )}
               {geometry.controls}
             </div>
-            <details className="scene-management-disclosure" open={sceneManagementOpen} onToggle={(event) => setSceneManagementOpen(event.currentTarget.open)}>
+            {showScenePrepControls && <details className="scene-management-disclosure" open={sceneManagementOpen} onToggle={(event) => setSceneManagementOpen(event.currentTarget.open)}>
               <summary aria-controls="scene-management-tools">
                 <Layers size={14} aria-hidden="true" /> Manage scenes
                 {selectedPrepScenes.length > 0 && <span>{formatNumber(selectedPrepScenes.length)} selected</span>}
                 {visibleScenes.length < accessibleScenes.length && <span>{formatNumber(visibleScenes.length)} shown</span>}
                 <ChevronDown size={14} aria-hidden="true" />
               </summary>
-              {showScenePrepControls && dungeon.button}
+              {dungeon.button}
               {renderSceneFilters({ mode: "prep", sceneEditDirty, reportError })}
-            </details>
+            </details>}
           </div>
           {showSceneTabs && <WorkspaceSceneTabs
             visibleScenes={visibleScenes}
@@ -3732,9 +3733,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               <Plus size={15} /> Token <ChevronDown size={14} aria-hidden="true" />
             </button>
           )}
-          <form
+          {showQuickCreate && quickCreateOpen && <form
             className="quick-create-form"
-            hidden={!showQuickCreate || !quickCreateOpen}
             onSubmit={(event) => {
               event.preventDefault();
               createToken().catch((error) => reportError(error));
@@ -3766,7 +3766,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             <button className="icon-button quick-create-close" type="button" aria-label="Collapse token creation" title="Collapse token creation" onClick={toggleQuickCreate}>
               <X size={15} />
             </button>
-          </form>
+          </form>}
         </header>
 
         {liveCampaignSession && workspaceMode !== "manage" && (
