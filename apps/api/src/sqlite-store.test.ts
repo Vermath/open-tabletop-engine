@@ -370,6 +370,65 @@ describe("SqliteStateStore", () => {
     expect(store.state.assets[0]?.name).toBe("Revised map");
   });
 
+  it("keeps fields plain and records sparse array length changes even with no new enumerable keys", () => {
+    const asset = { ...mapAsset(), labels: ["original"] };
+    store.state.assets.push(asset);
+    store.save();
+    store.flush();
+    expect(Object.getOwnPropertyDescriptor(asset, "name")).toMatchObject({ value: asset.name, writable: true });
+    expect(Object.getOwnPropertyDescriptor(asset.labels, "0")).toMatchObject({ value: "original", writable: true });
+    asset.labels.length = 3;
+    store.save();
+    store.flush();
+    store.restoreDurableState();
+    expect(store.state.assets[0]).toHaveProperty("labels", ["original", null, null]);
+    expect(Object.getOwnPropertyDescriptor(store.state.assets[0], "name")).toMatchObject({ value: asset.name, writable: true });
+  });
+
+  it("retries a shared edit if reading a later row interrupts change detection", () => {
+    const first = mapAsset();
+    let fail = false;
+    const second = {
+      ...first,
+      id: "asset_second",
+      get name() {
+        if (fail) throw new Error("interrupted read");
+        return "Shared asset";
+      },
+    };
+    store.state.assets.push(first, second);
+    store.save();
+    store.flush();
+    store.db.exec("delete from write_audit");
+    first.storage!.key = "camp_alpha/changed.png";
+    store.save();
+    fail = true;
+    try {
+      expect(() => store.flush()).toThrow("interrupted read");
+      expect(writeAudit(store)).toEqual([]);
+    } finally {
+      fail = false;
+    }
+    store.flush();
+    expect(writeAudit(store).map((row) => row.id)).toEqual([first.id, second.id]);
+    store.restoreDurableState();
+    for (const asset of store.state.assets) expect(asset.storage?.key).toBe("camp_alpha/changed.png");
+  });
+
+  it("persists changes outside enumerable keys when a child defines its own JSON output", () => {
+    let revision = 1;
+    const metadata = Object.defineProperty({}, "toJSON", { value: () => ({ revision }) });
+    const asset = { ...mapAsset(), metadata };
+    store.state.assets.push(asset);
+    store.save();
+    store.flush();
+    revision = 2;
+    store.save();
+    store.flush();
+    store.restoreDurableState();
+    expect(store.state.assets[0]).toHaveProperty("metadata", { revision: 2 });
+  });
+
   it("keeps the persisted index dirty across a rolled-back update and retries it", () => {
     store.db.exec(`
       create trigger reject_alpha_update
