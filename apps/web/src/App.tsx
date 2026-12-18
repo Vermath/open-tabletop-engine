@@ -38,7 +38,7 @@ import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceSce
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
 import type { Actor, AiMemoryFact, AiThread, AiToolCall, ChatMessage, Combat, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
-import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RefreshCw, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
+import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PhotoMapLauncher } from "./photo-map/control.js";
@@ -65,7 +65,7 @@ import { workspaceCommands } from "./tool-commands.js";
 import { palettePinKey, type PaletteCommand } from "./command-palette.js";
 import { PaletteLaunch, usePaletteLaunch } from "./palette-launch.js";
 import { paletteDestinations } from "./palette-destinations.js";
-import type { DesktopStatus } from "./desktop-api.js";
+import { DesktopHost } from "./desktop-host.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
 import { useTableOutbox } from "./use-table-outbox.js";
 import { applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
@@ -406,9 +406,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const aiAgentPendingAuthRequestRef = useRef<AiAgentPendingAuthRequest | null>(null);
   const aiAgentLiveThreadIdRef = useRef<string | null>(null);
   const aiAgentPendingAssistantIdRef = useRef<string | null>(null);
-  const [desktopAvailable] = useState(() => Boolean(window.otteDesktop));
-  const [desktopStatus, setDesktopStatus] = useState<DesktopStatus | null>(null);
-  const [desktopShareBusy, setDesktopShareBusy] = useState(false);
   const blankCanvasDemoOpen = launch.kind === "blank" || launch.kind === "vault";
   const [encounterPlan, setEncounterPlan] = useState<EncounterPlanInfo>();
   const [encounterBuilderOpen, setEncounterBuilderOpen] = useState(false);
@@ -1170,27 +1167,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     return () => { cancelled = true; };
   }, [launch]);
 
-  useEffect(() => {
-    if (!desktopAvailable || !window.otteDesktop) return;
-    let cancelled = false;
-    const refreshDesktopStatus = async () => {
-      try {
-        const nextStatus = await window.otteDesktop?.getDesktopStatus();
-        if (!cancelled && nextStatus) setDesktopStatus(nextStatus);
-      } catch (error) {
-        if (!cancelled) reportError(error);
-      }
-    };
-    refreshDesktopStatus().catch((error) => reportError(error));
-    const timer = window.setInterval(() => {
-      refreshDesktopStatus().catch((error) => reportError(error));
-    }, 3000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [desktopAvailable]);
-
   const { realtimeUiState, tableSignals, callLink } = useLiveConnection({
     connectionKey: realtimeConnectionKey, snapshotReady, apiBase, campaignId, userId: currentUserId, sessionToken,
     selection: realtimeSelectionRef, sequence: realtimeSequenceRef, presentation: playerPresentation,
@@ -1690,47 +1666,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       setStatus(remoteLogoutFailed ? "Signed out locally; the server could not be reached" : "Signed out");
       setAuthStatus(remoteLogoutFailed ? "Signed out locally" : "Signed out");
     });
-  }
-
-  async function startDesktopInternetShare() {
-    if (!window.otteDesktop) return;
-    setDesktopShareBusy(true);
-    try {
-      const nextStatus = await window.otteDesktop.startInternetShare({ inviteToken });
-      setDesktopStatus(nextStatus);
-      setStatus("Internet sharing started");
-    } finally {
-      setDesktopShareBusy(false);
-    }
-  }
-
-  async function stopDesktopInternetShare() {
-    if (!window.otteDesktop) return;
-    setDesktopShareBusy(true);
-    try {
-      const nextStatus = await window.otteDesktop.stopInternetShare();
-      setDesktopStatus(nextStatus);
-      setStatus("Internet sharing stopped");
-    } finally {
-      setDesktopShareBusy(false);
-    }
-  }
-
-  async function copyDesktopInviteLink() {
-    if (!window.otteDesktop) return;
-    const link = await window.otteDesktop.copyInviteLink();
-    setStatus(link ? "Invite link copied" : "Start sharing before copying an invite link");
-  }
-
-  async function openDesktopDataFolder() {
-    if (!window.otteDesktop) return;
-    await window.otteDesktop.openDataFolder();
-  }
-
-  async function exportDesktopLogs() {
-    if (!window.otteDesktop) return;
-    const exportPath = await window.otteDesktop.exportLogs();
-    setStatus(`Logs exported to ${exportPath}`);
   }
 
   async function chooseCharacter(option: CharacterClaimOption, idempotencyKey: string, managing: boolean) {
@@ -3290,9 +3225,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const canQuickDeleteScenes = workspaceMode === "prep" && sceneManagementOpen && hasPermission("scene.delete") && accessibleScenes.length > 1;
   const showQuickCreate = showTableWorkspace && !sceneWorkspaceHidden && hasPermission("token.create");
   const encounterBuilderSystem = snapshot.systems.find((item) => campaignSearchFocus?.type === "encounter" && item.id === campaignSearchFocus.target.systemId) ?? snapshot.systems.find((item) => item.active) ?? snapshot.systems[0];
-  const desktopRelay = desktopStatus?.relay;
-  const desktopRelayState = desktopRelay?.state ?? "stopped";
-  const desktopInviteUrl = desktopRelay?.inviteUrl ?? desktopRelay?.publicUrl ?? "";
   const inspectorTabs = workspaceInspectorTabs[workspaceMode === "ai" ? "manage" : workspaceMode];
   const liveMember = !blankCanvasDemoOpen && !playerPreview.open && currentMember?.campaignId === campaignId &&
     snapshot.session?.user.id === currentUserId ? currentMember : undefined;
@@ -3456,44 +3388,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           )}
         </div>
         <div className="rail-utilities-heading" aria-hidden="true">Utilities</div>
-        {desktopAvailable && (
-          <section className="desktop-host-panel" aria-label="Desktop host">
-            <div className="operator-heading">
-              <div className="section-title">Desktop Host</div>
-              <span>{titleCaseLabel(desktopRelayState)}</span>
-            </div>
-            <p className="desktop-host-url">{desktopInviteUrl || desktopStatus?.webUrl || "Local server starting"}</p>
-            <div className="button-row desktop-host-actions">
-              {desktopRelayState === "connected" || desktopRelayState === "starting" ? (
-                <button className="ghost-button small" type="button" disabled={desktopShareBusy} onClick={() => stopDesktopInternetShare().catch((error) => reportError(error))}>
-                  <X size={14} /> Stop
-                </button>
-              ) : (
-                <button className="primary-button small" type="button" disabled={desktopShareBusy} onClick={() => startDesktopInternetShare().catch((error) => reportError(error))}>
-                  <Users size={14} /> Share
-                </button>
-              )}
-              <button className="ghost-button small" type="button" disabled={!desktopInviteUrl} onClick={() => copyDesktopInviteLink().catch((error) => reportError(error))}>
-                <UserPlus size={14} /> Copy
-              </button>
-            </div>
-            <div className="button-row desktop-host-actions">
-              <button className="icon-button" type="button" title="Open data folder" aria-label="Open data folder" onClick={() => openDesktopDataFolder().catch((error) => reportError(error))}>
-                <Boxes size={14} />
-              </button>
-              <button className="icon-button" type="button" title="Export logs" aria-label="Export logs" onClick={() => exportDesktopLogs().catch((error) => reportError(error))}>
-                <Download size={14} />
-              </button>
-              <button className="icon-button" type="button" title="Refresh desktop status" aria-label="Refresh desktop status" onClick={() => window.otteDesktop?.getDesktopStatus().then(setDesktopStatus).catch((error) => reportError(error))}>
-                <RefreshCw size={14} />
-              </button>
-            </div>
-            {desktopRelay?.lastError && <p className="desktop-host-error">{desktopRelay.lastError}</p>}
-          </section>
-        )}
         {!blankCanvasDemoOpen && <RailUtilityButton label={canUpdateScenes ? "Soundboard" : "Table audio"} compact="Audio" icon={<Music size={16} />} open={audioSoundboardOpen}
           title={playback.muted ? "Audio muted on this device" : undefined} onClick={() => setAudioSoundboardOpen((open) => !open)} />}
         <RailTools quickActions={quickActions}>
+          {window.otteDesktop && <DesktopHost desktop={window.otteDesktop} inviteToken={inviteToken} onStatus={setStatus} onError={reportError} />}
           {canUseAiAgent && (
             <button ref={aiAgentToggleRef} className={aiAgentOpen ? "ai-agent-toggle active" : "ai-agent-toggle"} type="button" onClick={() => aiAgentOpen ? closeAiAgent() : openAiAgent()} aria-label="AI Agent" title="AI Agent" aria-expanded={aiAgentOpen}>
               <Bot size={16} />

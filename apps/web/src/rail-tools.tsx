@@ -44,7 +44,9 @@ export function RailTools({ quickActions, children }: { quickActions: ReactNode;
     </button>
     <div id={id} className="rail-tool-items" data-open={open} ref={items} onClickCapture={event => {
       // Clicks from a panel portaled to the document also bubble through React.
-      if (open && event.target instanceof Element && items.current?.contains(event.target) && event.target.closest("button")) close();
+      if (!open || !(event.target instanceof Element) || !items.current?.contains(event.target)) return;
+      // Inline controls such as Share → Copy stay available for the next action.
+      if (event.target.closest("button") && !event.target.closest("[data-keep-tools-open]")) close();
     }}>
       {quickActions}
       {children}

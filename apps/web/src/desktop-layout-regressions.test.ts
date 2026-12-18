@@ -36,14 +36,14 @@ const aiAgentEventUtilsSource = readFileSync(resolve(__dirname, "ai-agent-event-
 const countOccurrences = (source: string, needle: string) => source.split(needle).length - 1;
 
 describe("desktop layout regressions", () => {
-  it("shows the relay host controls only through the Electron preload contract", () => {
-    expect(appSource).toContain("const [desktopAvailable] = useState(() => Boolean(window.otteDesktop));");
-    expect(appSource).toContain('window.otteDesktop.startInternetShare({ inviteToken })');
-    expect(appSource).toContain('window.otteDesktop.stopInternetShare()');
-    expect(appSource).toContain('window.otteDesktop.copyInviteLink()');
-    expect(appSource).toContain('className="desktop-host-panel" aria-label="Desktop host"');
-    expect(stylesSource).toContain(".desktop-host-panel {\n  display: grid;");
-    expect(stylesSource).toContain(".desktop-host-url,\n.desktop-host-error {");
+  it("keeps the Electron-only host panel in the responsive Tools menu at the minimum desktop width", () => {
+    const rail = appSource.slice(appSource.indexOf("<RailTools "), appSource.indexOf("</RailTools>"));
+    expect(rail).toContain("window.otteDesktop && <DesktopHost desktop={window.otteDesktop} inviteToken={inviteToken}");
+    const hostStyles = readFileSync(resolve(__dirname, "desktop-host.css"), "utf8");
+    const railStyles = readFileSync(resolve(__dirname, "rail-tools.css"), "utf8");
+    expect(stylesSource + hostStyles + railStyles).not.toMatch(/\.desktop-host-panel\s*\{[^}]*display:\s*none/);
+    expect(railStyles).toMatch(/@media \(max-width: 1040px\)[\s\S]*?\.rail-tool-items\[data-open="true"\]\s*\{\s*display: grid;/);
+    expect(hostStyles).toMatch(/\.desktop-host-panel\s*\{[^}]*overflow-wrap: anywhere/);
   });
 
   it("keeps the token create action readable in desktop play and prep topbars", () => {
