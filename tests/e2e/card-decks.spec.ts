@@ -310,7 +310,7 @@ test("a GM resumes deck edits on reload and clears only confirmed saves or delet
     return entry ? JSON.parse(entry[1]).value : null;
   }, id);
   const title = gm.dialog.getByLabel("Deck name", { exact: true });
-  const text = gm.dialog.getByLabel("Card text", { exact: true });
+  const text = gm.dialog.getByRole("textbox", { name: "Card text", exact: true });
   async function edit() {
     await selectInspectorPanel(page, "Chat");
     await gm.open();
