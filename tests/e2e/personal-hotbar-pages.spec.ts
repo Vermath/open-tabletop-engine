@@ -53,7 +53,12 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
     const posts: string[] = [];
     page.on("request", (event) => {
       if (event.method() !== "POST") return;
-      if (event.url().endsWith("/actors/" + actor.id + "/roll")) rolls.push(event.postDataJSON());
+      if (event.url().endsWith("/actors/" + actor.id + "/roll")) {
+        const input = event.postDataJSON();
+        // Opening the sheet can refresh its selected action's read-only estimate.
+        // Track every actual roll, preparation and prepared-action commit.
+        if (input.commit !== false || input.prepare || input.preparedPreviewKey) rolls.push(input);
+      }
       if (event.url().includes("/chat/messages")) posts.push(event.url());
     });
     await expect(current).toHaveValue("Play");
@@ -70,6 +75,7 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
     const weapon = bar.getByRole("button", { name: /Slot 1: Longsword/ });
     await expect(weapon).toBeEnabled();
     await edit.focus();
+    const beforeItem = await revision();
     await page.keyboard.press("1");
     const item = page.getByRole("dialog", { name: "Bag item" });
     const attack = item.getByRole("button", { name: /Longsword Attack/ });
@@ -81,7 +87,8 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
     await target.getByRole("button", { name: "Use action" }).click();
     const review = page.getByRole("group", { name: "Consequence review decision" });
     await review.getByRole("button", { name: /cancel/i }).click();
-    expect(rolls).toEqual([expect.objectContaining({ prepare: true, consumeResources: true })]);
+    expect(rolls).toEqual([expect.objectContaining({ prepare: true, commit: false, consumeResources: true })]);
+    expect(await revision()).toBe(beforeItem);
     await switchByKey("3", "Social");
     await pin(1, "chat");
     const draft = bar.getByRole("button", { name: /Slot 1: Message GMs/ });
