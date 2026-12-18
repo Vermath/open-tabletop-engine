@@ -349,6 +349,45 @@ test("move feedback stays in reach without displacing a zoomed map", async ({ pa
   await expect(piece).toBeFocused();
 });
 
+test("retry respects a newer token move from the table", async ({ page }) => {
+  await login(page);
+  const { scene, token } = await createMapScene(page);
+  const board = await openScene(page, scene);
+  const piece = board.getByRole("button", { name: /token Canvas scout$/ });
+  const path = `/api/v1/scenes/${scene.id}/tokens/move`;
+  const x = () => piece.evaluate(element => parseFloat(element.style.left));
+  const original = await x();
+  const attempts: number[] = [];
+  await page.route(`**${path}`, route => {
+    attempts.push(route.request().postDataJSON().changes[0].x);
+    return attempts.length === 1 ? route.abort("failed") : route.continue();
+  });
+  await piece.press("ArrowRight");
+  const alert = page.locator('.scene-action-failure[role="alert"]');
+  await expect(alert).toBeVisible();
+  expect(await x()).toBe(original);
+
+  // A second client moves left while the first still offers Retry.
+  const other = { tokenId: token.id, expectedUpdatedAt: token.updatedAt, x: token.x - 100, y: token.y };
+  await api(page, "POST", path, { expectedSceneUpdatedAt: scene.updatedAt, changes: [other] });
+  await expect.poll(x).toBeLessThan(original);
+  const confirmed = await x();
+  await alert.getByRole("button", { name: "Retry" }).click();
+  await expect(alert).toContainText("A token changed");
+  expect(attempts).toHaveLength(1);
+  expect(await x()).toBe(confirmed);
+
+  // A fresh step starts at the confirmed position and still works.
+  await alert.getByRole("button", { name: "Dismiss" }).click();
+  await expect(piece).toBeFocused();
+  const saved = page.waitForResponse(response => new URL(response.url()).pathname === path && response.request().method() === "POST");
+  await page.keyboard.press("ArrowRight");
+  expect((await saved).ok()).toBe(true);
+  expect(attempts).toEqual([token.x + 50, other.x + 50]);
+  expect(await x()).toBeGreaterThan(confirmed);
+  expect(await x()).toBeLessThan(original);
+});
+
 test("keyboard steps keep a centered token in view and follow it near the edge", async ({ page }) => {
   const { board, piece, scene } = await selectZoomedScout(page);
   const place = (fraction: number) => piece.evaluate((element, position) => {
