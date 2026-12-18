@@ -170,7 +170,7 @@ test("the empty saved-encounter action is disabled during the first save", async
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText(campaign.name);
   await page.getByRole("button", { name: "Open command palette" }).click();
   const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByRole("textbox", { name: "Command palette search" }).fill("Open Encounter Builder");
+  await palette.getByRole("combobox", { name: "Command palette search" }).fill("Open Encounter Builder");
   await palette.getByRole("option", { name: /Open Encounter Builder/ }).click();
   const dialog = page.getByRole("dialog", { name: "Encounter builder" });
   const startEncounter = dialog.getByRole("button", { name: "Start an encounter" });

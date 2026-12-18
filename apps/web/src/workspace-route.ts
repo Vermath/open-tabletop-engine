@@ -44,7 +44,7 @@ export function parseWorkspaceHash(hash: string): WorkspaceRoute | undefined {
     if (workspace !== "live" && workspace !== "prep") return;
     const [kind, id = ""] = parts.slice(-2);
     if (kind === "actor" || kind === "journal") route.target = { kind, id };
-    else if (kind === "panel" && isInspectorTabAllowed(workspace, id)) route.target = { kind, id: id as InspectorTab };
+    else if (kind === "panel" && isInspectorTabAllowed(workspace, id)) route.target = { kind, id };
     else return;
   }
   return route;

@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { campaignRecordPaletteCommands, filterPaletteCommands, fuzzyScore, movePaletteIndex, paletteDiceFormula, type PaletteCommand } from "./command-palette.js";
+import { describe, expect, it, vi } from "vitest";
+import { campaignRecordPaletteCommands, filterPaletteCommands, fuzzyScore, movePaletteIndex, paletteDiceFormula, palettePinKey, paletteResults, parsePinnedTools, type PaletteCommand } from "./command-palette.js";
+
+import { toolCommands } from "./tool-commands.js";
 
 const commands: PaletteCommand[] = [
   { id: "ws-live", label: "Go to Live Table", section: "Workspace", keywords: "play board map" },
@@ -95,5 +97,59 @@ describe("campaign-scale record commands", () => {
     const commands = campaignRecordPaletteCommands({ actors, journals, includeJournals: false });
     expect(commands).toHaveLength(120);
     expect(commands.some((command) => command.id.startsWith("journal:"))).toBe(false);
+  });
+});
+
+describe("quick access and privacy", () => {
+  const context = {
+    mode: "live", prep: true, local: false, hasPermission: () => true, focused: false,
+    showPanel: vi.fn(), createCharacter: vi.fn(), importMap: vi.fn(), soundboard: vi.fn(),
+    shortcuts: vi.fn(), importCharacter: vi.fn(), geometry: vi.fn(), dungeon: vi.fn(),
+  } as const;
+  const tools = toolCommands(context);
+
+  it.each(["adv+5", "dis", "4d6kh3", "3d8dl", "1d%", "1d20r1!", "2d6+1d4-4"])("shares dice grammar for %s and shows the audience", (formula) => {
+    expect(paletteResults(tools, formula, "", [], "GM only")[0]).toMatchObject({ id: "roll:" + formula, hint: "GM only" });
+    expect(paletteResults(tools, formula, "", []).some((entry) => entry.id.startsWith("roll:"))).toBe(false);
+    expect(paletteResults(tools, formula, "Tools", [], "Public").some((entry) => entry.id.startsWith("roll:"))).toBe(false);
+  });
+
+  it.each(["/gmroll d20", "/r /gmroll d20", "1d20+@str", "/roll /r 1d20", "1001d8", "d0", "d", "2+1"])("never turns %s into a direct roll", (formula) => {
+    expect(paletteDiceFormula(formula)).toBe(null);
+  });
+
+  it("only remembers tool ids and respects the current seat and campaign", () => {
+    const pins = parsePinnedTools('["tool:sessions","roll:1d20","macro:hidden","actor:name","tool:sessions",null,"tool:combat"]');
+    expect(pins).toEqual(["tool:sessions", "tool:combat"]);
+    expect(parsePinnedTools("{")).toEqual([]);
+    expect(palettePinKey("a:b", "c")).not.toBe(palettePinKey("a", "b:c"));
+    expect(paletteResults(tools, "", "", pins).slice(0, 2).map(({ id }) => id)).toEqual(pins);
+    const player = toolCommands({ ...context, prep: false, hasPermission: () => false, dungeon: undefined, geometry: undefined });
+    const available = paletteResults(player, "", "", pins);
+    expect(available[0]?.id).toBe("tool:combat");
+    expect(available.map((entry) => entry.id)).not.toContain("tool:sessions");
+    expect(available.some(({ id }) => /dungeon|geometry|import-|soundboard|create-|chat/.test(id))).toBe(false);
+  });
+
+  it("finds natural search terms, matching labels before incidental keywords", () => {
+    const names = [...tools, { id: "act", label: "Select actor: Éowyn", section: "Actors" }];
+    expect(filterPaletteCommands(names, "eowyn")[0]?.id).toBe("act");
+    expect(filterPaletteCommands(names, "lighting dynamic")[0]?.id).toBe("tool:geometry");
+    expect(filterPaletteCommands(names, "pdf")[0]?.id).toBe("tool:handouts");
+    expect(filterPaletteCommands(names, "character sheet")[0]?.id).toBe("tool:actors");
+    expect(context.showPanel).not.toHaveBeenCalled();
+    expect(context.dungeon).not.toHaveBeenCalled();
+    filterPaletteCommands(names, "rsvp")[0]?.open?.();
+    expect(context.showPanel).toHaveBeenCalledWith("prep", "sessions");
+  });
+
+  it("keeps available panels in the current workspace and excludes server imports from local play", () => {
+    const local = toolCommands({ ...context, mode: "prep", local: true });
+    expect(local.some(({ id }) => /soundboard|import-/.test(id))).toBe(false);
+    expect(local.find(({ id }) => id === "tool:handouts")?.keywords).not.toContain("pdf");
+    local.find(({ id }) => id === "tool:actors")?.open?.();
+    expect(context.showPanel).toHaveBeenCalledWith("prep", "actors");
+    local.find(({ id }) => id === "tool:combat")?.open?.();
+    expect(context.showPanel).toHaveBeenCalledWith("live", "combat");
   });
 });

@@ -807,7 +807,7 @@ async function placeEncounterThroughUi(page: Page, actorNames: string[]): Promis
   await openInspectorPanel(page, "Combat");
   await page.getByRole("button", { name: "Open command palette" }).click();
   const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByRole("textbox", { name: "Command palette search" }).fill("Open Encounter Builder");
+  await palette.getByRole("combobox", { name: "Command palette search" }).fill("Open Encounter Builder");
   await palette.getByRole("option", { name: /Open Encounter Builder/ }).click();
   const dialog = page.getByRole("dialog", { name: "Encounter builder" });
   await expect(dialog).toBeVisible();

@@ -210,7 +210,7 @@ async function openInspectorPanel(page: Page, panelName: string) {
 async function openEncounterBuilder(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "Open command palette" }).click();
   const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByRole("textbox", { name: "Command palette search" }).fill("Open Encounter Builder");
+  await palette.getByRole("combobox", { name: "Command palette search" }).fill("Open Encounter Builder");
   await palette.getByRole("option", { name: /Open Encounter Builder/ }).click();
   const dialog = page.getByRole("dialog", { name: "Encounter builder" });
   await expect(dialog).toBeVisible();
@@ -3821,9 +3821,9 @@ test("SDK marketplace is hidden from players in the browser", async ({ page }) =
 
   await page.getByRole("button", { name: "Open command palette" }).click();
   const commandPalette = page.getByRole("dialog", { name: "Command palette" });
-  await commandPalette.getByRole("textbox", { name: "Command palette search" }).fill("AI Agent");
+  await commandPalette.getByRole("combobox", { name: "Command palette search" }).fill("AI Agent");
   await expect(commandPalette.getByText("Open AI Agent", { exact: true })).toHaveCount(0);
-  await commandPalette.getByRole("textbox", { name: "Command palette search" }).press("Escape");
+  await commandPalette.getByRole("combobox", { name: "Command palette search" }).press("Escape");
 
   const journalTab = await selectInspectorPanel(page, "Journal");
   await expect(journalTab).toHaveAttribute("aria-controls", "inspector-panel-journal");
@@ -4410,7 +4410,7 @@ test("quick scene creation stays draft and dirty scene edits block navigation", 
   await expect(managePanel).toBeVisible();
   await expect(editName).toHaveValue("Vault Entry unsaved");
   await page.keyboard.press("Control+K");
-  await page.getByRole("textbox", { name: "Command palette search" }).fill("Go to Prep");
+  await page.getByRole("combobox", { name: "Command palette search" }).fill("Go to Prep");
   await page.keyboard.press("Enter");
   await expect(managePanel).toBeVisible();
   await expect(editName).toHaveValue("Vault Entry unsaved");

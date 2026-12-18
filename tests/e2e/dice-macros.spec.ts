@@ -196,7 +196,7 @@ test("GM shortcuts stay private in pinned chat, keyboard, offline retry, roll hi
     await page.reload();
     await page.getByRole("button", { name: "Open command palette" }).click();
     const palette = page.getByRole("dialog", { name: "Command palette" });
-    await palette.getByRole("textbox", { name: "Command palette search" }).fill(personal);
+    await palette.getByRole("combobox", { name: "Command palette search" }).fill(personal);
     const fromPalette = rolled(page);
     await palette.getByRole("option", { name: new RegExp(personal) }).click();
     const personalRoll = await fromPalette;

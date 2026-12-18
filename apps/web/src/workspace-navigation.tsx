@@ -10,7 +10,8 @@ import { WorkspaceLinkButton } from "./workspace-link.js";
 import "./inspector-tabs.css";
 import { formatNumber } from "./sheet-format.js";
 
-export type InspectorTab = "actors" | "compendium" | "sessions" | "worlds" | "handouts" | "journal" | "memory" | "search" | "chat" | "combat" | "content" | "plugins";
+import type { InspectorTab } from "./workspace-ui-constants.js";
+export type { InspectorTab } from "./workspace-ui-constants.js";
 export const inspectorPanelNames: Record<InspectorTab, string> = {
   actors: "Actors", compendium: "Compendium", sessions: "Sessions", worlds: "Worlds", handouts: "Handouts", journal: "Journal", memory: "Canon", search: "Search", chat: "Chat", combat: "Combat", content: "Assets", plugins: "Plugins"
 };
@@ -186,7 +187,7 @@ export function WorkspaceViewControls({
 }
 
 interface WorkspaceInspectorTabsProps {
-  inspectorTabs: InspectorTab[];
+  inspectorTabs: readonly InspectorTab[];
   tab: InspectorTab;
   chatUnreadCount: number;
   onSelectTab: (tab: InspectorTab) => void;

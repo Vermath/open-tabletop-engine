@@ -54,7 +54,8 @@ import { boundedBoardCapturePixelRatio } from "./board-capture.js";
 import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
 import { parseChatCommand } from "./chat-command.js";
 import { useDiceMacros } from "./use-dice-macros.js";
-import { campaignRecordPaletteCommands, type PaletteCommand } from "./command-palette.js";
+import { toolCommands } from "./tool-commands.js";
+import { campaignRecordPaletteCommands, palettePinKey, type PaletteCommand } from "./command-palette.js";
 import type { DesktopStatus } from "./desktop-api.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
 import { useTableOutbox } from "./use-table-outbox.js";
@@ -78,7 +79,7 @@ import { newPreparedSceneMapPayload, readSceneMapDimensions, reviewSceneMapPrepa
 import { appendGridCalibrationPoint, GridCalibrationPanel, type GridCalibrationResult } from "./grid-calibration.js";
 import { useSceneGeometry } from "./map-geometry/use-scene-geometry.js";
 import { roomKeyPermissions } from "@open-tabletop/core";
-import { DungeonLauncher } from "./dungeon/control.js";
+import { useDungeonBuilder } from "./dungeon/control.js";
 import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { SceneDelegationPanel } from "./scene-delegation-panel.js";
 import { ProfilePreferences, resolvedUserPreferences } from "./profile-preferences.js";
@@ -122,7 +123,7 @@ import { clampFloatingPanel, useMovablePanel, type FloatingPanelPosition, type F
 import { DiceTableStage } from "./dice-table-stage.js";
 import { CommandPalette, KeyboardShortcutDialog, RealtimeSyncGuard, ToastStack } from "./tabletop-overlays.js";
 import { FirstSessionSetupChecklist, type FirstSessionSetupStep } from "./campaign-setup-steps.js";
-import { closeWorkspaceDialogState, isInspectorTabAllowed, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
+import { closeWorkspaceDialogState, isInspectorTabAllowed, workspaceInspectorTabs, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
 import { initialSavedDiceFormulas, initialStoredId, initialStoredPanelFlag, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, openCodexAuthPrompt, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
@@ -1298,6 +1299,22 @@ export function App() {
   }, [tableFocusMode]);
 
   const inspectorWidth = useInspectorWidth();
+  const dungeon = useDungeonBuilder(`dungeon:${campaignId}:${currentUserId}:${getSessionTransportEpoch()}`,
+    selectedCampaign && !playerPreview.open && hasPermission("scene.create") ? {
+      campaign: selectedCampaign, disabled: sceneEditDirty, local: blankCanvasDemoOpen,
+      canWriteKey: roomKeyPermissions.every(hasPermission),
+      onCreated(result, localKey) {
+        if (result.scene.campaignId !== realtimeSelectionRef.current.campaignId) return;
+        if (blankCanvasDemoOpen) {
+          blankCanvasAssetUrlsRef.current.add(result.asset.url);
+          if (localKey) setSnapshot((current) => ({ ...current, journals: [...current.journals, localKey] }));
+        }
+        setSceneManagementOpen(false);
+        finishUniversalVttImport(result);
+        setStatus(`${result.scene.name} ready in Prep${result.scene.mapPins?.length ? " · Private room key saved" : ""}`);
+        if (!blankCanvasDemoOpen) void refresh(campaignId, result.scene.id, { syncStatus: false }).catch(reportError);
+      },
+    } : undefined);
   const geometry = useSceneGeometry({
     scene: selectedScene, asset: selectedMapAsset, tokens: snapshot.tokens, userId: currentUserId, live: workspaceMode === "live",
     canEdit: hasPermission("scene.update") && !playerPreview.open, disabled: sceneEditDirty, local: blankCanvasDemoOpen,
@@ -3892,8 +3909,29 @@ export function App() {
     }
     setStatus(result.type === "item" && !itemActorId ? `Opened loose item ${result.title} in the loadout assignment control` : `Opened ${result.title} from campaign search`);
   };
+  const rollAudience = hasPermission("dice.roll") && diceVisibility !== "whisper"
+    ? diceVisibility === "public" ? "Public" : "GM only" : undefined;
   const buildPaletteCommands = (): PaletteCommand[] => {
-    const commands: PaletteCommand[] = [];
+    const commands = toolCommands({
+      mode: workspaceMode, prep: canUsePrepWorkspace, local: blankCanvasDemoOpen, hasPermission,
+      focused: tableFocusMode, shortcuts: () => setShortcutOverlayOpen(true),
+      focus: workspaceMode === "live" && selectedScene && window.matchMedia("(min-width: 1041px)").matches ? toggleTableFocusMode : undefined,
+      showPanel(mode, next) {
+        if (workspaceMode !== mode && !selectWorkspaceMode(mode)) return;
+        liveLayout.setFullPanel(false);
+        selectInspectorTab(next);
+      },
+      dungeon: dungeon.open,
+      geometry: geometry.open && (() => {
+        if (workspaceMode !== "live" && workspaceMode !== "prep" && !selectWorkspaceMode("prep")) return;
+        showScene();
+        geometry.open?.();
+      }),
+      createCharacter: () => void openCharacterCreator(),
+      importCharacter: supportsCharacterFiles(activeSystemId) ? () => setCharacterImportOpen(true) : undefined,
+      importMap: () => setUniversalVttImportOpen(true),
+      soundboard: () => setAudioSoundboardOpen(true),
+    });
     for (const mode of workspaceModeOptions) {
       commands.push({ id: `workspace:${mode.id}`, label: `Go to ${mode.label}`, section: "Workspace", keywords: "workspace mode switch view" });
     }
@@ -3913,7 +3951,8 @@ export function App() {
       commands.push(...macroDesk.palette());
       const formulas = [...new Set(savedDiceFormulas)];
       for (const formula of formulas) {
-        commands.push({ id: `roll:${formula}`, label: `Roll ${formula}`, section: "Dice", keywords: "dice roll" });
+        const review = formula.includes("@") || /^\/gmroll\s/i.test(formula);
+        if (rollAudience && (!review || !blankCanvasDemoOpen)) commands.push({ id: `roll:${formula}`, label: `Roll ${formula}`, section: "Dice", hint: review ? "Review" : rollAudience, keywords: "dice roll" });
       }
     }
     return commands;
@@ -3922,6 +3961,10 @@ export function App() {
   const runPaletteCommand = (commandId: string) => {
     setCommandPaletteOpen(false);
     if (blockCampaignSetupNavigation("using another workspace command")) return;
+    if (commandId.startsWith("tool:")) {
+      if (!sceneEditorNavigationBlocked()) paletteCommands.find((command) => command.id === commandId)?.open?.();
+      return;
+    }
     if (commandId.startsWith("workspace:")) {
       selectWorkspaceMode(commandId.slice("workspace:".length) as WorkspaceMode);
       return;
@@ -3945,6 +3988,7 @@ export function App() {
       return;
     }
     if (commandId.startsWith("roll:")) {
+      if (!rollAudience) return;
       const formula = commandId.slice("roll:".length);
       setDiceFormula(formula);
       rollDice(formula).catch((error) => reportError(error));
@@ -4011,22 +4055,6 @@ export function App() {
     manageCombat: hasPermission("combat.manage"),
     allowPlacement: Boolean(selectedScene && !sceneWorkspaceHidden && !playerPreview.open && !gridCalibrationOpen && !annotationTool && !fogBrushMode && hasPermission("token.create")),
   };
-  const dungeonBuilder = selectedCampaign && hasPermission("scene.create") && <DungeonLauncher
-    key={`dungeon:${campaignId}:${currentUserId}:${getSessionTransportEpoch()}`}
-    campaign={selectedCampaign} disabled={sceneEditDirty} local={blankCanvasDemoOpen}
-    canWriteKey={roomKeyPermissions.every(hasPermission)}
-    onCreated={(result, localKey) => {
-      if (result.scene.campaignId !== realtimeSelectionRef.current.campaignId) return;
-      if (blankCanvasDemoOpen) {
-        blankCanvasAssetUrlsRef.current.add(result.asset.url);
-        if (localKey) setSnapshot((current) => ({ ...current, journals: [...current.journals, localKey] }));
-      }
-      setSceneManagementOpen(false);
-      finishUniversalVttImport(result);
-      setStatus(`${result.scene.name} ready in Prep${result.scene.mapPins?.length ? " · Private room key saved" : ""}`);
-      if (!blankCanvasDemoOpen) void refresh(campaignId, result.scene.id, { syncStatus: false }).catch(reportError);
-    }}
-  />;
   const showSceneSelectionControls = (workspaceMode === "prep" && sceneManagementOpen) || (workspaceMode === "manage" && activeManageCategory === "scenes");
   const canSelectPrepScenes = showSceneSelectionControls && hasPermission("scene.update");
   const canQuickCreateScene = workspaceMode === "prep" && hasPermission("scene.create");
@@ -4036,11 +4064,7 @@ export function App() {
   const desktopRelay = desktopStatus?.relay;
   const desktopRelayState = desktopRelay?.state ?? "stopped";
   const desktopInviteUrl = desktopRelay?.inviteUrl ?? desktopRelay?.publicUrl ?? "";
-  const inspectorTabs: InspectorTab[] = workspaceMode === "live"
-    ? ["actors", "compendium", "handouts", "journal", "search", "chat", "combat"]
-    : workspaceMode === "prep"
-      ? ["actors", "compendium", "sessions", "worlds", "handouts", "journal", "memory", "search", "content", "plugins"]
-      : ["actors", "compendium", "journal", "content", "plugins"];
+  const inspectorTabs = workspaceInspectorTabs[workspaceMode === "ai" ? "manage" : workspaceMode];
   const liveMember = !blankCanvasDemoOpen && !playerPreview.open && currentMember?.campaignId === campaignId &&
     snapshot.session?.user.id === currentUserId ? currentMember : undefined;
   const chatElement = <ChatRail
@@ -4338,7 +4362,7 @@ export function App() {
                   mode: "manage", sceneEditDirty, reportError, selectScene, canSelectPrepScenes,
                   assets: snapshot.assets, importMap: blankCanvasDemoOpen ? undefined : () => setUniversalVttImportOpen(true)
                 })}
-                {hasPermission("scene.create") && renderSceneCreation(campaignMapAssets, reportError, dungeonBuilder)}
+                {hasPermission("scene.create") && renderSceneCreation(campaignMapAssets, reportError, dungeon.button)}
                 {renderSceneEditor({ snapshot, activeScene, selectedMapAsset, campaignMapAssets, annotationExpiryNow, reportError })}
                 {selectedScene && hasPermission("scene.update") && (
                   <SceneDelegationPanel
@@ -4427,7 +4451,7 @@ export function App() {
                 {visibleScenes.length < accessibleScenes.length && <span>{formatNumber(visibleScenes.length)} shown</span>}
                 <ChevronDown size={14} aria-hidden="true" />
               </summary>
-              {showScenePrepControls && dungeonBuilder}
+              {showScenePrepControls && dungeon.button}
               {renderSceneFilters({ mode: "prep", sceneEditDirty, reportError })}
             </details>
           </div>
@@ -4909,7 +4933,8 @@ export function App() {
         />
       )}
       {macroDesk.panel}
-      <CommandPalette open={commandPaletteOpen} commands={paletteCommands} onRun={runPaletteCommand} onClose={() => setCommandPaletteOpen(false)} />
+      {dungeon.dialog}
+      <CommandPalette open={commandPaletteOpen} rollAudience={rollAudience} pinKey={palettePinKey(campaignId, currentUserId)} commands={paletteCommands} onRun={runPaletteCommand} onClose={() => setCommandPaletteOpen(false)} />
       {renderAdvancementModal(canUpdateSelectedActor)}
       {combatSetupOpen && selectedScene && !activeCombat && (
         <CombatSetupDialog

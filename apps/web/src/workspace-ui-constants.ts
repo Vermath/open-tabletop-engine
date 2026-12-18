@@ -25,14 +25,17 @@ export const quickCreateOpenStorageKey = "otte:quickCreateOpen";
 
 export type TabletopWorkspaceMode = "live" | "prep" | "manage";
 
-export const workspaceInspectorTabs: Record<TabletopWorkspaceMode, readonly string[]> = {
+export const workspaceInspectorTabs = {
   live: ["actors", "compendium", "handouts", "journal", "search", "chat", "combat"],
   prep: ["actors", "compendium", "sessions", "worlds", "handouts", "journal", "memory", "search", "content", "plugins"],
   manage: ["actors", "compendium", "journal", "content", "plugins"],
-};
+} as const satisfies Record<TabletopWorkspaceMode, readonly string[]>;
 
-export function isInspectorTabAllowed(mode: TabletopWorkspaceMode, tab: string): boolean {
-  return workspaceInspectorTabs[mode].includes(tab);
+export type InspectorTab = typeof workspaceInspectorTabs[TabletopWorkspaceMode][number];
+
+export function isInspectorTabAllowed(mode: TabletopWorkspaceMode, tab: string): tab is InspectorTab {
+  const tabs: readonly string[] = workspaceInspectorTabs[mode];
+  return tabs.includes(tab);
 }
 
 export function closeWorkspaceDialogState(clearTransientState: () => void, ...setOpen: Array<(open: boolean) => void>): void {
