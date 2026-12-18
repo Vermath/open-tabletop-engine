@@ -100,7 +100,7 @@ test("Back preserves an unsaved scene and still works after Discard", async ({ p
 test("Back from a second campaign restores the original authorized scene", async ({ page, request }) => {
   const gm = { "x-user-id": "usr_demo_gm" };
   const headers = () => ({ ...gm, "idempotency-key": randomUUID() });
-  const name = "Link test " + randomUUID().slice(0, 8);
+  const name = "Link test " + randomUUID();
   const created = await request.post(tableApi + "/campaigns", { headers: headers(), data: { name } });
   expect(created.ok(), await created.text()).toBe(true);
   const { id } = await created.json();
@@ -108,9 +108,21 @@ test("Back from a second campaign restores the original authorized scene", async
   try {
     await tableSeat(page, "gm");
     await expect(page).toHaveURL(/\/live\/scn_vault_entry$/);
-    await page.locator("details.campaign-switcher > summary").click();
-    await page.getByRole("navigation", { name: "Campaigns" }).getByRole("button", { name, exact: true }).click();
+    const switcher = page.locator("details.campaign-switcher > summary");
+    const campaigns = page.getByRole("navigation", { name: "Campaigns" });
+    await switcher.press("Enter");
+    await expect(campaigns).toBeVisible();
+    expect(await campaigns.evaluate((menu) => menu.scrollWidth <= menu.clientWidth + 1)).toBe(true);
+    await page.keyboard.press("Tab");
+    await expect(campaigns.getByRole("button").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(campaigns).toBeHidden();
+    await expect(switcher).toBeFocused();
+    await switcher.click();
+    await campaigns.getByRole("button", { name, exact: true }).click();
     await expect(page).toHaveURL(new RegExp("#/c/" + id + "/live"));
+    await expect(campaigns).toBeHidden();
+    await expect(switcher).toHaveAccessibleName("Switch campaign: " + name);
     await page.goBack();
     await expectEmberTable(page);
     await expect(page.locator(".scene-board")).toHaveAttribute("data-scene-id", "scn_vault_entry");

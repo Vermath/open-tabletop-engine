@@ -3,6 +3,7 @@ import type { Campaign, MapAsset, Scene } from "@open-tabletop/core";
 import { BookOpen, Boxes, Brain, ChevronDown, Eye, FileText, Globe2, Map as MapIcon, MessageSquare, PanelRightClose, PanelRightOpen, PencilLine, Plus, ScrollText, Search, Shield, Swords, Timer, Trash2, Upload, Users } from "lucide-react";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { MapThumbnail } from "./animated-map.js";
+import { useBoardDisclosure } from "./board-actions.js";
 import { isMapBackground } from "./map-media.js";
 import { TabButton } from "./scene-canvas.js";
 import { sceneQuickCreateIndex, sceneTabWrapClass, showTrailingSceneCreate } from "./scene-tabs.js";
@@ -41,14 +42,16 @@ interface WorkspaceCampaignSwitcherProps {
 
 export function WorkspaceCampaignSwitcher({ campaigns, campaignId, onSelectCampaign }: WorkspaceCampaignSwitcherProps) {
   const selectedCampaign = campaigns.find((campaign) => campaign.id === campaignId);
+  const switcher = useBoardDisclosure<HTMLDetailsElement>();
   const campaignNavigation = (
     <nav className="campaign-list" aria-label="Campaigns">
       {campaigns.map((campaign) => (
         <button
           className={campaign.id === campaignId ? "nav-item active" : "nav-item"}
           key={campaign.id}
+          type="button"
           aria-pressed={campaign.id === campaignId}
-          onClick={() => onSelectCampaign(campaign)}
+          onClick={() => { switcher.close(true); onSelectCampaign(campaign); }}
         >
           <Shield size={16} />
           <span>{campaign.name}</span>
@@ -58,8 +61,9 @@ export function WorkspaceCampaignSwitcher({ campaigns, campaignId, onSelectCampa
   );
   return (
     campaigns.length > 1 ? (
-      <details className="campaign-switcher">
-        <summary aria-label={`Switch campaign: ${selectedCampaign?.name ?? "Choose campaign"}`}>
+      <details className="campaign-switcher" ref={switcher.ref} open={switcher.open}
+        onToggle={(event) => switcher.setOpen(event.currentTarget.open)}>
+        <summary aria-label={`Switch campaign: ${selectedCampaign?.name ?? "Choose campaign"}`} title={selectedCampaign?.name}>
           <Shield size={16} aria-hidden="true" />
           <span><small>Campaign</small><strong>{selectedCampaign?.name ?? "Choose campaign"}</strong></span>
           <ChevronDown size={15} aria-hidden="true" />

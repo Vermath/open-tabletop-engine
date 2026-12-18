@@ -14799,8 +14799,13 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
 .rail > .status { padding-top: 10px; font-size: var(--type-small); }
 .campaign-switcher { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
 .campaign-switcher > summary { display: flex; gap: 7px; align-items: center; min-height: 38px; padding: 7px 8px; list-style: none; color: var(--paper); cursor: pointer; background: var(--surface-2); border-radius: var(--radius-s); font-size: var(--type-body); }
-.campaign-switcher > summary > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.campaign-switcher > summary > span { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.campaign-switcher > summary small { color: var(--muted); font-size: var(--type-small); font-weight: 400; }
+.campaign-switcher > summary strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-body); font-weight: 600; }
 .campaign-switcher[open] > summary { margin-bottom: 7px; }
+.campaign-switcher[open] > summary > svg:last-child { transform: rotate(180deg); }
+.rail .campaign-list { grid-template-columns: minmax(0, 1fr); }
+.rail .campaign-list .nav-item span { min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .campaign-switcher .campaign-list { gap: 3px; }
 .campaign-switcher .nav-item { min-height: 34px; font-size: var(--type-small); }
 
@@ -15037,11 +15042,8 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
   .rail > .campaign-switcher { position: relative; z-index: 30; order: -2; flex: 0 0 100%; width: 100%; min-width: 0; height: 44px; padding: 0; border: 0; }
   .rail > .campaign-switcher > summary { width: 100%; height: 44px; min-height: 44px; margin: 0; padding: 6px 10px; border: 1px solid var(--line); }
   .rail > .campaign-switcher > summary > span { display: flex; align-items: baseline; gap: 8px; }
-  .rail > .campaign-switcher > summary small { color: var(--muted); font-size: var(--type-small); font-weight: 400; }
-  .rail > .campaign-switcher > summary strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--type-body); font-weight: 600; }
   .rail > .campaign-switcher[open] > .campaign-list { position: absolute; z-index: 40; bottom: calc(100% + 8px); left: 0; right: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; max-height: min(420px, calc(100svh - 160px)); overflow-y: auto; padding: 7px; border: 1px solid var(--line-strong); border-radius: var(--radius-m); background: var(--surface-1); box-shadow: var(--shadow-2); }
   .rail > .campaign-switcher .campaign-list .nav-item { width: 100%; min-height: 44px; justify-content: flex-start; padding: 8px 10px; font-size: var(--type-body); }
-  .rail > .campaign-switcher .campaign-list .nav-item span { white-space: normal; overflow-wrap: anywhere; text-align: left; }
 }
 
 /* Small screens use one pane for the guided adventure or when the screen
