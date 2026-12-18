@@ -693,14 +693,27 @@ export function contentImportEntityWarnings(input: Pick<ContentImportEntity, "ki
   return warnings;
 }
 
-export function applyContentImportEntity(state: EngineState, campaign: Campaign, entity: ContentImportEntity, userId: string): ContentImportAppliedRecord {
+export function applyContentImportEntity(
+  state: EngineState,
+  campaign: Campaign,
+  entity: ContentImportEntity,
+  userId: string,
+  aliases: ReadonlyMap<string, string> = contentImportAliases(campaign.id, [entity]),
+): ContentImportAppliedRecord {
   if (entity.kind === "scene" || entity.kind === "rollable_table" || entity.provenance.adapterId === foundryAdapterId) {
     throw new Error("World documents require a reviewed Foundry batch.");
   }
-  const recordId = contentImportRecordId(campaign.id, entity);
-  if (state.actors.some((item) => item.id === recordId) || state.items.some((item) => item.id === recordId) || state.journals.some((item) => item.id === recordId) || state.handouts.some((item) => item.id === recordId) || state.encounters.some((item) => item.id === recordId)) {
+  const legacyId = legacyContentImportId(campaign.id, entity);
+  const recordId = aliases.get(legacyId) ?? legacyId;
+  const exists = (item: { id: string }) => item.id === recordId || item.id === legacyId;
+  if (state.actors.some(exists) || state.items.some(exists) || state.journals.some(exists) || state.handouts.some(exists) || state.encounters.some(exists)) {
     throw new Error(`Imported record already exists: ${recordId}`);
   }
+  const reference = (id: string) => aliases.get(id) ?? id;
+  const optionalReference = (field: string) => {
+    const id = stringFromRecord(entity.data, field);
+    return id && reference(id);
+  };
 
   if (entity.kind === "actor") {
     const actor = createTimestamped("act", {
@@ -727,7 +740,7 @@ export function applyContentImportEntity(state: EngineState, campaign: Campaign,
       campaignId: campaign.id,
       worldId: stringFromRecord(entity.data, "worldId"),
       systemId: stringFromRecord(entity.data, "systemId") ?? campaign.defaultSystemId,
-      actorId: stringFromRecord(entity.data, "actorId"),
+      actorId: optionalReference("actorId"),
       type: stringFromRecord(entity.data, "type") ?? "loot",
       name: entity.name,
       data: recordFromRecord(entity.data, "data") ?? { ...entity.data, provenance: entity.provenance }
@@ -741,12 +754,12 @@ export function applyContentImportEntity(state: EngineState, campaign: Campaign,
       id: recordId,
       campaignId: campaign.id,
       worldId: stringFromRecord(entity.data, "worldId"),
-      parentId: stringFromRecord(entity.data, "parentId"),
+      parentId: optionalReference("parentId"),
       title: entity.name,
       body: stringFromRecord(entity.data, "body") ?? "",
       visibility: visibilityFromRecord(entity.data, "visibility", "gm_only"),
       visibleToUserIds: stringArrayFromRecord(entity.data, "visibleToUserIds"),
-      visibleToActorIds: stringArrayFromRecord(entity.data, "visibleToActorIds"),
+      visibleToActorIds: stringArrayFromRecord(entity.data, "visibleToActorIds").map(reference),
       tags: stringArrayFromRecord(entity.data, "tags").length > 0 ? stringArrayFromRecord(entity.data, "tags") : ["content-import"],
       kind: "entry" as const,
       links: [],
@@ -782,7 +795,7 @@ export function applyContentImportEntity(state: EngineState, campaign: Campaign,
     body: stringFromRecord(entity.data, "body") ?? "",
     visibility: visibilityFromRecord(entity.data, "visibility", "gm_only"),
     visibleToUserIds: stringArrayFromRecord(entity.data, "visibleToUserIds"),
-    visibleToActorIds: stringArrayFromRecord(entity.data, "visibleToActorIds"),
+    visibleToActorIds: stringArrayFromRecord(entity.data, "visibleToActorIds").map(reference),
     assetIds: stringArrayFromRecord(entity.data, "assetIds"),
     tags: stringArrayFromRecord(entity.data, "tags"),
     readByUserIds: [],
@@ -1049,17 +1062,35 @@ export function removeAppliedContentImportRecord(state: EngineState, record: Con
   return record;
 }
 
+const importPrefixes: Record<ContentImportEntityKind, string> = {
+  actor: "act_imp", item: "item_imp", journal: "jnl_imp", handout: "hnd_imp",
+  encounter: "enc_imp", scene: "scn_imp", rollable_table: "tbl_imp"
+};
+
+function legacyContentImportId(campaignId: string, entity: ContentImportEntity): string {
+  return `${importPrefixes[entity.kind]}_${campaignId.replace(/[^a-zA-Z0-9_]/g, "_")}_${entity.id.replace(/[^a-zA-Z0-9_]/g, "_")}`;
+}
+
+// Keep common IDs intact and leave room for prefixes such as "campaign-item:"
+// in references with a 160-character limit. Receipts retain the source ID.
 export function contentImportRecordId(campaignId: string, entity: ContentImportEntity): string {
-  const prefix: Record<ContentImportEntityKind, string> = {
-    actor: "act_imp",
-    item: "item_imp",
-    journal: "jnl_imp",
-    handout: "hnd_imp",
-    encounter: "enc_imp",
-    scene: "scn_imp",
-    rollable_table: "tbl_imp"
-  };
-  return `${prefix[entity.kind]}_${campaignId.replace(/[^a-zA-Z0-9_]/g, "_")}_${entity.id.replace(/[^a-zA-Z0-9_]/g, "_")}`;
+  const legacyId = legacyContentImportId(campaignId, entity);
+  if (legacyId.length <= 128) return legacyId;
+  const digest = createHash("sha256").update(JSON.stringify([campaignId, entity.kind, entity.id])).digest("hex");
+  return `${importPrefixes[entity.kind]}_${digest}`;
+}
+
+/** Resolve forward references only within the selected batch. */
+export function contentImportAliases(campaignId: string, entities: ContentImportEntity[]) {
+  const aliases = new Map<string, string>();
+  for (const entity of entities) {
+    const legacyId = legacyContentImportId(campaignId, entity);
+    const id = contentImportRecordId(campaignId, entity);
+    if (legacyId === id) continue;
+    if (aliases.has(legacyId)) throw new Error("Two imported records share the same reference.");
+    aliases.set(legacyId, id);
+  }
+  return aliases;
 }
 
 export function recordOfStringArrayFromRecord(record: Record<string, unknown>, key: string): Record<string, PermissionName[]> | undefined {

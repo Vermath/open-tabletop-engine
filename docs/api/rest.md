@@ -889,6 +889,8 @@ Content imports use a campaign-local preview separate from campaign archive impo
 
 `POST /api/v1/content-imports/{importId}/apply` creates the selected records and audits `contentImport.applied`. `POST /api/v1/content-imports/{importId}/rollback` checks the complete batch for later edits and outside references before removing unchanged records. `DELETE /api/v1/content-imports/{importId}` deletes unapplied or rolled-back preview state. Every write needs an `Idempotency-Key`. Apply, rollback and deletion also require `expectedUpdatedAt`. Plugins must use the same permission-checked commands. Only use authorized exports and retain their source and license notices. Scraping, authentication bypass and proprietary service payloads are outside these adapters.
 
+Use each `appliedRecords[].id` for follow-up requests and `entityId` to match it to the preview. New imports keep campaign-prefixed IDs up to 128 characters. Longer IDs use a record-type prefix and a SHA-256 digest of the campaign, kind and source ID. The importer resolves references to selected actors and parent journals in the same batch. Existing records keep their IDs. Direct REST routes accept path parameters up to 512 characters and return `414` for longer parameters.
+
 ## D&D inventory, commerce, and typed loot
 
 The strict D&D inventory API stores versioned metadata on normal campaign `Item` records, so actor inventory, party stashes, merchants, and combat loot persist through SQLite and campaign archives without a parallel storage path. Every consequential write requires an `Idempotency-Key` and the current `updatedAt` value for every resource it can change; stale requests return `409` before any mutation.
