@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { makeArchive, type CampaignArchive } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { campaignIdsForArchiveConflicts, findArchiveConflicts } from "./archive-operations.js";
 import { CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE } from "./archive-stream.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -11,6 +12,47 @@ const player = "usr_demo_player";
 const headers = (userId = gm, key = randomUUID() as string) => ({ "x-user-id": userId, "idempotency-key": key });
 
 describe("reviewed campaign imports", () => {
+  it("resolves conflicts on parent-owned rows against existing state", () => {
+    const store = new MemoryStateStore();
+    const archive = makeArchive(store.state, "camp_demo");
+    archive.data.tokens[0]!.sceneId = "incoming-scene";
+    const conflicts = findArchiveConflicts(store.state, archive).filter((row) => row.collection === "tokens");
+    expect(conflicts).toHaveLength(archive.data.tokens.length);
+    expect(campaignIdsForArchiveConflicts(store.state, conflicts)).toEqual(["camp_demo"]);
+  });
+
+  it("keeps named copies private and active without creating foreign user accounts or transferring token control", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    const source = makeArchive(store.state, "camp_demo");
+    const foreign = { ...store.state.users[0]!, id: "usr_other_table", email: "other-table@example.test" };
+    source.data.users.push(foreign);
+    source.data.tokens[0]!.ownerUserIds = [foreign.id, gm];
+    Object.assign(source.data.campaigns[0]!, {
+      visibility: "public", eventSequence: 4521, archivedAt: "2026-01-01T00:00:00.000Z", archivedByUserId: foreign.id,
+    });
+    const request = (options: object) => app.inject({
+      method: "POST", url: route, headers: headers(player), payload: {
+        archive: source, copyName: "Second season", regenerateIds: true, ...options,
+      },
+    });
+    try {
+      const preview = await request({ mode: "dry_run", reviewFor: "reject_conflicts" });
+      expect(preview.statusCode, preview.body.slice(0, 190)).toBe(200);
+      expect(preview.json().counts.users).toBe(0);
+      const applied = await request({ mode: "reject_conflicts", expectedReviewFingerprint: preview.json().review.fingerprint });
+      expect(applied.statusCode, applied.body.slice(0, 190)).toBe(200);
+      expect(store.state.users.some((user) => user.id === foreign.id)).toBe(false);
+      const campaignId = applied.json().importedCampaignIds[0];
+      const copy = store.state.campaigns.find((campaign) => campaign.id === campaignId)!;
+      expect(copy).toMatchObject({ visibility: "private", ownerUserId: player, eventSequence: 0 });
+      expect(copy.archivedAt).toBeUndefined();
+      expect(copy.archivedByUserId).toBeUndefined();
+      const scenes = new Set(store.state.scenes.filter((scene) => scene.campaignId === campaignId).map((scene) => scene.id));
+      expect(store.state.tokens.find((row) => scenes.has(row.sceneId))!.ownerUserIds).toEqual([player]);
+    } finally { await app.close(); }
+  });
+
   it("pins the original source, scope, action, campaign and touched records including nested edits", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });

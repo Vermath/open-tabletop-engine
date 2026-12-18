@@ -10840,7 +10840,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const archive = normalizeArchiveForImport(archiveShape.value, workspace.id);
 
     const importWarnings = archiveImportDependencyWarnings(scope, selectedCollections.value, archive);
-    const selectedArchive = regenerateIds ? archiveWithRegeneratedIds(archiveForImportScope(archive, scope, selectedCollections.value), { userId, organizationId: workspace.id }) : archiveForImportScope(archive, scope, selectedCollections.value);
+    const selected = archiveForImportScope(archive, scope, selectedCollections.value);
+    const selectedArchive = regenerateIds ? archiveWithRegeneratedIds(selected, {
+      userId, organizationId: workspace.id, independent: wrappedPayload && payload.copyName !== undefined,
+    }) : selected;
     const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id, warnings: importWarnings });
     if (!canRestoreTokenFaces(store, userId, scopedArchive)) return forbidden(reply, "Ask a GM to restore private token faces.");
     const conflicts = findArchiveConflicts(store.state, scopedArchive);
@@ -10984,7 +10987,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const archive = normalizeArchiveForImport({ ...archiveShape.value, manifest: { ...archiveShape.value.manifest, assetFileCount: stagedArchive.files?.length ?? 0 }, files: stagedArchive.files }, workspace.id);
 
       const importWarnings = archiveImportDependencyWarnings(scope, selectedCollections.value, archive);
-      const selectedArchive = regenerateIds ? archiveWithRegeneratedIds(archiveForImportScope(archive, scope, selectedCollections.value), { userId, organizationId: workspace.id }) : archiveForImportScope(archive, scope, selectedCollections.value);
+      const selected = archiveForImportScope(archive, scope, selectedCollections.value);
+      const selectedArchive = regenerateIds ? archiveWithRegeneratedIds(selected, {
+        userId, organizationId: workspace.id, independent: request.query.copyName !== undefined,
+      }) : selected;
       const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id, warnings: importWarnings });
       if (!canRestoreTokenFaces(store, userId, scopedArchive)) return forbidden(reply, "Ask a GM to restore private token faces.");
       const conflicts = findArchiveConflicts(store.state, scopedArchive);

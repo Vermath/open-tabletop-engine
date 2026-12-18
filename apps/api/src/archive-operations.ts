@@ -1219,7 +1219,9 @@ export const archiveIdPrefixes: Record<(typeof regeneratableArchiveCollections)[
   fogPresets: "fogp"
 };
 
-export function archiveWithRegeneratedIds(archive: CampaignArchive, options: { userId: string; organizationId: string; authorizedSourceOffers?: ReadonlySet<string> }): CampaignArchive {
+export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
+  userId: string; organizationId: string; authorizedSourceOffers?: ReadonlySet<string>; independent?: boolean;
+}): CampaignArchive {
   const data = clonePlain(archive.data);
   if (options.authorizedSourceOffers) {
     for (const actor of data.actors) {
@@ -1273,9 +1275,23 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: { u
     for (const [index, record] of (data[collection] ?? []).entries()) remappedData[collection][index]!.systemId = record.systemId;
   }
   const copiedCampaignIds = new Set(remappedData.campaigns.map((campaign) => campaign.id));
+  if (options.independent) {
+    // Named copies start as private tables. Importing content from a different
+    // server must never create its user accounts or restore their controls.
+    remappedData.users = [];
+    for (const token of remappedData.tokens) if (token.ownerUserIds?.length) token.ownerUserIds = [options.userId];
+  }
   for (const campaign of remappedData.campaigns) {
     campaign.organizationId = options.organizationId;
     campaign.ownerUserId = options.userId;
+    if (options.independent) {
+      campaign.visibility = "private";
+      campaign.eventSequence = 0;
+      delete campaign.archivedAt;
+      delete campaign.archivedByUserId;
+      delete campaign.restoredAt;
+      delete campaign.restoredByUserId;
+    }
   }
   remappedData.members = remappedData.members.filter((member) => !copiedCampaignIds.has(member.campaignId));
   for (const campaign of remappedData.campaigns) {
@@ -1510,13 +1526,18 @@ export function clonePlain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-export function archiveWithoutConflicts(archive: CampaignArchive, conflicts: Array<{ collection: keyof EngineState; id: string }>): CampaignArchive {
+export function archiveConflictIds(conflicts: Array<{ collection: keyof EngineState; id: string }>) {
   const conflictsByCollection = new Map<keyof EngineState, Set<string>>();
   for (const conflict of conflicts) {
     const ids = conflictsByCollection.get(conflict.collection) ?? new Set<string>();
     ids.add(conflict.id);
     conflictsByCollection.set(conflict.collection, ids);
   }
+  return conflictsByCollection;
+}
+
+export function archiveWithoutConflicts(archive: CampaignArchive, conflicts: Array<{ collection: keyof EngineState; id: string }>): CampaignArchive {
+  const conflictsByCollection = archiveConflictIds(conflicts);
   const data = { ...archive.data };
   for (const collection of Object.keys(data) as Array<keyof EngineState>) {
     const conflictIds = conflictsByCollection.get(collection);
@@ -1667,8 +1688,10 @@ export function findArchiveConflicts(state: EngineState, archive: CampaignArchiv
   for (const collection of Object.keys(archive.data) as Array<keyof EngineState>) {
     const target = state[collection] as Array<{ id: string }>;
     const incoming = archive.data[collection] as Array<{ id: string }>;
+    if (!incoming.length || !target.length) continue;
+    const existing = new Set(target.map((item) => item.id));
     for (const record of incoming) {
-      if (target.some((item) => item.id === record.id)) conflicts.push({ collection, id: record.id });
+      if (existing.has(record.id)) conflicts.push({ collection, id: record.id });
     }
   }
   return conflicts;
@@ -1694,25 +1717,16 @@ export function campaignIdsForArchiveConflicts(
   conflicts: Array<{ collection: keyof EngineState; id: string }>
 ): string[] {
   const campaignIds = new Set<string>();
-  for (const conflict of conflicts) {
-    const records = state[conflict.collection] as unknown as Array<{ id: string; campaignId?: string; sceneId?: string; threadId?: string }>;
-    const record = records.find((item) => item.id === conflict.id);
-    if (!record) continue;
-    if (conflict.collection === "campaigns") {
-      campaignIds.add(conflict.id);
-      continue;
-    }
-    if (typeof record.campaignId === "string") {
-      campaignIds.add(record.campaignId);
-      continue;
-    }
-    if (conflict.collection === "tokens" && record.sceneId) {
-      const campaignId = state.scenes.find((scene) => scene.id === record.sceneId)?.campaignId;
-      if (campaignId) campaignIds.add(campaignId);
-      continue;
-    }
-    if (conflict.collection === "aiToolCalls" && record.threadId) {
-      const campaignId = state.aiThreads.find((thread) => thread.id === record.threadId)?.campaignId;
+  // Read each affected collection once, resolving parent-only IDs from live
+  // rows. Selecting and confirming a full archive both run this check.
+  for (const [collection, ids] of archiveConflictIds(conflicts)) {
+    const records = state[collection] as Array<{ id: string; campaignId?: string; sceneId?: string; threadId?: string }>;
+    const scenes = collection === "tokens" ? new Map(state.scenes.map((row) => [row.id, row.campaignId])) : undefined;
+    const threads = collection === "aiToolCalls" ? new Map(state.aiThreads.map((row) => [row.id, row.campaignId])) : undefined;
+    for (const row of records) {
+      if (!ids.has(row.id)) continue;
+      const campaignId = collection === "campaigns" ? row.id : row.campaignId ??
+        (row.sceneId && scenes?.get(row.sceneId)) ?? (row.threadId && threads?.get(row.threadId));
       if (campaignId) campaignIds.add(campaignId);
     }
   }

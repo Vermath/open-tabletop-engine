@@ -818,7 +818,9 @@ When `OTTE_ASSET_STORAGE=s3` or `minio`, `runtime.s3` reports whether the bucket
 
 Scene layer authoring is split into focused endpoints. Fog reveal uses `token.reveal`; wall and light creation use `scene.update` and return the updated scene for realtime rebroadcast.
 
-`POST /api/v1/import/campaign` accepts either a raw `.ottx` archive or:
+The [archive review guide](archive-review.md) describes independent copies, import previews, stale reviews, recovery and both transport formats.
+
+`POST /api/v1/import/campaign` accepts a raw JSON archive or a wrapped body such as the following.
 
 ```json
 {

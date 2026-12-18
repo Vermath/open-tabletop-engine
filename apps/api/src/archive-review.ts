@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { CampaignArchiveApplyMode, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
 import type { CampaignArchive, EngineState } from "@open-tabletop/core";
+import { archiveConflictIds } from "./archive-operations.js";
 
 type Input = {
   mode: CampaignArchiveApplyMode | "dry_run";
@@ -61,13 +62,7 @@ export function checkArchiveReview(state: EngineState, input: Input) {
     "ottx-review-v1", input.userId, input.organizationId, input.streamDigest ?? jsonDigest(input.source),
     reviewFor ?? mode, scope, input.collections, regenerateIds, options.copyName?.trim(), targets,
   ]));
-  const affected = new Map<keyof EngineState, Set<string>>();
-  for (const { collection, id } of input.conflicts) {
-    const rows = affected.get(collection) ?? new Set();
-    rows.add(id);
-    affected.set(collection, rows);
-  }
-  for (const [collection, ids] of affected) {
+  for (const [collection, ids] of archiveConflictIds(input.conflicts)) {
     const rows = (state[collection] as Array<{ id: string }>).filter((row) => ids.has(row.id));
     rows.sort((a, b) => a.id.localeCompare(b.id));
     hash.update(JSON.stringify(collection));

@@ -114,7 +114,9 @@ curl -H "Authorization: Bearer $OTTE_SESSION_TOKEN" \
   -o campaign.ottx.json
 ```
 
-Archive import supports `0.1.0` and `0.2.0`; current exports are `0.2.0`.
+Archive import supports `0.1.0` and `0.2.0`. Current exports use `0.2.0`.
+
+Use [reviewed campaign import](../api/archive-review.md) to inspect a file, open a private independent copy or apply selected records to the campaign identified by the archive. A portable export can include private table history. Protect the file and keep paired server backups for whole-installation recovery.
 
 ## Restore
 
