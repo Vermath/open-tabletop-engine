@@ -464,6 +464,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const liveTable = snapshotReady && !blankCanvasDemoOpen && !playerPreview.open;
   const librarySeat = snapshotReady && !blankCanvasDemoOpen ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined;
   const deviceSeat = liveTable ? librarySeat : undefined;
+  const campaignEditor = deviceSeat?.permissions.includes("campaign.update") ? deviceSeat : undefined;
   const handouts = useMemo(() => handoutsForSeat(snapshot, librarySeat), [snapshot.handouts, snapshot.actors, librarySeat]);
   const setHandouts = (update: HandoutLibraryUpdate) => setSnapshot((current) => updateHandoutsForSeat(current, librarySeat, sessionTransportEpoch, update));
   const { sceneEditDirty, clearSceneDeleteConfirm, renderSceneEditor } = useSceneEditor({
@@ -1549,6 +1550,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }, [canManageArchives, canManageCampaignSettings, canManagePeople, canManageScenes, manageCategory, snapshot.session?.serverAdmin, snapshot.session?.user.id]);
 
   const { renderCampaignSettings } = useCampaignSettings({
+    seat: campaignEditor,
     openEncounter: openSavedEncounter, demoAssets: blankCanvasDemoOpen ? blankCanvasAssetUrlsRef.current : undefined,
     selectedCampaign, sceneId, snapshotRef, setSnapshot, realtimeSelectionRef, runSharedMutation,
     refresh, selectWorkspaceContext, setWorkspaceMode, selectInspectorTab, setStatus: blankCanvasDemoOpen ? setQuietStatus : setStatus
@@ -3967,10 +3969,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 )}
                 {selectedCampaign && hasPermission("campaign.update") && (
                   <LazyDndCustomContentPanel
-                    key={`dnd-custom-content:${campaignId}:${currentUserId}`}
+                    key={JSON.stringify([campaignId, currentUserId, campaignEditor?.id, campaignEditor?.role, campaignEditor?.createdAt])}
+                    seat={campaignEditor}
                     campaignId={campaignId}
                     campaignUpdatedAt={selectedCampaign.updatedAt}
                     onMutation={({ item, deletedItemId, campaignUpdatedAt }) => {
+                      if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
                       setSnapshot((current) => ({
                         ...current,
                         campaigns: campaignUpdatedAt

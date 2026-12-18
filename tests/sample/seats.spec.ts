@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { selectInspectorPanel } from "../e2e/inspector-navigation.js";
-import { expectEmberTable } from "../e2e/table-seats.js";
+import { expectEmberTable, watchForSentText } from "../e2e/table-seats.js";
 
 test("two fresh profiles share only the disposable sample game", async ({ page: gm, browser, baseURL }, info) => {
   test.setTimeout(60_000);
@@ -88,7 +88,7 @@ test("two fresh profiles share only the disposable sample game", async ({ page: 
 test("a player's messages follow them to a second browser but private notes and drafts stay on the first", async ({ page, browser, baseURL }) => {
   const marker = "private-" + crypto.randomUUID();
   const published = "I took the brass key " + crypto.randomUUID().slice(0, 8);
-  const sent: string[] = [];
+  const sent = watchForSentText(page, marker);
   const other = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } });
   const notes = async (seat: Page) => {
     await selectInspectorPanel(seat, "Journal");
@@ -105,12 +105,6 @@ test("a player's messages follow them to a second browser but private notes and 
     await selectInspectorPanel(seat, "Chat");
   };
   try {
-    page.on("request", request => {
-      if (request.url().includes(marker) || request.postData()?.includes(marker)) sent.push(request.method());
-    });
-    page.on("websocket", socket => socket.on("framesent", frame => {
-      if (frame.payload.includes(marker)) sent.push("WebSocket");
-    }));
     await join(page);
     await page.getByRole("textbox", { name: "Chat message", exact: true }).fill(published);
     await page.getByRole("button", { name: "Send chat command", exact: true }).click();
