@@ -60,13 +60,16 @@ test("a GM draws a room, cuts a working door, edits shared corners and previews 
   await page.locator(".scene-tab").filter({ hasText: before.name }).click();
   const show = page.getByRole("button", { name: "Show scene", exact: true });
   if (await show.isVisible()) await show.click();
+  const board = page.getByRole("group", { name: before.name + " interactive battle map" });
+  await expect(board).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => board.locator("img.scene-map").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   const open = page.getByRole("button", { name: "Walls & lights", exact: true });
   await open.click();
   const editor = page.getByRole("dialog", { name: "Walls and lights" });
   const surface = editor.getByRole("application", { name: "Map drawing surface" });
   const save = editor.getByRole("button", { name: "Save map edits" });
   const tool = (name: string) => editor.getByRole("button", { name, exact: true }).click();
-  await expect(surface).toBeVisible();
+  await expect(surface).toBeVisible({ timeout: 15_000 });
   await expect(save).toBeDisabled();
   await tool("Room");
   await drag(page, surface, [115, 112], [616, 467]);

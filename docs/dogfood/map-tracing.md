@@ -20,6 +20,8 @@ If another editor changes the scene, choose **Review latest**. Check their addit
 
 ## What works well
 
+After applying a trace, open [Walls & lights](walls-and-lights.md) to join corners, adjust ranges, insert windows and check sight without moving a token.
+
 - Repeated thin square-grid lines, straight horizontal or vertical masonry with contrasting edges, and isolated colored lights work best. Curves, diagonals, heavy texture and labels need more manual work. A decorative glow can look like a light and a passage can resemble a door. Check every inclusion before sharing.
 - Tracing uses a bounded working copy with at most 1,920,000 pixels and 1,800 pixels on the longest side. Original pixels and scene dimensions stay intact. Animated maps, SVG files and external image links are ineligible.
 - Suggested light radii start at about two and a half cells. The browser estimates scale from printed lines, a calibrated square grid or the image dimensions. You can adjust each radius.

@@ -13,7 +13,7 @@ Keep **Save a private room key with GM pins** checked to create one editable GM 
 
 On a keyed map, **Place missing party** prefers the entrance pin and leaves existing tokens in place. Check each player’s token vision before activating. The new map uses dynamic lighting and the paving marks individual squares. Enable the grid overlay in scene settings if you prefer a stronger outline.
 
-Double-click a door handle to open or close the passage. A closed door blocks sight and movement. Choose **Layers → Wall & light handles** to edit the geometry. On illustrated maps with 24 or more walls and lights, editing handles start hidden so you can see the floor plan. Doors and windows remain usable. The toggle affects only your view.
+Double-click a door handle to open or close the passage. A closed door blocks sight and movement. Choose [Walls & lights](walls-and-lights.md) to edit the geometry and test sight. On illustrated maps, editing handles start hidden during play and on dense maps in Prep. Doors and windows remain usable. Choose **Layers → Wall & light handles** to show every handle in your view.
 
 Decoration, including water and stone caskets, is part of the background. Add difficult terrain or extra barriers if your encounter calls for them.
 

@@ -1,6 +1,6 @@
 import type { MapAsset, Scene, Token } from "@open-tabletop/core";
 import { BrickWall } from "lucide-react";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getSessionTransportEpoch } from "../api.js";
 import { TraceMapControl } from "../map-trace/control.js";
@@ -38,6 +38,9 @@ export function useSceneGeometry(options: Options) {
   const { scene, asset, userId, tokens, canEdit, local, disabled, selected, clearSelection, setStatus, applySceneToSnapshot } = options;
   const scope = [userId, scene?.campaignId, scene?.id, getSessionTransportEpoch()].join(":");
   const [session, setSession] = useState<{ scope: string; launcher?: HTMLElement; selection?: Selection }>();
+  useEffect(() => {
+    if (session && (!canEdit || session.scope !== scope)) setSession(undefined);
+  }, [canEdit, scope, session]);
   const view = scope + (options.live ? ":live" : ":prep");
   const [preference, setPreference] = useState<{ view: string; shown: boolean }>();
   const previous = useRef<{ scope: string; before: Geometry; after: Geometry } | undefined>(undefined);
