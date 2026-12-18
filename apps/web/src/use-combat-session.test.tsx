@@ -38,29 +38,32 @@ function sessionFixture(starting = false) {
     reconcileStaleWriteConflict: vi.fn(() => true)
   };
   const selectSingleToken = vi.fn();
+  const showCombatTracker = vi.fn();
   let session!: ReturnType<typeof useCombatSession>;
   function Probe() {
     const requests = useWorkspaceRequests(realtimeSelectionRef, snapshotRef, refresh);
     session = useCombatSession({
       activeCombat: snapshot.combats[0], selectedScene, snapshotRef, setSnapshot: vi.fn(),
       realtimeSelectionRef, requests, records, refresh, invalidateInFlightRefreshes: vi.fn(),
-      hasPermission: () => true, selectInspectorTab: vi.fn(), selectSingleToken,
+      hasPermission: () => true, showCombatTracker, selectSingleToken,
       setLastDndRulesUndo: vi.fn(), setStatus: vi.fn(), reportError: vi.fn()
     });
     return null;
   }
   renderToStaticMarkup(<Probe />);
-  return { session, combat, realtimeSelectionRef, records, selectSingleToken, refresh };
+  return { session, combat, realtimeSelectionRef, records, selectSingleToken, showCombatTracker, refresh };
 }
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("combat session commands", () => {
   it("keeps reviewed ordering, individual surprise and the encounter reference in a single start request", async () => {
-    const { session, combat, refresh } = sessionFixture(true);
+    const { session, combat, refresh, showCombatTracker } = sessionFixture(true);
     const post = vi.spyOn(api, "apiPost").mockResolvedValue({ combat, rolls: [], chatMessages: [] });
     session.openEncounterCombatSetup("ambush");
+    expect(showCombatTracker).not.toHaveBeenCalled();
     await session.startCombat(setup);
+    expect(showCombatTracker).toHaveBeenCalledOnce();
     expect(post).toHaveBeenCalledExactlyOnceWith(`/api/v1/campaigns/${combat.campaignId}/combats/start`, expect.objectContaining({
       expectedUpdatedAt: timestamp,
       encounterId: "ambush",
@@ -71,6 +74,17 @@ describe("combat session commands", () => {
       ]
     }), { idempotencyKey: setup.idempotencyKey });
     expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the new workspace alone if a start response arrives after changing maps", async () => {
+    const { session, combat, realtimeSelectionRef, showCombatTracker, selectSingleToken } = sessionFixture(true);
+    vi.spyOn(api, "apiPost").mockImplementationOnce(async () => {
+      realtimeSelectionRef.current.sceneId = "other";
+      return { combat, rolls: [], chatMessages: [] };
+    });
+    await session.startCombat(setup);
+    expect(showCombatTracker).not.toHaveBeenCalled();
+    expect(selectSingleToken).not.toHaveBeenCalled();
   });
 
   it("refuses to start if the scene changes during review", async () => {

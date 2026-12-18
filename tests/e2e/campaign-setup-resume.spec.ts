@@ -241,7 +241,8 @@ test("a new GM can replay a lost Ember Vault creation response and open the play
     await expect(page.getByRole("button", { name: new RegExp(`^${name}, initiative`) })).toBeVisible();
   }
   await expect(board.locator(".token-image")).toHaveCount(5);
-  await selectInspectorPanel(page, "Combat");
+  await expect(page.getByRole("button", { name: "Live Table", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("tab", { name: "Combat", exact: true })).toHaveAttribute("aria-selected", "true");
   const order = page.getByRole("list", { name: "Initiative order" });
   const faces = order.locator(".party-avatar img");
   await expect(faces).toHaveCount(5);
