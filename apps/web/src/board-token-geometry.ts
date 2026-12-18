@@ -173,6 +173,16 @@ export function tokenFrameChanged(before: TokenFrame, after: TokenFrame): boolea
   return before.x !== after.x || before.y !== after.y || before.width !== after.width || before.height !== after.height;
 }
 
+/** A new revision may change a portrait, but never rebase an absolute move onto another position or size. */
+export function checkTokenFrame(before: Token, current: Token | undefined): Token {
+  // A newly pasted token has no server revision or permanent creation timestamp yet.
+  if (!current || current.id !== before.id || current.sceneId !== before.sceneId ||
+      (before.updatedAt !== "" && before.createdAt !== current.createdAt) || tokenFrameChanged(before, current)) {
+    throw new Error("A token changed. Review the board and start a new move or resize.");
+  }
+  return current;
+}
+
 export function snapSceneAxisToGrid(value: number, sceneSize: number, gridSize: number, origin = 0): number {
   return snapScenePointToGrid({ width: sceneSize, height: 1, gridSize, gridType: "square", gridOrigin: { x: origin, y: 0 } }, { x: value, y: 0 }).x;
 }

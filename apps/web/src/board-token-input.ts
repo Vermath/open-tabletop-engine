@@ -3,7 +3,7 @@ import type { ComponentProps, RefObject } from "react";
 import type { SceneCanvas } from "./scene-canvas.js";
 import type { createTokenPointer } from "./board-token-motion.js";
 import {
-  boundedDelta, boundedTokenCoordinates, finishedTokenDragChanges, keyboardTokenPositions, movementLimits,
+  boundedDelta, boundedTokenCoordinates, checkTokenFrame, finishedTokenDragChanges, keyboardTokenPositions, movementLimits,
   tokenFrame, tokenFrameChanged, tokenResizeFrameFromPoint, type TokenFrame, type TokenFrameOverrides,
   type TokenGridScene, type TokenMovePersistenceChange, type TokenResizeHandle,
 } from "./board-token-geometry.js";
@@ -36,6 +36,7 @@ interface TokenInput {
   setTokenFrameOverrides(update: (overrides: TokenFrameOverrides) => TokenFrameOverrides): void;
   setKeyboardStatus(message: string): void;
   currentKeyboardToken(): Token | undefined;
+  currentRetryToken(id: string): Token | undefined;
   setKeyboardCursor(point: VisionPoint | ((current: VisionPoint) => VisionPoint)): void;
   boardPoint(x: number, y: number, options?: { clamp?: boolean }): VisionPoint | undefined;
   runAction(label: string, action: () => Promise<void>): void;
@@ -67,14 +68,24 @@ export function tokenInteractions(input: TokenInput) {
     return true;
   }
 
-  function saveFrames(label: string, frames: TokenFrameOverrides, persist: () => Promise<unknown>, keyboard?: KeyboardNudge & { success: string }) {
+  function saveFrames(label: string, sources: Token[], frames: TokenFrameOverrides, persist: () => Promise<unknown>, keyboard?: KeyboardNudge & { success: string }) {
+    let retry = false;
+    let restoredCursor: VisionPoint | undefined;
     void input.runAction(label, async () => {
+      // Retry runs this same closure. Validate the entire group before displaying
+      // any of its saved destinations or replacing a later gesture.
+      if (retry) {
+        for (const token of sources) checkTokenFrame(token, input.currentRetryToken(token.id));
+      }
+      retry = true;
       if (keyboard) {
         keyboardMovePendingRef.current = true;
         setKeyboardStatus(label);
         const frame = frames[keyboard.token.id];
-        input.keyboardMoveFrameRef.current = frame && input.currentKeyboardToken()?.id === keyboard.token.id
-          ? { frame, zoom: props.zoom } : undefined;
+        const selected = input.currentKeyboardToken()?.id === keyboard.token.id;
+        input.keyboardMoveFrameRef.current = frame && selected ? { frame, zoom: props.zoom } : undefined;
+        const previous = restoredCursor;
+        if (selected && previous) input.setKeyboardCursor((current) => current === previous ? keyboard.target : current);
       }
       setTokenFrameOverrides((overrides) => ({ ...overrides, ...frames }));
       try {
@@ -93,7 +104,9 @@ export function tokenInteractions(input: TokenInput) {
           const selected = input.currentKeyboardToken();
           if (selected?.id === keyboard.token.id && selected.sceneId === keyboard.token.sceneId) {
             // A later gesture can land on the same coordinates with its own cursor.
-            input.setKeyboardCursor((current) => current === keyboard.target ? tokenCenter(selected) : current);
+            const centre = tokenCenter(selected);
+            restoredCursor = centre;
+            input.setKeyboardCursor((current) => current === keyboard.target ? centre : current);
           }
           setKeyboardStatus(`${label} failed: ${errorMessage(error)}. Use Retry to try again.`);
         }
@@ -110,7 +123,8 @@ export function tokenInteractions(input: TokenInput) {
     const name = count === 1 ? changes[0]!.token.name : `${count} selected tokens`;
     const frames = Object.fromEntries(changes.map(({ token, position }) => [token.id, { ...renderedTokenFrame(token), ...position }]));
     const success = count === 1 ? `${name} moved` : `${count} tokens moved`;
-    saveFrames(`Move ${name}${keyboard ? " with keyboard" : ""}`, frames, () => props.onTokenMovePersist(changes), keyboard && { ...keyboard, success });
+    saveFrames(`Move ${name}${keyboard ? " with keyboard" : ""}`, changes.map(({ token }) => token), frames,
+      () => props.onTokenMovePersist(changes), keyboard && { ...keyboard, success });
   }
 
   function nudgeToken(token: Token, delta: VisionPoint) {
@@ -240,7 +254,7 @@ export function tokenInteractions(input: TokenInput) {
     props.onSelect(token.id, current.selectionOptions);
     const before = tokenFrame(token), after = current.frame;
     if (!tokenFrameChanged(before, after)) return;
-    saveFrames(`Resize ${token.name}`, { [token.id]: after }, async () => {
+    saveFrames(`Resize ${token.name}`, [token], { [token.id]: after }, async () => {
       await props.onTokenResizePersist(token, after);
       props.onTokenResizeCommit([{ tokenId: token.id, before, after }]);
     });

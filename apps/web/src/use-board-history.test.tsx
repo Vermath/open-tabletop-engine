@@ -98,6 +98,52 @@ describe("board history and synchronization", () => {
     expect(history.shortcuts(true).undoCount).toBe(1);
   });
 
+  it("does not borrow a later revision for a stale move batch or resize", async () => {
+    const { history, sync, tokens, snapshotRef } = tabletop();
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ tokens });
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValue(tokens[1]);
+    const second = tokens[1]!;
+    const newer = { ...second, updatedAt: "2026-07-17T12:00:01.000Z" };
+    const changes = tokens.map((token) => ({ token, position: { x: 125, y: 75 } }));
+    for (const current of [{ ...newer, x: 100 }, { ...newer, height: 90 }, { ...newer, createdAt: newer.updatedAt }]) {
+      snapshotRef.current.tokens = [tokens[0]!, current];
+      await expect(history.persistSceneCanvasTokenMove(changes)).rejects.toThrow("A token changed");
+      await expect(sync.persistSceneCanvasTokenResize(second, { x: 0, y: 0, width: 80, height: 80 })).rejects.toThrow("A token changed");
+    }
+    expect(post).not.toHaveBeenCalled();
+    expect(patch).not.toHaveBeenCalled();
+    expect(history.shortcuts(true).undoCount).toBe(0);
+  });
+
+  it("accepts an art-only revision and the server timestamp of a newly pasted token", async () => {
+    const { history, sync, tokens, snapshotRef } = tabletop();
+    const updatedAt = "2026-07-17T12:00:01.000Z";
+    const source = tokens[0]!;
+    const latest = { ...source, imageAssetId: "moon", updatedAt };
+    snapshotRef.current.tokens = [latest];
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ tokens: [{ ...latest, x: 75 }] });
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValue({ ...latest, width: 90 });
+    await history.persistSceneCanvasTokenMove([{ token: source, position: { x: 75, y: 0 } }]);
+    expect(post.mock.calls[0]?.[1]).toMatchObject({ changes: [{ tokenId: source.id, expectedUpdatedAt: updatedAt }] });
+    await sync.persistSceneCanvasTokenResize({ ...source, updatedAt: "", createdAt: "local" }, { x: 0, y: 0, width: 90, height: 50 });
+    expect(patch.mock.calls[0]?.[1]).toMatchObject({ expectedUpdatedAt: updatedAt });
+  });
+
+  it.each(["move", "resize"] as const)("rejects a %s receipt superseded by another position before recording undo", async (kind) => {
+    const { history, sync, tokens, snapshotRef } = tabletop();
+    const token = tokens[0]!;
+    const destination = { x: 50, y: 0, width: kind === "resize" ? 80 : 50, height: 50 };
+    const receipt = { ...token, ...destination, updatedAt: "2026-07-17T12:00:01.000Z" };
+    vi.spyOn(api, "apiPost").mockResolvedValue({ tokens: [receipt] });
+    vi.spyOn(api, "apiPatch").mockResolvedValue(receipt);
+    const pending = kind === "move"
+      ? history.persistSceneCanvasTokenMove([{ token, position: { x: destination.x, y: destination.y } }])
+      : sync.persistSceneCanvasTokenResize(token, destination);
+    snapshotRef.current.tokens = [{ ...receipt, x: 150, updatedAt: "2026-07-17T12:00:02.000Z" }];
+    await expect(pending).rejects.toThrow("A token changed");
+    expect(history.shortcuts(true).undoCount).toBe(0);
+  });
+
   it("reconciles failed writes without dropping later commands and skips canceled queued work", async () => {
     const { sync, requests, tokens, refresh, scene, setStatus } = tabletop();
     const remove = vi.spyOn(api, "apiDelete").mockRejectedValueOnce(new Error("Blocked")).mockResolvedValue(undefined);

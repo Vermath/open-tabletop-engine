@@ -5,7 +5,7 @@ import { useRef, type RefObject } from "react";
 import { apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
 import type { BoardHistoryAction, BoardHistoryDirection, ReviewedMove, UndoBoardMove } from "./board-history.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
-import type { TokenFrame, TokenMovePersistenceChange } from "./scene-canvas.js";
+import { checkTokenFrame, type TokenFrame, type TokenMovePersistenceChange } from "./board-token-geometry.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
@@ -40,6 +40,13 @@ export function useBoardSync(options: BoardSyncOptions) {
   const moving = useRef(new Map<string, Promise<unknown>>());
   const changingFace = useRef(new Map<string, Promise<unknown>>());
 
+  // A newer move can reach the table over the socket before our HTTP receipt.
+  // In that case roll back the preview and keep its obsolete origin out of undo.
+  function checkConfirmation(confirmed: Token) {
+    const current = latestAuthoritativeToken(confirmed.id);
+    if (current && current.updatedAt > confirmed.updatedAt) checkTokenFrame(confirmed, current);
+  }
+
   async function move(changes: TokenMovePersistenceChange[], recordTokenMoveAction: (changes: TokenMovePersistenceChange[], reviewed?: ReviewedMove) => UndoBoardMove | undefined) {
     if (changes.length === 0) return;
     if (blankCanvasDemoOpen) {
@@ -69,7 +76,7 @@ export function useBoardSync(options: BoardSyncOptions) {
       expectedSceneUpdatedAt: scene.updatedAt,
       ...review,
       changes: changes.map(({ token, position }) => {
-        const latest = review ? token : latestAuthoritativeToken(token.id, token)!;
+        const latest = review ? token : checkTokenFrame(token, latestAuthoritativeToken(token.id));
         return { tokenId: latest.id, ...position, expectedUpdatedAt: latest.updatedAt };
       }).sort((left, right) => left.tokenId.localeCompare(right.tokenId))
     };
@@ -77,7 +84,9 @@ export function useBoardSync(options: BoardSyncOptions) {
     for (const { token } of changes) moving.current.set(token.id, pending);
     try {
       const confirmed = await pending;
-      if (confirmed) return recordTokenMoveAction(changes, review ? { sceneId, plan: review.movementPlan, next: confirmed.undo } : undefined);
+      if (!confirmed) return;
+      if (!review) confirmed.tokens.forEach(checkConfirmation);
+      return recordTokenMoveAction(changes, review ? { sceneId, plan: review.movementPlan, next: confirmed.undo } : undefined);
     } finally {
       for (const { token } of changes) if (moving.current.get(token.id) === pending) moving.current.delete(token.id);
     }
@@ -117,11 +126,14 @@ export function useBoardSync(options: BoardSyncOptions) {
     await runWorkspaceBoundAction(
       async (request) => {
         if (!latestAuthoritativeToken(token.id, token)?.updatedAt) await boardSyncQueueRef.current;
-        const latest = latestAuthoritativeToken(token.id, token)!;
+        const latest = checkTokenFrame(token, latestAuthoritativeToken(token.id));
         const payload = { ...frame, expectedUpdatedAt: latest.updatedAt };
         return apiPatch<Token>(`/api/v1/tokens/${token.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:resize:${token.id}`, latest.updatedAt, payload) });
       },
-      (updated) => applyTokensToSnapshot([updated])
+      (updated) => {
+        applyTokensToSnapshot([updated]);
+        checkConfirmation(updated);
+      }
     );
   }
 
