@@ -19,8 +19,8 @@ pnpm table
 
 The default table folder is `.opentabletop/table` in your home directory. For a separate profile, choose an empty folder or one created by this command outside the application checkout. Use the same absolute path each time. The launcher rejects profiles inside `apps/web/.table-dist` and `apps/web/public` because a web build can erase or publish their contents.
 
-- On macOS or Linux, run `pnpm table --data-dir "/absolute/path/to/table"`.
-- On Windows, include the drive letter, as in `pnpm table --data-dir "D:\Games\My table"`. A path like `\Games\My table` changes meaning when you switch drives, so the launcher rejects it.
+- On macOS or Linux, run `pnpm table --data-dir "$HOME/Games/My table"`.
+- In Windows PowerShell, run `pnpm table --data-dir "$HOME\Games\My table"`. PowerShell expands `$HOME` to include the drive letter. A path that starts with a single backslash changes meaning when you switch drives, so the launcher rejects it.
 
 Keep the table folder and your browser profile private. Use different browser profiles for simultaneous accounts and local servers. The same loopback HTTP cookie settings as local Compose allow WebKit to sign in. Cookies are scoped to the host and can cross ports. Keep this launch mode on your own computer. Use HTTPS and Secure cookies for hosted deployments.
 
