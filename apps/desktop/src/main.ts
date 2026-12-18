@@ -73,7 +73,6 @@ async function main(): Promise<void> {
   webOptions.apiBaseUrl = apiRuntime.url;
   registerIpcHandlers();
   mainWindow = createMainWindow();
-  mainWindow.once("ready-to-show", () => mainWindow?.show());
   await mainWindow.loadURL(webRuntime.url);
 }
 
@@ -90,6 +89,9 @@ function createMainWindow(): BrowserWindow {
       sandbox: true,
       preload: join(desktopDir, "preload.js")
     }
+  });
+  window.once("ready-to-show", () => {
+    if (mainWindow === window && !shutdownStarted) window.show();
   });
   window.on("closed", () => {
     if (mainWindow === window) mainWindow = undefined;

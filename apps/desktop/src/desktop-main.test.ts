@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve, sep } from "node:path";
@@ -20,7 +21,8 @@ const startup = vi.hoisted(() => ({
   closeWeb: vi.fn(),
   loadURL: vi.fn(),
   exit: vi.fn(),
-  createWindow: vi.fn(),
+  onApp: vi.fn<(name: string, listener: () => void) => void>(),
+  createWindow: vi.fn<(window: EventEmitter & { show(): void }) => void>(),
 }));
 
 vi.mock("electron", () => ({
@@ -29,17 +31,15 @@ vi.mock("electron", () => ({
     whenReady: async () => undefined,
     getPath: () => startup.profile,
     isPackaged: false,
-    on: vi.fn(),
+    on: startup.onApp,
     exit: startup.exit,
     quit: startup.quit,
   },
   dialog: { showMessageBox: startup.showMessageBox },
-  BrowserWindow: class {
+  BrowserWindow: class extends EventEmitter {
     webContents = { setWindowOpenHandler: vi.fn(), on: vi.fn() };
-    constructor() { startup.createWindow(); startup.events.push("window"); }
-    on() {}
-    once() {}
-    show() {}
+    constructor() { super(); startup.createWindow(this); startup.events.push("window"); }
+    show = vi.fn();
     loadURL = startup.loadURL;
   },
   ipcMain: { handle: vi.fn() },
@@ -113,6 +113,28 @@ describe("desktop runtime startup", () => {
     expect(startup.apiEnv!.OTTE_CORS_ALLOWED_ORIGINS).not.toContain(startup.apiUrl);
     expect(startup.events).toEqual(["web", "api", "window", "load"]);
     expect(startup.exit).not.toHaveBeenCalled();
+  });
+
+  it("shows the replacement window when macOS activates the running host after its last window closes", async () => {
+    await import("./main.js");
+    await vi.waitFor(() => expect(startup.loadURL).toHaveBeenCalledOnce());
+    const activate = startup.onApp.mock.calls.find(([name]) => name === "activate")![1];
+    const first = startup.createWindow.mock.calls[0]![0];
+    first.emit("ready-to-show");
+    expect(first.show).toHaveBeenCalledOnce();
+    first.emit("closed");
+    activate();
+    activate();
+
+    expect(startup.createWindow).toHaveBeenCalledTimes(2);
+    expect(startup.loadURL.mock.calls).toEqual([[startup.webUrl], [startup.webUrl]]);
+    expect(startup.onWebBind).toHaveBeenCalledOnce();
+    expect(startup.startApi).toHaveBeenCalledOnce();
+    const reopened = startup.createWindow.mock.calls[1]![0];
+    expect(reopened.show).not.toHaveBeenCalled();
+    reopened.emit("ready-to-show");
+    expect(reopened.show).toHaveBeenCalledOnce();
+    expect(first.show).toHaveBeenCalledOnce();
   });
 
   it("remembers the exact web origin when the same profile starts again", async () => {
