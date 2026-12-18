@@ -9,7 +9,7 @@ import { DeferredPanel } from "./deferred-panels.js";
 import { clampFloatingPanel, useMovablePanel } from "./movable-panel.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { devicePreferenceKeyForSeat } from "./table-seat.js";
-import type { Playback } from "./audio-workspace.js";
+import { audioTrackNameFromFile, type Playback } from "./audio-workspace.js";
 import type { useSoundboard } from "./use-soundboard.js";
 import "./audio-soundboard.css";
 
