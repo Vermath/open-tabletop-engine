@@ -1,3 +1,4 @@
+import { usePaletteTarget } from "./palette-launch.js";
 import { ChartColumn } from "lucide-react";
 import { lazy, useState } from "react";
 import { createPortal } from "react-dom";
@@ -6,8 +7,9 @@ import "./dice-odds-launcher.css";
 
 const DiceOddsDialog = lazy(() => import("./dice-odds-dialog.js"));
 
-export function DiceOddsLauncher(props: { formula: string; onApply(formula: string): void }) {
+export function DiceOddsLauncher(props: { formula: string; onApply(formula: string): void; onReveal?(): void }) {
   const [open, setOpen] = useState(false);
+  usePaletteTarget("odds", true, () => { props.onReveal?.(); setOpen(true); });
   return <>
     <button className="dice-odds-launcher" type="button" aria-haspopup="dialog" aria-label="Explore dice odds"
       title="Explore dice odds without rolling" onClick={() => setOpen(true)}>

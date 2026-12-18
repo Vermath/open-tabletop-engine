@@ -1,3 +1,4 @@
+import { usePaletteTarget } from "./palette-launch.js";
 import type { JournalLinkTargetOption, JournalDraft, JournalCreateOptions } from "./journal-commands.js";
 export { journalDraftPayload, journalUpdateIdempotencyKey, updateJournalEntry, deleteJournalEntry, type JournalLinkTargetOption, type JournalDraft, type JournalCreateOptions } from "./journal-commands.js";
 import { EmptyState } from "./workspace-states.js";
@@ -132,6 +133,7 @@ export function JournalPanel(props: JournalPanelProps) {
   const seat = props.notebook && props.members.find((row) => row.active && row.campaignId === props.campaignId
     && row.userId === props.currentUserId && row.user.id === props.currentUserId
     && row.permissions.includes("campaign.read") && row.permissions.includes("journal.read"));
+  usePaletteTarget("my-notes", Boolean(seat && props.notebook && props.onOpenJournal), () => setOpenSession(props.notebook?.session));
   const publicCount = props.journals.filter((journal) => journal.visibility === "public").length;
   const gmOnlyCount = props.journals.filter((journal) => journal.visibility === "gm_only").length;
   const folderCount = props.journals.filter((journal) => (journal.kind ?? "entry") === "folder").length;

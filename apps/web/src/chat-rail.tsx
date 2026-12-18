@@ -302,7 +302,8 @@ function CampaignChatRail(props: ChatRailProps) {
         </div>
         <div className="dice-formula-guidance">
           <p role="status" aria-live="polite">{diceFormulaRangeLabel(props.diceFormula)}</p>
-          {!props.docked && !trayHidden && <DiceOddsLauncher key={JSON.stringify([props.campaignId, props.currentUserId])} formula={props.diceFormula} onApply={props.setDiceFormula} />}
+          {!props.docked && <DiceOddsLauncher key={JSON.stringify([props.campaignId, props.currentUserId])}
+            formula={props.diceFormula} onApply={props.setDiceFormula} onReveal={() => { setTablesOpen(false); setDiceHidden(false); }} />}
           <details>
             <summary>Dice notation</summary>
             <p><code>6d10&gt;=8</code> counts kept dice showing 8 or higher. <code>3d6&lt;=2</code> counts 2 or lower. <code>4dF</code> rolls four Fate dice (−1, 0, +1).</p>
