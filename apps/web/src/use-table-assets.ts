@@ -44,7 +44,7 @@ export function useTableAssets(options: TableAssetOptions) {
     setSceneId, setStatus, setCanvasAssetId, sceneMapPreparation
   } = options;
   const { beginAppendMutation, completeAppendMutation, runWorkspaceBoundAction,
-    workspaceBoundRequestIsCurrent, currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent } = requests;
+    workspaceBoundRequestIsCurrent } = requests;
   const [assetSearch, setAssetSearch] = useState("");
   const [assetStatus, setAssetStatus] = useState("No asset action this session");
   const [failedAssetUpload, setFailedAssetUpload] = useState<FailedAssetUpload | undefined>();
@@ -71,29 +71,35 @@ export function useTableAssets(options: TableAssetOptions) {
 
   async function uploadMap(file: File) {
     if (!selectedScene) throw new Error("Select a scene before uploading a map.");
-    if (blankCanvasDemoOpen) { await uploadAssetToLibrary(file, true); return; }
-    const targetSceneId = selectedScene.id;
-    const latestScene = currentSceneForMutation(selectedScene);
-    const targetSceneName = latestScene.name;
-    const uploadScope = `asset-map:${targetSceneId}`;
-    const uploadAttempt = beginAppendMutation(uploadScope, { campaignId, sceneId: targetSceneId, name: file.name, size: file.size, type: file.type, lastModified: file.lastModified });
-    setStatus(`Uploading ${file.name} to ${targetSceneName}...`);
-    await runWorkspaceBoundAction(
-      (request) => uploadPreparedSceneMap({ scene: latestScene, tokens: snapshotRef.current.tokens, file, canCreateScene: hasPermission("scene.create"), signal: request.controller.signal, idempotencyKey: uploadAttempt.idempotencyKey, review: sceneMapPreparation.review }),
-      async (result, request) => {
-        completeAppendMutation(uploadScope, uploadAttempt);
-        if (result.scene) {
-          if (result.scene.id !== targetSceneId) setSceneId(result.scene.id);
-          finishSceneBackgroundChange(result.scene, file.name, { selected: true });
-        } else setStatus(`${file.name} saved to the library. The scene is unchanged.`);
-        await refresh(request.campaignId, result.scene?.id ?? targetSceneId, { syncStatus: false });
+    setStatus(`Uploading ${file.name} to ${selectedScene.name}...`);
+    await uploadAssetToLibrary(file, true, { folder: "maps", tags: "map" });
+  }
+
+  // Create one object URL, retain it only while the originating demo is active.
+  async function prepareLocalAsset(file: File, folder: string, tags: string[], signal: AbortSignal): Promise<MapAsset> {
+    const mimeType = assetFileType(file);
+    const url = URL.createObjectURL(file);
+    try {
+      const asset = createBlankCanvasDemoAsset({
+        id: nextBlankCanvasDemoId("asset_demo"), name: file.name, url, mimeType, sizeBytes: file.size,
+        folder: folder.trim() || undefined, tags
+      });
+      if (mimeType.startsWith("video/")) asset.video = await readLocalMapVideo(url);
+      else if (mimeType.startsWith("image/")) {
+        asset.image = await readSceneMapDimensions(asset);
+        if (!asset.image) throw new Error("This image could not be opened. Choose another file.");
       }
-    );
+      signal.throwIfAborted();
+      localUrls.add(url);
+      return asset;
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      throw error;
+    }
   }
 
   async function uploadSelectedTokenImage(file: File, input?: HTMLInputElement) {
     if (!active || !selectedToken) return;
-    const targetSceneId = selectedScene?.id ?? sceneId;
     const targetToken = selectedToken;
     const uploadScope = `asset-token:${targetToken.id}`;
     const uploadAttempt = beginAppendMutation(uploadScope, { campaignId, tokenId: targetToken.id, name: file.name, size: file.size, type: file.type, lastModified: file.lastModified });
@@ -102,21 +108,30 @@ export function useTableAssets(options: TableAssetOptions) {
     try {
       await runWorkspaceBoundAction(
         async (request) => {
-          const result = await apiUploadAsset({
-            campaignId: request.campaignId,
-            sceneId: targetSceneId,
-            file,
-            folder: "tokens",
-            tags: ["token"]
-          }, { signal: request.controller.signal, idempotencyKey: uploadAttempt.idempotencyKey });
-          const latest = snapshotRef.current.tokens.find((token) => token.id === targetToken.id) ?? targetToken;
-          const payload = { imageAssetId: result.asset.id, expectedUpdatedAt: latest.updatedAt };
-          await apiPatch<Token>(`/api/v1/tokens/${targetToken.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:image:${targetToken.id}`, latest.updatedAt, payload) });
+          const signal = request.controller.signal;
+          if (!assetFileType(file).startsWith("image/")) throw new Error("Choose an image for this token.");
+          const asset = blankCanvasDemoOpen
+            ? await prepareLocalAsset(file, "tokens", ["token"], signal)
+            : (await apiUploadAsset({
+                campaignId: request.campaignId, sceneId: targetToken.sceneId, file, folder: "tokens", tags: ["token"]
+              }, { signal, idempotencyKey: uploadAttempt.idempotencyKey })).asset;
+          const latest = snapshotRef.current.tokens.find((token) => token.id === targetToken.id);
+          if (!latest) {
+            if (blankCanvasDemoOpen) { localUrls.delete(asset.url); URL.revokeObjectURL(asset.url); }
+            throw new Error("The selected token is no longer on the map.");
+          }
+          const payload = { imageAssetId: asset.id, expectedUpdatedAt: latest.updatedAt };
+          const token = blankCanvasDemoOpen
+            ? { ...latest, imageAssetId: asset.id, updatedAt: new Date().toISOString() }
+            : await apiPatch<Token>(`/api/v1/tokens/${targetToken.id}`, payload, { signal, idempotencyKey: sharedMutationIdempotencyKey(`token:image:${targetToken.id}`, latest.updatedAt, payload) });
+          return { asset, token };
         },
-        async (_result, request) => {
+        async ({ asset, token }, request) => {
           completeAppendMutation(uploadScope, uploadAttempt);
+          if (blankCanvasDemoOpen) setSnapshot((current) => ({ ...current, assets: [...current.assets, asset] }));
+          options.applyTokensToSnapshot([token]);
           setStatus(`${targetToken.name} image updated`);
-          await refresh(request.campaignId, targetSceneId);
+          if (!blankCanvasDemoOpen) await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
         }
       );
     } catch (error) {
@@ -124,80 +139,74 @@ export function useTableAssets(options: TableAssetOptions) {
     }
   }
 
-  async function uploadAssetToLibrary(file: File, setAsBackground: boolean, retryInput?: { folder: string; tags: string }) {
+  async function uploadAssetToLibrary(file: File, setAsBackground: boolean, defaults?: { folder: string; tags: string }): Promise<MapAsset | undefined> {
     if (!active) return;
     const targetSceneId = selectedScene?.id ?? sceneId;
-    const folder = retryInput?.folder ?? assetFolder;
-    const tags = retryInput?.tags ?? assetTags;
-    setAssetStatus(`Uploading ${file.name}...`);
-    if (blankCanvasDemoOpen) {
-      const timestamp = new Date().toISOString();
-      const mimeType = assetFileType(file);
-      const url = URL.createObjectURL(file);
-      localUrls.add(url);
-      const asset = createBlankCanvasDemoAsset({
-        id: nextBlankCanvasDemoId("asset_demo"),
-        name: file.name,
-        url,
-        mimeType,
-        sizeBytes: file.size,
-        folder: folder.trim() || undefined,
-        tags: assetTagsFromInput(tags),
-        timestamp
-      });
-      const demoRequest = currentWorkspaceRequestIdentity();
-      if (mimeType.startsWith("video/")) {
-        try { asset.video = await readLocalMapVideo(url); }
-        catch (error) {
-          localUrls.delete(url);
-          URL.revokeObjectURL(url);
-          if (workspaceIdentityIsCurrent(demoRequest)) setAssetStatus(errorMessage(error));
-          throw error;
-        }
-      } else asset.image = await readSceneMapDimensions(asset, file);
-      if (!workspaceIdentityIsCurrent(demoRequest)) return;
-      setSnapshot((current) => ({ ...current, assets: [...current.assets, asset] }));
-      setCanvasAssetId(asset.id);
-      setFailedAssetUpload(undefined);
-      setAssetStatus(`${asset.name} added locally`);
-      if (setAsBackground) await setSceneBackgroundFromAsset(asset); else setStatus("Demo asset added");
-      return;
-    }
+    const folder = (defaults?.folder ?? assetFolder).trim();
+    const tags = defaults?.tags ?? assetTags;
+    const metadata = { folder: folder || undefined, tags: assetTagsFromInput(tags) };
     const backgroundScene = setAsBackground ? snapshotRef.current.scenes.find((candidate) => candidate.id === targetSceneId) : undefined;
     const uploadScope = `asset-library:${setAsBackground ? targetSceneId : "general"}`;
-    const uploadAttempt = beginAppendMutation(uploadScope, { campaignId, sceneId: setAsBackground ? targetSceneId : undefined, setAsBackground, folder: folder.trim(), tags: assetTagsFromInput(tags), name: file.name, size: file.size, type: file.type, lastModified: file.lastModified });
+    const uploadAttempt = beginAppendMutation(uploadScope, { campaignId, sceneId: backgroundScene?.id, setAsBackground, ...metadata, name: file.name, size: file.size, type: file.type, lastModified: file.lastModified });
+    setAssetStatus(`Uploading ${file.name}...`);
+    let saved: MapAsset | undefined;
     try {
       if (setAsBackground && !backgroundScene) throw new Error("Reload the selected scene before setting its background.");
       await runWorkspaceBoundAction(
-        async (request) => {
-          if (setAsBackground && backgroundScene) return uploadPreparedSceneMap({ scene: currentSceneForMutation(backgroundScene), tokens: snapshotRef.current.tokens, file, folder: folder.trim() || undefined, tags: assetTagsFromInput(tags), canCreateScene: hasPermission("scene.create"), signal: request.controller.signal, idempotencyKey: uploadAttempt.idempotencyKey, review: sceneMapPreparation.review });
-          return apiUploadAsset({ campaignId: request.campaignId, file, folder: folder.trim() || undefined, tags: assetTagsFromInput(tags) }, { signal: request.controller.signal, idempotencyKey: uploadAttempt.idempotencyKey });
+        async (request): Promise<{ asset: MapAsset; scene?: Scene }> => {
+          const signal = request.controller.signal;
+          if (blankCanvasDemoOpen) return { asset: await prepareLocalAsset(file, folder, metadata.tags, signal) };
+          const guard = { signal, idempotencyKey: uploadAttempt.idempotencyKey };
+          if (backgroundScene) return uploadPreparedSceneMap({ scene: currentSceneForMutation(backgroundScene),
+            tokens: snapshotRef.current.tokens, file, ...metadata, canCreateScene: hasPermission("scene.create"),
+            ...guard, review: sceneMapPreparation.review });
+          return apiUploadAsset({ campaignId: request.campaignId, file, ...metadata }, guard);
         },
         async (result, request) => {
           completeAppendMutation(uploadScope, uploadAttempt);
           setFailedAssetUpload(undefined);
-          setAssetStatus(`${result.asset.name} uploaded${result.scene ? " and set as scene background" : ""}`);
+          const { asset } = result;
+          saved = asset;
+          const selected = realtimeSelectionRef.current.sceneId === targetSceneId;
+          if (blankCanvasDemoOpen) {
+            setSnapshot((current) => ({ ...current, assets: [...current.assets, asset] }));
+            setCanvasAssetId(asset.id);
+            setAssetStatus(`${asset.name} added locally`);
+            if (setAsBackground && selected) await setSceneBackgroundFromAsset(asset);
+            else setStatus("Demo asset added");
+            return;
+          }
+          setAssetStatus(`${asset.name} uploaded${result.scene ? " and set as scene background" : ""}`);
           if (result.scene) {
-            if (result.scene.id !== targetSceneId) setSceneId(result.scene.id);
-            finishSceneBackgroundChange(result.scene, result.asset.name, { selected: true });
-          } else setStatus(setAsBackground ? `${result.asset.name} saved to the library. The scene is unchanged.` : "Asset uploaded");
-          await refresh(request.campaignId, result.scene?.id ?? targetSceneId, { syncStatus: false });
+            if (selected && result.scene.id !== targetSceneId) setSceneId(result.scene.id);
+            finishSceneBackgroundChange(result.scene, asset.name, { selected });
+          } else setStatus(setAsBackground ? `${asset.name} saved to the library. The scene is unchanged.` : "Asset uploaded");
+          await refresh(request.campaignId, (selected && result.scene?.id) || realtimeSelectionRef.current.sceneId, { syncStatus: false });
+          if (!workspaceBoundRequestIsCurrent(request)) saved = undefined;
         }
       );
+      return saved;
     } catch (error) {
       const message = errorMessage(error);
-      setFailedAssetUpload({ file, setAsBackground, folder, tags, message });
-      setAssetStatus(`Upload failed: ${message}`);
-      setStatus("Asset upload failed");
+      if (saved) {
+        // The bytes were accepted. A refresh failure must not offer a second upload.
+        setAssetStatus(`${saved.name} saved. ${message}`);
+        setStatus(`Saved ${saved.name} to Assets. ${message}`);
+      } else {
+        setFailedAssetUpload({ file, setAsBackground, sceneId: backgroundScene?.id, folder, tags, message });
+        setAssetStatus(`Upload failed: ${message}`);
+        setStatus(`Asset upload failed. ${message}`);
+      }
     }
   }
 
   async function retryAssetUpload() {
     if (!failedAssetUpload) return;
-    await uploadAssetToLibrary(failedAssetUpload.file, failedAssetUpload.setAsBackground, {
-      folder: failedAssetUpload.folder,
-      tags: failedAssetUpload.tags
-    });
+    if (failedAssetUpload.setAsBackground && failedAssetUpload.sceneId !== selectedScene?.id) {
+      setAssetStatus("Return to the original scene to retry this background.");
+      return;
+    }
+    await uploadAssetToLibrary(failedAssetUpload.file, failedAssetUpload.setAsBackground, failedAssetUpload);
   }
 
   function dismissFailedAssetUpload() {
@@ -254,14 +263,15 @@ export function useTableAssets(options: TableAssetOptions) {
       async (result, request) => {
         completeAppendMutation(scope, attempt);
         if (result.scene) {
-          if (result.scene.id !== targetScene.id) setSceneId(result.scene.id);
+          const selected = realtimeSelectionRef.current.sceneId === targetScene.id;
+          if (selected && result.scene.id !== targetScene.id) setSceneId(result.scene.id);
           setAssetStatus(`${asset.name} set as ${result.scene.name} background${blankCanvasDemoOpen ? " locally" : ""}`);
-          finishSceneBackgroundChange(result.scene, asset.name, { selected: true });
+          finishSceneBackgroundChange(result.scene, asset.name, { selected });
         } else {
           setAssetStatus(`${asset.name} kept in the library. The scene is unchanged.`);
           setStatus(`${asset.name} kept in the library. The scene is unchanged.`);
         }
-        await refresh(request.campaignId, result.scene?.id ?? targetScene.id, { syncStatus: false });
+        if (!blankCanvasDemoOpen) await refresh(request.campaignId, realtimeSelectionRef.current.sceneId === targetScene.id ? result.scene?.id ?? targetScene.id : realtimeSelectionRef.current.sceneId, { syncStatus: false });
       }
     );
   }
@@ -319,12 +329,12 @@ export function useTableAssets(options: TableAssetOptions) {
   }
 
   return {
-    reset, uploadMap, uploadSelectedTokenImage, setSceneBackgroundFromAsset,
+    reset, uploadMap, uploadSelectedTokenImage, uploadAssetToLibrary, setSceneBackgroundFromAsset,
     library: {
       assetSearch, setAssetSearch, assetFolder, setAssetFolder, assetTags, setAssetTags, assetStatus, failedAssetUpload,
       manualAssetLink, onDismissAssetLink: () => setManualAssetLink(undefined),
       onRetryFailedAssetUpload: retryAssetUpload, onDismissFailedAssetUpload: dismissFailedAssetUpload,
-      lifecycleReason: assetLifecycleReason, setLifecycleReason: setAssetLifecycleReason, onUploadAsset: uploadAssetToLibrary,
+      lifecycleReason: assetLifecycleReason, setLifecycleReason: setAssetLifecycleReason, onUploadAsset: async (file: File, background: boolean) => { await uploadAssetToLibrary(file, background); },
       onSetSceneBackground: setSceneBackgroundFromAsset, onUpdateAssetMetadata: updateAssetMetadata,
       onUpdateAssetLifecycle: updateAssetLifecycle, onCreateAssetDeliveryUrl: createAssetDeliveryUrl
     }

@@ -138,8 +138,7 @@ describe("scene background calibration", () => {
 
     expect(saveSettings).toContain("sceneMapConfigurationMetadata(targetScene, mapConfiguration");
     expect(saveSettings).toContain("finishSceneBackgroundChange(scene");
-    expect(uploadMap).toContain("uploadPreparedSceneMap({ scene: latestScene");
-    expect(uploadMap).toContain("finishSceneBackgroundChange(result.scene");
+    expect(uploadMap).toContain("await uploadAssetToLibrary(file, true");
     expect(uploadLibrary).toContain("uploadPreparedSceneMap({ scene: currentSceneForMutation(backgroundScene)");
     expect(uploadLibrary).toContain("await setSceneBackgroundFromAsset(asset)");
     expect(uploadLibrary).toContain("finishSceneBackgroundChange(result.scene");

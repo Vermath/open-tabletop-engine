@@ -304,6 +304,7 @@ export function srdJsonImportEntities(body: string, fallbackKind: ContentImportE
 
 export interface FailedAssetUpload {
   file: File;
+  sceneId?: string;
   setAsBackground: boolean;
   folder: string;
   tags: string;

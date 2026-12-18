@@ -21,13 +21,12 @@ function body(start: string, end: string, module = source): string {
 describe("guarded tabletop mutation callers", () => {
   it("guards every asset upload and background assignment", () => {
     for (const section of [
-      body("async function uploadMap", "async function uploadSelectedTokenImage", assets),
       body("async function uploadSelectedTokenImage", "async function uploadAssetToLibrary", assets),
       body("async function uploadAiAgentReferenceAsset", "function clearAiAgentReferenceAsset"),
       body("async function uploadAssetToLibrary", "async function retryAssetUpload", assets),
       body("async function uploadAudioTrack", "async function toggleAudioTrack", soundboardSource),
     ]) expect(section).toContain("idempotencyKey:");
-    expect(body("async function uploadMap", "async function uploadSelectedTokenImage", assets)).toContain("uploadPreparedSceneMap({ scene: latestScene");
+    expect(body("async function uploadMap", "async function uploadSelectedTokenImage", assets)).toContain("await uploadAssetToLibrary(file, true");
     expect(body("async function uploadAssetToLibrary", "async function retryAssetUpload", assets)).toContain("uploadPreparedSceneMap({ scene: currentSceneForMutation(backgroundScene)");
     const preparationSource = readFileSync(resolve(__dirname, "scene-map-preparation.tsx"), "utf8");
     expect(preparationSource).toContain("expectedUpdatedAt: scene.updatedAt");

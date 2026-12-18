@@ -107,7 +107,8 @@ describe("blank canvas demo", () => {
     expect(appSource).toContain('resetWorkspaceNavigation("prep", "content")');
     const assets = readFileSync(resolve(__dirname, "use-table-assets.ts"), "utf8");
     expect(assets).toContain("createBlankCanvasDemoAsset({");
-    expect(assets).toContain('if (setAsBackground) await setSceneBackgroundFromAsset(asset); else setStatus("Demo asset added")');
+    expect(assets).toContain("if (blankCanvasDemoOpen) return { asset: await prepareLocalAsset(");
+    expect(assets).toContain("if (setAsBackground && selected) await setSceneBackgroundFromAsset(asset)");
     expect(appSource).toContain("suppressedStatus: blankCanvasDemoNotice })");
     expect(readFileSync(resolve(__dirname, "status-toasts.ts"), "utf8")).toContain("if (text === suppressedStatus) return;");
     expect(appSource).not.toContain("!blankCanvasDemoOpen && aiAgentOpen");
