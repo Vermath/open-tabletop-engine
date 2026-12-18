@@ -3817,7 +3817,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     requesterUserId: (headers) => currentUserId(store, headers)!,
     canReadScene: canReadSceneRecord,
     canReadCampaign: (userId, campaignId) => canCampaign(store, userId, campaignId, "campaign.read"),
-    isActiveUserId: (userId) => isActiveUserId(store, userId),
     snapshot: (userId, campaign, sceneId, requesterUserId, projection) => {
       const snapshot = boundCampaignSnapshotHistory(buildCampaignSnapshot(projection ?? store, userId, campaign, { sceneId, assetStorage, pluginRegistry }));
       const requester = buildCampaignSnapshot(store, requesterUserId, campaign, { sceneId, assetStorage, pluginRegistry });

@@ -4,6 +4,7 @@ import { hasPermission, type CardDeck, type CardDeckAction, type CardDeckContent
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { readCardDeckInput } from "./card-deck-validation.js";
 import { applyCardRound, cardRoundView, isCardRoundAction, privateCardChoice } from "./card-deck-round.js";
+import { activeCampaignSeat } from "./campaign-seat.js";
 
 const suits = ["clubs", "diamonds", "hearts", "spades"] as const;
 const ranks = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"] as const;
@@ -47,8 +48,7 @@ type Seat = { userId: string; canRead: boolean; canManage: boolean; canPlay: boo
 
 export function cardDeckSeat(state: EngineState, campaignId: string, userId: string): Seat {
   const permitted = (permission: PermissionName) => hasPermission({ campaignId, userId, permission, members: state.members, grants: state.permissionGrants });
-  const active = state.members.some((member) => member.campaignId === campaignId && member.userId === userId)
-    && state.users.some((user) => user.id === userId && !user.disabledAt) && permitted("campaign.read");
+  const active = Boolean(activeCampaignSeat(state, campaignId, userId)) && permitted("campaign.read");
   const canManage = active && permitted("campaign.update");
   const canRead = active && (canManage || permitted("chat.read"));
   return { userId, canRead, canManage, canPlay: canRead && permitted("dice.roll") && permitted("chat.write") };

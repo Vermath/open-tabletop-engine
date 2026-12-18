@@ -7,6 +7,7 @@ import type { CampaignArchive, CardDeck, CardDeckAction, CardDeckInput, EngineEv
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { cardFaces, shuffleCards } from "./card-deck.js";
+import { activeCampaignSeat } from "./campaign-seat.js";
 import { readCardDeckInput } from "./card-deck-validation.js";
 import { MemoryStateStore, type StateStore } from "./store.js";
 import { SqliteStateStore } from "./sqlite-store.js";
@@ -343,6 +344,28 @@ describe("card deck rules", () => {
       expect(closed.scores).toBeUndefined();
       expect(closed.discard).toHaveLength(1);
       verifyCards(store.state.cardDecks[0]!.game!, 3);
+    } finally { await app.close(); }
+  });
+
+  it("skips an answer after workspace removal even if a campaign membership record remains", async () => {
+    const { app, store, create, act, success } = await harness();
+    try {
+      const deck = await success(create());
+      const hand = await success(act(deck, { type: "draw", count: 1 }, player));
+      const started = await success(act(hand, { type: "round.start", prompt: "What was lost?" }));
+      const picked = await success(act(started, { type: "round.choose", cardId: hand.hand[0]!.id }, player));
+      const seat = activeCampaignSeat(store.state, deck.campaignId, player)!;
+      expect(seat.member.role).toBe("player");
+      const workspace = seat.campaign.organizationId;
+      expect(workspace).toBeTruthy();
+      store.state.organizationMembers = store.state.organizationMembers.filter((row) => row.organizationId !== workspace);
+      expect(activeCampaignSeat(store.state, deck.campaignId, gm)).toBeDefined();
+      expect(activeCampaignSeat(store.state, deck.campaignId, player)).toBeUndefined();
+      expect((await act(picked, { type: "round.reveal" })).statusCode).toBe(409);
+      const cancelled = await success(act(picked, { type: "round.close" }));
+      expect((await act(cancelled, { type: "deal", count: 1, userIds: [player] })).statusCode).toBe(400);
+      const recalled = await success(act(cancelled, { type: "recall", from: "hands" }));
+      expect(recalled.drawCount).toBe(54);
     } finally { await app.close(); }
   });
 

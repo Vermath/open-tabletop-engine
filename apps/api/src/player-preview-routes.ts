@@ -1,5 +1,6 @@
 import type { Campaign, Scene } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { activeCampaignSeat } from "./campaign-seat.js";
 import type { StateStore } from "./store.js";
 
 /** Only active flags differ from the original. Activation history, membership, split
@@ -16,7 +17,6 @@ export function registerPlayerPreviewRoutes<TSnapshot>(app: FastifyInstance, dep
   requirePreviewAccess(reply: FastifyReply, headers: FastifyRequest["headers"], scene: Scene, projected: boolean): true | FastifyReply;
   canReadScene(view: StateStore, userId: string, scene: Scene): boolean;
   canReadCampaign(userId: string, campaignId: string): boolean;
-  isActiveUserId(userId: string): boolean;
   requesterUserId(headers: FastifyRequest["headers"]): string;
   snapshot(userId: string, campaign: Campaign, sceneId: string, requesterUserId: string, projection?: StateStore): TSnapshot;
 }): void {
@@ -29,13 +29,12 @@ export function registerPlayerPreviewRoutes<TSnapshot>(app: FastifyInstance, dep
     if (request.query.projection !== undefined && !projected) return reply.code(400).send({ error: "bad_request", message: "Invalid preview projection" });
     const userId = typeof request.query.userId === "string" ? request.query.userId.trim() : undefined;
     if (!userId) return reply.code(400).send({ error: "bad_request", message: "Choose a player to preview" });
-    const member = dependencies.store.state.members.find((candidate) => candidate.campaignId === scene.campaignId
-      && candidate.userId === userId && (candidate.role === "player" || (projected && candidate.role === "observer")));
-    const campaign = dependencies.store.state.campaigns.find((candidate) => candidate.id === scene.campaignId);
-    const user = member && dependencies.store.state.users.find((candidate) => candidate.id === userId);
-    if (!campaign || !user || (campaign.organizationId && !dependencies.store.state.organizationMembers.some((candidate) => candidate.organizationId === campaign.organizationId && candidate.userId === userId) && !dependencies.store.state.organizations.some((organization) => organization.id === campaign.organizationId && organization.ownerUserId === userId)) || !dependencies.isActiveUserId(userId) || !dependencies.canReadCampaign(userId, scene.campaignId)) {
+    const seat = activeCampaignSeat(dependencies.store.state, scene.campaignId, userId);
+    if (!seat || (seat.member.role !== "player" && !(projected && seat.member.role === "observer"))
+        || !dependencies.canReadCampaign(userId, scene.campaignId)) {
       return reply.code(404).send({ error: "not_found", message: "Player preview unavailable" });
     }
+    const { campaign, user } = seat;
     const projection = projected ? activationView(dependencies.store, scene) : undefined;
     const target = projection?.state.scenes.find((candidate) => candidate.id === scene.id) ?? scene;
     if (!dependencies.canReadScene(projection ?? dependencies.store, userId, target)) {
