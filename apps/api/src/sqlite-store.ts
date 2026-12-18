@@ -1,4 +1,5 @@
 import { stableJson } from "./stable-json.js";
+import { SqliteRecordChanges } from "./sqlite-record-changes.js";
 import { createHash, randomBytes } from "node:crypto";
 import {
   copyFileSync,
@@ -89,7 +90,7 @@ interface DesiredEngineRecord {
   updatedAt: string | null;
   data: string;
   source: IdentifiedRecord;
-  tracker: RecordMutationTracker;
+  dirty: boolean;
 }
 
 interface PersistedEngineRecord {
@@ -100,22 +101,6 @@ interface PersistedEngineRecord {
   updatedAt: string | null;
   data: string;
   source?: IdentifiedRecord;
-}
-
-interface RecordMutationTracker {
-  readonly root: IdentifiedRecord;
-  dirty: boolean;
-}
-
-interface TrackedAccessor {
-  readonly get?: () => unknown;
-  readonly set?: (value: unknown) => void;
-}
-
-interface TrackedObjectMetadata {
-  readonly listeners: Set<RecordMutationTracker>;
-  readonly accessors: Map<string, TrackedAccessor>;
-  arrayLength?: number;
 }
 
 interface CountRow {
@@ -361,11 +346,7 @@ export class SqliteStateStore implements StateStore {
   private stateValue: EngineState = emptyState();
   private readonly writer: CoalescedStateWriter;
   private persistedRecords = new Map<string, PersistedEngineRecord>();
-  private readonly trackerByRoot = new WeakMap<object, RecordMutationTracker>();
-  private readonly trackedObjects = new WeakMap<
-    object,
-    TrackedObjectMetadata
-  >();
+  private readonly changes = new SqliteRecordChanges();
   private closed = false;
 
   get state(): EngineState {
@@ -448,7 +429,7 @@ export class SqliteStateStore implements StateStore {
       }
       desiredByKey.set(key, record);
       const existing = this.persistedRecords.get(key);
-      if (isDeclarativeStateCollection(record.collection) && (existing?.data !== record.data || record.tracker.dirty)) {
+      if (isDeclarativeStateCollection(record.collection) && (existing?.data !== record.data || record.dirty)) {
         declarativeChanges.push({ collection: record.collection, id: record.id, ...(existing ? { beforeJson: existing.data } : {}), afterJson: record.data });
       }
     }
@@ -532,7 +513,7 @@ export class SqliteStateStore implements StateStore {
           },
         ]),
       );
-      for (const record of desiredRecords) record.tracker.dirty = false;
+      this.changes.committed();
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
@@ -1150,14 +1131,10 @@ export class SqliteStateStore implements StateStore {
         const id = stateRecordId(collection, record);
         const key = engineRecordKey(collection, id);
         const persisted = this.persistedRecords.get(key);
-        const tracker = this.trackerForRecord(
-          record,
-          persisted?.source !== record,
-        );
-        this.reconcileTrackedValue(record, tracker, true);
+        const dirty = this.changes.changed(record) || persisted?.source !== record;
         let data: string;
         try {
-          data = !persisted || persisted.source !== record || tracker.dirty ? JSON.stringify(record) : persisted.data;
+          data = !persisted || dirty ? JSON.stringify(record) : persisted.data;
         } catch (error) {
           if (isDeclarativeStateCollection(collection)) throw new DeclarativeSystemStateError([{ collection, recordId: id, path: [], code: "record_json", message: "Candidate record must contain serializable JSON values." }]);
           throw error;
@@ -1171,7 +1148,7 @@ export class SqliteStateStore implements StateStore {
           updatedAt: record.updatedAt ?? null,
           data,
           source: record,
-          tracker,
+          dirty,
         });
       }
     }
@@ -1182,182 +1159,18 @@ export class SqliteStateStore implements StateStore {
     for (const collection of stateCollections) {
       for (const record of state[collection] as IdentifiedRecord[]) {
         if (!record || typeof record !== "object") continue;
-        const tracker = this.trackerForRecord(record, false);
+        this.changes.changed(record);
         const key = engineRecordKey(
           collection,
           stateRecordId(collection, record),
         );
         const persisted = this.persistedRecords.get(key);
-        if (!persisted) {
-          tracker.dirty = true;
-          continue;
-        }
-        persisted.source = record;
-        tracker.dirty = JSON.stringify(record) !== persisted.data;
+        // Normalization may have supplied defaults missing from the database.
+        // Only byte-equivalent rows may reuse their serialized data on save.
+        if (persisted && JSON.stringify(record) === persisted.data) persisted.source = record;
       }
     }
-  }
-
-  private trackerForRecord(
-    record: IdentifiedRecord,
-    dirty: boolean,
-  ): RecordMutationTracker {
-    const existing = this.trackerByRoot.get(record);
-    if (existing) {
-      if (dirty) existing.dirty = true;
-      return existing;
-    }
-    const tracker: RecordMutationTracker = { root: record, dirty };
-    this.trackerByRoot.set(record, tracker);
-    this.reconcileTrackedValue(record, tracker, false);
-    return tracker;
-  }
-
-  /**
-   * State records intentionally remain ordinary cloneable objects. Configurable
-   * enumerable fields are wrapped with accessors so direct in-memory edits mark
-   * only their owning record dirty. The reconciliation pass also notices array
-   * length changes and added, deleted, or redefined properties that cannot be
-   * observed at assignment time without exposing Proxy instances to callers.
-   */
-  private reconcileTrackedValue(
-    value: unknown,
-    tracker: RecordMutationTracker,
-    detectChanges: boolean,
-    visited: WeakSet<object> = new WeakSet(),
-  ): void {
-    if (!isTrackableStateValue(value) || visited.has(value)) return;
-    visited.add(value);
-
-    let metadata = this.trackedObjects.get(value);
-    const existingMetadata = Boolean(metadata);
-    if (!metadata) {
-      metadata = {
-        listeners: new Set(),
-        accessors: new Map(),
-        ...(Array.isArray(value) ? { arrayLength: value.length } : {}),
-      };
-      this.trackedObjects.set(value, metadata);
-    }
-    const wasListening = metadata.listeners.has(tracker);
-    metadata.listeners.add(tracker);
-
-    if (
-      detectChanges &&
-      wasListening &&
-      Array.isArray(value) &&
-      metadata.arrayLength !== value.length
-    ) {
-      markTrackedListenersDirty(metadata);
-    }
-    if (Array.isArray(value)) metadata.arrayLength = value.length;
-
-    const keys = Object.keys(value);
-    const keySet = new Set(keys);
-    if (detectChanges && wasListening) {
-      for (const key of metadata.accessors.keys()) {
-        if (!keySet.has(key)) {
-          markTrackedListenersDirty(metadata);
-          metadata.accessors.delete(key);
-        }
-      }
-    }
-
-    for (const key of keys) {
-      let descriptor = Object.getOwnPropertyDescriptor(value, key);
-      if (!descriptor) continue;
-      const trackedAccessor = metadata.accessors.get(key);
-      const stillTracked = Boolean(
-        trackedAccessor &&
-        descriptor.get === trackedAccessor.get &&
-        descriptor.set === trackedAccessor.set,
-      );
-      if (!stillTracked) {
-        // This descriptor read also detects redefinitions; avoid reading every
-        // unchanged property again in the removed-key reconciliation above.
-        if (trackedAccessor) metadata.accessors.delete(key);
-        if (detectChanges && wasListening && existingMetadata) {
-          markTrackedListenersDirty(metadata);
-        }
-        const installed = this.installTrackedAccessor(
-          value,
-          key,
-          descriptor,
-          metadata,
-        );
-        if (installed)
-          descriptor =
-            Object.getOwnPropertyDescriptor(value, key) ?? descriptor;
-      }
-      const nestedValue = descriptor.get
-        ? descriptor.get.call(value)
-        : "value" in descriptor
-          ? descriptor.value
-          : undefined;
-      this.reconcileTrackedValue(nestedValue, tracker, detectChanges, visited);
-    }
-  }
-
-  private installTrackedAccessor(
-    target: object,
-    key: string,
-    descriptor: PropertyDescriptor,
-    metadata: TrackedObjectMetadata,
-  ): boolean {
-    if (!descriptor.configurable) return false;
-
-    if ("value" in descriptor) {
-      let current = descriptor.value;
-      const get = (): unknown => current;
-      const set =
-        descriptor.writable === false
-          ? undefined
-          : (next: unknown): void => {
-              if (Object.is(current, next)) return;
-              current = next;
-              markTrackedListenersDirty(metadata);
-              for (const listener of metadata.listeners) {
-                this.reconcileTrackedValue(next, listener, false);
-              }
-            };
-      Object.defineProperty(target, key, {
-        configurable: true,
-        enumerable: descriptor.enumerable,
-        get,
-        ...(set ? { set } : {}),
-      });
-      metadata.accessors.set(key, { get, set });
-      return true;
-    }
-
-    const originalGet = descriptor.get;
-    const originalSet = descriptor.set;
-    const store = this;
-    const get = originalGet
-      ? function (this: object): unknown {
-          return originalGet.call(this);
-        }
-      : undefined;
-    const set = originalSet
-      ? function (this: object, next: unknown): void {
-          const previous = originalGet?.call(this);
-          originalSet.call(this, next);
-          const current = originalGet?.call(this);
-          if (Object.is(previous, current)) return;
-          markTrackedListenersDirty(metadata);
-          for (const listener of metadata.listeners) {
-            store.reconcileTrackedValue(current, listener, false);
-          }
-        }
-      : undefined;
-    Object.defineProperty(target, key, {
-      configurable: true,
-      enumerable: descriptor.enumerable,
-      ...(get ? { get } : {}),
-      ...(set ? { set } : {}),
-    });
-    metadata.accessors.set(key, { get, set });
-    return true;
+    this.changes.committed();
   }
 
   private backupDir(): string {
@@ -2512,18 +2325,6 @@ function uniqueStrings(values: string[]): string[] {
 
 function engineRecordKey(collection: string, id: string): string {
   return JSON.stringify([collection, id]);
-}
-
-function isTrackableStateValue(value: unknown): value is object {
-  if (!value || typeof value !== "object") return false;
-  const prototype = Object.getPrototypeOf(value);
-  return (
-    Array.isArray(value) || prototype === Object.prototype || prototype === null
-  );
-}
-
-function markTrackedListenersDirty(metadata: TrackedObjectMetadata): void {
-  for (const listener of metadata.listeners) listener.dirty = true;
 }
 
 function stateRecordId(
