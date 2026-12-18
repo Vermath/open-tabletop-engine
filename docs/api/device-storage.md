@@ -33,11 +33,13 @@ An offline sheet is separate and optional. On a character you own, choose **Stat
 ## Back up or clear your work
 
 - **My notes → Files → Save backup** downloads finished entries as plain JSON. **Save text** makes a readable copy. Both omit drafts and table links. Finish a note first if you want it included. Review an imported backup before merging.
-- **Manage → Account → On this device** shows the storage used by recognized categories for the current seat. Clearing a category asks for confirmation and checks that the reviewed contents have not changed. It leaves campaign data and downloaded files intact. Reload other open tables after clearing.
-- Where supported, **Manage → Account → On this device → Ask browser to keep data** requests persistent storage for the whole site. It can reduce automatic removal when disk space is low. A browser may decline. You can still clear data, and a full device can still prevent saves. The browser makes this decision locally.
+- **Chat → Macros → Personal macro backups** lets you [save your personal rolls](dice-macros.md) before clearing them. Keep the unencrypted file private.
+- **Manage → Account → On this device** shows the size of each local category for your current seat. **Clear** opens a review beside that category. Save unfinished work first. **Cancel** or Escape returns to the category without clearing it. Escape again closes the panel.
+- **Clear from device** checks for changed, added or missing records before removing the reviewed copies. If the data changed or the browser removed only some records, cancel to see what remains. Clearing leaves campaign data and downloaded files intact. Reload open tables after clearing. If the browser blocks access, check site permissions and choose **Refresh**.
+- Where supported, **Ask browser to keep data** requests persistent storage for all tables and accounts on this site in this browser profile. It can reduce automatic removal when disk space is low. The browser may decline. Clearing site data still erases your local copies, and a full device can still prevent saves.
 - **My notes → Files → Use session only** removes the saved notebook after confirmation. This choice is remembered. Writing then lasts only until reload, sign-out or closing the tab. This switch applies only to My notes.
 - Browser storage is unencrypted. Anyone who uses your browser profile could inspect it. Use a separate profile on shared computers. Private browsing, browser cleanup, changing to a different host address or a newly issued seat can make local work unavailable. Neither a campaign archive nor the host's backups contain these personal device copies.
-- If the browser blocks a save or another tab edits the notebook, keep the editor open. **Save draft file** downloads your current writing. Review the other copy before continuing. A browser cannot guarantee recovery after storage eviction.
+- If the browser blocks a save or another tab edits the notebook, keep the editor open. **Save draft file** downloads your current writing. [Compare the drafts or retry autosave](table-tools.md#recovering-a-personal-draft) before continuing. A browser cannot guarantee recovery after storage eviction.
 - The disposable **pnpm sample** server creates fresh seats on every run. Export anything you want to keep before stopping it.
 
 ## For developers

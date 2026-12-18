@@ -84,8 +84,19 @@ export function readDeviceGroups(seat: CampaignMemberInfo, apiBase: string, stor
   });
 }
 
+/** Newly created copies matter too: do not claim the whole category was
+ * removed if another tab added a draft while the confirmation was open. */
+export function reviewedDeviceGroup(groups: DeviceGroup[], reviewed: DeviceGroup) {
+  const current = groups.find(group => group.category === reviewed.category);
+  const saved = new Map(current?.copies.map(copy => [copy.key, copy.content]));
+  if (!current || saved.size !== reviewed.copies.length || reviewed.copies.some(copy => saved.get(copy.key) !== copy.content)) {
+    throw new Error("The saved data changed. Review the current copy before clearing it.");
+  }
+  return current;
+}
+
 /** Check every key before the first delete. A stale review must not erase another editor's new work. */
-export function clearDeviceGroup(group: DeviceGroup, storage: DeviceStorage = localStorage) {
+export function clearDeviceGroup(group: DeviceGroup, storage: DeviceStorage = localStorage, removed?: (key: string) => void) {
   function verify(row: DeviceCopy) {
     if (storage.getItem(row.key) !== row.content) throw new Error("The saved data changed. Review the current copy before clearing it.");
   }
@@ -94,8 +105,10 @@ export function clearDeviceGroup(group: DeviceGroup, storage: DeviceStorage = lo
     verify(row);
     if (group.category === "notebook" && storage.getItem(offlineNotebookPointer) === row.key) {
       storage.removeItem(offlineNotebookPointer);
+      if (storage.getItem(offlineNotebookPointer) === row.key) throw new Error("The browser did not clear the offline shortcut.");
     }
     storage.removeItem(row.key);
     if (storage.getItem(row.key) !== null) throw new Error("The browser did not clear all of the reviewed data.");
+    removed?.(row.key);
   }
 }

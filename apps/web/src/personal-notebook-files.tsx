@@ -4,7 +4,7 @@ import { errorMessage } from "./browser-output.js";
 import { downloadNotebook } from "./personal-notebook-download.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { OfflineNotebookSetting } from "./offline-notebook-setting.js";
-import { useNotebookFocus } from "./personal-notebook-focus.js";
+import { useFocusAfterRender } from "./use-focus-after-render.js";
 import type { Notebook } from "./personal-notebook-store.js";
 import { reviewNotebook, type PersonalNote } from "./personal-notebook.js";
 
@@ -25,7 +25,7 @@ export function NotebookFiles({ seat, book, save, clear, changed, discardDamaged
   const erase = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const promptId = useId();
-  const focusNext = useNotebookFocus();
+  const focusNext = useFocusAfterRender();
   const [checking, setChecking] = useState(false);
   const [review, setReview] = useState<Awaited<ReturnType<typeof reviewNotebook>>>();
   const [confirm, setConfirm] = useState<"move" | "clear" | "damaged">();

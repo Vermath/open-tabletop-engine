@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CampaignMemberInfo } from "./api.js";
 import { deskKey } from "./audio-cues.js";
 import { palettePinKey } from "./command-palette.js";
-import { readDeviceGroups, clearDeviceGroup } from "./device-records.js";
+import { readDeviceGroups, clearDeviceGroup, reviewedDeviceGroup } from "./device-records.js";
 import { personalMacroKey } from "./dice-macro-state.js";
 import { localDraftKey } from "./local-draft-storage.js";
 import { cameraLink } from "./map-camera.js";
@@ -65,6 +65,8 @@ describe("reviewing this seat's device data", () => {
     const { data, storage } = browser([notes]);
     data.set(offlineNotebookPointer, notes);
     const group = readDeviceGroups(seat, apiBase, storage)[0]!;
+    expect(() => clearDeviceGroup(group, { ...storage, removeItem() {} })).toThrow("offline shortcut");
+    expect(data.get(notes)).toBe(group.copies[0]!.content);
     clearDeviceGroup(group, storage);
     expect(data.size).toBe(0);
     data.set(notes, group.copies[0]!.content);
@@ -73,6 +75,38 @@ describe("reviewing this seat's device data", () => {
     expect(() => clearDeviceGroup(group, { ...storage, removeItem() {} })).toThrow("did not clear");
     clearDeviceGroup(group, storage);
     expect(data.get(offlineNotebookPointer)).toBe(other);
+  });
+
+  it("checks for new or missing drafts before clearing and permits reordered records", () => {
+    const first = localDraftKeyForSeat("scene", seat, "vault")!;
+    const second = localDraftKeyForSeat("chat", seat)!;
+    const { storage, data } = browser([first]);
+    const read = () => readDeviceGroups(seat, apiBase, storage);
+    const initial = read()[0]!;
+    data.set(second, "Later work");
+    expect(() => reviewedDeviceGroup(read(), initial)).toThrow("changed");
+    const review = read()[0]!;
+    data.delete(first);
+    expect(() => reviewedDeviceGroup(read(), review)).toThrow("changed");
+    data.set(first, "Different draft");
+    expect(() => reviewedDeviceGroup(read(), review)).toThrow("changed");
+    data.set(first, initial.copies[0]!.content);
+    expect(reviewedDeviceGroup(read(), review)).toEqual(read()[0]);
+    expect(() => reviewedDeviceGroup([], review)).toThrow("changed");
+    expect(storage.removeItem).not.toHaveBeenCalled();
+  });
+
+  it("reports only the verified removals if storage fails partway through", () => {
+    const first = localDraftKeyForSeat("scene", seat, "vault")!;
+    const second = localDraftKeyForSeat("chat", seat)!;
+    const notes = notebookKey(seat);
+    const { storage, data } = browser([first, second, notes]);
+    const drafts = readDeviceGroups(seat, apiBase, storage).find(group => group.category === "drafts")!;
+    const removed = vi.fn();
+    storage.removeItem.mockImplementation(key => { if (key === first) data.delete(key); });
+    expect(() => clearDeviceGroup(drafts, storage, removed)).toThrow("did not clear");
+    expect(removed.mock.calls).toEqual([[first]]);
+    expect([...data.keys()]).toEqual([second, notes]);
   });
 
   it("respects a temporary notebook and stops before clearing a stale draft group", () => {

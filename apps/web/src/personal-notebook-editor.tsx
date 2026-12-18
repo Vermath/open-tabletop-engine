@@ -5,7 +5,7 @@ import type { CampaignMemberInfo } from "./api.js";
 import { readOfflineNotebook } from "./offline-notebook.js";
 import { downloadNotebook } from "./personal-notebook-download.js";
 import type { NotebookFiles } from "./personal-notebook-files.js";
-import { useNotebookFocus } from "./personal-notebook-focus.js";
+import { useFocusAfterRender } from "./use-focus-after-render.js";
 import { NotebookRecovery } from "./personal-notebook-recovery.js";
 import {
   discardDamagedCopy, loadNotebook, NotebookChangedError, restoreNotebook, reviewSavedNotebook, saveNotebook, type Notebook,
@@ -46,7 +46,7 @@ export function NotebookEditor({ storageKey, online, close }: {
   const deleteButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
-  const focusNext = useNotebookFocus();
+  const focusNext = useFocusAfterRender();
   const [book, setBook] = useState(() => loadNotebook(storageKey, session));
   const [review, setReview] = useState<Notebook>();
   const compare = useRef<HTMLButtonElement>(null);
