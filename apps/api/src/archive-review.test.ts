@@ -83,13 +83,17 @@ describe("reviewed campaign imports", () => {
       expect(check.headers["access-control-allow-origin"]).toBe(origin);
       expect(check.headers["access-control-allow-credentials"]).toBe("true");
       expect(check.headers["access-control-allow-headers"]).toContain("idempotency-key");
-      expect((await preflight("https://another.invalid")).headers["access-control-allow-origin"]).toBeUndefined();
+      expect(String(check.headers["access-control-max-age"])).toBe("60");
+      const denied = await preflight("https://another.invalid");
+      expect(denied.headers["access-control-allow-origin"]).toBeUndefined();
+      expect(denied.headers["access-control-max-age"]).toBeUndefined();
       const upload = await app.inject({
         method: "POST", url, headers: { origin, "content-type": CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE },
         payload: Buffer.from("not an archive"),
       });
       expect(upload.statusCode).toBe(401);
       expect(upload.headers["access-control-allow-origin"]).toBe(origin);
+      expect(upload.headers["access-control-max-age"]).toBeUndefined();
     } finally { await app.close(); }
   });
 

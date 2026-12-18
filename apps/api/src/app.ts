@@ -1538,6 +1538,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const browserAllowedOrigins = configuredBrowserOrigins();
   await app.register(cors, {
     credentials: true,
+    // Reuse a successful browser preflight between turns. Actual requests
+    // still go through origin, authentication and campaign access checks.
+    maxAge: 60,
     methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"],
     exposedHeaders: ["x-otte-session-transport", "idempotency-replayed"],
     origin(origin, callback) {
