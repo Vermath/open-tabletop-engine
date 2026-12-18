@@ -107,8 +107,6 @@ export function scrollKeepingViewCentre(
   };
 }
 
-type MapTap = { kind: "ping" | "calibration"; point: ViewportPoint };
-
 /**
  * A second finger takes over the entire gesture. Ignore any remaining
  * finger until all contacts lift, including the synthetic click on release.
@@ -117,7 +115,7 @@ type MapTap = { kind: "ping" | "calibration"; point: ViewportPoint };
 export function createMapTouches() {
   const points = new Map<number, ViewportPoint>();
   let shared = false;
-  let tap: { start: ViewportPoint; action: MapTap } | undefined;
+  let tap: { start: ViewportPoint; point: ViewportPoint } | undefined;
   let pinch: { zoom: number; distance: number; anchor: ZoomAnchor } | undefined;
   return {
     get shared() { return shared; },
@@ -127,9 +125,9 @@ export function createMapTouches() {
       shared = points.size > 1;
       tap = pinch = undefined;
     },
-    defer(id: number, action: MapTap) {
+    defer(id: number, point: ViewportPoint) {
       const start = points.get(id);
-      if (start && !shared) tap = { start, action };
+      if (start && !shared) tap = { start, point };
     },
     move(id: number, point: ViewportPoint) {
       if (!points.has(id)) return false;
@@ -158,7 +156,7 @@ export function createMapTouches() {
       if (!points.delete(id)) return;
       const completed = tap;
       tap = pinch = undefined;
-      if (!cancelled && completed && pointerDistance(completed.start, point) <= touchTapTolerancePx) return completed.action;
+      if (!cancelled && completed && pointerDistance(completed.start, point) <= touchTapTolerancePx) return completed.point;
     },
     reset() {
       points.clear();

@@ -6,7 +6,7 @@ Use **Prep → Trace map** to turn a still background into editable walls, doors
 
 1. Upload a PNG, JPEG, WebP or AVIF still image as the scene background. On a square map, open **Calibrate grid** and choose **Find printed grid**. If you already placed points, clear them first.
 2. Check the suggested intersections, cell count, spacing and origin. Adjust the coordinates or mark your own points if lines are missing or uneven. No settings change until you choose **Apply square grid**.
-3. For hexagonal or isometric grids, use the existing manual calibration instructions. A gridless map can still be traced.
+3. For manual alignment, [measure a block or span, set known spacing or align hexagons and diamonds](grid-alignment.md). A gridless map can still be traced.
 
 ## Review a trace
 

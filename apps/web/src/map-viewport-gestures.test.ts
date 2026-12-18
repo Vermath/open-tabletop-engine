@@ -97,9 +97,9 @@ describe("touch sequence ownership", () => {
   const a = { x: 100, y: 200 }, b = { x: 200, y: 200 };
   const board = { width: 600, height: 400, left: 0, top: 0 };
 
-  it.each(["calibration", "ping"] as const)("defers %s and discards it when pinching", (kind) => {
+  it("defers a ping and discards it when pinching", () => {
     const contacts = createMapTouches();
-    const tap = { kind, point: { x: 800, y: 465 } };
+    const tap = { x: 800, y: 465 };
     contacts.begin(1, a);
     contacts.defer(1, tap);
     contacts.begin(2, b);
@@ -119,7 +119,7 @@ describe("touch sequence ownership", () => {
 
   it("drops interrupted and drifting taps, and accepts two distinct quick taps", () => {
     const contacts = createMapTouches();
-    const tap = { kind: "ping" as const, point: a };
+    const tap = a;
     contacts.begin(1, a);
     contacts.defer(1, tap);
     contacts.move(1, b);

@@ -77,7 +77,8 @@ import { placeMissingPartyTokens, ScenePartyPlacementControl } from "./scene-par
 import { assetFileType, isMapBackground, readLocalMapVideo } from "./map-media.js";
 import { SceneAtmosphere } from "./scene-atmosphere.js";
 import { newPreparedSceneMapPayload, readSceneMapDimensions, reviewSceneMapPreparation, sceneMapBackgroundPayload, setPreparedSceneMap, uploadPreparedSceneMap, useSceneMapPreparation } from "./scene-map-preparation.js";
-import { appendGridCalibrationPoint, GridCalibrationPanel, type GridCalibrationResult } from "./grid-calibration.js";
+import { GridCalibrationPanel, useGridAlignment } from "./grid-calibration.js";
+import { alignmentSource, type GridApproval } from "./grid-alignment.js";
 import { useSceneGeometry } from "./map-geometry/use-scene-geometry.js";
 import { roomKeyPermissions } from "@open-tabletop/core";
 import { useDungeonBuilder } from "./dungeon/control.js";
@@ -325,7 +326,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [sceneId, setSceneId] = useState(() => launch.sceneId ?? initialStoredId("otte:selectedSceneId", "scn_vault_entry"));
   const monsterPlacementAttempts = useRef<PlacementAttempts>(new Map());
   const [gridCalibrationOpen, setGridCalibrationOpen] = useState(false);
-  const [gridCalibrationPoints, setGridCalibrationPoints] = useState<VisionPoint[]>([]);
   const [tab, setTab] = useState<InspectorTab>("actors");
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("live");
   const { inspectorOpen, setInspectorOpen, prepScenePreview, setPrepScenePreview, shortPhone, showScene } = useWorkspacePanelVisibility(launch.kind === "vault");
@@ -480,11 +480,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     applySceneToSnapshot, finishSceneBackgroundChange, setSceneId, setStatus,
     onGridless() {
       setGridCalibrationOpen(false);
-      setGridCalibrationPoints([]);
     }
   });
   const canPreviewPlayer = hasPermission("campaign.update") && hasPermission("actor.readPrivate") && (hasPermission("scene.update") || selectedScene?.permissions?.[currentUserId]?.includes("scene.update") === true);
   const playerPreview = usePlayerPreview({ campaignId, sceneId: selectedScene?.id, viewerId: currentUserId, canPreview: canPreviewPlayer, members: snapshot.members, revision: snapshot });
+  const gridAlignment = useGridAlignment(gridCalibrationOpen && workspaceMode === "prep" && !playerPreview.open && hasPermission("scene.update")
+    ? selectedScene : undefined);
   const canonicalPrepSceneId = workspaceMode === "prep"
     ? canonicalSceneIdForWorldFilter(accessibleScenes, sceneId, selectedWorldId)
     : sceneId;
@@ -622,7 +623,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setSelectedOverlay(null);
     closeCombatSetup();
     setGridCalibrationOpen(false);
-    setGridCalibrationPoints([]);
   }, [selectedScene?.id]);
 
   const refreshSeqRef = useRef(0);
@@ -1384,7 +1384,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       && hasPermission("scene.read") && hasPermission("chat.write") && hasPermission("chat.read") ? tableSignals : undefined,
     snapshotRef, snapshot, realtimeSelectionRef, requests, refresh, hasPermission, applySceneToSnapshot,
     setQuietStatus, setStatus, reportError,
-    closeCalibration() { setGridCalibrationOpen(false); setGridCalibrationPoints([]); }
+    closeCalibration() { setGridCalibrationOpen(false); }
   });
   const {
     currentSceneForMutation, patchSceneChildMutation, deleteSceneWall, deleteSceneLight, toggleScenePortal, setSceneLightAnimation
@@ -1769,23 +1769,25 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setStatus(`${result.scene.name} ${result.deduplicated ? "import confirmed" : "imported"}; ready in preparation${result.warnings.length ? ` · ${result.warnings.length} import notes reviewed` : ""}`);
   }
 
-  async function applySceneGridCalibration(calibration: GridCalibrationResult): Promise<void> {
+  async function applySceneGridCalibration(calibration: GridApproval): Promise<void> {
     if (!selectedScene) throw new Error("Select a scene before calibrating its grid.");
     const targetScene = currentSceneForMutation(selectedScene);
-    if (targetScene.gridType === "gridless") throw new Error("Gridless scenes cannot be calibrated.");
+    if (targetScene.gridType === "gridless" || !hasPermission("scene.update")) throw new Error("This scene cannot be calibrated.");
+    if (sceneEditDirty) throw new Error("Save or discard the scene changes before calibrating.");
+    if (calibration.source !== alignmentSource(targetScene)) throw new Error("This map or grid changed. Check the new alignment before applying.");
     await runWorkspaceBoundAction(
       (request) => {
         const payload = {
-        gridType: targetScene.gridType,
-        gridSize: calibration.gridSize,
-        gridOrigin: calibration.gridOrigin,
-        metadata: {
-          ...targetScene.metadata,
-          gridOverlayVisible: true,
-          mapCalibrationComplete: Boolean(targetScene.backgroundAssetId),
-          mapCalibrationCompletedAt: new Date().toISOString()
-        },
-        expectedUpdatedAt: targetScene.updatedAt
+          gridType: calibration.gridType,
+          gridSize: calibration.gridSize,
+          gridOrigin: calibration.gridOrigin,
+          metadata: {
+            ...targetScene.metadata,
+            gridOverlayVisible: calibration.overlay,
+            mapCalibrationComplete: Boolean(targetScene.backgroundAssetId),
+            mapCalibrationCompletedAt: new Date().toISOString()
+          },
+          expectedUpdatedAt: targetScene.updatedAt
         };
         if (blankCanvasDemoOpen) {
           const { expectedUpdatedAt: _revision, ...updates } = payload;
@@ -1795,7 +1797,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       },
       (scene) => {
         applySceneToSnapshot(scene);
-        setGridCalibrationPoints([]);
+        setGridCalibrationOpen(false);
         setStatus(`${scene.name} grid calibrated to ${formatNumber(scene.gridSize)} px at ${formatNumber(calibration.gridOrigin.x)}, ${formatNumber(calibration.gridOrigin.y)}`);
       }
     );
@@ -2086,7 +2088,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   function finishSceneBackgroundChange(scene: Scene, assetName: string, options: { navigateToPrep?: boolean; selected?: boolean } = {}) {
     applySceneToSnapshot(scene);
-    setGridCalibrationPoints([]);
     const plan = sceneBackgroundChangePlan(scene, assetName, { selected: options.selected ?? realtimeSelectionRef.current.sceneId === scene.id, navigateToPrep: options.navigateToPrep });
     if (plan.calibrationOpen !== undefined) setGridCalibrationOpen(plan.calibrationOpen);
     if (plan.navigateToPrep) { setFogBrushMode(null); setAnnotationTool(null); setAnnotationPanelOpen(false); setWorkspaceMode("prep"); }
@@ -4003,7 +4004,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               )}
               <ScenePartyPlacementControl scene={selectedScene} partyActors={partyActors} tokens={snapshot.tokens} canCreateToken={hasPermission("token.create")} busy={campaignAction.operation?.kind === "pending"} onPlaceMissingParty={(placementAttemptId) => { if (!selectedScene) return; showScene(); const current = snapshotRef.current; const targetScene = current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene; void campaignAction.runAction(`Place missing party on ${targetScene.name}`, () => runWorkspaceBoundAction((request) => placeMissingPartyTokens({ scene: targetScene, partyActors: campaignParty(current.actors, current.tokens), tokens: current.tokens, placementAttemptId, createToken: (options) => createToken(options, request) }), ({ placed, sceneName }) => setStatus(placed === 0 ? `Every party actor already has a token on ${sceneName}` : `Placed ${placed} missing party ${placed === 1 ? "token" : "tokens"} on ${sceneName}`))); }} />
               {selectedScene && selectedScene.gridType !== "gridless" && hasPermission("scene.update") && (
-                <button className={gridCalibrationOpen ? "ghost-button active" : "ghost-button"} type="button" aria-expanded={gridCalibrationOpen} onClick={() => { const next = !gridCalibrationOpen; setGridCalibrationOpen(next); setGridCalibrationPoints([]); if (next) { showScene(); setFogBrushMode(null); setAnnotationTool(null); setAnnotationPanelOpen(false); } }}>
+                <button className={gridCalibrationOpen ? "ghost-button active" : "ghost-button"} type="button" aria-expanded={gridCalibrationOpen} onClick={() => { const next = !gridCalibrationOpen; setGridCalibrationOpen(next); if (next) { showScene(); setFogBrushMode(null); setAnnotationTool(null); setAnnotationPanelOpen(false); } }}>
                   <Crosshair size={14} /> Calibrate grid
                 </button>
               )}
@@ -4127,7 +4128,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                   if (workspaceIdentityIsCurrent(request)) applySceneToSnapshot(result);
                 } : undefined}
                 templateBrush={templateBrush}
-                visionStore={visionStore} scene={selectedScene} zoom={battleMapZoom} backgroundAsset={selectedMapAsset} selectedAssetId={selectedBoardAssetId} assets={snapshot.assets} tokens={snapshot.tokens} actors={snapshot.actors} boardCurrentUserId={currentUserId} canSeeAllVitals={hasPermission("combat.manage")} currentTurnTokenIds={currentTurnTokenIds} nextTurnTokenIds={nextTurnTokenIds} vision={snapshot.vision} selectedTokenId={selectedTokenId} selectedTokenIds={selectedTokenIds} activeTokenLayer={activeTokenLayer} fogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} annotationTool={annotationTool} calibrationPoints={gridCalibrationOpen && selectedScene.gridType !== "gridless" ? gridCalibrationPoints : undefined} onCalibrationPoint={gridCalibrationOpen && selectedScene.gridType !== "gridless" ? (point) => setGridCalibrationPoints((current) => appendGridCalibrationPoint(current, point)) : undefined} templateShape={templateShape} visibleAnnotationLayers={visibleAnnotationLayers} canDropToken={hasPermission("token.create")} canMoveToken={hasPermission("token.move")} canUpdateAnnotations={hasPermission("scene.update")} canResizeToken={hasPermission("token.update")} canUpdateTokenLayer={hasPermission("token.update")} onSelect={selectCanvasToken} onInspectToken={(tokenId) => { selectCanvasToken(tokenId); selectInspectorTab("actors"); }} onSelectMany={selectCanvasTokens} onSelectBackgroundAsset={selectBoardBackgroundAsset} onClearSelection={clearTokenSelection} onMoved={async () => undefined} onTokenMovePersist={persistSceneCanvasTokenMove} onTokenResizePersist={persistSceneCanvasTokenResize} onTokenResizeCommit={recordTokenResizeAction} onTokenLayerCycle={cycleTokenLayer} onTokenDrop={createTokenFromDrop} onFogStroke={paintFogStroke} onAnnotationCreate={createSceneAnnotation} onAnnotationMove={moveSceneAnnotation} onTogglePortal={toggleScenePortal} onSetLightAnimation={setSceneLightAnimation} selectedOverlay={selectedOverlay} onSelectOverlay={setSelectedOverlay} onZoomBy={zoomBattleMap} onTokenTarget={setTokenTarget} /> : (
+                visionStore={visionStore} scene={selectedScene} zoom={battleMapZoom} backgroundAsset={selectedMapAsset} selectedAssetId={selectedBoardAssetId} assets={snapshot.assets} tokens={snapshot.tokens} actors={snapshot.actors} boardCurrentUserId={currentUserId} canSeeAllVitals={hasPermission("combat.manage")} currentTurnTokenIds={currentTurnTokenIds} nextTurnTokenIds={nextTurnTokenIds} vision={snapshot.vision} selectedTokenId={selectedTokenId} selectedTokenIds={selectedTokenIds} activeTokenLayer={activeTokenLayer} fogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} annotationTool={annotationTool} calibration={gridAlignment} templateShape={templateShape} visibleAnnotationLayers={visibleAnnotationLayers} canDropToken={hasPermission("token.create")} canMoveToken={hasPermission("token.move")} canUpdateAnnotations={hasPermission("scene.update")} canResizeToken={hasPermission("token.update")} canUpdateTokenLayer={hasPermission("token.update")} onSelect={selectCanvasToken} onInspectToken={(tokenId) => { selectCanvasToken(tokenId); selectInspectorTab("actors"); }} onSelectMany={selectCanvasTokens} onSelectBackgroundAsset={selectBoardBackgroundAsset} onClearSelection={clearTokenSelection} onMoved={async () => undefined} onTokenMovePersist={persistSceneCanvasTokenMove} onTokenResizePersist={persistSceneCanvasTokenResize} onTokenResizeCommit={recordTokenResizeAction} onTokenLayerCycle={cycleTokenLayer} onTokenDrop={createTokenFromDrop} onFogStroke={paintFogStroke} onAnnotationCreate={createSceneAnnotation} onAnnotationMove={moveSceneAnnotation} onTogglePortal={toggleScenePortal} onSetLightAnimation={setSceneLightAnimation} selectedOverlay={selectedOverlay} onSelectOverlay={setSelectedOverlay} onZoomBy={zoomBattleMap} onTokenTarget={setTokenTarget} /> : (
                 <div className="empty-state empty-state-action">
                   {!selectedCampaign ? <>
                     <h2>Start your first table</h2>
@@ -4157,14 +4158,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                     (request) => rollDeclarativeActor(prepareDeclarativeRoll(request.campaignId, sheet, rollId, crypto.randomUUID()), request.controller.signal),
                     (result) => { applyActorToSnapshot(result.actor); setStatus(`${result.quickRoll.label}: ${result.roll.total}`); })} />}
             </div>
-            {gridCalibrationOpen && selectedScene && selectedScene.gridType !== "gridless" && (
-              <GridCalibrationPanel
+            {gridAlignment && selectedScene && (
+              <GridCalibrationPanel key={gridAlignment.source}
                 scene={selectedScene}
                 asset={selectedMapAsset}
-                points={gridCalibrationPoints}
-                onPointsChange={setGridCalibrationPoints}
+                alignment={gridAlignment}
                 onApply={applySceneGridCalibration}
-                onClose={() => { setGridCalibrationOpen(false); setGridCalibrationPoints([]); }}
+                onClose={() => setGridCalibrationOpen(false)}
               />
             )}
             <div className="map-layer-dock" aria-label="Map controls and layers" data-collapsed={mapDockOpen ? undefined : "true"}>

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Locator } from "@playwright/test";
 import type { Token, TokenMoveBatchRequest } from "../../packages/core/src/types.js";
 import { openTable, test } from "./active-scene-fixture.js";
-import { capture } from "./map-drawing.js";
+import { capture, spread } from "./map-drawing.js";
 
 test.use({ hasTouch: true });
 const api = "http://127.0.0.1:" + (process.env.OTTE_E2E_API_PORT ?? 4100) + "/api/v1";
@@ -17,21 +17,6 @@ async function addToken(request: APIRequestContext, url: string, name: string, o
   });
   expect(result.ok(), await result.text()).toBe(true);
   return result.json() as Promise<Token>;
-}
-
-async function spread(page: Page, x: number, y: number) {
-  const session = await page.context().newCDPSession(page);
-  const pair = (delta: number) => [{ id: 1, x: x - delta, y }, { id: 2, x: x + 60 + delta, y }];
-  try {
-    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pair(0).slice(0, 1) });
-    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pair(0) });
-    for (const delta of [10, 25, 45, 60]) {
-      await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pair(delta) });
-    }
-    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  } finally {
-    await session.detach();
-  }
 }
 
 async function reachable(control: Locator, minimum = 44) {

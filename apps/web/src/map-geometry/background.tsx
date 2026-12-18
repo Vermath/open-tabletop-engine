@@ -1,8 +1,8 @@
 import {
   computeLightVisionPolygons, computeVisibilityPolygon, exceedsSceneVisionBudget, isMapVideoMimeType,
-  isProjectedGrid, sceneGridOrigin, sceneGridSize, type MapAsset, type Scene,
+  type MapAsset, type Scene,
 } from "@open-tabletop/core";
-import { memo, useId } from "react";
+import { memo } from "react";
 import { assetBlobUrl } from "../api.js";
 import { AnimatedMap } from "../animated-map.js";
 import { BoardLightingLayer, polygonPoints } from "../board-layers.js";
@@ -11,19 +11,10 @@ import type { Geometry } from "./edit.js";
 import type { Point } from "./placement.js";
 
 export const MapBackdrop = memo(function MapBackdrop({ scene, asset, grid }: { scene: Scene; asset?: MapAsset; grid: boolean }) {
-  const size = sceneGridSize(scene);
-  const origin = sceneGridOrigin(scene);
-  const id = useId();
   return <>
     {asset && (isMapVideoMimeType(asset.mimeType) ? <AnimatedMap asset={asset} paused preview />
       : <img src={assetBlobUrl(asset)} alt="" draggable={false} />)}
-    {grid && scene.gridType !== "gridless" && (isProjectedGrid(scene.gridType) ? <ProjectedGridOverlay scene={scene} preview />
-      : <svg aria-hidden="true" className="grid-swatch" viewBox={`0 0 ${scene.width} ${scene.height}`}>
-        <defs><pattern id={id} x={origin.x} y={origin.y} width={size} height={size} patternUnits="userSpaceOnUse">
-          <path d={`M0,${size} V0 H${size}`} fill="none" stroke="currentColor" strokeWidth={2} vectorEffect="non-scaling-stroke" />
-        </pattern></defs>
-        <rect width="100%" height="100%" fill={"url(#" + id + ")"} />
-      </svg>)}
+    {grid && scene.gridType !== "gridless" && <ProjectedGridOverlay scene={scene} preview />}
   </>;
 });
 
