@@ -782,6 +782,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   const tokenMenuPresence = useInterfacePresence(tokenMenu !== null);
   const menuScope = props.scene.id + ":" + props.boardCurrentUserId;
+  const authorSeat = props.deviceSeat?.userId === props.boardCurrentUserId ? props.deviceSeat : undefined;
   const departingMenu = useRef<{ position: NonNullable<typeof tokenMenu>; scope: string }>(undefined);
   useLayoutEffect(() => {
     if (tokenMenu) departingMenu.current = { position: tokenMenu, scope: menuScope };
@@ -1738,9 +1739,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         <MapPin size={16} aria-hidden="true" /><span>Place map pin</span>
       </button>}
       {props.onSaveForeground && <ForegroundTools key={props.scene.id + props.boardCurrentUserId} scene={props.scene} boardRef={boardRef}
-        images={tokenImageAssets} onSave={props.onSaveForeground} />}
+        deviceSeat={authorSeat} images={tokenImageAssets} onSave={props.onSaveForeground} />}
       {props.onLevelCommand && <SceneLevelTools key={"levels:" + props.scene.id + ":" + props.boardCurrentUserId} {...props}
-        onLevelCommand={props.onLevelCommand} offers={vision?.levelOffers} />}
+        deviceSeat={authorSeat} onLevelCommand={props.onLevelCommand} offers={vision?.levelOffers} />}
       {memory.button}
       {canFind && <TokenFinder key={menuScope + ":" + props.activeTokenLayer} seat={props} tokens={orderedActiveLayerTokens}
         selectedId={props.selectedTokenId} pixel={drawingPixel} onChoose={findToken} />}

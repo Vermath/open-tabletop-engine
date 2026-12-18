@@ -43,8 +43,23 @@ test("draw a roof, discover a room per player and lift it for the table", async 
   await move(550, 400);
   await page.mouse.up();
   await page.getByRole("button", { name: "Use area" }).click();
+  const drafts = () => page.evaluate(() => Object.entries(localStorage)
+    .filter(([key]) => key.includes("otte:draft:foreground:")).map(([, entry]) => entry));
+  await editor.getByRole("button", { name: "Close foreground editor" }).click();
+  await expect(editor).toHaveCount(0);
+  const saved = await drafts();
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toContain(message);
+  expect(saved[0]).not.toMatch(/Lamp keeper|Scout|tokens|walls|backgroundAssetId|remove/);
+  await expect(board.locator(".foreground-tile")).toHaveCount(0);
+  await tool.click();
+  await expect(editor.getByRole("button", { name: "Save area" })).toHaveCount(0);
+  await editor.getByRole("button", { name: "Resume area" }).click();
+  await expect(editor.getByLabel("Area name")).toHaveValue("Loft");
+  await expect(editor.getByLabel(/Message on entry/)).toHaveValue(message);
   await editor.getByRole("button", { name: "Save area" }).click();
   await expect(editor).toHaveCount(0);
+  expect(await drafts()).toHaveLength(0);
   await expect(board.locator(".foreground-tile")).toHaveCount(1);
   const context = await browser.newContext({ baseURL: origin, extraHTTPHeaders: { Origin: origin } });
   try {
@@ -73,6 +88,10 @@ test("draw a roof, discover a room per player and lift it for the table", async 
     }
     await tool.click();
     await editor.getByRole("combobox", { name: "Area", exact: true }).selectOption({ index: 1 });
+    await editor.getByLabel("Area name").fill("Abandoned edit");
+    await editor.getByRole("button", { name: "Discard draft" }).click();
+    await expect(editor.getByLabel("Area name")).toHaveValue("Loft");
+    expect(await drafts()).toHaveLength(0);
     await editor.getByLabel("Keep raised for everyone").check();
     await editor.getByRole("button", { name: "Save area" }).click();
     await expect(editor).toHaveCount(0);

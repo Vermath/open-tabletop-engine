@@ -9,6 +9,8 @@ Use **Foreground** at the bottom of the map to cover a room or put a cue on a pa
 3. Select a rectangle or ellipse. **Draw on map** lets you drag out the area, then drag it to move or use the corner handles to resize it. A tap centres the current shape. Arrow keys move one pixel and Shift with an arrow resizes. Press Enter or select **Use area**. You can also enter exact coordinates under **Position and size**.
 4. Add an optional message such as “Someone is winding a clock behind the bar.” A cue always needs a message. Select **Save area**. Open **Foreground** again and choose its name under **Area** to adjust it, raise it for everyone or remove it. Scene undo restores the previous edit.
 
+If you close **Foreground** or reload, return to the same scene and choose **Resume area**. One unfinished area per scene stays in this browser for your GM seat. **Use area** keeps the drawn bounds in the draft. **Save area** applies the change to the shared scene and clears the draft. **Discard draft** leaves the scene alone. A changed map can make a draft unavailable.
+
 ## During play
 
 - A player sees an entry message while at least one visible, controlled player token is inside and the area is in sight. The player can collapse the message. It returns after the last of their tokens exits and one comes back. Moving a preview across a boundary does nothing until the move lands.

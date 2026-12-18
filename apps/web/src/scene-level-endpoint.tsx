@@ -3,7 +3,7 @@ import {
   type MapAsset, type Scene, type SceneLevelArea, type Token,
 } from "@open-tabletop/core";
 import { Move } from "lucide-react";
-import { useId, useRef, type PointerEvent } from "react";
+import { useId, useRef, useState, type PointerEvent } from "react";
 import { AnimatedMap, MapThumbnail } from "./animated-map.js";
 import { scenePointFromClient } from "./board-geometry.js";
 import { isVideoMap } from "./map-media.js";
@@ -30,12 +30,15 @@ export function levelArea({ label, x, y, width, height }: SceneLevelArea): Scene
 }
 
 /** A scaled copy of a map in the GM editor. Pointer math stays in scene pixels. */
-export function LevelEndpoint({ title, scene, assets, tokens, value, onChange }: {
+export function LevelEndpoint({ title, scene, assets, tokens, value: committed, onChange }: {
   title: "Entrance" | "Landing"; scene: Scene; assets: MapAsset[]; tokens: Token[];
   value: SceneLevelArea; onChange(value: SceneLevelArea): void;
 }) {
   const asset = assets.find((candidate) => candidate.id === scene.backgroundAssetId);
   const drag = useRef<ForegroundDrag | null>(null);
+  // Only commit the finished gesture. A cancelled drag never writes a draft.
+  const [preview, setPreview] = useState<SceneLevelArea>();
+  const value = preview ?? committed;
   const pattern = "level-grid-" + useId().replace(/:/g, "");
   const step = sceneGridSize(scene);
   const origin = sceneGridOrigin(scene);
@@ -45,12 +48,12 @@ export function LevelEndpoint({ title, scene, assets, tokens, value, onChange }:
   }
   function cancel(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerId !== drag.current?.pointerId) return;
-    onChange({ ...value, ...drag.current.origin });
+    setPreview(undefined);
     drag.current = null;
   }
   function position(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerId !== drag.current?.pointerId) return;
-    onChange({ ...value, ...foregroundFrameFromPoint(scene, drag.current, point(event)) });
+    setPreview({ ...committed, ...foregroundFrameFromPoint(scene, drag.current, point(event)) });
   }
   return <section className="level-endpoint" aria-label={title}>
     <h3>{scene.name}</h3>
@@ -68,7 +71,8 @@ export function LevelEndpoint({ title, scene, assets, tokens, value, onChange }:
         onPointerMove={position}
         onPointerUp={(event) => {
           if (event.pointerId !== drag.current?.pointerId) return;
-          position(event);
+          onChange({ ...committed, ...foregroundFrameFromPoint(scene, drag.current, point(event)) });
+          setPreview(undefined);
           drag.current = null;
         }}
         onPointerCancel={cancel} onLostPointerCapture={cancel}
