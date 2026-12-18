@@ -116,3 +116,26 @@ it("shows a restored device value without publishing or writing on first render"
   expect(html).toContain("Draft restored from this device");
   expect(values.get(key)).toBe(before);
 });
+
+it("leaves the writing visible when removal fails, and retries against only the reviewed copy", () => {
+  const editor = createDeviceDraft(key, "", valid);
+  editor.setValue("Unfinished");
+  const remove = window.localStorage.removeItem;
+  window.localStorage.removeItem = () => { throw new Error("Blocked"); };
+  expect(editor.discard("", editor.snapshot())).toBe(false);
+  expect(editor.snapshot()).toEqual({ value: "Unfinished", status: "failed" });
+  expect(readLocalDraft(key)).toBe("Unfinished");
+  window.localStorage.removeItem = remove;
+  expect(editor.discard("", editor.snapshot())).toBe(true);
+  expect(editor.snapshot()).toEqual({ value: "", status: "idle" });
+  expect(readLocalDraft(key)).toBeUndefined();
+  editor.setValue("Update");
+  const submitted = editor.snapshot();
+  editor.setValue("Local change");
+  expect(editor.discard("", submitted)).toBe(false);
+  expect(editor.snapshot().value).toBe("Local change");
+  writeLocalDraft(key, "Different tab");
+  expect(editor.discard("", editor.snapshot())).toBe(false);
+  expect(editor.snapshot()).toEqual({ value: "Local change", status: "conflict" });
+  expect(readLocalDraft(key)).toBe("Different tab");
+});

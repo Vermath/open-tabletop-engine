@@ -19,7 +19,7 @@ interface EditorProps {
   active: boolean; readOnly: boolean; source?: RollableTable; busy: boolean; error: string; changed: boolean;
   draftKey?: string;
   links?: TableLinks;
-  loadLatest?(): void; close(): void; save(input: RollableTableInput, onSaved: () => void, creation?: CollectionCreation): void;
+  loadLatest?(): void; close(): void; save(input: RollableTableInput, onSaved: () => boolean, creation?: CollectionCreation): void;
 }
 
 type Starter = typeof tableStarters[number]["tables"][number];
@@ -202,7 +202,7 @@ export default function TableEditor({ active, readOnly, draftKey, source, links,
             {results ? <>
               {device.status !== "idle" && <div className="rollable-hint">
                 <DeviceDraftNotice status={device.status} />
-                {!pending && <button type="button" className="ghost-button" onClick={() => { device.discard(); close(); }}>Discard draft</button>}
+                {!pending && device.status !== "conflict" && <button type="button" className="ghost-button" onClick={() => { if (device.discard()) close(); }}>Discard draft</button>}
               </div>}
               {undo && <div className="rollable-hint" role="status">Draft updated<button type="button" className="ghost-button" onClick={() => {
                 setDraft(undo); setUndo(undefined);
@@ -244,7 +244,9 @@ export default function TableEditor({ active, readOnly, draftKey, source, links,
       </fieldset>
       {stale && <div role="status" className="rollable-hint">{loadLatest ? <>
         <span>This table changed. Loading the latest version will replace your draft.</span>
-        <button type="button" className="ghost-button" disabled={busy} onClick={() => { device.discard(); setUndo(undefined); setTab("Results"); loadLatest(); }}>Load latest table</button>
+        <button type="button" className="ghost-button" disabled={busy || device.status === "conflict"} onClick={() => {
+          if (device.discard()) { setUndo(undefined); setTab("Results"); loadLatest(); }
+        }}>Load latest table</button>
       </> : "This table was removed. You can still export the draft."}</div>}
       {error && <p role="alert">{error}</p>}
       {/* Keep draft actions separate from Save. Reusing a clicked import button

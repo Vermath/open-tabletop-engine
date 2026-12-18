@@ -300,6 +300,10 @@ test("an unfinished table edit stays on this device and never replaces another G
     await expect(panel.getByText("Draft restored from this device.")).toBeVisible();
     expect((await current()).entries).toEqual([{ text: "Coins", weight: 1 }]);
     await button("Close table").click();
+    await button("Delete table").click();
+    await button("Confirm delete").click();
+    await expect(panel.getByRole("alert")).toContainText("This device has a draft");
+    expect((await current()).updatedAt).toBe(updatedAt);
     const renamed = await request.patch(url + "/" + id, { headers: headers(), data: { name: name + " revised", expectedUpdatedAt: updatedAt } });
     expect(renamed.ok(), await renamed.text()).toBe(true);
     await page.reload();
@@ -308,6 +312,20 @@ test("an unfinished table edit stays on this device and never replaces another G
     await expect(button("Save table")).toBeDisabled();
     await result.fill("An old coin");
     await expect(button("Save table")).toBeDisabled();
+    // A blocked local erase must not replace the writing in the open editor.
+    await page.evaluate(() => {
+      const remove = Storage.prototype.removeItem;
+      Storage.prototype.removeItem = function(key) {
+        if (key.includes("otte:draft:table:") && key.includes(":edit:")) {
+          Storage.prototype.removeItem = remove;
+          throw new DOMException("Blocked", "SecurityError");
+        }
+        return remove.call(this, key);
+      };
+    });
+    await button("Load latest table").click();
+    await expect(panel.getByRole("alert")).toContainText("Could not update the draft on this device");
+    await expect(result).toHaveValue("An old coin");
     await button("Load latest table").click();
     await expect(panel.getByLabel("Table name")).toHaveValue(name + " revised");
     await expect(result).toHaveValue("Coins");

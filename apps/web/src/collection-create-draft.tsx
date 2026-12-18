@@ -8,7 +8,7 @@ type Edit<T> = { expectedUpdatedAt: string; input: T };
 type Value<T> = T | Pending<T> | Edit<T>;
 type Validate<T> = (value: unknown) => value is T;
 
-function draftKey(scope?: string, source?: Source) {
+export function collectionDraftKey(scope?: string, source?: Source) {
   return scope && source ? scope + ":edit:" + encodeURIComponent(source.id) : scope;
 }
 
@@ -24,7 +24,7 @@ function isPending<T extends object>(value: Value<T>): value is Pending<T> {
  * A pending value can only check its own creation until the user explicitly
  * starts another. Never put a server receipt or a private hand on the device. */
 export function createCollectionDraft<T extends object>(scope: string | undefined, initial: () => T, valid: Validate<T>, source?: Source) {
-  const key = draftKey(scope, source);
+  const key = collectionDraftKey(scope, source);
   const editor = createDeviceDraft<Value<T>>(key, initial, (value): value is Value<T> => {
     if (source) {
       const edit = value as Edit<T>;
@@ -48,11 +48,7 @@ export function createCollectionDraft<T extends object>(scope: string | undefine
     const before = editor.snapshot();
     if (!source || reviewed !== before.value || before.status === "conflict" ||
         (isEdit<T>(reviewed) && reviewed.expectedUpdatedAt !== source.updatedAt)) return false;
-    if (before.status !== "saved" && before.status !== "restored") return true;
-    if (editor.hasStoredCopy(before)) return true;
-    // Compare-and-set reports the conflict without clearing the other tab.
-    editor.setValue({ ...reviewed });
-    return false;
+    return editor.review(before);
   }
 
   function prepare(reviewed: Value<T>) {
@@ -72,7 +68,7 @@ export function createCollectionDraft<T extends object>(scope: string | undefine
     if (submitted.status === "conflict") return;
     return {
       creation: { draftKey: key, idempotencyKey: pending.idempotencyKey, replayOnly },
-      confirm: () => editor.reset(initial(), submitted),
+      confirm: () => editor.discard(initial(), submitted),
     };
   }
   return { editor, prepare, prepareEdit, update };
@@ -81,7 +77,7 @@ export function createCollectionDraft<T extends object>(scope: string | undefine
 export function useCollectionDraft<T extends object>(scope: string | undefined, initial: () => T, valid: Validate<T>, source?: Source) {
   const open = () => createCollectionDraft(scope, initial, valid, source);
   const [bound, rebind] = useState(open);
-  const current = bound.editor.key === draftKey(scope, source) ? bound : open();
+  const current = bound.editor.key === collectionDraftKey(scope, source) ? bound : open();
   if (current !== bound) rebind(current);
   const [value, setValue, device] = useDraftEditor(current.editor);
   const pending = isPending<T>(value);
@@ -93,7 +89,7 @@ export function useCollectionDraft<T extends object>(scope: string | undefined, 
     prepare: () => current.prepare(value),
     prepareEdit: () => current.prepareEdit(value),
     editAsNew: () => { if (pending && current.editor.snapshot().value === value) setValue(draft); },
-    discard: () => device.reset(initial()),
+    discard: () => device.discard(initial()),
   };
 }
 

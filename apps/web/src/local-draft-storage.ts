@@ -77,7 +77,13 @@ export function openDeviceCopy(key: string | undefined, storage: DraftStorage | 
       return encoded === null ? "idle" : "saved";
     } catch { return "failed"; }
   }
-  return { key, initial: expected, change, unchanged: () => expected !== undefined && read() === expected };
+  // A known absence (null) is part of the baseline. When storage itself
+  // is unavailable, keep working in memory without claiming a conflict.
+  function changed() {
+    const current = read();
+    return expected !== undefined && current !== undefined && current !== expected;
+  }
+  return { key, initial: expected, change, changed, unchanged: () => expected !== undefined && read() === expected };
 }
 
 export function openDraftCopy<T>(key: string | undefined, storage?: DraftStorage) {

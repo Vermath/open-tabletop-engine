@@ -6,6 +6,8 @@ import { lazy, Suspense, useRef, useState } from "react";
 import { errorMessage } from "./sheet-format.js";
 import type { TableMutation } from "./rollable-table-actions.js";
 import type { TableLinks } from "./rollable-table-links.js";
+import { collectionDraftKey } from "./collection-create-draft.js";
+import { inspectLocalDraft } from "./local-draft-storage.js";
 import { useDevicePreference } from "./device-preference.js";
 import { choice, matchingChoice, validTableChoice, type CollectionChoice, type DrawSetup, type TableChoice } from "./table-collection-preferences.js";
 import "./rollable-tables.css";
@@ -132,8 +134,17 @@ export function RollableTablesPanel({ tables: all, links, expanded, onExpand, ca
     setError("");
   }
 
-  async function submit(action: TableMutation, onApplied?: () => void) {
+  async function submit(action: TableMutation, onApplied?: () => boolean) {
     if (pending.current) return;
+    // Deletion is outside the editor. Check again at confirmation, including
+    // any edit started by a different tab while this prompt was open.
+    if (action.kind === "delete" && confirmDelete && draftKey &&
+        inspectLocalDraft(collectionDraftKey(draftKey, confirmDelete)!).status !== "missing") {
+      show();
+      setError("This device has a draft for that table. Open Edit table to save or discard it before deleting the table.");
+      return;
+    }
+    let cleared = true;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -144,13 +155,14 @@ export function RollableTablesPanel({ tables: all, links, expanded, onExpand, ca
         if (action.kind === "create" && createdId) {
           select({ primary: { id: createdId, visibility: action.input.visibility }, setup: { mode: "One" } });
         }
-        onApplied?.();
+        if (onApplied) cleared = onApplied();
       });
       if (action.kind === "delete") select(null);
       if (action.kind === "update" && selected && selected.primary.visibility !== action.input.visibility) {
         select({ primary: { id: action.tableId, visibility: action.input.visibility }, setup: { mode: "One" } });
       }
       show();
+      if (!cleared) setError("Table saved. A draft may still be on this device. Check it before editing again.");
     } catch (cause) { setError(errorMessage(cause)); }
     finally { pending.current = false; setBusy(false); }
   }

@@ -143,3 +143,20 @@ it("does not treat a pending creation, a hand or an invalid revision as a saved 
     expect(readLocalDraft(scope)).toEqual(record);
   }
 });
+
+it("guards an initially empty editor against a new edit from a second tab without rewriting it", () => {
+  const source = { id: "deck", updatedAt: "2026-09-12T14:00:00Z" };
+  const edit = () => createCollectionDraft(key, () => input, validDeckDraft, source);
+  const tab = edit();
+  const other = edit();
+  expect(other.prepareEdit(other.editor.snapshot().value)).toBe(true);
+  expect(storage.size).toBe(0);
+  const changes = { ...input, name: "Do not delete" };
+  tab.update(tab.editor.snapshot().value, changes);
+  const scope = tab.editor.key!;
+  const written = storage.get(scope);
+  expect(other.prepareEdit(other.editor.snapshot().value)).toBe(false);
+  expect(other.editor.snapshot().status).toBe("conflict");
+  expect(storage.get(scope)).toBe(written);
+  expect(readLocalDraft(scope)).toEqual({ input: changes, expectedUpdatedAt: source.updatedAt });
+});

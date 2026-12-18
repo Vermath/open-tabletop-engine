@@ -30,8 +30,8 @@ export function createDeviceDraft<T>(key: string | undefined, initial: Initial<T
     return copy.change(value);
   }
 
-  function update(value: T, discard: boolean) {
-    current = { value, status: persist(discard ? undefined : forStorage ? forStorage(value) : value) };
+  function publish(value: T, status: DeviceDraftStatus) {
+    current = { value, status };
     listeners.forEach((notify) => notify());
   }
 
@@ -41,17 +41,31 @@ export function createDeviceDraft<T>(key: string | undefined, initial: Initial<T
     hasStoredCopy(submitted: DraftSnapshot<T>) {
       return submitted === current && (current.status === "saved" || current.status === "restored") && copy.unchanged();
     },
+    review(submitted: DraftSnapshot<T>) {
+      if (submitted !== current || current.status === "conflict") return false;
+      if (!copy.changed()) return true;
+      publish(current.value, "conflict");
+      return false;
+    },
     subscribe(notify: () => void) {
       listeners.add(notify);
       return () => { listeners.delete(notify); };
     },
     setValue(action: SetStateAction<T>) {
       const value = typeof action === "function" ? (action as (previous: T) => T)(current.value) : action;
-      if (!Object.is(value, current.value)) update(value, false);
+      if (!Object.is(value, current.value)) publish(value, persist(forStorage ? forStorage(value) : value));
     },
     reset(value: T, submitted: DraftSnapshot<T>) {
       // A late success must leave subsequent local edits intact.
-      if (submitted === current) update(value, true);
+      if (submitted === current) publish(value, persist(undefined));
+    },
+    discard(value: T, submitted: DraftSnapshot<T>) {
+      // Only close an editor after removing the reviewed copy. Leave the
+      // current writing available for export or retry on storage failure.
+      if (submitted !== current) return false;
+      const status = persist(undefined);
+      publish(status === "idle" ? value : current.value, status);
+      return status === "idle";
     },
   };
 }
@@ -79,6 +93,7 @@ export function useDraftEditor<T>(editor: ReturnType<typeof createDeviceDraft<T>
     status: snapshot.status,
     hasStoredCopy: () => editor.hasStoredCopy(snapshot),
     reset: (next: T) => editor.reset(next, snapshot),
+    discard: (next: T) => editor.discard(next, snapshot),
   }), [editor, snapshot]);
   return [snapshot.value, editor.setValue, device] as const;
 }
