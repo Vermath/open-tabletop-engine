@@ -5,7 +5,7 @@ import { isVaultDemoActor } from "./ember-vault-actors.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { actorHitPoints, formatActorConditions, parseActorConditions } from "./actor-sheet-data.js";
 import { errorMessage, formatNumber, numericValue } from "./sheet-format.js";
-import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
+import { opaqueMutationKey, sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { KeyedMutationQueue } from "./keyed-mutation-queue.js";
 import type { ActorRecords } from "./use-actor-records.js";
 import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
@@ -233,14 +233,15 @@ export function useActorSheet(options: ActorSheetOptions) {
       const active = parseActorConditions(formatActorConditions(latest));
       const removing = active.includes(conditionId);
       const conditionPath = `/api/v1/campaigns/${latest.campaignId}/systems/${latest.systemId}/actors/${latest.id}/conditions`;
-      const idempotencyKey = `condition:${latest.id}:${conditionId}:${removing ? "remove" : options?.overrideReason ? "override" : "apply"}:${latest.updatedAt}`;
+      const payload = {
+        conditionId,
+        expectedUpdatedAt: latest.updatedAt,
+        ...(!removing && options?.overrideReason ? { overrideReason: options.overrideReason } : {})
+      };
+      const idempotencyKey = opaqueMutationKey("condition", [latest.id, removing, payload]);
       const result = removing
         ? await apiDelete<{ actor: Actor }>(`${conditionPath}/${encodeURIComponent(conditionId)}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { signal: request.controller.signal, idempotencyKey })
-        : await apiPost<{ actor: Actor }>(conditionPath, {
-            conditionId,
-            expectedUpdatedAt: latest.updatedAt,
-            ...(options?.overrideReason ? { overrideReason: options.overrideReason } : {})
-          }, { signal: request.controller.signal, idempotencyKey });
+        : await apiPost<{ actor: Actor }>(conditionPath, payload, { signal: request.controller.signal, idempotencyKey });
       const updated = result.actor;
       if (!workspaceBoundRequestIsCurrent(request)) return undefined;
       applyActorToSnapshot(updated);

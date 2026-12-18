@@ -1,5 +1,6 @@
 import type { JournalEntityLink, JournalEntityType, JournalEntry, Visibility } from "@open-tabletop/core";
 import { apiDelete, apiPatch } from "./api.js";
+import { opaqueMutationKey } from "./shared-mutation.js";
 
 export interface JournalLinkTargetOption {
   type: JournalEntityType;
@@ -37,22 +38,10 @@ export function journalDraftPayload(input: JournalDraft) {
   };
 }
 
-function opaqueJournalPayloadFingerprint(value: unknown): string {
-  const text = JSON.stringify(value);
-  let first = 0x811c9dc5;
-  let second = 0x9e3779b9;
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    first = Math.imul(first ^ code, 0x01000193) >>> 0;
-    second = Math.imul(second ^ (code + index), 0x85ebca6b) >>> 0;
-  }
-  return `${first.toString(16).padStart(8, "0")}${second.toString(16).padStart(8, "0")}`;
-}
-
 export function journalUpdateIdempotencyKey(entryId: string, input: JournalDraft): string {
   const expectedUpdatedAt = input.expectedUpdatedAt;
   if (!expectedUpdatedAt) throw new Error("Reload the journal entry before saving changes.");
-  return `journal-update:${entryId}:${expectedUpdatedAt}:${opaqueJournalPayloadFingerprint(journalDraftPayload(input))}`;
+  return opaqueMutationKey("journal-update", [entryId, journalDraftPayload(input)]);
 }
 
 export function updateJournalEntry(entryId: string, input: JournalDraft): Promise<JournalEntry> {

@@ -1966,7 +1966,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       layer: "player",
       x: selectedScene.width * 0.35 + column * spacing,
       y: selectedScene.height * 0.65 + row * spacing,
-      idempotencyKey: `actor-place:${selectedScene.id}:${actor.id}:${placementAttemptId}`
+      idempotencyKey: `actor-place:${placementAttemptId}`
     });
     if (!token) throw new Error(`${actor.name} could not be placed on the selected scene.`);
   }

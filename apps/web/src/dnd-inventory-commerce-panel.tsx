@@ -9,6 +9,7 @@ import type {
 } from "@open-tabletop/core";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { apiGet, apiPatch, apiPost } from "./api.js";
+import { newMutationAttemptKey } from "./shared-mutation.js";
 
 export interface DndInventoryCommercePanelProps {
   campaignId: string;
@@ -62,11 +63,6 @@ export function dndCurrencyLabel(value: unknown): string {
     .filter(([, amount]) => amount !== 0)
     .map(([denomination, amount]) => `${amount} ${denomination}`);
   return labels.length ? labels.join(", ") : "0 gp";
-}
-
-function mutationKey(label: string): string {
-  const suffix = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  return `web-dnd-${label}-${suffix}`;
 }
 
 function errorText(error: unknown): string {
@@ -161,7 +157,7 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
         expectedUpdatedAt: item.updatedAt,
         expectedOwnerUpdatedAt: actor.updatedAt,
       },
-      { idempotencyKey: mutationKey(`edit-${item.id}`) },
+      { idempotencyKey: newMutationAttemptKey("web-dnd-edit") },
     ));
   }
 
@@ -170,7 +166,7 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     void mutate(`stash-${item.id}`, `Moved one ${item.name} to the party stash`, () => apiPost(
       `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/inventory/items/${encodeURIComponent(item.id)}/transfer`,
       { quantity: 1, destination: { kind: "party_stash", stashId: stash.id }, expectedUpdatedAt: item.updatedAt, expectedSourceUpdatedAt: actor.updatedAt, expectedDestinationUpdatedAt: stash.updatedAt },
-      { idempotencyKey: mutationKey(`stash-${item.id}`) },
+      { idempotencyKey: newMutationAttemptKey("web-dnd-stash") },
     ));
   }
 
@@ -179,7 +175,7 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     void mutate(`take-${item.id}`, `Moved one ${item.name} to ${actor.name}`, () => apiPost(
       `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/inventory/items/${encodeURIComponent(item.id)}/transfer`,
       { quantity: 1, destination: { kind: "actor", actorId: actor.id }, expectedUpdatedAt: item.updatedAt, expectedSourceUpdatedAt: stash.updatedAt, expectedDestinationUpdatedAt: actor.updatedAt },
-      { idempotencyKey: mutationKey(`take-${item.id}`) },
+      { idempotencyKey: newMutationAttemptKey("web-dnd-take") },
     ));
   }
 
@@ -190,7 +186,7 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     void mutate(`ammo-${item.id}`, `Consumed one ${ammunition.name}`, () => apiPost(
       `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/inventory/items/${encodeURIComponent(item.id)}/consume-ammunition`,
       { ammunitionItemId: ammunition.id, amount: 1, expectedUpdatedAt: item.updatedAt, expectedAmmunitionUpdatedAt: ammunition.updatedAt, expectedActorUpdatedAt: actor.updatedAt },
-      { idempotencyKey: mutationKey(`ammo-${item.id}`) },
+      { idempotencyKey: newMutationAttemptKey("web-dnd-ammo") },
     ));
   }
 
@@ -198,7 +194,7 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     void mutate("create-stash", "Party stash created", () => apiPost(
       `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/party-stash`,
       { name: "Party Stash", expectedCampaignUpdatedAt: campaignRevision },
-      { idempotencyKey: mutationKey("create-stash") },
+      { idempotencyKey: newMutationAttemptKey("web-dnd-create-stash") },
     ));
   }
 
@@ -211,7 +207,7 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     void mutate("create-merchant", `${name} created`, () => apiPost(
       `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/merchants`,
       { name, catalog: [], ...(tracksCurrency ? { currency: { gp: 0 } } : {}), expectedCampaignUpdatedAt: campaignRevision },
-      { idempotencyKey: mutationKey("create-merchant") },
+      { idempotencyKey: newMutationAttemptKey("web-dnd-create-merchant") },
     ));
   }
 
@@ -219,7 +215,7 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     void mutate(`buy-${merchant.id}-${catalogEntryId}`, "Purchase complete", () => apiPost(
       `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/merchants/${encodeURIComponent(merchant.id)}/buy`,
       { actorId: actor.id, catalogEntryId, quantity: 1, expectedActorUpdatedAt: actor.updatedAt, expectedMerchantUpdatedAt: merchant.updatedAt },
-      { idempotencyKey: mutationKey(`buy-${merchant.id}-${catalogEntryId}`) },
+      { idempotencyKey: newMutationAttemptKey("web-dnd-buy") },
     ));
   }
 
@@ -232,7 +228,7 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     void mutate(`sell-${item.id}`, `Sold one ${item.name}`, () => apiPost(
       `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/merchants/${encodeURIComponent(merchant.id)}/sell`,
       { actorId: actor.id, itemId: item.id, quantity: 1, expectedActorUpdatedAt: actor.updatedAt, expectedMerchantUpdatedAt: merchant.updatedAt, expectedItemUpdatedAt: item.updatedAt },
-      { idempotencyKey: mutationKey(`sell-${item.id}`) },
+      { idempotencyKey: newMutationAttemptKey("web-dnd-sell") },
     ));
   }
 
@@ -245,7 +241,7 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     void mutate("record-loot", `${name} added to combat loot`, () => apiPost(
       `/api/v1/combats/${encodeURIComponent(props.combat!.id)}/dnd/loot`,
       { stashId: stash.id, items: [{ name, type: String(form.get("lootType") ?? "gear"), quantity: Math.max(1, Math.floor(formNumber(form, "lootQuantity", 1))), weightLb: Math.max(0, formNumber(form, "lootWeightLb", 0)) }], expectedUpdatedAt: props.combat!.updatedAt, expectedStashUpdatedAt: stash.updatedAt },
-      { idempotencyKey: mutationKey("record-loot") },
+      { idempotencyKey: newMutationAttemptKey("web-dnd-record-loot") },
     ));
   }
 
@@ -254,7 +250,7 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     void mutate(`claim-${item.id}`, `${item.name} claimed for ${actor.name}`, () => apiPost(
       `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/loot/${encodeURIComponent(item.id)}/claim`,
       { actorId: actor.id, expectedUpdatedAt: item.updatedAt, expectedStashUpdatedAt: stash.updatedAt, expectedActorUpdatedAt: actor.updatedAt },
-      { idempotencyKey: mutationKey(`claim-${item.id}`) },
+      { idempotencyKey: newMutationAttemptKey("web-dnd-claim") },
     ));
   }
 
@@ -263,7 +259,7 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     void mutate(`${action}-${item.id}`, action === "assign" ? `${item.name} assigned` : `${item.name} released`, () => apiPost(
       `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/dnd/loot/${encodeURIComponent(item.id)}/assignment`,
       { action, actorId: actor.id, expectedUpdatedAt: item.updatedAt, expectedStashUpdatedAt: stash.updatedAt, expectedActorUpdatedAt: actor.updatedAt },
-      { idempotencyKey: mutationKey(`${action}-${item.id}`) },
+      { idempotencyKey: newMutationAttemptKey(`web-dnd-${action}`) },
     ));
   }
 

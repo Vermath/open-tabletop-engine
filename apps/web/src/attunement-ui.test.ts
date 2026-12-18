@@ -10,7 +10,7 @@ describe("D&D attunement inventory controls", () => {
     expect(inventorySource).toContain("/actors/${latest.id}/attunement");
     expect(inventorySource).toContain("expectedUpdatedAt: latest.updatedAt");
     expect(inventorySource).toContain('...(options?.breakCurse ? { breakCurse: true } : {})');
-    expect(inventorySource).toContain('idempotencyKey: `attunement:${latest.id}:${item.id}:${attuned}:${options?.breakCurse ? "break-curse" : "standard"}:${latest.updatedAt}`');
+    expect(inventorySource).toContain('idempotencyKey: opaqueMutationKey("attunement", [latest.id, payload])');
   });
 
   it("shows attunement status and a permission-gated inventory control", () => {

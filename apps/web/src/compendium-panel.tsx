@@ -11,6 +11,7 @@ import type {
 } from "@open-tabletop/core";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ApiError, apiGet, apiPost, type SystemRuntimeInfo } from "./api.js";
+import { newMutationAttemptKey } from "./shared-mutation.js";
 
 interface CompendiumCatalogResponse {
   systemId: string;
@@ -221,7 +222,7 @@ export function CompendiumPanel({
         setLastAttempt({
           ...attempt,
           expectedUpdatedAt: staleActor.updatedAt,
-          idempotencyKey: newCompendiumMutationKey(attempt.kind, staleActor.id, attempt.entry.id)
+          idempotencyKey: newMutationAttemptKey(`compendium-${attempt.kind}`)
         });
         setMutationError("The actor changed before this action completed. The latest revision is loaded; review and retry.");
       } else {
@@ -245,7 +246,7 @@ export function CompendiumPanel({
       actorId: selectedActor.id,
       entry,
       expectedUpdatedAt: selectedActor.updatedAt,
-      idempotencyKey: newCompendiumMutationKey(kind, selectedActor.id, entry.id),
+      idempotencyKey: newMutationAttemptKey(`compendium-${kind}`),
       quantity
     });
   }
@@ -258,7 +259,7 @@ export function CompendiumPanel({
       ...visibleConflict.attempt,
       expectedUpdatedAt: actor.updatedAt,
       conflictChoice: choice,
-      idempotencyKey: newCompendiumMutationKey(visibleConflict.attempt.kind, actor.id, visibleConflict.attempt.entry.id)
+      idempotencyKey: newMutationAttemptKey(`compendium-${visibleConflict.attempt.kind}`)
     });
   }
 
@@ -450,13 +451,6 @@ export function CompendiumPanel({
       )}
     </section>
   );
-}
-
-function newCompendiumMutationKey(kind: CompendiumActionKind, actorId: string, entryId: string): string {
-  const nonce = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  return `compendium-${kind}-${actorId}-${entryId}-${nonce}`.slice(0, 160);
 }
 
 function normalizedQuantity(value: unknown): number {

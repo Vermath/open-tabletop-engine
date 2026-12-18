@@ -2,7 +2,7 @@ import type { Actor, Item, PermissionName } from "@open-tabletop/core";
 import { type DragEvent as ReactDragEvent, useState } from "react";
 import { apiPatch, apiPost, type Snapshot } from "./api.js";
 import { hasItemDropData, readItemDropData } from "./token-drag.js";
-import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
+import { opaqueMutationKey, sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { ActorRecords } from "./use-actor-records.js";
 import type { SnapshotUpdates, WorkspaceRequests } from "./use-workspace-requests.js";
 
@@ -49,15 +49,16 @@ export function useInventoryActions(options: InventoryOptions) {
     await runWorkspaceBoundAction(
       (request) => {
         const latest = snapshotRef.current.actors.find((candidate) => candidate.id === actor.id) ?? actor;
-        return apiPost<{ actor: Actor; item: Item }>(`/api/v1/campaigns/${request.campaignId}/systems/${latest.systemId}/actors/${latest.id}/attunement`, {
+        const payload = {
           itemId: item.id,
           attuned,
           expectedUpdatedAt: latest.updatedAt,
           ...(options?.breakCurse ? { breakCurse: true } : {}),
           ...(options?.overrideReason ? { overrideReason: options.overrideReason } : {})
-        }, {
+        };
+        return apiPost<{ actor: Actor; item: Item }>(`/api/v1/campaigns/${request.campaignId}/systems/${latest.systemId}/actors/${latest.id}/attunement`, payload, {
           signal: request.controller.signal,
-          idempotencyKey: `attunement:${latest.id}:${item.id}:${attuned}:${options?.breakCurse ? "break-curse" : "standard"}:${latest.updatedAt}`
+          idempotencyKey: opaqueMutationKey("attunement", [latest.id, payload])
         });
       },
       (updated) => {

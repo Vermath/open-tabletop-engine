@@ -138,7 +138,7 @@ describe("feature-surface API mutations", () => {
       tags: ["clue", "vault"],
       links: []
     });
-    expect(new Headers(requests[0]!.init.headers).get("idempotency-key")).toMatch(/^journal-update:journal-1:2026-07-13T00:00:00.000Z:[a-f0-9]{16}$/);
+    expect(new Headers(requests[0]!.init.headers).get("idempotency-key")).toMatch(/^journal-update:[a-f0-9]{16}$/);
     expect(new Headers(requests[1]!.init.headers).get("idempotency-key")).toBe("journal-delete-test");
   });
 

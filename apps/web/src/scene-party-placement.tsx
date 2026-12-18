@@ -3,6 +3,7 @@ import { Users } from "lucide-react";
 import { useMemo } from "react";
 import { useStructurallyStable } from "./board-render-stability.js";
 import { dungeonRoomNumber } from "./dungeon/format.js";
+import { opaqueMutationKey } from "./shared-mutation.js";
 
 type StagingMap = Pick<Scene, "width" | "height" | "gridSize" | "gridType" | "gridOrigin" | "mapPins"> & Partial<Pick<Scene, "metadata">>;
 
@@ -114,7 +115,7 @@ export async function placeMissingPartyTokens(input: {
       height: placement.height,
       targetSceneRevision: sceneRevision,
       onSceneRevision: (scene) => { nextSceneRevision = scene; },
-      idempotencyKey: `party-place:${input.scene.id}:${placement.actorId}:${input.placementAttemptId}`,
+      idempotencyKey: opaqueMutationKey(`party-place:${input.placementAttemptId}`, [input.scene.id, placement.actorId]),
     });
     if (!token) throw new Error(`${placement.name} could not be placed on ${input.scene.name}.`);
     sceneRevision = nextSceneRevision;

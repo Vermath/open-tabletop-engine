@@ -245,13 +245,40 @@ describe("selected-scene party placement", () => {
       width: scene.gridSize,
       height: scene.gridSize,
       targetSceneRevision: scene,
-      idempotencyKey: `party-place:${scene.id}:${party[0]!.id}:attempt-1`,
+      idempotencyKey: expect.stringMatching(/^party-place:attempt-1:[a-f0-9]{16}$/),
     }));
     expect(createToken.mock.calls[1]![0]).toEqual(expect.objectContaining({
       actorId: party[1]!.id,
       targetSceneRevision: firstRevision,
-      idempotencyKey: `party-place:${scene.id}:${party[1]!.id}:attempt-1`,
+      idempotencyKey: expect.stringMatching(/^party-place:attempt-1:[a-f0-9]{16}$/),
     }));
+  });
+
+  it("keeps a short, distinct key for each imported actor across partial retries", async () => {
+    const campaign = "camp_abcdefghijklmnop";
+    const imported = { ...scene, id: `scn_imp_${campaign}_cie_abcdefghijklmnop` };
+    const party = ["1", "2"].map((suffix) => actor(`act_imp_${campaign}_00000000_0000_4000_a000_00000000000${suffix}`));
+    const attempt = "8a9ba0a7-5d0e-4337-9900-1dda3cdcb33c";
+    async function place(placementAttemptId: string, partyActors = party, target = imported) {
+      const keys: string[] = [];
+      await placeMissingPartyTokens({
+        scene: target, partyActors, tokens: [], placementAttemptId,
+        async createToken({ idempotencyKey, actorId, x, y }) {
+          keys.push(idempotencyKey);
+          return token({ id: `placed-${actorId}`, actorId, x, y });
+        }
+      });
+      return keys;
+    }
+    const keys = await place(attempt);
+    expect(new Set(keys).size).toBe(2);
+    for (const key of keys) {
+      expect(key.length).toBeLessThanOrEqual(160);
+      expect(key).not.toContain(campaign);
+    }
+    expect(await place(attempt, party.slice(1))).toEqual(keys.slice(1));
+    expect(await place(attempt, party, { ...imported, id: "another-scene" })).not.toEqual(keys);
+    expect(await place("another-attempt")).not.toEqual(keys);
   });
 
   it("exposes an explicit permission-disabled selected-scene action", () => {
