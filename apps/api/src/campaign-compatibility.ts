@@ -3,7 +3,10 @@ import { compendiumEntryForSystem } from "./system-catalog.js";
 import { isRecord, normalizeNonEmptyString } from "./route-input.js";
 import { createHash } from "node:crypto";
 import {
+  type Actor,
+  type Item,
   type Campaign,
+  type CampaignCompatibilityRepairCandidate,
   CURRENT_CAMPAIGN_ARCHIVE_VERSION,
   SUPPORTED_CAMPAIGN_ARCHIVE_VERSIONS,
   orderCampaignCompatibilityIssues,
@@ -14,10 +17,9 @@ import {
 import {
   DND_5E_SRD_SYSTEM_ID,
   dnd5eSrdCompendiumEntry,
-  previewDnd5eSrdActorRepairs,
-  previewDnd5eSrdItemRepairs,
-  validateDnd5eSrdActor,
-  validateDnd5eSrdItem,
+  assessDnd5eSrdActorRepairs,
+  assessDnd5eSrdItemRepairs,
+  type Dnd5eSrdRepairAssessment,
   DND_5E_SRD_VERSION,
   DND_5E_SRD_ACTOR_SCHEMA_VERSION,
   DND_5E_SRD_ITEM_SCHEMA_VERSION,
@@ -151,33 +153,35 @@ export function buildCampaignCompatibilityReport(store: StateStore, campaign: Ca
 
   const dndActors = actorsBySystem.get(DND_5E_SRD_SYSTEM_ID) ?? [];
   const dndItems = itemsBySystem.get(DND_5E_SRD_SYSTEM_ID) ?? [];
-  const validationReports = [...dndActors.map((actor) => validateDnd5eSrdActor(actor)), ...dndItems.map((item) => validateDnd5eSrdItem(item))];
-  const repairPreviews = [
-    ...dndActors.map((actor) => previewDnd5eSrdActorRepairs(actor)),
-    ...dndItems.map((item) => previewDnd5eSrdItemRepairs(item)),
-  ];
-  const repairCandidates = repairPreviews.flatMap((preview) =>
-    preview.candidates.map((candidate) => ({
-      id: candidate.id,
-      entityKind: candidate.entityKind,
-      entityId: candidate.entityId,
-      path: candidate.path,
-      operation: candidate.operation,
-      ...(candidate.before === undefined ? {} : { before: candidate.before }),
-      after: candidate.after,
-      issue: { severity: candidate.issue.severity, code: candidate.issue.code, message: candidate.issue.message },
-      rationale: candidate.rationale,
-      inverse: {
-        operation: candidate.inverse.operation,
-        path: candidate.inverse.path,
-        ...(candidate.inverse.before === undefined ? {} : { before: candidate.inverse.before }),
-        ...(candidate.inverse.after === undefined ? {} : { after: candidate.inverse.after }),
-      },
-    })),
-  );
+  const repairCandidates: CampaignCompatibilityRepairCandidate[] = [];
+  let validReports = 0;
   let validationErrors = 0;
   let validationWarnings = 0;
-  for (const report of validationReports) {
+  let manualIssues = 0;
+  // Keep the summary and exact repair patches. Release each proposed sheet
+  // before assessing the next actor or item in the campaign.
+  function addAssessment({ validation: report, repairPreview }: Dnd5eSrdRepairAssessment<Actor | Item>) {
+    if (report.valid) validReports += 1;
+    manualIssues += repairPreview.manualIssues.length;
+    for (const candidate of repairPreview.candidates) {
+      repairCandidates.push({
+        id: candidate.id,
+        entityKind: candidate.entityKind,
+        entityId: candidate.entityId,
+        path: candidate.path,
+        operation: candidate.operation,
+        ...(candidate.before === undefined ? {} : { before: candidate.before }),
+        after: candidate.after,
+        issue: { severity: candidate.issue.severity, code: candidate.issue.code, message: candidate.issue.message },
+        rationale: candidate.rationale,
+        inverse: {
+          operation: candidate.inverse.operation,
+          path: candidate.inverse.path,
+          ...(candidate.inverse.before === undefined ? {} : { before: candidate.inverse.before }),
+          ...(candidate.inverse.after === undefined ? {} : { after: candidate.inverse.after }),
+        },
+      });
+    }
     for (const validationIssue of report.issues) {
       if (validationIssue.severity === "error") validationErrors += 1;
       else validationWarnings += 1;
@@ -196,6 +200,9 @@ export function buildCampaignCompatibilityReport(store: StateStore, campaign: Ca
       });
     }
   }
+
+  for (const actor of dndActors) addAssessment(assessDnd5eSrdActorRepairs(actor));
+  for (const item of dndItems) addAssessment(assessDnd5eSrdItemRepairs(item));
 
   const calculationFlags = { manualFields: 0, overrideFields: 0, unsupportedFields: 0, ambiguousFields: 0 };
   for (const actor of dndActors) {
@@ -324,7 +331,7 @@ export function buildCampaignCompatibilityReport(store: StateStore, campaign: Ca
   const compatibleChecks =
     3 +
     systems.filter((system) => system.coreCompatible).length +
-    validationReports.filter((report) => report.valid).length +
+    validReports +
     compendium.currentEntries;
   const { status, ...summary } = summarizeCampaignCompatibility(orderedIssues, compatibleChecks);
   return {
@@ -349,7 +356,7 @@ export function buildCampaignCompatibilityReport(store: StateStore, campaign: Ca
       repairPreview: {
         automaticChanges: repairCandidates.length,
         manualIssues:
-          repairPreviews.reduce((total, preview) => total + preview.manualIssues.length, 0) +
+          manualIssues +
           calculationFlags.manualFields +
           calculationFlags.unsupportedFields +
           calculationFlags.ambiguousFields,

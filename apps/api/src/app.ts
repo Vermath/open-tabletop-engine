@@ -324,11 +324,9 @@ import {
 import {
   parseDnd5eSrdActorManagedData,
   parseDnd5eSrdItemManagedData,
-  previewDnd5eSrdActorRepairs,
-  previewDnd5eSrdItemRepairs,
+  assessDnd5eSrdActorRepairs,
+  assessDnd5eSrdItemRepairs,
   previewDnd5eSrdRules,
-  validateDnd5eSrdActor,
-  validateDnd5eSrdItem,
   type Dnd5eSrdAdvancementPreviewRequest,
   type Dnd5eSrdManagedDataParseResult,
   type Dnd5eSrdRestPreviewRequest,
@@ -8711,8 +8709,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!actor) return notFound(reply, "System actor not found");
     if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
     if (actor.systemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Rules validation is currently available only for the D&D 5.5e SRD system");
-    const items = actorItems(store, actor);
-    return { actor: validateDnd5eSrdActor(actor), items: items.map(validateDnd5eSrdItem), repairPreview: { actor: previewDnd5eSrdActorRepairs(actor), items: items.map(previewDnd5eSrdItemRepairs) } };
+    const result = assessDnd5eSrdActorRepairs(actor);
+    const items = actorItems(store, actor).map(assessDnd5eSrdItemRepairs);
+    return {
+      actor: result.validation,
+      items: items.map((item) => item.validation),
+      repairPreview: { actor: result.repairPreview, items: items.map((item) => item.repairPreview) }
+    };
   });
 
   type Dnd5eSrdRulesPreviewApiBody = (Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds"> | Omit<Dnd5eSrdRestPreviewRequest, "actor"> | TypedDamageRequest) & { prepare?: boolean };
