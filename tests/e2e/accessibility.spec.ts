@@ -114,7 +114,19 @@ test("main tabletop controls expose accessible names and keyboard reachability",
   await expectEmberTable(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByRole("main", { name: "OpenTabletop workspace" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Campaigns" })).toBeVisible();
+  const campaigns = page.getByRole("navigation", { name: "Campaigns" });
+  const switcher = page.getByLabel("Switch campaign: The Ember Vault", { exact: true });
+  // With multiple campaigns the same navigation lives in a keyboard disclosure.
+  const collapsed = await switcher.isVisible();
+  if (collapsed) await switcher.press("Enter");
+  await expect(campaigns).toBeVisible();
+  const current = campaigns.getByRole("button", { name: "The Ember Vault", exact: true });
+  await expect(current).toHaveAttribute("aria-pressed", "true");
+  if (collapsed) {
+    await current.press("Escape");
+    await expect(campaigns).toBeHidden();
+    await expect(switcher).toBeFocused();
+  }
   await expect(page.getByRole("button", { name: "Live Table", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Prep", exact: true })).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("button", { name: "Add token" })).toBeVisible();
@@ -470,6 +482,9 @@ test("actor sheet targeting controls expose screen-reader structure", async ({ p
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByRole("tablist", { name: "Actor sheet views" })).toBeVisible();
 
+  const valen = page.getByRole("region", { name: "Party" }).getByRole("button", { name: "Valen Ash Fighter", exact: true });
+  await valen.press("Enter");
+  await expect(valen).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Sheet" }).click();
   const fullSheet = page.getByRole("dialog", { name: "Valen Ash" });
   await expect(fullSheet).toBeVisible();
