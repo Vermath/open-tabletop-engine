@@ -231,6 +231,77 @@ describe("reviewed campaign imports", () => {
     } finally { await app.close(); }
   });
 
+  it("checks active scenes after conflict filtering and permits an exclusive switch or unchanged restore", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    const previous = structuredClone(makeArchive(store.state, "camp_demo"));
+    const first = previous.data.scenes[0]!;
+    const restore = (archive: CampaignArchive, options: object) => app.inject({
+      method: "POST", url: route, headers: headers(), payload: { archive, expectedUpdatedAt: store.state.campaigns[0]!.updatedAt, ...options },
+    });
+    const active = () => store.state.scenes.filter((row) => row.active).map((row) => row.id);
+    try {
+      const created = await app.inject({
+        method: "POST", url: "/api/v1/campaigns/camp_demo/scenes", headers: headers(),
+        payload: { name: "Hilltop", active: true, expectedUpdatedAt: store.state.campaigns[0]!.updatedAt },
+      });
+      expect(created.statusCode, created.body).toBe(200);
+      const second = created.json().id;
+      expect(active()).toEqual([second]);
+      for (const options of [{ mode: "dry_run", reviewFor: "upsert" }, { mode: "upsert" }]) {
+        const denied = await restore(previous, options);
+        expect(denied.statusCode, denied.body.slice(0, 190)).toBe(400);
+        expect(denied.json().message).toContain("New independent campaign");
+      }
+      expect(active()).toEqual([second]);
+      expect(store.state.campaignArchiveImportOperations).toHaveLength(0);
+      expect((await restore(previous, { mode: "dry_run", reviewFor: "skip_conflicts" })).statusCode).toBe(200);
+      const both = structuredClone(makeArchive(store.state, "camp_demo"));
+      for (const scene of both.data.scenes) scene.active = scene.id === first.id;
+      for (const archive of [both, previous]) {
+        const result = await restore(archive, { mode: "upsert" });
+        expect(result.statusCode, result.body.slice(0, 190)).toBe(200);
+        expect(active()).toEqual([first.id]);
+      }
+    } finally { await app.close(); }
+  });
+
+  it("blocks ambiguous new campaigns and repairs an existing double activation by saving the chosen map", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    const first = store.state.scenes[0]!;
+    store.state.scenes.push({ ...first, id: "scn_second_active", name: "Hilltop" });
+    const archive = makeArchive(store.state, "camp_demo");
+    const duplicate = () => app.inject({
+      method: "POST", url: "/api/v1/campaigns/camp_demo/duplicate", headers: headers(),
+      payload: { expectedUpdatedAt: store.state.campaigns[0]!.updatedAt },
+    });
+    const restore = (options: object) => app.inject({ method: "POST", url: route, headers: headers(), payload: { archive, ...options } });
+    try {
+      for (const result of [
+        await duplicate(),
+        await restore({ mode: "reject_conflicts", regenerateIds: true, copyName: "New table" }),
+      ]) {
+        expect(result.statusCode, result.body.slice(0, 190)).toBe(400);
+        expect(result.json().message).toContain("choose Save");
+      }
+      expect(store.state.campaigns).toHaveLength(1);
+      const unaffected = await restore({ mode: "dry_run", scope: "selected_collections", collections: ["actors"] });
+      expect(unaffected.statusCode, unaffected.body.slice(0, 190)).toBe(200);
+      const saved = await app.inject({
+        method: "PATCH", url: "/api/v1/scenes/" + first.id, headers: headers(),
+        payload: { active: true, expectedUpdatedAt: first.updatedAt },
+      });
+      expect(saved.statusCode, saved.body.slice(0, 190)).toBe(200);
+      expect(store.state.scenes.filter((scene) => scene.active).map((scene) => scene.id)).toEqual([first.id]);
+      const copied = await duplicate();
+      expect(copied.statusCode, copied.body.slice(0, 190)).toBe(201);
+      const active = store.state.scenes.filter((scene) => scene.active);
+      expect(active).toHaveLength(2);
+      expect(new Set(active.map((scene) => scene.campaignId)).size).toBe(2);
+    } finally { await app.close(); }
+  });
+
   it("pins the original source, scope, action, campaign and touched records including nested edits", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });

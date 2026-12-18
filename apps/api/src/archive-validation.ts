@@ -213,6 +213,24 @@ const archiveRecordRules: Partial<Record<keyof EngineState, FieldRule[]>> = {
   fogPresets: [id("campaignId"), name("name"), array("regions"), object("metadata")]
 };
 
+/** Each campaign has one shared player map. Occupied linked floors use
+ * arrivals instead. Evaluate only the scenes this operation will write. */
+export function archiveActivationIssue(incoming: readonly Scene[], current: readonly Scene[] = []) {
+  const activating = new Set<string>();
+  for (const scene of incoming) {
+    if (!scene.active) continue;
+    if (activating.has(scene.campaignId)) {
+      return "The source has multiple active scenes. In Manage → Scenes, select the active map to keep and choose Save. Export or duplicate the campaign again.";
+    }
+    activating.add(scene.campaignId);
+  }
+  if (!activating.size || !current.length) return;
+  const replacing = new Set(incoming.map((scene) => scene.id));
+  if (current.some((scene) => scene.active && activating.has(scene.campaignId) && !replacing.has(scene.id))) {
+    return "This import would leave multiple active scenes. In Manage → Scenes, activate the map from the archive first, or choose Save if it is already active. For a full archive you can also choose New independent campaign.";
+  }
+}
+
 /** Check the archive on its own, then the effective upsert after scoping and
  * conflict filtering. A retained floor can point at a replaced floor or token. */
 export function archiveLevelIssue(

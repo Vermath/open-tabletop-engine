@@ -375,7 +375,7 @@ import { ArchiveAssetRestoreError, restoreArchivedAssetFiles, restoreStagedArchi
 import { registerDndMonsterVariantRoutes } from "./dnd-monster-variant-routes.js";
 import type { CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
 import { checkArchiveReview } from "./archive-review.js";
-import { archiveLevelIssue, campaignArchiveAssetMaxFiles, campaignArchiveEmbeddedAssetMaxBytes, campaignArchiveImportMaxBytes, validateCampaignArchiveShape } from "./archive-validation.js";
+import { archiveActivationIssue, archiveLevelIssue, campaignArchiveAssetMaxFiles, campaignArchiveEmbeddedAssetMaxBytes, campaignArchiveImportMaxBytes, validateCampaignArchiveShape } from "./archive-validation.js";
 import { CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE, CampaignArchiveStreamError, ParsedCampaignArchiveStream, assertCampaignArchiveStreamExportSize, createCampaignArchiveStream, isParsedCampaignArchiveStream, parseCampaignArchiveStream } from "./archive-stream.js";
 import { extractPdfTextPages, parsePdfContentImportEntities, pdfContentImportPagePrompt, type PdfTextExtractor, type PdfTextPage } from "./pdf-content-import.js";
 import { PluginPackageError, loadPluginRegistry, pluginPackageIdentityChecksum, type LoadedPlugin, type PluginBridgeRequest, type PluginChatCommandResult, type PluginCommandTokenContext, type PluginInventoryWarning, type PluginRuntimeRegistry } from "./plugin-runtime.js";
@@ -3132,6 +3132,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     try {
       const original = makeArchive(store.state, source.id);
       if (!canExportLinkedSceneContent(store, userId, original)) return forbidden(reply, "Copying requires access to all included campaign records. Ask your GM to make the copy.");
+      const activationIssue = archiveActivationIssue(original.data.scenes);
+      if (activationIssue) return badRequest(reply, activationIssue);
       archive = await withArchivedAssetFiles(original, assetStorage);
     } catch (error) {
       if (error instanceof CampaignArchiveExportSizeError) return reply.code(413).send({ error: "campaign_archive_too_large", message: error.message });
@@ -20001,6 +20003,8 @@ function reviewArchiveScenes(store: StateStore, reply: FastifyReply, userId: str
   const levelIssue = archiveLevelIssue(archive.data, { state: store.state, canManage: (id) => canManageLevels(store, userId, id) });
   if (levelIssue === "forbidden") return forbidden(reply, "Ask a GM to restore linked floors.");
   if (levelIssue) return badRequest(reply, levelIssue + ". Restore the connected floors and travellers together or import a separate copy.");
+  const activationIssue = archiveActivationIssue(archive.data.scenes, store.state.scenes);
+  if (activationIssue) return badRequest(reply, activationIssue);
   const mixIssue = reviewSceneMixImport(store, userId, archive);
   if (mixIssue === "forbidden") return forbidden(reply, "Ask a GM to restore prepared scene mixes.");
   if (mixIssue) return badRequest(reply, mixSourceError);
