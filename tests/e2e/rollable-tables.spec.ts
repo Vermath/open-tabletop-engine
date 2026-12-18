@@ -267,3 +267,62 @@ test("a weighted ticket stays in chat while its linked clue follows the journal 
     }
   }
 });
+
+test("an unfinished table edit stays on this device and never replaces another GM's revision", async ({ page, request }) => {
+  test.setTimeout(80_000);
+  const headers = () => ({ "x-user-id": "usr_demo_gm", "idempotency-key": randomUUID() });
+  const url = api + "/campaigns/camp_demo/rollable-tables";
+  const name = "Sundries " + randomUUID().slice(0, 6);
+  const created = await request.post(url, {
+    headers: headers(), data: { name, category: "loot", visibility: "gm_only", entries: [{ text: "Coins", weight: 1 }] },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { id, updatedAt } = await created.json();
+  const current = async () => (await (await request.get(url, { headers: headers() })).json()).find((row: { id: string }) => row.id === id);
+  const panel = page.locator("details.rollable-tables");
+  const button = (name: string) => panel.getByRole("button", { name, exact: true });
+  const result = panel.getByLabel("Result 1", { exact: true });
+  async function edit() {
+    await expectEmberTable(page);
+    await selectInspectorPanel(page, "Chat");
+    if (!await panel.evaluate((el) => el.hasAttribute("open"))) await panel.locator(":scope > summary").click();
+    await panel.getByRole("combobox", { name: "Campaign table" }).selectOption(id);
+    await button("Edit table").click();
+  }
+  try {
+    await tableSeat(page, "gm");
+    await edit();
+    await result.fill("A tarnished crown");
+    await expect(panel.getByText("Draft saved on this device.")).toBeVisible();
+    await page.reload();
+    await edit();
+    await expect(result).toHaveValue("A tarnished crown");
+    await expect(panel.getByText("Draft restored from this device.")).toBeVisible();
+    expect((await current()).entries).toEqual([{ text: "Coins", weight: 1 }]);
+    await button("Close table").click();
+    const renamed = await request.patch(url + "/" + id, { headers: headers(), data: { name: name + " revised", expectedUpdatedAt: updatedAt } });
+    expect(renamed.ok(), await renamed.text()).toBe(true);
+    await page.reload();
+    await edit();
+    await expect(result).toHaveValue("A tarnished crown");
+    await expect(button("Save table")).toBeDisabled();
+    await result.fill("An old coin");
+    await expect(button("Save table")).toBeDisabled();
+    await button("Load latest table").click();
+    await expect(panel.getByLabel("Table name")).toHaveValue(name + " revised");
+    await expect(result).toHaveValue("Coins");
+    await result.fill("A silver coin");
+    await button("Save table").click();
+    await expect(button("Edit table")).toBeVisible();
+    expect((await current()).entries).toEqual([{ text: "A silver coin", weight: 1 }]);
+    await button("Edit table").click();
+    await expect(result).toHaveValue("A silver coin");
+    await expect(button("Discard draft")).toHaveCount(0);
+  } finally {
+    const latest = await current();
+    if (latest) {
+      const removed = await request.delete(url + "/" + id, { headers: headers(), params: { expectedUpdatedAt: latest.updatedAt } });
+      expect(removed.ok(), await removed.text()).toBe(true);
+    }
+  }
+});

@@ -200,7 +200,7 @@ export function RollableTablesPanel({ tables: all, links, expanded, onExpand, ca
           links={canManage ? links : undefined}
           source={drawer.mode === "odds" ? latest : reviewed} busy={busy} error={error} changed={changed}
           loadLatest={latest ? () => show({ mode: "edit", saved: latest }) : undefined}
-          draftKey={drawer.mode === "new" && canManage ? draftKey : undefined}
+          draftKey={canManage && drawer.mode !== "odds" ? draftKey : undefined}
           close={() => show()} save={(input, onSaved, creation) => void submit(reviewed
             ? { kind: "update", tableId: reviewed.id, expectedUpdatedAt: reviewed.updatedAt, input: tableEdits(reviewed, input) }
             : { kind: "create", input, creation }, onSaved)} />

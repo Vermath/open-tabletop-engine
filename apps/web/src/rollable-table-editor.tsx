@@ -96,7 +96,7 @@ export function validTableDraft(value: unknown): value is RollableTableInput {
 export default function TableEditor({ active, readOnly, draftKey, source, links, busy, error, changed, loadLatest, close, save }: EditorProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const device = useCollectionDraft(source || readOnly ? undefined : draftKey, () => initialDraft(source), validTableDraft);
+  const device = useCollectionDraft(readOnly ? undefined : draftKey, () => initialDraft(source), validTableDraft, source);
   const { draft, setDraft, pending } = device;
   const [undo, setUndo] = useState<RollableTableInput>();
   const [tab, setTab] = useState<typeof tabs[number]>("Results");
@@ -116,8 +116,9 @@ export default function TableEditor({ active, readOnly, draftKey, source, links,
   const retained = draft.entries.length === 1 && !draft.entries[0]!.text.trim() && !draft.entries[0]!.link ? [] : draft.entries;
   const invalid = draft.entries.some((entry) => !validTableEntry(entry));
   const unavailable = draft.entries.findIndex(({ link }) => link && !links?.get(link));
-  const canSave = results && !invalid && draft.name.trim() && !changed && !busy && !readOnly &&
-    (pending || unavailable < 0) && Boolean(source || (draftKey && device.status !== "conflict"));
+  const stale = changed || device.stale;
+  const canSave = results && !invalid && draft.name.trim() && !stale && !busy && !readOnly &&
+    (pending || unavailable < 0) && Boolean(source || draftKey) && device.status !== "conflict";
   const tooMany = retained.length + incoming.length > limits.rows;
   const title = readOnly ? source?.name ?? "Table unavailable" : source ? "Edit rollable table" : "New rollable table";
 
@@ -150,7 +151,10 @@ export default function TableEditor({ active, readOnly, draftKey, source, links,
 
   function submit() {
     if (!canSave) return;
-    if (source) return save(draft, device.discard);
+    if (source) {
+      if (device.prepareEdit()) save(draft, device.discard);
+      return;
+    }
     const attempt = device.prepare();
     if (attempt) save(draft, attempt.confirm, attempt.creation);
   }
@@ -238,9 +242,9 @@ export default function TableEditor({ active, readOnly, draftKey, source, links,
           </div>
         </div>
       </fieldset>
-      {changed && <div role="status" className="rollable-hint">{loadLatest ? <>
+      {stale && <div role="status" className="rollable-hint">{loadLatest ? <>
         <span>This table changed. Loading the latest version will replace your draft.</span>
-        <button type="button" className="ghost-button" disabled={busy} onClick={loadLatest}>Load latest table</button>
+        <button type="button" className="ghost-button" disabled={busy} onClick={() => { device.discard(); setUndo(undefined); setTab("Results"); loadLatest(); }}>Load latest table</button>
       </> : "This table was removed. You can still export the draft."}</div>}
       {error && <p role="alert">{error}</p>}
       {/* Keep draft actions separate from Save. Reusing a clicked import button

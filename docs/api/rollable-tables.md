@@ -4,7 +4,9 @@ Open **Chat → Rollable tables**. Campaign managers can choose **New table**, e
 
 Opening the table controls temporarily hides the dice tray so you can see new results. Close the controls to restore your previous layout or choose **Show dice** to switch back.
 
-Reopen **New table** on the same device and seat to recover unfinished results and weights. The [device draft](chat-replies.md#recover-a-draft) includes imports after you apply them. Source files, unconfirmed previews and edits to existing tables stay out of the draft. **Discard draft** clears it. **Save table** stores the table in the campaign database and clears the draft after success.
+Reopen **New table** on the same device and seat to recover unfinished results and weights. The [device draft](chat-replies.md#recover-a-draft) includes imports after you apply them. Source files and unconfirmed previews stay out of the draft. **Discard draft** clears it. **Save table** stores the table in the campaign database and clears the draft after success.
+
+**Edit table** stores unfinished changes separately for each existing table on this device. Closing the editor keeps the draft. **Discard draft** removes it. Only **Save table** shares the edits. If another GM has saved a newer version, review your writing and export any results you want to keep before choosing **Load latest table**. This replaces the older draft with the current table. If a draft changed in a second tab, copy your text before reopening the editor.
 
 If a save is unconfirmed, reopen **New table** and choose **Retry save**. This checks the original request and preserves later edits, even after a reload. It cannot recreate a deleted table. Check the list before using **Edit as new** to start a separate save. Keep the editor open if the browser reports that it could not save the draft.
 
