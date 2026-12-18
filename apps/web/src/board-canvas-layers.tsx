@@ -3,7 +3,7 @@ import type { ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { hasAnimatedLights } from "./scene-motion.js";
 import { watchBoardImage, type BoardBitmap } from "./board-map-image.js";
-import { boardCanvasPixelRatio, boardPaddingBox, boardCanvasStretchRange, boardCanvasWindow, boardCanvasWindowCovers, containedImageRect, devicePixelSnapOffset, imageDrawRects, lightGlow, lightGlowIsDrawn, scaleBoardRect, visibleBoardRect, type BoardRect } from "./board-canvas-geometry.js";
+import { boardCanvasPixelRatio, boardPaddingBox, boardCanvasStretchRange, boardCanvasWindow, boardCanvasWindowCovers, containedImageRect, devicePixelSnapOffset, imageDrawRects, lightGlow, lightGlowIsDrawn, lightGlowStops, scaleBoardRect, visibleBoardRect, type BoardRect } from "./board-canvas-geometry.js";
 import "./board-canvas-layers.css";
 
 export type MapRenderer = "canvas" | "dom";
@@ -117,6 +117,65 @@ interface BoardCanvasLayerOptions {
   boardHeight: number;
 }
 
+type WindowUpdate = "redraw" | "scroll" | "resize";
+type DrawnWindow = { rect: BoardRect; boardWidth: number };
+
+/** Measure once per update. A resize outside the stretch limits needs the
+ * same freshly measured bounds for the immediate full-resolution draw. */
+export function measureCanvasUpdate(
+  reason: WindowUpdate,
+  viewport: Pick<HTMLElement, "getBoundingClientRect">,
+  board: HTMLElement,
+  canvasWidth: number,
+  previous: DrawnWindow | null,
+) {
+  const boardBounds = measureBoard(board);
+  const scale = reason === "resize" && previous ? boardBounds.width / previous.boardWidth : undefined;
+  if (scale !== undefined && Math.abs(scale - 1) < 0.0005) return;
+  const visible = visibleBoardRect(viewport.getBoundingClientRect(), boardBounds);
+  if (!visible) return;
+  if (reason === "scroll" && previous && boardCanvasWindowCovers(previous.rect, visible, boardBounds.width, boardBounds.height)) return;
+  if (scale !== undefined && previous) {
+    const stretched = scaleBoardRect(previous.rect, scale);
+    const drawnScale = stretched.width / Math.max(1, canvasWidth / (window.devicePixelRatio || 1));
+    if (drawnScale >= boardCanvasStretchRange.min && drawnScale <= boardCanvasStretchRange.max
+      && boardCanvasWindowCovers(stretched, visible, boardBounds.width, boardBounds.height, 0)) {
+      return { boardBounds, visible, stretched };
+    }
+  }
+  return { boardBounds, visible, stretched: undefined };
+}
+
+/** Only the Gaussian falloff is shared. Every visible light still gets its
+ * own position, colour and compositing in scene order. */
+export function drawBoardLightGlows(
+  context: CanvasRenderingContext2D,
+  scene: BoardCanvasLayerOptions["scene"],
+  boardBounds: Pick<BoardRect, "width" | "height">,
+  drawn: BoardRect,
+) {
+  const curves = new Map<string, ReturnType<typeof lightGlowStops>>();
+  for (const light of scene.lights) {
+    const shape = lightGlow(light, scene, boardBounds.width, boardBounds.height, drawn);
+    if (!lightGlowIsDrawn(shape, drawn)) continue;
+    const key = shape.radius + "/" + shape.blur;
+    let stops = curves.get(key);
+    if (!stops) {
+      stops = lightGlowStops(shape.radius, shape.blur);
+      curves.set(key, stops);
+    }
+    const color = canvasColorChannels(context, light.color);
+    const gradient = context.createRadialGradient(shape.x, shape.y, 0, shape.x, shape.y, shape.outerRadius);
+    for (const stop of stops) gradient.addColorStop(stop.offset, `rgba(${color.red}, ${color.green}, ${color.blue}, ${(color.alpha * stop.alpha).toFixed(4)})`);
+    context.globalCompositeOperation = light.kind === "darkness" ? "multiply" : "screen";
+    context.globalAlpha = Math.min(1, Math.max(0, shape.opacity));
+    context.fillStyle = gradient;
+    context.beginPath();
+    context.arc(shape.x, shape.y, shape.outerRadius, 0, Math.PI * 2);
+    context.fill();
+  }
+}
+
 /**
  * Draws the map image and, when it fills the board, the light glows on one canvas that covers the
  * visible part of the board plus a margin. Everything a user can interact
@@ -126,7 +185,7 @@ interface BoardCanvasLayerOptions {
 export function useBoardCanvasLayers(options: BoardCanvasLayerOptions): { mapCanvas: ReactNode } {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   /** The drawn window in the board's current pixels, and the board width it was drawn for. */
-  const drawnRef = useRef<{ rect: BoardRect; boardWidth: number } | null>(null);
+  const drawnRef = useRef<DrawnWindow | null>(null);
   const settleTimer = useRef<number | undefined>(undefined);
   /** The decoded map, kept so a draw never waits for the browser to decode the image again. */
   const pinnedImage = useRef<BoardBitmap | null>(null);
@@ -135,16 +194,23 @@ export function useBoardCanvasLayers(options: BoardCanvasLayerOptions): { mapCan
   // The scene object is replaced on every change (a token move included), so compare the lights by value.
   const lightsKey = JSON.stringify(options.scene.lights);
 
-  const draw = useCallback((force: boolean) => {
+  const draw = useCallback(function update(reason: WindowUpdate = "redraw") {
     const { viewportRef, boardRef, imageRef, scene } = latest.current;
     const viewport = viewportRef.current;
     const board = boardRef.current;
     const canvas = canvasRef.current;
     if (!viewport || !board || !canvas) return;
-    const boardBounds = measureBoard(board);
-    const visible = visibleBoardRect(viewport.getBoundingClientRect(), boardBounds);
-    if (!visible) return;
-    if (!force && drawnRef.current && boardCanvasWindowCovers(drawnRef.current.rect, visible, boardBounds.width, boardBounds.height)) return;
+    const measured = measureCanvasUpdate(reason, viewport, board, canvas.width, drawnRef.current);
+    if (!measured) return;
+    const { boardBounds, visible, stretched } = measured;
+    if (stretched) {
+      // Keep the current pixels while zooming, then redraw at full quality.
+      placeCanvas(canvas, stretched);
+      drawnRef.current = { rect: stretched, boardWidth: boardBounds.width };
+      window.clearTimeout(settleTimer.current);
+      settleTimer.current = window.setTimeout(() => update(), settleDelayMs);
+      return;
+    }
 
     const startedAt = performance.now();
     const drawn = boardCanvasWindow(visible, boardBounds.width, boardBounds.height);
@@ -187,75 +253,34 @@ export function useBoardCanvasLayers(options: BoardCanvasLayerOptions): { mapCan
 
     canvas.toggleAttribute("data-prepared-map", prepared);
     canvas.toggleAttribute("data-draws-lights", drawsLights);
-    for (const light of drawsLights ? scene.lights : []) {
-      const shape = lightGlow(light, scene, boardBounds.width, boardBounds.height, drawn);
-      if (!lightGlowIsDrawn(shape, drawn)) continue;
-      const color = canvasColorChannels(context, light.color);
-      const gradient = context.createRadialGradient(shape.x, shape.y, 0, shape.x, shape.y, shape.outerRadius);
-      for (const stop of shape.stops) gradient.addColorStop(stop.offset, `rgba(${color.red}, ${color.green}, ${color.blue}, ${(color.alpha * stop.alpha).toFixed(4)})`);
-      context.globalCompositeOperation = light.kind === "darkness" ? "multiply" : "screen";
-      context.globalAlpha = Math.min(1, Math.max(0, shape.opacity));
-      context.fillStyle = gradient;
-      context.beginPath();
-      context.arc(shape.x, shape.y, shape.outerRadius, 0, Math.PI * 2);
-      context.fill();
-    }
+    if (drawsLights && scene.lights.length) drawBoardLightGlows(context, scene, boardBounds, drawn);
     // Read by the board performance harness and by tests that assert when a redraw happens.
     const stats = canvas.dataset;
     stats.drawCount = String(Number(stats.drawCount ?? 0) + 1);
     stats.drawMs = (Number(stats.drawMs ?? 0) + performance.now() - startedAt).toFixed(1);
   }, []);
 
-  /**
-   * A zoom step resizes the board. Rather than redraw for every step, stretch
-   * what is already drawn to its new place, the way a map viewer does, and
-   * redraw once at full quality when the zoom settles.
-   */
-  const followResize = useCallback(() => {
-    const { viewportRef, boardRef } = latest.current;
-    const viewport = viewportRef.current;
-    const board = boardRef.current;
-    const canvas = canvasRef.current;
-    const previous = drawnRef.current;
-    if (!viewport || !board || !canvas) return;
-    if (!previous) { draw(true); return; }
-    const boardBounds = measureBoard(board);
-    const scale = boardBounds.width / previous.boardWidth;
-    if (Math.abs(scale - 1) < 0.0005) return;
-    const visible = visibleBoardRect(viewport.getBoundingClientRect(), boardBounds);
-    const stretched = scaleBoardRect(previous.rect, scale);
-    const drawnScale = stretched.width / Math.max(1, canvas.width / (window.devicePixelRatio || 1));
-    if (!visible || drawnScale < boardCanvasStretchRange.min || drawnScale > boardCanvasStretchRange.max || !boardCanvasWindowCovers(stretched, visible, boardBounds.width, boardBounds.height, 0)) {
-      draw(true);
-      return;
-    }
-    placeCanvas(canvas, stretched);
-    drawnRef.current = { rect: stretched, boardWidth: boardBounds.width };
-    window.clearTimeout(settleTimer.current);
-    settleTimer.current = window.setTimeout(() => draw(true), settleDelayMs);
-  }, [draw]);
-
   useLayoutEffect(() => {
-    if (options.enabled) draw(true);
+    if (options.enabled) draw();
   }, [draw, lightsKey, options.enabled, options.imageKey, options.scene.height, options.scene.width]);
 
   useLayoutEffect(() => {
-    if (options.enabled) followResize();
-  }, [followResize, options.boardHeight, options.boardWidth, options.enabled]);
+    if (options.enabled) draw("resize");
+  }, [draw, options.boardHeight, options.boardWidth, options.enabled]);
 
   useEffect(() => () => window.clearTimeout(settleTimer.current), []);
 
   // Dispose the old seat's bitmap before the next layout draw can read it.
   useLayoutEffect(() => {
     const image = options.imageRef.current;
-    if (options.enabled && image) return watchBoardImage(image, pinnedImage, () => draw(true));
+    if (options.enabled && image) return watchBoardImage(image, pinnedImage, draw);
   }, [draw, options.enabled, options.imageKey, options.imageRef]);
 
   useEffect(() => {
     if (!options.enabled) return;
     const viewport = options.viewportRef.current;
-    const redraw = () => draw(true);
-    const follow = () => draw(false);
+    const redraw = () => draw();
+    const follow = () => draw("scroll");
     viewport?.addEventListener("scroll", follow, { passive: true });
     const observer = viewport && typeof ResizeObserver !== "undefined" ? new ResizeObserver(redraw) : undefined;
     if (viewport) observer?.observe(viewport);

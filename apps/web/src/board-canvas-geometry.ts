@@ -151,8 +151,9 @@ export interface LightGlow {
   y: number;
   /** Radius the gradient is drawn to. */
   outerRadius: number;
-  /** Gradient stops from the centre (offset 0) to the outer radius (offset 1); `alpha` multiplies the light colour's own alpha. */
-  stops: Array<{ offset: number; alpha: number }>;
+  /** Only the static gradient needs the falloff for this radius and blur. */
+  radius: number;
+  blur: number;
   opacity: number;
 }
 
@@ -200,7 +201,7 @@ export function lightGlowStops(radius: number, blur: number, steps = lightGlowSt
   });
 }
 
-/** Canvas equivalent of a DOM light glow: where it is in the drawn window, how far it reaches, and how it fades. */
+/** The static and animated layers both need bounds, even when a glow falls outside the canvas. */
 export function lightGlow(light: { x: number; y: number; radius: number; intensity?: number; kind?: string }, scene: { width: number; height: number }, boardWidth: number, boardHeight: number, drawn: BoardRect): LightGlow {
   const radius = Math.max(0, light.radius) * (boardWidth / scene.width);
   const blur = light.kind === "darkness" ? lightGlowBlur.darkness : lightGlowBlur.light;
@@ -208,13 +209,14 @@ export function lightGlow(light: { x: number; y: number; radius: number; intensi
     x: (light.x / scene.width) * boardWidth - drawn.left,
     y: (light.y / scene.height) * boardHeight - drawn.top,
     outerRadius: radius + blur * glowBlurReach,
-    stops: lightGlowStops(radius, blur),
+    radius,
+    blur,
     opacity: light.intensity ?? 0.18
   };
 }
 
 /** True when any part of the glow falls inside the drawn window. */
-export function lightGlowIsDrawn(glow: LightGlow, drawn: BoardRect): boolean {
+export function lightGlowIsDrawn(glow: Pick<LightGlow, "x" | "y" | "outerRadius">, drawn: BoardRect): boolean {
   return glow.outerRadius > 0
     && glow.x + glow.outerRadius >= 0 && glow.x - glow.outerRadius <= drawn.width
     && glow.y + glow.outerRadius >= 0 && glow.y - glow.outerRadius <= drawn.height;
