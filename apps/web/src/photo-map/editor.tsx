@@ -131,9 +131,12 @@ export function PhotoMapEditor({ paper, grid, change, count }: Props) {
               <path d={path} stroke={layout.error ? "var(--red)" : "var(--brass)"} strokeWidth="2" vectorEffect="non-scaling-stroke" />
             </g>
           </svg>
+          {/* A tap can synthesize a click on the handle that just moved under
+              the finger. Pointer selection already happened in start(). */}
           {grid.corners.map(({ x, y }, i) => <button key={i} data-corner={i} type="button" aria-label={cornerNames[i] + " corner"}
             aria-describedby={hint} aria-current={i === active} style={{ left: x * fit, top: y * fit }}
-            onFocus={() => setActive(i)} onClick={() => setActive(i)}>{i + 1}</button>)}
+            onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) setActive(i); }}
+            onClick={(event) => { if (!event.detail) setActive(i); }}>{i + 1}</button>)}
         </div>
       </div>
       <div className="page-clip-bar">

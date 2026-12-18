@@ -71,6 +71,31 @@ async function checkFit(dialog: Locator) {
   })).toBe(true);
 }
 
+async function verifyTiles(image: Locator) {
+  await expect(image).toBeVisible({ timeout: 15_000 });
+  const checked = await image.evaluate(async (element) => {
+    const img = element as HTMLImageElement;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(img, 0, 0);
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const cell = canvas.width / 8;
+    let matched = 0;
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 6; j++) {
+      const at = (Math.floor((j + .5) * cell) * canvas.width + Math.floor((i + .5) * cell)) * 4;
+      if (pixels[at] === 30 + 23 * i && pixels[at + 1] === 72 + 23 * j && pixels[at + 2] === 116) matched++;
+    }
+    const digest = await crypto.subtle.digest("SHA-256", await (await fetch(img.src)).arrayBuffer());
+    return { cell, matched, height: canvas.height, secret: pixels.some((value, i) => i % 4 === 0 && value === 255 && pixels[i + 1] === 0),
+      digest: [...new Uint8Array(digest)] };
+  });
+  expect(checked).toMatchObject({ matched: 48, secret: false, height: checked.cell * 6 });
+  return checked;
+}
+
 test("a GM straightens a tilted scan with handles and keys then imports exactly the reviewed square map", async ({ page, request }, info) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 920 });
@@ -110,27 +135,7 @@ test("a GM straightens a tilted scan with handles and keys then imports exactly 
   await capture(page, info, "photo-map-corners");
   await button(dialog, "Preview").click();
   const image = dialog.getByRole("img", { name: "Straightened map" });
-  await expect(image).toBeVisible({ timeout: 15_000 });
-  const checked = await image.evaluate(async (element) => {
-    const img = element as HTMLImageElement;
-    await img.decode();
-    const canvas = document.createElement("canvas");
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
-    const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(img, 0, 0);
-    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    const cell = canvas.width / 8;
-    let matched = 0;
-    for (let i = 0; i < 8; i++) for (let j = 0; j < 6; j++) {
-      const at = (Math.floor((j + .5) * cell) * canvas.width + Math.floor((i + .5) * cell)) * 4;
-      if (pixels[at] === 30 + 23 * i && pixels[at + 1] === 72 + 23 * j && pixels[at + 2] === 116) matched++;
-    }
-    const digest = await crypto.subtle.digest("SHA-256", await (await fetch(img.src)).arrayBuffer());
-    return { cell, matched, height: canvas.height, secret: pixels.some((value, i) => i % 4 === 0 && value === 255 && pixels[i + 1] === 0),
-      digest: [...new Uint8Array(digest)] };
-  });
-  expect(checked).toMatchObject({ matched: 48, secret: false, height: checked.cell * 6 });
+  const checked = await verifyTiles(image);
   await button(dialog, "Check grid").click();
   await expect(dialog.locator(".photo-map-result")).toHaveAttribute("data-guides", "true");
   await checkFit(dialog);
@@ -177,14 +182,19 @@ test.describe("touch", () => {
     page.on("request", (r) => { if (r.method() === "POST" && /\/(assets\/upload|page-clips)$/.test(r.url())) uploads.push(r.url()); });
     const { dialog, launch, surface, columns } = await open(page, true);
     const area = (await surface.boundingBox())!;
-    for (const [x, y] of corners) await page.touchscreen.tap(area.x + area.width * x / 800, area.y + area.height * y / 620);
-    await expect(button(dialog, "Choose top left")).toHaveAttribute("aria-pressed", "true");
+    const sequence = ["top right", "bottom right", "bottom left", "top left"];
+    for (const [i, [x, y]] of corners.entries()) {
+      await page.touchscreen.tap(area.x + area.width * x / 800, area.y + area.height * y / 620);
+      await expect(button(dialog, "Choose " + sequence[i])).toHaveAttribute("aria-pressed", "true");
+    }
     await button(dialog, "Nudge right").tap();
     await button(dialog, "Nudge left").tap();
     await checkFit(dialog);
+    await surface.scrollIntoViewIfNeeded();
     await capture(page, info, "photo-map-phone");
     await button(dialog, "Preview").tap();
     await expect(dialog.getByText(/8 × 6 squares/)).toBeVisible({ timeout: 15_000 });
+    await verifyTiles(dialog.getByRole("img", { name: "Straightened map" }));
     await button(dialog, "Check grid").tap();
     await checkFit(dialog);
     await capture(page, info, "photo-map-phone-check");
