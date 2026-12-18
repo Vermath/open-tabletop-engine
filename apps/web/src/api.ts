@@ -3641,7 +3641,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string): Promi
   if (sceneId) snapshotQuery.set("sceneId", sceneId);
   const campaignSnapshot = await snapshotGet<CampaignSnapshotPayload>(`/api/v1/campaigns/${selectedCampaignId}/snapshot${snapshotQuery.size > 0 ? `?${snapshotQuery.toString()}` : ""}`);
   if (getSessionTransportEpoch() === snapshotSessionEpoch) {
-    reconcileOfflineSheet(session.user.id, campaigns, selectedCampaignId, campaignSnapshot.actors);
+    reconcileOfflineSheet(session.user.id, campaigns, selectedCampaignId, campaignSnapshot.actors, campaignSnapshot.members);
     reconcileOfflineNotebook(session.user.id, campaigns, selectedCampaignId, campaignSnapshot.members);
   }
   const tableTools = campaignSnapshot.tableTools && { ...campaignSnapshot.tableTools, receivedAt: Date.now() };

@@ -6,7 +6,7 @@ import "./design-tokens.css";
 import "./offline.css";
 import { NotebookEditor } from "./personal-notebook-editor.js";
 import { forgetOfflineNotebook, readOfflineNotebook } from "./offline-notebook.js";
-import { clearOfflineSheet, isCurrentOfflineSheet, readOfflineSheet, type OfflineSheet } from "./offline-sheet.js";
+import { canQueueFromSheet, clearOfflineSheet, readOfflineSheet, type OfflineSheet } from "./offline-sheet.js";
 import { useFocusAfterRender } from "./use-focus-after-render.js";
 import { openOutbox, outboxLimit, type OutboundAction, type PendingPost } from "./table-outbox-store.js";
 
@@ -37,7 +37,7 @@ function OfflineApp() {
     <main>
       <header>
         <img alt="" width={34} height={34} src="/favicon.svg" />
-        <div><strong>OpenTabletop</strong><span role="status">{online ? "Online" : "Offline"}{card && queued > 0 && <> · <a className="count" href="#pending">{queued} queued</a></>}</span></div>
+        <div><strong>OpenTabletop</strong><span role="status">{online ? "Online" : "Offline"}{card && !card.outboxPaused && queued > 0 && <> · <a className="count" href="#pending">{queued} queued</a></>}</span></div>
         <a href="/">{online ? "Return to table" : "Try again"}</a>
       </header>
       {notebook && <section className="offline-notes" aria-label="Offline notebook">
@@ -80,14 +80,15 @@ function Character({ card, onCount }: { card: OfflineSheet; onCount(n: number): 
   const { userId, campaignId, outboxSeat } = card;
   // A page restored with Back may still show actions already sent by the
   // live table. Compare against the queue we displayed, even after restore.
-  const [outbox] = useState(() => openOutbox(campaignId, userId, outboxSeat));
-  const [items, setItems] = useState(outbox.initial);
+  const [outbox] = useState(() => canQueueFromSheet(card) ? openOutbox(campaignId, userId, outboxSeat) : undefined);
+  const paused = card.outboxPaused || !outbox;
+  const [items, setItems] = useState(outbox?.initial ?? []);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
   const [filter, setFilter] = useState("");
-  useEffect(() => onCount(items.length), [onCount, items.length]);
+  useEffect(() => onCount(paused ? 0 : items.length), [onCount, items.length, paused]);
   function save(posts: PendingPost[]) {
-    if (!isCurrentOfflineSheet(card)) {
+    if (!outbox || !canQueueFromSheet(card)) {
       setError("The saved sheet changed or could not be read. Copy unfinished text before reopening it.");
       return false;
     }
@@ -117,7 +118,11 @@ function Character({ card, onCount }: { card: OfflineSheet; onCount(n: number): 
         <dl>{card.vitals.map(({ label, value }, i) => <div key={i}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         {card.tags.length > 0 && <p className="tags">{card.tags.map((tag, i) => <span key={i}>{tag}</span>)}</p>}
       </section>
-      <section aria-labelledby="pending">
+      {paused ? <section aria-labelledby="pending">
+        <h2 id="pending">Outbox paused</h2>
+        <p role="status">Your campaign seat changed. When online, update the offline sheet in Stats to queue new actions. Any earlier actions stay in this tab for the original seat.</p>
+        {draft && <label>Copy your unfinished message before leaving<input readOnly value={draft} /></label>}
+      </section> : <section aria-labelledby="pending">
         <h2 id="pending">Outbox · {items.length} queued</h2>
         <p>New actions are public. Keep this tab open. {outboxSeat
           ? "Return to this campaign with the same seat to send them."
@@ -135,12 +140,12 @@ function Character({ card, onCount }: { card: OfflineSheet; onCount(n: number): 
           <input aria-label="Message to everyone" placeholder="Message to everyone" maxLength={1000} value={draft} onChange={e => setDraft(e.target.value)} />
           <button type="submit" disabled={!draft.trim()}>Queue</button>
         </form>
-      </section>
+      </section>}
       {card.rolls.length > 0 && <section aria-labelledby="rolls">
-        <h2 id="rolls">Queue a public roll</h2>
+        <h2 id="rolls">{paused ? "Roll formulas" : "Queue a public roll"}</h2>
         <input type="search" aria-label="Filter rolls" placeholder="Find a check or save" value={filter} onChange={e => setFilter(e.target.value)} />
         <div className="rolls">{filtered.map(({ label, formula }, i) => (
-          <button key={i} type="button" aria-label={`Queue ${label} ${formula}`}
+          <button key={i} type="button" disabled={paused} aria-label={paused ? undefined : `Queue ${label} ${formula}`}
             onClick={() => queue({ kind: "roll", data: { campaignId, formula, label, visibility: "public" } })}>
             {label} <strong>{formula}</strong>
           </button>

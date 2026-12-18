@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactNode } from "react";
 import { offlineFiles, staticImports } from "../web-bundle.js";
-import { clearOfflineSheet, isCurrentOfflineSheet, personalSheet, readOfflineSheet, reconcileOfflineSheet, saveOfflineSheet, type SheetSource } from "./offline-sheet.js";
+import { canQueueFromSheet, clearOfflineSheet, isCurrentOfflineSheet, personalSheet, readOfflineSheet, reconcileOfflineSheet, saveOfflineSheet, type SheetSource } from "./offline-sheet.js";
+import { loadOutbox, storeOutbox, type PendingPost } from "./table-outbox-store.js";
 import { clearSession, storeSession, type CampaignMemberInfo, type SessionLoginInfo } from "./api.js";
 import type { Actor } from "@open-tabletop/core";
 
 const userId = "player";
+const seat: CampaignMemberInfo = {
+  id: "seat", active: true, userId, role: "player", campaignId: "table", permissions: ["campaign.read", "actor.read"],
+  user: { id: userId, displayName: "Private alias", email: "owner@example.test" },
+  createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z",
+};
 const actor = {
   id: "pc", name: "Cass", campaignId: "table", ownerUserId: userId, type: "character",
   data: { privateNote: "Unpublished history" }, imageAssetId: "privileged-art", permissions: { gm: ["actor.update"] }
@@ -69,11 +77,6 @@ describe("offline sheet lifecycle", () => {
   });
 
   it("binds new sheets to the active owner's seat and keeps unbound older copies readable", () => {
-    const seat: CampaignMemberInfo = {
-      id: "seat", active: true, userId, role: "player", campaignId: "table", permissions: ["campaign.read", "actor.read"],
-      user: { id: userId, displayName: "Private alias", email: "owner@example.test" },
-      createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z",
-    };
     const legacy = personalSheet(source)!;
     expect(saveOfflineSheet(legacy)).toBe(true);
     expect(readOfflineSheet()?.outboxSeat).toBeUndefined();
@@ -88,6 +91,88 @@ describe("offline sheet lifecycle", () => {
     expect(saveOfflineSheet({ ...bound, outboxSeat: "" }, bound)).toBe(false);
     expect(saveOfflineSheet({ ...bound, campaignId: "other" }, bound)).toBe(false);
     expect(readOfflineSheet()).toEqual(bound);
+  });
+
+  function refresh(members: CampaignMemberInfo[], selected = "table") {
+    reconcileOfflineSheet(userId, [{ id: "table" }, { id: "other" }], selected, [actor as unknown as Actor], members);
+  }
+
+  it.each([
+    { ...seat, role: "assistant_gm" as const },
+    { ...seat, id: "new" },
+    { ...seat, createdAt: "2026-11-01T00:00:00.000Z" },
+  ])("pauses a changed seat ($id, $role, $createdAt) until the owner explicitly updates the sheet", current => {
+    const original = personalSheet({ ...source, seat })!;
+    expect(saveOfflineSheet(original)).toBe(true);
+    refresh([], "other");
+    refresh([{ ...seat, updatedAt: "2026-11-01T00:00:00.000Z" }]);
+    expect(canQueueFromSheet(original)).toBe(true);
+    refresh([current]);
+    const paused = readOfflineSheet()!;
+    expect(paused).toEqual({ ...original, outboxPaused: true });
+    expect(canQueueFromSheet(original)).toBe(false);
+    expect(canQueueFromSheet(paused)).toBe(false);
+    refresh([seat]);
+    expect(readOfflineSheet()).toEqual(paused);
+    const next = personalSheet({ ...source, seat: current })!;
+    expect(saveOfflineSheet(next, original)).toBe(false);
+    expect(saveOfflineSheet(next, paused)).toBe(true);
+    expect(next.outboxSeat).not.toBe(original.outboxSeat);
+    expect(canQueueFromSheet(next)).toBe(true);
+  });
+
+  it("keeps the reference readable without exposing or rerouting queued messages from the previous seat", async () => {
+    const tab = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => tab.get(key) ?? null,
+      setItem: (key: string, value: string) => tab.set(key, value),
+    });
+    const original = personalSheet({ ...source, seat })!;
+    expect(saveOfflineSheet(original)).toBe(true);
+    const post: PendingPost = {
+      kind: "chat", userId, queuedAt: Date.now(), idempotencyKey: "append:chat:offline",
+      data: { campaignId: "table", type: "whisper", body: "Earlier message", recipientUserIds: ["gm"], visibility: "whisper" },
+    };
+    expect(storeOutbox("table", userId, [post], original.outboxSeat)).toBe(true);
+    const replacement = { ...seat, id: "replacement" };
+    refresh([replacement]);
+    let html = "";
+    vi.stubGlobal("document", { getElementById: () => ({}) });
+    vi.stubGlobal("navigator", { onLine: false });
+    vi.doMock("react-dom/client", () => ({
+      createRoot: () => ({ render(element: ReactNode) { html = renderToStaticMarkup(element); } }),
+    }));
+    try { await import("./offline.js"); } finally { vi.doUnmock("react-dom/client"); }
+    expect(html).toContain("Outbox paused");
+    expect(html).toContain("Cass");
+    expect(html).toContain("1d20+2");
+    expect(html).not.toMatch(/Earlier message|Message to everyone|Queue a public roll/);
+    const next = personalSheet({ ...source, seat: replacement })!;
+    expect(saveOfflineSheet(next, readOfflineSheet())).toBe(true);
+    expect(loadOutbox("table", userId, next.outboxSeat)).toEqual([]);
+    expect(loadOutbox("table", userId)).toEqual([]);
+    expect(loadOutbox("table", userId, original.outboxSeat)).toEqual([post]);
+  });
+
+  it("keeps unbound sheets on the explicit review path and removes references after access loss", () => {
+    const legacy = personalSheet(source)!;
+    expect(saveOfflineSheet(legacy)).toBe(true);
+    refresh([seat]);
+    expect(readOfflineSheet()).toEqual(legacy);
+    for (const members of [[], [{ ...seat, active: false }], [{ ...seat, permissions: ["campaign.read"] }]] as CampaignMemberInfo[][]) {
+      expect(saveOfflineSheet(personalSheet({ ...source, seat })!, readOfflineSheet())).toBe(true);
+      refresh(members);
+      expect(readOfflineSheet()).toBeUndefined();
+    }
+  });
+
+  it("discards an obsolete binding when the browser cannot persist a pause", () => {
+    const original = personalSheet({ ...source, seat })!;
+    expect(saveOfflineSheet(original)).toBe(true);
+    vi.stubGlobal("localStorage", { ...localStorage, setItem() { throw new Error("Full"); } });
+    refresh([{ ...seat, id: "replacement" }]);
+    expect(readOfflineSheet()).toBeUndefined();
+    expect(canQueueFromSheet(original)).toBe(false);
   });
 
   it("verifies writes and removals even when the browser silently ignores them", () => {

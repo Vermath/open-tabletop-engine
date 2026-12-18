@@ -11,6 +11,8 @@ export interface OfflineSheet {
   campaignId: string;
   userId: string;
   outboxSeat?: string;
+  /** The owner changed seats. Only an explicit save can enable the new queue. */
+  outboxPaused?: true;
   name: string;
   savedAt: number;
   vitals: Array<{ label: string; value: string }>;
@@ -61,6 +63,7 @@ function validSheet(value: unknown): value is OfflineSheet {
   const card = value as OfflineSheet;
   return [card.actorId, card.campaignId, card.userId, card.name].every(text => typeof text === "string" && text.length > 0)
     && (card.outboxSeat === undefined || validOutboxSeatKey(card.outboxSeat, card.campaignId, card.userId))
+    && (card.outboxPaused === undefined || (card.outboxPaused === true && !!card.outboxSeat))
     && Number.isFinite(card.savedAt)
     && Array.isArray(card.vitals) && card.vitals.every(row => typeof row?.label === "string" && typeof row.value === "string")
     && Array.isArray(card.tags) && card.tags.every(tag => typeof tag === "string")
@@ -82,6 +85,11 @@ function matchesSheet(expected?: OfflineSheet) {
 export function isCurrentOfflineSheet(expected: OfflineSheet) {
   try { return activeOfflineUser(expected.userId) && matchesSheet(expected); }
   catch { return false; }
+}
+
+/** Also guards a still-open offline tab before its storage event arrives. */
+export function canQueueFromSheet(card: OfflineSheet) {
+  return !card.outboxPaused && isCurrentOfflineSheet(card);
 }
 
 export function saveOfflineSheet(card: OfflineSheet, expected?: OfflineSheet) {
@@ -115,12 +123,25 @@ export function clearOfflineSheet(expected?: OfflineSheet) {
   } catch { return false; }
 }
 
-/** Discard a saved copy if the next authoritative refresh no longer grants ownership. */
-export function reconcileOfflineSheet(userId: string, campaigns: { id: string }[], selectedId?: string, actors?: Actor[]) {
+/** Keep the reference only while the same account can read its own character.
+ * A role change or reissued seat cannot take over an existing seat's queue. */
+export function reconcileOfflineSheet(userId: string, campaigns: { id: string }[], selectedId?: string, actors?: Actor[], members?: CampaignMemberInfo[]) {
   const card = readOfflineSheet();
   if (!card) return;
-  if (userId !== card.userId || !campaigns.some(c => c.id === card.campaignId)
-      || (selectedId === card.campaignId && !actors?.some(actor => actor.id === card.actorId && actor.ownerUserId === userId && actor.type === "character"))) {
+  if (userId !== card.userId || !campaigns.some(c => c.id === card.campaignId)) {
     clearOfflineSheet();
+    return;
+  }
+  if (selectedId !== card.campaignId) return;
+  const owner = actors?.some(actor => actor.campaignId === selectedId && actor.id === card.actorId && actor.ownerUserId === userId && actor.type === "character");
+  const seat = members?.find(member => member.campaignId === selectedId && member.userId === userId && member.user.id === userId && member.active);
+  if (!owner || !seat?.permissions.includes("campaign.read") || !seat.permissions.includes("actor.read")) {
+    clearOfflineSheet();
+    return;
+  }
+  if (card.outboxSeat && !card.outboxPaused && card.outboxSeat !== outboxSeatKey(seat)) {
+    // Never drop the binding and accidentally make the old sheet a legacy sender.
+    // If storage is full, invalidate only the exact obsolete copy we inspected.
+    if (!saveOfflineSheet({ ...card, outboxPaused: true }, card)) clearOfflineSheet(card);
   }
 }

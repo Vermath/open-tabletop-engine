@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { CloudDownload } from "lucide-react";
 import { useFocusAfterRender } from "./use-focus-after-render.js";
 import { useOfflineShell } from "./use-offline-shell.js";
+import { outboxSeatKey } from "./table-outbox-store.js";
 import { clearOfflineSheet, personalSheet, readOfflineSheet, saveOfflineSheet, type SheetSource } from "./offline-sheet.js";
 
 export function OfflineSheetControl(source: SheetSource) {
   const ready = useOfflineShell();
+  const seatKey = outboxSeatKey(source.seat);
   const [stored, setStored] = useState(readOfflineSheet);
   const saved = stored?.userId === source.userId ? stored : undefined;
   const sameCharacter = saved?.actorId === source.actor.id && saved.campaignId === source.actor.campaignId;
@@ -16,9 +18,11 @@ export function OfflineSheetControl(source: SheetSource) {
   useEffect(() => {
     if (!ready) return;
     const refresh = () => { setStored(readOfflineSheet()); setNotice(undefined); };
+    // Reconciliation in this tab doesn't produce a storage event.
+    refresh();
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
-  }, [ready]);
+  }, [ready, seatKey]);
   if (!ready || source.actor.ownerUserId !== source.userId || source.actor.type !== "character") return null;
   function failed(action: string) {
     setStored(readOfflineSheet());
@@ -42,6 +46,7 @@ export function OfflineSheetControl(source: SheetSource) {
       <summary><CloudDownload size={15} aria-hidden="true" /> Offline sheet</summary>
       <p>Keep one sheet on this device. Saving remembers your campaign seat for queued actions. Anyone using this browser profile can read your stats and dice formulas until you remove the sheet or sign out. Save again after changes.</p>
       {saved && <p>Saved {saved.name} · {new Date(saved.savedAt).toLocaleString()}</p>}
+      {saved?.outboxPaused && <p role="status">Your seat changed. Save again to queue new actions. Earlier actions stay in their original tab and seat.</p>}
       <div>
         <button className="ghost-button small" type="button" ref={saveButton} onClick={save}>
           {saved ? sameCharacter ? "Update offline sheet" : "Replace offline sheet" : "Save sheet offline"}
