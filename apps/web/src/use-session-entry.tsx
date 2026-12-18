@@ -321,7 +321,7 @@ export function useSessionEntry() {
             Join as player
           </button>
           <div className="account-summary">
-            <span>The shared game resets when the sample server restarts. Personal notes stay in this browser. Use fictional details here.</span>
+            <span>Use fictional details. This game resets when the server restarts. Export your personal notes before then to keep them.</span>
           </div>
           {authStatus && <div className="status reset-status" role="status">{authStatus}</div>}
         </section>

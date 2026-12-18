@@ -54,6 +54,7 @@ pnpm docs:site:check
 
 ## Client UX
 
+- [What stays on this device](docs/api/device-storage.md) explains private notes, autosaved drafts, offline play, shared records and backups.
 - Two crafted themes: Midnight (default) and Ember, toggled from the rail and persisted per browser.
 - Command palette: press `Ctrl+K` (or `Cmd+K`) to jump to scenes, switch workspaces or campaigns, toggle the AI Agent, and roll dice formulas such as `2d6+3` directly from the search box.
 - Quick dice tray in the chat rail builds formulas with one click; roll cards celebrate natural 20s and flag natural 1s.

@@ -34,6 +34,7 @@ You can link a journal entry, character or scene available to your seat. Select 
 
 **My notes autosaves on this device.** Your unfinished text, task choice and optional link return when you reopen the notebook, even after a reload or sign-out. Choose **Discard draft** to go back to the original. Adding a note or saving an edit finishes the entry and clears the draft in one write. Pins, completions and edits save immediately. A different table, campaign, account, membership or role opens a separate notebook.
 
+- **Files → Open My notes offline** gives your most recent chosen notebook a shortcut on the installed web client. Signing out removes the shortcut. [Read about offline access and local storage](device-storage.md).
 - **Files → Use session only** removes the browser copy after confirmation. Use it before writing on a shared computer. This notebook remembers your choice. Temporary notes and drafts disappear on reload, sign-out, account changes or closing the tab. **Keep on device** turns permanent storage back on.
 - Device copies are unencrypted. Anyone with access to this browser profile could read them. **Clear notebook** erases the entries and draft after confirmation. Clearing site data removes local notebooks too. Neither action erases downloaded files.
 - **Save backup** creates a JSON file you can open on another device. **Save text** creates a readable transcript. Downloads contain finished entries, status and dates in plain text. They omit drafts, local record links and IDs. Keep the files somewhere private.

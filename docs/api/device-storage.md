@@ -1,0 +1,44 @@
+# What stays on this device
+
+Open **Journal → My notes** to write privately. Your notes and unfinished edits save as you type. Adding a task, changing a pin or checking a box also updates the copy in this browser. You can close the panel or reload without pressing a save button.
+
+To share something, create a journal entry, handout or message and choose its audience. The host checks that audience before saving and sending it. A GM opening the campaign on another computer can see shared records they have access to. They cannot fetch a player's notebook.
+
+## Where to look
+
+| What you do | Where it lives | What happens next |
+| --- | --- | --- |
+| Write in My notes | Browser storage for this campaign seat | Reopen on this device. Follow links only while the linked records are visible to you. |
+| Draft a character, journal, handout or session plan | Browser storage for this seat | Review it on return. The table changes only when you submit. |
+| Prepare a scene, edit a wall or light, place a sound, or sketch a passage | Browser storage for eligible editors | The editor checks the current scene before applying saved work. Recovering an edit never activates the map for players. |
+| Pan, zoom, save a view, pin tools, set up a hotbar or write personal macros | This browser, scoped to a table, account or seat | Different players can arrange the same table differently. Rolling a macro submits the roll to the server. |
+| Change theme, 3D dice, sound or chat notifications | This browser by default | **Manage → Account → Sync play preferences across devices** opts these settings into profile sync. A display name always goes to the host because other people see it. |
+| Draft a plain message | This browser | Replies, whispers, GM messages and slash commands stay in the open editor. Sending is a separate action. |
+| Send while disconnected | The sending tab's outbox, for supported messages and rolls | Keep the tab open. The server checks the action on reconnect and rolls the dice there. A queued action has no result yet. |
+| Send a message, whisper, roll, vote, card action or party check | Host database | Authorized participants can recover the shared result on another device. A private audience still requires server storage. |
+| Change a map, token, character, inventory, combat, playlist or campaign | Host database and, for uploaded media, host file or object storage | Connected clients receive the allowed change. Reopening the campaign loads the current state. |
+
+Private and shared refer to the intended audience. A GM-only handout, a face-down card and a delegated character sheet still need server-enforced permissions. A personal shortcut can point to a shared record without copying the record or granting access to it. Live pointers, temporary gestures and call media do not become campaign records.
+
+## Keep writing offline
+
+1. On your own browser profile, open **My notes → Files** and turn on **Open My notes offline**. The option appears after the production web client installs its offline resources on a supported secure origin. Desktop relay links and the development server do not install them.
+2. Reopen the root address of the table while offline. Choose **My notes**. The shortcut opens your existing device notebook. You can keep editing, search, check off tasks and download a backup. Return to the live table to follow links.
+3. Choose **Remove shortcut** to hide it from the offline screen. Signing out also removes the shortcut. The writing stays in the browser unless you clear it. Only one notebook has an offline shortcut at a time.
+
+An offline sheet is separate and optional. On a character you own, choose **Stats → Offline sheet → Save sheet offline** for a read-only reference. Updating the sheet requires a connection. The offline client caches its code, public artwork used by the client and fonts. It never caches authenticated API responses.
+
+## Back up or clear your work
+
+- **My notes → Files → Save backup** downloads finished entries as plain JSON. **Save text** makes a readable copy. Both omit drafts and table links. Finish a note first if you want it included. Review an imported backup before merging.
+- **Manage → Account → On this device** shows the storage used by recognized categories for the current seat. Clearing a category asks for confirmation and checks that the reviewed contents have not changed. It leaves campaign data and downloaded files intact. Reload other open tables after clearing.
+- **My notes → Files → Use session only** removes the saved notebook after confirmation. This choice is remembered. Writing then lasts only until reload, sign-out or closing the tab. This switch applies only to My notes.
+- Browser storage is unencrypted. Anyone who uses your browser profile could inspect it. Use a separate profile on shared computers. Private browsing, browser cleanup, changing to a different host address or a newly issued seat can make local work unavailable. Neither a campaign archive nor the host's backups contain these personal device copies.
+- If the browser blocks a save or another tab edits the notebook, keep the editor open. **Save draft file** downloads your current writing. Review the other copy before continuing. A browser cannot guarantee recovery after storage eviction.
+- The disposable **pnpm sample** server creates fresh seats on every run. Export anything you want to keep before stopping it.
+
+## For developers
+
+Use the active seat from the authenticated snapshot. Use `localDraftKeyForSeat` and `useDeviceDraft` for unfinished work, and `devicePreferenceKeyForSeat` and `useDevicePreference` for replaceable settings. Other account-wide choices use an explicit account scope. Table publication paths separate independent relay addresses. Keep data small and versioned. Validate every recovered value, scope and source revision. If access changes, the old draft must never become a way to reopen a record without permission.
+
+The host owns shared state. Submit a typed command through the API, check permissions, audience and observed revisions there, and use a stable request key for retries. Broadcast the permitted projection after the write. Test with two seats and a restarted store. The default host uses SQLite. See [host architecture](../architecture/overview.md), [deployment](../deployment/self-hosting.md), [chat privacy](chat-replies.md) and [notebook recovery](table-tools.md) for details.
