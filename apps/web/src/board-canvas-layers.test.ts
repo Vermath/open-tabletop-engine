@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { animatedLightAmount, boardCaptureIncludes, canvasColorChannels, mapRendererStorageKey, preferredMapRenderer, withDomBoardForCapture } from "./board-canvas-layers.js";
+import { animatedLightAmount, boardCaptureIncludes, canvasColorChannels, mapRendererStorageKey, preferredMapRenderer, watchBoardImage, withDomBoardForCapture } from "./board-canvas-layers.js";
+import { sceneMapImageKey } from "./scene-canvas.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const source = (name: string) => readFileSync(resolve(here, name), "utf8");
@@ -32,6 +33,71 @@ function stubBrowser(options: { stored?: string | null; context?: unknown; stora
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("map bitmap lifetime", () => {
+  function map() {
+    return Object.assign(new EventTarget(), {
+      src: "https://media.test/map?first", complete: true, naturalWidth: 4096, naturalHeight: 3072, decode: async () => {}
+    }) as unknown as HTMLImageElement;
+  }
+
+  it("only ignores renewed links for the same checksummed map, session and authorized seat", () => {
+    const scene = { id: "room", campaignId: "table" };
+    const seat = { id: "seat", campaignId: "table", userId: "gm", role: "owner" as const, createdAt: "1", updatedAt: "1",
+      user: { id: "gm", displayName: "GM", email: "gm@example.test" }, active: true, permissions: [] };
+    const asset = { id: "map", campaignId: "table", createdAt: "1", updatedAt: "1", checksum: "hash",
+      name: "Vault", mimeType: "image/jpeg", sizeBytes: 123, url: "/api/v1/assets/map/blob", deliveryUrl: map().src };
+    const renewed = { ...asset, deliveryUrl: "https://media.test/map?next" };
+    const key = sceneMapImageKey(asset, scene, "gm", 1, seat);
+    expect(sceneMapImageKey(renewed, scene, "gm", 1, seat)).toBe(key);
+    expect(sceneMapImageKey(renewed, scene, "gm", 2, seat)).not.toBe(key);
+    expect(sceneMapImageKey(renewed, scene, "player", 1, seat)).not.toBe(key);
+    expect(sceneMapImageKey(renewed, scene, "gm", 1, { ...seat, id: "new" })).not.toBe(key);
+    expect(sceneMapImageKey(renewed, scene, "gm", 1, { ...seat, updatedAt: "2" })).not.toBe(key);
+    expect(sceneMapImageKey(renewed, { ...scene, campaignId: "other" }, "gm", 1, seat)).not.toBe(key);
+    expect(sceneMapImageKey({ ...renewed, checksum: "new" }, scene, "gm", 1, seat)).not.toBe(key);
+    expect(sceneMapImageKey({ ...renewed, updatedAt: "2" }, scene, "gm", 1, seat)).not.toBe(key);
+    expect(sceneMapImageKey(asset, scene, "gm", 1)).not.toBe(sceneMapImageKey(renewed, scene, "gm", 1));
+    expect(sceneMapImageKey({ ...asset, checksum: undefined }, scene, "gm", 1, seat))
+      .not.toBe(sceneMapImageKey({ ...renewed, checksum: undefined }, scene, "gm", 1, seat));
+  });
+
+  it("pins once despite load, decode and renewed URLs, redrawing after a pending load", async () => {
+    const bitmap = { close: vi.fn() };
+    const create = vi.fn().mockResolvedValue(bitmap);
+    vi.stubGlobal("createImageBitmap", create);
+    const image = map(), pinned = { current: null }, redraw = vi.fn();
+    const dispose = watchBoardImage(image, pinned, redraw);
+    image.dispatchEvent(new Event("load"));
+    await Promise.resolve();
+    expect(redraw).toHaveBeenCalledTimes(1);
+    expect(pinned.current).toBe(bitmap);
+    image.src += "-renewed";
+    image.dispatchEvent(new Event("load"));
+    expect(redraw).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenCalledTimes(1);
+    dispose();
+    expect(bitmap.close).toHaveBeenCalledTimes(1);
+    expect(pinned.current).toBeNull();
+  });
+
+  it("ignores stale decodes and closes a bitmap that arrives after a map switch", async () => {
+    const bitmap = { close: vi.fn() };
+    const create = vi.fn().mockResolvedValue(bitmap);
+    vi.stubGlobal("createImageBitmap", create);
+    const image = map(), pinned = { current: null }, redraw = vi.fn();
+    watchBoardImage(image, pinned, redraw)();
+    await Promise.resolve();
+    expect(redraw).not.toHaveBeenCalled();
+    const dispose = watchBoardImage(image, pinned, redraw);
+    image.dispatchEvent(new Event("load"));
+    dispose();
+    await Promise.resolve();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(bitmap.close).toHaveBeenCalledTimes(1);
+    expect(pinned.current).toBeNull();
+  });
+});
 
 describe("animated lights", () => {
   it("varies flicker and pulse within the original glow radius", () => {

@@ -4,7 +4,8 @@ import type { GridAlignment } from "./grid-alignment.js";
 import { GridAlignmentSurface } from "./grid-alignment-surface.js";
 import { gridMetrics, gridPathLength, isHexGrid, isProjectedGrid, sceneGridOverlayVisible, annotationTranslationDelta, clampScenePoint, normalizeAnnotationRadius, sceneGridOrigin, sceneGridSize } from "@open-tabletop/core";
 import type { Actor, FogMode, MapAsset, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneTemplateShape, Token, TokenLayer, VisionPoint, VisionPolygon, VisionSnapshot } from "@open-tabletop/core";
-import { assetBlobUrl, type CampaignMemberInfo } from "./api.js";
+import { assetBlobUrl, getSessionTransportEpoch, type CampaignMemberInfo } from "./api.js";
+import { seatStorageScope } from "./table-seat.js";
 import { isMapVideoMimeType, isSceneWeather, snapScenePointToGrid } from "@open-tabletop/core";
 import { MapEffects } from "./map-effects.js";
 import { openingVaultView, useMapCamera } from "./use-map-camera.js";
@@ -295,6 +296,14 @@ export function MapLayerStack(props: { scene?: Scene; showGeometry?: boolean; on
   );
 }
 
+/** Only a verified seat with known bytes can keep its bitmap across signed URL renewals. */
+export function sceneMapImageKey(asset: MapAsset, scene: Pick<Scene, "campaignId" | "id">, userId: string, epoch: number, seat?: CampaignMemberInfo) {
+  const verified = seat?.active && seat.campaignId === scene.campaignId && asset.campaignId === scene.campaignId
+    && seat.userId === userId && seat.user.id === userId ? seat : undefined;
+  const scope = JSON.stringify([epoch, userId, scene.campaignId, scene.id, verified && seatStorageScope(verified), verified?.updatedAt,
+    asset.campaignId, asset.id, asset.updatedAt, asset.checksum]);
+  return scope + (verified && asset.checksum ? asset.url : assetBlobUrl(asset));
+}
 
 export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & DoorProps & { deviceSeat?: CampaignMemberInfo; boardOverlay?: React.ReactNode; boardFrame?: BoardFrame; showGeometry?: boolean; tableSignals?: TableSignals; canShareRuler?: boolean; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibration?: GridAlignment; templateShape: SceneTemplateShape; templateBrush?: TemplateBrush; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onBoardImages?: BoardImages; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean | "reveal"): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
   boardRenderCounts.scene += 1;
@@ -449,13 +458,14 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const motionPaused = useBoardMotionPaused(props.boardCurrentUserId, boardRef,
     lampMotion || Boolean(props.tableSignals) || mapHasMotion(props.scene, props.backgroundAsset));
   const mapImageRef = useRef<HTMLImageElement>(null);
+  const imageKey = props.backgroundAsset && sceneMapImageKey(props.backgroundAsset, props.scene, props.boardCurrentUserId, getSessionTransportEpoch(), props.deviceSeat);
   const canvasLayers = useBoardCanvasLayers({
     enabled: mapRenderer === "canvas",
     motionPaused,
     viewportRef,
     boardRef,
     imageRef: mapImageRef,
-    imageKey: props.backgroundAsset ? `${props.backgroundAsset.id}:${props.backgroundAsset.updatedAt}` : undefined,
+    imageKey,
     scene: props.scene,
     boardWidth: boardDimensions.width,
     boardHeight: boardDimensions.height
@@ -1436,7 +1446,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       {props.visionPreviewLabel && <div className="player-vision-preview-badge" role="status">Player vision: {props.visionPreviewLabel}</div>}
       {props.backgroundAsset && (isMapVideoMimeType(props.backgroundAsset.mimeType)
         ? <span className="scene-map-media"><AnimatedMap key={props.backgroundAsset.id + (props.backgroundAsset.checksum ?? "")} asset={props.backgroundAsset} paused={motionPaused} /></span>
-        : <img ref={mapImageRef} className="scene-map" src={assetBlobUrl(props.backgroundAsset)} alt="" draggable={false} />)}
+        : <img ref={mapImageRef} className="scene-map" key={imageKey} src={assetBlobUrl(props.backgroundAsset)} alt="" draggable={false} />)}
       {canvasLayers.mapCanvas}
       {props.scene.daylight && <DaylightTint daylight={props.scene.daylight} />}
       {isSceneWeather(props.scene.weather) && <SceneWeatherLayer {...props.scene.weather} width={props.scene.width} height={props.scene.height} paused={motionPaused} />}

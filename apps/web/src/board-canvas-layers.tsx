@@ -116,6 +116,34 @@ interface BoardCanvasLayerOptions {
   boardHeight: number;
 }
 
+/** One map revision in one seat. Load and decode can both signal readiness,
+ * and a renewed delivery URL can load the same pixels again on this element. */
+export function watchBoardImage(image: HTMLImageElement, pinned: { current: ImageBitmap | null }, redraw: () => void) {
+  let current = true;
+  let source: string | undefined;
+  let requested = false;
+  const pin = () => {
+    if (!current || !image.complete || !image.naturalWidth || source === image.src) return;
+    source = image.src;
+    // A resize while the new URL was loading may have cleared the canvas.
+    redraw();
+    if (requested || !boardCanvasPinsImage(image.naturalWidth, image.naturalHeight) || typeof createImageBitmap !== "function") return;
+    requested = true;
+    createImageBitmap(image).then((bitmap) => {
+      if (current) pinned.current = bitmap;
+      else bitmap.close();
+    }, () => { requested = false; });
+  };
+  image.addEventListener("load", pin);
+  image.decode?.().then(pin, () => undefined);
+  return () => {
+    current = false;
+    image.removeEventListener("load", pin);
+    pinned.current?.close();
+    pinned.current = null;
+  };
+}
+
 /**
  * Draws the map image and, when it fills the board, the light glows on one canvas that covers the
  * visible part of the board plus a margin. Everything a user can interact
@@ -238,37 +266,25 @@ export function useBoardCanvasLayers(options: BoardCanvasLayerOptions): { mapCan
 
   useEffect(() => () => window.clearTimeout(settleTimer.current), []);
 
+  // Dispose the old seat's bitmap before the next layout draw can read it.
+  useLayoutEffect(() => {
+    const image = options.imageRef.current;
+    if (options.enabled && image) return watchBoardImage(image, pinnedImage, () => draw(true));
+  }, [draw, options.enabled, options.imageKey, options.imageRef]);
+
   useEffect(() => {
     if (!options.enabled) return;
     const viewport = options.viewportRef.current;
-    const image = options.imageRef.current;
     const redraw = () => draw(true);
     const follow = () => draw(false);
     viewport?.addEventListener("scroll", follow, { passive: true });
     const observer = viewport && typeof ResizeObserver !== "undefined" ? new ResizeObserver(redraw) : undefined;
     if (viewport) observer?.observe(viewport);
-    let current = true;
-    const pin = () => {
-      redraw();
-      if (!image || !boardCanvasPinsImage(image.naturalWidth, image.naturalHeight) || typeof createImageBitmap !== "function") return;
-      createImageBitmap(image).then((bitmap) => {
-        if (!current) { bitmap.close(); return; }
-        pinnedImage.current?.close();
-        pinnedImage.current = bitmap;
-      }, () => undefined);
-    };
-    image?.addEventListener("load", pin);
-    // Decode ahead of the first draw so a large map does not stall a frame.
-    image?.decode?.().then(pin, () => undefined);
     return () => {
-      current = false;
-      pinnedImage.current?.close();
-      pinnedImage.current = null;
       viewport?.removeEventListener("scroll", follow);
       observer?.disconnect();
-      image?.removeEventListener("load", pin);
     };
-  }, [draw, options.enabled, options.imageKey, options.imageRef, options.viewportRef]);
+  }, [draw, options.enabled, options.viewportRef]);
 
   const animatedLights = useAnimatedBoardLights(options, lightsKey);
   if (!options.enabled) return { mapCanvas: null };
