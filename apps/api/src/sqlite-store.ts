@@ -110,6 +110,7 @@ const stateCollections = [
   "permissionGrants",
   "systemInstallations",
   "pluginStorage",
+  "pluginRecoveries",
   "pluginReviews",
   "contentImports",
   "fogPresets",
@@ -1925,6 +1926,8 @@ type SqliteRestoreRecoveryFence = Pick<
   | "members"
   | "permissionGrants"
   | "systemInstallations"
+  | "pluginRecoveries"
+  | "pluginStorage"
   | "pluginReviews"
   | "emailOutbox"
   | "campaignWebhooks"
@@ -1955,6 +1958,8 @@ function captureRestoreRecoveryFence(
     members: state.members,
     permissionGrants: state.permissionGrants,
     systemInstallations: state.systemInstallations,
+    pluginRecoveries: state.pluginRecoveries,
+    pluginStorage: state.pluginStorage,
     pluginReviews: state.pluginReviews,
     emailOutbox: state.emailOutbox,
     campaignWebhooks: state.campaignWebhooks,
@@ -2064,9 +2069,30 @@ function reconcileRestoredState(
       });
     }
   }
+  const backupPluginGrants = new Set(state.permissionGrants
+    .filter((grant) => grant.subjectType === "plugin")
+    .map((grant) => JSON.stringify([grant.campaignId, grant.subjectId, grant.id, grant.updatedAt])));
   state.permissionGrants = structuredClone(fence.permissionGrants).filter(
     (grant) => restoredCampaignIds.has(grant.campaignId),
   );
+  // Restore data only for the same installation. A backup must not undo a
+  // removal, resurrect discarded recoveries or overwrite a fresh installation.
+  const scope = (campaignId: string, pluginId: string) => JSON.stringify([campaignId, pluginId]);
+  const sameInstallation = new Set(state.permissionGrants
+    .filter((grant) => grant.subjectType === "plugin" &&
+      backupPluginGrants.has(JSON.stringify([grant.campaignId, grant.subjectId, grant.id, grant.updatedAt])))
+    .map((grant) => scope(grant.campaignId, grant.subjectId)));
+  state.pluginStorage = [
+    ...state.pluginStorage.filter((row) => sameInstallation.has(scope(row.campaignId, row.pluginId))),
+    ...fence.pluginStorage.filter((row) => restoredCampaignIds.has(row.campaignId) &&
+      !sameInstallation.has(scope(row.campaignId, row.pluginId))),
+  ];
+  state.pluginRecoveries = fence.pluginRecoveries.filter((row) =>
+    Date.parse(row.expiresAt) > Date.parse(reconciledAt) && state.campaigns.some((campaign) =>
+      campaign.id === row.campaignId && campaign.createdAt === row.campaignCreatedAt && campaign.organizationId === row.organizationId));
+  state.proposals = state.proposals.filter((row) =>
+    row.createdByType !== "plugin" || !row.sourceId || !["pending", "approved"].includes(row.status) ||
+    sameInstallation.has(scope(row.campaignId, row.sourceId)));
   state.systemInstallations = structuredClone(fence.systemInstallations);
   state.pluginReviews = structuredClone(fence.pluginReviews);
   state.auditLogs = structuredClone(fence.auditLogs);

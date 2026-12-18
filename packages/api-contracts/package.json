@@ -43,6 +43,8 @@
     "dist/library-copy.d.ts",
     "dist/event-types.js",
     "dist/event-types.d.ts",
+    "dist/plugin-lifecycle.js",
+    "dist/plugin-lifecycle.d.ts",
     "dist/table-rules.js",
     "dist/table-rules.d.ts",
     "dist/table-tools.js",

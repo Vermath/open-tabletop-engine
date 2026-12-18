@@ -265,6 +265,9 @@ export function validateCampaignArchiveShape(
     if (collection === "doorRequests" && records.length > 0) {
       return { ok: false, error: "Live door requests belong to the original table" };
     }
+    if (collection === "pluginRecoveries" && records.length > 0) {
+      return { ok: false, error: "Plugin recovery data belongs to the original campaign" };
+    }
     if (collection === "campaignArchiveImportOperations" && records.length > 0) {
       return { ok: false, error: "Campaign archive operational recovery data is not portable" };
     }

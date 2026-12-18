@@ -1,4 +1,6 @@
 import { tableRuleSchemas } from "./table-rules.js";
+import { pluginLifecycleSchemas } from "./plugin-lifecycle.js";
+export type * from "./plugin-lifecycle.js";
 import { tableToolsSchemas } from "./table-tools.js";
 import { audioCueSchemas } from "./audio-cue.js";
 export { tableSounds, tableSoundUrl, tableSoundFromUrl, type TableSound, type AudioCueLayer, type AudioCueScene, type AudioCueCommand, type AudioCueResult } from "./audio-cue.js";
@@ -571,6 +573,10 @@ export const routes = {
   pluginRegistrySync: "/api/v1/plugins/registry/sync",
   campaignPlugins: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/plugins`,
+  campaignPluginReview: (campaignId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/plugins/manage`,
+  manageCampaignPlugin: (campaignId: string, pluginId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/plugins/${pathPart(pluginId)}/manage`,
   campaignPlugin: (campaignId: string, pluginId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/plugins/${pathPart(pluginId)}`,
   pluginStorage: (campaignId: string, pluginId: string) =>
@@ -1059,6 +1065,8 @@ const endpointSpecs = [
   ["POST", "/api/v1/plugins/install"],
   ["POST", routes.pluginRegistrySync],
   ["GET", "/api/v1/campaigns/{campaignId}/plugins"],
+  ["GET", "/api/v1/campaigns/{campaignId}/plugins/manage"],
+  ["POST", "/api/v1/campaigns/{campaignId}/plugins/{pluginId}/manage"],
   ["POST", "/api/v1/campaigns/{campaignId}/plugins/{pluginId}/install"],
   ["GET", "/api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage"],
   ["GET", "/api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage/{key}"],
@@ -1653,6 +1661,7 @@ const campaignWebhookEnvelopeEventTypeValues = [
 
 const componentSchemas = {
   ...tableRuleSchemas,
+  ...pluginLifecycleSchemas,
   ...tableToolsSchemas,
   ...characterPortabilitySchemas,
   ...sceneLevelSchemas,
@@ -16534,6 +16543,22 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
         "Plugin catalog with campaign installation posture",
         arrayOf(schemaRef("PluginCampaignInfo")),
       ),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/plugins/manage": {
+    responses: {
+      "200": jsonResponse("Campaign plugin grants, outstanding work and recovery options", schemaRef("CampaignPluginReview")),
+      "403": jsonResponse("Campaign plugin installation permission denied", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/plugins/{pluginId}/manage": {
+    parameters: [requiredOperatorIdempotencyKeyParameter],
+    requestBody: jsonRequestBody(schemaRef("CampaignPluginCommand")),
+    responses: {
+      "200": jsonResponse("Campaign-only plugin lifecycle receipt", schemaRef("CampaignPluginReceipt")),
+      "400": jsonResponse("Invalid confirmation, revision or retry key", schemaRef("ErrorResponse")),
+      "403": jsonResponse("Installation, storage or proposal permission denied", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Review changed or recovery unavailable", schemaRef("ErrorResponse")),
     },
   },
   "POST /api/v1/campaigns/{campaignId}/plugins/{pluginId}/install": {

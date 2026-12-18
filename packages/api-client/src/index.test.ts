@@ -2694,6 +2694,11 @@ describe("OpenTabletopClient", () => {
         "plugin-registry-sync-client",
       ),
       client.plugins(campaignId),
+      client.campaignPluginReview(campaignId),
+      client.manageCampaignPlugin(campaignId, pluginId, {
+        action: "uninstall", confirmPluginId: pluginId, keepRecovery: true,
+        expectedUpdatedAt: "2026-07-13T00:00:00.000Z", expectedRevision: "a".repeat(64), expectedUserId: "gm",
+      }, "plugin-removal-client"),
       client.installPlugin(
         campaignId,
         pluginId,

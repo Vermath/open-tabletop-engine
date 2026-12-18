@@ -613,6 +613,7 @@ export function normalizeArchiveForImport(archive: CampaignArchive, organization
       scimGroupRoleMappings: data.scimGroupRoleMappings ?? [],
       invites: data.invites ?? [],
       pluginReviews: [],
+      pluginRecoveries: [],
       systemInstallations: [],
       contentImports: data.contentImports ?? [],
       campaignArchiveImportOperations: []
@@ -1597,6 +1598,7 @@ export function mergeArchive(state: EngineState, archive: CampaignArchive): Reco
     systemInstallations: 0,
     pluginStorage: upsertRecords(state.pluginStorage, archive.data.pluginStorage ?? []),
     pluginReviews: 0,
+    pluginRecoveries: 0,
     contentImports: upsertRecords(state.contentImports, archive.data.contentImports ?? []),
     campaignArchiveImportOperations: 0,
     fogPresets: upsertRecords(state.fogPresets, archive.data.fogPresets ?? []),

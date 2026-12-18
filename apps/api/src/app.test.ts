@@ -230,6 +230,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.includes("/ai/policy") || path.includes("/ai/privacy/")) return { excluded: "ai_campaign_governance" };
   if (path.includes("/ai/generate-map-asset")) return { tools: ["generate_map_asset"] };
   if (path.includes("/ai/generate-token-asset")) return { tools: ["generate_token_asset"] };
+  if (path === "/api/v1/campaigns/{campaignId}/plugins/manage") return { excluded: "plugin_install_config_or_execution" };
   if (path === "/api/v1/plugins" || path.includes("/campaigns/{campaignId}/plugins")) return method === "GET" ? { tools: ["read_plugins"] } : { excluded: "plugin_install_config_or_execution" };
   if (path.includes("/plugins/registry/sync") || path.includes("/plugins/install")) return { excluded: "plugin_install_config_or_execution" };
   if (path === "/api/v1/systems/install") return { excluded: "system_install_config" };
@@ -12034,6 +12035,9 @@ describe("api", () => {
     store.state.aiToolCalls.push(authMatrixToolCall);
     store.state.aiMemory.push(authMatrixMemory);
     store.state.pluginStorage.push(authMatrixPluginStorage);
+    store.state.permissionGrants.push(createTimestamped("grant", {
+      campaignId: "camp_demo", subjectType: "plugin" as const, subjectId: "stale-matrix-plugin", permissions: [],
+    }));
     store.state.scimGroups.push(createTimestamped("scimg", {
       id: "grp_auth_matrix",
       displayName: "Auth Matrix Group",
@@ -12419,6 +12423,11 @@ describe("api", () => {
         payload: { campaignId: "camp_demo", expectedRegistryRevision: `sha256:${"0".repeat(64)}` }
       },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/plugins" },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/plugins/manage" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/plugins/stale-matrix-plugin/manage", headers: { "idempotency-key": "auth-matrix-plugin-management" }, payload: {
+        action: "uninstall", confirmPluginId: "stale-matrix-plugin", expectedUserId: "usr_demo_gm", keepRecovery: false,
+        expectedUpdatedAt: "2026-07-13T00:00:00.000Z", expectedRevision: "a".repeat(64),
+      } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/plugins/example-macro-plugin/install", headers: { "idempotency-key": "auth-matrix-plugin-install" }, payload: { permissions: ["chat.write"], expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === "camp_demo")!.updatedAt } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/plugins/example-macro-plugin/storage" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/plugins/example-macro-plugin/storage/count" },
@@ -12725,6 +12734,7 @@ describe("api", () => {
       ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/rules-validation", "actor rules validation requires private actor access"],
       ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/sheet", "actor sheet requires private actor access"],
       ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/character-export", "character files require private actor access"],
+      ["GET /api/v1/campaigns/{campaignId}/plugins/manage", "plugin management requires plugin install"],
       ["GET /api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage", "plugin storage requires plugin configure"],
       ["GET /api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage/{key}", "plugin storage requires plugin configure"]
     ]);
@@ -13384,6 +13394,13 @@ describe("api", () => {
               }
             : route;
         const currentRevisionRoute = withCurrentMutationRevision(requestRoute);
+        if (key === "POST /api/v1/campaigns/{campaignId}/plugins/{pluginId}/manage") {
+          const response = await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/plugins/manage", headers: { "x-user-id": "usr_demo_gm" } });
+          expect(response.statusCode).toBe(200);
+          const review = response.json<import("@open-tabletop/core").CampaignPluginReview>();
+          const stale = review.items.find((item) => item.pluginId === "stale-matrix-plugin")!;
+          currentRevisionRoute.payload = { ...(currentRevisionRoute.payload as object), expectedUpdatedAt: review.campaignUpdatedAt, expectedRevision: stale.revision };
+        }
         if (key === "POST /api/v1/campaigns/{campaignId}/systems/{systemId}/binding") currentRevisionRoute.payload = { ...(currentRevisionRoute.payload as object), expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === "camp_demo")!.updatedAt };
         const response = await app.inject({
           ...currentRevisionRoute,

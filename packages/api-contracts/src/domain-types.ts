@@ -3383,6 +3383,19 @@ export interface PluginStorageEntry extends Timestamps {
   updatedById: ID;
 }
 
+/** Server-local, campaign-scoped undo data. Excluded from campaign archives and snapshots. */
+export interface StoredPluginRecovery extends Timestamps {
+  id: ID;
+  campaignId: ID;
+  organizationId?: ID;
+  campaignCreatedAt: string;
+  pluginId: ID;
+  expiresAt: string;
+  grant: PermissionGrant;
+  storage: PluginStorageEntry[];
+  closedProposals: number;
+}
+
 export type PluginReviewStatus = "pending" | "approved" | "rejected";
 
 export interface PluginReview extends Timestamps {
@@ -3709,6 +3722,7 @@ export interface EngineState {
   permissionGrants: PermissionGrant[];
   systemInstallations: SystemInstallation[];
   pluginStorage: PluginStorageEntry[];
+  pluginRecoveries: StoredPluginRecovery[];
   pluginReviews: PluginReview[];
   contentImports: ContentImportBatch[];
   /** Installation-local recovery data; never included in OTTX archives. */
@@ -3727,6 +3741,8 @@ export interface IdempotencyRecord extends Timestamps {
   userId?: ID;
   requestHash: string;
   authorizationHash: string;
+  /** A command or storage receipt is only valid for its original campaign grant. */
+  pluginInstallationRevision?: string;
   statusCode: number;
   contentType?: string;
   responseBody: string;

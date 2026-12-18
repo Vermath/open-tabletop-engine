@@ -34,5 +34,9 @@ export function protocolJson(value: unknown): string {
 
 /** Preserve JSON transport semantics, including omission of undefined object keys. */
 export function cloneRecord(value: Record<string, unknown>): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
+  return cloneJsonValue(value) as Record<string, unknown>;
+}
+
+export function cloneJsonValue(value: unknown): unknown {
+  return JSON.parse(JSON.stringify(value)) as unknown;
 }

@@ -6,6 +6,8 @@ import {
   routes,
 } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdRageActionKind } from "@open-tabletop/api-contracts";
+import type { CampaignPluginCommand, CampaignPluginReceipt, CampaignPluginReview } from "@open-tabletop/api-contracts";
+export type { CampaignPluginCommand, CampaignPluginReceipt, CampaignPluginReview, CampaignPluginInstallation } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
 export type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
 import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts";
@@ -4875,6 +4877,20 @@ export class OpenTabletopClient {
     return this.get(
       campaignId ? routes.campaignPlugins(campaignId) : routes.plugins,
     );
+  }
+
+  async campaignPluginReview(campaignId: string): Promise<CampaignPluginReview> {
+    return this.get(routes.campaignPluginReview(campaignId));
+  }
+
+  /** Uninstall, restore or discard the reviewed campaign installation. Server packages stay intact. */
+  async manageCampaignPlugin(
+    campaignId: string,
+    pluginId: string,
+    command: CampaignPluginCommand,
+    idempotencyKey: string,
+  ): Promise<CampaignPluginReceipt> {
+    return this.post(routes.manageCampaignPlugin(campaignId, pluginId), command, { "Idempotency-Key": idempotencyKey });
   }
 
   async installPlugin(

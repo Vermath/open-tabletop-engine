@@ -79,7 +79,7 @@ import {
 import { registerAudioRoutes } from "./audio-routes.js";
 import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
 import { isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
-import { cloneRecord, stableJson, hashStableJson } from "./stable-json.js";
+import { cloneJsonValue, cloneRecord, stableJson, hashStableJson } from "./stable-json.js";
 import { matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
 import { badRequest, unauthorized, forbidden, notFound, conflict, errorMessage, storageRecoveryBusy } from "./route-errors.js";
 import { requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
@@ -196,8 +196,6 @@ import {
   type PasswordResetToken,
   type PermissionGrant,
   type PermissionName,
-  type PluginReview,
-  type PluginReviewStatus,
   type PluginStorageEntry,
   type Proposal,
   type ProposalChange,
@@ -233,7 +231,7 @@ import {
   type WallKind,
   type World,
 } from "@open-tabletop/core";
-import { comparePluginVersions, isPluginEventType, pluginCoreCompatibility, pluginEventPermission, type PluginEventEnvelope } from "@open-tabletop/plugin-sdk";
+import { comparePluginVersions, isPluginEventType, pluginEventPermission, type PluginEventEnvelope } from "@open-tabletop/plugin-sdk";
 import { rollFormula } from "@open-tabletop/dice-engine";
 import { revertProposal, wallBlocksVision } from "@open-tabletop/core";
 import { CURRENT_CAMPAIGN_ARCHIVE_VERSION, SUPPORTED_CAMPAIGN_ARCHIVE_VERSIONS, WEB_API_COMPATIBILITY_VERSION, orderCampaignCompatibilityIssues, summarizeCampaignCompatibility } from "@open-tabletop/core";
@@ -442,6 +440,35 @@ import type { ImageImportDependencies } from "./asset-upload.js";
 import { foundryAdapterId } from "@open-tabletop/core";
 import { foundryPermissions, foundryRollbackPermissions, prepareFoundryWorld } from "./foundry-world-import.js";
 import { partyRollChangedEvent, partyRollForUser, registerPartyRollRoutes, replacePartyRollResult } from "./party-roll-routes.js";
+import {
+  CORE_COMPATIBILITY_VERSION,
+  ensurePluginReview,
+  findPluginGrant,
+  normalizePluginReviewNotes,
+  normalizePluginReviewStatus,
+  pluginCampaignInfo,
+  pluginCan,
+  pluginCoreCompatibilityBlock,
+  pluginCoreCompatibilityInfo,
+  pluginCoreRangeSatisfied,
+  pluginGrantIdentityBlock,
+  pluginReviewForDisplay,
+  pluginReviewInstallBlock,
+  pluginReviewInstallBlockForReview,
+  pluginReviewKey,
+  pluginReviewPolicyMode,
+  pluginTrustErrorMessage,
+  pluginVersionFromGrant,
+  publicPluginCatalogInfo,
+  publicPluginReviewInfo,
+  updatePluginReview,
+} from "./plugin-catalog.js";
+import { PLUGIN_STORAGE_MAX_VALUE_BYTES, pluginStorageProposalChanges, pluginStorageSnapshot, pluginStorageValueSize } from "./plugin-storage.js";
+import { registerCampaignPluginRoutes } from "./campaign-plugin-routes.js";
+import {
+  installationIsCurrent, installationRevision, pluginEventRecipients, pluginProposalProblem, pluginProposalStamp,
+  pluginReceiptRevision, pluginStorageChangeProblem, stalePluginReceipt,
+} from "./plugin-installation-guards.js";
 import { registerTableRulesRoutes } from "./table-rules-routes.js";
 import { ruleManager, tableRulesForUser } from "./table-rules-preview.js";
 import { registerTableToolsRoutes } from "./table-tools-routes.js";
@@ -613,7 +640,6 @@ interface McpJsonRpcRequest {
   params?: unknown;
 }
 
-type PluginReviewPolicyMode = "allow_unreviewed" | "require_approved";
 type CampaignPermissionTemplateId = "standard" | "player_authoring" | "ai_assisted" | "assistant_ops";
 
 interface CampaignCreateBody extends Partial<Campaign> {
@@ -813,7 +839,6 @@ interface CampaignPermissionTemplate {
 }
 
 const MAX_FOG_HISTORY_ENTRIES = 100;
-const CORE_COMPATIBILITY_VERSION = "0.3.0";
 const AI_STALE_RUNNING_THREAD_MS = 15 * 60 * 1000;
 const AI_STALE_STARTED_TOOL_CALL_MS = 15 * 60 * 1000;
 const AI_STALE_PROPOSAL_REVIEW_MS = 24 * 60 * 60 * 1000;
@@ -971,55 +996,6 @@ interface RateLimitConfig {
 interface RateLimitBucket {
   count: number;
   resetAt: number;
-}
-
-interface AdminPluginReviewInfo {
-  review: PluginReview;
-  plugin: { id: string; name: string; version: string; permissions: PermissionName[]; chatCommands?: LoadedPlugin["chatCommands"] };
-  source: LoadedPlugin["source"];
-  distribution: LoadedPlugin["distribution"];
-  trust: LoadedPlugin["trust"];
-  installable: boolean;
-  installBlock?: string;
-}
-
-type PublicPluginReview = Omit<PluginReview, "registryUrl" | "packageUrl" | "notes" | "reviewedByUserId">;
-
-interface MarketplacePluginReviewInfo {
-  review: PublicPluginReview;
-  installable: boolean;
-  installBlock?: string;
-}
-
-interface PublicPluginCatalogInfo {
-  id: string;
-  name: string;
-  version: string;
-  compatibleCore: string;
-  package?: Pick<NonNullable<LoadedPlugin["package"]>, "publisher" | "license">;
-  runtime?: LoadedPlugin["runtime"];
-  permissions: PermissionName[];
-  ui?: LoadedPlugin["ui"];
-  chatCommands?: LoadedPlugin["chatCommands"];
-  eventSubscriptions?: LoadedPlugin["eventSubscriptions"];
-  source: { type: LoadedPlugin["source"]["type"]; packageId: string; manifestChecksum: string; sandbox: LoadedPlugin["source"]["sandbox"]; checksum?: string; packageChecksum?: string; syncedAt?: string };
-  distribution: LoadedPlugin["distribution"];
-  permissionReview: LoadedPlugin["permissionReview"];
-  trust: { status: LoadedPlugin["trust"]["status"]; policy: LoadedPlugin["trust"]["policy"]; required: boolean; installable: boolean; errors: string[]; signature?: Omit<NonNullable<LoadedPlugin["trust"]["signature"]>, "signaturePath"> };
-}
-
-interface CampaignPluginCatalogInfo extends Omit<PublicPluginCatalogInfo, "compatibleCore"> {
-  installed: boolean;
-  grantedPermissions: PermissionName[];
-  missingPermissions: PermissionName[];
-  installedVersion?: string;
-  updateAvailable: boolean;
-  rollbackVersions: string[];
-  marketplaceReview: MarketplacePluginReviewInfo;
-  compatibleCore: { range: string; coreVersion: string; satisfied: boolean };
-  compatibilityBlock?: string;
-  versionCompatibility: Array<{ version: string; compatibleCore: { range: string; coreVersion: string; satisfied: boolean }; compatibilityBlock?: string; permissions: PermissionName[]; permissionReview: PublicPluginCatalogInfo["permissionReview"]; trust: PublicPluginCatalogInfo["trust"]; source: PublicPluginCatalogInfo["source"]; marketplaceReview: { installable: boolean; status: PluginReviewStatus; installBlock?: string } }>;
-  audit: { installCount: number; lastInstallAt?: string; versions: string[] };
 }
 
 interface AiEvaluationInput {
@@ -1356,6 +1332,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     broadcastToClients(event);
     const pluginEvent = pluginEventEnvelope(event);
     if (!pluginEvent) return;
+    const recipients = pluginEventRecipients(store, pluginEvent.campaignId, excludedPluginIds);
+    if (!recipients.size) return;
     const pluginSourceEvent = structuredClone(event);
     if (pendingPluginEventCount >= PLUGIN_EVENT_QUEUE_MAX_PENDING) {
       appendPluginEventFailureAudit(store, { event: pluginEvent, reason: "queue_capacity", message: `Plugin event queue is limited to ${PLUGIN_EVENT_QUEUE_MAX_PENDING} pending events` });
@@ -1382,7 +1360,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
                     excludedPluginIds: new Set([...excludedPluginIds, originatingPluginId]),
                   });
                 },
-                excludedPluginIds,
+                recipients,
               );
               scope.prepare();
               flushStore(store);
@@ -6741,6 +6719,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     try {
+      const blocked = pluginProposalProblem(store, pluginRegistry, proposal);
+      if (blocked) return conflict(reply, blocked);
       const approved = approveProposal(proposal, userId);
       Object.assign(proposal, approved);
     } catch (error) {
@@ -6786,6 +6766,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const beforeState = store.state;
     let appliedChanges: ProposalChange[] = [];
     try {
+      const blocked = pluginProposalProblem(store, pluginRegistry, proposal);
+      if (blocked) return conflict(reply, blocked);
       const preparedChanges = prepareProposalChanges(store, proposal.campaignId, proposal.createdByUserId ?? userId, proposal.changesJson, { currentProposalId: proposal.id });
       if ("error" in preparedChanges) throw new Error(preparedChanges.message);
       const missingPermission = missingProposalChangePermission(preparedChanges.changes, permissionsForUser(store, userId, proposal.campaignId));
@@ -6822,6 +6804,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const allowed = requireCampaignPermission(store, reply, request.headers, proposal.campaignId, "ai.applyChanges");
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
+    const blocked = pluginProposalProblem(store, pluginRegistry, proposal, true);
+    if (blocked) return conflict(reply, blocked);
     const inverseChanges = structuredClone(proposal.inverseChangesJson ?? []);
     const missingPermission = missingProposalChangePermission(inverseChanges, permissionsForUser(store, userId, proposal.campaignId));
     if (missingPermission) return forbidden(reply, `Missing permission: ${missingPermission}`);
@@ -8405,109 +8389,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   app.post<{ Params: { campaignId: string }; Body: unknown }>("/api/v1/campaigns/:campaignId/ai/generate-token-asset", async (request, reply) => executeAiAssetProposalRoute(request, reply, "generate_token_asset"));
 
-  app.get("/api/v1/plugins", async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    return pluginRegistry.list().map(publicPluginCatalogInfo);
-  });
-
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/plugins", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.read");
-    if (allowed !== true) return allowed;
-    return pluginRegistry.list().map((plugin) => pluginCampaignInfo(store, pluginRegistry, request.params.campaignId, plugin));
-  });
-
-  app.post<{ Params: { campaignId: string; pluginId: string }; Body: { permissions?: PermissionName[]; version?: string; expectedUpdatedAt: string } }>("/api/v1/campaigns/:campaignId/plugins/:pluginId/install", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "plugin.install");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    const body = optionalJsonObjectBody(request.body);
-    if (!body) return badRequest(reply, "Plugin install body must be a JSON object");
-    if (body.version !== undefined && typeof body.version !== "string") return badRequest(reply, "Plugin version must be a string");
-    if (body.permissions !== undefined && (!Array.isArray(body.permissions) || !body.permissions.every((permission) => typeof permission === "string"))) {
-      return badRequest(reply, "Plugin permissions must be an array of strings");
-    }
-    const plugin = pluginRegistry.find(request.params.pluginId, body.version as string | undefined);
-    if (!plugin) return notFound(reply, "Plugin not found");
-    if (!plugin.trust.installable) return forbidden(reply, pluginTrustErrorMessage(plugin));
-    const reviewBlock = pluginReviewInstallBlock(store, plugin);
-    if (reviewBlock) {
-      store.save();
-      return forbidden(reply, reviewBlock);
-    }
-    const compatibilityBlock = pluginCoreCompatibilityBlock(plugin);
-    if (compatibilityBlock) return forbidden(reply, compatibilityBlock);
-    const permissions = reviewedPluginPermissions(plugin, body.permissions as PermissionName[] | undefined);
-    if (!permissions) return badRequest(reply, "Plugin grant permissions must be a subset of the plugin manifest permissions");
-    const campaign = store.state.campaigns.find((item) => item.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    const revision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: body.expectedUpdatedAt, current: campaign, label: "Campaign" });
-    if (revision !== true) return revision;
-    const existing = findPluginGrant(store, request.params.campaignId, plugin.id);
-    const grant: PermissionGrant = existing ?? createTimestamped("grant", { subjectType: "plugin" as const, subjectId: plugin.id, campaignId: request.params.campaignId, permissions });
-    grant.permissions = permissions;
-    grant.metadata = pluginInstallMetadata(plugin);
-    grant.updatedAt = nowIso();
-    if (!existing) store.state.permissionGrants.push(grant);
-    campaign.updatedAt = nextRevisionTimestamp(campaign.updatedAt);
-    store.state.auditLogs.push(createTimestamped("audit", { campaignId: request.params.campaignId, actorUserId: userId, actorType: "user" as const, action: "plugin.install", targetType: "plugin", targetId: plugin.id, after: { requestedPermissions: plugin.permissions, grantedPermissions: grant.permissions, missingPermissions: plugin.permissions.filter((permission) => !grant.permissions.includes(permission)), packageId: plugin.source.packageId, sandbox: plugin.source.sandbox, version: plugin.version, checksum: pluginPackageIdentityChecksum(plugin), manifestChecksum: plugin.source.manifestChecksum, runtimeChecksum: plugin.source.checksum, trust: plugin.trust } }));
-    store.save();
-    return { plugin: pluginCampaignInfo(store, pluginRegistry, request.params.campaignId, plugin), grant, permissionReview: { requestedPermissions: plugin.permissions, grantedPermissions: grant.permissions, missingPermissions: plugin.permissions.filter((permission) => !grant.permissions.includes(permission)) } };
-  });
-
-  app.get<{ Params: { campaignId: string; pluginId: string } }>("/api/v1/campaigns/:campaignId/plugins/:pluginId/storage", async (request, reply) => {
-    const access = requirePluginStorageAccess(store, pluginRegistry, reply, request.headers, request.params.campaignId, request.params.pluginId);
-    if (!access.ok) return access.reply;
-    return pluginStorageEntries(store, request.params.campaignId, access.plugin.id).map(publicPluginStorageEntry);
-  });
-
-  app.get<{ Params: { campaignId: string; pluginId: string; key: string } }>("/api/v1/campaigns/:campaignId/plugins/:pluginId/storage/:key", async (request, reply) => {
-    const access = requirePluginStorageAccess(store, pluginRegistry, reply, request.headers, request.params.campaignId, request.params.pluginId);
-    if (!access.ok) return access.reply;
-    const key = normalizePluginStorageKey(request.params.key);
-    if (!key) return badRequest(reply, "Plugin storage key must be 1-80 characters of letters, numbers, dot, underscore, colon, or dash");
-    const entry = pluginStorageEntries(store, request.params.campaignId, access.plugin.id).find((item) => item.key === key);
-    return entry ? publicPluginStorageEntry(entry) : notFound(reply, "Plugin storage entry not found");
-  });
-
-  app.put<{ Params: { campaignId: string; pluginId: string; key: string }; Body: { value?: unknown; expectedUpdatedAt?: string; expectedCampaignUpdatedAt?: string } }>("/api/v1/campaigns/:campaignId/plugins/:pluginId/storage/:key", async (request, reply) => {
-    const access = requirePluginStorageAccess(store, pluginRegistry, reply, request.headers, request.params.campaignId, request.params.pluginId);
-    if (!access.ok) return access.reply;
-    const key = normalizePluginStorageKey(request.params.key);
-    if (!key) return badRequest(reply, "Plugin storage key must be 1-80 characters of letters, numbers, dot, underscore, colon, or dash");
-    if (!isRecord(request.body)) return badRequest(reply, "Plugin storage body must be a JSON object");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Plugin storage changes require an Idempotency-Key header");
-    const value = normalizePluginStorageValue(request.body.value);
-    if (!value.ok) return badRequest(reply, value.error);
-    const existing = pluginStorageEntries(store, request.params.campaignId, access.plugin.id).find((item) => item.key === key);
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    const revision = requireExpectedRevision(reply, existing ? { resourceType: "plugin_storage", resourceId: existing.id, currentUpdatedAt: existing.updatedAt, expectedUpdatedAt: request.body.expectedUpdatedAt, current: publicPluginStorageEntry(existing), label: "Plugin storage entry" } : { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: request.body.expectedCampaignUpdatedAt, current: campaign, label: "Campaign" });
-    if (revision !== true) return revision;
-    const entry = upsertPluginStorageEntry(store, request.params.campaignId, access.plugin.id, key, value.value, "user", access.userId);
-    if (!existing) campaign.updatedAt = nextRevisionTimestamp(campaign.updatedAt);
-    store.state.auditLogs.push(createTimestamped("audit", { campaignId: request.params.campaignId, actorUserId: access.userId, actorType: "user" as const, action: "plugin.storageSet", targetType: "pluginStorage", targetId: entry.id, after: { pluginId: access.plugin.id, key, size: pluginStorageValueSize(entry.value) } }));
-    store.save();
-    return publicPluginStorageEntry(entry);
-  });
-
-  app.delete<{ Params: { campaignId: string; pluginId: string; key: string }; Querystring: { expectedUpdatedAt?: string } }>("/api/v1/campaigns/:campaignId/plugins/:pluginId/storage/:key", async (request, reply) => {
-    const access = requirePluginStorageAccess(store, pluginRegistry, reply, request.headers, request.params.campaignId, request.params.pluginId);
-    if (!access.ok) return access.reply;
-    const key = normalizePluginStorageKey(request.params.key);
-    if (!key) return badRequest(reply, "Plugin storage key must be 1-80 characters of letters, numbers, dot, underscore, colon, or dash");
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Plugin storage deletion requires an Idempotency-Key header");
-    const existing = pluginStorageEntries(store, request.params.campaignId, access.plugin.id).find((item) => item.key === key);
-    if (existing) {
-      const revision = requireExpectedRevision(reply, { resourceType: "plugin_storage", resourceId: existing.id, currentUpdatedAt: existing.updatedAt, expectedUpdatedAt: request.query.expectedUpdatedAt, current: publicPluginStorageEntry(existing), label: "Plugin storage entry" });
-      if (revision !== true) return revision;
-    }
-    const deleted = deletePluginStorageEntry(store, request.params.campaignId, access.plugin.id, key);
-    store.state.auditLogs.push(createTimestamped("audit", { campaignId: request.params.campaignId, actorUserId: access.userId, actorType: "user" as const, action: "plugin.storageDelete", targetType: "pluginStorage", targetId: deleted?.id, after: { pluginId: access.plugin.id, key, deleted: Boolean(deleted) } }));
-    store.save();
-    return { deleted: Boolean(deleted), key };
-  });
+  registerCampaignPluginRoutes(app, { store, pluginRegistry, requireCampaignPermission, requireUser, broadcast });
 
   app.post<{ Params: { campaignId: string; pluginId: string }; Body: { command: string; args?: string } }>("/api/v1/campaigns/:campaignId/plugins/:pluginId/chat-command", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "chat.write");
@@ -8536,9 +8418,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (identityBlock) return forbidden(reply, identityBlock);
     const command = requestedCommand.startsWith("/") ? requestedCommand : `/${requestedCommand}`;
     if (!plugin.chatCommands?.some((item) => item.command === command)) return notFound(reply, "Plugin command not found");
-    if (!pluginCan(store, request.params.campaignId, plugin.id, "chat.write")) {
+    if (!pluginGrant?.permissions.includes("chat.write")) {
       return forbidden(reply, `Plugin ${plugin.id} lacks chat.write in this campaign`);
     }
+    const revision = installationRevision(pluginGrant);
     const canReadTokens = pluginCan(store, request.params.campaignId, plugin.id, "token.read")
       && canCampaign(store, userId, request.params.campaignId, "token.read");
     const canConfigurePlugin = pluginCan(store, request.params.campaignId, plugin.id, "plugin.configure");
@@ -8561,6 +8444,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       store.save();
       return reply.code(500).send({ error: "plugin_runtime_error", message: "Plugin command failed" });
     }
+    if (!installationIsCurrent(store, request.params.campaignId, plugin.id, revision)) return conflict(reply, "This plugin installation changed during the command.");
     if (commandResult.storage && !canConfigurePlugin) return forbidden(reply, `Plugin ${plugin.id} lacks plugin.configure in this campaign`);
     let storageProposal: { changes: ProposalChange[]; summary: { set: Array<{ key: string; size: number }>; deleted: string[] } };
     try {
@@ -8581,6 +8465,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const proposal: Proposal = createTimestamped("prop", { campaignId: request.params.campaignId, createdByUserId: userId, createdByType: "plugin" as const, sourceId: plugin.id, title: `${plugin.name}: ${command}`, summary: `Review plugin chat output${storageProposal.changes.length > 0 ? " and plugin storage changes" : ""} before applying it to the campaign.`, status: "pending" as const, changesJson: [{ entity: "chat", action: "create", data: { ...message } }, ...storageProposal.changes], diffJson: { pluginId: plugin.id, command, sandbox: plugin.source.sandbox, packageId: plugin.source.packageId, version: plugin.version, checksum: pluginPackageIdentityChecksum(plugin), storageMutation: storageProposal.summary }, approvalRequired: true });
     proposal.history = [proposalHistoryEntry({ action: "created", status: "pending", at: proposal.createdAt, actorUserId: userId, actorType: "plugin", auditAction: "plugin.chatCommand.proposed" })];
     const proposals = [proposal, ...bridgeProposals.proposals];
+    Object.assign(proposal.diffJson, pluginProposalStamp(store, proposal.campaignId, plugin.id, proposal.changesJson));
     store.state.proposals.push(...proposals);
     appendServerAuditLog(store, userId, { campaignId: request.params.campaignId, action: "plugin.chatCommand.proposed", targetType: "proposal", targetId: proposal.id, after: { pluginId: plugin.id, command, proposalIds: proposals.map((item) => item.id), changeCount: proposals.reduce((total, item) => total + item.changesJson.length, 0), bridgeCount: commandResult.bridgeRequests?.length ?? 0, storageMutation: storageProposal.summary, packageId: plugin.source.packageId, version: plugin.version, sandbox: plugin.source.sandbox } });
     store.save();
@@ -18900,6 +18785,10 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     // A map may have been edited or deleted since the first response. Its compact
     // import receipt verifies both the scene and its asset before confirming a retry.
     if (request.routeOptions.url === "/api/v1/campaigns/:campaignId/scenes/import-universal-vtt") return false;
+    if (stalePluginReceipt(store, request, record)) {
+      conflict(reply, "That receipt belongs to a previous plugin installation. Review the current installation before issuing a new request.");
+      return true;
+    }
     const authorizationHash = idempotencyAuthorizationHash(store, request.headers, record.userId);
     if (!authorizationHash || authorizationHash !== record.authorizationHash) return false;
     if (record.userId && !cardDeckReplayAllowed(store, request, record.userId)) return false;
@@ -18982,6 +18871,8 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     if (!authorizationHash) return payload;
     const now = nowIso();
     const record: IdempotencyRecord = { ...context, authorizationHash, statusCode: reply.statusCode, contentType: reply.getHeader("content-type")?.toString(), responseBody, createdAt: now, updatedAt: now };
+    const pluginRevision = pluginReceiptRevision(store, request);
+    if (pluginRevision) record.pluginInstallationRevision = pluginRevision;
     store.state.idempotencyRecords = [...store.state.idempotencyRecords.filter((record) => !(record.key === context.key && record.method === context.method && record.userId === context.userId)), record].sort(sortTimestampsDesc).slice(0, IDEMPOTENCY_MAX_RECORDS);
     Reflect.set(request, idempotencyPreparedRecordSymbol, record);
     const saveScope = Reflect.get(request, idempotencySaveScopeSymbol) as IdempotencySaveScope | undefined;
@@ -23546,6 +23437,7 @@ function removeCampaignRecords(store: StateStore, campaignId: string): void {
   store.state.auditLogs = store.state.auditLogs.filter((item) => item.campaignId !== campaignId);
   store.state.permissionGrants = store.state.permissionGrants.filter((item) => item.campaignId !== campaignId);
   store.state.pluginStorage = store.state.pluginStorage.filter((item) => item.campaignId !== campaignId);
+  store.state.pluginRecoveries = store.state.pluginRecoveries.filter((item) => item.campaignId !== campaignId);
   store.state.contentImports = store.state.contentImports.filter((item) => item.campaignId !== campaignId);
   store.state.fogPresets = store.state.fogPresets.filter((item) => item.campaignId !== campaignId);
   store.state.campaignWebhooks = store.state.campaignWebhooks.filter((item) => item.campaignId !== campaignId);
@@ -23582,59 +23474,6 @@ function campaignIdForToken(store: StateStore, tokenId: string): string | undefi
 
 function campaignSceneIds(store: StateStore, campaignId: string): string[] {
   return store.state.scenes.filter((scene) => scene.campaignId === campaignId).map((scene) => scene.id);
-}
-
-function findPluginGrant(store: StateStore, campaignId: string, pluginId: string): PermissionGrant | undefined {
-  return store.state.permissionGrants.find((grant) => grant.subjectType === "plugin" && grant.subjectId === pluginId && grant.campaignId === campaignId && (!grant.expiresAt || Date.parse(grant.expiresAt) > Date.now()));
-}
-
-function pluginCan(store: StateStore, campaignId: string, pluginId: string, permission: PermissionName): boolean {
-  return findPluginGrant(store, campaignId, pluginId)?.permissions.includes(permission) ?? false;
-}
-
-function requirePluginStorageAccess(store: StateStore, pluginRegistry: PluginRuntimeRegistry, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, campaignId: string, pluginId: string): { ok: true; userId: string; plugin: LoadedPlugin } | { ok: false; reply: FastifyReply } {
-  const allowed = requireCampaignPermission(store, reply, headers, campaignId, "plugin.configure");
-  if (allowed !== true) return { ok: false, reply: allowed };
-  const userId = requireUser(store, reply, headers);
-  if (typeof userId !== "string") return { ok: false, reply: userId };
-  const pluginGrant = findPluginGrant(store, campaignId, pluginId);
-  const plugin = pluginRegistry.find(pluginId, pluginVersionFromGrant(pluginGrant));
-  if (!plugin) return { ok: false, reply: notFound(reply, "Plugin not found") };
-  if (!pluginGrant) return { ok: false, reply: forbidden(reply, "Plugin is not installed in this campaign") };
-  if (!pluginCan(store, campaignId, plugin.id, "plugin.configure")) return { ok: false, reply: forbidden(reply, `Plugin ${plugin.id} lacks plugin.configure in this campaign`) };
-  return { ok: true, userId, plugin };
-}
-
-function pluginStorageEntries(store: StateStore, campaignId: string, pluginId: string): PluginStorageEntry[] {
-  return store.state.pluginStorage.filter((entry) => entry.campaignId === campaignId && entry.pluginId === pluginId).sort((left, right) => left.key.localeCompare(right.key));
-}
-
-function pluginStorageSnapshot(store: StateStore, campaignId: string, pluginId: string): Array<{ key: string; value: unknown; updatedAt: string }> {
-  return pluginStorageEntries(store, campaignId, pluginId).map((entry) => ({ key: entry.key, value: cloneJsonValue(entry.value), updatedAt: entry.updatedAt }));
-}
-
-function publicPluginStorageEntry(entry: PluginStorageEntry): Record<string, unknown> {
-  return { id: entry.id, campaignId: entry.campaignId, pluginId: entry.pluginId, key: entry.key, value: cloneJsonValue(entry.value), updatedByType: entry.updatedByType, updatedById: entry.updatedById, createdAt: entry.createdAt, updatedAt: entry.updatedAt };
-}
-
-function upsertPluginStorageEntry(store: StateStore, campaignId: string, pluginId: string, key: string, value: unknown, updatedByType: "user" | "plugin", updatedById: string): PluginStorageEntry {
-  const existing = store.state.pluginStorage.find((entry) => entry.campaignId === campaignId && entry.pluginId === pluginId && entry.key === key);
-  if (existing) {
-    existing.value = cloneJsonValue(value);
-    existing.updatedByType = updatedByType;
-    existing.updatedById = updatedById;
-    existing.updatedAt = nextRevisionTimestamp(existing.updatedAt);
-    return existing;
-  }
-  const entry = createTimestamped("pstore", { campaignId, pluginId, key, value: cloneJsonValue(value), updatedByType, updatedById }) satisfies PluginStorageEntry;
-  store.state.pluginStorage.push(entry);
-  return entry;
-}
-
-function deletePluginStorageEntry(store: StateStore, campaignId: string, pluginId: string, key: string): PluginStorageEntry | undefined {
-  const index = store.state.pluginStorage.findIndex((entry) => entry.campaignId === campaignId && entry.pluginId === pluginId && entry.key === key);
-  if (index < 0) return undefined;
-  return store.state.pluginStorage.splice(index, 1)[0];
 }
 
 function pluginEventEnvelope(event: EngineEvent): PluginEventEnvelope | undefined {
@@ -23865,12 +23704,12 @@ async function dispatchInstalledPluginEvent(
   event: PluginEventEnvelope,
   sourceEvent: EngineEvent,
   publishGeneratedEvent: (event: EngineEvent, originatingPluginId: string) => void,
-  excludedPluginIds: ReadonlySet<string>,
+  recipients: ReadonlyMap<string, string>,
 ): Promise<void> {
-  const grants = store.state.permissionGrants.filter((grant) => grant.subjectType === "plugin" && grant.campaignId === event.campaignId);
-  for (const grant of grants) {
+  for (const [pluginId, revision] of recipients) {
+    const grant = findPluginGrant(store, event.campaignId, pluginId);
+    if (!grant || installationRevision(grant) !== revision) continue;
     const plugin = pluginRegistry.find(grant.subjectId, pluginVersionFromGrant(grant));
-    if (plugin && excludedPluginIds.has(plugin.id)) continue;
     if (!plugin?.eventSubscriptions?.some((subscription) => subscription.type === event.type)) continue;
     if (!grant.permissions.includes(pluginEventPermission(event.type))) continue;
     if (!pluginEventVisibleToGrant(store, sourceEvent, grant.permissions)) continue;
@@ -23880,6 +23719,7 @@ async function dispatchInstalledPluginEvent(
     if (pluginGrantIdentityBlock(grant, plugin)) continue;
     try {
       const result = await pluginRegistry.executeEventAsync(plugin.id, { campaignId: event.campaignId, pluginId: plugin.id, permissions: [...grant.permissions], event }, plugin.version);
+      if (!installationIsCurrent(store, event.campaignId, plugin.id, revision)) continue;
       const prepared = preparePluginBridgeProposals(store, event.campaignId, plugin, result.bridgeRequests, { kind: "event", eventType: event.type, eventId: event.id, actorUserId: event.actorUserId });
       if (!prepared.ok) throw new Error(prepared.message);
       if (prepared.proposals.length === 0 && prepared.tokenMoves.length === 0) continue;
@@ -23959,6 +23799,8 @@ function preparePluginBridgeProposals(store: StateStore, campaignId: string, plu
     const rawChanges: ProposalChange[] = request.kind === "proposal.create" ? request.input.changes : [{ entity: "chat", action: "create", data: createTimestamped("msg", { campaignId, userId: plugin.id, type: "plugin" as const, body: request.input.body, visibility: request.input.visibility, recipientUserIds: [] }) }];
     const prepared = prepareProposalChanges(store, campaignId, plugin.id, rawChanges);
     if ("error" in prepared) return pluginBridgeFailure(500, "invalid_changes", prepared.message);
+    const storageProblem = pluginStorageChangeProblem(store, campaignId, plugin.id, prepared.changes);
+    if (storageProblem) return pluginBridgeFailure(403, "missing_permission", storageProblem);
     for (const change of prepared.changes) {
       if (change.action !== "create") continue;
       const id = stringFromRecord(change.data, "id");
@@ -23971,6 +23813,7 @@ function preparePluginBridgeProposals(store: StateStore, campaignId: string, plu
     const summary = request.kind === "proposal.create" ? request.input.summary : "Review this plugin-generated chat message before it is posted to the campaign.";
     const proposal: Proposal = createTimestamped("prop", { campaignId, createdByUserId: trigger.actorUserId, createdByType: "plugin" as const, sourceId: plugin.id, title, summary, status: "pending" as const, changesJson: prepared.changes, diffJson: { pluginId: plugin.id, bridgeRequestId: request.requestId, trigger: trigger.kind === "command" ? { kind: "command", command: trigger.command } : { kind: "event", eventType: trigger.eventType, eventId: trigger.eventId }, packageId: plugin.source.packageId, version: plugin.version, checksum: pluginPackageIdentityChecksum(plugin) }, approvalRequired: true });
     proposal.history = [proposalHistoryEntry({ action: "created", status: "pending", at: proposal.createdAt, actorUserId: plugin.id, actorType: "plugin", auditAction: trigger.kind === "command" ? "plugin.command.bridge.proposed" : "plugin.event.bridge.proposed" })];
+    Object.assign(proposal.diffJson, pluginProposalStamp(store, campaignId, plugin.id, proposal.changesJson));
     proposals.push(proposal);
     receipts[request.requestId] = proposal.id;
   }
@@ -24033,61 +23876,6 @@ function appendPluginEventFailureAudit(store: StateStore, input: { event: Plugin
   store.state.auditLogs.push(createTimestamped("audit", { campaignId: input.event.campaignId, actorUserId: input.plugin?.id, actorType: input.plugin ? ("plugin" as const) : ("system" as const), action: "plugin.event.failed", targetType: input.plugin ? "plugin" : "plugin_dispatcher", targetId: input.plugin?.id ?? input.event.id, after: { eventId: input.event.id, eventType: input.event.type, reason: input.reason, message: input.message.slice(0, 200), packageId: input.plugin?.source.packageId, version: input.plugin?.version } }));
 }
 
-function pluginStorageProposalChanges(store: StateStore, campaignId: string, pluginId: string, storage: PluginChatCommandResult["storage"]): { changes: ProposalChange[]; summary: { set: Array<{ key: string; size: number }>; deleted: string[] } } {
-  const changes: ProposalChange[] = [];
-  const summary = { set: [] as Array<{ key: string; size: number }>, deleted: [] as string[] };
-  if (!storage) return { changes, summary };
-  for (const [rawKey, rawValue] of Object.entries(storage.set ?? {})) {
-    const key = normalizePluginStorageKey(rawKey);
-    if (!key) throw new Error(`Invalid plugin storage key: ${rawKey}`);
-    const value = normalizePluginStorageValue(rawValue);
-    if (!value.ok) throw new Error(value.error);
-    const existing = store.state.pluginStorage.find((entry) => entry.campaignId === campaignId && entry.pluginId === pluginId && entry.key === key);
-    if (existing) {
-      changes.push({ entity: "pluginStorage", action: "update", id: existing.id, data: { value: cloneJsonValue(value.value), updatedByType: "plugin", updatedById: pluginId } });
-    } else {
-      changes.push({ entity: "pluginStorage", action: "create", data: createTimestamped("pstore", { campaignId, pluginId, key, value: cloneJsonValue(value.value), updatedByType: "plugin" as const, updatedById: pluginId }) });
-    }
-    summary.set.push({ key, size: pluginStorageValueSize(value.value) });
-  }
-  for (const rawKey of storage.delete ?? []) {
-    const key = normalizePluginStorageKey(rawKey);
-    if (!key) throw new Error(`Invalid plugin storage key: ${rawKey}`);
-    const existing = store.state.pluginStorage.find((entry) => entry.campaignId === campaignId && entry.pluginId === pluginId && entry.key === key);
-    if (!existing) continue;
-    changes.push({ entity: "pluginStorage", action: "delete", id: existing.id, data: {} });
-    summary.deleted.push(key);
-  }
-  return { changes, summary };
-}
-
-function normalizePluginStorageKey(value: string): string | undefined {
-  const key = value.trim();
-  return /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,79}$/.test(key) ? key : undefined;
-}
-
-function normalizePluginStorageValue(value: unknown): { ok: true; value: unknown } | { ok: false; error: string } {
-  const text = JSON.stringify(value);
-  if (text === undefined) return { ok: false, error: "Plugin storage value must be JSON serializable" };
-  if (Buffer.byteLength(text, "utf8") > PLUGIN_STORAGE_MAX_VALUE_BYTES) return { ok: false, error: "Plugin storage value is limited to 16 KiB of JSON" };
-  try {
-    return { ok: true, value: JSON.parse(text) as unknown };
-  } catch {
-    return { ok: false, error: "Plugin storage value must be JSON serializable" };
-  }
-}
-
-function pluginStorageValueSize(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value), "utf8");
-}
-
-// JSON round-trip, not structuredClone: also canonicalizes (drops undefined members)
-// so stored state stays byte-comparable with HTTP JSON bodies in stableJson diffs.
-function cloneJsonValue(value: unknown): unknown {
-  return JSON.parse(JSON.stringify(value)) as unknown;
-}
-
-const PLUGIN_STORAGE_MAX_VALUE_BYTES = 16 * 1024;
 const PLUGIN_STORAGE_NEAR_LIMIT_BYTES = 12 * 1024;
 
 function pluginStoragePressureEntries(entries: PluginStorageEntry[]) {
@@ -24514,173 +24302,6 @@ function pluginOperationalInstall(store: StateStore, pluginRegistry: PluginRunti
   return { campaignId: grant.campaignId, pluginId: plugin.id, name: plugin.name, installedVersion: plugin.version, latestVersion: plugin.distribution.latestVersion, updateAvailable: plugin.version !== plugin.distribution.latestVersion, status: trustBlock || reviewBlock || identityBlock || compatibilityBlock ? ("blocked" as const) : ("healthy" as const), grantedPermissions: [...grant.permissions], requestedPermissions: [...plugin.permissions], missingManifestPermissions, compatibleCore, source: { ...plugin.source }, trust: { ...plugin.trust, errors: [...plugin.trust.errors], signature: plugin.trust.signature ? { ...plugin.trust.signature } : undefined }, marketplaceReview: publicPluginReviewInfo(plugin, pluginReviewForDisplay(store, plugin)), storageEntryCount, issues, blocks: [trustBlock, reviewBlock, identityBlock, compatibilityBlock].filter((block): block is string => Boolean(block)) };
 }
 
-function pluginCoreCompatibilityInfo(plugin: LoadedPlugin): { range: string; coreVersion: string; satisfied: boolean } {
-  return { range: plugin.compatibleCore, coreVersion: CORE_COMPATIBILITY_VERSION, satisfied: pluginCoreRangeSatisfied(plugin.compatibleCore) };
-}
-
-function pluginCoreCompatibilityBlock(plugin: LoadedPlugin): string | undefined {
-  const compatibleCore = pluginCoreCompatibilityInfo(plugin);
-  return compatibleCore.satisfied ? undefined : `Plugin requires core ${compatibleCore.range}; server core is ${compatibleCore.coreVersion}`;
-}
-
-function pluginCoreRangeSatisfied(range: string): boolean {
-  return pluginCoreCompatibility(range, CORE_COMPATIBILITY_VERSION).satisfied;
-}
-
-function publicPluginReviewInfo(plugin: LoadedPlugin, review: PluginReview): AdminPluginReviewInfo {
-  const installBlock = pluginReviewInstallBlockForReview(plugin, review);
-  return { review: { ...review }, plugin: { id: plugin.id, name: plugin.name, version: plugin.version, permissions: [...plugin.permissions], chatCommands: plugin.chatCommands }, source: { ...plugin.source }, distribution: { availableVersions: [...plugin.distribution.availableVersions], latestVersion: plugin.distribution.latestVersion }, trust: { ...plugin.trust, errors: [...plugin.trust.errors], signature: plugin.trust.signature ? { ...plugin.trust.signature } : undefined }, installable: !installBlock, ...(installBlock ? { installBlock } : {}) };
-}
-
-function publicPluginCatalogInfo(plugin: LoadedPlugin): PublicPluginCatalogInfo {
-  return {
-    id: plugin.id,
-    name: plugin.name,
-    version: plugin.version,
-    compatibleCore: plugin.compatibleCore,
-    ...(plugin.package ? { package: { publisher: plugin.package.publisher, license: plugin.package.license } } : {}),
-    ...(plugin.runtime ? { runtime: { apiVersion: plugin.runtime.apiVersion, sandbox: plugin.runtime.sandbox } } : {}),
-    permissions: [...plugin.permissions],
-    ...(plugin.ui ? { ui: { panels: plugin.ui.panels?.map((panel) => ({ ...panel })) } } : {}),
-    ...(plugin.chatCommands ? { chatCommands: plugin.chatCommands.map((command) => ({ ...command })) } : {}),
-    ...(plugin.eventSubscriptions ? { eventSubscriptions: plugin.eventSubscriptions.map((subscription) => ({ ...subscription })) } : {}),
-    source: { type: plugin.source.type, packageId: plugin.source.packageId, manifestChecksum: plugin.source.manifestChecksum, sandbox: plugin.source.sandbox, checksum: plugin.source.checksum, packageChecksum: plugin.source.packageChecksum, syncedAt: plugin.source.syncedAt },
-    distribution: { availableVersions: [...plugin.distribution.availableVersions], latestVersion: plugin.distribution.latestVersion },
-    permissionReview: { requestedPermissions: [...plugin.permissionReview.requestedPermissions], grantRequired: plugin.permissionReview.grantRequired },
-    trust: publicPluginTrustInfo(plugin),
-  };
-}
-
-function publicPluginTrustInfo(plugin: LoadedPlugin): PublicPluginCatalogInfo["trust"] {
-  return { status: plugin.trust.status, policy: plugin.trust.policy, required: plugin.trust.required, installable: plugin.trust.installable, errors: [...plugin.trust.errors], ...(plugin.trust.signature ? { signature: { keyId: plugin.trust.signature.keyId, algorithm: plugin.trust.signature.algorithm, verified: plugin.trust.signature.verified } } : {}) };
-}
-
-function marketplacePluginReviewInfo(plugin: LoadedPlugin, review: PluginReview): MarketplacePluginReviewInfo {
-  const installBlock = pluginReviewInstallBlockForReview(plugin, review);
-  return { review: { id: review.id, reviewKey: review.reviewKey, pluginId: review.pluginId, packageId: review.packageId, version: review.version, checksum: review.checksum, sourceType: review.sourceType, status: review.status, reviewedAt: review.reviewedAt, createdAt: review.createdAt, updatedAt: review.updatedAt }, installable: !installBlock, ...(installBlock ? { installBlock } : {}) };
-}
-
-function ensurePluginReview(store: StateStore, plugin: LoadedPlugin): PluginReview {
-  const reviewKey = pluginReviewKey(plugin);
-  const existing = store.state.pluginReviews.find((review) => review.reviewKey === reviewKey);
-  if (existing) return syncPluginReviewMetadata(existing, plugin);
-  const review = createPluginReview(plugin);
-  store.state.pluginReviews.push(review);
-  return review;
-}
-
-function pluginReviewForDisplay(store: StateStore, plugin: LoadedPlugin): PluginReview {
-  const existing = store.state.pluginReviews.find((review) => review.reviewKey === pluginReviewKey(plugin));
-  return existing ? syncPluginReviewMetadata(existing, plugin) : createPluginReview(plugin);
-}
-
-function syncPluginReviewMetadata(review: PluginReview, plugin: LoadedPlugin): PluginReview {
-  review.pluginId = plugin.id;
-  review.packageId = plugin.source.packageId;
-  review.version = plugin.version;
-  review.checksum = pluginReviewChecksum(plugin);
-  review.sourceType = plugin.source.type;
-  review.registryUrl = plugin.source.registryUrl;
-  review.packageUrl = plugin.source.packageUrl;
-  return review;
-}
-
-function createPluginReview(plugin: LoadedPlugin): PluginReview {
-  return createTimestamped("plugrev", { reviewKey: pluginReviewKey(plugin), pluginId: plugin.id, packageId: plugin.source.packageId, version: plugin.version, checksum: pluginReviewChecksum(plugin), sourceType: plugin.source.type, registryUrl: plugin.source.registryUrl, packageUrl: plugin.source.packageUrl, status: "pending" as const }) satisfies PluginReview;
-}
-
-function updatePluginReview(review: PluginReview, status: PluginReviewStatus, notes: string | undefined, adminUserId: string): void {
-  review.status = status;
-  review.notes = notes;
-  if (status === "pending") {
-    review.reviewedAt = undefined;
-    review.reviewedByUserId = undefined;
-  } else {
-    review.reviewedAt = nowIso();
-    review.reviewedByUserId = adminUserId;
-  }
-  review.updatedAt = nowIso();
-}
-
-function pluginReviewInstallBlock(store: StateStore, plugin: LoadedPlugin): string | undefined {
-  return pluginReviewInstallBlockForReview(plugin, ensurePluginReview(store, plugin));
-}
-
-function pluginReviewInstallBlockForReview(plugin: LoadedPlugin, review: PluginReview): string | undefined {
-  if (review.status === "rejected") {
-    return `Plugin ${plugin.id}@${plugin.version} was rejected by marketplace review`;
-  }
-  if (pluginRequiresReviewApproval(plugin) && review.status !== "approved") {
-    return `Plugin ${plugin.id}@${plugin.version} requires marketplace approval before install or execution; current review status is ${review.status}`;
-  }
-  return undefined;
-}
-
-function pluginRequiresReviewApproval(plugin: LoadedPlugin): boolean {
-  return pluginReviewPolicyMode() === "require_approved" || (process.env.NODE_ENV === "production" && plugin.source.type === "registry");
-}
-
-function pluginReviewKey(plugin: LoadedPlugin): string {
-  return createHash("sha256")
-    .update([plugin.id, plugin.version, plugin.source.packageId, pluginReviewChecksum(plugin)].join("\n"))
-    .digest("hex");
-}
-
-function pluginReviewChecksum(plugin: LoadedPlugin): string {
-  return pluginPackageIdentityChecksum(plugin);
-}
-
-function pluginReviewPolicyMode(): PluginReviewPolicyMode {
-  return process.env.NODE_ENV === "production" || process.env.OTTE_PLUGIN_REVIEW_POLICY === "require_approved" ? "require_approved" : "allow_unreviewed";
-}
-
-function normalizePluginReviewStatus(value: unknown): PluginReviewStatus | undefined {
-  return value === "pending" || value === "approved" || value === "rejected" ? value : undefined;
-}
-
-function normalizePluginReviewNotes(value: unknown): string | undefined | false {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== "string") return false;
-  const notes = value.trim();
-  if (notes.length > 500) return false;
-  return notes || undefined;
-}
-
-function pluginCampaignAuditSummary(store: StateStore, campaignId: string, pluginId: string): { installCount: number; lastInstallAt?: string; versions: string[] } {
-  const installLogs = store.state.auditLogs.filter((log) => log.campaignId === campaignId && log.action === "plugin.install" && log.targetType === "plugin" && log.targetId === pluginId).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-  const versions = [...new Set(installLogs.map((log) => (isRecord(log.after) && typeof log.after.version === "string" ? log.after.version : undefined)).filter((version): version is string => Boolean(version)))];
-  return { installCount: installLogs.length, lastInstallAt: installLogs[0]?.createdAt, versions };
-}
-
-function pluginCampaignInfo(store: StateStore, pluginRegistry: PluginRuntimeRegistry, campaignId: string, plugin: LoadedPlugin): CampaignPluginCatalogInfo {
-  const grant = findPluginGrant(store, campaignId, plugin.id);
-  const installedVersion = pluginVersionFromGrant(grant);
-  const installedPlugin = installedVersion ? pluginRegistry.find(plugin.id, installedVersion) : undefined;
-  const displayPlugin = installedPlugin ?? plugin;
-  const latestVersion = plugin.distribution.latestVersion;
-  const availableVersions = plugin.distribution.availableVersions;
-  const versionCompatibility = availableVersions.flatMap((version) => {
-    const versionPlugin = pluginRegistry.find(plugin.id, version);
-    if (!versionPlugin) return [];
-    const compatibilityBlock = pluginCoreCompatibilityBlock(versionPlugin);
-    const publicVersion = publicPluginCatalogInfo(versionPlugin);
-    const versionReview = marketplacePluginReviewInfo(versionPlugin, pluginReviewForDisplay(store, versionPlugin));
-    return [{ version, compatibleCore: pluginCoreCompatibilityInfo(versionPlugin), permissions: [...versionPlugin.permissions], permissionReview: publicVersion.permissionReview, trust: publicVersion.trust, source: publicVersion.source, marketplaceReview: { installable: versionReview.installable, status: versionReview.review.status, ...(versionReview.installBlock ? { installBlock: versionReview.installBlock } : {}) }, ...(compatibilityBlock ? { compatibilityBlock } : {}) }];
-  });
-  return { ...publicPluginCatalogInfo(displayPlugin), distribution: { availableVersions: [...plugin.distribution.availableVersions], latestVersion: plugin.distribution.latestVersion }, installed: Boolean(grant), grantedPermissions: grant?.permissions ?? [], missingPermissions: displayPlugin.permissions.filter((permission) => !grant?.permissions.includes(permission)), installedVersion, updateAvailable: Boolean(grant && installedVersion && installedVersion !== latestVersion), rollbackVersions: grant ? availableVersions.filter((version) => version !== installedVersion) : [], marketplaceReview: marketplacePluginReviewInfo(displayPlugin, pluginReviewForDisplay(store, displayPlugin)), compatibleCore: pluginCoreCompatibilityInfo(displayPlugin), ...(pluginCoreCompatibilityBlock(displayPlugin) ? { compatibilityBlock: pluginCoreCompatibilityBlock(displayPlugin) } : {}), versionCompatibility, audit: pluginCampaignAuditSummary(store, campaignId, plugin.id) };
-}
-
-function reviewedPluginPermissions(plugin: LoadedPlugin, requestedPermissions?: PermissionName[]): PermissionName[] | undefined {
-  if (!requestedPermissions) return [...plugin.permissions];
-  const uniquePermissions = [...new Set(requestedPermissions)];
-  if (uniquePermissions.some((permission) => !(plugin.permissions as readonly PermissionName[]).includes(permission))) return undefined;
-  return uniquePermissions;
-}
-
-function pluginInstallMetadata(plugin: LoadedPlugin): Record<string, unknown> {
-  return { packageId: plugin.source.packageId, version: plugin.version, checksum: pluginPackageIdentityChecksum(plugin), manifestChecksum: plugin.source.manifestChecksum, runtimeChecksum: plugin.source.checksum, trust: publicPluginTrustInfo(plugin), installedAt: nowIso() };
-}
-
 function configuredPluginRegistryUrls(): string[] {
   const urls = (process.env.OTTE_PLUGIN_REGISTRY_URLS ?? "")
     .split(",")
@@ -24699,29 +24320,6 @@ function normalizeConfiguredPluginRegistryUrl(value: string): string | undefined
   } catch {
     return undefined;
   }
-}
-
-function pluginVersionFromGrant(grant: PermissionGrant | undefined): string | undefined {
-  const metadata = grant?.metadata;
-  if (!isRecord(metadata)) return undefined;
-  return typeof metadata.version === "string" ? metadata.version : undefined;
-}
-
-function pluginGrantIdentityBlock(grant: PermissionGrant | undefined, plugin: LoadedPlugin): string | undefined {
-  if (!grant) return undefined;
-  const metadata = grant.metadata;
-  const installedPackageId = isRecord(metadata) && typeof metadata.packageId === "string" ? metadata.packageId : undefined;
-  const installedVersion = isRecord(metadata) && typeof metadata.version === "string" ? metadata.version : undefined;
-  const installedChecksum = isRecord(metadata) && typeof metadata.checksum === "string" ? metadata.checksum : undefined;
-  if (installedPackageId === plugin.source.packageId && installedVersion === plugin.version && installedChecksum !== undefined && installedChecksum === pluginPackageIdentityChecksum(plugin)) {
-    return undefined;
-  }
-  return `Installed plugin ${plugin.id} package identity no longer matches the reviewed grant; reinstall the intended package before execution`;
-}
-
-function pluginTrustErrorMessage(plugin: LoadedPlugin): string {
-  const reason = plugin.trust.errors.length ? plugin.trust.errors.join("; ") : `Plugin trust status is ${plugin.trust.status}`;
-  return `Plugin ${plugin.id} is not installable under the current trust policy: ${reason}`;
 }
 
 function findSystemActor(store: StateStore, campaignId: string, systemId: string, actorId: string): Actor | undefined {

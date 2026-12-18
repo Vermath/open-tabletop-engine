@@ -55,6 +55,7 @@ export function emptyState(): EngineState {
     permissionGrants: [],
     systemInstallations: [],
     pluginStorage: [],
+    pluginRecoveries: [],
     pluginReviews: [],
     contentImports: [],
     campaignArchiveImportOperations: [],
@@ -367,6 +368,7 @@ export function makeArchive(state: EngineState, campaignId: string): CampaignArc
     auditLogs: state.auditLogs.filter((item) => item.campaignId === campaignId),
     permissionGrants: state.permissionGrants.filter((item) => item.campaignId === campaignId),
     pluginStorage: state.pluginStorage.filter((item) => item.campaignId === campaignId),
+    pluginRecoveries: [],
     pluginReviews: [],
     contentImports: state.contentImports.filter((item) => item.campaignId === campaignId && item.status !== "deleted"),
     // Recovery inverses can contain pre-import rows and private durable object
