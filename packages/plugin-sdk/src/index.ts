@@ -396,6 +396,7 @@ export interface PluginTokenMoveBatchRequest {
   movementPlan?: {
     budget: number;
     dash: boolean;
+    avoidReactions?: boolean;
     via: Array<{ x: number; y: number }>;
     route: Array<{ x: number; y: number }>;
     cost: number;

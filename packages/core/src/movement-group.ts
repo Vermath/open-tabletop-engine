@@ -27,9 +27,11 @@ const same = (a: VisionPoint, b: VisionPoint) => Math.abs(a.x - b.x) < epsilon &
  * movement and leader waypoints. Each has the full shared allowance. */
 export function followerRanges(
   scene: Scene, tokens: Token[], budget: number, dash: boolean, vision?: MovementVision,
+  avoidReactionsFrom?: readonly Token[],
 ): MovementFollower[] {
   if (tokens.length >= MAX_MOVEMENT_GROUP) throw new RangeError("Choose up to six pieces.");
-  return tokens.map((token) => ({ token, field: movementRange(scene, token, { budget, dash, via: [] }, vision) }));
+  const settings = { budget, dash, via: [], avoidReactions: avoidReactionsFrom !== undefined };
+  return tokens.map((token) => ({ token, field: movementRange(scene, token, settings, vision, avoidReactionsFrom) }));
 }
 
 /** Only compare the requested party's landings. Checking other pieces

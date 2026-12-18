@@ -478,6 +478,7 @@ describe("api contracts", () => {
       properties: {
         route: { type: "array", minItems: 2, maxItems: 256, items: { $ref: "#/components/schemas/VisionPoint" } },
         via: { type: "array", maxItems: 6 },
+        avoidReactions: { type: "boolean" },
         reviewedReactions: { type: "array", maxItems: 100 },
         group: { additionalProperties: false, properties: {
           mode: { enum: ["formation", "single-file"] },

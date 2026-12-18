@@ -153,5 +153,5 @@ export function movementGeometry(scene: Scene, token: Footprint, vision?: Moveme
     return { normalDistance, difficultTerrainDistance, cost: normalDistance + 2 * difficultTerrainDistance };
   }
 
-  return { step, beginPreview() { remaining = 1_000_000; } };
+  return { step, spend, beginPreview() { remaining = 1_000_000; } };
 }

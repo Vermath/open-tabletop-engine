@@ -71,6 +71,32 @@ function prepareMarch(mode: MovementGroupMode) {
 }
 
 describe("reviewed marching order", () => {
+  it("applies reaction avoidance to each follower independently of the leader", async () => {
+    const follower = { ...token, id: "companion", actorId: undefined, y: 150, name: "Companion" };
+    const enemy = { ...follower, id: "blade", x: 150, y: 200, ownerUserIds: [], disposition: "hostile" as const };
+    store.state.tokens.push(follower, enemy);
+    store.state.combats.push(createTimestamped("combat", { campaignId: scene.campaignId, active: true, round: 1, turnIndex: 0, combatants: [] }));
+    const end = { x: 325, y: 125 };
+    const input = prepare(end);
+    const outer = movementRange(scene, token, input.movementPlan).routeTo(end)!;
+    const party = (avoid: boolean) => {
+      const fields = followerRanges(scene, [follower], 30, false, undefined, avoid ? [enemy] : undefined);
+      const path = followerRoutes(scene, token, outer, "formation", fields)[0]!.route!;
+      return {
+        ...input,
+        changes: [...input.changes, { tokenId: follower.id, expectedUpdatedAt: follower.updatedAt, x: 300, y: 150 }],
+        movementPlan: { ...input.movementPlan, avoidReactions: true, group: {
+          leaderTokenId: token.id, mode: "formation", followers: [{ tokenId: follower.id, route: path.points, cost: path.cost }],
+        } },
+      };
+    };
+    const reviewed = party(true);
+    expect(reviewed.movementPlan.cost).toBe(25);
+    expect(reviewed.movementPlan.group.followers[0]?.cost).toBe(29.14);
+    expect((await post(party(false))).statusCode).toBe(400);
+    expect((await post(reviewed)).statusCode).toBe(200);
+  });
+
   it.each(["formation", "single-file"] as const)("replays each %s route, commits once and undoes the batch without relying on changes order", async (mode) => {
     const command = prepareMarch(mode);
     const key = crypto.randomUUID();
@@ -158,6 +184,41 @@ describe("reviewed marching order", () => {
 });
 
 describe("reviewed movement", () => {
+  it("routes around visible opponents only, rejects stale detours and never spends a reaction", async () => {
+    const end = { x: 325, y: 125 };
+    const enemy = { ...token, id: "spear", x: 150, y: 50, actorId: undefined, ownerUserIds: [], disposition: "hostile" as const };
+    const hidden = { ...enemy, id: "hidden-ambusher", y: 200, hidden: true };
+    store.state.tokens.push(enemy, hidden);
+    store.save();
+    store.flush();
+    const settings = { budget: 30, dash: false, via: [], avoidReactions: true };
+    const command = prepare(end);
+    const direct = { ...command, movementPlan: { ...command.movementPlan, avoidReactions: true } };
+    expect((await post(direct)).statusCode).toBe(400);
+    store.state.combats.push(createTimestamped("combat", { campaignId: scene.campaignId, active: true, round: 1, turnIndex: 0, combatants: [] }));
+    const combat = structuredClone(store.state.combats[0]!);
+    store.save();
+    store.flush();
+    const directResult = await post(direct);
+    expect(directResult.statusCode).toBe(400);
+    expect(directResult.body).not.toMatch(/spear|hidden-ambusher/);
+    const natural = movementRange(scene, token, settings, undefined, [enemy]).routeTo(end)!;
+    const avoid = { ...command, movementPlan: { ...settings, route: natural.points, cost: natural.cost } };
+    expect(natural.cost).toBe(29.14);
+    expect((await post(avoid, gm)).statusCode).toBe(400);
+    expect((await post({ ...avoid, movementPlan: { ...avoid.movementPlan, avoidReactions: 1 } })).statusCode).toBe(400);
+    const foe = () => store.state.tokens.find((piece) => piece.id === enemy.id)!;
+    foe().y = 250;
+    expect((await post(avoid)).statusCode).toBe(400);
+    foe().y = 50;
+    const committed = await post(avoid);
+    expect(committed.statusCode, committed.body).toBe(200);
+    expect(store.state.auditLogs.at(-1)?.after).toMatchObject({ movementPlan: avoid.movementPlan });
+    expect((await post(committed.json<TokenMoveBatchResult>().undo)).statusCode).toBe(200);
+    expect(store.state.combats[0]).toEqual(combat);
+    expect(token.x).toBe(50);
+  });
+
   it("commits the checked wall detour once, records the route and returns an exact guarded inverse", async () => {
     scene.walls = [{ id: "door", kind: "door", x1: 150, x2: 150, y1: 50, y2: 150, blocksVision: false, blocksMovement: true }];
     const command = prepare(target, { budget: 10, dash: true, via: [{ x: 125, y: 175 }] });

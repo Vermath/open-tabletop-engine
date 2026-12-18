@@ -34,7 +34,7 @@ describe("OpenTabletopClient atomic token movement", () => {
     expect(captured?.init?.body).toBe(JSON.stringify(planned));
     const march = {
       ...planned, changes: [...command.changes, { ...command.changes[0]!, tokenId: "ally", y: 130 }],
-      movementPlan: { ...planned.movementPlan, group: {
+      movementPlan: { ...planned.movementPlan, avoidReactions: true, group: {
         mode: "formation" as const, leaderTokenId: "token/one",
         followers: [{ tokenId: "ally", cost: 5, route: [{ x: 15, y: 155 }, { x: 65, y: 155 }] }],
       } },

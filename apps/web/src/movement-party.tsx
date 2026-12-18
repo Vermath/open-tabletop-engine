@@ -1,5 +1,5 @@
 import {
-  MAX_MOVEMENT_GROUP, type FollowerRoute, type MovementGroupMode, type Token, type TokenMovementPlan, type VisionPoint,
+  firstReactionExit, MAX_MOVEMENT_GROUP, type FollowerRoute, type MovementGroupMode, type Scene, type Token, type TokenMovementPlan, type VisionPoint,
 } from "@open-tabletop/core";
 import { AlignVerticalSpaceAround, Grid2X2, X } from "lucide-react";
 import type { TokenMovePersistenceChange } from "./scene-canvas.js";
@@ -68,11 +68,19 @@ export interface ReviewedPath {
   reactions: Token[];
 }
 
+/** Tie each warning to the actual step, including exits before a waypoint. */
+export function reactionSteps(scene: Scene, paths: ReviewedPath[]) {
+  return paths.flatMap(({ token, points, reactions }) => reactions.flatMap((foe) => {
+    const index = firstReactionExit(scene, points, foe);
+    return index ? [{ token, foe, index, from: points[index - 1]!, to: points[index]! }] : [];
+  }));
+}
+
 /** Keep the leader and follower IDs explicit. Persistence can safely sort
  * the changes without changing the reviewed order. */
 export function reviewedChanges(
   sceneUpdatedAt: string, paths: ReviewedPath[], mode: MovementGroupMode,
-  settings: Pick<TokenMovementPlan, "budget" | "dash" | "via">,
+  settings: Pick<TokenMovementPlan, "budget" | "dash" | "via" | "avoidReactions">,
 ): TokenMovePersistenceChange[] {
   const detail = (path: ReviewedPath) => ({
     route: path.points, cost: path.cost,

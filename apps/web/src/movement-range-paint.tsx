@@ -31,9 +31,10 @@ interface PreviewProps {
   budget: number;
   chosen: boolean;
   followers?: FollowerRoute[];
+  warnings?: readonly { from: VisionPoint; to: VisionPoint }[];
 }
 
-export function MovementRangePaint({ scene, token, field, route, via, cursor, budget, chosen, followers = [] }: PreviewProps) {
+export function MovementRangePaint({ scene, token, field, route, via, cursor, budget, chosen, followers = [], warnings = [] }: PreviewProps) {
   const bands = useMemo(() => movementBands(field, budget), [field, budget]);
   const stripes = "terrain-" + useId().replace(/:/g, "");
   const points = (route ?? field.prefix).points;
@@ -59,6 +60,11 @@ export function MovementRangePaint({ scene, token, field, route, via, cursor, bu
       <polyline points={line} stroke="var(--paper)" strokeWidth={2.75} />
       {points.slice(1, -1).map(({ x, y }, index) => <circle key={index} cx={x} cy={y} r={r * .13} />)}
     </g>}
+    {warnings.map(({ from, to }, index) => <g className="movement-exit" key={index}>
+      <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="var(--red)" strokeWidth={4} vectorEffect="non-scaling-stroke" />
+      <circle cx={(from.x + to.x) / 2} cy={(from.y + to.y) / 2} r={r * .36} fill="var(--red)" stroke="var(--color-black)" />
+      <text x={(from.x + to.x) / 2} y={(from.y + to.y) / 2} fill="var(--color-black)" fontSize={r * .58} fontWeight="bold" textAnchor="middle" dominantBaseline="central">!</text>
+    </g>)}
     {via.map(({ x, y }, index) => <g key={index} transform={"translate(" + x + " " + y + ")"}>
       <circle r={r * .48} stroke="var(--color-black)" fill="var(--brass)" />
       <text fill="var(--color-black)" textAnchor="middle" dominantBaseline="central" fontSize={r * .65} fontWeight="bold">{index + 1}</text>

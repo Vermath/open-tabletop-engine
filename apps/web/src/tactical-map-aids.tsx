@@ -1,4 +1,4 @@
-import { measureScenePath, movementAdjacent, tokenCenter } from "@open-tabletop/core";
+import { measureScenePath, movementOpponents, movementReactions, tokenCenter } from "@open-tabletop/core";
 import type { Combat, Scene, ScenePathMeasurement, Token, VisionPoint } from "@open-tabletop/core";
 import { useRef, useState, type FormEvent } from "react";
 import { boundedTokenCoordinates } from "./board-token-geometry.js";
@@ -35,15 +35,16 @@ export function terrainRectanglePoints(x: number, y: number, width: number, heig
 
 /** Saved rulers can come from an older table or an integration. Their
  * artwork need not start at the piece or leave room for it at the edge. */
-export function savedRulerReview(scene: Scene, points: VisionPoint[], token?: Token) {
+export function savedRulerReview(scene: Scene, points: VisionPoint[], token?: Token, combatTokens: readonly Token[] = []) {
   const measure = (path: VisionPoint[]) => measureScenePath(path, scene.difficultTerrain ?? [], scene.gridType === "gridless" ? {} : scene);
   const measurement = measure(points);
   const end = points.at(-1);
   if (!token || !end) return { measurement };
   const position = boundedTokenCoordinates(scene, token, end.x - token.width / 2, end.y - token.height / 2);
   const center = tokenCenter({ ...token, ...position });
-  const cost = measure([tokenCenter(token), center]).movementCostDistance;
-  return { measurement, move: { position, center, cost } };
+  const route = [tokenCenter(token), center];
+  const cost = measure(route).movementCostDistance;
+  return { measurement, move: { position, center, cost, reactions: movementReactions(scene, token, route, combatTokens) } };
 }
 
 type SavedReview = ReturnType<typeof savedRulerReview> & { revision: string; approved: boolean };
@@ -64,15 +65,14 @@ export function TacticalMapAids({ scene, tokens, reviewer, selected, canManage, 
   const latestRuler = [...(scene.annotations ?? [])].reverse().find((annotation) => annotation.kind === "ruler" && annotation.points.length >= 2);
   const sourceToken = sceneTokens.find((token) => token.id === selectedSourceTokenId);
   const movementLocked = sourceToken?.locked && !canManage;
-  const potentialOpportunityReactors = latestRuler && sourceToken && combat?.active
-    ? sceneTokens.filter((token) => token.id !== sourceToken.id && token.disposition !== "neutral" && sourceToken.disposition !== "neutral" && token.disposition !== sourceToken.disposition && movementAdjacent(scene, tokenCenter(sourceToken), token))
-    : [];
+  const opponents = latestRuler && sourceToken && combat?.active ? movementOpponents(scene, sourceToken, sceneTokens) : [];
   const busy = operationStatus?.kind === "pending";
 
   const revision = latestRuler && JSON.stringify([scene.id, scene.updatedAt, latestRuler.id, latestRuler.updatedAt,
-    sourceToken?.id, sourceToken?.updatedAt, combat?.updatedAt, potentialOpportunityReactors.map((token) => [token.id, token.updatedAt])]);
+    sourceToken?.id, sourceToken?.updatedAt, combat?.updatedAt, opponents.map((token) => [token.id, token.updatedAt])]);
   const current = review?.revision === revision ? review : undefined;
   const measurement = current?.measurement, move = current?.move, approved = current?.approved;
+  const potentialOpportunityReactors = move?.reactions ?? [];
 
   async function runSceneOperation(operation: RetryableSceneOperation): Promise<void> {
     retryRef.current = operation;
@@ -120,7 +120,7 @@ export function TacticalMapAids({ scene, tokens, reviewer, selected, canManage, 
 
   function measureLatestRuler(): void {
     if (!latestRuler || !revision) return;
-    setReview({ revision, ...savedRulerReview(scene, latestRuler.points, sourceToken), approved: false });
+    setReview({ revision, ...savedRulerReview(scene, latestRuler.points, sourceToken, opponents), approved: false });
     setOperationStatus(undefined);
   }
 
@@ -224,7 +224,7 @@ export function TacticalMapAids({ scene, tokens, reviewer, selected, canManage, 
                   <p><strong>Potential opportunity reactions:</strong> {potentialOpportunityReactors.map((token) => token.name).join(", ")}. Resolve or decline these reactions at the table before movement commits.</p>
                   <label className="inline-check"><input type="checkbox" checked={approved} onChange={(event) => setReview({ ...current, approved: event.target.checked })} /><span>Opportunity reactions reviewed</span></label>
                 </>
-              ) : <p>No adjacent hostile token was detected at the starting position.</p>}
+              ) : <p>This move does not leave a visible opponent’s reach at the starting position.</p>}
               {movementLocked && <p>Movement locked by the GM.</p>}
               <button className="primary-button small" type="button" disabled={!canMoveTokens || movementLocked || busy || (potentialOpportunityReactors.length > 0 && !approved)} onClick={() => void moveTokenAlongLatestRuler()}>Commit reviewed move</button>
             </div>

@@ -7197,6 +7197,7 @@ const componentSchemas = {
     properties: {
       budget: { type: "number", minimum: 0.01, maximum: 10000, description: "Base allowance in feet (up to 300), or scene pixels on a gridless map (up to 10000)." },
       dash: { type: "boolean", description: "Double the allowance for this plan only. Does not spend an action." },
+      avoidReactions: { type: "boolean", description: "On a combat grid, seek the cheapest route without leaving any visible opponent's reach. Applies to every group member." },
       via: { type: "array", maxItems: 6, items: schemaRef("VisionPoint") },
       route: { type: "array", minItems: 2, maxItems: 256, items: schemaRef("VisionPoint"), description: "Reviewed centre-to-centre route including the origin and destination." },
       cost: { type: "number", minimum: 0, maximum: 20000 },

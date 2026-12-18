@@ -82,6 +82,15 @@ describe("TacticalMapAids", () => {
     expect(savedRulerReview(scene, points).move).toBeUndefined();
   });
 
+  it("checks leaving reach on the actual ruler move, ignoring map props and opponents still in reach", () => {
+    const source = { ...tokens[0]!, disposition: "friendly" as const, x: 100, y: 100, width: 50, height: 50 };
+    const foe = { ...source, disposition: "hostile" as const, id: "red", x: 150 };
+    const visible = [source, foe, { ...foe, id: "prop", layer: "map" as const }];
+    const risk = (x: number) => savedRulerReview(scene, [{ x: 500, y: 100 }, { x, y: 125 }], source, visible).move?.reactions;
+    expect(risk(225)).toEqual([]);
+    expect(risk(25)).toEqual([foe]);
+  });
+
   it("keeps rectangle math and source-target cover lookup pure", () => {
     expect(terrainRectanglePoints(10, 20, 30, 40)).toEqual([{ x: 10, y: 20 }, { x: 40, y: 20 }, { x: 40, y: 60 }, { x: 10, y: 60 }]);
     expect(terrainRectanglePoints(10, 20, 0, 40)).toBeUndefined();

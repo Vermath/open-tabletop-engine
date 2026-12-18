@@ -427,7 +427,7 @@ registerCommand("/move", async (_input, context) => {
       const group = { leaderTokenId: "tok_valen", mode: "single-file", followers: [
         { tokenId: "tok_companion", route: [{ x: 25, y: 75 }, { x: 25, y: 25 }], cost: 5 },
       ] };
-      const input = { expectedSceneUpdatedAt: "2026-07-17T00:00:00.000Z", movementPlan: party ? { ...movementPlan, group } : movementPlan,
+      const input = { expectedSceneUpdatedAt: "2026-07-17T00:00:00.000Z", movementPlan: party ? { ...movementPlan, group, avoidReactions: true } : movementPlan,
         changes: [{ tokenId: "tok_valen", x: 50, y: 0, expectedUpdatedAt: "2026-07-17T00:00:01.000Z" }] };
       if (party) input.changes.push({ tokenId: "tok_companion", x: 0, y: 0, expectedUpdatedAt: "2026-07-17T00:00:01.000Z" });
       writePluginPackage(root, "planned-move-plugin", `

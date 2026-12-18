@@ -1076,6 +1076,8 @@ export interface TokenMoveBatchEntry {
 export interface TokenMovementPlan {
   budget: number;
   dash: boolean;
+  /** In combat, reject steps leaving a visible opponent's reach for every mover. */
+  avoidReactions?: boolean;
   via: VisionPoint[];
   route: VisionPoint[];
   cost: number;

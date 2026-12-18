@@ -1,5 +1,5 @@
 import {
-  MAX_MOVEMENT_STOPS, clampScenePoint, followerRanges, followerRoutes, maxMovementBudget, movementRange, movementReactions, tokenCenter,
+  MAX_MOVEMENT_STOPS, clampScenePoint, followerRanges, followerRoutes, maxMovementBudget, movementOpponents, movementRange, movementReactions, tokenCenter,
   type Actor, type MovementGroupMode, type Scene, type Token, type VisionPoint, type VisionSnapshot,
 } from "@open-tabletop/core";
 import { ArrowRight, Check, Footprints, MapPinPlus, Undo2, X, Zap } from "lucide-react";
@@ -10,7 +10,7 @@ import { touchTapTolerancePx } from "./map-viewport-gestures.js";
 import type { UndoBoardMove } from "./board-history.js";
 import { initialMovementBudget, movementSteps } from "./movement-controls.js";
 import { useRouteFeedback } from "./movement-feedback.js";
-import { AddFollower, followerProblem, PartyChoices, reviewedChanges, type PartyControl, type ReviewedPath } from "./movement-party.js";
+import { AddFollower, followerProblem, PartyChoices, reactionSteps, reviewedChanges, type PartyControl, type ReviewedPath } from "./movement-party.js";
 import { MovementRangePaint } from "./movement-range-paint.js";
 import type { TokenMovePersistenceChange } from "./scene-canvas.js";
 import { errorMessage } from "./sheet-format.js";
@@ -96,6 +96,12 @@ function Plan({ board, scene, members, mode, setMode, eligible, order, setOrder,
   const [budgetText, setBudget] = useState(() => String(Math.min(...members.map((piece) =>
     initialMovementBudget(scene, piece, piece.actorId ? actors.get(piece.actorId) : undefined)))));
   const [dash, setDash] = useState(false);
+  const [avoid, setAvoid] = useState(false);
+  const opponents = useMemo(() => combatActive
+    ? [...new Set(members.flatMap((mover) => movementOpponents(scene, mover, tokens)))] : [], [scene, tokens, members, combatActive]);
+  const canAvoid = opponents.length > 0;
+  const avoidReactions = canAvoid && avoid;
+  const avoidFrom = avoidReactions ? opponents : undefined;
   const [via, setVia] = useState<VisionPoint[]>([]);
   const [selected, setSelected] = useState<VisionPoint>();
   const [hover, setHover] = useState<VisionPoint>();
@@ -103,15 +109,19 @@ function Plan({ board, scene, members, mode, setMode, eligible, order, setOrder,
   const [reviewed, setReviewed] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const revision = JSON.stringify([scene.updatedAt, ...members.map((member) => member.updatedAt)]);
+  const revision = useMemo(() => JSON.stringify([scene.updatedAt, Boolean(combatActive), ...members.map((member) => member.updatedAt),
+    opponents.map(({ id, x, y, width, height, disposition }) => [id, x, y, width, height, disposition])]),
+    [scene.updatedAt, combatActive, members, opponents]);
   const [opened, setOpened] = useState(revision);
   const changed = opened !== revision;
   const budget = Number(budgetText);
-  const field = useMemo(() => movementRange(scene, token, { budget, dash, via }, vision), [scene, token, vision, budget, dash, via]);
+  const field = useMemo(() => movementRange(scene, token, { budget, dash, via, avoidReactions }, vision, avoidFrom),
+    [scene, token, vision, budget, dash, via, avoidReactions, avoidFrom]);
   const cursor = selected ?? hover;
   const route = useMemo(() => cursor && !changed ? field.routeTo(cursor) : undefined, [field, cursor, changed]);
   const active = selected && route;
-  const fields = useMemo(() => followerRanges(scene, members.slice(1), budget, dash, vision), [scene, members, budget, dash, vision]);
+  const fields = useMemo(() => followerRanges(scene, members.slice(1), budget, dash, vision, avoidFrom),
+    [scene, members, budget, dash, vision, avoidFrom]);
   const followers = useMemo(() => route && fields.length ? followerRoutes(scene, token, route, mode, fields) : [],
     [scene, token, route, mode, fields]);
   const issue = followerProblem(followers);
@@ -119,10 +129,10 @@ function Plan({ board, scene, members, mode, setMode, eligible, order, setOrder,
     if (!active || issue) return [];
     return [{ token, route: active }, ...followers].map(({ token: mover, route: path }) => ({
       token: mover, points: path!.points, cost: path!.cost,
-      reactions: combatActive ? movementReactions(scene, mover, path!.points, tokens) : [],
+      reactions: opponents.length ? movementReactions(scene, mover, path!.points, opponents) : [],
     }));
-  }, [scene, token, tokens, active, followers, combatActive, issue]);
-  const risks = paths.filter((path) => path.reactions.length);
+  }, [scene, token, opponents, active, followers, issue]);
+  const risks = useMemo(() => reactionSteps(scene, paths), [scene, paths]);
   const reviewKey = JSON.stringify([mode, ...paths.map((path) => [path.token.id, path.points, path.reactions.map((piece) => [piece.id, piece.updatedAt])])]);
   const confirmed = !risks.length || reviewed === reviewKey;
   const canMove = paths.length === members.length && confirmed && !busy && !changed;
@@ -137,7 +147,8 @@ function Plan({ board, scene, members, mode, setMode, eligible, order, setOrder,
   const max = maxMovementBudget(scene);
   const warning = changed ? "The map or token changed. Start again to review it." :
     !budget || budget < .01 || budget > max ? "Enter a budget from 0.01 to " + max + " " + unit + "." :
-    field.issue || (selected && !route ? "No visible route within budget. Try a closer space." : issue);
+    field.issue || (selected && !route ? (avoidReactions ? "No visible route avoids reactions within budget. Try another space or allow a review."
+      : "No visible route within budget. Try a closer space.") : issue);
   useEffect(() => {
     overlay.current?.focus({ preventScroll: true });
     const opener = board.querySelector<HTMLElement>('[data-token-id="' + CSS.escape(token.id) + '"]');
@@ -163,7 +174,7 @@ function Plan({ board, scene, members, mode, setMode, eligible, order, setOrder,
     setBusy(true);
     setError("");
     try {
-      const undo = await onPersist(reviewedChanges(scene.updatedAt, paths, mode, { budget, dash, via }));
+      const undo = await onPersist(reviewedChanges(scene.updatedAt, paths, mode, { budget, dash, via, ...(avoidReactions && { avoidReactions }) }));
       const cost = group ? paths.map((path) => path.cost).join(" / ") + " " + unit : active.cost + " " + unit;
       onCommitted({ cost, undo: undo || undefined, paths });
     } catch (reason) { setError(errorMessage(reason)); setBusy(false); }
@@ -208,7 +219,8 @@ function Plan({ board, scene, members, mode, setMode, eligible, order, setOrder,
   return <section className="movement-plan" ref={panel} aria-label={"Plan move for " + token.name} role="dialog" aria-modal="true" aria-owns={id}
     onKeyDown={keyboard}>
     {createPortal(<>
-      <MovementRangePaint scene={scene} token={token} field={field} route={route} via={via} cursor={cursor} budget={budget} chosen={Boolean(selected)} followers={followers} />
+      <MovementRangePaint scene={scene} token={token} field={field} route={route} via={via} cursor={cursor} budget={budget} chosen={Boolean(selected)}
+        followers={followers} warnings={risks} />
       <div className="movement-destination" id={id} ref={overlay} tabIndex={0} role="group" aria-label="Movement destination" aria-describedby={id + "-help"}
         onContextMenu={(event) => event.preventDefault()}
         onPointerDown={(event) => {
@@ -278,6 +290,9 @@ function Plan({ board, scene, members, mode, setMode, eligible, order, setOrder,
         <Undo2 size={15} />
       </button>}
       {!group && <AddFollower eligible={eligible} order={order} setOrder={setOrder} busy={busy} />}
+      {canAvoid && <button type="button" className="ghost-button small" aria-pressed={avoidReactions}
+        title="Find a route without stepping out of visible opponents’ reach. Each piece must stay within budget."
+        disabled={busy} onClick={() => { setAvoid(!avoid); setReviewed(""); setError(""); }}>Avoid reactions</button>}
       {changed ? <button type="button" className="primary-button small" disabled={busy} onClick={reset}>Start again</button> :
         <button type="button" className="primary-button small" disabled={!canMove} onClick={() => void commit()}>
           {busy ? "Moving…" : group ? "Confirm group move" : "Confirm move"} <ArrowRight size={16} />
@@ -287,11 +302,12 @@ function Plan({ board, scene, members, mode, setMode, eligible, order, setOrder,
       <p>{group ? "Range and waypoints follow the leader. Each piece has its own budget. Tap a name to lead." :
         active ? active.distance + " " + unit + " travel" + (active.difficultDistance ? " + " + active.difficultDistance + " " + unit + " difficult terrain" : "") :
         touch ? "Tap a destination or use the arrows. Confirm when ready." : "Pick a destination or use arrows. Shift-click adds a waypoint."}
+        {avoidReactions && " Avoiding exits from visible opponents’ reach."}
         {dash && " Dash doubles range. Spend the action at the table."}</p>}
     {risks.length > 0 && <label className="movement-reactions">
       <input type="checkbox" checked={confirmed} disabled={busy} onChange={(event) => setReviewed(event.target.checked ? reviewKey : "")} />
-      <span>Reviewed opportunity reactions from {risks.map((path) => path.reactions.map((piece) => piece.name).join(", ") +
-        (group ? " against " + path.token.name : "")).join(" · ")}</span>
+      <span>Reviewed opportunity reactions from {risks.map(({ foe, token, index }) =>
+        foe.name + (group ? " against " + token.name : "") + " on step " + index).join(" · ")}</span>
     </label>}
   </section>;
 }

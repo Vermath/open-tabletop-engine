@@ -2,7 +2,7 @@ import { followerRanges, followerRoutes, movementRange, seedState, type Scene, t
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { initialMovementBudget, planningSeat, planningSelection } from "./movement-controls.js";
-import { AddFollower, PartyChoices, followerProblem, reviewedChanges } from "./movement-party.js";
+import { AddFollower, PartyChoices, followerProblem, reactionSteps, reviewedChanges } from "./movement-party.js";
 import { routeKeyframes } from "./movement-feedback.js";
 import { MovementRangePaint, movementBands } from "./movement-range-paint.js";
 import { tokenContextMenuActions } from "./token-context-menu.js";
@@ -49,6 +49,25 @@ describe("movement controls", () => {
     expect(initialMovementBudget(scene, token, { ...actor, data: { speed: "25", effectiveSpeed: 0 } })).toBe(0);
     expect(initialMovementBudget(scene, token, { ...actor, data: { speed: { walk: 35 } } })).toBe(35);
     expect(initialMovementBudget({ ...scene, gridType: "gridless" }, token, actor)).toBe(300);
+  });
+
+  it("marks the exact step that leaves an opponent and sends only the checked avoidance choice", () => {
+    const mover = { ...token, disposition: "friendly" as const };
+    const foe = { ...token, x: 400, y: 250, id: "foe", disposition: "hostile" as const };
+    const settings = { budget: 30, dash: false, via: [] };
+    const field = movementRange(scene, mover, settings);
+    const route = field.routeTo({ x: 575, y: 325 })!;
+    const warnings = reactionSteps(scene, [{ token: mover, ...route, reactions: [foe] }]);
+    expect(warnings).toMatchObject([{ index: 4, from: { x: 475, y: 325 }, to: { x: 525, y: 325 } }]);
+    const html = renderToStaticMarkup(<MovementRangePaint scene={scene} token={mover} field={field} route={route}
+      warnings={warnings} via={[]} budget={30} chosen />);
+    expect(html).toContain('class="movement-exit"');
+    expect(html).not.toContain("foe");
+    const avoid = { ...settings, avoidReactions: true };
+    const path = movementRange(scene, mover, avoid, undefined, [foe]).routeTo({ x: 575, y: 325 })!;
+    const plan = reviewedChanges(scene.updatedAt, [{ token: mover, ...path, reactions: [] }], "formation", avoid)[0]!.review!.movementPlan;
+    expect(plan).toMatchObject({ avoidReactions: true, cost: 29.14 });
+    expect(plan).not.toHaveProperty("reviewedReactions");
   });
 
   it("keeps marching order explicit and rejects missing, hidden or locked group members", () => {

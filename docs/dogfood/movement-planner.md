@@ -31,6 +31,14 @@ For example, if one follower can't fit through a narrow gate within budget, try 
 
 Review any visible reactions for each piece and choose **Confirm group move**. If a route is unavailable or another player has moved a piece, the group stays put. **Undo move** returns everyone together. Spend actions and resolve timing with the GM as usual.
 
+## Avoid opportunity reactions
+
+During combat, a red exclamation mark on a planned route shows the first step that takes a piece out of a visible opponent's reach. The review names each opponent and the step. Check with your GM before ticking the review box. The planner never spends a reaction.
+
+Choose **Avoid reactions** to look for the cheapest route that skips those exits. For example, a scout's straight 25-foot run past a guard might become a 29.14-foot detour. It's still possible to approach the guard, stay nearby or finish next to them. If there's no affordable route, try a different destination, use Dash if allowed or turn avoidance off and review the original risks. In a group, every piece must have an affordable route.
+
+Reach here means within one and a half grid units of the other piece's centre, including diagonal neighbors on a square grid. The check compares friendly and hostile pieces on the player layer that you can see. Gridless maps and neutral pieces skip it. Longer weapons, cover, special abilities and whether an opponent can actually react are table decisions. A saved ruler checks only the move from the piece to its final position. Use **Plan move** to review each step.
+
 ## Reading the cost
 
 On a square grid, each ordinary straight step costs 5 feet. A diagonal costs about 7.07 feet. A 10-foot stretch with its middle 4 feet in deep mud costs 14 feet. Overlapping patches of mud count once. The planner and ruler use the same measurements. The budget check uses the full distance before rounding the display.
@@ -66,5 +74,7 @@ Send a move through `moveTokens(sceneId, input, idempotencyKey)` or `POST /api/v
 The core helper `movementRange(scene, token, { budget, dash, via }, vision).routeTo(destination)` returns the reviewed points and cost. Use the seat's current vision. Only a GM entitled to see all hidden pieces may omit it. During combat, include the visible opponent IDs from `movementReactions` in `reviewedReactions` after review. The host rebuilds the route and rejects changed costs, invalid paths, unseen segments, stale revisions and mismatched reviews. The base budget can be up to 300 feet or 10,000 scene pixels. A route can contain up to 256 points.
 
 For a group, add `movementPlan.group` with `mode` set to `formation` or `single-file`, the `leaderTokenId`, and one to five `followers` in marching order. The leader uses the main plan. Compute the other routes with `followerRanges(scene, tokens, budget, dash, vision)` and `followerRoutes(scene, leader, route, mode, ranges)`. Each follower sends `tokenId`, `route`, `cost` and any `reviewedReactions`. A stationary follower sends just the starting point and a zero cost. Include exactly the same pieces in `changes`, in any order. The server uses the sight of the requesting seat before any piece moves.
+
+During combat on a grid, set `movementPlan.avoidReactions` to `true` to reject exits from visible opponents' reach. Build that plan with `movementRange(scene, token, { budget, dash, via, avoidReactions: true }, vision, visibleCombatTokens)` and pass the same visible tokens as the sixth argument to `followerRanges`. Leave out `reviewedReactions`. The host determines which opponents are visible to the caller when recomputing all routes.
 
 For a retry, reuse the original body and key. For undo, send the response's `undo` object to the same endpoint with a fresh key. Keep the returned revisions intact. A redo should include the original plan so the host checks it again.

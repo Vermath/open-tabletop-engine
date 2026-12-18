@@ -45,9 +45,10 @@ function groupShape(group: unknown) {
 }
 
 export function isTokenMovementPlan(value: unknown, scene?: Scene): value is TokenMovementPlan {
-  if (!record(value) || Object.keys(value).some((key) => !["budget", "dash", "cost", "route", "via", "reviewedReactions", "group"].includes(key))) return false;
-  const { budget, dash, via, group } = value;
+  if (!record(value) || Object.keys(value).some((key) => !["budget", "dash", "cost", "route", "via", "reviewedReactions", "group", "avoidReactions"].includes(key))) return false;
+  const { budget, dash, via, group, avoidReactions } = value;
   return typeof budget === "number" && budget >= 0.01 && budget <= maxMovementBudget(scene ?? { gridType: "gridless" }) &&
+    (avoidReactions === undefined || typeof avoidReactions === "boolean") &&
     typeof dash === "boolean" && routeShape(value, 2) && Array.isArray(via) && via.length <= MAX_MOVEMENT_STOPS && via.every(point) &&
     (group === undefined || groupShape(group));
 }
@@ -96,7 +97,8 @@ export function validateTokenMovementPlan(
     }
   }
   const { vision, combatTokens } = context();
-  const route = movementRange(scene, leader.token, plan, vision).routeTo(destination(leader));
+  const avoid = plan.avoidReactions ? combatTokens : undefined;
+  const route = movementRange(scene, leader.token, plan, vision, avoid).routeTo(destination(leader));
   if (!route) return { error: unavailable };
   const error = routeError(scene, leader, plan, route, combatTokens);
   if (error) return { error };
@@ -104,7 +106,7 @@ export function validateTokenMovementPlan(
   if (plan.group) {
     const { mode, leaderTokenId, followers } = plan.group;
     const party = followers.map(({ tokenId }) => moves.get(tokenId)!.token);
-    const fields = followerRanges(scene, party, plan.budget, plan.dash, vision);
+    const fields = followerRanges(scene, party, plan.budget, plan.dash, vision, avoid);
     const paths = followerRoutes(scene, leader.token, route, mode, fields);
     checkedGroup = { mode, leaderTokenId, followers: [] };
     for (const [index, member] of followers.entries()) {
@@ -117,6 +119,7 @@ export function validateTokenMovementPlan(
   }
   return { checked: {
     budget: plan.budget, dash: plan.dash, cost: route.cost, route: route.points, via: plan.via,
+    ...(plan.avoidReactions && { avoidReactions: true }),
     ...(checkedGroup && { group: checkedGroup }),
   } };
 }
