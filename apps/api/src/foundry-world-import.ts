@@ -1,5 +1,5 @@
 import {
-  checkFoundryDraft, createId, createTimestamped, existingFoundryNames, foundryAbilities, foundryAdapterId,
+  canonicalSceneLight, checkFoundryDraft, createId, createTimestamped, existingFoundryNames, foundryAbilities, foundryAdapterId,
   foundryLimits, foundryNameKey, type Actor, type Campaign, type ContentImportAppliedRecord, type ContentImportEntity,
   type ContentImportSource, type EngineState, type FoundryActor, type FoundryDraft, type FoundryItem, type Item,
   type JournalEntry, type PermissionName, type RollableTable, type Scene, type Token
@@ -214,7 +214,7 @@ export function prepareFoundryWorld(
         ...settings, id, name, campaignId, active: false, sortOrder: ++sortOrder, fog: [], annotations: [],
         metadata: { gridOverlayVisible: showGrid, importedByAdapter: foundryAdapterId },
         walls: walls.map((wall) => ({ ...wall, id: createId("wall") })),
-        lights: lights.map((light) => ({ ...light, id: createId("light") })),
+        lights: lights.map((light) => canonicalSceneLight({ ...light, id: createId("light") })),
         foregroundTiles: tiles.map(({ hidden, ...tile }) => {
           checkAsset(tile.imageAssetId);
           return { ...tile, id: createId("tile"), kind: "image" as const, audience: hidden ? "gm" as const : "players" as const };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkFoundryDraft, type FoundryActor, type FoundryScene } from "./foundry-world.js";
+import { canonicalSceneLight, computeLightVisionPolygons, lightZonesOrdered } from "./vision.js";
 
 const scene: FoundryScene = {
   width: 1000, height: 600, gridType: "square", gridSize: 50, showGrid: true, visibilityMode: "dynamic",
@@ -15,6 +16,20 @@ const actor: FoundryActor = {
 const validate = (kind: string, data: unknown) => () => checkFoundryDraft({ kind, name: "Draft", data });
 
 describe("Foundry adapter draft boundary", () => {
+  it.each([
+    [0, 125, ["dim"]], [125, 0, ["bright"]], [125, 50, ["bright"]],
+    [125, 125, ["bright"]], [50, 125, ["dim", "bright"]],
+  ] as const)("retains the lit area and its exact visible bands for bright %i and dim %i", (brightRadius, dimRadius, levels) => {
+    const imported = { ...scene.lights[0]!, id: "source", brightRadius, dimRadius };
+    const stored = canonicalSceneLight(imported);
+    expect(canonicalSceneLight(stored)).toBe(stored);
+    expect(lightZonesOrdered(stored)).toBe(true);
+    const map = { ...scene, walls: [{ ...scene.walls[0]!, id: "wall" }] };
+    const polygons = computeLightVisionPolygons(map, stored);
+    expect(polygons.map(({ lightLevel }) => lightLevel)).toEqual(levels);
+    expect(polygons).toEqual(computeLightVisionPolygons(map, imported));
+  });
+
   it("accepts inert plain text and rejects rendered markup, hidden attributes or foreign permissions at any depth", () => {
     expect(validate("journal", { body: "Data: day 7\nStorm and waves." })).not.toThrow();
     for (const body of ["<p>Embedded HTML</p>", "![x](external.png)", "data:image/svg+xml;base64,anything", "javascript:run()", "x\u0007"]) {

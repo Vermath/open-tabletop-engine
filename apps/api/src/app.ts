@@ -159,7 +159,9 @@ import {
   computeFogRevealPolygon,
   fogPresetFitsScene,
   MAX_SCENE_FOG_REGIONS,
+  canonicalSceneLight,
   computeSceneLightPolygons,
+  lightZonesOrdered,
   computeTokenVisionPolygons,
   createEvent,
   createId,
@@ -4725,20 +4727,22 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
     const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
     if (allowed !== true) return allowed;
-    const light = scene.lights.find((item) => item.id === request.params.lightId);
-    if (!light) return notFound(reply, "Light source not found");
+    const index = scene.lights.findIndex((item) => item.id === request.params.lightId);
+    const before = scene.lights[index];
+    if (!before) return notFound(reply, "Light source not found");
+    const light = canonicalSceneLight(before);
     const normalized = normalizeLightSourcePatch(request.body ?? {}, light);
     if ("error" in normalized) {
       appendRenderingAuthoringFailureAudit(store, userId, { campaignId, sceneId: scene.id, attemptedAction: "scene.light.update", targetType: "light", targetId: light.id, reason: "invalid_light_update", message: normalized.error });
       store.save();
       return badRequest(reply, normalized.error);
     }
-    const before = { ...light };
-    if (exceedsSceneVisionBudget(scene.walls, scene.lights.map((item) => item === light ? { ...item, ...normalized.patch } : item), store.state.tokens, scene.id)) throw new SceneVisionBudgetError();
+    const updated = { ...light, ...normalized.patch };
+    if (exceedsSceneVisionBudget(scene.walls, scene.lights.map((item) => item === before ? updated : item), store.state.tokens, scene.id)) throw new SceneVisionBudgetError();
     captureSceneEditSnapshot(scene, userId, "scene.light.update");
-    Object.assign(light, normalized.patch);
+    scene.lights[index] = updated;
     scene.updatedAt = nowIso();
-    appendServerAuditLog(store, userId, { campaignId, action: "scene.light.update", targetType: "light", targetId: light.id, before: { sceneId: scene.id, light: before }, after: { sceneId: scene.id, light: { ...light } } });
+    appendServerAuditLog(store, userId, { campaignId, action: "scene.light.update", targetType: "light", targetId: light.id, before: { sceneId: scene.id, light: before }, after: { sceneId: scene.id, light: { ...updated } } });
     store.save();
     broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", actorUserId: userId, targetId: scene.id, payload: scene }));
     return scene;
@@ -15665,9 +15669,8 @@ function normalizeLightSourcePatch(body: Partial<Pick<LightSource, "x" | "y" | "
     if (!Number.isFinite(body.dimRadius) || body.dimRadius <= 0) return { error: "Light dimRadius must be greater than zero" };
     patch.dimRadius = body.dimRadius;
   }
-  const nextBrightRadius = patch.brightRadius ?? current?.brightRadius;
-  const nextDimRadius = patch.dimRadius ?? current?.dimRadius ?? patch.radius ?? current?.radius;
-  if (nextBrightRadius !== undefined && nextDimRadius !== undefined && nextBrightRadius >= nextDimRadius) return { error: "Light brightRadius must be less than dimRadius" };
+  const radius = patch.radius ?? current?.radius;
+  if (radius !== undefined && !lightZonesOrdered({ ...current, ...patch, radius })) return { error: "Light brightRadius must be less than dimRadius or fit inside the total radius for a single zone" };
   if (body.color !== undefined) {
     if (!/^#[0-9a-fA-F]{6}$/.test(body.color)) return { error: "Light color must be a six-digit hex color" };
     patch.color = body.color;
@@ -18272,7 +18275,8 @@ function sceneRenderingDiagnosticIssues(scene: Scene, sceneTokens: Token[]): Arr
       seenWallSegments.set(segmentKey, wall);
     }
   }
-  for (const light of scene.lights) {
+  for (const source of scene.lights) {
+    const light = canonicalSceneLight(source);
     if (light.radius <= 0) {
       issues.push(sceneRenderingIssue("invalid_light_radius", "error", "light", light.id, "Light radius must be greater than zero"));
     }
@@ -18291,8 +18295,8 @@ function sceneRenderingDiagnosticIssues(scene: Scene, sceneTokens: Token[]): Arr
     if (light.dimRadius !== undefined && (!Number.isFinite(light.dimRadius) || light.dimRadius <= 0)) {
       issues.push(sceneRenderingIssue("invalid_light_dim_radius", "warning", "light", light.id, "Light dim radius should be greater than zero"));
     }
-    if (light.brightRadius !== undefined && (light.dimRadius ?? light.radius) <= light.brightRadius) {
-      issues.push(sceneRenderingIssue("invalid_light_zone_radii", "warning", "light", light.id, "Light bright radius should be less than the dim or outer radius"));
+    if (!lightZonesOrdered(light)) {
+      issues.push(sceneRenderingIssue("invalid_light_zone_radii", "warning", "light", light.id, "Bright light must fit inside the total radius and leave room for any dim zone"));
     }
   }
   for (const token of sceneTokens) {

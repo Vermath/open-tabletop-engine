@@ -7,8 +7,10 @@ import { reviewTrace, type TraceDraft } from "../map-trace/draft.js";
 import { refineTrace } from "../map-trace/refine.js";
 import { privateMapDraftKey } from "../private-map-draft-key.js";
 import { geometryDraft, recoverGeometry, validGeometryDraft } from "./draft.js";
+import { problem, resizeLight } from "./edit.js";
 import { reviewGeometry } from "./review.js";
 import { openGeometryDraft as open, useGeometryHistory } from "./use-geometry-history.js";
+import { geometryScene } from "./use-scene-geometry.js";
 
 const demo = createBlankCanvasDemoSnapshot("2026-12-18T01:00:00.000Z");
 const gm = { ...demo.members[0]!, active: true };
@@ -104,6 +106,34 @@ describe("refining reviewed trace additions", () => {
 });
 
 describe("private wall and light recovery", () => {
+  it("edits a wall and restores resized one-zone lights from an older import without mutating it", () => {
+    browser();
+    const persisted = { ...base, lights: [
+      { ...torch, brightRadius: 0, dimRadius: 45 },
+      { ...torch, id: "beacon", x: 170, brightRadius: 45, dimRadius: 0 },
+    ] };
+    const scene = geometryScene(persisted);
+    expect(geometryScene(scene)).toBe(scene);
+    const walls = [moved, untouched];
+    expect(problem(scene, { ...scene, walls })).toBeUndefined();
+    expect(reviewGeometry(scene, scene, { ...scene, walls }, []).patch).toEqual({ walls, expectedUpdatedAt: scene.updatedAt });
+    const lights = scene.lights.map((light) => resizeLight(light, 90));
+    expect(lights[0]).toMatchObject({ radius: 90, dimRadius: 90 });
+    expect(lights[0]?.brightRadius).toBeUndefined();
+    expect(lights[1]).toMatchObject({ radius: 90, brightRadius: 90 });
+    expect(lights[1]?.dimRadius).toBeUndefined();
+    open(key).setValue(geometryDraft(scene, { walls, lights }));
+    const restored = open(key).snapshot();
+    expect(restored.status).toBe("restored");
+    const latest = geometryScene(structuredClone(persisted));
+    const recovered = recoverGeometry(latest, restored.value);
+    expect(recovered.blocked).toBeUndefined();
+    expect(reviewGeometry(recovered.base, latest, recovered.local!, []).patch)
+      .toEqual({ expectedUpdatedAt: latest.updatedAt, walls, lights });
+    expect(persisted.lights[0]?.brightRadius).toBe(0);
+    expect(persisted.lights[1]?.dimRadius).toBe(0);
+  });
+
   it("keeps only the touched IDs and recovers them as one undoable edit", () => {
     const storage = browser();
     expect(key).toContain("otte:draft:map-geometry:v1:");
