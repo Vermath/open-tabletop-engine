@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const source = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
 
+const assets = readFileSync(resolve(__dirname, "use-table-assets.ts"), "utf8");
 const soundboardSource = readFileSync(resolve(__dirname, "use-soundboard.ts"), "utf8");
 const sceneToolsSource = readFileSync(resolve(__dirname, "use-scene-tools.tsx"), "utf8");
 const macroSource = readFileSync(resolve(__dirname, "use-dice-macros.tsx"), "utf8");
@@ -20,14 +21,14 @@ function body(start: string, end: string, module = source): string {
 describe("guarded tabletop mutation callers", () => {
   it("guards every asset upload and background assignment", () => {
     for (const section of [
-      body("async function uploadMap", "async function uploadSelectedTokenImage"),
-      body("async function uploadSelectedTokenImage", "async function uploadAiAgentReferenceAsset"),
+      body("async function uploadMap", "async function uploadSelectedTokenImage", assets),
+      body("async function uploadSelectedTokenImage", "async function uploadAssetToLibrary", assets),
       body("async function uploadAiAgentReferenceAsset", "function clearAiAgentReferenceAsset"),
-      body("async function uploadAssetToLibrary", "async function retryAssetUpload"),
+      body("async function uploadAssetToLibrary", "async function retryAssetUpload", assets),
       body("async function uploadAudioTrack", "async function toggleAudioTrack", soundboardSource),
     ]) expect(section).toContain("idempotencyKey:");
-    expect(body("async function uploadMap", "async function uploadSelectedTokenImage")).toContain("uploadPreparedSceneMap({ scene: latestScene");
-    expect(body("async function uploadAssetToLibrary", "async function retryAssetUpload")).toContain("uploadPreparedSceneMap({ scene: currentSceneForMutation(backgroundScene)");
+    expect(body("async function uploadMap", "async function uploadSelectedTokenImage", assets)).toContain("uploadPreparedSceneMap({ scene: latestScene");
+    expect(body("async function uploadAssetToLibrary", "async function retryAssetUpload", assets)).toContain("uploadPreparedSceneMap({ scene: currentSceneForMutation(backgroundScene)");
     const preparationSource = readFileSync(resolve(__dirname, "scene-map-preparation.tsx"), "utf8");
     expect(preparationSource).toContain("expectedUpdatedAt: scene.updatedAt");
     expect(preparationSource).toContain("idempotencyKey: input.idempotencyKey");
@@ -36,8 +37,8 @@ describe("guarded tabletop mutation callers", () => {
 
   it("guards asset metadata, lifecycle, fog presets, macros, and audio", () => {
     for (const section of [
-      body("async function updateAssetMetadata", "async function setSceneBackgroundFromAsset"),
-      body("async function updateAssetLifecycle", "async function createAssetDeliveryUrl"),
+      body("async function updateAssetMetadata", "async function setSceneBackgroundFromAsset", assets),
+      body("async function updateAssetLifecycle", "async function createAssetDeliveryUrl", assets),
       body("async function saveFogPreset", "async function applyFogPreset", sceneToolsSource),
       body("async function deleteFogPreset", "function renderFogPanel", sceneToolsSource),
       body("async function createAudioTrack", "async function uploadAudioTrack", soundboardSource),
@@ -46,8 +47,8 @@ describe("guarded tabletop mutation callers", () => {
       body("async function saveCurrentDiceFormula", "async function sendRoll", macroSource),
       body("async function sendRoll", "function show", macroSource),
     ]) expect(section).toContain("idempotencyKey:");
-    expect(body("async function updateAssetMetadata", "async function setSceneBackgroundFromAsset")).toContain("expectedUpdatedAt: latest.updatedAt");
-    expect(body("async function updateAssetLifecycle", "async function createAssetDeliveryUrl")).toContain("expectedUpdatedAt: latest.updatedAt");
+    expect(body("async function updateAssetMetadata", "async function setSceneBackgroundFromAsset", assets)).toContain("expectedUpdatedAt: latest.updatedAt");
+    expect(body("async function updateAssetLifecycle", "async function createAssetDeliveryUrl", assets)).toContain("expectedUpdatedAt: latest.updatedAt");
     expect(body("async function deleteFogPreset", "function renderFogPanel", sceneToolsSource)).toContain("?expectedUpdatedAt=");
     expect(body("async function toggleAudioTrack", "async function deleteAudioTrack", soundboardSource)).toContain("expectedUpdatedAt: latest.updatedAt");
     expect(body("async function deleteAudioTrack", "audioSoundboardOpen, setAudioSoundboardOpen", soundboardSource)).toContain("?expectedUpdatedAt=");

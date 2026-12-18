@@ -38,8 +38,11 @@ describe("workspace-bound async operations", () => {
     expect(appSource).toContain("clearAdminState();");
     expect(workspaceAdminSource).toContain('setAdminStatus("Admin idle");');
     expect(workspaceAdminSource).toContain("setAdminSnapshot(undefined);");
-    expect(appSource).toContain("setFailedAssetUpload(undefined);");
-    expect(appSource).toContain('setAssetStatus("No asset action this session");');
+    expect(appSource).toContain("tableAssets.reset();");
+    const assets = readFileSync(resolve(__dirname, "use-table-assets.ts"), "utf8");
+    const reset = assets.slice(assets.indexOf("function reset()"), assets.indexOf("async function uploadMap"));
+    expect(reset).toContain("setFailedAssetUpload(undefined);");
+    expect(reset).toContain('setAssetStatus("No asset action this session");');
     const clearTransientState = vi.fn();
     const closeAudioSoundboard = vi.fn();
     closeWorkspaceDialogState(clearTransientState, closeAudioSoundboard);
