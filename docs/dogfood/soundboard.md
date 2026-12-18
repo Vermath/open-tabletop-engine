@@ -51,7 +51,9 @@ Choose **Tracks**, select the kind and upload an audio file you have permission 
 
 Under **Playlists**, choose **New playlist**, give the list a name and add tracks in order. Use the arrows to reorder them. Save, then choose **Play next** when the action calls for a change. Each step replaces its own layer, so a new song can leave the rain running. The next position advances after a successful command and wraps at the end. Playback never advances automatically. Editing the order starts the list again.
 
-Close **Soundboard** or reload to pause an edit. Reopen **Cues** or **Playlists** with the same seat to resume on this device. **Back** discards unfinished changes and a successful save clears the draft. If another tab changed or removed the original, save your edits as a copy. Drafts keep the private name, track references, levels, scene and weather choices or playlist order. Files, source links, private previews and playback commands stay out of drafts.
+Choose **Back** to play something from your library while preparing a cue or playlist. Use **Resume cue draft** or **Resume playlist draft** to return to the editor. Each tab has room for one draft at a time. To start another, save the current draft or choose **Discard draft**.
+
+If the edit has saved on this device, you can close **Soundboard** or reload and return with the same seat. When a save succeeds but the browser keeps the draft, **Retry clearing draft** removes only that copy. If another tab changed or removed the original, save your edits as a copy. Drafts keep the private name, track references, levels, scene and weather choices or playlist order. Files, source links, private previews and playback commands stay out of drafts.
 
 Saved cues, playlists and the next position live in this browser for this account and campaign. Browser storage is shared by anyone with access to this browser profile. These settings are outside campaign backups. Save a scene mix to carry a sound selection across devices.
 

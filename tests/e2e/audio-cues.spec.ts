@@ -4,7 +4,7 @@ import { button, capture, clean, cueResponse, matchesCue, observePlayback, playb
 import { blockNextDraftRemoval } from "./device-drafts.js";
 import { expectEmberTable, tableSeat } from "./table-seats.js";
 
-test("the soundboard keeps a draft on failed Back and retries cleanup without repeating a cue change", async ({ page }) => {
+test("the soundboard keeps a draft during playback browsing and retries cleanup without repeating a cue change", async ({ page }) => {
   test.setTimeout(60_000);
   await tableSeat(page, "gm");
   const panel = page.getByRole("complementary", { name: "Soundboard" });
@@ -17,12 +17,24 @@ test("the soundboard keeps a draft on failed Back and retries cleanup without re
   await button(page, "Soundboard").click();
   await button(panel, "Edit Fireside").click();
   await name.fill("Unfinished music");
-  await blockNextDraftRemoval(page, "audio-cue");
+  const original = await stored();
   await button(panel, "Back to cues").click();
+  await expect(button(panel, "Play cue Fireside")).toBeVisible();
+  await expect(button(panel, "Play cue Fireside")).toContainText("Fireside");
+  await expect(button(panel, "Edit Fireside")).toHaveCount(0);
+  await expect(button(panel, "New cue")).toHaveCount(0);
+  expect(await stored()).toBe(original);
+  await button(panel, "Resume cue draft").click();
+  await expect(name).toHaveValue("Unfinished music");
+  await blockNextDraftRemoval(page, "audio-cue");
+  await button(panel, "Discard draft").click();
   await expect(name).toHaveValue("Unfinished music");
   await expect(panel).toContainText("Couldn’t remove the draft from this device");
   expect(await stored()).toContain("Unfinished music");
   await button(panel, "Back to cues").click();
+  await button(panel, "Resume cue draft").click();
+  await expect(name).toHaveValue("Unfinished music");
+  await button(panel, "Discard draft").click();
   await expect(name).toHaveCount(0);
   expect(await stored()).toBeUndefined();
 

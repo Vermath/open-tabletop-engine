@@ -122,18 +122,52 @@ describe("private sound edits", () => {
     failed.mockRestore();
   });
 
-  it("keeps cue edits after a blocked Back and discards only after retry", () => {
+  it("lets the GM browse while retaining a private playlist and resumes the same edit", () => {
+    const items = browser();
+    const scope = localDraftKeyForSeat("audio-playlist", seat)!;
+    writeLocalDraft(scope, { value: list });
+    const original = items.get(scope);
+    steps(scope, playlistInput,
+      (editor) => editor.back(),
+      (editor) => {
+        expect(editor.value).toBeUndefined();
+        expect(editor.discard).toBeUndefined();
+        expect(items.get(scope)).toBe(original);
+        editor.resume!();
+      },
+      (editor) => {
+        expect(editor.value).toEqual(list);
+        expect(items.get(scope)).toBe(original);
+        editor.discard!();
+      },
+      (editor) => {
+        expect(editor.value).toBeUndefined();
+        expect(items.has(scope)).toBe(false);
+      },
+    );
+  });
+
+  it("keeps cue edits after a blocked discard and clears them only after retry", () => {
     const items = browser();
     writeLocalDraft(editKey, { value: cue });
     const original = items.get(editKey);
     vi.spyOn(localStorage, "removeItem").mockImplementationOnce(() => { throw new Error("blocked"); });
     steps(editKey, cueInput,
-      (editor) => editor.close(),
+      (editor) => editor.discard!(),
       (editor) => {
         expect(editor.status).toBe("failed");
         expect(editor.value).toEqual(cue);
         expect(items.get(editKey)).toEqual(original);
-        editor.close();
+        editor.back();
+      },
+      (editor) => {
+        expect(editor.value).toBeUndefined();
+        expect(items.get(editKey)).toEqual(original);
+        editor.resume!();
+      },
+      (editor) => {
+        expect(editor.value).toEqual(cue);
+        editor.discard!();
       },
       (editor) => {
         expect(editor.value).toBeUndefined();

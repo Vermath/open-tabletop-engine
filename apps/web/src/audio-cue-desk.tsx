@@ -41,7 +41,7 @@ function RemoveLocal({ kind, remove }: { kind: string; remove(): void }) {
   </div> : <button type="button" className="ghost-button small" onClick={() => setConfirm(true)}><Trash2 size={14} /> Delete {kind}</button>;
 }
 
-function CueActions({ controller, cue, edit }: { controller: Props; cue: TableCue; edit?(): void }) {
+function CueActions({ controller, cue, inEditor, edit }: { controller: Props; cue: TableCue; inEditor?: boolean; edit?(): void }) {
   const { tracks, scenes, canActivate, busy, quiet, play, preview } = controller;
   const { parts, layers, destination, scene, issue } = cueDetails(cue, tracks, scenes);
   const map = layers.some((layer) => "sound" in layer && layer.sound === "map");
@@ -54,7 +54,7 @@ function CueActions({ controller, cue, edit }: { controller: Props; cue: TableCu
       <button className="audio-cue-go" type="button" disabled={busy || Boolean(warning)} aria-label={"Play cue " + name}
         title="Play for everyone at the table" onClick={() => play(audioCommand(tracks, { mode: "mix", layers, scene }))}>
         <span className="audio-cue-art"><Icon size={19} /><Play size={11} /></span>
-        <span><strong>{edit ? name : "Play for table"}</strong><small>{parts.length ? parts.join(" · ") : "Stop all audio"}</small>
+        <span><strong>{inEditor ? "Play for table" : name}</strong><small>{parts.length ? parts.join(" · ") : "Stop all audio"}</small>
           {(destination || cue.weather !== undefined) && <em>
             {[destination && "Activate " + destination.name, cue.weather !== undefined && weatherLabel(cue.weather)].filter(Boolean).join(" · ")}
           </em>}
@@ -73,14 +73,14 @@ function CueActions({ controller, cue, edit }: { controller: Props; cue: TableCu
 function CueEditor({ controller, editor, cue, save, remove }: {
   controller: Props; editor: AudioEdit<TableCue>; cue: TableCue; save(value: TableCue): void; remove(): void;
 }) {
-  const { update: setCue, close: cancel } = editor;
+  const { update: setCue } = editor;
   const { scenes, tracks, canActivate } = controller;
   const active = scenes.find((scene) => scene.active);
   const next = { ...cue, id: editor.changed ? "draft" : cue.id || "draft", name: cue.name.trim() };
   const ready = isCue(next) && !cueDetails(cue, tracks, scenes).issue;
   return <div className="audio-editor">
     <div className="audio-row">
-      <button type="button" className="icon-button" aria-label="Back to cues" title="Discard unfinished edits and go back" onClick={cancel}><ArrowLeft size={16} /></button>
+      <button type="button" className="icon-button" aria-label="Back to cues" title="Browse cues and keep this draft" onClick={editor.back}><ArrowLeft size={16} /></button>
       <input aria-label="Cue name" placeholder="Private cue name" maxLength={60} value={cue.name} onChange={(event) => setCue({ ...cue, name: event.target.value })} />
     </div>
     {audioKinds.map((kind) => {
@@ -140,10 +140,11 @@ function CueEditor({ controller, editor, cue, save, remove }: {
       <button type="button" className="primary-button small" disabled={!ready || editor.full} onClick={() => save(next)}>
         {editor.changed ? "Save cue as copy" : "Save cue"}
       </button>
+      {editor.discard && <button type="button" className="ghost-button small" onClick={editor.discard}>Discard draft</button>}
       {cue.id && !editor.changed && <RemoveLocal kind="cue" remove={remove} />}
     </div>
-    <small>Back discards unfinished edits. Playing a cue replaces the table mix and applies any scene or weather changes.</small>
-    <CueActions controller={controller} cue={cue} />
+    <small>Playing a cue replaces the table mix and applies any scene or weather changes.</small>
+    <CueActions controller={controller} cue={cue} inEditor />
   </div>;
 }
 
@@ -153,6 +154,13 @@ function EditNotice({ editor }: { editor: Pick<AudioEdit<TableCue>, "changed" | 
       editor.changed && <small role="alert">The original changed on this device. Save a copy to keep your edits.</small>}
     {editor.notice}
   </>;
+}
+
+function ResumeDraft({ kind, editor }: { kind: "cue" | "playlist"; editor: Pick<AudioEdit<TableCue>, "notice" | "resume"> }) {
+  return <div className="audio-row">
+    <button type="button" className="primary-button small" onClick={editor.resume}>Resume {kind} draft</button>
+    {editor.notice}
+  </div>;
 }
 
 function CleanupNotice({ kind, cleanup }: { kind: "Cue" | "Playlist"; cleanup: AudioEdit<TableCue>["cleanup"] }) {
@@ -168,7 +176,7 @@ function CleanupNotice({ kind, cleanup }: { kind: "Cue" | "Playlist"; cleanup: A
 function PlaylistEditor({ editor, list, tracks, save, remove }: {
   editor: AudioEdit<Playlist>; list: Playlist; tracks: AudioTrack[]; save(value: Playlist): void; remove(): void;
 }) {
-  const { update: setList, close: cancel } = editor;
+  const { update: setList } = editor;
   const choices = files(tracks);
   const [adding, setAdding] = useState("");
   const { trackIds } = list;
@@ -183,7 +191,7 @@ function PlaylistEditor({ editor, list, tracks, save, remove }: {
   const next = { ...list, id: editor.changed ? "draft" : list.id || "draft", name: list.name.trim() };
   return <div className="audio-editor">
     <div className="audio-row">
-      <button type="button" className="icon-button" aria-label="Back to playlists" title="Discard unfinished edits and go back" onClick={cancel}><ArrowLeft size={16} /></button>
+      <button type="button" className="icon-button" aria-label="Back to playlists" title="Browse playlists and keep this draft" onClick={editor.back}><ArrowLeft size={16} /></button>
       <input aria-label="Playlist name" placeholder="Private playlist name" maxLength={60} value={list.name} onChange={(event) => setList({ ...list, name: event.target.value })} />
     </div>
     <div className="audio-row">
@@ -209,9 +217,10 @@ function PlaylistEditor({ editor, list, tracks, save, remove }: {
       <button type="button" className="primary-button small" disabled={!available || !isPlaylist(next) || editor.full} onClick={() => save(next)}>
         {editor.changed ? "Save playlist as copy" : "Save playlist"}
       </button>
+      {editor.discard && <button type="button" className="ghost-button small" onClick={editor.discard}>Discard draft</button>}
       {list.id && !editor.changed && <RemoveLocal kind="playlist" remove={remove} />}
     </div>
-    <small>Back discards unfinished edits. Changing the order puts the first track up next.</small>
+    <small>Changing the order puts the first track up next.</small>
   </div>;
 }
 
@@ -261,7 +270,7 @@ export default function AudioCueDesk(props: Props) {
   const atLimit = desk.cues.length >= maxLocalCues;
 
   function card(cue: TableCue, starter = false) {
-    return <CueActions key={cue.id} controller={props} cue={cue} edit={starter && atLimit ? undefined : () => {
+    return <CueActions key={cue.id} controller={props} cue={cue} edit={cueEditor.resume || (starter && atLimit) ? undefined : () => {
       setEditing(starter ? { ...cue, id: "" } : cue);
     }} />;
   }
@@ -283,7 +292,8 @@ export default function AudioCueDesk(props: Props) {
         save={(cue) => saveDesk({ ...desk, cues: storeRecord(desk.cues, cue) }, cueEditor)}
         remove={() => saveDesk({ ...desk, cues: desk.cues.filter((cue) => cue.id !== editing.id) }, cueEditor, "removed")} /> : <>
         <div className="audio-row audio-tools">
-          <button type="button" className="ghost-button small" disabled={atLimit} onClick={addCue}><Plus size={14} /> New cue</button>
+          {cueEditor.resume ? <ResumeDraft kind="cue" editor={cueEditor} /> :
+            <button type="button" className="ghost-button small" disabled={atLimit} onClick={addCue}><Plus size={14} /> New cue</button>}
           <label title="Also update the live scene’s weather when playing a starter cue"><input type="checkbox" checked={weather} onChange={(event) => setWeather(event.target.checked)} /> Match weather</label>
         </div>
         {desk.cues.length > 0 && <><h3>On this device</h3>{desk.cues.map((cue) => card(cue))}</>}
@@ -297,15 +307,17 @@ export default function AudioCueDesk(props: Props) {
       {ordering ? <PlaylistEditor editor={playlistEditor} list={ordering} tracks={props.tracks}
         save={(list) => saveDesk({ ...desk, playlists: storeRecord(desk.playlists, list) }, playlistEditor)}
         remove={() => saveDesk({ ...desk, playlists: desk.playlists.filter((list) => list.id !== ordering.id) }, playlistEditor, "removed")} /> : <>
-        <button type="button" className="ghost-button small" disabled={props.busy || !files(props.tracks).length || desk.playlists.length >= maxPlaylists}
-          onClick={() => setOrdering({ id: "", name: "", trackIds: [], next: 0 })}><Plus size={15} /> New playlist</button>
+        {playlistEditor.resume ? <ResumeDraft kind="playlist" editor={playlistEditor} /> :
+          <button type="button" className="ghost-button small" disabled={props.busy || !files(props.tracks).length || desk.playlists.length >= maxPlaylists}
+            onClick={() => setOrdering({ id: "", name: "", trackIds: [], next: 0 })}><Plus size={15} /> New playlist</button>}
         <small>{files(props.tracks).length ? "Play next when the moment is right. Each step replaces only its own layer and the order repeats." : "Add files in Tracks to build a playlist."}</small>
         {desk.playlists.map((list) => {
           const current = props.tracks.find((track) => track.id === list.trackIds[list.next]);
           return <div key={list.id} className="audio-playlist">
             <div className="audio-row">
               <ListMusic size={17} /><strong>{list.name}</strong>
-              <button type="button" className="icon-button" disabled={props.busy} aria-label={"Edit " + list.name} onClick={() => setOrdering(list)}><Pencil size={15} /></button>
+              {!playlistEditor.resume && <button type="button" className="icon-button" disabled={props.busy}
+                aria-label={"Edit " + list.name} onClick={() => setOrdering(list)}><Pencil size={15} /></button>}
             </div>
             <span>Next · {list.next + 1} of {list.trackIds.length}</span>
             {current ? <button className="primary-button small" type="button" disabled={props.busy}
