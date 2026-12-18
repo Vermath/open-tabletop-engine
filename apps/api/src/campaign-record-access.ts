@@ -234,6 +234,16 @@ export function encounterPayloadForUser(store: StateStore, userId: string, encou
 
 type Audience = Pick<JournalEntry, "campaignId" | "visibility" | "visibleToUserIds" | "visibleToActorIds">;
 
+/** Older imports can carry IDs from a previous audience. Keep those out of
+ * current views without rewriting the source record or its history. */
+function activeAudience<T extends Audience>(record: T): T {
+  return {
+    ...record,
+    visibleToUserIds: record.visibility === "specific_players" ? record.visibleToUserIds : [],
+    visibleToActorIds: record.visibility === "specific_characters" ? record.visibleToActorIds : [],
+  };
+}
+
 /** Calculate before changing ownership or detaching references. Both seats
  * need a fresh projection, including the one that can no longer read it. */
 export function characterAudienceChange(store: StateStore, actor: Actor, nextOwner?: string) {
@@ -263,7 +273,7 @@ export function canReadHandout(store: StateStore, userId: string, rawHandout: Ha
 
 /** Other seats' opens are private to handout managers. Use after the audience check. */
 export function handoutPayloadForUser(store: StateStore, userId: string, entry: Handout) {
-  const handout = normalizeHandout(entry);
+  const handout = activeAudience(normalizeHandout(entry));
   if (handout.readByUserIds.length) {
     const report = canCampaign(store, userId, entry.campaignId, "handout.update");
     handout.readByUserIds = handout.readByUserIds.filter((reader) =>
@@ -303,7 +313,7 @@ export function journalLinkTargetVisibleToUser(store: StateStore, userId: string
 }
 
 export function journalPayloadForUser(store: StateStore, userId: string, rawJournal: JournalEntry): JournalEntry {
-  const journal = normalizeJournalEntry(rawJournal);
+  const journal = activeAudience(normalizeJournalEntry(rawJournal));
   const parentVisible = !journal.parentId || store.state.journals.some((parent) => parent.id === journal.parentId && parent.campaignId === journal.campaignId && canReadJournalEntry(store, userId, parent));
   const canReviewCanon = canCampaign(store, userId, journal.campaignId, "campaign.update");
   return { ...journal, parentId: parentVisible ? journal.parentId : undefined, links: (journal.links ?? []).filter((link) => journalLinkTargetVisibleToUser(store, userId, journal.campaignId, link.targetType, link.targetId)), revisions: undefined, canonReviewedBy: canReviewCanon ? journal.canonReviewedBy : undefined, canonReviewedAt: canReviewCanon ? journal.canonReviewedAt : undefined, canonReviewNote: canReviewCanon ? journal.canonReviewNote : undefined };

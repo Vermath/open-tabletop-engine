@@ -75,7 +75,15 @@ export function useLoreDraft<T extends Audience>(options: LoreOptions<T>) {
     touched: !!local,
     showEditor: !!prior || !!local,
     notice,
-    update: (edit: (current: T) => T) => { if (!busy) setLocal((current) => edit(current ?? initial)); },
+    update(edit: (current: T) => T) {
+      if (busy) return;
+      setLocal((current) => {
+        const before = current ?? initial;
+        const next = edit(before);
+        // Switching audience requires an explicit selection, including on a restored draft.
+        return next.visibility === before.visibility ? next : { ...next, visibleToUserIds: [], visibleToActorIds: [] };
+      });
+    },
     reset: () => device.reset(undefined),
   };
 }

@@ -1,5 +1,5 @@
 import { WorkspaceLinkButton } from "./workspace-link.js";
-import { handoutAudience, mergeHandoutReadReceipt, upsertHandoutItem, type HandoutLibraryItem, type HandoutLibraryUpdate } from "./handout-library-state.js";
+import { handoutAudience, handoutPresentationImages, mergeHandoutReadReceipt, upsertHandoutItem, type HandoutLibraryItem, type HandoutLibraryUpdate } from "./handout-library-state.js";
 export { mergeHandoutReadReceipt, upsertHandoutItem, type HandoutLibraryItem, type HandoutLibraryUpdate } from "./handout-library-state.js";
 import { HandoutAssetGallery } from "./handout-asset-gallery.js";
 export { HandoutAssetGallery } from "./handout-asset-gallery.js";
@@ -332,8 +332,13 @@ export function HandoutLibraryPanel(props: {
               onCancel={() => { setCreating(false); setSelectedId(""); setDeleteArmed(false); }}
             />
 
-            {selected && props.canPresent && <PresentToPlayers key={`present:${selected.id}`} campaignId={props.campaignId} members={props.members}
-              target={{ targetType: "handout", targetId: selected.id, expectedUpdatedAt: selected.updatedAt }} />}
+            {selected && props.canPresent && <PresentToPlayers campaignId={props.campaignId} members={props.members}
+              target={{ targetType: "handout", targetId: selected.id, expectedUpdatedAt: selected.updatedAt }}
+              savedPreview={<details className="handout-preview">
+                <summary>Review saved handout · {selected.title}</summary>
+                <MarkdownDocument source={selected.body} label="Saved handout for presentation" />
+                <HandoutAssetGallery assets={handoutPresentationImages(selected, props.assets)} />
+              </details>} />}
             {selected && props.canDelete && (
               <div className="handout-danger-row">
                 {deleteArmed ? (
@@ -390,8 +395,8 @@ export function handoutDraftFromItem(item?: HandoutLibraryItem): HandoutDraft {
     title: item?.title ?? "",
     body: item?.body ?? "",
     visibility: item?.visibility ?? "public",
-    visibleToUserIds: item?.visibleToUserIds ?? [],
-    visibleToActorIds: item?.visibleToActorIds ?? [],
+    visibleToUserIds: item?.visibility === "specific_players" ? item.visibleToUserIds : [],
+    visibleToActorIds: item?.visibility === "specific_characters" ? item.visibleToActorIds : [],
     assetIds: item?.assetIds ?? [],
     tags: item?.tags.join(", ") ?? ""
   };

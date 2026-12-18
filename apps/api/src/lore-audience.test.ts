@@ -55,9 +55,16 @@ function expectAnonymousRefresh(event: EngineEvent, id: string) {
 }
 
 it("keeps opens specific to the reader and current edition, including during retries and audience edits", async () => {
-  const { create, get, patch, events, app, store, close } = await harness();
+  const { create, get, patch, events, app, store, headers, close } = await harness();
   try {
-    const { id, url, updatedAt } = await create("handouts", { visibility: "public", readByUserIds: [player] });
+    const spoofed = await app.inject({
+      method: "POST", url: campaign + "/handouts", headers: headers(),
+      payload: { title: "Pretend read", body: "Test", visibility: "public", readByUserIds: [player],
+        expectedUpdatedAt: store.state.campaigns.find(({ id }) => id === "camp_demo")!.updatedAt }
+    });
+    expect(spoofed.statusCode).toBe(400);
+    expect(store.state.handouts.some((item) => item.title === "Pretend read")).toBe(false);
+    const { id, url, updatedAt } = await create("handouts", { visibility: "public" });
     const opens = () => store.state.handouts.find((entry) => entry.id === id)?.readByUserIds;
     const acknowledge = (user: string, expectedUpdatedAt: string, extra?: object) => app.inject({
       method: "POST", url: url + "/read", headers: { "x-user-id": user, "idempotency-key": "repeat-read" },
@@ -74,9 +81,11 @@ it("keeps opens specific to the reader and current edition, including during ret
     expect((await acknowledge(player, updatedAt)).json().readByUserIds).toEqual([player]);
     expect((await acknowledge(player, updatedAt)).json().readByUserIds).toEqual([player]);
     expect(opens()).toEqual([gm, player]);
-    const filed = await patch(url, updatedAt, { tags: ["letter"], readByUserIds: [] });
+    await patch(url, updatedAt, { tags: ["letter"], readByUserIds: [] }, 400);
+    const filed = await patch(url, updatedAt, { tags: ["letter"] });
     expect(filed.readByUserIds).toEqual([gm, player]);
-    const revised = await patch(url, filed.updatedAt, { title: "Letter 2", readByUserIds: [gm, player] });
+    await patch(url, filed.updatedAt, { title: "Letter 2", readByUserIds: [gm, player] }, 400);
+    const revised = await patch(url, filed.updatedAt, { title: "Letter 2" });
     expect(opens()).toEqual([]);
     expect((await acknowledge(player, filed.updatedAt)).statusCode).toBe(409);
     expect(opens()).toEqual([]);

@@ -61,6 +61,10 @@ Opening a row in **Handouts** records an open for that edition. Following a link
 
 Editors see **Player opens** for the saved handout’s active player audience. Expand it to see who opened this edition. An open does not establish that someone read the text. The server keeps each account's progress across devices. Changing the title, text or attachments starts a fresh edition. Changing tags or moving the same handout between worlds keeps existing progress. Other players see only their own receipt.
 
+For a brief reveal, choose **Show to players**, then **Review saved handout**. Check the saved text and uploaded images, select recipients and choose **Show selected players**. The five-minute presentation leaves device drafts and the saved audience alone. An updated handout closes the recipient list. Reopen it to review the new edition. A presentation does not mark the handout read.
+
+Switching a journal or handout between audiences clears previous selections. Choose players or characters again before saving to a limited audience.
+
 ## Preparing a world
 
 In **Prep → Worlds**, an atlas name and description become visible to everyone with atlas access when you save. For private material, choose **Add graph record** and keep **GM only** selected. **Connect records** can link a person, place, faction or quest. Players see a shared connection and its notes only when both endpoints are public.

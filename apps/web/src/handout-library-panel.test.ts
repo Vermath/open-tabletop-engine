@@ -3,10 +3,10 @@ import { resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { clearHandoutDraftAfterConfirmedSave, HandoutEditor, handoutPayload, mergeHandoutReadReceipt, storedHandoutDraft, upsertHandoutItem, type HandoutDraft, type HandoutLibraryItem } from "./handout-library-panel.js";
-import { isPresentation, presentationSeatAccess, PresentToPlayers } from "./presentation.js";
+import { clearHandoutDraftAfterConfirmedSave, HandoutEditor, handoutDraftFromItem, handoutPayload, mergeHandoutReadReceipt, storedHandoutDraft, upsertHandoutItem, type HandoutDraft, type HandoutLibraryItem } from "./handout-library-panel.js";
+import { isPresentation, presentationRecipients, presentationSeatAccess, PresentToPlayers } from "./presentation.js";
 import type { CampaignMemberInfo, Snapshot } from "./api.js";
-import { handoutAudience, handoutEventUpdate, handoutsForSeat, updateHandoutsForSeat } from "./handout-library-state.js";
+import { handoutAudience, handoutEventUpdate, handoutPresentationImages, handoutsForSeat, updateHandoutsForSeat } from "./handout-library-state.js";
 import { removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
 
@@ -22,6 +22,26 @@ it("offers only active player seats as presentation recipients", () => {
   expect(markup).toContain("Current Player");
   expect(markup).not.toContain("Disabled Player");
   expect(markup.match(/type="checkbox"/g)).toHaveLength(1);
+  const player = seat("Aster", "player", true);
+  const members = [player, { ...player, userId: "wrong" }, { ...player, campaignId: "another-table" }];
+  const recipients = presentationRecipients("camp", members);
+  expect(recipients).toHaveLength(1);
+  for (const changed of [{ ...player, id: "new" }, { ...player, updatedAt: "2026-11-19T00:00:00Z" }]) {
+    expect(presentationRecipients("camp", [changed])[0]?.key).not.toBe(recipients[0]?.key);
+  }
+});
+
+it("previews only the saved edition's available uploaded images and ignores inactive legacy audiences", () => {
+  const entry = handout("letter", { visibility: "public", visibleToUserIds: ["former"], visibleToActorIds: ["old"], assetIds: ["map"] });
+  const image = { campaignId: entry.campaignId, id: "map", storage: { provider: "local" as const, key: "map.png" },
+    name: "Map", url: "/api/v1/assets/map/blob", mimeType: "image/png", sizeBytes: 512,
+    createdAt: entry.createdAt, updatedAt: entry.updatedAt };
+  const assets: Parameters<typeof handoutPresentationImages>[1] = [image, { ...image, storage: undefined }, { ...image, campaignId: "elsewhere" }, { ...image, id: "off" },
+    { ...image, mimeType: "image/svg+xml" }, { ...image, lifecycle: { status: "deleted" } },
+    { ...image, lifecycle: { status: "active", expiresAt: "2025-01-01T00:00:00Z" } }];
+  expect(handoutPresentationImages(entry, assets, Date.parse("2026-01-01T00:00:00Z"))).toEqual([image]);
+  expect(handoutDraftFromItem(entry)).toMatchObject({ visibleToUserIds: [], visibleToActorIds: [] });
+  expect(handoutDraftFromItem({ ...entry, visibility: "specific_players" })).toMatchObject({ visibleToUserIds: ["former"], visibleToActorIds: [] });
 });
 
 it("holds presentations until membership for the current campaign, account and session resolves", () => {

@@ -1,4 +1,4 @@
-import type { Actor, Handout } from "@open-tabletop/core";
+import type { Actor, Handout, MapAsset } from "@open-tabletop/core";
 import type { CampaignMemberInfo, Snapshot } from "./api.js";
 import { activeTableSeat } from "./table-seat.js";
 
@@ -74,4 +74,11 @@ export function handoutEventUpdate(items: HandoutLibraryItem[], type: string, pa
 export function handoutAudience(item: HandoutLibraryItem, members: CampaignMemberInfo[], actors: Actor[]) {
   const players = members.filter((member) => member.role === "player" && hasLibraryAccess(member) && inAudience(item, member, actors));
   return { count: players.length, opened: players.filter((member) => item.readByUserIds.includes(member.userId)) };
+}
+
+/** Mirror the upload and media requirements for the saved presentation preview. */
+export function handoutPresentationImages(item: HandoutLibraryItem, assets: MapAsset[], now = Date.now()) {
+  return assets.filter((asset) => asset.campaignId === item.campaignId && item.assetIds.includes(asset.id)
+    && asset.storage && /^image\/(png|jpeg|gif|webp|avif)$/i.test(asset.mimeType)
+    && asset.lifecycle?.status !== "deleted" && (!asset.lifecycle?.expiresAt || Date.parse(asset.lifecycle.expiresAt) > now));
 }

@@ -78,8 +78,21 @@ test("a player opens a private handout from Catch up, confirms its edition and l
       await player.screenshot({ path: info.outputPath("handout-phone.png"), animations: "disabled" });
     }
 
+    const present = manager.getByText("Show to players", { exact: true });
+    const recipients = manager.getByRole("group", { name: "Recipients" });
+    const recipient = recipients.getByRole("checkbox", { name: "Demo Player" });
+    await present.click();
+    await recipient.check();
+    await expect(manager.getByRole("button", { name: "Show selected players" })).toBeEnabled();
     await update({ body: "Find the east pier" });
     await expect(manager).toContainText("Player opens · 0 of 1");
+    await expect(recipients).toBeHidden();
+    await present.click();
+    await expect(recipient).not.toBeChecked();
+    await expect(manager.getByRole("button", { name: "Show selected players" })).toBeDisabled();
+    await manager.getByText("Review saved handout · " + title, { exact: true }).click();
+    await expect(manager.getByLabel("Saved handout for presentation")).toContainText("Find the east pier");
+    await present.click();
     await expect(library).toContainText("Find the east pier");
     await expect(library.getByRole("button", { name: "Mark as read" })).toBeVisible();
     await library.getByRole("button").filter({ hasText: title }).click();
