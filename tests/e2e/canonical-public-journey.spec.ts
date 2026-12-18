@@ -7,7 +7,7 @@ import { applyReviewedTypedDamageToHp } from "./reviewed-typed-damage.js";
 
 const apiPort = Number(process.env.OTTE_E2E_CANONICAL_API_PORT ?? 4120);
 const apiBaseUrl = `http://127.0.0.1:${apiPort}`;
-const apiControlBaseUrl = `http://127.0.0.1:${apiPort + 1000}`;
+const apiControlBaseUrl = `http://127.0.0.1:${process.env.OTTE_E2E_API_CONTROL_PORT ?? apiPort + 1000}`;
 
 function observeFirstPartyUrls(page: Page, urls: string[]): void {
   const record = (url: string) => {

@@ -25,7 +25,6 @@ export default defineConfig({
     trace: "on",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
-    viewport: { width: 1600, height: 1000 },
   },
   webServer: [
     {
@@ -55,7 +54,7 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1600, height: 1000 } },
     },
   ],
 });
