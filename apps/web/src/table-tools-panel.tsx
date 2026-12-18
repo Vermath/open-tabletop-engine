@@ -7,7 +7,7 @@ import { useTableAction } from "./table-tools-action.js";
 import { PollPanel, ReadyCheckPanel } from "./table-tools-questions.js";
 import { TableClocksPanel, TableTimerPanel } from "./table-tools-time.js";
 import { countdownMs, serverTime, tableToolsStatus, type ReceivedTableTools, type TableToolsStatus, type TableToolsTab } from "./table-tools-state.js";
-import { TableRuleAlert } from "./table-rules-alert.js";
+import { useRuleAlert } from "./table-rules-alert.js";
 import type { TableRuleContext } from "./table-rules-state.js";
 import { TableDatesPanel } from "./table-schedule-panel.js";
 import "./table-tools.css";
@@ -79,6 +79,7 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
   const playerId = players.find((player) => player.id === currentUserId)?.id;
   const now = serverTime(tools);
   const paused = tools.pauseRequestedAt;
+  const ruleAlert = useRuleAlert(rules?.board, !!paused || (open && tab === "rules"), () => { setTab("rules"); setOpen(true); });
   const waiting = rules?.board.pending.length;
   const status: TableToolsStatus = !paused && waiting
     ? { tab: "rules", tone: "prompt", text: "Review " + waiting, description: "Table rules awaiting GM review · " + waiting }
@@ -133,7 +134,7 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
       {status.text && <span>{status.text}</span>}
     </button>
     <span className="sr-only" id={id + "-status"} role={paused ? "alert" : "status"}>{status.description}</span>
-    {rules && <TableRuleAlert board={rules.board} muted={open || !!paused} open={() => { setTab("rules"); setOpen(true); }} />}
+    {!open && ruleAlert && createPortal(ruleAlert, document.body)}
     {open && createPortal(<dialog className="table-tools-dialog" aria-label="Table tools" aria-modal="true" ref={dialog}
       data-rules={tab === "rules" || undefined}
       onCancel={() => setOpen(false)} onKeyDown={(event) => event.stopPropagation()}>
@@ -154,6 +155,7 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
           </button>;
         })}
       </div>
+      {ruleAlert}
       {(safety.error || operation.error) && <div className="table-tools-error" role="alert">
         <span>{safety.error || operation.error}</span>
         <button className="icon-button" type="button" aria-label="Dismiss error" onClick={safety.error ? safety.dismiss : operation.dismiss}>

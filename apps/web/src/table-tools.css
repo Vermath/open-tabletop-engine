@@ -56,8 +56,16 @@
   text-align: left;
 }
 .table-rule-alert > button:first-child:hover { background: var(--accent-soft); }
-.table-rule-alert [role="status"] > * { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.table-rule-alert [role="status"] > span { margin-top: 3px; color: var(--paper); }
+.table-rule-alert > button > span > * { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.table-rule-alert > button > span > span { margin-top: 3px; color: var(--paper); }
+.table-tools-dialog > .table-rule-alert {
+  position: static;
+  flex: none;
+  width: auto;
+  margin: 8px var(--tool-pad) 0;
+  transform: none;
+  box-shadow: none;
+}
 
 .table-tools-dialog {
   --tool-pad: var(--space-5);
@@ -77,7 +85,7 @@
   overscroll-behavior: contain;
 }
 .table-tools-dialog[open] { display: flex; flex-direction: column; }
-.table-tools-dialog[data-rules] { width: min(40rem, calc(100vw - 24px)); height: min(46rem, calc(100dvh - 24px)); }
+.table-tools-dialog[data-rules] { width: min(40rem, calc(100vw - 24px)); height: min(49rem, calc(100dvh - 24px)); }
 .table-tools-dialog::backdrop { background: color-mix(in srgb, var(--color-black) 56%, transparent); }
 .table-tools-dialog :is(h2, h3, h4, p, ul, fieldset) { margin: 0; }
 .table-tools-dialog :is(h2, h3) { font: 620 var(--type-heading)/1.18 var(--font-display); }
