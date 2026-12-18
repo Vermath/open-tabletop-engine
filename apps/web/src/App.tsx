@@ -4533,6 +4533,7 @@ export function App() {
             <div className="map-play-surface">
               {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
               {selectedScene ? <LiveSceneCanvas
+                combatActive={Boolean(activeCombat)}
                 tableSignals={workspaceMode === "live" && !sceneWorkspaceHidden && liveMember?.permissions.includes("chat.read") ? tableSignals : undefined}
                 {...(!blankCanvasDemoOpen && !playerPreview.open && sceneLevelControls({ requests, refresh, selectScene, createScene, hasPermission, scenes: orderedScenes, currentSceneId: () => realtimeSelectionRef.current.sceneId }))}
                 onSaveForeground={hasPermission("campaign.update") && hasPermission("scene.update") && hasPermission("token.reveal") && !blankCanvasDemoOpen && !playerPreview.open

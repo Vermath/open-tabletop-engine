@@ -111,6 +111,49 @@ describe("board history and synchronization", () => {
     expect(remove).toHaveBeenCalledTimes(2);
   });
 
+  it("sends reviewed revisions, undoes the entire plan with the returned inverse, and checks redo again", async () => {
+    const { history, scene, tokens, snapshotRef } = tabletop();
+    const token = tokens[0]!;
+    const movedAt = "2026-07-17T12:05:00.000Z";
+    const undoneAt = "2026-07-17T12:07:00.000Z";
+    const position = { x: 100, y: 0 };
+    const movementPlan = { budget: 20, dash: false, cost: 10, via: [{ x: 75, y: 25 }],
+      route: [{ x: 25, y: 25 }, { x: 75, y: 25 }, { x: 125, y: 25 }] };
+    const review = { expectedSceneUpdatedAt: scene.updatedAt, movementPlan };
+    const undo = { expectedSceneUpdatedAt: scene.updatedAt, changes: [{ tokenId: token.id, x: 0, y: 0, expectedUpdatedAt: movedAt }] };
+    const redo = { expectedSceneUpdatedAt: scene.updatedAt, changes: [{ tokenId: token.id, ...position, expectedUpdatedAt: undoneAt }] };
+    const placed = { tokens: [{ ...token, ...position, updatedAt: movedAt }], undo, movedAt };
+    const post = vi.spyOn(api, "apiPost").mockResolvedValueOnce(placed)
+      .mockResolvedValueOnce({ tokens: [{ ...token, updatedAt: undoneAt }], movedAt: undoneAt, undo: redo })
+      .mockResolvedValueOnce(placed);
+    snapshotRef.current.tokens = [{ ...token, updatedAt: "2026-07-17T12:04:00.000Z" }];
+    const undoThis = await history.persistSceneCanvasTokenMove([{ token, position, review }]);
+    expect(post.mock.calls[0]?.[1]).toEqual({ ...review, changes: [{ tokenId: token.id, ...position, expectedUpdatedAt: timestamp }] });
+    await undoThis!();
+    expect(post.mock.calls[1]?.[1]).toEqual(undo);
+    expect(history.shortcuts(true)).toMatchObject({ undoCount: 0, redoCount: 1 });
+    await expect(undoThis!()).rejects.toThrow("last board change");
+    await history.redo();
+    expect(post.mock.calls[2]?.[1]).toEqual({ ...redo, movementPlan });
+    expect(history.shortcuts(true)).toMatchObject({ undoCount: 1, redoCount: 0 });
+  });
+
+  it("keeps an unconfirmed planned undo off the redo stack and refuses to undo a different action", async () => {
+    const { history, scene, tokens } = tabletop();
+    const token = tokens[0]!;
+    const position = { x: 50, y: 0 };
+    const review = { expectedSceneUpdatedAt: scene.updatedAt, movementPlan: { budget: 20, dash: false, cost: 5, via: [],
+      route: [{ x: 25, y: 25 }, { x: 75, y: 25 }] } };
+    const undo = { expectedSceneUpdatedAt: scene.updatedAt, changes: [{ tokenId: token.id, x: 0, y: 0, expectedUpdatedAt: timestamp }] };
+    const post = vi.spyOn(api, "apiPost").mockResolvedValueOnce({ tokens: [token], undo }).mockRejectedValueOnce(new Error("Map changed"));
+    const undoThis = await history.persistSceneCanvasTokenMove([{ token, position, review }]);
+    await expect(undoThis!()).rejects.toThrow("Map changed");
+    expect(history.shortcuts(true)).toMatchObject({ undoCount: 1, redoCount: 0 });
+    history.pushBoardHistoryAction({ kind: "tokens.create", tokens });
+    await expect(undoThis!()).rejects.toThrow("last board change");
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
   it("deduplicates placement replays and preserves undo when the placement server declines", async () => {
     const { history, changePlacement, scene } = tabletop();
     const action = { kind: "monster.place", sceneId: scene.id, placementId: "ambush" } as const;

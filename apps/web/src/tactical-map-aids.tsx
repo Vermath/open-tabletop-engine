@@ -1,4 +1,4 @@
-import { gridPathLength, isProjectedGrid } from "@open-tabletop/core";
+import { movementAdjacent, tokenCenter } from "@open-tabletop/core";
 import type { Combat, CoverLevel, Scene, SceneCoverOverride, ScenePathMeasurement, Token, VisionPoint } from "@open-tabletop/core";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
@@ -62,7 +62,7 @@ export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, comba
   const sourceToken = sceneTokens.find((token) => token.id === selectedSourceTokenId);
   const destination = latestRuler?.points.at(-1);
   const potentialOpportunityReactors = sourceToken && combat?.active
-    ? sceneTokens.filter((token) => token.id !== sourceToken.id && token.disposition !== "neutral" && sourceToken.disposition !== "neutral" && token.disposition !== sourceToken.disposition && tokenIsAdjacent(scene, sourceToken, token))
+    ? sceneTokens.filter((token) => token.id !== sourceToken.id && token.disposition !== "neutral" && sourceToken.disposition !== "neutral" && token.disposition !== sourceToken.disposition && movementAdjacent(scene, tokenCenter(sourceToken), token))
     : [];
   const busy = operationStatus?.kind === "pending";
 
@@ -211,7 +211,7 @@ export function TacticalMapAids({ scene, tokens, canManage, canMoveTokens, comba
       <div className="tactical-map-aids-body">
         <section aria-label="Path measurement assistance">
           <h3>Path assistance</h3>
-          <p>Measure difficult-terrain cost, review nearby enemy reactions, then commit the ruler endpoint as an explicit token move. Walls and collisions remain board rulings.</p>
+          <p>Review terrain and reactions, then commit the ruler endpoint as an explicit token move. Walls and collisions remain board rulings for ruler moves. Select a token and choose <strong>Plan move</strong> for routes around walls.</p>
           <label><span>Moving token</span><select aria-label="Token movement source" value={selectedSourceTokenId} disabled={busy} onChange={(event) => setSourceTokenId(event.target.value)}>{sceneTokens.map((token) => <option key={token.id} value={token.id}>{token.name}</option>)}</select></label>
           <button className="ghost-button small" type="button" disabled={!latestRuler || busy} onClick={measureLatestRuler}>
             Measure latest ruler
@@ -301,17 +301,4 @@ function tokenName(tokens: readonly Token[], tokenId: string): string {
 
 function newIdempotencyKey(): string {
   return globalThis.crypto.randomUUID();
-}
-
-function tokenIsAdjacent(scene: Scene, source: Token, candidate: Token): boolean {
-  if (scene.gridType === "gridless" || scene.gridSize <= 0) return false;
-  const sourceX = source.x + source.width / 2;
-  const sourceY = source.y + source.height / 2;
-  const candidateX = candidate.x + candidate.width / 2;
-  const candidateY = candidate.y + candidate.height / 2;
-  if (isProjectedGrid(scene.gridType)) {
-    return gridPathLength(scene, { x: sourceX, y: sourceY }, { x: candidateX, y: candidateY }) <= scene.gridSize * 1.5;
-  }
-  const gridDistance = Math.max(Math.abs(sourceX - candidateX), Math.abs(sourceY - candidateY)) / scene.gridSize;
-  return gridDistance <= 1.5;
 }

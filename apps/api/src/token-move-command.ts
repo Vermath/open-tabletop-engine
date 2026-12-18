@@ -4,7 +4,9 @@ import type {
   TokenMoveBatchEventPayload,
   TokenMoveBatchRequest,
   TokenMoveBatchResult,
+  TokenMovementPlan,
 } from "@open-tabletop/core";
+import { validateTokenMovementPlan, type MovementContext } from "./token-movement-plan.js";
 
 export type TokenMoveBatchCommandFailure =
   | { kind: "bad_request"; message: string }
@@ -31,6 +33,7 @@ export interface PreparedTokenMoveBatchCommand {
     updatedAt: string;
   }>;
   undo: TokenMoveBatchRequest;
+  checkedPlan?: Omit<TokenMovementPlan, "reviewedReactions">;
 }
 
 /**
@@ -43,6 +46,7 @@ export function prepareTokenMoveBatchCommand(input: {
   request: unknown;
   canReadToken: (token: Token) => boolean;
   canMoveToken: (token: Token) => boolean;
+  movementContext?: () => MovementContext;
   now?: () => number;
 }):
   | { ok: true; value: PreparedTokenMoveBatchCommand }
@@ -120,6 +124,14 @@ export function prepareTokenMoveBatchCommand(input: {
     changes.push({ token, x: rawChange.x, y: rawChange.y });
   }
 
+  let checkedPlan: PreparedTokenMoveBatchCommand["checkedPlan"];
+  if (request.movementPlan !== undefined) {
+    if (changes.length !== 1 || !input.movementContext) return badRequest("A movement plan must move one token on the current map.");
+    const review = validateTokenMovementPlan(input.scene, changes[0]!, request.movementPlan, input.movementContext);
+    if ("error" in review) return badRequest(review.error);
+    checkedPlan = review.checked;
+  }
+
   const movedAtMs = Math.max(
     (input.now ?? Date.now)(),
     ...changes.map(({ token }) => {
@@ -142,6 +154,7 @@ export function prepareTokenMoveBatchCommand(input: {
       movedAt,
       changes,
       beforePositions,
+      ...(checkedPlan ? { checkedPlan } : {}),
       undo: {
         expectedSceneUpdatedAt: input.scene.updatedAt,
         changes: beforePositions.map((position) => ({

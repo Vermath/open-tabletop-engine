@@ -3,6 +3,8 @@ export * from "./character-portability.js";
 export * from "./events.js";
 export * from "./compatibility.js";
 export * from "./ids.js";
+export * from "./movement-geometry.js";
+export * from "./movement-planner.js";
 export * from "./permissions.js";
 export * from "./proposals.js";
 export * from "./scene-atmosphere.js";

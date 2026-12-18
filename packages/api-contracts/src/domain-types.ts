@@ -904,11 +904,24 @@ export interface TokenMoveBatchEntry {
   expectedUpdatedAt: string;
 }
 
+/** Optional review for a single move. Route and stops are token centres in scene
+ * pixels. Cost and base budget are feet on a grid or pixels on a gridless map. */
+export interface TokenMovementPlan {
+  budget: number;
+  dash: boolean;
+  via: VisionPoint[];
+  route: VisionPoint[];
+  cost: number;
+  reviewedReactions?: ID[];
+}
+
 /** All entries are validated before any token is moved. */
 export interface TokenMoveBatchRequest {
   /** Reject the whole move if scene geometry or grid settings changed after preparation. */
   expectedSceneUpdatedAt: string;
   changes: TokenMoveBatchEntry[];
+  /** Rebuild the route against the caller's live map and sight before committing. */
+  movementPlan?: TokenMovementPlan;
 }
 
 export interface TokenMoveBatchResult {

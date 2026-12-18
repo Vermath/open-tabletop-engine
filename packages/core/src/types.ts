@@ -104,6 +104,7 @@ export type {
   TokenSense,
   Token,
   TokenMoveBatchEntry,
+  TokenMovementPlan,
   TokenMoveBatchRequest,
   TokenMoveBatchResult,
   TokenCondition,

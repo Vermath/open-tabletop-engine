@@ -22,6 +22,25 @@ export function measureScenePath(
   regions: readonly Pick<DifficultTerrainRegion, "points">[],
   options: ScenePathMeasurementOptions = {}
 ): ScenePathMeasurement {
+  const { normalDistance, difficultTerrainDistance } = scenePathDistances(points, regions, options);
+  return {
+    sceneId: options.sceneId ?? "",
+    points: points.map((point) => ({ ...point })),
+    normalDistance: roundedDistance(normalDistance),
+    difficultTerrainDistance: roundedDistance(difficultTerrainDistance),
+    totalDistance: roundedDistance(normalDistance + difficultTerrainDistance),
+    movementCostDistance: roundedDistance(normalDistance + difficultTerrainDistance * 2),
+    unit: options.gridSize && options.gridSize > 0 ? "feet" : "scene"
+  };
+}
+
+/** Keep full precision while accumulating movement. Rounding individual
+ * diagonal steps can incorrectly make an over-budget path affordable. */
+export function scenePathDistances(
+  points: readonly VisionPoint[],
+  regions: readonly Pick<DifficultTerrainRegion, "points">[],
+  options: ScenePathMeasurementOptions,
+) {
   let normalSceneDistance = 0;
   let difficultSceneDistance = 0;
 
@@ -30,6 +49,10 @@ export function measureScenePath(
     const end = points[index]!;
     const segmentLength = gridPathLength(options, start, end);
     if (!Number.isFinite(segmentLength) || segmentLength <= EPSILON) continue;
+    if (!regions.length) {
+      normalSceneDistance += segmentLength;
+      continue;
+    }
 
     const cuts = [0, 1];
     for (const region of regions) {
@@ -57,19 +80,7 @@ export function measureScenePath(
   const scale = options.gridSize && options.gridSize > 0
     ? (options.distancePerGrid ?? 5) / options.gridSize
     : 1;
-  const normalDistance = roundedDistance(normalSceneDistance * scale);
-  const difficultTerrainDistance = roundedDistance(difficultSceneDistance * scale);
-  const totalDistance = roundedDistance((normalSceneDistance + difficultSceneDistance) * scale);
-  const movementCostDistance = roundedDistance((normalSceneDistance + difficultSceneDistance * 2) * scale);
-  return {
-    sceneId: options.sceneId ?? "",
-    points: points.map((point) => ({ ...point })),
-    normalDistance,
-    difficultTerrainDistance,
-    totalDistance,
-    movementCostDistance,
-    unit: options.gridSize && options.gridSize > 0 ? "feet" : "scene"
-  };
+  return { normalDistance: normalSceneDistance * scale, difficultTerrainDistance: difficultSceneDistance * scale };
 }
 
 function pointAlongSegment(start: VisionPoint, end: VisionPoint, parameter: number): VisionPoint {
@@ -79,7 +90,7 @@ function pointAlongSegment(start: VisionPoint, end: VisionPoint, parameter: numb
   };
 }
 
-function segmentIntersectionParameter(start: VisionPoint, end: VisionPoint, left: VisionPoint, right: VisionPoint): number | undefined {
+export function segmentIntersectionParameter(start: VisionPoint, end: VisionPoint, left: VisionPoint, right: VisionPoint): number | undefined {
   const segmentX = end.x - start.x;
   const segmentY = end.y - start.y;
   const edgeX = right.x - left.x;
@@ -109,6 +120,9 @@ function pointInPolygon(point: VisionPoint, polygon: readonly VisionPoint[]): bo
 }
 
 function pointOnSegment(point: VisionPoint, start: VisionPoint, end: VisionPoint): boolean {
+  // Some authored polygons repeat the first point to close the outline.
+  // A zero-length edge can only contain that one point.
+  if (start.x === end.x && start.y === end.y) return point.x === start.x && point.y === start.y;
   const cross = (point.y - start.y) * (end.x - start.x) - (point.x - start.x) * (end.y - start.y);
   if (Math.abs(cross) > EPSILON) return false;
   const dot = (point.x - start.x) * (end.x - start.x) + (point.y - start.y) * (end.y - start.y);

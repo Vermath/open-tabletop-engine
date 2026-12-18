@@ -3,7 +3,7 @@ import { gridCellAt, gridCellCenter, gridCellDistance, gridMetrics, gridPathLeng
 
 type Grid = Pick<Scene, "gridType" | "gridSize" | "gridOrigin">;
 
-function corners(grid: Grid) {
+export function projectedCellCorners(grid: Grid) {
   const { width: w, height: h } = gridMetrics(grid);
   if (grid.gridType === "hex-pointy") return [[.5, 0], [1, .25], [1, .75], [.5, 1], [0, .75], [0, .25]].map(([x, y]) => [x! * w, y! * h]);
   if (grid.gridType === "hex-flat") return [[.25, 0], [.75, 0], [1, .5], [.75, 1], [.25, 1], [0, .5]].map(([x, y]) => [x! * w, y! * h]);
@@ -26,7 +26,7 @@ export function ProjectedGridOverlay({ scene, preview = false }: {
       style={{ backgroundImage: "none" }} viewBox={`0 0 ${scene.width} ${scene.height}`} preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <pattern id={id} width={repeat.x} height={repeat.y} patternTransform={`translate(${x} ${y})`} patternUnits="userSpaceOnUse">
-          <path d={"M" + corners(scene).join("L") + "Z" + tail} fill="none" stroke={preview ? "currentColor" : "var(--paper)"}
+          <path d={"M" + projectedCellCorners(scene).join("L") + "Z" + tail} fill="none" stroke={preview ? "currentColor" : "var(--paper)"}
             opacity={preview ? .8 : .32} strokeWidth={preview ? 1.25 : 1} vectorEffect="non-scaling-stroke" />
         </pattern>
       </defs>
@@ -51,7 +51,7 @@ export function ProjectedArea({ scene, start, radius }: { scene: Grid; start: Vi
   const limit = Math.floor(range + 1e-8);
   const path = useMemo(() => {
     if (limit > 16) return "";
-    const offsets = corners(scene).map(([x, y]) => [x! - width / 2, y! - height / 2] as const);
+    const offsets = projectedCellCorners(scene).map(([x, y]) => [x! - width / 2, y! - height / 2] as const);
     const cells: string[] = [];
     for (let q = -limit; q <= limit; q++) {
       for (let r = -limit; r <= limit; r++) {

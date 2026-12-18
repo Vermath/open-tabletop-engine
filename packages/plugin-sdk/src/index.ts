@@ -392,6 +392,15 @@ export interface PluginTokenMoveBatchEntry {
 export interface PluginTokenMoveBatchRequest {
   expectedSceneUpdatedAt: string;
   changes: PluginTokenMoveBatchEntry[];
+  /** Request host-side route checking for one token, using the triggering seat's vision. */
+  movementPlan?: {
+    budget: number;
+    dash: boolean;
+    via: Array<{ x: number; y: number }>;
+    route: Array<{ x: number; y: number }>;
+    cost: number;
+    reviewedReactions?: string[];
+  };
 }
 
 export interface PluginChatMessageRequest {

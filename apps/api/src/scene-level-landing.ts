@@ -1,24 +1,6 @@
-import { snapTokenCenterToGrid, type Scene, type SceneLevelArea, type Token, type VisionPoint, type Wall } from "@open-tabletop/core";
+import { movementHitsWall, snapTokenCenterToGrid, type Scene, type SceneLevelArea, type Token, type VisionPoint } from "@open-tabletop/core";
 
 type Footprint = Pick<Token, "x" | "y" | "width" | "height">;
-
-/** Clip a movement-blocking segment against the interior of the token.
- * Touching the edge of a wall is legal, including on a grid intersection. */
-function insideWall(box: Footprint, wall: Wall): boolean {
-  if (wall.blocksMovement === false || (wall.kind === "terrain" && !wall.blocksMovement)) return false;
-  if ((wall.kind === "door" || wall.kind === "window") && wall.open && !wall.locked) return false;
-  let lo = 0;
-  let hi = 1;
-  const overlaps = (a: number, b: number, start: number, length: number) => {
-    if (a === b) return start < a && a < start + length;
-    const t1 = (start - a) / (b - a);
-    const t2 = (start + length - a) / (b - a);
-    lo = Math.max(lo, Math.min(t1, t2));
-    hi = Math.min(hi, Math.max(t1, t2));
-    return lo < hi;
-  };
-  return overlaps(wall.x1, wall.x2, box.x, box.width) && overlaps(wall.y1, wall.y2, box.y, box.height);
-}
 
 function overlaps(box: Footprint, other: Footprint): boolean {
   return box.x < other.x + other.width && other.x < box.x + box.width &&
@@ -29,7 +11,8 @@ function available(scene: Scene, box: Footprint, occupied: Footprint[]): boolean
   if (box.x < 0 || box.y < 0 || box.width < 1 || box.height < 1 ||
       box.x + box.width > scene.width || box.y + box.height > scene.height) return false;
   if (occupied.some((other) => overlaps(box, other))) return false;
-  return !scene.walls.some((wall) => insideWall(box, wall));
+  const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  return !scene.walls.some((wall) => movementHitsWall(center, center, box, wall));
 }
 
 function candidateAxis(start: number, size: number, span: number): number[] {

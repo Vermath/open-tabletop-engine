@@ -5464,6 +5464,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       request: request.body,
       canReadToken: (token) => isTokenVisibleToUser(store, userId, campaignId, token),
       canMoveToken: (token) => canMoveToken(store, userId, campaignId, token),
+      movementContext: () => movementContextForUser(store, userId, scene),
     });
     if (!prepared.ok) return sendTokenMoveBatchCommandFailure(reply, prepared.error);
 
@@ -5478,6 +5479,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       before: { tokens: prepared.value.beforePositions },
       after: {
         movedAt: committed.result.movedAt,
+        ...(prepared.value.checkedPlan ? { movementPlan: prepared.value.checkedPlan } : {}),
         tokens: committed.result.tokens.map((token) => ({ tokenId: token.id, x: token.x, y: token.y, updatedAt: token.updatedAt })),
       },
     });
@@ -21376,6 +21378,16 @@ function visibleTokensForUser(store: StateStore, userId: string, campaignId: str
   return tokens.filter((token) => isTokenVisibleToUser(store, userId, campaignId, token, tokens, visibilityCache));
 }
 
+function movementContextForUser(store: StateStore, userId: string, scene: Scene) {
+  const { campaignId } = scene;
+  const cache = createTokenVisibilityCache();
+  const combat = store.state.combats.some((entry) => entry.campaignId === campaignId && entry.active);
+  return {
+    vision: canReadHiddenTokens(store, userId, campaignId) ? undefined : visionSnapshotForUser(store, userId, campaignId, scene, cache),
+    combatTokens: combat ? visibleTokensForUser(store, userId, campaignId, store.state.tokens.filter((token) => token.sceneId === scene.id), cache) : undefined,
+  };
+}
+
 function canReadHiddenTokens(store: StateStore, userId: string, campaignId: string): boolean {
   return canCampaign(store, userId, campaignId, "token.update") || canCampaign(store, userId, campaignId, "scene.update");
 }
@@ -26294,6 +26306,7 @@ function preparePluginBridgeProposals(store: StateStore, campaignId: string, plu
         request: request.input,
         canReadToken: (token) => isTokenVisibleToUser(store, actorUserId, campaignId, token),
         canMoveToken: (token) => canMoveToken(store, actorUserId, campaignId, token),
+        movementContext: () => movementContextForUser(store, actorUserId, scene),
       });
       if (!preparedMove.ok) return pluginTokenMoveBridgeFailure(preparedMove.error);
       for (const change of preparedMove.value.changes) {
@@ -26369,6 +26382,7 @@ function commitPluginBridgeTokenMoves(store: StateStore, campaignId: string, plu
         triggeringUserId: trigger.actorUserId,
         trigger: trigger.kind === "command" ? { kind: "command", command: trigger.command } : { kind: "event", eventType: trigger.eventType, eventId: trigger.eventId },
         movedAt: committed.result.movedAt,
+        ...(prepared.checkedPlan ? { movementPlan: prepared.checkedPlan } : {}),
         tokens: committed.result.tokens.map((token) => ({ tokenId: token.id, x: token.x, y: token.y, updatedAt: token.updatedAt })),
       },
     }) satisfies AuditLog);

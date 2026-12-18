@@ -10,6 +10,7 @@ export const deferredPanelImporters = {
   partyRolls: () => import("./party-roll-panel.js"),
   tableTools: () => import("./table-tools-panel.js"),
   levels: () => import("./scene-level-editor.js"),
+  movement: () => import("./movement-planner.js"),
   tableSchedule: () => import("./table-schedule-planner.js"),
   sessionReplay: () => import("./session-replay-panel.js"),
   sessionCheck: () => import("./session-check-panel.js"),
@@ -35,6 +36,7 @@ export const deferredPanelImporters = {
 /** Backward-compatible name for direct-navigation tests and consumers. */
 export const nonAiPanelImporters = deferredPanelImporters;
 
+export const LazyMovementPlanner = lazy(deferredPanelImporters.movement);
 export const LazyArchiveImportWizard = lazy(async () => ({ default: (await deferredPanelImporters.archives()).ArchiveImportWizard }));
 export const LazyArchiveExportWizard = lazy(async () => ({ default: (await deferredPanelImporters.archives()).ArchiveExportWizard }));
 export const LazyPartyRollPanel = lazy(async () => ({ default: (await deferredPanelImporters.partyRolls()).PartyRollPanel }));

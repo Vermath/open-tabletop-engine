@@ -2,7 +2,7 @@ import { tokenRestorePayload } from "./token-restore.js";
 import type { Scene, Token, TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
 import { useRef, type RefObject } from "react";
 import { apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
-import type { BoardHistoryAction, BoardHistoryDirection } from "./board-history.js";
+import type { BoardHistoryAction, BoardHistoryDirection, ReviewedMove, UndoBoardMove } from "./board-history.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import type { TokenFrame, TokenMovePersistenceChange } from "./scene-canvas.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -37,7 +37,7 @@ export function useBoardSync(options: BoardSyncOptions) {
   } = requests;
   const boardSyncQueueRef = useRef(Promise.resolve());
 
-  async function move(changes: TokenMovePersistenceChange[], recordTokenMoveAction: (changes: TokenMovePersistenceChange[]) => void) {
+  async function move(changes: TokenMovePersistenceChange[], recordTokenMoveAction: (changes: TokenMovePersistenceChange[], reviewed?: ReviewedMove) => UndoBoardMove | undefined) {
     if (changes.length === 0) return;
     if (blankCanvasDemoOpen) {
       const timestamp = new Date().toISOString();
@@ -49,21 +49,29 @@ export function useBoardSync(options: BoardSyncOptions) {
           return position ? { ...token, ...position, updatedAt: timestamp } : token;
         })
       }));
-      recordTokenMoveAction(changes);
-      return;
+      return recordTokenMoveAction(changes);
     }
     if (changes.some(({ token }) => !latestAuthoritativeToken(token.id, token)?.updatedAt)) await boardSyncQueueRef.current;
     if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
     const sceneId = changes[0]!.token.sceneId;
     const scene = snapshotRef.current.scenes.find((candidate) => candidate.id === sceneId);
     if (!scene) throw new Error("Scene is unavailable for token movement");
+    // Preserve the exact scene and token revisions shown in the review.
+    const review = changes[0]!.review;
     const payload: TokenMoveBatchRequest = {
       expectedSceneUpdatedAt: scene.updatedAt,
+      ...review,
       changes: changes.map(({ token, position }) => {
-        const latest = latestAuthoritativeToken(token.id, token)!;
+        const latest = review ? token : latestAuthoritativeToken(token.id, token)!;
         return { tokenId: latest.id, ...position, expectedUpdatedAt: latest.updatedAt };
       }).sort((left, right) => left.tokenId.localeCompare(right.tokenId))
     };
+    const confirmed = await commitBatch(sceneId, payload);
+    if (confirmed) return recordTokenMoveAction(changes, review ? { sceneId, plan: review.movementPlan, next: confirmed.undo } : undefined);
+  }
+
+  async function commitBatch(sceneId: string, payload: TokenMoveBatchRequest) {
+    let confirmed: TokenMoveBatchResult | undefined;
     const aggregateRevision = `${payload.expectedSceneUpdatedAt}|${payload.changes.map((change) => `${change.tokenId}:${change.expectedUpdatedAt}`).join("|")}`;
 
     await runWorkspaceBoundAction(
@@ -77,9 +85,10 @@ export function useBoardSync(options: BoardSyncOptions) {
       ),
       (result) => {
         applyTokensToSnapshot(result.tokens);
-        recordTokenMoveAction(changes);
+        confirmed = result;
       }
     );
+    return confirmed;
   }
 
   async function persistSceneCanvasTokenResize(token: Token, frame: TokenFrame) {
@@ -166,6 +175,10 @@ export function useBoardSync(options: BoardSyncOptions) {
   return {
     localOnly: blankCanvasDemoOpen,
     move,
+    replayPlan(reviewed: ReviewedMove, direction: BoardHistoryDirection) {
+      const payload = direction === "undo" ? reviewed.next : { ...reviewed.next, movementPlan: reviewed.plan };
+      return commitBatch(reviewed.sceneId, payload);
+    },
     persistSceneCanvasTokenResize,
     flush: () => boardSyncQueueRef.current,
     reset() { boardSyncQueueRef.current = Promise.resolve(); },

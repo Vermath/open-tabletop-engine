@@ -1,0 +1,47 @@
+# Plan a move
+
+See how far a character can get before moving their piece. The preview is private to your seat. Other players see the final position after you confirm.
+
+## Pick a route
+
+1. Select one unlocked token on the active layer and choose **Plan move** near the lower left of the map. You can also right-click the token or press Shift+F10 to open its menu.
+2. Check **Budget**. On a grid it starts with the character's effective speed when available, or 30 feet. Enter the distance available for this move. **Dash** doubles the allowance for this review. Resolve any action or resource cost at the table.
+3. Hover over a reachable space to preview the cheapest route to it. Click or tap to select a destination. Teal marks the ordinary range, dashed gold marks the extra distance from Dash, and stripes show steps into difficult terrain. Drag to pan. The total includes terrain cost.
+4. To go by a particular spot, select it and choose **Waypoint**. You can also Shift-click a spot. The remaining range now starts there. Add up to six stops, or remove the last waypoint to reconsider.
+5. During combat, check potential opportunity reactions with the GM before confirming. Choose **Confirm move** to commit all legs together. **Undo move** restores the original position in one step. The board's Ctrl+Z or Cmd+Z shortcut also works while this move is the latest action. A changed map or token can invalidate the inverse.
+
+On a keyboard, focus the map destination and use the arrow keys. Page Up and Page Down move along the third axis of a hex grid. Space adds a waypoint and Enter confirms a selected destination. Tab reaches the budget, Dash, waypoint, reaction and confirmation controls. Press Escape to cancel.
+
+## Reading the cost
+
+On a square grid, each ordinary straight step costs 5 feet. A diagonal costs about 7.07 feet. A 10-foot stretch with its middle 4 feet in deep mud costs 14 feet. Overlapping patches of mud count once. The planner and ruler use the same measurements. The budget check uses the full distance before rounding the display.
+
+Hex maps follow the six neighboring cells. Isometric and dimetric maps measure along the projected grid. All grids honor calibration. Gridless maps use scene pixels with a starting budget of six token widths or heights, whichever is smaller. On those maps the planner checks a direct line to the exact destination and uses nearby sample points for detours, so an unusually narrow gap can be missed.
+
+The planner checks the whole token against blocking walls and closed doors. Open doors allow passage. Paths for players stay in current sight, including through lit areas and around lowered roofs. A very large or detailed search can exceed the calculation limit. Try a smaller allowance or split the trip.
+
+Other pieces can share a space. The table decides occupancy, reach, special movement, action costs and whether a character may act. During combat, leaving the vicinity of a visible enemy can prompt a review. Gridless maps leave reach entirely to the table. Ordinary dragging and ruler moves remain available for GM rulings, teleportation and exploration beyond sight.
+
+## Integrations
+
+Send a single-token command through `moveTokens(sceneId, input, idempotencyKey)` or `POST /api/v1/scenes/{sceneId}/tokens/move`. Include `Idempotency-Key` for the entire command. To check a plan, send the scene and token revisions you reviewed, the final top-left position and a `movementPlan`. The route and waypoints use token centres in scene pixels. A one-cell move of a 50-pixel token can look like this.
+
+```json
+{
+  "expectedSceneUpdatedAt": "2026-12-01T18:00:00.000Z",
+  "changes": [
+    { "tokenId": "tok_scout", "x": 50, "y": 0, "expectedUpdatedAt": "2026-12-01T18:04:00.000Z" }
+  ],
+  "movementPlan": {
+    "budget": 30,
+    "dash": false,
+    "via": [],
+    "route": [{ "x": 25, "y": 25 }, { "x": 75, "y": 25 }],
+    "cost": 5
+  }
+}
+```
+
+The core helper `movementRange(scene, token, { budget, dash, via }, vision).routeTo(destination)` returns the reviewed points and cost. Use the seat's current vision. Only a GM entitled to see all hidden pieces may omit it. During combat, include the visible opponent IDs from `movementReactions` in `reviewedReactions` after review. The host rebuilds the route and rejects changed costs, invalid paths, unseen segments, stale revisions and mismatched reviews. The base budget can be up to 300 feet or 10,000 scene pixels. A route can contain up to 256 points.
+
+For a retry, reuse the original body and key. For undo, send the response's `undo` object to the same endpoint with a fresh key. Keep the returned revisions intact. A redo should include the original plan so the host checks it again.

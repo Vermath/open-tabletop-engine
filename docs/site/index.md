@@ -18,6 +18,8 @@ This page is the Markdown source for the public documentation site. `pnpm docs:s
 - [Invite and session guide](../dogfood/invite-session-guide.md)
 - [Player guide](../dogfood/player-guide.md)
 - [Roofs, canopies and entry messages](../dogfood/scene-foreground.md)
+- [Floors, stairs and portals](../dogfood/scene-levels.md)
+- [Plan movement through doors and difficult terrain](../dogfood/movement-planner.md)
 - [Supported browsers](../dogfood/supported-browsers.md)
 - [Run your first session checklist](../dogfood/run-your-first-session-checklist.md)
 - [Troubleshooting](../dogfood/troubleshooting.md)

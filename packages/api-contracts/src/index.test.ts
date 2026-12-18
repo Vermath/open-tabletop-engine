@@ -472,11 +472,21 @@ describe("api contracts", () => {
 
   it("publishes atomic scene token movement with per-token revisions", () => {
     expect(routes.tokenMoves("scene/one")).toBe("/api/v1/scenes/scene%2Fone/tokens/move");
+    expect(openApiSpec.components.schemas.TokenMovementPlan).toMatchObject({
+      additionalProperties: false,
+      required: ["budget", "dash", "via", "route", "cost"],
+      properties: {
+        route: { type: "array", minItems: 2, maxItems: 256, items: { $ref: "#/components/schemas/VisionPoint" } },
+        via: { type: "array", maxItems: 6 },
+        reviewedReactions: { type: "array", maxItems: 100 },
+      },
+    });
     expect(openApiSpec.components.schemas.TokenMoveBatchRequest).toMatchObject({
       additionalProperties: false,
       required: ["expectedSceneUpdatedAt", "changes"],
       properties: {
         expectedSceneUpdatedAt: { type: "string", format: "date-time" },
+        movementPlan: { $ref: "#/components/schemas/TokenMovementPlan" },
         changes: {
           type: "array",
           minItems: 1,

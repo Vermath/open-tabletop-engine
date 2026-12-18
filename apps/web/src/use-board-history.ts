@@ -1,7 +1,7 @@
 import type { BoardAction, MonsterPlacementHistory } from "./compendium-placement-client.js";
 import type { Scene, Token } from "@open-tabletop/core";
 import { useRef } from "react";
-import { applyLocalBoardHistoryAction, boardHistoryStatus, createTokenCopies, type BoardHistoryAction, type BoardHistoryDirection, type BoardTokenFrameChange } from "./board-history.js";
+import { applyLocalBoardHistoryAction, boardHistoryStatus, createTokenCopies, type BoardHistoryAction, type BoardHistoryDirection, type BoardTokenFrameChange, type ReviewedMove } from "./board-history.js";
 import type { TokenMovePersistenceChange } from "./scene-canvas.js";
 import { formatNumber } from "./sheet-format.js";
 import type { BoardSync } from "./use-board-sync.js";
@@ -10,7 +10,7 @@ import type { SnapshotUpdates } from "./use-workspace-requests.js";
 const boardHistoryLimit = 50;
 
 interface BoardHistoryOptions extends SnapshotUpdates {
-  sync: Pick<BoardSync, "localOnly" | "move" | "flush" | "create" | "remove" | "replay">;
+  sync: Pick<BoardSync, "localOnly" | "move" | "flush" | "create" | "remove" | "replay" | "replayPlan">;
   status: string;
   setStatus(message: string): void;
   setQuietStatus(message: string): void;
@@ -29,6 +29,7 @@ export function useBoardHistory(options: BoardHistoryOptions) {
   const boardUndoStack = useRef<BoardAction[]>([]);
   const boardRedoStack = useRef<BoardAction[]>([]);
   const clipboard = useRef<Token[]>([]);
+  const replaying = useRef(false);
 
   function clear() {
     boardUndoStack.current = [];
@@ -82,11 +83,13 @@ export function useBoardHistory(options: BoardHistoryOptions) {
     sync.remove(tokensToDelete);
   }
 
-  function recordTokenMoveAction(changes: TokenMovePersistenceChange[]) {
+  function recordTokenMoveAction(changes: TokenMovePersistenceChange[], reviewed?: ReviewedMove) {
     const positions = changes.map(({ token, position }) => ({ tokenId: token.id, before: { x: token.x, y: token.y }, after: position }));
-    pushBoardHistoryAction({ kind: "tokens.move", changes: positions });
+    const action: BoardHistoryAction = { kind: "tokens.move", changes: positions, reviewed };
+    pushBoardHistoryAction(action);
     const label = `${formatNumber(changes.length)} token${changes.length === 1 ? "" : "s"} moved`;
     if (status !== label) setQuietStatus(label);
+    if (changes[0]?.review) return () => changeBoardHistory("undo", action);
   }
 
   function recordTokenResizeAction(changes: BoardTokenFrameChange[]) {
@@ -94,14 +97,40 @@ export function useBoardHistory(options: BoardHistoryOptions) {
     setQuietStatus(`${formatNumber(changes.length)} token${changes.length === 1 ? "" : "s"} resized`);
   }
 
-  async function changeBoardHistory(direction: BoardHistoryDirection) {
+  async function changeBoardHistory(direction: BoardHistoryDirection, expected?: BoardAction) {
     const from = direction === "undo" ? boardUndoStack : boardRedoStack;
     const to = direction === "undo" ? boardRedoStack : boardUndoStack;
     const action = from.current.at(-1);
+    if (expected && action !== expected) throw new Error("This move is no longer the last board change.");
+    if (replaying.current) return;
     if (!action) return setStatus("Nothing to " + direction);
     if (action.kind === "monster.place") {
       await sync.flush();
       if (from.current.at(-1) !== action || !await changePlacement(action, direction)) return;
+    } else if (action.kind === "tokens.move" && action.reviewed) {
+      // A planned move is one transaction, including all its stops. Use the
+      // server's inverse verbatim so stale undo can never move a newer piece.
+      replaying.current = true;
+      try {
+        await sync.flush();
+        if (from.current.at(-1) !== action) throw new Error("The board changed before " + direction + ".");
+        const result = await sync.replayPlan(action.reviewed, direction);
+        if (!result) return;
+        action.reviewed.next = result.undo;
+        selectCanvasTokens(result.tokens.map((token) => token.id));
+        setStatus(boardHistoryStatus(action, direction));
+        // Consecutive plans for this token share the position just restored.
+        // Advance only this adjacent history entry to the confirmed revision.
+        const adjacent = from.current.at(-2);
+        if (adjacent?.kind === "tokens.move" && adjacent.reviewed?.sceneId === action.reviewed.sceneId) {
+          const restored = result.tokens[0]!;
+          const previous = adjacent.changes[0]!;
+          const point = direction === "undo" ? previous.after : previous.before;
+          if (restored.id === previous.tokenId && restored.x === point.x && restored.y === point.y) {
+            adjacent.reviewed.next.changes[0]!.expectedUpdatedAt = restored.updatedAt;
+          }
+        }
+      } finally { replaying.current = false; }
     } else {
       applyLocalBoardHistory(action, direction);
     }

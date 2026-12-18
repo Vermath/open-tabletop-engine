@@ -6957,12 +6957,26 @@ const componentSchemas = {
       expectedUpdatedAt: dateTimeSchema,
     },
   },
+  TokenMovementPlan: {
+    type: "object",
+    additionalProperties: false,
+    required: ["budget", "dash", "via", "route", "cost"],
+    properties: {
+      budget: { type: "number", minimum: 0.01, maximum: 10000, description: "Base allowance in feet (up to 300), or scene pixels on a gridless map (up to 10000)." },
+      dash: { type: "boolean", description: "Double the allowance for this plan only. Does not spend an action." },
+      via: { type: "array", maxItems: 6, items: schemaRef("VisionPoint") },
+      route: { type: "array", minItems: 2, maxItems: 256, items: schemaRef("VisionPoint"), description: "Reviewed centre-to-centre route including the origin and destination." },
+      cost: { type: "number", minimum: 0, maximum: 20000 },
+      reviewedReactions: { type: "array", maxItems: 100, items: idSchema },
+    },
+  },
   TokenMoveBatchRequest: {
     type: "object",
     additionalProperties: false,
     required: ["expectedSceneUpdatedAt", "changes"],
     properties: {
       expectedSceneUpdatedAt: dateTimeSchema,
+      movementPlan: schemaRef("TokenMovementPlan"),
       changes: {
         type: "array",
         minItems: 1,
@@ -15184,6 +15198,7 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/scenes/{sceneId}/tokens/move": {
+    description: "Commit one or more revision-guarded token positions. For one unlocked token, supply movementPlan to verify the reviewed route, budget, stops, terrain, obstacles, caller visibility and combat reactions. The returned undo restores all prior positions in one guarded command.",
     parameters: [{
       ...idempotencyKeyParameter,
       required: true,
