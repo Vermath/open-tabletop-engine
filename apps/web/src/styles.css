@@ -223,6 +223,22 @@ a[href]:focus-visible,
   line-height: 1.35;
 }
 
+.profile-preferences .account-summary {
+  margin: 0;
+  font-size: var(--type-body);
+  line-height: 1.45;
+}
+
+.profile-preferences .inline-check {
+  color: var(--paper);
+  font-size: var(--type-control);
+  gap: var(--space-3);
+}
+
+.profile-preferences :is(.inline-check, select, button, input:not([type="checkbox"])) {
+  min-height: 44px;
+}
+
 .mini-form-meta {
   color: var(--muted);
   font-size: var(--type-small);

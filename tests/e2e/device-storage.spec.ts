@@ -131,8 +131,9 @@ test("blocked device storage can be refreshed after site access is restored", as
   await expect(refresh).toBeFocused();
 });
 
-test("play preferences stay on this device while public display names still go to the table", async ({ page }) => {
+test("play preferences stay on this device while public display names still go to the table", async ({ page }, info) => {
   test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
   await tableSeat(page, "player");
   const writes: Record<string, unknown>[] = [];
   page.on("request", (request) => {
@@ -152,9 +153,21 @@ test("play preferences stay on this device while public display names still go t
   const original = await name.inputValue();
   const next = (await theme.inputValue()) === "ember" ? "midnight" : "ember";
   await expect(sync).not.toBeChecked();
+  await expect(sync).toHaveAccessibleDescription(/Your display name is shared.*in this browser/);
+  await expect(form.getByRole("checkbox", { name: "Reduce interface motion", exact: true })).toBeVisible();
+  const volume = form.getByRole("slider", { name: "Interface sound volume" });
+  await expect(volume).toHaveAttribute("aria-valuetext", Math.round(Number(await volume.inputValue()) * 100) + "%");
+  expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("profile-privacy-phone.png"), animations: "disabled" });
   await theme.selectOption(next);
   await save.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", next);
+  await expect(form.getByRole("status")).toHaveText("Preferences saved on this device");
+  await sync.press("Space");
+  await expect(sync).toBeChecked();
+  await expect(sync).toHaveAccessibleDescription(/Saving sends the settings below to your account/);
+  await expect(form.getByRole("status")).toHaveCount(0);
+  // An unsubmitted opt-in must not survive reload or send account preferences.
   await page.reload();
   await open();
   await expect(sync).not.toBeChecked();

@@ -1,6 +1,6 @@
 import type { User, UserPreferences } from "@open-tabletop/core";
 import { Check, RefreshCw, UserCog } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { apiPatch, type Snapshot } from "./api.js";
 import { defaultInterfaceSounds } from "./interface-sounds.js";
 import { errorMessage } from "./sheet-format.js";
@@ -58,6 +58,7 @@ export function updateUserProfile(input: ProfileUpdateInput): Promise<{ user: Us
 }
 
 export function ProfilePreferences(props: { user: User; localDemo?: boolean; sync: boolean; onSave(input: ProfileUpdateInput): Promise<string> }) {
+  const syncHint = useId();
   const [sync, setSync] = useState(props.sync);
   const [displayName, setDisplayName] = useState(props.user.displayName);
   const [preferences, setPreferences] = useState<UserPreferences>(() => resolvedUserPreferences(props.user));
@@ -94,28 +95,35 @@ export function ProfilePreferences(props: { user: User; localDemo?: boolean; syn
     }
   }
 
+  const volume = preferences.interfaceSounds?.volume ?? defaultInterfaceSounds.volume;
+  const volumeLabel = Math.round(volume * 100) + "%";
   return (
-    <form className="account-box profile-preferences" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <form className="account-box profile-preferences" onChange={() => setSuccess("")}
+      onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <div className="operator-heading">
         <div><div className="section-title">Profile &amp; preferences</div><h2>Personal play setup</h2></div>
         <UserCog size={17} aria-hidden="true" />
       </div>
       {props.localDemo && <p className="account-summary">These settings last until you leave the demo or refresh this tab.</p>}
-      <label><span>Display name</span><input aria-label="Profile display name" autoComplete="name" value={displayName} disabled={busy} onChange={(event) => { setDisplayName(event.target.value); setSuccess(""); }} /></label>
+      <label><span>Display name</span><input aria-label="Profile display name" autoComplete="name" value={displayName} disabled={busy} onChange={(event) => setDisplayName(event.target.value)} /></label>
       {!props.localDemo && <>
         <label className="inline-check">
-          <input type="checkbox" checked={sync} disabled={busy} onChange={(event) => setSync(event.target.checked)} />
+          <input type="checkbox" aria-describedby={syncHint} checked={sync} disabled={busy} onChange={(event) => setSync(event.target.checked)} />
           Sync play preferences across devices
         </label>
-        <p className="account-summary">{sync
-          ? "Save these settings to your account. Devices with their own settings keep them."
-          : "Your display name is shared. The settings below stay in this browser for this account."}</p>
+        <p id={syncHint} className="account-summary">Your display name is shared with the table. {sync
+          ? "Saving sends the settings below to your account. Devices with their own settings keep them."
+          : "Saving keeps the settings below in this browser. Earlier account settings stay unchanged."}</p>
       </>}
       <label><span>Theme</span><select aria-label="Persisted interface theme" value={preferences.theme} disabled={busy} onChange={(event) => setPreferences((current) => ({ ...current, theme: event.target.value as UserPreferences["theme"] }))}><option value="midnight">Midnight</option><option value="ember">Ember</option></select></label>
       <label className="inline-check"><input type="checkbox" checked={preferences.dice3dEnabled} disabled={busy} onChange={(event) => setPreferences((current) => ({ ...current, dice3dEnabled: event.target.checked }))} /><span>Show 3D dice</span></label>
-      <label className="inline-check"><input type="checkbox" checked={preferences.reducedMotion} disabled={busy} onChange={(event) => setPreferences((current) => ({ ...current, reducedMotion: event.target.checked }))} /><span>Reduce interface motion on every device</span></label>
+      <label className="inline-check"><input type="checkbox" checked={preferences.reducedMotion} disabled={busy} onChange={(event) => setPreferences((current) => ({ ...current, reducedMotion: event.target.checked }))} /><span>Reduce interface motion</span></label>
       <label className="inline-check"><input type="checkbox" checked={preferences.interfaceSounds?.enabled ?? true} disabled={busy} onChange={(event) => setPreferences((current) => ({ ...current, interfaceSounds: { ...(current.interfaceSounds ?? defaultInterfaceSounds), enabled: event.target.checked } }))} /><span>Play interface sounds</span></label>
-      <label><span>Interface sound volume</span><input aria-label="Interface sound volume" type="range" min={0} max={1} step={0.05} value={preferences.interfaceSounds?.volume ?? defaultInterfaceSounds.volume} disabled={busy || preferences.interfaceSounds?.enabled === false} onChange={(event) => setPreferences((current) => ({ ...current, interfaceSounds: { ...(current.interfaceSounds ?? defaultInterfaceSounds), volume: Number(event.target.value) } }))} /></label>
+      <label><span>Interface sound volume · {volumeLabel}</span>
+        <input aria-label="Interface sound volume" aria-valuetext={volumeLabel} type="range" min={0} max={1} step={0.01} value={volume}
+          disabled={busy || preferences.interfaceSounds?.enabled === false}
+          onChange={(event) => setPreferences((current) => ({ ...current, interfaceSounds: { ...(current.interfaceSounds ?? defaultInterfaceSounds), volume: Number(event.target.value) } }))} />
+      </label>
       <label><span>Chat notifications</span><select aria-label="Chat notification preference" value={preferences.chatNotifications} disabled={busy} onChange={(event) => setPreferences((current) => ({ ...current, chatNotifications: event.target.value as UserPreferences["chatNotifications"] }))}><option value="all">All new messages</option><option value="mentions">Mentions and whispers</option><option value="none">None</option></select></label>
       {error && <div className="inline-error" role="alert"><strong>Preferences were not saved.</strong><span>{error}</span><button className="ghost-button small" type="button" disabled={busy} onClick={() => void save()}><RefreshCw size={13} /> Retry</button></div>}
       {success && <p className="panel-success" role="status">{success}</p>}
