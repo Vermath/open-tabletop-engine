@@ -2019,6 +2019,11 @@ describe("OpenTabletopClient", () => {
         { name: "Vault", sourceFileName: "vault.uvtt", document: "{}", options: { rotation: 90 }, expectedCampaignUpdatedAt: "2026-07-13T00:00:00.000Z" },
         "scene-map-import-client",
       ),
+      client.createPageClip(
+        campaignId,
+        { destination: "handout", title: "Harbor path", width: 80, height: 40, pngBase64: "iVBORw==", expectedCampaignUpdatedAt: "2026-07-13T00:00:00.000Z" },
+        "private-page-clip",
+      ),
       client.duplicateScenes(
         campaignId,
         {

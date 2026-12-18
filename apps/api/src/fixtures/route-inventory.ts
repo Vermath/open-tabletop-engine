@@ -24,6 +24,7 @@ const inventory = {
   "table-display-routes.ts": [1, 0],
   "table-tools-routes.ts": [1, 1],
   "universal-vtt-import.ts": [0, 1],
+  "page-clip-routes.ts": [0, 1],
 } as const;
 
 export const routeSources = Object.entries(inventory).map(([name, [reads, mutations]]) => ({

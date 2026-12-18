@@ -392,6 +392,8 @@ import { activeCombatForTypedDamage, dndTypedDamageCombatantChanges } from "./dn
 import { registerSceneDelegationRoutes } from "./scene-delegation-routes.js";
 import { exceedsSceneVisionBudget, MAX_SCENE_LIGHTS, MAX_SCENE_WALLS, SceneVisionBudgetError } from "./scene-vision-budget.js";
 import { registerUniversalVttImportRoute } from "./universal-vtt-import.js";
+import { registerPageClipRoutes } from "./page-clip-routes.js";
+import type { ImageImportDependencies } from "./asset-upload.js";
 import { foundryAdapterId } from "@open-tabletop/core";
 import { foundryPermissions, foundryRollbackPermissions, prepareFoundryWorld } from "./foundry-world-import.js";
 import { partyRollChangedEvent, partyRollForUser, registerPartyRollRoutes, replacePartyRollResult } from "./party-roll-routes.js";
@@ -4466,21 +4468,21 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return result.result;
   });
 
-  registerUniversalVttImportRoute(app, {
+  const imageImports: ImageImportDependencies = {
     store,
     assetStorage,
     maxAssetBytes,
     scannerTransport: webhookTransport,
-    requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
-    currentUserId: (headers) => currentUserId(store, headers)!,
-    requireExpectedRevision,
-    nextRevisionTimestamp,
+    requireCampaignPermission,
+    currentUserId,
     attachAssetTransaction: (request, transaction, snapshot) => {
       Reflect.set(request, archiveImportAssetRestoreSymbol, transaction);
       Reflect.set(request, archiveImportStateSnapshotSymbol, snapshot);
     },
     broadcast,
-  });
+  };
+  registerUniversalVttImportRoute(app, imageImports);
+  registerPageClipRoutes(app, imageImports);
 
   registerSceneDelegationRoutes(app, {
     store,

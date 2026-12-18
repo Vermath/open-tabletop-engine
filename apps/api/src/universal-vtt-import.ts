@@ -1,28 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   createEvent, createTimestamped, layoutUniversalVtt, parseUniversalVtt, UniversalVttError,
-  roomKeyPermissions, type EngineEvent, type EngineState, type JournalEntry, type PermissionName,
+  roomKeyPermissions, type EngineState, type JournalEntry,
   type Scene, type SceneMapPin, type UniversalVttImportInput, type UniversalVttImportResult,
 } from "@open-tabletop/core";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import type { ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
-import { AssetUploadError, prepareUploadedAsset } from "./asset-upload.js";
-import type { AssetStorage } from "./asset-storage.js";
-import type { CampaignWebhookTransport } from "./campaign-webhooks.js";
-import type { StateStore } from "./store.js";
-
-interface UniversalVttImportDependencies {
-  store: StateStore;
-  assetStorage: AssetStorage;
-  maxAssetBytes: number;
-  scannerTransport?: CampaignWebhookTransport;
-  requirePermission(reply: FastifyReply, headers: FastifyRequest["headers"], campaignId: string, permission: PermissionName): true | FastifyReply;
-  currentUserId(headers: FastifyRequest["headers"]): string;
-  requireExpectedRevision(reply: FastifyReply, input: { resourceType: "campaign"; resourceId: string; currentUpdatedAt: string; expectedUpdatedAt: unknown; current: unknown; label: string }): true | FastifyReply;
-  nextRevisionTimestamp(current: string): string;
-  attachAssetTransaction(request: FastifyRequest, transaction: ArchiveAssetRestoreTransaction, snapshot: EngineState): void;
-  broadcast(event: EngineEvent): void;
-}
+import type { FastifyInstance, FastifyReply } from "fastify";
+import { AssetUploadError, beginImageImport, prepareUploadedAsset, type ImageImportDependencies } from "./asset-upload.js";
+import { requireExpectedRevision } from "./resource-revision.js";
+import { nextRevisionTimestamp } from "./revision-timestamp.js";
 
 function invalid(reply: FastifyReply, message: string, path?: string) {
   return reply.code(400).send({ error: "invalid_universal_vtt", message, ...(path ? { path } : {}) });
@@ -86,10 +71,10 @@ function replayImport(state: EngineState, campaignId: string, userId: string, ke
   return reply.code(201).header("Idempotency-Replayed", "true").send({ scene, asset, campaignUpdatedAt, warnings, deduplicated } satisfies UniversalVttImportResult);
 }
 
-export function registerUniversalVttImportRoute(app: FastifyInstance, dependencies: UniversalVttImportDependencies): void {
-  const { store, assetStorage } = dependencies;
+export function registerUniversalVttImportRoute(app: FastifyInstance, dependencies: ImageImportDependencies): void {
+  const { store } = dependencies;
   app.post<{ Params: { campaignId: string }; Body: UniversalVttImportInput }>("/api/v1/campaigns/:campaignId/scenes/import-universal-vtt", { bodyLimit: 16 * 1024 * 1024 + 65536 }, async (request, reply) => {
-    const allowed = dependencies.requirePermission(reply, request.headers, request.params.campaignId, "scene.create");
+    const allowed = dependencies.requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "scene.create");
     if (allowed !== true) return allowed;
     if (typeof request.headers["idempotency-key"] !== "string" || !request.headers["idempotency-key"].trim()) return invalid(reply, "Universal VTT import requires an Idempotency-Key header.");
     const campaign = store.state.campaigns.find((candidate) => candidate.id === request.params.campaignId);
@@ -97,20 +82,20 @@ export function registerUniversalVttImportRoute(app: FastifyInstance, dependenci
     const input = request.body;
     if (input.gmRoomKey !== undefined) {
       for (const permission of roomKeyPermissions) {
-        const access = dependencies.requirePermission(reply, request.headers, campaign.id, permission);
+        const access = dependencies.requireCampaignPermission(store, reply, request.headers, campaign.id, permission);
         if (access !== true) return access;
       }
     }
     if (typeof input.name !== "string" || !input.name.trim() || input.name.trim().length > 160) return invalid(reply, "Scene name must be 1-160 characters.", "/name");
     if (typeof input.sourceFileName !== "string" || !input.sourceFileName.trim() || input.sourceFileName.length > 255 || /[\u0000-\u001f\u007f]/.test(input.sourceFileName)) return invalid(reply, "Source filename must be 1-255 printable characters.", "/sourceFileName");
-    const userId = dependencies.currentUserId(request.headers);
+    const userId = dependencies.currentUserId(store, request.headers)!;
     const keyHash = digest([campaign.id, userId, request.headers["idempotency-key"].trim()]);
     // Keep receipts for pre-room-key imports replayable.
     const inputHash = digest([input.name, input.sourceFileName, input.expectedCampaignUpdatedAt, input.document,
       Object.entries(input.options ?? {}).sort(), ...(input.gmRoomKey === undefined ? [] : [input.gmRoomKey])]);
     const replay = replayImport(store.state, campaign.id, userId, keyHash, inputHash, reply);
     if (replay) return replay;
-    const revision = dependencies.requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: input.expectedCampaignUpdatedAt, current: campaign, label: "Universal VTT import" });
+    const revision = requireExpectedRevision(reply, { resourceType: "campaign", resourceId: campaign.id, currentUpdatedAt: campaign.updatedAt, expectedUpdatedAt: input.expectedCampaignUpdatedAt, current: campaign, label: "Universal VTT import" });
     if (revision !== true) return revision;
     let plan, layout, roomKey;
     try {
@@ -121,32 +106,14 @@ export function registerUniversalVttImportRoute(app: FastifyInstance, dependenci
       if (error instanceof UniversalVttError) return invalid(reply, error.message, error.path);
       throw error;
     }
-    const before = store.state;
-    const writtenObjects: Array<Parameters<AssetStorage["delete"]>[0]> = [];
-    let settled = false;
-    const transaction: ArchiveAssetRestoreTransaction = {
-      get restoredFiles() { return writtenObjects.length; },
-      async commit() { settled = true; writtenObjects.length = 0; },
-      async rollback() {
-        if (settled) return;
-        const failures: unknown[] = [];
-        for (const object of [...writtenObjects].reverse()) {
-          try { await assetStorage.delete(object); } catch (error) { failures.push(error); }
-        }
-        if (failures.length) throw new AggregateError(failures, "Universal VTT image cleanup failed; imported scene remains rolled back.");
-        settled = true;
-        writtenObjects.length = 0;
-      },
-    };
-    dependencies.attachAssetTransaction(request, transaction, before);
+    const { before, upload, rollback } = beginImageImport(dependencies, request);
     try {
       const { settings, width, height, gridOrigin } = layout;
       const prepared = await prepareUploadedAsset({
-        store, storage: assetStorage, maxAssetBytes: dependencies.maxAssetBytes, scannerTransport: dependencies.scannerTransport,
+        ...upload,
         campaignId: campaign.id, name: `${input.name.trim()}.${plan.image.contentType === "image/png" ? "png" : "webp"}`,
         mimeType: plan.image.contentType, body: Buffer.from(plan.image.dataBase64, "base64"), requiredImageDimensions: { width, height },
         transform: settings.rotation || width !== plan.width || height !== plan.height ? { rotation: settings.rotation } : undefined,
-        beforeObjectWrite: (asset) => writtenObjects.push(asset),
       });
       const scene: Scene = createTimestamped("scn", {
         id: `scn_${randomUUID()}`, campaignId: campaign.id, name: input.name.trim(), width, height, gridType: settings.gridType, gridSize: settings.gridSize,
@@ -161,7 +128,7 @@ export function registerUniversalVttImportRoute(app: FastifyInstance, dependenci
           universalVtt: { format: plan.format, sourceFileName: input.sourceFileName, ...plan.provenance, provenanceSource: "user-provided", importedByUserId: userId, settings },
         },
       });
-      const updatedCampaign = { ...campaign, updatedAt: dependencies.nextRevisionTimestamp(campaign.updatedAt) };
+      const updatedCampaign = { ...campaign, updatedAt: nextRevisionTimestamp(campaign.updatedAt) };
       const warnings = [...layout.warnings, ...prepared.renditionWarnings.map((warning) => warning.message)];
       const receipt: ImportReceipt = {
         keyHash, inputHash, sceneUpdatedAt: scene.updatedAt, assetUpdatedAt: prepared.asset.updatedAt,
@@ -189,8 +156,7 @@ export function registerUniversalVttImportRoute(app: FastifyInstance, dependenci
       dependencies.broadcast(createEvent({ campaignId: campaign.id, type: "campaign.updated", actorUserId: userId, targetId: campaign.id, payload: updatedCampaign }));
       return reply.code(201).send({ scene, asset: prepared.asset, campaignUpdatedAt: updatedCampaign.updatedAt, warnings, deduplicated: prepared.deduplicated });
     } catch (error) {
-      store.state = before;
-      await transaction.rollback();
+      await rollback();
       if (error instanceof AssetUploadError) return reply.code(error.statusCode).send(error.payload);
       throw error;
     }

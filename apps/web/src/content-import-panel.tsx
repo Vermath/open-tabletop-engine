@@ -132,7 +132,7 @@ export function ContentImportPanel(props: {
   const quotaPercent = quotaBytes && quotaBytes > 0 ? formatPercent(quotaRatio) : "n/a";
   const quotaRiskLabel = quotaBytes === undefined ? "not configured" : quotaRatio >= 1 ? "blocked" : quotaRatio >= 0.9 ? "critical" : quotaRatio >= 0.75 ? "watch" : "healthy";
   const quotaRecommendedAction = quotaBytes === undefined
-    ? "Set OTTE_ASSET_STORAGE_QUOTA_BYTES before hosting shared campaigns."
+    ? "Set OTTE_ASSET_QUOTA_BYTES before hosting shared campaigns."
     : quotaRatio >= 0.9
       ? "Archive or delete large inactive assets before more uploads."
       : quotaRatio >= 0.75

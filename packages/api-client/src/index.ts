@@ -141,6 +141,8 @@ import type {
   SceneDuplicationResult,
   UniversalVttImportInput,
   UniversalVttImportResult,
+  PageClipInput,
+  PageClipResult,
   ScenePathMeasurement,
   SystemCapability,
   SystemManifestData,
@@ -3279,6 +3281,10 @@ export class OpenTabletopClient {
     idempotencyKey: string,
   ): Promise<UniversalVttImportResult> {
     return this.post(routes.importUniversalVtt(campaignId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async createPageClip(campaignId: string, input: PageClipInput, idempotencyKey: string): Promise<PageClipResult> {
+    return this.post(routes.pageClips(campaignId), input, { "Idempotency-Key": idempotencyKey });
   }
 
   async duplicateScenes(

@@ -138,6 +138,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path === "/api/v1/campaigns/{campaignId}/duplicate") return { excluded: "campaign_lifecycle" };
   if (path.endsWith("/scene-duplications")) return { excluded: "human_confirmed_scene_duplication" };
   if (path.endsWith("/scenes/import-universal-vtt")) return { excluded: "human_reviewed_map_import" };
+  if (path.endsWith("/page-clips")) return { excluded: "human_reviewed_clipping" };
   if (path.includes("/archive-import-operations")) return { excluded: "human_confirmed_archive_recovery" };
   if (path.endsWith("/character-claims") || path.endsWith("/claim-offer") || path.endsWith("/actors/{actorId}/claim")) return { excluded: "human_character_ownership_lifecycle" };
   if (path.includes("/character-transfers")) return { excluded: "human_character_ownership_lifecycle" };
@@ -12185,6 +12186,7 @@ describe("api", () => {
       { method: "GET", url: "/api/v1/campaigns/camp_demo/scenes" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/scenes", payload: { name: "No Auth Scene", width: 640, height: 480, gridSize: 40 } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/scenes/import-universal-vtt", headers: { "idempotency-key": "auth-matrix-map-import" }, payload: { name: "Map", sourceFileName: "map.uvtt", document: "{}", expectedCampaignUpdatedAt: "2000-01-01T00:00:00.000Z" } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/page-clips", headers: { "idempotency-key": "auth-matrix-page-clip" }, payload: { title: "Clue", destination: "handout", width: 50, height: 50, pngBase64: "AA==", expectedCampaignUpdatedAt: "2000-01-01T00:00:00.000Z" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/fog-presets" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/fog-presets", payload: { name: "No Auth Preset", sceneId: "scn_vault_entry" } },
       { method: "DELETE", url: "/api/v1/campaigns/camp_demo/fog-presets/fogp_missing?expectedUpdatedAt=2026-07-13T00%3A00%3A00.000Z" },
@@ -13101,6 +13103,7 @@ describe("api", () => {
       ["POST /api/v1/campaigns/{campaignId}/duplicate", 201],
       ["POST /api/v1/campaigns/{campaignId}/scene-duplications", 409],
       ["POST /api/v1/campaigns/{campaignId}/scenes/import-universal-vtt", 409],
+      ["POST /api/v1/campaigns/{campaignId}/page-clips", 409],
       ["POST /api/v1/scenes/{sceneId}/compendium-monster-placements", 409],
       ["POST /api/v1/scenes/{sceneId}/compendium-monster-placements/{placementId}/history", 409],
       ["POST /api/v1/scenes/{sceneId}/encounter-monster-placements", 409],

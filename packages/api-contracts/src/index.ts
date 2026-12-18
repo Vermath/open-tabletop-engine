@@ -2,6 +2,8 @@ import { tableToolsSchemas } from "./table-tools.js";
 import { characterPortabilitySchemas } from "./character-portability.js";
 export type * from "./character-portability.js";
 import { sceneLevelSchemas } from "./scene-level-schemas.js";
+import { pageClipSchemas } from "./page-clip.js";
+export { pageClipLimits, type PageClipInput, type PageClipResult } from "./page-clip.js";
 
 import { cardDeckSchemas } from "./card-deck-schemas.js";
 export { cardBacks, cardSymbols, cardDeckLimits } from "./card-deck-schemas.js";
@@ -179,6 +181,7 @@ export const routes = {
     `/api/v1/campaigns/${pathPart(campaignId)}/scenes`,
   importUniversalVtt: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/scenes/import-universal-vtt`,
+  pageClips: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/page-clips`,
   sceneDuplications: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/scene-duplications`,
   campaignCall: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/call`,
@@ -865,6 +868,7 @@ const endpointSpecs = [
   ["GET", "/api/v1/campaigns/{campaignId}/scenes"],
   ["POST", "/api/v1/campaigns/{campaignId}/scenes"],
   ["POST", "/api/v1/campaigns/{campaignId}/scenes/import-universal-vtt"],
+  ["POST", "/api/v1/campaigns/{campaignId}/page-clips"],
   ["POST", "/api/v1/campaigns/{campaignId}/scene-duplications"],
   ["GET", "/api/v1/campaigns/{campaignId}/call"],
   ["GET", "/api/v1/campaigns/{campaignId}/table-display"],
@@ -6034,6 +6038,7 @@ const componentSchemas = {
       intensity: { type: "integer", minimum: 1, maximum: 100, description: "Effect strength in percent." },
     },
   },
+  ...pageClipSchemas,
   UniversalVttImportOptions: {
     type: "object",
     additionalProperties: false,
@@ -14809,6 +14814,18 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
       "409": errorResponse("Campaign revision or request identity changed"),
       "413": errorResponse("Map exceeds the file, image or storage limit"),
       "422": errorResponse("Map asset rejected by upload policy"),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/page-clips": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("PageClipInput")),
+    responses: {
+      "201": jsonResponse("Created a private handout or inactive scene with an uploaded page clipping", schemaRef("PageClipResult")),
+      "400": errorResponse("Invalid clipped PNG, size or display text"),
+      "403": errorResponse("Clipping destination or image upload denied"),
+      "409": errorResponse("Campaign revision or request identity changed"),
+      "413": errorResponse("Clipping exceeds the file, image or storage limit"),
+      "422": errorResponse("Clipping rejected by upload policy"),
     },
   },
   "POST /api/v1/campaigns/{campaignId}/scene-duplications": {
