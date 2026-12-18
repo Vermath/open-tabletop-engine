@@ -2414,7 +2414,7 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   await expect(page.locator("#import-status")).toContainText("No records changed");
   await importWizard.getByRole("combobox", { name: "Archive import mode" }).selectOption("dry_run");
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
-  await expect(statusMessage(page, /Archive dry run found \d+ conflicts/)).toBeVisible();
+  await expect(statusMessage(page, /Archive dry run found \d+ conflicts?\b/)).toBeVisible();
   await expect(importWizard.getByLabel("Archive import validation")).toContainText("dry run");
   await expect(importWizard.getByLabel("Archive import validation")).toContainText("1 campaign");
   await importWizard.getByRole("combobox", { name: "Archive import scope" }).selectOption("assets_only");
@@ -2433,7 +2433,7 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   await importWizard.getByLabel("Import Tokens").uncheck();
   await page.getByLabel("Import campaign archive").setInputFiles(selectedCollectionArchivePath);
   await apply.click();
-  await expect(statusMessage(page, /Archive imported|Imported with \d+ conflicts/)).toBeVisible();
+  await expect(statusMessage(page, /Archive imported|Imported with \d+ conflicts?\b/)).toBeVisible();
   await expect(importWizard.getByLabel("Archive import validation")).toContainText("Selected records");
   await expect(importWizard.getByLabel("Archive import validation")).toContainText("journals");
   await closeManage(page);
@@ -2469,7 +2469,7 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
   await expect(review).toContainText("Replace conflicting records");
   await apply.click();
-  await expect(page.locator("#import-status")).toContainText(/Imported with \d+ conflicts/);
+  await expect(page.locator("#import-status")).toContainText(/Imported with \d+ conflicts?\b/);
   await expect(page.locator("#import-status")).toContainText(download.suggestedFilename());
   await expect(page.getByLabel("Archive import recovery")).toHaveCount(0);
 });
