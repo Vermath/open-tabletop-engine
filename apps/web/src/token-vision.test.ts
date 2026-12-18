@@ -2,11 +2,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { lamp } from "./map-geometry/edit.js";
-import { formatTokenSenses, parseTokenSenses, tokenBrightVisionPatch, tokenDimVisionPatch } from "./actor-sheet-data.js";
+import { seedState, type Token } from "@open-tabletop/core";
+import { applySightPatch, sheetSightRanges, sightDraft, sightPatch, tokenBrightVisionPatch, tokenDimVisionPatch } from "./token-sight.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
-const mutationSource = readFileSync(resolve(__dirname, "use-token-mutations.ts"), "utf8").replace(/\r\n/g, "\n");
-const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const sceneCanvasSource = readFileSync(resolve(__dirname, "scene-canvas.tsx"), "utf8").replace(/\r\n/g, "\n");
 const boardLayersSource = readFileSync(resolve(__dirname, "board-layers.tsx"), "utf8").replace(/\r\n/g, "\n");
 
@@ -27,29 +26,55 @@ describe("token vision editing", () => {
     expect(tokenBrightVisionPatch("not-a-number")).toBeUndefined();
   });
 
-  it("commits vision number fields once on blur instead of patching on every keystroke", () => {
-    const dimInput = actorPanelSource.match(/<input key=\{`dim-vision:[^\n]+/u)?.[0] ?? "";
-    const brightInput = actorPanelSource.match(/<input key=\{`bright-vision:[^\n]+/u)?.[0] ?? "";
-
-    expect(dimInput).toContain("defaultValue=");
-    expect(dimInput).toContain("onBlur=");
-    expect(dimInput).not.toContain("onChange=");
-    expect(brightInput).toContain("defaultValue=");
-    expect(brightInput).toContain("onBlur=");
-    expect(brightInput).not.toContain("onChange=");
-    expect(mutationSource).toContain("setStatus(`Token vision update failed: ${errorMessage(error)}`);");
-    expect(actorPanelSource).toContain("props.updateTokenVision(patch).then((saved) => { if (!saved) restore(); }, restore)");
+  it("prepares one patch from a draft without modifying the token, including changes to two radii, direction and senses", () => {
+    const token = { ...seedState().tokens[0]!, visionRadius: 250, visionEnabled: true };
+    const draft = sightDraft(token, 10);
+    expect(draft).toEqual({ normal: "25", bright: "0", enabled: true, angle: 360, facing: 0, senses: {} });
+    expect(sightPatch(token, draft, 10)).toEqual({ patch: {} });
+    draft.normal = "60";
+    draft.bright = "20";
+    draft.angle = 90;
+    draft.facing = 180;
+    draft.senses.darkvision = "120";
+    expect(token).toMatchObject({ visionRadius: 250 });
+    expect(token.senses).toBeUndefined();
+    const patch = { visionRadius: 600, dimVisionRadius: 600, brightVisionRadius: 200, visionCone: { angle: 90, facing: 180 },
+      senses: [{ type: "darkvision" as const, range: 1200 }] };
+    expect(sightPatch(token, draft, 10)).toEqual({ patch });
+    const saved = applySightPatch(token, patch);
+    expect(sightDraft(saved, 10)).toEqual(draft);
+    expect(sightPatch(saved, { ...draft, angle: 360, bright: "", senses: {} }, 10))
+      .toEqual({ patch: { visionCone: null, brightVisionRadius: null, senses: [] } });
+    const cleared = applySightPatch(saved, { visionCone: null, expectedUpdatedAt: "stale" });
+    expect(cleared.visionCone).toBeUndefined();
+    expect(cleared).not.toHaveProperty("expectedUpdatedAt");
   });
 
-  it("parses and formats the supported typed senses without accepting ambiguous input", () => {
-    expect(parseTokenSenses("darkvision:60, blindsight 10")).toEqual([
-      { type: "darkvision", range: 60 },
-      { type: "blindsight", range: 10 }
-    ]);
-    expect(parseTokenSenses("")).toEqual([]);
-    expect(parseTokenSenses("darkvision:60, darkvision:120")).toBeUndefined();
-    expect(parseTokenSenses("telepathy:60")).toBeUndefined();
-    expect(formatTokenSenses({ senses: [{ type: "truesight", range: 120 }] })).toBe("truesight:120");
+  it("avoids rewriting high precision radii and the legacy ordinary sense unless its range changes", () => {
+    const token: Token = { ...seedState().tokens[0]!, visionRadius: 79, dimVisionRadius: 200.37,
+      senses: [{ type: "darkvision", range: 98.12345678 }, { type: "normal", range: 305 }] };
+    const draft = sightDraft(token, 7);
+    expect(draft.normal).toBe("43.5714");
+    expect(sightPatch(token, { ...draft, angle: 60 }, 7)).toEqual({ patch: { visionCone: { angle: 60, facing: 0 } } });
+    expect(sightPatch(token, { ...draft, normal: "40" }, 7)).toEqual({ patch: {
+      dimVisionRadius: 280, visionRadius: 280, senses: [{ type: "darkvision", range: 98.12345678 }],
+    } });
+    for (const change of [{ angle: 5 }, { normal: "-1" }, { bright: "90" }, { normal: "NaN" },
+      { senses: { blindsight: "" } }, { senses: { tremorsense: "999999" } }]) {
+      expect(sightPatch(token, { ...draft, ...change }, 7)).toHaveProperty("error");
+    }
+  });
+
+  it("suggests only supported distances in feet from the linked character or monster sheet", () => {
+    const actor = seedState().actors[0]!;
+    const read = (data: Record<string, unknown>) => sheetSightRanges({ ...actor, data });
+    expect(read({ senses: ["Darkvision 60 ft.", "Blindsight 10 feet", "Passive Perception 15"],
+      monster: { statBlock: { senses: ["Darkvision 120 ft., Tremorsense 45 ft."] } } }))
+      .toEqual({ darkvision: "120", blindsight: "10", tremorsense: "45" });
+    expect(read({ senses: { truesight: 15, blindsight: { range: 20, units: "ft" }, darkvision: { range: 50, units: "m" } } }))
+      .toEqual({ truesight: "15", blindsight: "20" });
+    expect(read({ senses: ["Darkvision 10 m", "tremorsense", "sight 30 feet", "Blindsight 20"],
+      traits: ["Truesight 120 ft."] })).toEqual({});
   });
 
   it("wires portal controls, typed darkness masks, and player-vision preview affordances", () => {

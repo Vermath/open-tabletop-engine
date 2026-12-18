@@ -4,7 +4,7 @@ import { apiPatch, apiPost } from "./api.js";
 import { changesRealtimeRecord, upsertNewestRealtimeRecords } from "./realtime-snapshot-delta.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { nextTokenLayer, tokenLayer, tokenLayerLabel } from "./scene-canvas.js";
-import type { TokenVisionPatch } from "./actor-sheet-data.js";
+import { applySightPatch, type TokenVisionPatch } from "./token-sight.js";
 import { errorMessage } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { KeyedMutationQueue } from "./keyed-mutation-queue.js";
@@ -77,15 +77,11 @@ export function useTokenMutations(options: TokenMutationOptions) {
   async function updateSelectedTokenVision(patch: TokenVisionPatch) {
     if (!selectedToken) return false;
     try {
+      if (patch.expectedUpdatedAt && patch.expectedUpdatedAt !== selectedToken.updatedAt) return false;
       if (blankCanvasDemoOpen) {
-        const normalizedPatch: Partial<Token> = {};
-        if (patch.visionEnabled !== undefined) normalizedPatch.visionEnabled = patch.visionEnabled;
-        if (patch.visionRadius !== undefined) normalizedPatch.visionRadius = patch.visionRadius;
-        if (patch.dimVisionRadius !== undefined) normalizedPatch.dimVisionRadius = patch.dimVisionRadius ?? undefined;
-        if (patch.brightVisionRadius !== undefined) normalizedPatch.brightVisionRadius = patch.brightVisionRadius ?? undefined;
         setSnapshot((current) => ({
           ...current,
-          tokens: current.tokens.map((token) => (token.id === selectedToken.id ? { ...token, ...normalizedPatch, updatedAt: new Date().toISOString() } : token))
+          tokens: current.tokens.map((token) => (token.id === selectedToken.id ? { ...applySightPatch(token, patch), updatedAt: new Date().toISOString() } : token))
         }));
         setStatus("Token vision updated for this demo tab");
         return true;
@@ -95,7 +91,7 @@ export function useTokenMutations(options: TokenMutationOptions) {
       await runWorkspaceBoundAction(
         (request) => {
           const latest = latestAuthoritativeToken(tokenId, selectedToken)!;
-          const payload = { ...patch, expectedUpdatedAt: latest.updatedAt };
+          const payload = { ...patch, expectedUpdatedAt: patch.expectedUpdatedAt ?? latest.updatedAt };
           return apiPatch<Token>(`/api/v1/tokens/${tokenId}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:vision:${tokenId}`, latest.updatedAt, payload) });
         },
         (updated, request) => {

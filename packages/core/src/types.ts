@@ -113,6 +113,7 @@ export type {
   TokenLayer,
   TokenSenseType,
   TokenSense,
+  TokenVisionCone,
   TokenLamp,
   TokenLampControl,
   Token,

@@ -509,6 +509,8 @@ export type TokenPatchInput = Partial<
   brightVisionRadius?: number | null;
   /** Null restores the runtime-derived dim radius. */
   dimVisionRadius?: number | null;
+  /** Null restores full-circle vision. */
+  visionCone?: Token["visionCone"] | null;
   /** Configure or detach a carried light as a standalone token patch. */
   lamp?: TokenLamp | null;
   /** An authorized owner may switch or aim their existing light. */

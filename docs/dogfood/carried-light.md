@@ -28,6 +28,8 @@ Put two sentries around a corner. Give a player a bullseye lantern, ask which wa
 
 ## Check what each player can see
 
+Open [Sight & senses](token-sight.md) to try a character’s own field of view and range against the current lamps. Turning the character’s sight leaves the beam pointed in its original direction.
+
 The lamp provides illumination. A character still needs their own sight line and range. Walls and closed doors stop both sight and light. Hide fog, a roof that remains closed for that player or magical darkness can conceal the carrier. When the carrier is out of view, that player receives no beam or glow from the lamp. A hidden token, a token on the GM layer or a map object emits no light.
 
 [Map memory](map-memory.md) records visible ground at the start and end of confirmed movement. A stationary sweep can reveal a guard in the moment. To remember the ground there, face the beam that way when moving. Shared discovery never grants sight of the guard to another seat.

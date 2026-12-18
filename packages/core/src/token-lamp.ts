@@ -1,5 +1,5 @@
-import type { Scene, Token, TokenLamp, VisionPoint, VisionPolygon } from "./types.js";
-import { computeLightVisionPolygons, tokenCenter } from "./vision.js";
+import type { Scene, SceneForegroundTile, Token, TokenLamp, VisionPolygon } from "./types.js";
+import { clipVisionSector, computeLightVisionPolygons, foregroundContains, isPointVisibleInSceneVision, tokenCenter } from "./vision.js";
 
 export const MAX_LAMP_RADIUS = 4096;
 const fields = new Set(["lit", "ownerControl", "brightRadius", "dimRadius", "angle", "facing", "color", "animation"]);
@@ -16,29 +16,6 @@ export function isTokenLamp(value: unknown): value is TokenLamp {
     (lamp.animation === "none" || lamp.animation === "pulse" || lamp.animation === "flicker");
 }
 
-/** Keep the part of the already occluded polygon on one side of a beam
- * boundary. A sector up to 180° is the intersection of two half planes. */
-function cut(points: VisionPoint[], origin: VisionPoint, degrees: number, side: 1 | -1): VisionPoint[] {
-  if (!points.length) return [];
-  const radians = degrees * Math.PI / 180;
-  const x = Math.cos(radians) * side, y = Math.sin(radians) * side;
-  const signed = (p: VisionPoint) => (p.x - origin.x) * x + (p.y - origin.y) * y;
-  const kept: VisionPoint[] = [];
-  let from = points.at(-1)!;
-  let a = signed(from);
-  for (const to of points) {
-    const b = signed(to);
-    if ((a >= 0) !== (b >= 0)) {
-      const t = a / (a - b);
-      kept.push({ x: from.x + t * (to.x - from.x), y: from.y + t * (to.y - from.y) });
-    }
-    if (b >= 0) kept.push(to);
-    from = to;
-    a = b;
-  }
-  return kept;
-}
-
 /** Light shares the wall and door ray caster with scene lights. It never
  * becomes vision, and hidden or private pieces never act as emitters. */
 export function computeLampPolygons(scene: Pick<Scene, "width" | "height" | "walls">, token: Token): VisionPolygon[] {
@@ -52,11 +29,46 @@ export function computeLampPolygons(scene: Pick<Scene, "width" | "height" | "wal
   return computeLightVisionPolygons(scene, {
     id: "carried", ...origin, radius: dimRadius, brightRadius, dimRadius, color, intensity: 0.42,
   }).map((polygon) => {
-    let points = polygon.points;
-    if (angle !== 360) {
-      points = cut(points, origin, facing - angle / 2, 1);
-      if (angle < 180) points = cut(points, origin, facing + angle / 2, -1);
-    }
+    const points = clipVisionSector(polygon.points, origin, angle, facing);
     return { ...polygon, points, lamp: { ...origin, animation } };
   }).filter((polygon) => polygon.points.length >= 3);
+}
+
+/** Compute wall shadows once per light and request, before projection to individual seats. */
+export function lampFrames(scene: Scene, tokens: readonly Token[]) {
+  const frames: VisionPolygon[][] = [];
+  for (const token of tokens) {
+    if (token.sceneId !== scene.id || !token.lamp?.lit) continue;
+    const frame = computeLampPolygons(scene, token);
+    if (frame.length) frames.push(frame);
+  }
+  return frames;
+}
+
+interface Viewer {
+  visibilityMode: Scene["visibilityMode"];
+  fogActive: boolean;
+  polygons: VisionPolygon[];
+  covered: readonly SceneForegroundTile[];
+}
+
+/** The source itself must be visible by this seat's live rules with the
+ * lamp switched on. Do not send geometry, identifiers or even a gap in the
+ * numbering for a light carried behind a closed door, roof, or fog curtain. */
+export function visibleLamps(frames: readonly VisionPolygon[][], viewer?: Viewer): VisionPolygon[] {
+  const result: VisionPolygon[] = [];
+  let number = 0;
+  for (const frame of frames) {
+    const origin = frame[0]?.lamp;
+    if (!origin) continue;
+    if (viewer && (viewer.covered.some((tile) => foregroundContains(tile, origin)) ||
+        !isPointVisibleInSceneVision(origin, {
+          visibilityMode: viewer.visibilityMode, fogActive: viewer.fogActive, polygons: [...viewer.polygons, ...frame],
+        }))) continue;
+    const sourceId = "carried-" + ++number;
+    for (const polygon of frame) {
+      result.push({ ...polygon, id: sourceId + "-" + polygon.lightLevel, sourceId });
+    }
+  }
+  return result;
 }

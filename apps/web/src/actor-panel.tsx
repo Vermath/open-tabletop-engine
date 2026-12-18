@@ -19,9 +19,10 @@ import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween } from "./t
 import { CalculationExplanationPanel } from "./calculation-explanation-panel.js";
 import { LazyDndInventoryCommercePanel } from "./deferred-panels.js";
 import { tokenCenter, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, tokenLayers } from "./scene-canvas.js";
-import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConcentrationLabel, actorConditionLabels, actorCoreStatistics, actorRageStatus, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, formatActorConditions, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, parseActorConditions, tokenBrightVisionPatch, tokenDimVisionPatch, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type ActorCoreStatistics, type ActorSheetQuickRoll, type RulesCompendiumEntry, type TokenVisionPatch } from "./actor-sheet-data.js";
+import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConcentrationLabel, actorConditionLabels, actorCoreStatistics, actorRageStatus, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, formatActorConditions, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, parseActorConditions, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type ActorCoreStatistics, type ActorSheetQuickRoll, type RulesCompendiumEntry } from "./actor-sheet-data.js";
 import { clampNumber, formatGp, formatNumber, numericValue, titleCaseLabel } from "./sheet-format.js";
-import { formatTokenSenses, parseTokenSenses } from "./actor-sheet-data.js";
+import { TokenSightEditor } from "./token-sight-editor.js";
+import type { TokenVisionPatch } from "./token-sight.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { clampFloatingPanel, useMovablePanel } from "./movable-panel.js";
 import { InterfaceSurface } from "./interface-surfaces.js";
@@ -455,14 +456,6 @@ export function ActorPanel(inputProps: TokenLampProps & { onDemoCheck?(formula: 
     invalidateActionPreview();
     setWeaponMasteryDraft(draft);
   };
-  const commitTokenVisionInput = (input: HTMLInputElement, patch: TokenVisionPatch | undefined, fallback: number) => {
-    const restore = () => { if (input.isConnected) input.value = String(fallback); };
-    if (!patch) {
-      restore();
-      return;
-    }
-    void props.updateTokenVision(patch).then((saved) => { if (!saved) restore(); }, restore);
-  };
   useEffect(() => {
     setStoredActionDraft((current) => actorActionDraftForScope(current, actionDraftScopeKey, props.actor?.id ?? ""));
     setActionPreviewRollId("");
@@ -655,10 +648,9 @@ export function ActorPanel(inputProps: TokenLampProps & { onDemoCheck?(formula: 
       </div>
       {props.token && (
         <>
-          <div className="metric-row">
-            <span>Vision</span>
-            <strong>{props.token.visionEnabled ? `${formatNumber(props.token.brightVisionRadius ?? 0)} bright / ${formatNumber(props.token.dimVisionRadius ?? props.token.visionRadius)} dim${props.token.senses?.length ? ` / ${props.token.senses.map((sense) => `${sense.type} ${formatNumber(sense.range)}`).join(", ")}` : ""}` : "disabled"}</strong>
-          </div>
+          <TokenSightEditor key={props.token.id + ":" + props.currentUserId} scene={props.scene} token={props.token} actor={props.actor}
+            tokens={sceneTargetTokens} assets={props.assets} viewer={props.members.find((member) => member.userId === props.currentUserId)}
+            canEdit={props.canUpdateToken} save={props.updateTokenVision} />
           <div className="metric-row">
             <span>Token State</span>
             <strong>{[tokenLayerLabel(tokenLayer(props.token)), ...(props.token.conditions?.map((condition) => condition.name) ?? []), ...(props.token.auras?.map((aura) => `${aura.name} ${aura.radius}`) ?? []), ...(props.token.ownerUserIds?.length ? [`Owners ${props.token.ownerUserIds.length}`] : []), ...(props.token.targetedByUserIds?.length ? [`Targeted ${props.token.targetedByUserIds.length}`] : [])].join(", ") || "Ready"}</strong>
@@ -917,37 +909,6 @@ export function ActorPanel(inputProps: TokenLampProps & { onDemoCheck?(formula: 
               {props.token.lamp ? props.token.lamp.lit ? "On · Adjust" : "Off · Adjust" : "Attach light"}
             </button>
           </div>}
-          <div className="sheet-row">
-            <label htmlFor="token-vision-enabled">Token vision</label>
-            <input id="token-vision-enabled" type="checkbox" checked={props.token.visionEnabled} disabled={!props.canUpdateToken} onChange={(event) => { void props.updateTokenVision({ visionEnabled: event.target.checked }); }} />
-          </div>
-          <div className="sheet-row">
-            <label htmlFor="token-dim-vision">Dim vision radius</label>
-            <input key={`dim-vision:${props.token.id}:${props.token.dimVisionRadius ?? props.token.visionRadius}`} id="token-dim-vision" type="number" min={0} defaultValue={props.token.dimVisionRadius ?? props.token.visionRadius} disabled={!props.canUpdateToken || !props.token.visionEnabled} onBlur={(event) => commitTokenVisionInput(event.currentTarget, tokenDimVisionPatch(event.currentTarget.value), props.token!.dimVisionRadius ?? props.token!.visionRadius)} />
-          </div>
-          <div className="sheet-row">
-            <label htmlFor="token-bright-vision">Bright vision radius</label>
-            <input key={`bright-vision:${props.token.id}:${props.token.brightVisionRadius ?? 0}`} id="token-bright-vision" type="number" min={0} defaultValue={props.token.brightVisionRadius ?? 0} disabled={!props.canUpdateToken || !props.token.visionEnabled} onBlur={(event) => commitTokenVisionInput(event.currentTarget, tokenBrightVisionPatch(event.currentTarget.value), props.token!.brightVisionRadius ?? 0)} />
-          </div>
-          <div className="sheet-row token-senses-row">
-            <label htmlFor="token-senses">Typed senses</label>
-            <input
-              key={`token-senses:${props.token.id}:${formatTokenSenses(props.token)}`}
-              id="token-senses"
-              aria-label="Token typed senses"
-              placeholder="darkvision:60, blindsight:10"
-              defaultValue={formatTokenSenses(props.token)}
-              disabled={!props.canUpdateToken || !props.token.visionEnabled}
-              onBlur={(event) => {
-                const senses = parseTokenSenses(event.currentTarget.value);
-                if (senses === undefined) {
-                  event.currentTarget.value = formatTokenSenses(props.token);
-                  return;
-                }
-                props.updateToken({ senses });
-              }}
-            />
-          </div>
           <button className="ghost-button wide" onClick={() => setDeleteDialogOpen(true)} disabled={!props.canDeleteToken}>
             <X size={16} /> Delete Token
           </button>

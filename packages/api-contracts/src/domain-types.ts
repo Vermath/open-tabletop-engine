@@ -957,6 +957,13 @@ export interface TokenSense {
   range: number;
 }
 
+/** Normal vision, darkvision and truesight face this direction.
+ * Blindsight and tremorsense stay omnidirectional. Omit for all-round sight. */
+export interface TokenVisionCone {
+  angle: number;
+  facing: number;
+}
+
 /** A carried lamp illuminates existing sight. Radii are in map pixels.
  * Facing is clockwise from north. Angle is a 15–180 degree beam or a full circle. */
 export interface TokenLamp {
@@ -994,6 +1001,7 @@ export interface Token extends Timestamps {
   dimVisionRadius?: number;
   /** Optional typed senses layered on top of legacy bright/dim vision. */
   senses?: TokenSense[];
+  visionCone?: TokenVisionCone;
   lamp?: TokenLamp;
   disposition: "friendly" | "neutral" | "hostile";
   imageAssetId?: ID;

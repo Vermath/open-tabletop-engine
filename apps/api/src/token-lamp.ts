@@ -1,10 +1,9 @@
 import {
-  computeLampPolygons, isPointVisibleInSceneVision, isTokenLamp,
-  type Scene, type SceneForegroundTile, type Token, type TokenLamp, type TokenLampControl, type VisionPolygon,
+  isTokenLamp,
+  type Token, type TokenLamp, type TokenLampControl,
 } from "@open-tabletop/core";
 import { canCampaign } from "./campaign-record-access.js";
 import { isRecord } from "./route-input.js";
-import { foregroundContains } from "./scene-foreground.js";
 import type { StateStore } from "./store.js";
 
 export interface LampPatch {
@@ -46,41 +45,4 @@ export function lampPatch(token: Token, body: LampPatch): { lamp?: TokenLamp } |
   return isTokenLamp(lamp) ? { lamp } : { error: "Choose a switch position and valid direction." };
 }
 
-/** Compute wall shadows once per light and request, before projection to individual seats. */
-export function lampFrames(scene: Scene, tokens: readonly Token[]) {
-  const frames: VisionPolygon[][] = [];
-  for (const token of tokens) {
-    if (token.sceneId !== scene.id || !token.lamp?.lit) continue;
-    const frame = computeLampPolygons(scene, token);
-    if (frame.length) frames.push(frame);
-  }
-  return frames;
-}
-
-interface Viewer {
-  visibilityMode: Scene["visibilityMode"];
-  fogActive: boolean;
-  polygons: VisionPolygon[];
-  covered: readonly SceneForegroundTile[];
-}
-
-/** The source itself must be visible by this seat's live rules with the
- * lamp switched on. Do not send geometry, identifiers or even a gap in the
- * numbering for a light carried behind a closed door, roof, or fog curtain. */
-export function visibleLamps(frames: readonly VisionPolygon[][], viewer?: Viewer): VisionPolygon[] {
-  const result: VisionPolygon[] = [];
-  let number = 0;
-  for (const frame of frames) {
-    const origin = frame[0]?.lamp;
-    if (!origin) continue;
-    if (viewer && (viewer.covered.some((tile) => foregroundContains(tile, origin)) ||
-        !isPointVisibleInSceneVision(origin, {
-          visibilityMode: viewer.visibilityMode, fogActive: viewer.fogActive, polygons: [...viewer.polygons, ...frame],
-        }))) continue;
-    const sourceId = "carried-" + ++number;
-    for (const polygon of frame) {
-      result.push({ ...polygon, id: sourceId + "-" + polygon.lightLevel, sourceId });
-    }
-  }
-  return result;
-}
+export { lampFrames, visibleLamps } from "@open-tabletop/core";

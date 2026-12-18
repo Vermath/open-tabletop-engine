@@ -1,4 +1,4 @@
-import { tokenCenter, type Scene, type SceneForegroundTile, type SceneForegroundView, type Token, type VisionPoint } from "@open-tabletop/core";
+import { foregroundContains, tokenCenter, type Scene, type SceneForegroundTile, type SceneForegroundView, type Token, type VisionPoint } from "@open-tabletop/core";
 
 const tileLimit = 100;
 const fields = new Set(["id", "label", "x", "y", "width", "height", "kind", "audience", "entryText", "imageAssetId", "shape", "tint", "lifted", "showLabel"]);
@@ -80,12 +80,7 @@ export function projectForegroundTiles(scene: Scene, current: Scene | undefined,
   }));
 }
 
-export function foregroundContains(tile: SceneForegroundTile, point: VisionPoint): boolean {
-  const x = (point.x - tile.x) / tile.width;
-  const y = (point.y - tile.y) / tile.height;
-  if (tile.shape === "ellipse") return (x - 0.5) ** 2 + (y - 0.5) ** 2 <= 0.25;
-  return x >= 0 && x <= 1 && y >= 0 && y <= 1;
-}
+export { foregroundContains };
 
 export interface ResolvedForeground {
   view: SceneForegroundView;

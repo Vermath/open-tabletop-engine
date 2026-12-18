@@ -105,6 +105,33 @@ describe("token mutations", () => {
     expect(setStatus).not.toHaveBeenCalled();
   });
 
+  it("submits one sight update against the inspected revision, refusing a stale draft or failed command", async () => {
+    const { mutations, token, snapshotRef, setStatus, refresh } = tokenFixture();
+    const patch = vi.spyOn(api, "apiPatch").mockRejectedValue(new Error("Map changed"));
+    const update = { visionEnabled: true, visionCone: { angle: 90, facing: 45 }, senses: [{ type: "darkvision" as const, range: 120 }] };
+    await expect(mutations.updateSelectedTokenVision({ ...update, expectedUpdatedAt: later })).resolves.toBe(false);
+    expect(patch).not.toHaveBeenCalled();
+    await expect(mutations.updateSelectedTokenVision({ ...update, expectedUpdatedAt: timestamp })).resolves.toBe(false);
+    expect(patch).toHaveBeenCalledExactlyOnceWith("/api/v1/tokens/one", { ...update, expectedUpdatedAt: timestamp },
+      expect.objectContaining({ signal: expect.any(AbortSignal), idempotencyKey: expect.any(String) }));
+    expect(setStatus).toHaveBeenLastCalledWith("Token vision update failed: Map changed");
+    expect(snapshotRef.current.tokens[0]).toEqual(token);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("applies the preview's sight and clears the cone in a local session without sending requests", async () => {
+    const { mutations, snapshotRef, refresh } = tokenFixture(true);
+    const patch = vi.spyOn(api, "apiPatch");
+    const update = { visionEnabled: true, visionCone: { angle: 60, facing: 90 }, senses: [{ type: "truesight" as const, range: 120 }] };
+    await expect(mutations.updateSelectedTokenVision({ ...update, expectedUpdatedAt: timestamp })).resolves.toBe(true);
+    expect(snapshotRef.current.tokens[0]).toMatchObject(update);
+    await expect(mutations.updateSelectedTokenVision({ visionCone: null })).resolves.toBe(true);
+    expect(snapshotRef.current.tokens[0]?.visionCone).toBeUndefined();
+    expect(snapshotRef.current.tokens[0]?.senses).toEqual(update.senses);
+    expect(patch).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it("rejects a vision confirmation for a campaign that is no longer open", async () => {
     const { mutations, token, realtimeSelectionRef, invalidateInFlightRefreshes, refresh } = tokenFixture();
     vi.spyOn(api, "apiPatch").mockResolvedValue({ ...token, visionEnabled: true, updatedAt: later });

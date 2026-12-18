@@ -117,6 +117,7 @@ import {
   isPointInsideVisionPolygons,
   isPointVisibleInSceneVision,
   isTokenLamp,
+  isTokenVisionCone,
   makeArchive,
   normalizeAiMemoryFact,
   normalizeEngineState,
@@ -640,7 +641,7 @@ interface CampaignOwnershipTransferBody {
   reason?: unknown;
 }
 type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
-type TokenPatchBody = LampPatch & Partial<Pick<Token, "actorId" | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked" | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "imageAssetId" | "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds" | "metadata">> & { brightVisionRadius?: number | null; dimVisionRadius?: number | null; expectedUpdatedAt?: unknown };
+type TokenPatchBody = LampPatch & Partial<Pick<Token, "actorId" | "name" | "x" | "y" | "width" | "height" | "rotation" | "elevation" | "layer" | "hidden" | "locked" | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "imageAssetId" | "ownerUserIds" | "notes" | "conditions" | "auras" | "targetedByUserIds" | "metadata">> & { visionCone?: Token["visionCone"] | null; brightVisionRadius?: number | null; dimVisionRadius?: number | null; expectedUpdatedAt?: unknown };
 type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type ItemPatchBody = Omit<Partial<Item>, "actorId" | "worldId"> & { actorId?: string | null; worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type EncounterPatchBody = Partial<Pick<Encounter, "name" | "summary" | "tokenIds" | "difficulty" | "systemId" | "partyActorIds" | "threats">> & { worldId?: string | null };
@@ -4816,6 +4817,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const defaultOwnerUserIds = request.body.ownerUserIds === undefined && !canReadHiddenTokens(store, userId, campaignId) ? [userId] : [];
     if (refersToMapVideo(store, campaignId, request.body.imageAssetId)) return badRequest(reply, "Choose an image for token art");
     const requestedTokenId = typeof request.body.id === "string" ? request.body.id.trim() : "";
+    if (request.body.visionCone === null) return badRequest(reply, "Omit the vision cone to create a token with full-circle sight.");
     if (request.body.lamp !== undefined) {
       if (!canEditLamp(store, userId, campaignId)) return forbidden(reply, "Only scene and token editors can attach a light.");
       if (!isTokenLamp(request.body.lamp)) return badRequest(reply, "Check the carried light's settings.");
@@ -4841,6 +4843,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       brightVisionRadius: request.body.brightVisionRadius,
       dimVisionRadius: request.body.dimVisionRadius,
       senses: request.body.senses,
+      ...(request.body.visionCone !== undefined ? { visionCone: request.body.visionCone } : {}),
       ...(request.body.lamp ? { lamp: { ...request.body.lamp } } : {}),
       disposition: request.body.disposition ?? "neutral",
       imageAssetId: request.body.imageAssetId,
@@ -17908,7 +17911,7 @@ function normalizeTokenLayerPatch(body: Partial<Pick<Token, "layer">>): { patch:
   return { patch: { layer: body.layer } };
 }
 
-function normalizeTokenVisionPatch(body: Partial<Pick<Token, "visionEnabled" | "visionRadius" | "senses">> & { brightVisionRadius?: number | null; dimVisionRadius?: number | null }, current?: Partial<Pick<Token, "visionEnabled" | "visionRadius" | "brightVisionRadius" | "dimVisionRadius" | "senses">>): { patch: Partial<Token> } | { error: string } {
+function normalizeTokenVisionPatch(body: TokenPatchBody, current?: Partial<Pick<Token, "visionEnabled" | "visionRadius" | "brightVisionRadius" | "dimVisionRadius" | "senses">>): { patch: Partial<Token> } | { error: string } {
   const patch: Partial<Token> = {};
   if (body.visionEnabled !== undefined) {
     if (typeof body.visionEnabled !== "boolean") return { error: "Token visionEnabled must be a boolean" };
@@ -17933,6 +17936,11 @@ function normalizeTokenVisionPatch(body: Partial<Pick<Token, "visionEnabled" | "
       if (!Number.isFinite(body.dimVisionRadius) || body.dimVisionRadius <= 0) return { error: "Token dimVisionRadius must be greater than zero" };
       patch.dimVisionRadius = body.dimVisionRadius;
     }
+  }
+  if (body.visionCone !== undefined) {
+    if (body.visionCone === null) patch.visionCone = undefined;
+    else if (!isTokenVisionCone(body.visionCone)) return { error: "Choose a vision cone from 15 to 180 degrees and a facing from 0 up to 360 degrees." };
+    else patch.visionCone = { ...body.visionCone };
   }
   if (body.senses !== undefined) {
     if (!Array.isArray(body.senses) || body.senses.length > 10) return { error: "Token senses must be an array of at most 10 entries" };

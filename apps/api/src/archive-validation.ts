@@ -2,7 +2,7 @@ import { validTableEntries } from "./rollable-tables.js";
 import { validArchivedCardDeck } from "./card-deck-validation.js";
 import { validMapPinCollection } from "./scene-map-pins.js";
 import { terrainSurfaces } from "@open-tabletop/api-contracts";
-import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, isTokenLamp, mapVideoLimits } from "@open-tabletop/core";
+import { isMapVideoMetadata, isMapVideoMimeType, isSceneWeather, isTokenLamp, isTokenVisionCone, mapVideoLimits } from "@open-tabletop/core";
 import { validArchivedTableRules } from "./table-rules-validation.js";
 import { validArchivedTableClock } from "./table-tools.js";
 import { validForegroundCollection } from "./scene-foreground.js";
@@ -307,6 +307,9 @@ export function validateCampaignArchiveShape(
   const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
   if (Array.isArray(data.tokens) && data.tokens.some((record) => isRecord(record) && record.lamp !== undefined && !isTokenLamp(record.lamp))) {
     return { ok: false, error: "Archived token has an invalid carried light" };
+  }
+  if (Array.isArray(data.tokens) && data.tokens.some((record) => isRecord(record) && record.visionCone !== undefined && !isTokenVisionCone(record.visionCone))) {
+    return { ok: false, error: "Archived token has an invalid vision cone" };
   }
   for (const collection of [data.tokens, data.actors]) {
     if (!Array.isArray(collection)) continue;
