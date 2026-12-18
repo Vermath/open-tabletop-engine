@@ -123,6 +123,7 @@ import {
   linkedRollMessages,
   visibleChatHistory
 } from "./campaign-record-access.js";
+import { reviewedTablePost } from "./campaign-seat.js";
 import type { CampaignRouteDependencies } from "./campaign-route-types.js";
 import { registerAudioRoutes } from "./audio-routes.js";
 import { validSceneMix } from "@open-tabletop/api-contracts/audio-cue";
@@ -17266,10 +17267,14 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     };
     const reservationKey = flightKey(context);
     while (true) {
+      const legacy = reviewedTablePost(store.state, identity.userId, request.routeOptions.url, body);
+      if (legacy === false) return forbidden(reply, "The campaign seat changed. Reopen the table and review this action.");
       const existing = store.state.idempotencyRecords.find((record) => record.key === context.key && record.method === context.method && record.userId === context.userId);
       if (existing) {
-        if (existing.path !== context.path || !matchesStoredBody(existing.requestHash, context.requestHash, body)) return conflict(reply, "Idempotency-Key was already used for a different request");
+        if (existing.path !== context.path || (!matchesStoredBody(existing.requestHash, context.requestHash, body)
+          && (!legacy || existing.requestHash !== requestBodyHash(legacy)))) return conflict(reply, "Idempotency-Key was already used for a different request");
         if (replayRecord(request, reply, existing)) return reply;
+        if (legacy) return conflict(reply, "This action has a receipt from an earlier session. Check the chat log before sending again.");
       }
       const activeFlight = inFlight.get(reservationKey);
       if (activeFlight) {
@@ -17277,6 +17282,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
           return conflict(reply, "Idempotency-Key is already in use for a different request");
         }
         const completed = await activeFlight.completion;
+        if (legacy) continue;
         if (completed && replayRecord(request, reply, completed)) return reply;
         continue;
       }

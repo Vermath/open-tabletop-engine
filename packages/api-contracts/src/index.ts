@@ -1514,6 +1514,19 @@ const idSchema = {
   minLength: 1,
 };
 
+const campaignRoleSchema = {
+  type: "string",
+  enum: ["owner", "gm", "assistant_gm", "player", "observer", "plugin", "ai_assistant"],
+};
+
+const expectedTableSeatSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["id", "role", "createdAt"],
+  properties: { id: idSchema, role: campaignRoleSchema, createdAt: dateTimeSchema },
+  description: "Submit with expectedUserId. The original campaign membership, role and creation time must still match, including on retry.",
+};
+
 const macroInviteSchema = {
   type: "object",
   additionalProperties: false,
@@ -2240,18 +2253,7 @@ const componentSchemas = {
       ...idTimestampProperties,
       campaignId: idSchema,
       userId: idSchema,
-      role: {
-        type: "string",
-        enum: [
-          "owner",
-          "gm",
-          "assistant_gm",
-          "player",
-          "observer",
-          "plugin",
-          "ai_assistant",
-        ],
-      },
+      role: campaignRoleSchema,
       user: schemaRef("CampaignMemberUser"),
       active: { type: "boolean" },
       permissions: arrayOf(stringSchema),
@@ -7371,6 +7373,7 @@ const componentSchemas = {
     properties: {
       campaignId: idSchema,
       expectedUserId: { ...idSchema, description: "Reject a queued message if the signed-in player has changed." },
+      expectedSeat: expectedTableSeatSchema,
       sceneId: idSchema,
       type: {
         type: "string",
@@ -7555,6 +7558,7 @@ const componentSchemas = {
     properties: {
       campaignId: idSchema,
       expectedUserId: { ...idSchema, description: "Reject a queued roll if the signed-in player has changed." },
+      expectedSeat: expectedTableSeatSchema,
       formula: stringSchema,
       macro: schemaRef("DiceMacroReview"),
       visibility: { type: "string", enum: ["public", "gm_only", "whisper"] },

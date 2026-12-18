@@ -17,7 +17,7 @@ To share something, create a journal entry, handout or message and choose its au
 | Pan, zoom, save a view, pin tools, set up a hotbar or write personal macros | This browser, scoped to a table, account or seat | Different players can arrange the same table differently. Rolling a macro submits the roll to the server. |
 | Change theme, 3D dice, sound or chat notifications | This browser by default | **Manage → Account → Sync play preferences across devices** opts these settings into profile sync. A display name always goes to the host because other people see it. |
 | Draft a plain message | This browser | Replies, whispers, GM messages and slash commands stay in the open editor. Sending is a separate action. |
-| Send while disconnected | The sending tab's outbox, for supported messages and rolls | Keep the tab open. The server checks the action on reconnect and rolls the dice there. A queued action has no result yet. |
+| Send while disconnected | The sending tab's outbox, for supported messages and rolls | Keep the tab open. The server checks the action when it arrives and rolls the dice there. A lost response can leave a completed action in the outbox. |
 | Send a message, whisper, roll, vote, card action or party check | Host database | Authorized participants can recover the shared result on another device. A private audience still requires server storage. |
 | Change a map, token, character, inventory, combat, playlist or campaign | Host database and, for uploaded media, host file or object storage | Connected clients receive the allowed change. Reopening the campaign loads the current state. |
 
@@ -30,6 +30,14 @@ Private and shared refer to the intended audience. A GM-only handout, a face-dow
 3. Choose **Remove shortcut** to hide it from the offline screen. Signing out also removes the shortcut. The writing stays in the browser unless you clear it. Only one notebook has an offline shortcut at a time.
 
 An offline sheet is separate and optional. On a character you own, choose **Stats → Offline sheet → Save sheet offline** for a read-only reference. This browser keeps one sheet at a time. The sheet remains readable in this browser profile until you remove it or sign out. Updating or replacing the sheet requires a connection. Use **Remove copy** in the same panel or **Remove offline sheet** while offline. If the copy changed, review the latest sheet before trying again. The offline client caches its code, public artwork used by the client and fonts. It never caches authenticated API responses.
+
+## Review a pending message or roll
+
+Open **Chat → Outbox** in the tab that sent it. Up to 50 actions wait in order. The queue belongs to the signed-in user, campaign and seat, including its role and issue time. Signing out clears the tab’s queues. Closing the tab or clearing site data can lose unfinished deliveries. If you see **Keep page open**, some actions only exist in memory. Leave the page open until they finish.
+
+- The server checks access on reconnect. After a rejection or interrupted attempt, **Needs review** keeps the first action paused, even across a reload. Check the audience and chat history, then choose **Retry first action** or **Remove**. Retries reuse the original receipt key. An action older than a day must be removed.
+- An older client or offline sheet may have saved actions for this account without identifying the seat. Check each one before choosing **Send first from this seat**. Update your saved offline sheet to record the current seat for future actions.
+- Removing an item stops retries. It cannot recall a received message or roll. If removal fails, keep the page open, check storage access and try **Remove** again. Other pending actions resume in order when the first action clears.
 
 ## Back up or clear your work
 

@@ -38,8 +38,13 @@ export function useTableOutbox(options: Options) {
     retryable: (error) => error instanceof ApiError ? [502, 503, 504].includes(error.status)
       : error instanceof TypeError && (!navigator.onLine || /failed to fetch|network|load failed/i.test(error.message)),
     async send(item, signal) {
+      const seat = callbacks.current.seat;
+      if (!seat || outboxSeatKey(seat) !== seatKey) throw new Error("The seat changed. Reopen the table.");
+      const { id, role, createdAt } = seat;
       const route = item.kind === "roll" ? "/api/v1/dice/roll" : "/api/v1/chat/messages";
-      return apiPost<DiceRoll | ChatMessage>(route, { ...item.data, expectedUserId: item.userId }, { signal, idempotencyKey: item.idempotencyKey });
+      return apiPost<DiceRoll | ChatMessage>(route, {
+        ...item.data, expectedUserId: item.userId, expectedSeat: { id, role, createdAt },
+      }, { signal, idempotencyKey: item.idempotencyKey });
     },
     reconciled(sent) {
       const callback = callbacks.current;

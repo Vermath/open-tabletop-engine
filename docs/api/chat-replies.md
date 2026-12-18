@@ -19,6 +19,8 @@ If someone removes the original message or a recipient loses access, chat keeps 
 
 In **Live Table → Chat**, choose the lock beside the message box, **Whisper recipients**. Check one or more members, then choose **Use recipients**. Review the names at the message box before sending. People with the same display name have their account IDs beside their names. The sender, selected recipients and **chat moderators** can read the message, its recipient list and any linked inline roll.
 
+Search **Chat log** by a recipient’s current display name. Matching names are highlighted in the whispers you can read. Search only uses messages already loaded on this device. Export still downloads your authorized history regardless of search filters.
+
 - Your selection stays active for the next message in this tab. Use ordinary text, `/me`, `/ooc` or `[[1d20]]` with **Roll and send**. A character chosen through **Speak as** still applies to one message. For a one-off whisper from public chat, use `/w "Name" message`.
 - A private reply can go to fewer people from the original message. If a recipient loses access, sending stops for the whole group. Reopen **Whisper recipients**, uncheck unavailable members and review the new list.
 - Choose **End whisper** to return to public chat or use a separate roll command, macro or audience. If there is unsent text, choose **Keep whisper** or **Discard and end**. The private text never moves into a public draft.
@@ -49,6 +51,8 @@ Under **Saved formulas**, choose one of your last twelve distinct public dice ex
 People with direct access to this browser’s storage can read saved drafts. Use a separate browser profile on a shared computer. Clearing site data removes local drafts. If storage is unavailable, keep your editor open. A draft saved by another tab takes precedence over later edits made against an older copy.
 
 ## API behavior
+
+For a [queued message or roll](device-storage.md#review-a-pending-message-or-roll), send `expectedUserId` and `expectedSeat: { id, role, createdAt }` from the original campaign membership to `POST /api/v1/chat/messages` or `POST /api/v1/dice/roll`. A stale seat returns 403, including on receipt replay. Reuse the same idempotency key and payload on retry. A receipt from before seat checks may be retried after review by adding only `expectedSeat`. If a previous session’s receipt cannot be returned, the host replies with 409 to prevent a second post.
 
 `POST /api/v1/chat/messages` accepts an optional `replyToMessageId`. Include the intended `visibility`, plus `recipientUserIds` for whispers. The web composer chooses the defaults above. API clients must supply a private audience explicitly when replying to a private message.
 

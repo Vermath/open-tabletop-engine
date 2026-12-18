@@ -4142,6 +4142,7 @@ export class OpenTabletopClient {
     input: {
       campaignId: string;
       expectedUserId?: string;
+      expectedSeat?: Pick<CampaignMember, "id" | "role" | "createdAt">;
       body: string;
       type?: ChatMessage["type"];
       visibility?: ChatMessage["visibility"];
@@ -4222,6 +4223,7 @@ export class OpenTabletopClient {
     input: {
       campaignId: string;
       expectedUserId?: string;
+      expectedSeat?: Pick<CampaignMember, "id" | "role" | "createdAt">;
       formula: string;
       visibility?: DiceRoll["visibility"];
       label?: string;
