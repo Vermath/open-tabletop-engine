@@ -201,6 +201,12 @@ test("compact board actions dismiss, retain editor work through rotation and kee
   await expect(board).toBeVisible();
   await reachable(toggle);
   await expect(foreground).toBeHidden();
+  await reachable(button("Edit hotbar"));
+  await expect.poll(async () => {
+    const icon = (await toggle.boundingBox())!;
+    const bar = (await page.locator(".personal-hotbar").boundingBox())!;
+    return icon.y + icon.height <= bar.y;
+  }).toBe(true);
   await capture(page, info, "short-board");
   await toggle.tap();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");

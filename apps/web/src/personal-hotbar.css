@@ -54,9 +54,14 @@
 .hotbar-item-description { max-height: 12em; overflow-y: auto; white-space: pre-wrap; }
 .hotbar-editor .primary-button { white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 900px), (pointer: coarse) {
-  .personal-hotbar :is(select, button) { min-height: 40px; }
-  .hotbar-slots > button { min-width: 42px; max-width: 10.5em; }
+  .personal-hotbar :is(select, button) { min-height: 44px; }
+  .hotbar-slots > button { min-width: 44px; max-width: 10.5em; }
   .personal-hotbar > select { width: 6.2em; }
+}
+@media (max-width: 900px) {
+  /* Mobile map tools occupy the bottom 56px with an 8px inset. */
+  .map-play-surface > .personal-hotbar { margin-bottom: 68px; }
+  .personal-hotbar > .icon-button { min-width: 44px; }
 }
 @media (min-width: 901px) {
   .table-area:has(.personal-hotbar) > .map-layer-dock[data-collapsed="true"] { bottom: 58px; }

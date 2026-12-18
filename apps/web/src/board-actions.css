@@ -76,3 +76,9 @@
   }
   .map-play-surface:has(> .initiative-strip) > .scene-canvas-tools[data-board-actions="closed"] { top: 72px; }
 }
+
+@media (max-width: 900px) {
+  .map-play-surface:has(> .personal-hotbar) > .scene-canvas-tools:not([data-board-actions="open"]) {
+    bottom: 132px;
+  }
+}
