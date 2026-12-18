@@ -1,6 +1,7 @@
 import type { MapAsset, PermissionName, Scene, Token } from "@open-tabletop/core";
-import { useState, type RefObject } from "react";
-import { apiPatch, apiPost, apiUploadAsset } from "./api.js";
+import { useEffect, useState, type RefObject } from "react";
+import { apiPatch, apiPost, apiUploadAsset, baseUrl } from "./api.js";
+import { assetLink, copyAssetLink, type AssetDelivery } from "./asset-link.js";
 import { createBlankCanvasDemoAsset } from "./blank-canvas-demo.js";
 import type { AssetLifecycleStatus, FailedAssetUpload } from "./content-import-data.js";
 import { assetFileType, readLocalMapVideo } from "./map-media.js";
@@ -51,7 +52,15 @@ export function useTableAssets(options: TableAssetOptions) {
   const [assetFolder, setAssetFolder] = useState("maps");
   const [assetTags, setAssetTags] = useState("map");
 
+  const [manualAssetLink, setManualAssetLink] = useState<{ name: string; url: string; expiresAt?: string }>();
+  useEffect(() => {
+    if (!manualAssetLink?.expiresAt) return;
+    const timer = setTimeout(() => setManualAssetLink(undefined), Math.max(0, Date.parse(manualAssetLink.expiresAt) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [manualAssetLink]);
+
   function reset() {
+    setManualAssetLink(undefined);
     setFailedAssetUpload(undefined);
     setAssetStatus("No asset action this session");
     setAssetSearch("");
@@ -284,22 +293,27 @@ export function useTableAssets(options: TableAssetOptions) {
   }
 
   async function createAssetDeliveryUrl(asset: MapAsset) {
-    if (blankCanvasDemoOpen) {
-      if (navigator.clipboard && asset.url) await navigator.clipboard.writeText(asset.url);
-      setAssetStatus(`Local link copied for ${asset.name}`);
-      setStatus("Demo asset link copied");
-      return;
-    }
+    setManualAssetLink(undefined);
     await runWorkspaceBoundAction(
-      (request) => apiPost<{ url: string }>(`/api/v1/assets/${asset.id}/delivery-url`, {
-        expiresInSeconds: 900,
-        disposition: "inline"
-      }, { signal: request.controller.signal }),
-      async (delivery, request) => {
-        if (navigator.clipboard && delivery.url) await navigator.clipboard.writeText(delivery.url).catch(() => undefined);
+      async (request) => {
+        const delivery: AssetDelivery = blankCanvasDemoOpen
+          ? { url: asset.url }
+          : await apiPost<AssetDelivery>(`/api/v1/assets/${asset.id}/delivery-url`, {
+              expiresInSeconds: 900, disposition: "inline"
+            }, { signal: request.controller.signal });
+        return { url: assetLink(asset.id, delivery, baseUrl, window.location.origin), expiresAt: delivery.expiresAt };
+      },
+      async (link, request) => {
+        const copied = await copyAssetLink(link.url, navigator.clipboard);
         if (!workspaceBoundRequestIsCurrent(request)) return;
-        setAssetStatus(`Signed URL ready for ${asset.name}`);
-        setStatus("Asset delivery URL created");
+        if (!copied) setManualAssetLink({ name: asset.name, ...link });
+        if (blankCanvasDemoOpen) {
+          setAssetStatus(`Local link ${copied ? "copied" : "ready"} for ${asset.name}`);
+          setStatus(copied ? "Demo asset link copied" : "Select and copy the local link in Assets");
+        } else {
+          setAssetStatus(`Signed URL ready for ${asset.name}`);
+          setStatus(copied ? "Asset delivery URL created and copied" : "Asset delivery URL created. Select and copy it in Assets.");
+        }
       }
     );
   }
@@ -308,6 +322,7 @@ export function useTableAssets(options: TableAssetOptions) {
     reset, uploadMap, uploadSelectedTokenImage, setSceneBackgroundFromAsset,
     library: {
       assetSearch, setAssetSearch, assetFolder, setAssetFolder, assetTags, setAssetTags, assetStatus, failedAssetUpload,
+      manualAssetLink, onDismissAssetLink: () => setManualAssetLink(undefined),
       onRetryFailedAssetUpload: retryAssetUpload, onDismissFailedAssetUpload: dismissFailedAssetUpload,
       lifecycleReason: assetLifecycleReason, setLifecycleReason: setAssetLifecycleReason, onUploadAsset: uploadAssetToLibrary,
       onSetSceneBackground: setSceneBackgroundFromAsset, onUpdateAssetMetadata: updateAssetMetadata,
