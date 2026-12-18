@@ -1,0 +1,184 @@
+import { randomUUID } from "node:crypto";
+import { expect, type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import type { Actor, Token } from "../../packages/core/src/types.js";
+import { openTable, test } from "./active-scene-fixture.js";
+import { selectInspectorPanel } from "./inspector-navigation.js";
+import { tableApi } from "./table-seats.js";
+
+const gm = "usr_demo_gm";
+const player = "usr_demo_player";
+const auth = (user = gm) => ({ "x-user-id": user, "idempotency-key": randomUUID() });
+const button = (root: Locator, name: string) => root.getByRole("button", { name, exact: true });
+const hp = (actor: Actor) => (actor.data.hp as { current: number }).current;
+const inspector = (page: Page) => page.locator(".inspector");
+
+async function capture(page: Page, info: TestInfo, name: string) {
+  if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" });
+}
+
+async function roster(request: APIRequestContext, sceneId: string, run: (setup: {
+  create(name: string, ownerUserId?: string): Promise<Actor>;
+  place(x: number, name: string, actor?: Actor): Promise<Token>;
+  mark(token: Token, userId: string, targeted?: boolean): Promise<Token>;
+  read(actor: Actor): Promise<Actor>;
+}) => Promise<void>) {
+  const created: Actor[] = [];
+  async function read(actor: Actor): Promise<Actor> {
+    const response = await request.get(tableApi + "/actors/" + actor.id, { headers: auth() });
+    expect(response.ok()).toBe(true);
+    return response.json();
+  }
+  try {
+    await run({
+      read,
+      async create(name, ownerUserId = gm) {
+        const response = await request.post(tableApi + "/campaigns/camp_demo/systems/dnd-5e-srd/characters", {
+          headers: auth(), data: { templateId: "fighter", name, ownerUserId }
+        });
+        expect(response.ok(), await response.text()).toBe(true);
+        const { actor } = await response.json();
+        created.push(actor);
+        return actor;
+      },
+      async place(x, name, actor) {
+        const base = tableApi + "/scenes/" + sceneId;
+        const current = await request.get(base, { headers: auth() });
+        const response = await request.post(base + "/tokens", {
+          headers: auth(), data: { name, actorId: actor?.id, x, y: 250, width: 50, height: 50, expectedUpdatedAt: (await current.json()).updatedAt }
+        });
+        expect(response.ok(), await response.text()).toBe(true);
+        return response.json();
+      },
+      async mark(token, userId, targeted = true) {
+        const response = await request.post(tableApi + "/tokens/" + token.id + "/target", {
+          headers: auth(userId), data: { targeted, expectedUpdatedAt: token.updatedAt }
+        });
+        expect(response.ok(), await response.text()).toBe(true);
+        return response.json();
+      }
+    });
+  } finally {
+    for (const actor of created) {
+      const current = await read(actor);
+      const removed = await request.delete(tableApi + "/actors/" + actor.id, { headers: auth(), params: { expectedUpdatedAt: current.updatedAt } });
+      expect(removed.ok(), await removed.text()).toBe(true);
+    }
+  }
+}
+
+async function openDamage(page: Page, sceneName: string, token: Token, asPlayer = false) {
+  const board = await openTable(page, sceneName, asPlayer);
+  await selectInspectorPanel(page, "Actors");
+  await board.locator('[data-token-id="' + token.id + '"]').click();
+  await expect(inspector(page).getByRole("heading", { name: token.name, exact: true })).toBeVisible();
+  const sheet = inspector(page).getByRole("region", { name: "Reviewed typed damage", exact: true });
+  await button(inspector(page), "Open reviewed typed damage").click();
+  await expect(sheet).toBeFocused();
+  await expect(sheet.getByLabel("Typed damage amount")).toBeVisible();
+  return sheet;
+}
+
+test("one HP click leads to a mixed hit on marked sheets, a readable review and one group undo", async ({ page, request, activeTestScene }, info) => {
+  test.setTimeout(120_000);
+  await roster(request, activeTestScene.id, async ({ create, place, mark, read }) => {
+    const source = await create("Spellcaster");
+    const first = await create("Red warden", player);
+    const second = await create("Blue warden");
+    const token = await place(100, source.name, source);
+    await mark(await place(250, first.name, first), gm);
+    await mark(await place(350, first.name, first), gm);
+    await mark(await place(450, second.name, second), gm);
+    await mark(await place(550, "Map only"), gm);
+    const sheet = await openDamage(page, activeTestScene.name, token);
+    await button(sheet, "Use my marks · 2").click();
+    const recipients = sheet.getByRole("group", { name: "Damage recipients" });
+    await expect(recipients.locator(".damage-recipient")).toHaveCount(2);
+    await expect(recipients.locator(".damage-recipient").filter({ hasText: source.name })).toHaveCount(0);
+    await expect(recipients).toContainText("Multiple marks on the same sheet count once");
+    await expect(recipients).toContainText("1 marked token has no editable D&D sheet");
+    await sheet.getByLabel("Typed damage input").selectOption("components");
+    await sheet.getByLabel("Mixed damage component 1 amount").fill("3");
+    await sheet.getByLabel("Mixed damage component 2 amount").fill("2");
+    await capture(page, info, "mixed-hit-input");
+
+    const preparing = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/rules-preview"));
+    await sheet.getByLabel("Mixed damage component 2 amount").press("Enter");
+    const prepared = await preparing;
+    expect(prepared.ok(), await prepared.text()).toBe(true);
+    const input = prepared.request().postDataJSON();
+    expect(input.components).toEqual([{ amount: 3, damageType: "slashing" }, { amount: 2, damageType: "fire" }]);
+    expect(input.damageType).toBeUndefined();
+    expect(input.targetActorIds).toHaveLength(1);
+    expect(prepared.url()).not.toContain("/" + source.id + "/");
+    const results = sheet.getByRole("group", { name: "Exact typed damage review" });
+    await expect(results.getByRole("article")).toHaveCount(2);
+    await expect(results).toContainText("HP " + hp(first) + " → " + (hp(first) - 5));
+    await expect(results).toContainText("After defenses");
+    expect(hp(await read(first))).toBe(hp(first));
+    const apply = button(sheet, "Apply typed damage");
+    await expect(apply).toBeDisabled();
+    await sheet.getByLabel("Confirm exact typed damage review").check();
+    await capture(page, info, "mixed-hit-review");
+    const applied = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/typed-damage/apply"));
+    await apply.click();
+    const response = await applied;
+    expect(response.ok(), await response.text()).toBe(true);
+    expect(response.request().postDataJSON()).toEqual(expect.objectContaining({ preparedPreviewKey: (await prepared.json()).preparation.preparedPreviewKey }));
+    expect(hp(await read(source))).toBe(hp(source));
+    expect(hp(await read(first))).toBe(hp(first) - 5);
+    expect(hp(await read(second))).toBe(hp(second) - 5);
+    await button(page.locator(".toast").filter({ hasText: "Damage applied to 2 characters" }), "Undo").click();
+    await expect.poll(async () => hp(await read(first))).toBe(hp(first));
+    expect(hp(await read(second))).toBe(hp(second));
+  });
+});
+
+test("a player rules half and skipped amounts, rechecks changed marks, and cannot add someone else's sheet", async ({ browser, baseURL, request, activeTestScene }, info) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext({ baseURL, hasTouch: true, reducedMotion: "reduce" });
+  try {
+    const page = await context.newPage();
+    await roster(request, activeTestScene.id, async ({ create, place, mark, read }) => {
+      const first = await create("Pearl", player);
+      const saved = await create("Moon", player);
+      const privateActor = await create("Private rival");
+      const token = await place(200, first.name, first);
+      await mark(token, player);
+      const skipped = await mark(await place(400, saved.name, saved), player);
+      await mark(await place(500, privateActor.name, privateActor), player);
+      const sheet = await openDamage(page, activeTestScene.name, token, true);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await button(sheet, "Use my marks · 2").tap();
+      await sheet.getByText("Choose characters manually").tap();
+      const choices = sheet.getByRole("group", { name: "Additional typed damage targets" });
+      await expect(choices).not.toContainText(privateActor.name);
+      await sheet.getByText("Choose characters manually").tap();
+      await sheet.getByLabel("Typed damage amount").fill("7");
+      await sheet.getByLabel("Damage for Pearl").selectOption("half");
+      await sheet.getByLabel("Damage for Moon").selectOption("none");
+      await capture(page, info, "damage-phone");
+      await button(sheet, "Review typed damage").tap();
+      await expect(sheet).toContainText("Half damage before defenses");
+      await expect(sheet).toContainText("Skipped at zero · Moon");
+      await mark(skipped, player, false);
+      await expect(sheet).toContainText("review is out of date");
+      await expect(button(sheet, "Apply typed damage")).toHaveCount(0);
+      await button(sheet, "Edit damage").tap();
+      await button(sheet, "Keep chosen names").tap();
+      const preparing = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/rules-preview"));
+      await button(sheet, "Review typed damage").tap();
+      const prepared = await preparing;
+      expect(prepared.ok(), await prepared.text()).toBe(true);
+      expect(prepared.request().postDataJSON()).toMatchObject({ amount: 7, targetActorIds: [], targetDamages: [{ actorId: first.id, amount: 3 }] });
+      await expect(sheet).toContainText("HP " + hp(first) + " → " + (hp(first) - 3));
+      await sheet.getByLabel("Confirm exact typed damage review").check();
+      await capture(page, info, "damage-phone-review");
+      await button(sheet, "Apply typed damage").tap();
+      await expect.poll(async () => hp(await read(first))).toBe(hp(first) - 3);
+      expect((await read(saved)).updatedAt).toBe(saved.updatedAt);
+      expect((await read(privateActor)).updatedAt).toBe(privateActor.updatedAt);
+    });
+  } finally {
+    await context.close();
+  }
+});

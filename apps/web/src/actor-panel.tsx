@@ -1323,7 +1323,11 @@ export function ActorPanel(inputProps: TokenLampProps & { campaignId: string; ac
           {props.actor.systemId === "dnd-5e-srd" && (
             <details className="actor-maintenance-disclosure actor-damage-disclosure" open={damageReviewOpen} onToggle={(event) => setDamageReviewOpen(event.currentTarget.open)}>
               <summary>Damage &amp; defenses</summary>
-              <section id={typedDamageSectionId} tabIndex={-1} aria-label="Reviewed typed damage"><TypedDamageCard campaignId={props.campaignId} actor={props.actor} actors={props.actors} canApply={props.canUpdateActor} onApplied={props.onTypedDamageApplied} /></section>
+              <section id={typedDamageSectionId} tabIndex={-1} aria-label="Reviewed typed damage">
+                <TypedDamageCard campaignId={props.campaignId} actor={props.actor} actors={props.actors}
+                  scope={{ viewerId: props.currentUserId, sceneId: props.scene?.id, tokens: sceneTargetTokens, manageAll: canManageActorRules }}
+                  canApply={props.canUpdateActor} onApplied={props.onTypedDamageApplied} />
+              </section>
             </details>
           )}
           <ActorConditionPicker entries={props.compendiumEntries} active={activeConditionIds}

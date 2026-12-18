@@ -173,11 +173,18 @@ export function useActorActions(options: ActorActionOptions) {
     }
   }
 
-  function applyTypedDamageResult(result: TypedDamageApplyResult) {
+  function applyTypedDamageResult(result: TypedDamageApplyResult, announce = true) {
+    if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
     for (const actor of result.actors) applyActorToSnapshot(actor);
     if (result.combat) applyCombatToSnapshot(result.combat);
     setLastDndRulesUndo(result.undo);
-    setStatus(`Typed damage applied atomically to ${formatNumber(result.actors.length)} actor${result.actors.length === 1 ? "" : "s"}`);
+    if (announce) {
+      const message = result.actors.length === 1 ? "Damage applied to " + result.actor.name
+        : "Damage applied to " + formatNumber(result.actors.length) + " characters";
+      setQuietStatus(message);
+      const undo = result.undo;
+      pushToast(message, "info", 12000, { id: undo.mutationId, label: "Undo", run: () => void undoLastDndRulesMutation(undo) });
+    }
   }
 
   async function prepareAndApplyDndTypedDamage(targets: Actor[], amount: number, damageType: string | undefined, reviewLabel: string, request: WorkspaceBoundRequest, targetAmounts?: Map<string, number>): Promise<TypedDamageApplyResult | undefined> {
@@ -209,7 +216,7 @@ export function useActorActions(options: ActorActionOptions) {
       signal: request.controller.signal,
       idempotencyKey: `template-damage-commit:${globalThis.crypto.randomUUID()}`
     });
-    if (workspaceBoundRequestIsCurrent(request)) applyTypedDamageResult(applied);
+    if (workspaceBoundRequestIsCurrent(request)) applyTypedDamageResult(applied, false);
     return applied;
   }
 

@@ -131,7 +131,16 @@ export function committedActionStatus(actorName: string, used: CommittedActorAct
 export interface PreparedTypedDamageResponse {
   status: "ready" | "blocked";
   blockers: Array<{ message: string }>;
-  batch: { targets: Array<{ actorId: string; actorName: string; preview: { blockers?: Array<{ code?: string; message: string }>; changes?: Array<{ path: string; operation: "add" | "remove" | "replace"; before?: unknown; after?: unknown }>; details?: Record<string, unknown> } }> };
+  batch: { targets: Array<{
+    actorId: string;
+    actorName: string;
+    preview: {
+      blockers?: Array<{ code?: string; message: string }>;
+      changes?: Array<{ path: string; operation: "add" | "remove" | "replace"; before?: unknown; after?: unknown }>;
+      details?: Record<string, unknown>;
+      proposedData?: Record<string, unknown>;
+    };
+  }> };
   preparation?: {
     preparedPreviewKey: string;
     actorUpdatedAt: Record<string, string>;
