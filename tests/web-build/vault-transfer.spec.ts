@@ -5,7 +5,7 @@ import type { CampaignArchive, Scene } from "../../packages/core/src/types.js";
 import { capture } from "../e2e/map-drawing.js";
 import { tableApi } from "../e2e/table-seats.js";
 
-test("the anonymous adventure exports a playable campaign without touching a server account", async ({ page, request }, info) => {
+test("the anonymous adventure exports a playable campaign without touching a server account", async ({ page }, info) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto("/");
@@ -54,12 +54,29 @@ test("the anonymous adventure exports a playable campaign without touching a ser
   await expect(intro).toContainText("Pass the sentry");
   expect(calls).toEqual([]);
 
-  // Only the test's separate GM client uploads the user's chosen file.
-  const headers = { "x-user-id": "usr_demo_gm" };
-  const response = await request.post(tableApi + "/import/campaign", {
-    headers: { ...headers, "idempotency-key": randomUUID() },
-    data: { archive, regenerateIds: true, mode: "reject_conflicts" },
-  });
+  // A new GM must be able to use the download without creating a throwaway campaign.
+  await page.getByRole("button", { name: "Exit", exact: true }).click();
+  await page.getByRole("group", { name: "Account mode" }).getByRole("button", { name: "Register" }).click();
+  await page.getByLabel("Register email").fill("vault-" + randomUUID() + "@example.test");
+  await page.getByLabel("Register display name").fill("New GM");
+  await page.getByLabel("Register password").fill(randomUUID());
+  const registration = page.waitForResponse(res => res.url().endsWith("/auth/register") && res.request().method() === "POST");
+  await page.locator("form").getByRole("button", { name: "Register" }).click();
+  const { user } = await (await registration).json();
+  await page.getByRole("button", { name: "Manage", exact: true }).click();
+  await manage.locator(".manage-category-button").filter({ hasText: "Campaign" }).click();
+  await expect(manage.getByText("Bring an existing campaign")).toBeVisible();
+  const waitForImport = () => page.waitForResponse(res => res.url().endsWith("/import/campaign") && res.request().method() === "POST");
+  const review = waitForImport();
+  await manage.locator("#import-file").setInputFiles({ name: file.suggestedFilename(), mimeType: "application/json", buffer: Buffer.from(text) });
+  expect((await (await review).json()).dryRun).toBe(true);
+  const dialog = page.getByRole("dialog", { name: "Review archive import" });
+  await expect(dialog).toContainText("New independent campaign");
+  await expect(dialog.getByLabel("New campaign name")).toHaveValue(name);
+  await capture(page, info, "first-import");
+  const apply = waitForImport();
+  await dialog.getByRole("button", { name: "Apply reviewed import" }).click();
+  const response = await apply;
   expect(response.ok(), (await response.text()).slice(0, 350)).toBe(true);
   const result = await response.json();
   expect(result.assetFiles).toBe(6);
@@ -67,17 +84,25 @@ test("the anonymous adventure exports a playable campaign without touching a ser
   expect(id).toBeTruthy();
   expect(id).not.toBe(archive.manifest.campaignId);
   const campaign = tableApi + "/campaigns/" + id;
-  const restored = await (await request.get(campaign, { headers })).json();
+  const request = page.request;
+  const restored = await (await request.get(campaign)).json();
   try {
-    expect(restored).toMatchObject({ name, visibility: "private", ownerUserId: "usr_demo_gm" });
-    const [scene] = await (await request.get(campaign + "/scenes", { headers })).json() as Scene[];
+    expect(restored).toMatchObject({ name, visibility: "private", ownerUserId: user.id });
+    await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText(name);
+    await page.getByRole("button", { name: "Live Table", exact: true }).click();
+    const board = page.locator(".scene-board");
+    await expect(board.locator(".token-image")).toHaveCount(5);
+    await expect.poll(() => board.locator(".scene-map, .token-image").evaluateAll((images: HTMLImageElement[]) =>
+      images.filter(image => image.complete && image.naturalWidth > 0).length)).toBe(6);
+    await capture(page, info, "imported-map");
+    const [scene] = await (await request.get(campaign + "/scenes")).json() as Scene[];
     const art = archive.files!.find(row => row.assetId === archive.data.scenes[0]!.backgroundAssetId)!;
     expect(scene!.backgroundAssetId).not.toBe(art.assetId);
-    const map = await request.get(tableApi + "/assets/" + scene!.backgroundAssetId + "/blob", { headers });
+    const map = await request.get(tableApi + "/assets/" + scene!.backgroundAssetId + "/blob");
     expect(map.ok()).toBe(true);
     expect("sha256:" + createHash("sha256").update(await map.body()).digest("hex")).toBe(art.checksum);
   } finally {
-    const removed = await request.delete(campaign, { headers: { ...headers, "idempotency-key": randomUUID() },
+    const removed = await request.delete(campaign, { headers: { "idempotency-key": randomUUID() },
       params: { expectedUpdatedAt: restored.updatedAt } });
     expect(removed.ok(), await removed.text()).toBe(true);
   }

@@ -2393,9 +2393,13 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   await expect(importWizard.getByRole("combobox", { name: "Archive import mode" })).toHaveValue("upsert");
   await importWizard.getByRole("combobox", { name: "Archive import mode" }).selectOption("reject_conflicts");
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
-  await expect(statusMessage(page, "Archive import failed")).toBeVisible();
-  await expect(page.locator("#import-status")).toContainText("import_conflict");
-  await expect(page.getByLabel("Archive import recovery")).toContainText(download.suggestedFilename());
+  const review = page.getByRole("dialog", { name: "Review archive import" });
+  const apply = review.getByRole("button", { name: "Apply reviewed import" });
+  await expect(review).toContainText(download.suggestedFilename());
+  await expect(review).toContainText("This file has conflicts");
+  await expect(apply).toBeDisabled();
+  await review.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator("#import-status")).toContainText("No records changed");
   await importWizard.getByRole("combobox", { name: "Archive import mode" }).selectOption("dry_run");
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
   await expect(statusMessage(page, /Archive dry run found \d+ conflicts/)).toBeVisible();
@@ -2416,6 +2420,7 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   await importWizard.getByLabel("Import Journals").check();
   await importWizard.getByLabel("Import Tokens").uncheck();
   await page.getByLabel("Import campaign archive").setInputFiles(selectedCollectionArchivePath);
+  await apply.click();
   await expect(statusMessage(page, /Archive imported|Imported with \d+ conflicts/)).toBeVisible();
   await expect(importWizard.getByLabel("Archive import validation")).toContainText("selected records");
   await expect(importWizard.getByLabel("Archive import validation")).toContainText("journals");
@@ -2442,12 +2447,16 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
 
   await reopenedImportWizard.getByRole("combobox", { name: "Archive import mode" }).selectOption("skip_conflicts");
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
+  await expect(review).toContainText("Keep existing records");
+  await apply.click();
   await expect(statusMessage(page, /Imported non-conflicting records; skipped \d+ conflicts/)).toBeVisible();
   await expect(reopenedImportWizard.getByLabel("Archive import validation")).toContainText("Skipped");
 
   await expect(page.getByLabel("Import campaign archive")).toHaveValue("");
   await importWizard.getByRole("combobox", { name: "Archive import mode" }).selectOption("upsert");
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
+  await expect(review).toContainText("Replace conflicting records");
+  await apply.click();
   await expect(page.locator("#import-status")).toContainText(/Imported with \d+ conflicts/);
   await expect(page.locator("#import-status")).toContainText(download.suggestedFilename());
   await expect(page.getByLabel("Archive import recovery")).toHaveCount(0);

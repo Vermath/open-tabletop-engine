@@ -210,9 +210,10 @@ describe("portable scoped exports", () => {
   });
 
   it("reuses one idempotency key and immutable options when retrying an archive import", () => {
-    expect(archivesSource).toContain("archive-import:${window.crypto.randomUUID()}");
-    expect(archivesSource).toContain("{ idempotencyKey: attempt.idempotencyKey }");
-    expect(archivesSource).toContain("setFailedArchiveImport({ file, message, attempt })");
-    expect(archivesSource).toContain("failedArchiveImport.file, undefined, failedArchiveImport.attempt");
+    const importer = readFileSync(resolve(__dirname, "use-archive-import.ts"), "utf8");
+    expect(importer).toContain("idempotencyKey: attempt.idempotencyKey");
+    expect(importer).toContain("setFailure({ file, message, attempt })");
+    expect(importer).toContain("run(failure.file, failure.attempt)");
+    expect(importer).toContain("approvedArchiveImport(review, importKey())");
   });
 });

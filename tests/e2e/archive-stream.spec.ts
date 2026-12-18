@@ -112,6 +112,11 @@ test("GM streams an above-fixture archive, cancels import, retries, and restores
   let markImportIntercepted: (() => void) | undefined;
   const importIntercepted = new Promise<void>((resolve) => { markImportIntercepted = resolve; });
   const routeGate = new Promise<void>((resolve) => { releaseInterceptedImport = resolve; });
+  const imports: Array<{ mode: string | null; key?: string }> = [];
+  page.on("request", (request) => {
+    if (request.method() !== "POST" || !request.url().includes("/api/v1/import/campaign/stream?")) return;
+    imports.push({ mode: new URL(request.url()).searchParams.get("mode"), key: request.headers()["idempotency-key"] });
+  });
   const firstImportHandler = async (route: Route) => {
     markImportIntercepted?.();
     await routeGate;
@@ -150,6 +155,22 @@ test("GM streams an above-fixture archive, cancels import, retries, and restores
   }
   await expect(transfer).toContainText("complete", { timeout: 30_000 });
   await expect(page.getByLabel("Archive import recovery")).toHaveCount(0);
+  const review = page.getByRole("dialog", { name: "Review archive import" });
+  await expect(review).toContainText("Confirmation streams the file again");
+  expect(imports.map((row) => row.mode)).toEqual(["dry_run", "dry_run"]);
+  expect(imports[0]!.key).toBeTruthy();
+  expect(imports[1]!.key).toBe(imports[0]!.key);
+  const unchangedScene = await apiJson<{ name: string }>(
+    await page.request.get(`${apiBaseUrl}/api/v1/scenes/scn_vault_entry`, { headers: gmHeaders }),
+  );
+  expect(unchangedScene.name).toBe("Mutated after streamed export");
+  const commit = page.waitForResponse((response) => response.request().method() === "POST" &&
+    response.url().includes("/api/v1/import/campaign/stream?") && new URL(response.url()).searchParams.get("mode") === "upsert",
+    { timeout: 30_000 });
+  await review.getByRole("button", { name: "Apply reviewed import" }).click();
+  expect((await commit).ok()).toBe(true);
+  expect(imports[2]!.key).not.toBe(imports[0]!.key);
+  await expect(transfer).toContainText("complete", { timeout: 30_000 });
 
   const restoredScene = await apiJson<{ name: string; backgroundAssetId?: string; updatedAt: string }>(
     await page.request.get(`${apiBaseUrl}/api/v1/scenes/scn_vault_entry`, { headers: gmHeaders }),

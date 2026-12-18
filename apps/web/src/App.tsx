@@ -1082,7 +1082,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     persistStoredId("otte:selectedCampaignId", campaignId);
   }, [blankCanvasDemoOpen, campaignId]);
 
-  const { renderArchivesPanel, archiveReportReady } = useCampaignArchives({
+  const { renderArchivesPanel, renderFirstArchiveImport, archiveReportReady } = useCampaignArchives({
     snapshotRef, snapshotReady, campaignId, selectedCampaign, canManageArchives,
     worlds, blankCanvasDemoOpen, setStatus, realtimeSelectionRef, refresh, selectWorkspaceContext
   });
@@ -3918,6 +3918,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {activeManageCategory === "campaign" && (
               <div className="manage-card-grid manage-campaign-grid">
                 {!blankCanvasDemoOpen && renderCampaignSetup(selectedCampaign, reportError)}
+                {!selectedCampaign && !blankCanvasDemoOpen && renderFirstArchiveImport()}
                 {selectedCampaign && !blankCanvasDemoOpen && <FirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={snapshot.organizationInvites.filter((invite) => invite.campaign.id === selectedCampaign.id && invite.status === "pending").length} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} />}
                 {renderCampaignSettings({ currentUserId, snapshot, hasPermission, campaignAction, reportError })}
               </div>

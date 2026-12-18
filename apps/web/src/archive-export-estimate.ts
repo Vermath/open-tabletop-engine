@@ -4,12 +4,15 @@ import type { WorldAtlasWorld } from "./world-atlas-panel.js";
 
 export type ArchiveExportScope = "campaign" | "world" | "selected_collections";
 
-export const archiveExportCollectionOptions = [
+export const archiveImportCollectionOptions = [
   { id: "worlds", label: "Worlds" },
+  { id: "worldRecords", label: "World records" },
+  { id: "worldRelations", label: "World connections" },
   { id: "assets", label: "Assets" },
   { id: "scenes", label: "Scenes" },
   { id: "tokens", label: "Tokens" },
   { id: "actors", label: "Actors" },
+  { id: "calculationOverrides", label: "Sheet calculation overrides" },
   { id: "items", label: "Items" },
   { id: "journals", label: "Journals" },
   { id: "handouts", label: "Handouts" },
@@ -26,6 +29,10 @@ export const archiveExportCollectionOptions = [
   { id: "campaignSessions", label: "Sessions" },
   { id: "tableRules", label: "Table rules (disabled)" },
   { id: "tableClocks", label: "Progress clocks" },
+] as const;
+
+export const archiveExportCollectionOptions = [
+  ...archiveImportCollectionOptions,
   { id: "compendia", label: "Compendia" },
   { id: "proposals", label: "Proposals" },
   { id: "aiThreads", label: "AI threads" },
@@ -58,7 +65,7 @@ export interface ArchiveExportEstimateInput {
   handouts: readonly HandoutLibraryItem[];
 }
 
-type KnownArchiveCollection = ArchiveExportCollection | "worldRecords" | "worldRelations" | "calculationOverrides" | "characterTransfers";
+type KnownArchiveCollection = ArchiveExportCollection | "characterTransfers";
 
 const allKnownArchiveCollections: readonly KnownArchiveCollection[] = [
   "worlds", "worldRecords", "worldRelations", "assets", "scenes", "tokens", "actors", "calculationOverrides",

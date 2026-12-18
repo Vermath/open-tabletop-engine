@@ -476,6 +476,7 @@ test.describe("browser acceptance evidence", () => {
     const importWizard = importPanel.getByRole("region", { name: "Archive import wizard" });
     await expect(importWizard.getByRole("combobox", { name: "Archive import mode" })).toHaveValue("upsert");
     await importPanel.getByLabel("Import campaign archive").setInputFiles(archivePath);
+    await page.getByRole("dialog", { name: "Review archive import" }).getByRole("button", { name: "Apply reviewed import" }).click();
     const importStatus = importPanel.locator("#import-status");
     await expect(importStatus).toContainText(download.suggestedFilename());
     await expect(importStatus).toContainText(/: \d+ campaigns, \d+ scenes, \d+ tokens, \d+ actors, \d+ journals/);

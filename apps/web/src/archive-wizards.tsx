@@ -1,151 +1,85 @@
 import { Download, RefreshCw, Upload, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { summarizeImport, type ArchiveImportCollection, type ArchiveImportScope, type CampaignImportResult } from "./content-import-data.js";
+import type { ArchiveImportScope } from "./content-import-data.js";
 import { formatNumber } from "./sheet-format.js";
-import { archiveExportCollectionOptions, archiveExportMinimumRecordCount, type ArchiveExportCollection, type ArchiveExportEstimateInput, type ArchiveExportScope } from "./archive-export-estimate.js";
-import type { ArchiveExportVersion, ArchiveImportMode, ArchiveRedactionMode, FailedArchiveImport } from "./workspace-types.js";
+import { archiveExportCollectionOptions, archiveImportCollectionOptions, archiveExportMinimumRecordCount, type ArchiveExportCollection, type ArchiveExportEstimateInput, type ArchiveExportScope } from "./archive-export-estimate.js";
+import type { ArchiveExportVersion, ArchiveImportMode, ArchiveRedactionMode } from "./workspace-types.js";
+import type { useArchiveImport } from "./use-archive-import.js";
+import { ArchiveImportReport, ArchiveImportReview } from "./archive-import-review.js";
 
-const archiveImportCollectionOptions: Array<{ id: ArchiveImportCollection; label: string }> = [
-  { id: "assets", label: "Assets" },
-  { id: "scenes", label: "Scenes" },
-  { id: "tokens", label: "Tokens" },
-  { id: "actors", label: "Actors" },
-  { id: "items", label: "Items" },
-  { id: "journals", label: "Journals" },
-  { id: "handouts", label: "Handouts" },
-  { id: "chat", label: "Chat" },
-  { id: "rolls", label: "Rolls" },
-  { id: "diceMacros", label: "Dice macros" },
-  { id: "rollableTables", label: "Rollable tables" },
-  { id: "cardDecks", label: "Card decks" },
-  { id: "encounters", label: "Encounters" },
-  { id: "combats", label: "Combats" },
-  { id: "tableRules", label: "Table rules (disabled)" },
-  { id: "tableClocks", label: "Progress clocks" },
-  { id: "contentImports", label: "Import batches" },
-  { id: "fogPresets", label: "Fog presets" }
-];
-
-interface ArchiveImportWizardProps {
-  mode: ArchiveImportMode;
-  scope: ArchiveImportScope;
-  collections: ArchiveImportCollection[];
-  importing: boolean;
-  transferBusy: boolean;
-  report?: CampaignImportResult;
-  reportFileName: string;
-  status: string;
-  failure?: FailedArchiveImport;
-  onModeChange(mode: ArchiveImportMode): void;
-  onScopeChange(scope: ArchiveImportScope): void;
-  onCollectionChange(collection: ArchiveImportCollection, checked: boolean): void;
-  onImport(file: File, input: HTMLInputElement): Promise<void>;
-  onRetry(): void;
-  onDismissFailure(): void;
-  children: ReactNode;
-}
+type ArchiveImportWizardProps = ReturnType<typeof useArchiveImport> & { transferBusy: boolean; children: ReactNode };
 
 export function ArchiveImportWizard({
   mode, scope, collections, importing, transferBusy, report, reportFileName, status, failure,
-  onModeChange, onScopeChange, onCollectionChange, onImport, onRetry, onDismissFailure, children,
+  firstCampaign, copyName, review, selectedId, selectedName, onModeChange, onScopeChange, onCopyNameChange,
+  onCollectionChange, onImport, onRetry, onDismissFailure, onConfirm, onReviewAsCopy, onDismissReview, children,
 }: ArchiveImportWizardProps) {
+  const busy = importing || transferBusy;
+  const locked = busy || Boolean(review);
   return (
-    <>
-      <section className="account-box" aria-label="Archive import wizard">
-        <div className="section-title">Archive Import</div>
-        <select aria-label="Archive import mode" value={mode} onChange={(event) => onModeChange(event.target.value as ArchiveImportMode)}>
-          <option value="upsert">Apply archive</option>
-          <option value="reject_conflicts">Reject conflicts</option>
-          <option value="skip_conflicts">Skip conflicts</option>
-          <option value="dry_run">Dry run validation</option>
-        </select>
-        <select aria-label="Archive import scope" value={scope} onChange={(event) => onScopeChange(event.target.value as ArchiveImportScope)}>
-          <option value="all">All records</option>
-          <option value="assets_only">Assets only</option>
-          <option value="selected_collections">Selected records</option>
-        </select>
-        {scope === "selected_collections" && (
-          <div className="asset-pressure-list" aria-label="Archive import collection selection">
-            {archiveImportCollectionOptions.map((option) => (
-              <label className="operator-row tool-call-row" key={option.id}>
-                <span>{option.label}</span>
-                <input
-                  type="checkbox"
-                  aria-label={`Import ${option.label}`}
-                  checked={collections.includes(option.id)}
-                  onChange={(event) => onCollectionChange(option.id, event.target.checked)}
-                />
-              </label>
-            ))}
-          </div>
-        )}
-        {(scope === "all" || (scope === "selected_collections" && collections.includes("cardDecks"))) &&
-          <p>Imported decks start shuffled. Replacing a deck clears its hands, table and discards.</p>}
-        <button className="ghost-button wide" type="button" onClick={() => document.getElementById("import-file")?.click()} disabled={importing || transferBusy} aria-describedby="import-status" title="Import a streamed .ottx archive or legacy .ottx.json archive">
-          {importing ? <RefreshCw size={16} /> : <Upload size={16} />} {mode === "dry_run" ? "Validate Archive" : "Import Archive"}
-        </button>
-        {report && (
-          <div className="asset-pressure-list" aria-label="Archive import validation">
-            <div className="operator-row tool-call-row">
-              <span>{reportFileName || "Archive"}</span>
-              <strong>{report.dryRun ? "dry run" : "applied"}</strong>
-            </div>
-            <div className="operator-row tool-call-row">
-              <span>Scope</span>
-              <strong>{report.importScope === "assets_only" ? "assets only" : report.importScope === "selected_collections" ? "selected records" : "all records"}</strong>
-            </div>
-            {report.importCollections && report.importScope === "selected_collections" && (
-              <div className="operator-row tool-call-row">
-                <span>Collections</span>
-                <strong>{report.importCollections.join(", ")}</strong>
-              </div>
-            )}
-            <div className="operator-row tool-call-row">
-              <span>Records</span>
-              <strong>{summarizeImport(report)}</strong>
-            </div>
-            <div className="operator-row tool-call-row">
-              <span>Conflicts</span>
-              <strong>{formatNumber(report.conflicts.length)}</strong>
-            </div>
-            {report.importWarnings && report.importWarnings.length > 0 && (
-              <div className="operator-row tool-call-row">
-                <span>Dependency warnings</span>
-                <strong>{formatNumber(report.importWarnings.length)}</strong>
-              </div>
-            )}
-            {report.importWarnings?.slice(0, 3).map((warning) => (
-              <div className="operator-row tool-call-row" key={warning}>
-                <span>Warning</span>
-                <strong>{warning}</strong>
-              </div>
-            ))}
-            {report.skippedConflicts && (
-              <div className="operator-row tool-call-row">
-                <span>Skipped</span>
-                <strong>{formatNumber(report.skippedConflicts.length)}</strong>
-              </div>
-            )}
-            {report.conflicts.slice(0, 4).map((conflict) => (
-              <div className="operator-row tool-call-row" key={`${conflict.collection}:${conflict.id}`}>
-                <span>{conflict.collection}</span>
-                <strong>{conflict.id}</strong>
-              </div>
-            ))}
-          </div>
-        )}
-        {children}
-      </section>
+    <section className="account-box archive-import-wizard" aria-label="Archive import wizard">
+      <div className="section-title">{firstCampaign ? "Bring an existing campaign" : "Archive Import"}</div>
+      {!firstCampaign && (
+        <label>
+          Destination
+          <select aria-label="Archive import mode" disabled={locked} value={mode} onChange={(event) => onModeChange(event.target.value as ArchiveImportMode)}>
+            <option value="upsert">Apply to matching campaign</option>
+            <option value="copy">New independent campaign</option>
+            <option value="reject_conflicts">Reject conflicts</option>
+            <option value="skip_conflicts">Skip conflicts</option>
+            <option value="dry_run">Dry run validation</option>
+          </select>
+        </label>
+      )}
+      {mode === "copy" ? (
+        <label>
+          New campaign name
+          <input disabled={locked} maxLength={160} value={copyName} placeholder="Use a name from the file" onChange={(event) => onCopyNameChange(event.target.value)} />
+        </label>
+      ) : (
+        <label>
+          Records
+          <select aria-label="Archive import scope" disabled={locked} value={scope} onChange={(event) => onScopeChange(event.target.value as ArchiveImportScope)}>
+            <option value="all">All records</option>
+            <option value="assets_only">Assets only</option>
+            <option value="selected_collections">Selected records</option>
+          </select>
+        </label>
+      )}
+      {scope === "selected_collections" && (
+        <div className="asset-pressure-list archive-export-collections" aria-label="Archive import collection selection">
+          {archiveImportCollectionOptions.map((option) => (
+            <label className="operator-row tool-call-row" key={option.id}>
+              <span>{option.label}</span>
+              <input
+                type="checkbox"
+                aria-label={`Import ${option.label}`}
+                disabled={locked || (collections.length === 1 && collections.includes(option.id))}
+                checked={collections.includes(option.id)}
+                onChange={(event) => onCollectionChange(option.id, event.target.checked)}
+              />
+            </label>
+          ))}
+        </div>
+      )}
+      <p className="account-summary">
+        {mode === "copy" ? "Choose a full .ottx or .ottx.json archive. You’ll own the new campaign."
+          : mode === "dry_run" ? "Validate a .ottx or .ottx.json file without making changes."
+          : "The file identifies the destination. Review it before applying any changes."}
+      </p>
+      <button className="ghost-button wide" type="button" onClick={() => document.getElementById("import-file")?.click()} disabled={locked} aria-describedby="import-status" title="Import a streamed .ottx archive or legacy .ottx.json archive">
+        {importing ? <RefreshCw size={16} /> : <Upload size={16} />} {mode === "dry_run" ? "Validate Archive" : "Choose archive to review"}
+      </button>
       <input
         id="import-file"
         type="file"
+        disabled={locked}
         accept=".ottx,.ottx.json,application/vnd.open-tabletop.ottx-stream,application/json"
         aria-label="Import campaign archive"
         hidden
         onChange={async (event) => {
           const file = event.target.files?.[0];
-          if (!file) return;
-          await onImport(file, event.currentTarget);
+          if (file) await onImport(file, event.currentTarget);
         }}
       />
       <div id="import-status" className="import-status" role="status" aria-live="polite">
@@ -153,19 +87,24 @@ export function ArchiveImportWizard({
         <span>{status}</span>
       </div>
       {failure && (
-        <div className="operator-row tool-call-row" aria-label="Archive import recovery">
-          <span>{failure.file.name} failed: {failure.message}</span>
+        <div className="archive-import-failure" aria-label="Archive import recovery">
+          <span>{failure.file.name} failed. {failure.message}</span>
+          <small>{failure.attempt.expectedReviewFingerprint ? "Retry checks the same confirmed import." : "Retry validates this file again with the original options."}</small>
           <div className="admin-actions">
-            <button className="ghost-button" type="button" disabled={importing || transferBusy} onClick={onRetry}>
+            <button className="ghost-button" type="button" disabled={locked} onClick={onRetry}>
               <RefreshCw size={16} /> Retry import
             </button>
-            <button className="ghost-button" type="button" onClick={onDismissFailure}>
+            <button className="ghost-button" type="button" disabled={locked} onClick={onDismissFailure}>
               <X size={16} /> Dismiss
             </button>
           </div>
         </div>
       )}
-    </>
+      {report && <ArchiveImportReport report={report} fileName={reportFileName} />}
+      {review && <ArchiveImportReview plan={review} selectedId={selectedId} selectedName={selectedName}
+        onConfirm={onConfirm} onReviewAsCopy={onReviewAsCopy} onClose={onDismissReview} busy={busy} />}
+      {children}
+    </section>
   );
 }
 

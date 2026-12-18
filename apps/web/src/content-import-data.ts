@@ -1,3 +1,4 @@
+import type { CampaignArchiveReview } from "@open-tabletop/api-contracts";
 import type { ContentImportBatch, ContentImportEntityKind, ContentImportSource, MapAsset } from "@open-tabletop/core";
 import { recordValue, stringValue } from "./sheet-format.js";
 
@@ -79,10 +80,11 @@ export function campaignArchiveTargetId(value: unknown): string | undefined {
 
 export function summarizeImport(result: CampaignImportResult): string {
   const collections = ["campaigns", "members", "scenes", "tokens", "actors", "journals", "handouts", "chat", "rolls", "combats", "contentImports"];
-  const changed = collections.map((collection) => [collection, result.counts[collection] ?? 0] as const).filter(([, count]) => count > 0);
+  const changed = [...new Set([...collections, ...Object.keys(result.counts)])]
+    .map((collection) => [collection, result.counts[collection] ?? 0] as const).filter(([, count]) => count > 0);
   const summary = changed.slice(0, 5).map(([collection, count]) => `${count} ${collection}`).join(", ");
-  const suffix = result.assetFiles > 0 ? `; restored ${result.assetFiles} asset files` : "";
-  return summary ? `${summary}${suffix}` : `No campaign records changed${suffix}`;
+  const suffix = result.assetFiles > 0 ? ` · ${result.assetFiles} asset files` : "";
+  return (summary || (result.dryRun ? "No campaign records selected" : "No campaign records changed")) + suffix;
 }
 
 
@@ -295,6 +297,7 @@ export interface FailedAssetUpload {
 
 
 export type CampaignImportResult = {
+  review?: CampaignArchiveReview;
   importedCampaignIds: string[];
   counts: Record<string, number>;
   conflicts: Array<{ collection: string; id: string }>;
@@ -415,4 +418,4 @@ export function childAssetFolderOptions(folderOptions: string[], currentFolder: 
 
 export type ArchiveImportScope = "all" | "assets_only" | "selected_collections";
 
-export type ArchiveImportCollection = "assets" | "scenes" | "tokens" | "actors" | "items" | "journals" | "handouts" | "chat" | "rolls" | "diceMacros" | "rollableTables" | "cardDecks" | "encounters" | "combats" | "contentImports" | "fogPresets" | "tableRules" | "tableClocks";
+export type ArchiveImportCollection = (typeof import("./archive-export-estimate.js").archiveImportCollectionOptions)[number]["id"];
