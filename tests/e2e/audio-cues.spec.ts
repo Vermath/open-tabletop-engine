@@ -1,7 +1,57 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./active-scene-fixture.js";
 import { button, capture, clean, cueResponse, matchesCue, observePlayback, playback, tracks } from "./audio-fixture.js";
+import { blockNextDraftRemoval } from "./device-drafts.js";
 import { expectEmberTable, tableSeat } from "./table-seats.js";
+
+test("the soundboard keeps a draft on failed Back and retries cleanup without repeating a cue change", async ({ page }) => {
+  test.setTimeout(60_000);
+  await tableSeat(page, "gm");
+  const panel = page.getByRole("complementary", { name: "Soundboard" });
+  const name = panel.getByLabel("Cue name");
+  const stored = () => page.evaluate(() => Object.entries(localStorage).find(([key]) => key.includes("otte:draft:audio-cue:"))?.[1]);
+  const playbackRequests: string[] = [];
+  page.on("request", (request) => {
+    if (matchesCue(request.url()) && request.method() === "POST") playbackRequests.push(request.url());
+  });
+  await button(page, "Soundboard").click();
+  await button(panel, "Edit Fireside").click();
+  await name.fill("Unfinished music");
+  await blockNextDraftRemoval(page, "audio-cue");
+  await button(panel, "Back to cues").click();
+  await expect(name).toHaveValue("Unfinished music");
+  await expect(panel).toContainText("Could not update the draft on this device");
+  expect(await stored()).toContain("Unfinished music");
+  await button(panel, "Back to cues").click();
+  await expect(name).toHaveCount(0);
+  expect(await stored()).toBeUndefined();
+
+  await button(panel, "Edit Fireside").click();
+  await name.fill("Evening fire");
+  await blockNextDraftRemoval(page, "audio-cue");
+  await button(panel, "Save cue").click();
+  await expect(panel).toContainText("Cue saved. Could not clear the draft on this device.");
+  await expect(button(panel, "Play cue Evening fire")).toHaveCount(1);
+  expect(await stored()).toContain("Evening fire");
+  await button(panel, "Retry clearing draft").click();
+  await expect(button(panel, "Retry clearing draft")).toHaveCount(0);
+  expect(await stored()).toBeUndefined();
+  await page.reload();
+  await expectEmberTable(page);
+  await button(page, "Soundboard").click();
+  await expect(button(panel, "Play cue Evening fire")).toHaveCount(1);
+
+  await button(panel, "Edit Evening fire").click();
+  await name.fill("Revised fire");
+  await button(panel, "Delete cue").click();
+  await blockNextDraftRemoval(page, "audio-cue");
+  await button(panel, "Remove cue from this device").click();
+  await expect(panel).toContainText("Cue removed. Could not clear the draft on this device.");
+  await button(panel, "Retry clearing draft").click();
+  await expect(button(panel, "Play cue Evening fire")).toHaveCount(0);
+  expect(await stored()).toBeUndefined();
+  expect(playbackRequests).toEqual([]);
+});
 
 test("a GM previews privately, moves the table and respects a phone player's local mute", async ({ page, browser, baseURL, activeTestScene }, info) => {
   test.setTimeout(120_000);

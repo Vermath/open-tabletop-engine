@@ -5,7 +5,7 @@ import { MapSoundEditor, type SoundEditor } from "./map-sound-editor.js";
 import { ArrowDown, ArrowLeft, ArrowUp, Castle, CloudLightning, Flame, Headphones, ListMusic, Pencil, Play, Plus, Snowflake, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { CampaignMemberInfo } from "./api.js";
-import { cueInput, playlistInput, saveAudioDesk, useAudioEdit, type AudioEdit } from "./audio-edit-draft.js";
+import { cueInput, playlistInput, saveAudioDesk, useAudioEdit, type AudioEdit, type LibraryChange } from "./audio-edit-draft.js";
 import { useDevicePreference } from "./device-preference.js";
 import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "./table-seat.js";
 import { DeviceDraftNotice } from "./use-device-draft.js";
@@ -156,6 +156,16 @@ function EditNotice({ editor }: { editor: Pick<AudioEdit<TableCue>, "changed" | 
   </>;
 }
 
+function CleanupNotice({ kind, cleanup }: { kind: "Cue" | "Playlist"; cleanup: AudioEdit<TableCue>["cleanup"] }) {
+  if (!cleanup) return null;
+  return <div className="audio-row">
+    <small role="alert">{kind} {cleanup.change}. {cleanup.retry
+      ? "Could not clear the draft on this device."
+      : "The draft changed elsewhere. Reopen the soundboard to review it."}</small>
+    {cleanup.retry && <button type="button" className="ghost-button small" onClick={cleanup.retry}>Retry clearing draft</button>}
+  </div>;
+}
+
 function PlaylistEditor({ editor, list, tracks, save, remove }: {
   editor: AudioEdit<Playlist>; list: Playlist; tracks: AudioTrack[]; save(value: Playlist): void; remove(): void;
 }) {
@@ -237,8 +247,8 @@ export default function AudioCueDesk(props: Props) {
     return () => window.removeEventListener("storage", sync);
   }, [props.storageKey, temporary]);
 
-  const saveDesk = (next: AudioDesk, draftKey?: string) => {
-    const result = saveAudioDesk(props.storageKey, savedDesk, next, draftKey);
+  const saveDesk = (next: AudioDesk, editor?: Pick<AudioEdit<TableCue>, "draftKey" | "finish">, change: LibraryChange = "saved") => {
+    const result = saveAudioDesk(props.storageKey, savedDesk, next, editor?.draftKey);
     if (result.status === "temporary") setTemporary(next);
     else if (result.status === "saved" || !temporary) {
       setTemporary(undefined);
@@ -246,7 +256,7 @@ export default function AudioCueDesk(props: Props) {
     }
     setWarning(result.status === "conflict" ? "The library changed in another tab. Check your changes before saving again." :
       result.status === "failed" ? "Could not save the library. Your draft is still here. Free some space and save again." : "");
-    return result.status === "saved" || result.status === "temporary";
+    if (result.status === "saved" || result.status === "temporary") editor?.finish(change);
   };
   const addCue = () => setEditing(cueFromPlayback(props.tracks));
   const atLimit = desk.cues.length >= maxLocalCues;
@@ -269,9 +279,10 @@ export default function AudioCueDesk(props: Props) {
       <MapSoundEditor key={props.mapEditor.scene.id} {...props} cues={desk.cues} editor={props.mapEditor} active={tab === "Map"} />
     </div>}
     <div className="audio-library" hidden={tab !== "Cues"} key={editing ? "cue-editor" : "cues"}>
+      <CleanupNotice kind="Cue" cleanup={cueEditor.cleanup} />
       {editing ? <CueEditor controller={props} editor={cueEditor} cue={editing}
-        save={(cue) => { if (saveDesk({ ...desk, cues: storeRecord(desk.cues, cue) }, cueEditor.draftKey)) cueEditor.close(); }}
-        remove={() => { if (saveDesk({ ...desk, cues: desk.cues.filter((cue) => cue.id !== editing.id) }, cueEditor.draftKey)) cueEditor.close(); }} /> : <>
+        save={(cue) => saveDesk({ ...desk, cues: storeRecord(desk.cues, cue) }, cueEditor)}
+        remove={() => saveDesk({ ...desk, cues: desk.cues.filter((cue) => cue.id !== editing.id) }, cueEditor, "removed")} /> : <>
         <div className="audio-row audio-tools">
           <button type="button" className="ghost-button small" disabled={atLimit} onClick={addCue}><Plus size={14} /> New cue</button>
           <label title="Also update the live scene’s weather when playing a starter cue"><input type="checkbox" checked={weather} onChange={(event) => setWeather(event.target.checked)} /> Match weather</label>
@@ -283,9 +294,10 @@ export default function AudioCueDesk(props: Props) {
       </>}
     </div>
     <div className="audio-library" hidden={tab !== "Playlists"} key={ordering ? "playlist-editor" : "playlists"}>
+      <CleanupNotice kind="Playlist" cleanup={playlistEditor.cleanup} />
       {ordering ? <PlaylistEditor editor={playlistEditor} list={ordering} tracks={props.tracks}
-        save={(list) => { if (saveDesk({ ...desk, playlists: storeRecord(desk.playlists, list) }, playlistEditor.draftKey)) playlistEditor.close(); }}
-        remove={() => { if (saveDesk({ ...desk, playlists: desk.playlists.filter((list) => list.id !== ordering.id) }, playlistEditor.draftKey)) playlistEditor.close(); }} /> : <>
+        save={(list) => saveDesk({ ...desk, playlists: storeRecord(desk.playlists, list) }, playlistEditor)}
+        remove={() => saveDesk({ ...desk, playlists: desk.playlists.filter((list) => list.id !== ordering.id) }, playlistEditor, "removed")} /> : <>
         <button type="button" className="ghost-button small" disabled={props.busy || !files(props.tracks).length || desk.playlists.length >= maxPlaylists}
           onClick={() => setOrdering({ id: "", name: "", trackIds: [], next: 0 })}><Plus size={15} /> New playlist</button>
         <small>{files(props.tracks).length ? "Play next when the moment is right. Each step replaces only its own layer and the order repeats." : "Add files in Tracks to build a playlist."}</small>

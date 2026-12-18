@@ -6,6 +6,7 @@ import { useDeviceDraft } from "./use-device-draft.js";
 type Named = { id: string; name: string };
 type InputCheck<T> = (value: unknown) => value is T;
 interface Draft<T> { base?: T; value: T }
+export type LibraryChange = "saved" | "removed";
 
 function only(value: unknown, allowed: string[]): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value) &&
@@ -57,17 +58,35 @@ export function saveAudioDesk(key: string, baseline: AudioDesk, next: AudioDesk,
  * changed the saved original, the existing editor offers to save a copy. */
 export function useAudioEdit<T extends Named>(key: string | undefined, check: InputCheck<T>, current: T[], limit: number) {
   const valid = (input: unknown): input is Draft<T> => validAudioEdit(input, check);
-  const [draft, write, device] = useDeviceDraft<Draft<T> | undefined>(key, undefined, valid,
+  const [stored, write, device] = useDeviceDraft<Draft<T> | undefined>(key, undefined, valid,
     (next) => valid(next) ? next : undefined);
   const [opened, begin] = useState<T>();
+  // If the library write succeeded, retry only removing its draft. Keep the
+  // exact submitted object so a later edit cannot be hidden or discarded.
+  const [completed, setCompleted] = useState<{ draft: Draft<T>; change: LibraryChange }>();
+  const cleanup = completed && completed.draft === stored ? {
+    change: completed.change,
+    retry: device.status === "conflict" ? undefined : () => {
+      if (device.discard(undefined)) setCompleted(undefined);
+    },
+  } : undefined;
+  const draft = cleanup ? undefined : stored;
   const base = draft?.base ?? (opened?.id ? opened : undefined);
   const changed = originalChanged(base, current);
   return {
-    value: draft?.value ?? opened, status: device.status, begin, changed, draftKey: draft ? key : undefined,
+    value: draft?.value ?? opened, status: cleanup ? "idle" as const : device.status, begin, changed, cleanup,
+    draftKey: draft ? key : undefined,
     full: (!base || changed) && current.length >= limit,
-    update(value: T) { write({ base, value }); },
+    update(value: T) {
+      if (completed) setCompleted(undefined);
+      write({ base, value });
+    },
     close() {
-      if (draft) device.reset(undefined);
+      if (draft && !device.discard(undefined)) return;
+      begin(undefined);
+    },
+    finish(change: LibraryChange) {
+      if (draft && !device.discard(undefined)) setCompleted({ draft, change });
       begin(undefined);
     },
   };
