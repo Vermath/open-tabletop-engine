@@ -274,6 +274,20 @@ test("desktop workspaces emphasize the scene and give preparation its own readin
       await expect(tabs.last()).toBeInViewport({ ratio: 1 });
     }
     await expect(current).toContainText("Vault Entry");
+    // The strip now overflows even in a fresh campaign. When history changes
+    // the scene, focus and scroll must follow it instead of the old selection.
+    await tabs.last().press("Enter");
+    const board = page.locator(".scene-board");
+    const newest = sceneIds.at(-1)!;
+    await expect(board).toHaveAttribute("data-scene-id", newest);
+    await expect(page).toHaveURL(new RegExp("/live/" + newest + "$"));
+    for (const step of ["goBack", "goForward", "goBack"] as const) {
+      await page[step]();
+      await expect(board).toHaveAttribute("data-scene-id", step === "goBack" ? "scn_vault_entry" : newest);
+      await afterLayout(page);
+      await expect(current).toBeInViewport({ ratio: 1 });
+      await expect(current).toBeFocused();
+    }
     await tabs.last().press("Home");
     await expect(tabs.first()).toBeFocused();
     await tabs.first().press("ArrowRight");
