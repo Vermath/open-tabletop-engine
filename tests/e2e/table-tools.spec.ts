@@ -16,6 +16,8 @@ test("two seats coordinate a ready check, private vote, safety pause and shared 
     baseURL, extraHTTPHeaders: { Origin: baseURL! }, viewport: { width: 390, height: 844 }, reducedMotion: "reduce",
   });
   const peer = await phone.newPage();
+  // On an HTTP LAN table, a phone may have getRandomValues but no randomUUID.
+  await peer.addInitScript(() => { Object.defineProperty(crypto, "randomUUID", { value: undefined }); });
   const gm = table(page);
   const player = table(peer);
   const capture = async (seat: Page, file: string) => {
