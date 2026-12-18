@@ -3286,13 +3286,27 @@ test("GM can run SDK plugin and system workflows from the browser", async ({ pag
   const createdFighter = await expectJsonResponse<{ actor: { id: string; name: string } }>(await fighterCreated);
   expect(createdFighter.actor.name).toBe("Fighter");
   await expect(page.getByRole("button", { name: /Fighter Fighter/ })).toBeVisible();
+
+  // Rebinding the default selection would detach Valen from the shared demo map.
+  const pawn = await createSceneToken(page, { name: "SDK training pawn", actorId: "act_valen", x: 470, y: 210, ownerUserIds: [] });
+  try {
+    await exerciseFighterSheet(page, pawn, createdFighter.actor.id);
+  } finally {
+    await deleteTokenById(page, pawn.id);
+  }
+});
+
+async function exerciseFighterSheet(page: Page, pawn: E2EToken, actorId: string) {
+  const sdkPanel = sdkRuntimePanel(page);
+  await page.getByRole("button", { name: "Live Table", exact: true }).click();
+  await page.getByRole("button", { name: `Token ${pawn.name}` }).press("Enter");
   await openInspectorPanel(page, "Actors");
   await openActorDisclosure(selectedActorPanel(page), "Token settings");
-  const tokenActorUpdate = page.waitForResponse((response) => {
-    if (response.request().method() !== "PATCH" || !/\/api\/v1\/tokens\/[^/]+$/.test(new URL(response.url()).pathname)) return false;
-    const body = response.request().postDataJSON() as { actorId?: string };
-    return typeof body.actorId === "string";
-  });
+  await expect(page.getByRole("textbox", { name: "Token inspector name" })).toHaveValue(pawn.name);
+  const tokenActorUpdate = page.waitForResponse((response) =>
+    response.request().method() === "PATCH" && new URL(response.url()).pathname === `/api/v1/tokens/${pawn.id}`
+    && response.request().postDataJSON().actorId === actorId
+  );
   await page.getByRole("combobox", { name: "Token inspector actor" }).selectOption({ label: "Fighter" });
   await expectJsonResponse(await tokenActorUpdate);
   await expect(page.getByRole("heading", { name: "Fighter" })).toBeVisible();
@@ -3348,7 +3362,7 @@ test("GM can run SDK plugin and system workflows from the browser", async ({ pag
   const actorResources = actorPanel.locator(".metric-row", { hasText: "Resources" });
   await expect(actorResources).toContainText("Second Wind 2/2");
   await openActorDisclosure(actorPanel, "Actor details");
-  const fighterBeforeDamage = await getActorById(page, createdFighter.actor.id);
+  const fighterBeforeDamage = await getActorById(page, actorId);
   const fighterHpBeforeDamage = (fighterBeforeDamage.data.hp as { current: number }).current;
   await applyTypedDamage(page, fighterBeforeDamage.id, Math.max(0, fighterHpBeforeDamage - 1));
   await expect.poll(async () => ((await getActorById(page, fighterBeforeDamage.id)).data.hp as { current: number }).current).toBe(1);
@@ -3424,7 +3438,7 @@ test("GM can run SDK plugin and system workflows from the browser", async ({ pag
     }
   }
   expect(await getCampaignDefaultSystemId(page)).toBe(originalSystemId);
-});
+}
 
 test("GM can apply broader D&D SRD action effects from the browser", async ({ page }) => {
   test.setTimeout(600_000);
