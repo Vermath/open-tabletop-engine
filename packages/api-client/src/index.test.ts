@@ -2141,6 +2141,16 @@ describe("OpenTabletopClient", () => {
         },
         "annotation-create-client",
       ),
+      client.editSceneAnnotationGroup(
+        sceneId,
+        {
+          action: "move",
+          annotationIds: [annotationId],
+          delta: { x: 10, y: 0 },
+          expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
+        },
+        "annotation-group-client",
+      ),
       client.updateSceneAnnotation(
         sceneId,
         annotationId,
