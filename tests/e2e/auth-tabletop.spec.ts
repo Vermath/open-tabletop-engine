@@ -1412,30 +1412,38 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
     { id: "concentrating", name: "Concentrating" }
   ]);
   const annotationPanel = page.getByRole("region", { name: "Annotation layers and history" });
+  const showSections = async (...sections: string[]) => {
+    for (const section of sections) {
+      const details = annotationPanel.locator("details.annotation-panel-section").filter({ hasText: section }).first();
+      if (!await details.evaluate((element) => (element as HTMLDetailsElement).open)) await details.locator("summary").click();
+    }
+  };
   await page.getByRole("button", { name: "Drawing", exact: true }).click();
   await expect(annotationPanel).toBeVisible();
   await annotationPanel.getByRole("textbox", { name: "Annotation group label" }).fill("E2E Markup");
   await annotationPanel.getByRole("combobox", { name: "Annotation layer" }).selectOption("measurement");
   await annotationPanel.getByRole("button", { name: "Close annotation settings" }).click();
   await page.getByRole("button", { name: "Ping" }).click();
+  const ping = page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname === "/api/v1/scenes/scn_vault_entry/annotations"
+    && response.request().postDataJSON().kind === "ping");
   await sceneBoard.click({ position: { x: Math.round(box!.width * 0.2), y: Math.round(box!.height * 0.76) } });
+  const sent = await ping;
+  expect(sent.ok(), await sent.text()).toBe(true);
+  expect(sent.request().postDataJSON()).toMatchObject({ layer: "measurement", groupLabel: "E2E Markup", expiresInSeconds: 5 });
   await expect(statusMessage(page, "Ping sent")).toBeVisible();
   await page.getByRole("button", { name: "Drawing", exact: true }).click();
   await expect(annotationPanel).toBeVisible();
-  for (const section of ["Layer visibility", "Groups", "History"]) {
-    await annotationPanel.locator("details.annotation-panel-section").filter({ hasText: section }).locator("summary").click();
-  }
-  await expect(annotationPanel.getByRole("region", { name: "Annotation group summary" })).toContainText("E2E Markup");
+  await showSections("Layer visibility", "Groups", "History");
+  // The ping can expire while opening the three disclosures. Use the
+  // permanent template below to check the resulting group.
+  await expect(annotationPanel.getByRole("textbox", { name: "Annotation group label" })).toHaveValue("E2E Markup");
   await annotationPanel.getByRole("button", { name: "Close annotation settings" }).click();
   await page.getByRole("button", { name: "Ruler" }).click();
   await expect(statusMessage(page, "Ruler tool active")).toBeVisible();
   await page.getByRole("button", { name: "Area template" }).click();
   await expect(annotationPanel).toBeVisible();
-  for (const section of ["Layer visibility", "History", "Area template"]) {
-    const details = annotationPanel.locator("details.annotation-panel-section").filter({ hasText: section }).first();
-    const isOpen = await details.evaluate((element) => (element as HTMLDetailsElement).open);
-    if (!isOpen) await details.locator("summary").click();
-  }
+  await showSections("Layer visibility", "History", "Area template");
   await expect(annotationPanel.getByRole("checkbox", { name: "Snap templates to grid" })).toBeChecked();
   await annotationPanel.getByRole("combobox", { name: "Annotation layer" }).selectOption("effects");
   await annotationPanel.getByRole("combobox", { name: "Template shape" }).selectOption("line");
@@ -1453,11 +1461,8 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(statusMessage(page, "Template added")).toBeVisible();
   await page.getByRole("button", { name: "Drawing", exact: true }).click();
   await expect(annotationPanel).toBeVisible();
-  for (const section of ["Layer visibility", "History", "Area template"]) {
-    const details = annotationPanel.locator("details.annotation-panel-section").filter({ hasText: section }).first();
-    const isOpen = await details.evaluate((element) => (element as HTMLDetailsElement).open);
-    if (!isOpen) await details.locator("summary").click();
-  }
+  await showSections("Layer visibility", "Groups", "History", "Area template");
+  await expect(annotationPanel.getByRole("region", { name: "Annotation group summary" })).toContainText("E2E Markup");
   await expect(annotationPanel.getByRole("region", { name: "Annotation layer summary" })).toContainText("Effects");
   await expect(annotationPanel.getByRole("region", { name: "Annotation history" })).toContainText("Create Template");
   await expect(annotationPanel.getByRole("region", { name: "Area template automation" })).toContainText("Snapped Line template");
@@ -1544,11 +1549,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(statusMessage(page, "Moved Drawing annotation")).toBeVisible();
   await page.getByRole("button", { name: "Drawing", exact: true }).click();
   await expect(annotationPanel).toBeVisible();
-  for (const section of ["Layer visibility", "Groups", "History", "Area template"]) {
-    const details = annotationPanel.locator("details.annotation-panel-section").filter({ hasText: section }).first();
-    const isOpen = await details.evaluate((element) => (element as HTMLDetailsElement).open);
-    if (!isOpen) await details.locator("summary").click();
-  }
+  await showSections("Layer visibility", "Groups", "History", "Area template");
   await expect(annotationPanel.getByRole("region", { name: "Annotation history" })).toContainText("Update");
   await expect(annotationPanel.getByRole("region", { name: "Area template automation" })).toContainText("Line template");
   await annotationPanel.getByRole("button", { name: "Nudge annotation group E2E Markup" }).click();

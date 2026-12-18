@@ -33,7 +33,7 @@ import { boardRenderCounts } from "./board-render-counts.js";
 import type { BoardTokenFrameChange, UndoBoardMove } from "./board-history.js";
 import { computeTokenMovements, formatGridDistance } from "./board-animation.js";
 import { scenePointFromClient } from "./board-geometry.js";
-import { activeSceneAnnotations, nextAnnotationExpiryMs } from "./annotation-expiry.js";
+import { activeSceneAnnotations, nextAnnotationExpiryMs, pingAnnotationTtlSeconds } from "./annotation-expiry.js";
 import { actorConditionLabels } from "./actor-sheet-data.js";
 import { actorHealth, canShowVitals } from "./actor-rails.js";
 import { templateTargets, tokenCenter } from "@open-tabletop/core";
@@ -82,7 +82,6 @@ import { safeLightCssColor } from "./light-color.js";
 
 export { lightPolygonClassName, polygonPoints, visionPolygonClassName } from "./board-layers.js";
 
-const pingAnnotationTtlSeconds = 5;
 const noDifficultTerrain: NonNullable<Scene["difficultTerrain"]> = [];
 const annotationExpiryTimerSlackMs = 25;
 const maxBrowserTimerDelayMs = 2_147_483_647;

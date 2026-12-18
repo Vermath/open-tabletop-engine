@@ -5,6 +5,7 @@ import { apiGet, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { DeferredPanel, deferredPanelImporters } from "./deferred-panels.js";
 import { annotationLayers, useMapToolPreferences } from "./map-tool-preferences.js";
 import { devicePreferenceKeyForSeat } from "./table-seat.js";
+import { pingAnnotationTtlSeconds } from "./annotation-expiry.js";
 import { annotationColor, annotationToolLabel, annotationToolShowsSettings, defaultAnnotationLayer } from "./board-drawing.js";
 import { formatFogHistoryEntry, formatNumber, formatVisionPointSample, titleCaseLabel } from "./sheet-format.js";
 import { useSceneMemory } from "./use-scene-memory.js";
@@ -26,7 +27,6 @@ import { sketchPath, textOnlyDrawing } from "./sketch/stroke.js";
 import type { TableSignals } from "./table-signals.js";
 import type { WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
-const pingAnnotationTtlSeconds = 5;
 const FogPresets = lazy(deferredPanelImporters.fogPresets);
 
 export { hasUnmodeledMixedDamageType } from "./templates/aim.js";

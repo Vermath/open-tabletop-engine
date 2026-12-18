@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { pingAnnotationTtlSeconds } from "./annotation-expiry.js";
 import { Toolbar } from "./scene-canvas.js";
 import { BoardActions } from "./board-actions.js";
 import { workspaceInspectorTabs } from "./workspace-ui-constants.js";
@@ -547,7 +548,7 @@ describe("desktop layout regressions", () => {
   });
 
   it("keeps ping annotations transient instead of leaving them on the board", () => {
-    expect(sceneToolsSource).toContain("const pingAnnotationTtlSeconds = 5;");
+    expect(pingAnnotationTtlSeconds).toBe(5);
     expect(sceneToolsSource).toContain('expiresInSeconds: kind === "ping" ? pingAnnotationTtlSeconds : undefined');
     expect(sceneCanvasSource).toContain("function useAnnotationExpiryClock(");
     expect(sceneCanvasSource).toContain("window.setTimeout(() => setNowMs(Date.now()), delayMs)");
