@@ -190,6 +190,15 @@ test("map tools and personal slots stay reachable as a signed-in GM rotates the 
       const dock = (await tools.boundingBox())!;
       if (width > height && height <= 520) {
         await checkTargets('.map-layer-dock[data-collapsed] button:visible');
+        const scenes = page.getByRole("group", { name: "Scene navigation" });
+        const current = scenes.locator("button.scene-tab.active");
+        await expect(current).toBeInViewport({ ratio: 1 });
+        await expect(current.locator(".scene-tab-thumb")).toBeInViewport({ ratio: 1 });
+        await checkTargets(".scene-tabs button.scene-tab.active:visible");
+        if (width === 844) {
+          await expect(scenes.getByRole("button", { name: "Copy scene link" })).toBeInViewport({ ratio: 1 });
+          expect((await current.boundingBox())!.x - (await scenes.boundingBox())!.x).toBeLessThan(3);
+        }
         const layers = (await page.getByRole("button", { name: "Expand layer panel" }).boundingBox())!;
         const zoom = (await page.getByRole("group", { name: "Battle map zoom controls" }).boundingBox())!;
         expect(Math.abs(layers.y + layers.height / 2 - zoom.y - zoom.height / 2), "One camera row at " + width).toBeLessThan(2);

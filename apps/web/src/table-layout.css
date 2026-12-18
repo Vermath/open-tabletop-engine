@@ -124,6 +124,12 @@
   .rail-live + .workspace .workspace-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
   .rail-live + .workspace .workspace-heading h1 { flex-basis: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .rail-live + .workspace .workspace-heading :is(.session-pulse, .scene-visibility-badge) { margin: 0; padding: 0; }
+  /* Keep the whole thumbnail in the scrollport. The current scene can fill
+     the space beside its 30px copy link and the 5px gap. */
+  .rail-live + .workspace .topbar .scene-tab-wrap { max-width: 100%; }
+  .rail-live + .workspace .topbar .scene-tab-wrap:has(+ .workspace-link) { min-width: calc(100% - 35px); }
+  .rail-live + .workspace .topbar .scene-tab { min-height: 44px; }
+  .rail-live + .workspace .topbar .scene-tab.active { max-width: none; }
   /* The second navigation row already names the current campaign. */
   .rail-live:has(> .campaign-switcher) + .workspace .workspace-heading .eyebrow {
     position: absolute;
