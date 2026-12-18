@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { dnd5eSrdAdvancementSpells, dnd5eSrdCompendium, dnd5eSrdCompendiumEntry } from "./index.js";
+import { dnd5eSrdAdvancementSpells, dnd5eSrdCompendium, dnd5eSrdCompendiumEntry, dnd5eSrdCompendiumProvenance } from "./index.js";
 
 describe("built-in SRD catalog lookup", () => {
+  it("returns independent attribution for a single bundled source", () => {
+    const source = dnd5eSrdCompendium()[0]!.provenance;
+    const editable = dnd5eSrdCompendiumProvenance();
+    expect(editable).toStrictEqual(source);
+    editable.license.name = "Campaign license";
+    editable.contentVersion = "campaign";
+    expect(dnd5eSrdCompendiumProvenance()).toStrictEqual(source);
+  });
+
   it("preserves first-match behavior, including undefined fields and nested records", () => {
     const catalog = dnd5eSrdCompendium();
     for (const id of new Set(catalog.map((item) => item.id))) {

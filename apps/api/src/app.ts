@@ -1,3 +1,4 @@
+import { registerCompendiumRoutes, registerCustomContentRoutes } from "./compendium-routes.js";
 import { findSystemActor, campaignActorOwnerUserId } from "./system-actor-access.js";
 import { systemRuntimeInfo, registeredSystemDetails } from "./system-details.js";
 import { registerSystemRoutes, registerSystemInstallRoutes } from "./system-routes.js";
@@ -24,10 +25,7 @@ import {
   cloneCompendiumProvenance,
   isDndCustomContentItem,
   dndCustomContentPayload,
-  dndCustomContentAuditSummary,
   campaignCompendiumEntries,
-  filteredCampaignCompendiumEntries,
-  compendiumProvenanceSummary,
   campaignCompendiumEntry,
   isGenericFantasyCompendiumCatalogEntry,
   compendiumConflictChoice,
@@ -116,7 +114,6 @@ import { type ServerAuditLogInput, appendServerAuditLog } from "./server-audit.j
 import { campaignCharacterClaimRoster, characterClaimOption } from "./character-claims.js";
 import { createTemplateItems } from "./character-portability.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
-import { dnd5eSrdMonsterCatalog } from "@open-tabletop/system-sdk";
 import { registerCompendiumPlacementRoutes } from "./compendium-placement-routes.js";
 import { isGridType, sceneGridSize, sceneGridOrigin, snapTokenCenterToGrid } from "@open-tabletop/core";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -358,7 +355,6 @@ import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration, type Dnd5eSrd
 import { applyDnd5eSrdAttunement, dnd5eSrdAttunementPrerequisite, dnd5eSrdAttunementState } from "@open-tabletop/system-sdk";
 import type { SystemManifest } from "@open-tabletop/system-sdk";
 import { dnd5eSrdCalculationExplanation } from "@open-tabletop/system-sdk";
-import { buildDndCustomContent, type DndCustomContentDraft } from "@open-tabletop/system-sdk";
 import { dnd5eCustomMonsterActorData } from "@open-tabletop/system-sdk";
 import {
   DND5E_INVENTORY_METADATA_KEY,
@@ -8750,132 +8746,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   registerCharacterImportRoutes(app, contentRoutes);
 
-  app.get<{ Params: { campaignId: string; systemId: string }; Querystring: { q?: string; type?: string; types?: string; includeMonsters?: boolean } }>("/api/v1/campaigns/:campaignId/systems/:systemId/compendium", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.read");
-    if (allowed !== true) return allowed;
-    const system = findRegisteredSystem(store.state, request.params.systemId);
-    if (!system) return notFound(reply, "System not found");
-    const userId = currentUserId(store, request.headers);
-    const catalog = campaignCompendiumEntries(store, request.params.campaignId, system.id, Boolean(userId && canCampaign(store, userId, request.params.campaignId, "campaign.update")));
-    if (request.query.includeMonsters === true && system.id === DND_5E_SRD_SYSTEM_ID) {
-      catalog.push(...dnd5eSrdMonsterCatalog());
-      catalog.sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
-    }
-    const entries = filteredCampaignCompendiumEntries(catalog, request.query);
-    return {
-      systemId: system.id,
-      entries,
-      provenanceSummary: compendiumProvenanceSummary(catalog, entries),
-      filters: {
-        q: request.query.q?.trim() ?? "",
-        types: [
-          ...new Set(
-            [request.query.type, request.query.types]
-              .flatMap((value) => value?.split(",") ?? [])
-              .map((value) => value.trim())
-              .filter(Boolean),
-          ),
-        ],
-      },
-    };
-  });
-
-  app.post<{ Params: { campaignId: string }; Body: Omit<DndCustomContentDraft, "id"> }>("/api/v1/campaigns/:campaignId/dnd/custom-content/preview", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const result = buildDndCustomContent({ ...(request.body ?? ({} as Omit<DndCustomContentDraft, "id">)), id: "custom-content-preview" } as DndCustomContentDraft);
-    if (!result.ok) return reply.code(422).send({ error: "custom_content_invalid", issues: result.errors, warnings: result.warnings });
-    return { preview: true as const, entry: result.entry, warnings: result.warnings };
-  });
-
-  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/dnd/custom-content", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    return store.state.items
-      .filter((item) => isDndCustomContentItem(item, request.params.campaignId))
-      .map((item) => dndCustomContentPayload(item))
-      .sort((left, right) => left.item.name.localeCompare(right.item.name) || left.item.id.localeCompare(right.item.id));
-  });
-
-  registerDndMonsterVariantRoutes(app, { store, broadcast, requireCampaignPermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission), requireUser: (reply, headers) => requireUser(store, reply, headers), badRequest, notFound, staleWriteConflict, nextRevisionTimestamp, appendAudit: (userId, entry) => appendServerAuditLog(store, userId, entry), isCustomContentItem: isDndCustomContentItem, customContentPayload: dndCustomContentPayload, idempotencyKey: (headers) => opaqueHeaderText(headers["idempotency-key"]) });
-  app.post<{ Params: { campaignId: string }; Body: Omit<DndCustomContentDraft, "id"> & { expectedUpdatedAt?: unknown } }>("/api/v1/campaigns/:campaignId/dnd/custom-content", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Creating custom content requires an Idempotency-Key header");
-    const campaign = store.state.campaigns.find((item) => item.id === request.params.campaignId);
-    if (!campaign) return notFound(reply, "Campaign not found");
-    const expectedUpdatedAt = normalizeNonEmptyString(request.body?.expectedUpdatedAt);
-    if (!expectedUpdatedAt || !Number.isFinite(Date.parse(expectedUpdatedAt))) return badRequest(reply, "expectedUpdatedAt must be a valid campaign date-time");
-    if (expectedUpdatedAt !== campaign.updatedAt) {
-      return reply.code(409).send({ error: "conflict", code: "stale_write", message: "Campaign content changed after this custom content was reviewed. Refresh and retry.", resourceType: "campaign", resourceId: campaign.id, expectedUpdatedAt, currentUpdatedAt: campaign.updatedAt });
-    }
-    const result = buildDndCustomContent({ ...(request.body ?? ({} as Omit<DndCustomContentDraft, "id">)), id: createId("custom") } as DndCustomContentDraft);
-    if (!result.ok) return reply.code(422).send({ error: "custom_content_invalid", issues: result.errors, warnings: result.warnings });
-    const changedAt = nextRevisionTimestamp(campaign.updatedAt);
-    const item = createTimestamped("itm", { campaignId: campaign.id, systemId: DND_5E_SRD_SYSTEM_ID, type: result.entry.type, name: result.entry.name, data: { ...cloneRecord(result.entry.data), compendiumProvenance: cloneCompendiumProvenance(result.entry.provenance) } }) satisfies Item;
-    item.updatedAt = changedAt;
-    campaign.updatedAt = changedAt;
-    store.state.items.push(item);
-    appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "dnd.customContent.create", targetType: "item", targetId: item.id, after: { kind: item.type, name: item.name, contentVersion: result.entry.provenance.contentVersion, sourceName: result.entry.provenance.sourceName } });
-    store.save();
-    broadcast(createEvent({ campaignId: campaign.id, type: "item.created", actorUserId: userId, targetId: item.id, payload: item }));
-    return reply.code(201).send({ ...dndCustomContentPayload(item), warnings: result.warnings, campaignUpdatedAt: campaign.updatedAt });
-  });
-
-  app.patch<{ Params: { campaignId: string; itemId: string }; Body: Omit<DndCustomContentDraft, "id"> & { expectedUpdatedAt?: unknown } }>("/api/v1/campaigns/:campaignId/dnd/custom-content/:itemId", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Updating custom content requires an Idempotency-Key header");
-    const item = store.state.items.find((candidate) => candidate.id === request.params.itemId && isDndCustomContentItem(candidate, request.params.campaignId));
-    if (!item) return notFound(reply, "Custom content not found");
-    if (item.data.monsterVariant) return badRequest(reply, "Monster variants are immutable snapshots; create a new variant from this campaign monster instead");
-    const expectedUpdatedAt = normalizeNonEmptyString(request.body?.expectedUpdatedAt);
-    if (!expectedUpdatedAt || !Number.isFinite(Date.parse(expectedUpdatedAt))) return badRequest(reply, "expectedUpdatedAt must be a valid custom content date-time");
-    if (expectedUpdatedAt !== item.updatedAt) {
-      return reply.code(409).send({ error: "conflict", code: "stale_write", message: "Custom content changed after this edit was reviewed. Refresh and retry.", resourceType: "item", resourceId: item.id, expectedUpdatedAt, currentUpdatedAt: item.updatedAt, current: dndCustomContentPayload(item) });
-    }
-    const result = buildDndCustomContent({ ...(request.body ?? ({} as Omit<DndCustomContentDraft, "id">)), id: `campaign-item:${item.id}` } as DndCustomContentDraft);
-    if (!result.ok) return reply.code(422).send({ error: "custom_content_invalid", issues: result.errors, warnings: result.warnings });
-    const before = dndCustomContentAuditSummary(item);
-    const changedAt = nextRevisionTimestamp(item.updatedAt);
-    item.type = result.entry.type;
-    item.name = result.entry.name;
-    item.data = { ...cloneRecord(result.entry.data), compendiumProvenance: cloneCompendiumProvenance(result.entry.provenance) };
-    item.updatedAt = changedAt;
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === item.campaignId);
-    if (campaign) campaign.updatedAt = nextRevisionTimestamp(campaign.updatedAt);
-    appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "dnd.customContent.update", targetType: "item", targetId: item.id, before, after: dndCustomContentAuditSummary(item) });
-    store.save();
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.updated", actorUserId: userId, targetId: item.id, payload: item }));
-    return { ...dndCustomContentPayload(item), warnings: result.warnings, campaignUpdatedAt: campaign?.updatedAt };
-  });
-
-  app.delete<{ Params: { campaignId: string; itemId: string }; Body: { expectedUpdatedAt?: unknown }; Querystring: { expectedUpdatedAt?: unknown } }>("/api/v1/campaigns/:campaignId/dnd/custom-content/:itemId", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
-    if (allowed !== true) return allowed;
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Deleting custom content requires an Idempotency-Key header");
-    const index = store.state.items.findIndex((candidate) => candidate.id === request.params.itemId && isDndCustomContentItem(candidate, request.params.campaignId));
-    const item = store.state.items[index];
-    if (!item) return notFound(reply, "Custom content not found");
-    const expectedUpdatedAt = normalizeNonEmptyString(request.body?.expectedUpdatedAt ?? request.query.expectedUpdatedAt);
-    if (!expectedUpdatedAt || !Number.isFinite(Date.parse(expectedUpdatedAt))) return badRequest(reply, "expectedUpdatedAt must be a valid custom content date-time");
-    if (expectedUpdatedAt !== item.updatedAt) {
-      return reply.code(409).send({ error: "conflict", code: "stale_write", message: "Custom content changed before deletion. Refresh and retry.", resourceType: "item", resourceId: item.id, expectedUpdatedAt, currentUpdatedAt: item.updatedAt, current: dndCustomContentPayload(item) });
-    }
-    store.state.items.splice(index, 1);
-    const campaign = store.state.campaigns.find((candidate) => candidate.id === item.campaignId);
-    if (campaign) campaign.updatedAt = nextRevisionTimestamp(campaign.updatedAt);
-    appendServerAuditLog(store, userId, { campaignId: item.campaignId, action: "dnd.customContent.delete", targetType: "item", targetId: item.id, before: dndCustomContentAuditSummary(item), after: { deleted: true } });
-    store.save();
-    broadcast(createEvent({ campaignId: item.campaignId, type: "item.deleted", actorUserId: userId, targetId: item.id, payload: item }));
-    return { deleted: true as const, itemId: item.id, campaignUpdatedAt: campaign?.updatedAt };
-  });
+  registerCompendiumRoutes(app, contentRoutes);
+  registerDndMonsterVariantRoutes(app, contentRoutes);
+  registerCustomContentRoutes(app, contentRoutes);
 
   app.post<{ Params: { campaignId: string; systemId: string; actorId: string }; Body: { entryId?: string; expectedUpdatedAt?: unknown; conflictChoice?: unknown } }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/compendium", async (request, reply) => {
     const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
