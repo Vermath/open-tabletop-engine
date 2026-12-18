@@ -85,6 +85,7 @@ async function showCall(page: Page, role: "gm" | "player") {
   await observe(page);
   await tableSeat(page, role);
   const ui = seat(page);
+  if (role === "player") await page.getByRole("button", { name: "Tools", exact: true }).tap();
   const open = page.getByRole("button", { name: "Table call", exact: true });
   await expect(open).toBeVisible({ timeout: 20_000 });
   await open.click();

@@ -1,4 +1,4 @@
-.rail:not(:has(> .ai-agent-toggle, > .rail-utility, > .desktop-host-panel)) .rail-utilities-heading { display: none; }
+.rail:not(:has(.ai-agent-toggle, .rail-utility, .desktop-host-panel)) .rail-utilities-heading { display: none; }
 .rail .brand-block { gap: 4px; justify-content: space-between; }
 .rail .brand { font-size: var(--type-title); }
 .rail .rail-quick-actions { flex-shrink: 0; }

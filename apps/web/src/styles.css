@@ -4134,66 +4134,6 @@ input {
 }
 
 @media (max-width: 1040px) and (min-width: 641px) {
-  .rail-play + .workspace {
-    flex: 0 1 calc(100svh - 64px);
-    max-height: calc(100svh - 64px);
-    min-height: 0;
-  }
-
-  .rail-play {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-    max-height: 64px;
-    padding: 10px 12px;
-    overflow: hidden;
-    border-top: 1px solid var(--line);
-    border-right: 0;
-  }
-
-  .rail-play > div:first-child,
-  .rail-play .campaign-list,
-  .rail-play .session-switcher,
-  .rail-play .rail-session-summary,
-  .rail-play .party-rail,
-  .rail-play > .status {
-    display: none;
-  }
-
-  .rail-play .rail-mode {
-    flex: 1 1 auto;
-    position: static;
-    display: flex;
-    gap: 8px;
-    min-width: 0;
-    min-height: 42px;
-    padding: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-    background: transparent;
-  }
-
-  .rail-play .workspace-mode-switcher .ghost-button {
-    flex: 1 1 0;
-    justify-content: center;
-    min-width: 0;
-    min-height: 40px;
-    padding: 0 10px;
-  }
-
-  .rail-play .rail-utility,
-  .rail-play .ai-agent-toggle {
-    flex: 0 0 48px;
-    justify-content: center;
-    width: 48px;
-    min-width: 48px;
-    min-height: 38px;
-    padding: 0;
-    gap: 0;
-    font-size: 0;
-  }
-
   .toolbar:has([title="Reveal fog"]) + .map-zoom-control {
     top: 12px;
     right: 12px;
@@ -6339,11 +6279,6 @@ body {
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
 
-  .rail-play + .workspace {
-    flex: 0 1 calc(100svh - 64px);
-    max-height: calc(100svh - 64px);
-  }
-
   .topbar {
     padding: 10px;
   }
@@ -7132,87 +7067,6 @@ body {
     gap: 8px;
   }
 
-  .rail {
-    max-height: 64px;
-  }
-
-  .rail-play {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-    max-height: 64px;
-    padding: 8px;
-    overflow: hidden;
-    border-top: 1px solid var(--line);
-    border-right: 0;
-  }
-
-  .rail-play > div:first-child,
-  .rail-play .campaign-list,
-  .rail-play .session-switcher,
-  .rail-play .rail-session-summary,
-  .rail-play .party-rail,
-  .rail-play > .status {
-    display: none;
-  }
-
-  .rail-mode {
-    order: -1;
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    padding-bottom: 6px;
-    background: linear-gradient(180deg, color-mix(in srgb, var(--surface-0) 98%, transparent), color-mix(in srgb, var(--surface-0) 92%, transparent));
-  }
-
-  .rail-play .rail-mode {
-    flex: 1 1 auto;
-    position: static;
-    display: flex;
-    gap: 6px;
-    min-width: 0;
-    min-height: 40px;
-    padding: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-    background: transparent;
-    scrollbar-width: thin;
-  }
-
-  .rail-play .workspace-mode-switcher .ghost-button {
-    flex: 1 1 0;
-    justify-content: center;
-    min-width: 0;
-    min-height: 38px;
-    padding: 0 4px;
-    font-size: var(--type-small);
-  }
-
-  .rail-play .rail-utility,
-  .rail-play .ai-agent-toggle {
-    flex: 0 0 62px;
-    justify-content: center;
-    width: 62px;
-    min-width: 62px;
-    min-height: 36px;
-    padding: 0 6px;
-    gap: 4px;
-    font-size: 0;
-  }
-
-  .rail-play .rail-utility-label-full,
-  .rail-play .ai-agent-toggle-label-full {
-    display: none;
-  }
-
-  .rail-play .rail-utility-label-compact,
-  .rail-play .ai-agent-toggle-label-compact {
-    display: inline;
-    font-size: var(--type-small);
-    line-height: 1;
-  }
-
   .chat-composer-dock {
     gap: 5px;
     padding: 8px;
@@ -7332,38 +7186,6 @@ body {
   .rail-play + .workspace .quick-create-form,
   .rail-prep + .workspace .quick-create-form {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .rail-play .workspace-mode-switcher {
-    justify-content: space-between;
-    overflow-x: visible;
-  }
-
-  .rail-play .workspace-mode-switcher .ghost-button {
-    flex: 0 0 44px;
-    width: 44px;
-    padding: 0;
-    gap: 0;
-    font-size: 0;
-  }
-
-  .rail-play .workspace-mode-switcher .ghost-button svg {
-    width: 16px;
-    height: 16px;
-  }
-
-  .rail-play .rail-utility,
-  .rail-play .ai-agent-toggle {
-    flex: 0 0 44px;
-    width: 44px;
-    min-width: 44px;
-    padding: 0;
-    gap: 0;
-  }
-
-  .rail-play .rail-utility-label-compact,
-  .rail-play .ai-agent-toggle-label-compact {
-    display: none;
   }
 
   .workspace-prep .inspector-tabs,
@@ -11149,9 +10971,8 @@ a:focus-visible {
   margin-left: 8px;
 }
 
-/* Desktop rail navigation reads as nav, not as a stack of boxed buttons. */
-
-@media (min-width: 901px) {
+/* Desktop navigation moves to the bottom bar at 1040px. */
+@media (min-width: 1041px) {
   .rail .workspace-mode-switcher {
     display: grid;
     gap: 2px;
@@ -14419,25 +14240,6 @@ a:focus-visible {
     display: contents;
   }
 
-  .rail,
-  .rail-play {
-    min-height: calc(64px + env(safe-area-inset-bottom, 0px));
-    max-height: calc(64px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .rail-play {
-    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .rail-play .workspace-mode-switcher .ghost-button,
-  .rail-play .rail-utility,
-  .rail-play .ai-agent-toggle {
-    min-height: 44px;
-    flex-direction: column;
-    gap: 3px;
-    line-height: 1.1;
-  }
-
   .tool-more-panel .ghost-button {
     min-height: 40px;
   }
@@ -15998,8 +15800,6 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
 }
 
 @media (min-width: 901px) and (max-width: 1040px) {
-  /* This width still uses the bottom navigation and a full-height board. */
-  .shell .rail-play { max-height: calc(64px + env(safe-area-inset-bottom, 0px)); padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
   .table-area > .toolbar { right: auto; bottom: auto; }
 }
 
@@ -16068,11 +15868,6 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
   .workspace-scene-tools > .scene-management-disclosure[open] { flex: 1 1 100%; }
   .workspace-scene-tools .prep-primary-actions .ghost-button { min-height: 32px; padding-inline: 7px; font-size: var(--type-small); }
   .scene-management-disclosure > summary { min-height: 32px; }
-  .rail, .rail-play { gap: 6px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)); }
-  .rail .workspace-mode-switcher { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); flex: 1 1 0; width: auto; min-width: 0; gap: 2px; }
-  .rail .workspace-mode-switcher .ghost-button { flex: 1 1 0; width: auto; min-width: 44px; min-height: 44px; height: 44px; padding: 3px 1px; gap: 3px; font-size: var(--type-small); line-height: 1.1; flex-direction: column; }
-  .rail > .rail-utility,
-  .rail > .ai-agent-toggle { flex: 0 0 44px; width: 44px; min-width: 44px; min-height: 44px; height: 44px; padding: 3px 1px; gap: 3px; font-size: var(--type-small); line-height: 1.1; }
   .table-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(122px, 46%) minmax(0, 54%); }
   .table-grid.workspace-prep { grid-template-rows: minmax(122px, 38%) minmax(0, 62%); }
   .table-grid > .scene-workspace { grid-column: 1; grid-row: 1; width: 100%; min-height: 0; }
@@ -16110,10 +15905,6 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
 /* On compact screens the campaign menu has its own row; it must not compete
    with the workspace and utility controls for their touch targets. */
 @media (max-width: 1040px) {
-  .rail:has(> .campaign-switcher) { display: flex; flex-wrap: wrap; align-content: start; align-items: center; gap: 4px 6px; min-height: calc(108px + env(safe-area-inset-bottom, 0px)); max-height: calc(108px + env(safe-area-inset-bottom, 0px)); padding: 6px 8px calc(10px + env(safe-area-inset-bottom, 0px)); overflow: visible; }
-  .rail:has(> .campaign-switcher) + .workspace { flex: 0 1 calc(100svh - 108px - env(safe-area-inset-bottom, 0px)); max-height: calc(100svh - 108px - env(safe-area-inset-bottom, 0px)); }
-  .rail:has(> .campaign-switcher) > .rail-utility,
-  .rail:has(> .campaign-switcher) .workspace-mode-switcher .ghost-button, .rail:has(> .campaign-switcher) > .ai-agent-toggle { min-height: 44px; height: 44px; }
   .rail > .campaign-switcher { position: relative; z-index: 30; order: -2; flex: 0 0 100%; width: 100%; min-width: 0; height: 44px; padding: 0; border: 0; }
   .rail > .campaign-switcher > summary { width: 100%; height: 44px; min-height: 44px; margin: 0; padding: 6px 10px; border: 1px solid var(--line); }
   .rail > .campaign-switcher > summary > span { display: flex; align-items: baseline; gap: 8px; }
@@ -16122,18 +15913,6 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
   .rail > .campaign-switcher[open] > .campaign-list { position: absolute; z-index: 40; bottom: calc(100% + 8px); left: 0; right: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; max-height: min(420px, calc(100svh - 160px)); overflow-y: auto; padding: 7px; border: 1px solid var(--line-strong); border-radius: var(--radius-m); background: var(--surface-1); box-shadow: var(--shadow-2); }
   .rail > .campaign-switcher .campaign-list .nav-item { width: 100%; min-height: 44px; justify-content: flex-start; padding: 8px 10px; font-size: var(--type-body); }
   .rail > .campaign-switcher .campaign-list .nav-item span { white-space: normal; overflow-wrap: anywhere; text-align: left; }
-}
-
-@media (max-width: 360px) {
-  .rail .workspace-mode-switcher .ghost-button {
-    gap: 0;
-    padding: 0;
-    line-height: 1;
-    font-size: var(--type-label);
-    white-space: nowrap;
-  }
-  .rail > .rail-utility,
-  .rail > .ai-agent-toggle { font-size: var(--type-label); white-space: nowrap; }
 }
 
 /* Small screens use one pane for the guided adventure or when the screen

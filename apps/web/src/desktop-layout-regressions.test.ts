@@ -329,7 +329,6 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain(".rail-prep + .workspace .quick-create-form input[aria-label=\"Token name\"] {\n    grid-column: 1 / -1;");
     expect(stylesSource).toContain(".rail-play + .workspace .quick-create-form .primary-button,\n  .rail-prep + .workspace .quick-create-form .primary-button {\n    grid-column: auto;");
     expect(stylesSource).toContain("@media (max-width: 360px) {\n  .rail-play + .workspace .quick-create-form,\n  .rail-prep + .workspace .quick-create-form {\n    grid-template-columns: repeat(2, minmax(0, 1fr));");
-    expect(stylesSource).toContain(".rail-play .workspace-mode-switcher .ghost-button {\n    flex: 0 0 44px;\n    width: 44px;\n    padding: 0;\n    gap: 0;\n    font-size: 0;");
     expect(stylesSource).toContain(".manage-category-button em {\n    display: none;");
     expect(stylesSource).not.toContain("calc(160px * var(--scene-aspect, 1.5) * var(--map-zoom, 1))");
     expect(stylesSource).not.toContain("calc(480px * var(--scene-aspect, 1.5) * var(--map-zoom, 1))");
@@ -357,37 +356,19 @@ describe("desktop layout regressions", () => {
     expect(sceneCanvasSource).toContain("useEffect(() => scheduleTokenRecentre(");
   });
 
-  it("keeps mobile table panels usable by compacting the rail instead of starving the inspector", () => {
+  it("keeps chat and prep tabs usable on mobile", () => {
     expect(stylesSource).toContain("grid-template-rows: minmax(180px, 52%) minmax(160px, 1fr);");
-    expect(stylesSource).toContain(".rail-play + .workspace {\n    flex: 0 1 calc(100svh - 64px);\n    max-height: calc(100svh - 64px);");
-    expect(stylesSource).toContain(".rail-play {\n    display: flex;\n    flex-direction: row;\n    align-items: center;\n    gap: 6px;\n    max-height: 64px;");
-    expect(stylesSource).toContain(".rail-play .campaign-list,");
-    expect(stylesSource).toContain(".rail-play .party-rail,\n  .rail-play > .status {\n    display: none;");
-    expect(stylesSource).toContain(".rail-play .rail-mode {\n    flex: 1 1 auto;\n    position: static;\n    display: flex;");
-    expect(stylesSource).toContain("min-height: 40px;\n    padding: 0;\n    overflow-x: auto;");
-    expect(stylesSource).toContain(".rail-play .workspace-mode-switcher .ghost-button {\n    flex: 1 1 0;");
-    expect(stylesSource).toContain("min-width: 0;\n    min-height: 38px;\n    padding: 0 4px;\n    font-size: var(--type-small);");
     expect(appSource).toContain('aria-label="AI Agent" title="AI Agent"');
     expect(appSource).toContain("ai-agent-toggle-label-compact");
     expect(appSource).toContain("Audio");
-    expect(stylesSource).toContain(".rail-play .ai-agent-toggle {\n    flex: 0 0 62px;");
-    expect(stylesSource).toContain("width: 62px;\n    min-width: 62px;\n    min-height: 36px;\n    padding: 0 6px;\n    gap: 4px;\n    font-size: 0;");
-    expect(stylesSource).toContain(".rail-play .ai-agent-toggle-label-compact {\n    display: inline;\n    font-size: var(--type-small);");
-    expect(stylesSource).toContain(".rail-play .ai-agent-toggle {\n    flex: 0 0 44px;\n    width: 44px;\n    min-width: 44px;\n    padding: 0;\n    gap: 0;\n  }");
     expect(stylesSource).toContain(".chat-composer-dock {\n    gap: 5px;\n    padding: 8px;");
     expect(stylesSource).toContain(".workspace-prep .inspector-tabs,\n  .workspace-prep .inspector > .tabs {\n    grid-template-columns: repeat(4, minmax(0, 1fr));\n    gap: 5px;");
     expect(stylesSource).toContain(".workspace-prep .inspector-tabs .tab,\n  .workspace-prep .inspector > .tabs .tab {\n    min-height: 38px;\n    gap: 3px;\n    padding: 0 3px;\n    font-size: var(--type-small);");
     expect(stylesSource).toContain(".chat-dice-box .icon-button {\n    width: 40px;\n    min-width: 40px;\n    height: 36px;");
-    expect(stylesSource).toContain("min-height: calc(64px + env(safe-area-inset-bottom, 0px));");
     expect(stylesSource).toContain(".toast-stack {\n    bottom: calc(72px + env(safe-area-inset-bottom, 0px));");
   });
 
-  it("keeps tablet play navigation visible without pushing the table below a full rail", () => {
-    expect(stylesSource).toContain("@media (max-width: 1040px) and (min-width: 641px) {\n  .rail-play + .workspace {");
-    expect(stylesSource).toContain(".rail-play + .workspace {\n    flex: 0 1 calc(100svh - 64px);\n    max-height: calc(100svh - 64px);");
-    expect(stylesSource).toContain(".rail-play {\n    display: flex;\n    flex-direction: row;\n    align-items: center;\n    gap: 8px;\n    max-height: 64px;");
-    expect(stylesSource).toContain(".rail-play .campaign-list,\n  .rail-play .session-switcher,\n  .rail-play .rail-session-summary,\n  .rail-play .party-rail,\n  .rail-play > .status {\n    display: none;");
-    expect(stylesSource).toContain(".rail-play .workspace-mode-switcher .ghost-button {\n    flex: 1 1 0;\n    justify-content: center;\n    min-width: 0;\n    min-height: 40px;");
+  it("positions the tablet toolbar and map layers within the board", () => {
     expect(stylesSource).toContain(".toolbar {\n    top: auto;\n    bottom: 12px;\n    left: 12px;\n    right: 12px;\n    display: flex;\n    flex-wrap: wrap;\n    justify-content: center;\n    gap: 6px;");
     expect(stylesSource).toContain("overflow-x: visible;\n    overflow-y: visible;");
     expect(stylesSource).toContain(".tool-more-panel {\n    top: auto;\n    right: 0;\n    bottom: 52px;\n    left: auto;");
