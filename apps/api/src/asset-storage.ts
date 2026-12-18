@@ -1,17 +1,15 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   accessSync,
   constants,
   createReadStream,
-  createWriteStream,
   existsSync,
-  mkdirSync,
   readFileSync,
+  statSync,
   unlinkSync,
-  writeFileSync,
 } from "node:fs";
-import { mkdir, rename, rm } from "node:fs/promises";
-import { dirname, resolve, sep } from "node:path";
+import { type FileHandle, mkdir, open, rename, rm } from "node:fs/promises";
+import { dirname, join, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
@@ -91,14 +89,7 @@ export class LocalAssetStorage implements AssetStorage {
     body: Buffer,
     _options?: AssetStorageWriteOptions,
   ): Promise<AssetStorageRef> {
-    const key =
-      asset.storage?.provider === "local"
-        ? asset.storage.key
-        : assetStorageKey(asset);
-    const filePath = this.filePathForKey(key);
-    mkdirSync(dirname(filePath), { recursive: true });
-    writeFileSync(filePath, body);
-    return { provider: "local", key };
+    return this.writeAsset(asset, body);
   }
 
   async putStream(
@@ -107,23 +98,47 @@ export class LocalAssetStorage implements AssetStorage {
     _sizeBytes?: number,
     _options?: AssetStorageWriteOptions,
   ): Promise<AssetStorageRef> {
+    // Observe input errors even while opening the destination.
+    return pipeline(body, (chunks) => this.writeAsset(asset, chunks));
+  }
+
+  private async writeAsset(
+    asset: MapAsset,
+    body: Buffer | AsyncIterable<Buffer | string>,
+  ): Promise<AssetStorageRef> {
     const key =
       asset.storage?.provider === "local"
         ? asset.storage.key
         : assetStorageKey(asset);
     const filePath = this.filePathForKey(key);
-    const temporaryPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-    await mkdir(dirname(filePath), { recursive: true });
+    // A sibling of the upload root itself would be outside the allowed tree.
+    if (filePath === resolve(this.uploadDir))
+      throw new Error("Invalid asset storage path");
+    const directory = dirname(filePath);
+    await ensureAssetDirectory(directory);
+    const current = statSync(filePath, { throwIfNoEntry: false });
+    if (current) accessSync(filePath, constants.W_OK);
+    const mode =
+      current && current.uid === process.geteuid?.()
+        ? current.mode & 0o600
+        : 0o600;
+    const temporaryPath = join(directory, `.asset-${randomUUID()}.tmp`);
+    const file = await open(temporaryPath, "wx", mode);
     try {
-      await pipeline(
-        body as Readable,
-        createWriteStream(temporaryPath, { flags: "wx" }),
-      );
+      try {
+        // FileHandle consumes stream chunks incrementally. Keep the prior file
+        // intact until all bytes are on disk, including on archive restores.
+        await file.writeFile(body);
+        await file.sync();
+      } finally {
+        await file.close();
+      }
       await rename(temporaryPath, filePath);
     } catch (error) {
       await rm(temporaryPath, { force: true });
       throw error;
     }
+    await syncAssetDirectory(directory);
     return { provider: "local", key };
   }
 
@@ -161,7 +176,7 @@ export class LocalAssetStorage implements AssetStorage {
   async healthCheck(): Promise<{ ok: boolean; reason?: string }> {
     try {
       const root = resolve(this.uploadDir);
-      mkdirSync(root, { recursive: true });
+      await ensureAssetDirectory(root);
       accessSync(root, constants.R_OK | constants.W_OK);
       return { ok: true };
     } catch {
@@ -175,6 +190,35 @@ export class LocalAssetStorage implements AssetStorage {
     if (!isWithinPath(root, filePath))
       throw new Error("Invalid asset storage path");
     return filePath;
+  }
+}
+
+async function ensureAssetDirectory(directory: string): Promise<void> {
+  const created = await mkdir(directory, { recursive: true, mode: 0o700 });
+  // Each newly created directory also needs its name persisted in its parent.
+  while (created && isWithinPath(created, directory)) {
+    const parent = dirname(directory);
+    if (parent === directory) break;
+    directory = parent;
+    await syncAssetDirectory(directory);
+  }
+}
+
+async function syncAssetDirectory(directory: string): Promise<void> {
+  let handle: FileHandle | undefined;
+  try {
+    handle = await open(directory, "r");
+    await handle.sync();
+  } catch (error) {
+    // Windows and some filesystems do not support syncing directories. Never
+    // suppress file sync errors or directory I/O and out-of-space errors.
+    const code = (error as NodeJS.ErrnoException).code ?? "";
+    const unsupported = [
+      "EPERM", "EACCES", "EINVAL", "EISDIR", "ENOTSUP", "EOPNOTSUPP", "ENOSYS",
+    ];
+    if (!unsupported.includes(code)) throw error;
+  } finally {
+    await handle?.close();
   }
 }
 
