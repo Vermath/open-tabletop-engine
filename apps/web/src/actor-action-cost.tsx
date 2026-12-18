@@ -24,7 +24,7 @@ export function ActorActionCost({ plan, consume, disabled, onChange }: {
     </div>
     {control.kind === "cast" && (
       <select value={control.selected.value} onChange={(event) => onChange(event.currentTarget.value)}
-        aria-label="Spell slot or feature" aria-describedby={hint} aria-invalid={Boolean(problem)} disabled={disabled}>
+        aria-label="Spell slot or feature" aria-describedby={plan.input.ritualCast ? undefined : hint} aria-invalid={Boolean(problem)} disabled={disabled}>
         {!control.selected.value && <option value="" disabled>Choose a resource</option>}
         {control.choices.map((choice) => (
           <option key={choice.value} value={choice.value} disabled={consume && choice.pool?.current === 0}>
@@ -41,9 +41,7 @@ export function ActorActionCost({ plan, consume, disabled, onChange }: {
           onChange={(event) => onChange(event.currentTarget.value)} />
       </label>
     )}
-    {plan.input.ritualCast ? (
-      <div id={hint} className="actor-cost-hint" role="status">Allow 10 extra minutes. Check material costs with the GM.</div>
-    ) : control.kind !== "fixed" && (
+    {!plan.input.ritualCast && control.kind !== "fixed" && (
       <div id={hint} className="actor-cost-hint" role="status">
         {problem ? <span className="actor-cost-warning">{problem}</span>
           : !consume ? <span>Resource use is off. No points or slots will be spent.</span>

@@ -18,7 +18,7 @@ async function photo(page: Page, info: TestInfo, name: string) {
   if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" });
 }
 
-async function withCaster(page: Page, request: APIRequestContext, scene: Scene, templateId: "cleric" | "paladin" | "wizard",
+async function withCaster(page: Page, info: TestInfo, request: APIRequestContext, scene: Scene, templateId: "cleric" | "paladin" | "wizard",
   run: (read: () => Promise<Actor>, route: string) => Promise<void>) {
   const post = async (path: string, data: Record<string, unknown>) => {
     const response = await request.post(path, { headers: auth(), data });
@@ -83,6 +83,23 @@ async function withCaster(page: Page, request: APIRequestContext, scene: Scene, 
     await expect(panel(page).locator('[aria-label="Action target actor"]')).toHaveCount(0);
     page.off("request", countRoll);
     expect(hiddenRolls, "Stats must not preview actions behind a closed disclosure").toEqual([]);
+    if (cleric) {
+      const header = panel(page).locator(".actor-identity");
+      await expect(header).toContainText("Level 3");
+      await expect(header).toContainText("Cleric");
+      await expect(header.locator(".actor-portrait")).toBeVisible();
+      const stats = panel(page).getByRole("group", { name: "Core statistics and rolls" });
+      await expect(stats.getByRole("button", { name: /Roll Wisdom saving throw/ })).toContainText(/Save[+-]\d/);
+      await expect(stats.getByRole("button", { name: /Roll Wisdom check/ })).toContainText(/Check[+-]\d/);
+      await photo(page, info, "caster-stats");
+      await header.getByRole("button", { name: "Sheet", exact: true }).click();
+      const sheet = page.getByRole("dialog", { name: actor.name });
+      await expect(sheet.getByRole("meter", { name: "Hit points" })).toBeVisible();
+      expect(await sheet.locator(".actor-sheet-body").evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+      await photo(page, info, "caster-popout");
+      await sheet.getByRole("button", { name: "Close full character sheet" }).click();
+      await expect(sheet).toBeHidden();
+    }
     await panel(page).getByRole("tab", { name: "Actions", exact: true }).click();
     await run(read, route);
   } finally {
@@ -93,7 +110,7 @@ async function withCaster(page: Page, request: APIRequestContext, scene: Scene, 
 
 test("a player upcasts from the action sheet, can cancel without spending, then uses a species cast without another slot", async ({ page, activeTestScene, request }, info) => {
   test.setTimeout(150_000);
-  await withCaster(page, request, activeTestScene, "cleric", async (read, route) => {
+  await withCaster(page, info, request, activeTestScene, "cleric", async (read, route) => {
     const before = await read();
     const base = remaining(before, "spellSlots", "level1");
     const second = remaining(before, "spellSlots", "level2");
@@ -119,7 +136,12 @@ test("a player upcasts from the action sheet, can cancel without spending, then 
     await confirm(page).click();
     await expect(review(page)).toContainText("Level 2 Spell Slot");
     await expect(review(page)).toContainText("+2d4");
-    await review(page).getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(review(page).getByRole("heading", { level: 2 })).toBeFocused();
+    await photo(page, info, "upcast-review");
+    await page.keyboard.press("Tab");
+    await expect(review(page).getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(review(page)).toBeHidden();
     expect(remaining(await read(), "spellSlots", "level2")).toBe(second);
     expect(commits).toHaveLength(0);
     await confirm(page).click();
@@ -147,7 +169,7 @@ test("a player upcasts from the action sheet, can cancel without spending, then 
 
 test("a wizard can review an unprepared spellbook ritual and distinguish it from a prepared cast", async ({ page, activeTestScene, request }, info) => {
   test.setTimeout(120_000);
-  await withCaster(page, request, activeTestScene, "wizard", async (read, route) => {
+  await withCaster(page, info, request, activeTestScene, "wizard", async (read, route) => {
     const initial = await read();
     const slots = remaining(initial, "spellSlots", "level1");
     await choose(page).selectOption({ label: "Detect Magic Effect" });
@@ -177,7 +199,7 @@ test("a wizard can review an unprepared spellbook ritual and distinguish it from
 
 test("the phone sheet bounds Lay on Hands, spends the chosen amount and explains an automatic save failure", async ({ page, activeTestScene, request }, info) => {
   test.setTimeout(120_000);
-  await withCaster(page, request, activeTestScene, "paladin", async (read, route) => {
+  await withCaster(page, info, request, activeTestScene, "paladin", async (read, route) => {
     await choose(page).selectOption({ label: "Lay On Hands" });
     const input = preview(page).getByLabel("Lay on Hands points");
     const initial = await read();
@@ -194,6 +216,9 @@ test("the phone sheet bounds Lay on Hands, spends the chosen amount and explains
     await photo(page, info, "healing-points-phone");
     await confirm(page).click();
     await expect(review(page)).toContainText("Spend 3");
+    await expect(review(page).getByRole("button", { name: "Commit exact action" })).toBeInViewport();
+    expect(await review(page).locator(".consequence-review-content").evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await photo(page, info, "healing-review-phone");
     await review(page).getByRole("button", { name: "Commit exact action" }).click();
     await expect.poll(async () => remaining(await read(), "resources", "layOnHands")).toBe(points - 3);
     const rail = page.locator(".rail-play");

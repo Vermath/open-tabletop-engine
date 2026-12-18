@@ -38,7 +38,7 @@ describe("actor action preview wiring", () => {
 
   it("keeps the review available and never bypasses the exact prepared commit, even in one step", () => {
     expect(actorPanelSource).toContain("Preview ready - nothing committed");
-    expect(actorPanelSource).toContain("Continue to final review opens the exact server-prepared consequences first");
+    expect(actorPanelSource).toContain("Continue to final review shows the exact outcome first");
     expect(actorPanelSource).toContain('aria-label="Continue to final review"');
     // One-step use is opt-in per click, and only skips the dialog for a result the server resolved completely.
     expect(actorPanelSource).toContain("props.useActorAction(previewAction.rollId, { ...previewActionCommitOptions, oneStep: true })");

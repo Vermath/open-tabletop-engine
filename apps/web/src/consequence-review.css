@@ -1,78 +1,150 @@
-.consequence-review-dialog .consequence-choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.consequence-review-dialog .consequence-choices button {
-  flex: 1 1 auto;
-}
-.consequence-review-dialog footer button {
-  min-height: 44px;
-  white-space: normal;
-}
+/* The title gets initial focus inside the reading pane. Arrow and page keys
+   scroll the receipt. Tab still leads directly to the review decisions. */
 .modal-dialog.consequence-review-dialog {
   min-width: 0;
+  width: min(720px, 100%);
+  max-height: min(90svh, 820px);
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0;
+  padding: 0;
+  border-radius: var(--radius-l);
+  overflow: hidden;
   overflow-wrap: anywhere;
+  font-size: var(--type-body);
 }
+.consequence-review-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  gap: 12px;
+  padding: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.consequence-review-content .operator-heading > div { width: 100%; }
+.consequence-review-content .section-title {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--accent-strong);
+}
+.consequence-review-content .section-title span + span {
+  color: var(--muted);
+  font-size: var(--type-small);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.consequence-review-content h2 {
+  margin: 6px 0 3px;
+  font: 700 var(--type-display)/1.1 var(--font-display);
+}
+.consequence-review-content #consequence-review-summary {
+  font-size: var(--type-control);
+  color: var(--paper);
+  text-wrap: pretty;
+}
+.consequence-review-content .account-summary {
+  margin: 0;
+  font-size: var(--type-small);
+  color: var(--muted);
+}
+.consequence-review-content .rules-support-boundary,
+.actor-action-setup .rules-support-boundary {
+  gap: 3px;
+  line-height: 1.4;
+}
+.consequence-review-content .rules-support-automated,
+.actor-action-setup .rules-support-automated {
+  border-left-color: var(--green);
+  font-size: var(--type-small);
+}
+.consequence-review-content .rules-support-automated .combatant-header,
+.actor-action-setup .rules-support-automated .combatant-header { color: var(--green); }
+.consequence-review-content .rules-support-automated p,
+.actor-action-setup .rules-support-automated p { color: var(--muted); }
 
-/* Keep the receipt and decisions within reach when headings and choices wrap.
-   A nested scrolling list can collapse to zero height on small screens. */
-@media (max-width: 600px), (max-height: 650px) {
-  .modal-dialog.consequence-review-dialog {
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    grid-auto-rows: max-content;
-  }
-  .consequence-review-dialog .consequence-review-sections {
-    overflow: visible;
-  }
+.consequence-review-sections {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 292px), 1fr));
 }
-@media (max-width: 480px) {
-  .modal-dialog.consequence-review-dialog {
-    gap: 8px;
-    padding: 12px;
-  }
-  .consequence-review-dialog .consequence-review-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-  }
-  .consequence-review-dialog .rest-choice-grid {
-    grid-template-columns: 1fr;
-  }
+.consequence-review-sections .operator-section { gap: 6px; align-content: start; }
+.consequence-review-sections h3 {
+  font-size: var(--type-control);
+  margin: 0;
+  color: var(--accent-strong);
 }
-@media (min-width: 360px) and (max-width: 480px) {
-  .consequence-review-dialog footer.rest-choice-grid {
-    grid-template-columns: minmax(78px, 1fr) minmax(0, 2fr);
-  }
-  .consequence-review-dialog footer.rest-choice-grid button {
-    min-width: 0;
-    padding-inline: 8px;
-  }
+.consequence-review-sections dl { margin: 0; }
+.consequence-review-row {
+  display: grid;
+  grid-template-columns: minmax(78px, .82fr) minmax(0, 1.2fr);
+  gap: 8px;
+  padding: 5px 0;
+  line-height: 1.4;
 }
-
-.consequence-review-dialog .consequence-review-row dd {
+.consequence-review-row + .consequence-review-row { border-top: 1px solid var(--line); }
+.consequence-review-row dt { color: var(--muted); }
+.consequence-review-row dd {
   margin-inline-start: 0;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-/* For automatic results the heading already contains the full status. */
-.consequence-review-dialog .rules-support-automated .combatant-header .status-pill {
-  display: none;
-}
-.consequence-review-dialog .consequence-review-row small {
-  line-height: 1.5;
-}
-.consequence-review-sections details.operator-section {
+.consequence-review-row small {
   display: block;
-  padding-block: 0;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: var(--type-small);
+  font-weight: 400;
 }
+.consequence-review-sections :is([data-section="rolls"], [data-section="effects"]) dd {
+  font-weight: 700;
+  font-size: var(--type-title);
+  line-height: 1.25;
+}
+.consequence-review-sections :is(details, [data-section="review"], [data-section="weapon-mastery"], .operator-section:last-child:nth-child(odd)) {
+  grid-column: 1 / -1;
+}
+.consequence-review-sections details.operator-section { display: block; padding-block: 0; }
 .consequence-review-sections details > summary {
   min-height: 44px;
   padding-block: 12px;
   cursor: pointer;
   font-weight: 600;
 }
-.consequence-review-sections summary:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
+.consequence-review-sections summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+
+.consequence-review-dialog footer {
+  margin: 0;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 12px 20px;
+  background: var(--surface-2);
+}
+.consequence-review-dialog footer.rest-choice-grid { grid-template-columns: minmax(78px, 1fr) minmax(0, 2fr); }
+.consequence-review-dialog .consequence-choices { display: flex; flex-wrap: wrap; }
+.consequence-review-dialog .consequence-choices button { flex: 1 1 auto; }
+.consequence-review-dialog footer button {
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 8px;
+  white-space: normal;
+}
+@media (max-width: 480px) {
+  .consequence-review-content { gap: 9px; padding: 14px; }
+  .consequence-review-content h2 { font-size: var(--type-heading); }
+  .consequence-review-dialog footer { padding: 10px 12px; }
+}
+@media (max-width: 359px) {
+  .consequence-review-dialog footer.rest-choice-grid,
+  .consequence-review-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
+@media (max-height: 480px) {
+  .modal-dialog.consequence-review-dialog {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    grid-template-rows: max-content auto;
+  }
+  .consequence-review-content { overflow: visible; }
 }

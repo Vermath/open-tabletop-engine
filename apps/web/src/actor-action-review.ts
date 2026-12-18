@@ -1,6 +1,6 @@
 import type { Actor, CombatAction, DndControlledCreatureActionHandoff, DndRulesMutationUndoDescriptor, RulesSupportBoundary } from "@open-tabletop/core";
 import type { ConsequenceReviewItem, ConsequenceReviewRequest, ConsequenceReviewSection } from "./consequence-review.js";
-import { rulesBoundaryFromAction } from "./rules-support-boundary.js";
+import { actionRuleSource, rulesBoundaryFromAction } from "./rules-support-boundary.js";
 import { formatNumber } from "./sheet-format.js";
 import { damageChangeValue, damageImpact } from "./typed-damage-receipt.js";
 import { concentrationCheck } from "./typed-damage-plan.js";
@@ -202,6 +202,9 @@ export function actorActionConsequenceReview(
     ...(resolution.weaponMastery?.secondaryTargetActorId ? [resolution.weaponMastery.secondaryTargetActorId] : [])
   ]);
   const targetItems = targetIds.map((actorId) => ({ label: "Target", value: actorNameFor(actorId) }));
+  const targetSummary = targetIds.length === 1 && targetIds[0]
+    ? options.actorNames?.get(targetIds[0]) ?? "1 target"
+    : targetIds.length ? formatNumber(targetIds.length) + " targets" : "";
   const effectItems = (resolution.effects ?? []).map((effect) => ({
     label: `${effect.type} - ${actorNameFor(effect.targetActorId)}`,
     value: effect.amount !== undefined ? `${formatNumber(effect.amount)}${effect.damageType ? ` ${effect.damageType}` : ""}` : effect.conditionName ?? effect.effectChoice ?? "Structured effect",
@@ -254,8 +257,12 @@ export function actorActionConsequenceReview(
   ]);
   return {
     title: `Review ${actorName}'s action`,
-    summary: "The server prepared these exact consequences. Commit applies this prepared revision once; cancel preserves current state.",
-    source: "D&D 5e SRD server resolver",
+    summary: [
+      resolution.action?.label ?? resolution.rolls?.[0]?.label ?? "Prepared action",
+      targetSummary,
+      ...(resolution.resourceConsumption ?? []).map((resource) => resource.label + " × " + formatNumber(resource.amount))
+    ].filter(Boolean).join(" · "),
+    source: actionRuleSource,
     sections,
     boundary: options.boundary ?? rulesBoundaryFromAction(resolution, options.supportsEffect ?? true, options.applyEffect ?? false),
     ...(blockingIssues.length > 0 ? { blockingIssues } : {}),

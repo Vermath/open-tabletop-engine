@@ -40,50 +40,54 @@ export function ConsequenceReviewDialog(props: {
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const dialogRef = useModalAccessibility<HTMLDivElement>(props.onCancel, { initialFocusRef: headingRef });
   const issues = props.request.blockingIssues ?? [];
+  const { boundary, source } = props.request;
+  const sourceLine = <p className="account-summary"><strong>Rule source:</strong> {source}</p>;
   return (
     <div className="modal-backdrop" role="presentation">
       <div ref={dialogRef} className="modal-dialog consequence-review-dialog" role="dialog" aria-modal="true" aria-labelledby="consequence-review-title" aria-describedby="consequence-review-summary" tabIndex={-1}>
-        <header className="operator-heading">
-          <div>
-            <span className="section-title">{props.alternative ? "Record a table ruling" :
-              <><span>Structured consequence review</span> · Final confirmation - step 2 of 2</>}</span>
-            <h2 id="consequence-review-title" ref={headingRef} tabIndex={-1}>{props.request.title}</h2>
+        <div className="consequence-review-content" tabIndex={-1}>
+          <header className="operator-heading">
+            <div>
+              <span className="section-title">{props.alternative ? "Record a table ruling" :
+                <><span>Structured consequence review</span><span>Final confirmation - step 2 of 2</span></>}</span>
+              <h2 id="consequence-review-title" ref={headingRef} tabIndex={-1}>{props.request.title}</h2>
+              <p id="consequence-review-summary">{props.request.summary}</p>
+            </div>
+          </header>
+          <p className="account-summary" role="status">{props.request.notice ??
+            <><strong>Nothing has been committed yet.</strong> Cancel or press Escape to go back.</>}</p>
+          {boundary ? <RulesSupportBoundaryNotice boundary={{ ...boundary, sources: boundary.sources.filter((value) => value !== source) }}>
+            {sourceLine}
+          </RulesSupportBoundaryNotice> : sourceLine}
+          {issues.length > 0 && (
+            <div className="lore-load-state error" role="alert" aria-label="Choices required before commit">
+              <strong>Resolve before commit</strong>
+              <ul>{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
+            </div>
+          )}
+          <div className="consequence-review-sections">
+            {props.request.sections.length > 0 ? props.request.sections.map((section) => {
+              const rows = <dl>
+                {section.items.map((item, index) => (
+                  <div className="consequence-review-row" key={`${item.label}:${index}`}>
+                    <dt>{item.label}</dt>
+                    <dd>{item.value}{item.detail && <small>{item.detail}</small>}</dd>
+                  </div>
+                ))}
+              </dl>;
+              return section.collapsed ? (
+                <details className="operator-section" key={section.id}>
+                  <summary>{section.label}</summary>
+                  {rows}
+                </details>
+              ) : (
+                <section className="operator-section" key={section.id} data-section={section.id} aria-labelledby={`consequence-section-${section.id}`}>
+                  <h3 id={`consequence-section-${section.id}`}>{section.label}</h3>
+                  {rows}
+                </section>
+              );
+            }) : <p role="status">No state-changing consequences were returned by the server.</p>}
           </div>
-        </header>
-        <p id="consequence-review-summary">{props.request.summary}</p>
-        <p className="account-summary" role="status">{props.request.notice ??
-          <><strong>Nothing has been committed yet.</strong> Confirm to apply this exact action. Cancel or press Escape to leave it unchanged.</>}</p>
-        {!props.request.boundary?.sources.includes(props.request.source) &&
-          <p className="account-summary"><strong>Rule source:</strong> {props.request.source}</p>}
-        {props.request.boundary && <RulesSupportBoundaryNotice boundary={props.request.boundary} />}
-        {issues.length > 0 && (
-          <div className="lore-load-state error" role="alert" aria-label="Choices required before commit">
-            <strong>Resolve before commit</strong>
-            <ul>{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
-          </div>
-        )}
-        <div className="consequence-review-sections">
-          {props.request.sections.length > 0 ? props.request.sections.map((section) => {
-            const rows = <dl>
-              {section.items.map((item, index) => (
-                <div className="consequence-review-row" key={`${item.label}:${index}`}>
-                  <dt>{item.label}</dt>
-                  <dd>{item.value}{item.detail && <small>{item.detail}</small>}</dd>
-                </div>
-              ))}
-            </dl>;
-            return section.collapsed ? (
-              <details className="operator-section" key={section.id}>
-                <summary>{section.label}</summary>
-                {rows}
-              </details>
-            ) : (
-              <section className="operator-section" key={section.id} aria-labelledby={`consequence-section-${section.id}`}>
-                <h3 id={`consequence-section-${section.id}`}>{section.label}</h3>
-                {rows}
-              </section>
-            );
-          }) : <p role="status">No state-changing consequences were returned by the server.</p>}
         </div>
         <footer className={props.alternative ? "consequence-choices" : "rest-choice-grid"} role="group" aria-label="Consequence review decision">
           <button className="ghost-button" type="button" onClick={props.onCancel}>{props.request.cancelLabel ?? "Cancel"}</button>

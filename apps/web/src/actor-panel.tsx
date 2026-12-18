@@ -4,6 +4,7 @@ import { Boxes, Check, ChevronRight, ChevronUp, Crosshair, Dices, Eraser, Eye, F
 import { useEffect, useMemo, useReducer, useRef, useState, type ComponentProps } from "react";
 import { apiGet, apiPost, type Snapshot } from "./api.js";
 import { isAdversaryActor } from "./actor-rails.js";
+import { ActorPortrait, actorIdentityLabel } from "./actor-identity.js";
 import { isVaultDemoActor, vaultDemoChecks } from "./ember-vault-actors.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
 import { memoWithEventProps } from "./memo-with-event-props.js";
@@ -83,10 +84,6 @@ function initialActorSheetPanelPosition() {
   };
 }
 
-function signedModifier(modifier: number): string {
-  return `${modifier >= 0 ? "+" : ""}${modifier}`;
-}
-
 export function CoreStatisticsSection(props: { stats: ActorCoreStatistics; canRoll: boolean; onRoll(rollId: string): void }) {
   const { stats } = props;
   if (stats.abilities.length === 0) return null;
@@ -118,18 +115,17 @@ export function CoreStatisticsSection(props: { stats: ActorCoreStatistics; canRo
         </div>
       )}
       {stats.initiative && (
-        <div className="metric-row">
+        <div className="metric-row initiative-row">
           <span>Initiative</span>
           <StatisticRollButton roll={stats.initiative} label="initiative" canRoll={props.canRoll} onRoll={props.onRoll} />
           <StatisticRollReason rolls={[stats.initiative]} />
         </div>
       )}
       {stats.abilities.map((ability) => (
-        <div className="metric-row" key={`core-ability-${ability.key}`}>
-          <span>
-            {ability.label}
-            {ability.score !== undefined ? ` ${formatNumber(ability.score)}` : ""}
-            {ability.modifier !== undefined ? ` (${signedModifier(ability.modifier)})` : ""}
+        <div className="metric-row ability-row" key={`core-ability-${ability.key}`}>
+          <span className="ability-name">
+            {ability.score !== undefined && <strong className="ability-score">{formatNumber(ability.score)}</strong>}
+            <span>{ability.label}</span>
           </span>
           <span className="ability-roll-actions" role="group" aria-label={ability.label + " rolls"}>
             {ability.check && <StatisticRollButton roll={ability.check} short="Check" label={ability.label + " check"}
@@ -141,7 +137,7 @@ export function CoreStatisticsSection(props: { stats: ActorCoreStatistics; canRo
         </div>
       ))}
       {stats.passives.map((passive) => (
-        <div className="metric-row" key={`core-${passive.id}`}>
+        <div className="metric-row passive-row" key={`core-${passive.id}`}>
           <span>{passive.label}</span>
           <strong>{formatNumber(passive.value)}</strong>
         </div>
@@ -950,7 +946,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
   const actionOptions = previewActionOptions.map((option) => actionRollDisplay(option, sheetRolls.get(option.rollId), actionPreview?.rolls?.[0]));
   const actionLabels = actionOptions.map((option) => option.description);
   const firstAction = actionOptions[0];
-  const previewAction = selectedPreviewAction;
+  const previewAction = actionOptions.find((action) => action.rollId === selectedPreviewAction?.rollId);
   const previewWeaponMasterySelection = previewAction ? weaponMasterySelectionForAction(props.actor, actorItems, previewAction.rollId) : undefined;
   const previewWeaponMasteryUse = selectedPreviewWeaponMasteryUse;
   const actionPreviewStatus = actionPreviewStatusMessage(actionPreviewState, actionPreviewFingerprint);
@@ -963,6 +959,9 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
     effectChoice: actionEffectChoice,
   });
   const actionPreviewReady = actionPreviewIsReady(actionPreviewState, actionPreviewFingerprint);
+  const canCommitPreview = props.canUseAction && Boolean(previewAction) && !actionPreview?.blocked &&
+    !actionPreviewRequiresInput && !(actionApplyEffect && !previewActionSupportsEffect);
+  const previewRoll = actionPreview?.rolls?.[0];
   const previewContinuation = actionPreviewContinuationMetadata(actionPreview);
   const previewRulesBoundary = rulesBoundaryFromAction(actionPreview, previewActionSupportsEffect, actionApplyEffect);
   const selectedActionTarget = selectedPreviewTarget ?? props.actor;
@@ -1022,15 +1021,17 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
           </div>
         </div>
       )}
-      <label className="inline-check">
-        <input aria-label="Apply action effect" type="checkbox" checked={actionApplyEffect} disabled={!props.canUseAction} onChange={(event) => selectActionApplyEffect(event.target.checked)} />
-        <span><strong>Effect mode</strong> · Apply to target</span>
-      </label>
-      <small>Effect support · {previewActionSupportsEffect ? "Damage, healing or effects" : "Roll only"}</small>
-      <label className="inline-check">
-        <input aria-label="Consume action resources" type="checkbox" checked={actionConsumeResources} disabled={!props.canUseAction} onChange={(event) => selectActionConsumeResources(event.target.checked)} />
-        <span><strong>Resources</strong> · Spend slots or charges</span>
-      </label>
+      <div className="actor-action-toggles">
+        <label className="inline-check">
+          <input aria-label="Apply action effect" type="checkbox" checked={actionApplyEffect} disabled={!props.canUseAction} onChange={(event) => selectActionApplyEffect(event.target.checked)} />
+          <span><strong>Effect mode</strong><small>Apply to target</small></span>
+        </label>
+        <label className="inline-check">
+          <input aria-label="Consume action resources" type="checkbox" checked={actionConsumeResources} disabled={!props.canUseAction} onChange={(event) => selectActionConsumeResources(event.target.checked)} />
+          <span><strong>Resources</strong><small>Spend on use</small></span>
+        </label>
+      </div>
+      <small className="actor-effect-mode">Effect support · {previewActionSupportsEffect ? "Damage, healing or effects" : "Roll only"}</small>
       {!actionContinuationSelectionRequired && <ActorActionCost plan={resourcePlan}
         consume={actionConsumeResources} disabled={!props.canUseAction} onChange={selectActionResource} />}
     </div>
@@ -1069,8 +1070,9 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
   return (
     <div className="panel-stack actor-sidebar-summary">
       <header className={`panel-hero actor-hero actor-identity actor-tone-${sheetTone}`}>
+        <ActorPortrait actor={sheetActor} token={props.token} assets={props.assets} />
         <div className="actor-identity-copy">
-          <div className="section-title">{adversary ? "NPC" : "Character"}</div>
+          <div className="section-title">{actorIdentityLabel(sheetActor, adversary)}</div>
           <h2>{props.actor.name}</h2>
           <div className="admin-meta">
             <span title="Rules system">{props.systemLabel ?? props.actor.systemId}</span>
@@ -1093,7 +1095,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
       {standardSheet && <section className="operator-section actor-at-a-glance" aria-label="Actor at a glance">
         <HpBar current={hp?.current} max={hp?.max} canEdit={props.canUpdateActor} damageRequiresReview={damageRequiresReview} onAdjust={(delta) => props.adjustActorHp(props.actor!, delta)} onReviewDamage={openReviewedDamage} />
         <div className="actor-vitals-row">
-          <span className="actor-vital" title={armorClass?.label ? `Armor class - ${armorClass.label}` : "Armor class"}>
+          <span className="actor-vital actor-armor" title={armorClass?.label ? `Armor class - ${armorClass.label}` : "Armor class"}>
             <Shield size={13} aria-hidden="true" /> AC {armorClass ? armorClass.value : "?"}
           </span>
           {resources.map((resource) => (
@@ -1117,8 +1119,9 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
         <aside className={`actor-sheet-popout movable-panel actor-tone-${sheetTone}`} data-interface-exit={closing || undefined} inert={closing} role="dialog" aria-labelledby={`actor-full-sheet-title-${sheetActor.id}`} style={sheetPanel.style} {...sheetPanel.panelProps}>
           <header className="actor-sheet-header floating-panel-header" title="Drag panel" {...sheetPanel.dragHandleProps}>
             <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
+            <ActorPortrait actor={sheetActor} token={props.token} assets={props.assets} />
             <div className="actor-sheet-title">
-              <div className="section-title">{adversary ? "NPC Sheet" : "Character Sheet"}</div>
+              <div className="section-title">{actorIdentityLabel(sheetActor, adversary)}</div>
               <h2 id={`actor-full-sheet-title-${sheetActor.id}`}>{sheetActor.name}</h2>
             </div>
             <span className="actor-sheet-ac" title={armorClass?.label ? `Armor class - ${armorClass.label}` : "Armor class"}>
@@ -1370,18 +1373,14 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
         </>
       )}
       {standardSheet && sheetView === "actions" && (
-        <section className="operator-section" aria-label="Actor action sheet">
-          <div className="operator-heading">
-            <div className="section-title">Actions</div>
-            <strong>{formatNumber(actionOptions.length)}</strong>
-          </div>
+        <section className="operator-section actor-actions" aria-label="Actor action sheet">
           {actionOptions.length === 0 ? (
             <div className="empty-state compact">No system actions are currently available.</div>
           ) : (
             <>
               {actionOptions.length > 1 && <div className="actor-action-setup">
                 <label className="actor-action-selector">
-                  <span>Choose an action</span>
+                  <span>Choose an action <small>{formatNumber(actionOptions.length)} available</small></span>
                   <select ref={actionSetupRef} aria-label="Choose an action" value={previewAction?.rollId ?? ""} disabled={!props.canUseAction}
                     onChange={(event) => selectActionPreview(event.currentTarget.value, false)}>
                     {actionOptions.map((action) => <option key={action.rollId} value={action.rollId}>{action.label}</option>)}
@@ -1389,10 +1388,6 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
                 </label>
               </div>}
               <div className="asset-pressure-list actor-action-setup" role="region" aria-label="Action resolution preview">
-                <div className="operator-row tool-call-row">
-                  <span>Previewed action</span>
-                  <strong>{previewAction?.label ?? "No action"}</strong>
-                </div>
                 {actionControls}
                 <ActionContinuationTicketPicker
                   tickets={availableActionContinuations}
@@ -1402,21 +1397,17 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
                   onSelect={selectActionContinuation}
                 />
                 {actionContinuationSelectionRequired && <p className="admin-status">Choose the exact committed attack before previewing this follow-up.</p>}
-                {actionPreviewStatus && (
-                  <div className="operator-row tool-call-row">
-                    <span>Resolver</span>
-                    <strong>{actionPreviewStatus}</strong>
-                    {actionPreviewState.phase === "error" && actionPreviewState.fingerprint === actionPreviewFingerprint && (
-                      <button className="ghost-button small" type="button" onClick={invalidateActionPreview}>Retry preview</button>
-                    )}
+                <div className="operator-row actor-preview-result">
+                  <div>
+                    <span>Previewed action</span>
+                    <strong>{previewAction?.label ?? "No action"}</strong>
                   </div>
-                )}
-                {actionPreview?.rolls?.[0] && (
-                  <div className="operator-row tool-call-row">
+                  {previewRoll && <div className="actor-preview-roll">
                     <span>Roll preview</span>
-                    <strong>{sourcedD20Description(actionPreview.rolls[0]) ? `${actionPreview.rolls[0].formula} (${sourcedD20Description(actionPreview.rolls[0])})` : actionPreview.rolls[0].formula}</strong>
-                  </div>
-                )}
+                    <strong>{previewRoll.formula === "0" ? "No dice" : previewRoll.formula}</strong>
+                  </div>}
+                  {previewRoll && sourcedD20Description(previewRoll) && <small>{sourcedD20Description(previewRoll)}</small>}
+                </div>
                 {actionPreview?.action?.ledger && (
                   <div className="operator-row tool-call-row">
                     <span>Action availability</span>
@@ -1453,7 +1444,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
                     <small><a href={actionPreview.weaponMastery.sourceUrl} target="_blank" rel="noreferrer">{actionPreview.weaponMastery.source}, page {formatNumber(actionPreview.weaponMastery.sourcePage)}</a></small>
                   </div>
                 )}
-                {previewAction && <RulesSupportBoundaryNotice boundary={previewRulesBoundary} />}
+                {actionPreview && <RulesSupportBoundaryNotice boundary={previewRulesBoundary} />}
                 {actionPreview?.resourceConsumption && actionPreview.resourceConsumption.length > 0 && (
                   <div className="operator-row tool-call-row">
                     <span>Spend</span>
@@ -1495,9 +1486,11 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
                     <strong>{actionPreview.attunement.attunedItemIds.length}/{actionPreview.attunement.limit}</strong>
                   </div>
                 )}
-                {previewAction && <p>{previewAction.description}</p>}
+                {previewAction && previewAction.description !== previewAction.label + ": " + previewRoll?.formula &&
+                  previewAction.description !== previewAction.label && <p className="actor-preview-description">{previewAction.description}</p>}
                 {previewAction && actionApplyEffect && !previewActionSupportsEffect && <p className="admin-status">Effect unsupported: clear Apply action effect to roll this action.</p>}
-                {actionPreview?.blocked && <p className="admin-status">{actionPreview.blocked.reason}</p>}
+                {actionPreview?.blocked && !previewRulesBoundary.explanation.includes(actionPreview.blocked.reason) &&
+                  <p className="admin-status">{actionPreview.blocked.reason}</p>}
                 {actionPreview?.pendingChoice && (
                   <div className="operator-row tool-call-row">
                     <span>{actionPreview.pendingChoice.reason}</span>
@@ -1511,17 +1504,23 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
                     </select>
                   </div>
                 )}
-                {actionPreview?.manualResolutionRequired && <p className="admin-status">Manual resolution required: {actionPreview.manualResolutionRequired.reason}</p>}
-                {actionPreviewRequiresInput && <p className="admin-status">Resolve the pending save, required choice, unsupported effect, or Weapon Mastery selection before committing this action.</p>}
                 {actionPreview?.warnings?.map((warning) => <p className="admin-status" key={`action-preview-warning-${warning}`}>{warning}</p>)}
-                <div className="operator-row tool-call-row" role="status" aria-label="Action review progress">
-                  <span>Review progress</span>
-                  <strong>{actionPreviewReady ? "Preview ready - nothing committed" : resourcePlan.problem || actionContinuationSelectionRequired ? "Choose an input to preview" : actionPreviewState.phase === "error" ? "Preview unavailable" : "Preparing preview"}</strong>
+                <div className="operator-row actor-preview-status" role="status" aria-label="Action review progress"
+                  data-ready={actionPreviewReady && canCommitPreview || undefined}>
+                  <span>Resolver</span>
+                  <strong>{!props.canUseAction ? "View only" : actionPreviewReady ? "Preview ready - nothing committed"
+                    : resourcePlan.problem || actionContinuationSelectionRequired ? "Choose an input to preview" : actionPreviewStatus || "Preparing preview"}</strong>
+                  {actionPreviewState.phase === "error" && actionPreviewState.fingerprint === actionPreviewFingerprint && (
+                    <button className="ghost-button small" type="button" onClick={invalidateActionPreview}>Retry preview</button>
+                  )}
                 </div>
-                {actionPreviewReady && <p className="account-summary">Use action commits a fully resolved result at once, or sends it to the GM, and offers Undo. Continue to final review opens the exact server-prepared consequences first. Anything that needs a ruling always opens the review.</p>}
-                <ActionPreviewUseButton state={actionPreviewState} fingerprint={actionPreviewFingerprint} canCommit={props.canUseAction && Boolean(previewAction) && !actionPreview?.blocked && !actionPreviewRequiresInput && !(actionApplyEffect && !previewActionSupportsEffect)} onUse={useCurrentActionPreviewNow} />
-                <ActionPreviewCommitButton state={actionPreviewState} fingerprint={actionPreviewFingerprint} canCommit={props.canUseAction && Boolean(previewAction) && !actionPreview?.blocked && !actionPreviewRequiresInput && !(actionApplyEffect && !previewActionSupportsEffect)} onCommit={commitCurrentActionPreview} />
+                <div className="actor-preview-decisions">
+                  <ActionPreviewUseButton state={actionPreviewState} fingerprint={actionPreviewFingerprint} canCommit={canCommitPreview} onUse={useCurrentActionPreviewNow} />
+                  <ActionPreviewCommitButton state={actionPreviewState} fingerprint={actionPreviewFingerprint} canCommit={canCommitPreview} onCommit={commitCurrentActionPreview} />
+                </div>
+                {actionPreviewReady && <p className="account-summary">Use action applies a resolved result or sends it to the GM. Continue to final review shows the exact outcome first. Rulings always open review.</p>}
               </div>
+              <div className="actor-sheet-subheading"><span>All actions</span><strong>{formatNumber(actionOptions.length)}</strong></div>
               {actionOptions.map((action) => {
                 const supportsEffect = actorActionSupportsEffect(action);
                 const unsupportedEffect = actionApplyEffect && !supportsEffect;
@@ -1529,7 +1528,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
                 const previewBlocked = isPreviewed ? actionPreview?.blocked : undefined;
                 const previewRequiresInput = isPreviewed ? actionPreviewRequiresInput : false;
                 return (
-                  <article className="operator-item admin-item" key={action.rollId}>
+                  <article className="operator-item admin-item actor-action-card" data-selected={isPreviewed || undefined} key={action.rollId}>
                     <strong>{action.label}</strong>
                     <p>{action.description}</p>
                     {action.resolutionNote && <p className="admin-status">{action.resolutionNote}</p>}
@@ -1547,7 +1546,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
                         <Zap size={14} /> Use
                       </button>
                       <button className="ghost-button" type="button" aria-label="Continue to final review" aria-haspopup="dialog" disabled={!props.canUseAction || !isPreviewed || !actionPreviewReady || unsupportedEffect || Boolean(previewBlocked) || previewRequiresInput} onClick={commitCurrentActionPreview}>
-                        <WandSparkles size={14} /> Continue to final review
+                        <WandSparkles size={14} /> Review
                       </button>
                     </div>
                   </article>

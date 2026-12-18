@@ -25,10 +25,17 @@ describe("authoritative Hit Point controls", () => {
     expect(html).not.toContain('role="note"');
     expect(html).toContain('aria-label="Open reviewed typed damage"');
     expect(html).toContain("Review damage");
+    expect(html).toContain('role="meter" aria-label="Hit points" aria-valuemin="0" aria-valuemax="20" aria-valuenow="12"');
     expect(html).not.toContain('aria-label="Take 5 damage"');
     expect(html).not.toContain('aria-label="Take 1 damage"');
     expect(html).toContain('aria-label="Heal 1"');
     expect(html).toContain('aria-label="Heal 5"');
+  });
+
+  it("does not expose a meaningless zero-length meter for an unknown health pool", () => {
+    const html = renderToStaticMarkup(<HpBar canEdit={false} onAdjust={() => undefined} />);
+    expect(html).toContain("HP ? / ?");
+    expect(html).not.toContain('role="meter"');
   });
 
   it("keeps generic-system damage steppers available", () => {

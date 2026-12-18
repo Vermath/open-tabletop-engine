@@ -101,6 +101,10 @@ describe("CoreStatisticsSection", () => {
     expect(html).toContain("Strength");
     expect(html).toContain("Roll Strength check 1d20+3");
     expect(html).toContain("Roll Strength saving throw 1d20+5");
+    expect(html).toContain('aria-label="Strength rolls"');
+    expect(html).toContain('class="ability-score">16</strong>');
+    expect(html).toContain("Check<strong>+3</strong>");
+    expect(html).toContain("Save<strong>+5</strong>");
     expect(html).toContain("Roll initiative 1d20+2");
     expect(html).toContain("Passive Perception");
     expect(html).toContain("Speed 30 ft");
@@ -122,7 +126,21 @@ describe("CoreStatisticsSection", () => {
     });
     const html = renderToStaticMarkup(<CoreStatisticsSection stats={stats} canRoll onRoll={vi.fn()} />);
     expect(html).toContain("Save · Advantage");
+    expect(html).toContain("Save · Advantage<strong>2d20kh1+2</strong>");
     expect(html).toContain("Roll Dexterity saving throw 2d20kh1+2; Advantage from Danger Sense");
+  });
+
+  it("retains extra dice, zero bonuses, and negative modifiers independently", () => {
+    const stats = actorCoreStatistics({
+      ...sheet,
+      quickRolls: sheet.quickRolls.map((roll) => ({
+        ...roll, formula: roll.id === "ability-strength" ? "1d20-1" : roll.id === "save-strength" ? "1d20+3+1d4" : "1d20"
+      }))
+    });
+    const html = renderToStaticMarkup(<CoreStatisticsSection stats={stats} canRoll onRoll={vi.fn()} />);
+    expect(html).toContain("Check<strong>-1</strong>");
+    expect(html).toContain("Save<strong>1d20+3+1d4</strong>");
+    expect(html).toContain("Save<strong>+0</strong>");
   });
 
   it("shows the death-save counters with a roll control while dying and the terminal state instead once settled", () => {
