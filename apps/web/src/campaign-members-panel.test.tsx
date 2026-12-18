@@ -23,7 +23,7 @@ function member(overrides: Partial<CampaignMemberInfo> = {}): CampaignMemberInfo
 describe("campaign member management", () => {
   it("protects owner, current-user, SCIM, and read-only memberships", () => {
     expect(campaignMemberManagementReason(member({ role: "owner" }), "someone-else", true)).toContain("ownership transfer");
-    expect(campaignMemberManagementReason(member(), "user-1", true)).toContain("locking yourself out");
+    expect(campaignMemberManagementReason(member({ role: "gm" }), "user-1", true)).toContain("Ask another campaign manager to change your role");
     expect(campaignMemberManagementReason(member({ source: { type: "scim_group", mappingId: "mapping-1", groupId: "group-1" } }), "someone-else", true)).toContain("SCIM");
     expect(campaignMemberManagementReason(member(), "someone-else", false)).toContain("view campaign members");
     expect(campaignMemberManagementReason(member(), "someone-else", true)).toBeUndefined();

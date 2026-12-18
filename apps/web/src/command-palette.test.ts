@@ -108,6 +108,15 @@ describe("quick access and privacy", () => {
   } as const;
   const tools = toolCommands(context);
 
+  it.each(["live", "prep"] as const)("opens the %s Journal for a shared notes search", (mode) => {
+    const showPanel = vi.fn();
+    const commands = toolCommands({ ...context, mode, prep: mode === "prep", showPanel });
+    const [match] = filterPaletteCommands(commands, "shared notes");
+    expect(match?.id).toBe("tool:journal");
+    match?.open?.();
+    expect(showPanel).toHaveBeenCalledWith(mode, "journal");
+  });
+
   it("opens the named fog library only from a connected seat with reveal permission", () => {
     const fogPresets = vi.fn();
     const commands = (local: boolean, canReveal: boolean) => toolCommands({

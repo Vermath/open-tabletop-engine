@@ -6,7 +6,7 @@ import type { CampaignMemberInfo } from "./api.js";
 import { OfflineNotebookSetting } from "./offline-notebook-setting.js";
 import { tableMount } from "./table-path.js";
 import { useFocusAfterRender } from "./use-focus-after-render.js";
-import type { Notebook } from "./personal-notebook-store.js";
+import { sessionOnlyMarker, type Notebook } from "./personal-notebook-store.js";
 import { reviewNotebook, type PersonalNote } from "./personal-notebook.js";
 
 interface Props {
@@ -89,7 +89,8 @@ export function NotebookFiles({ seat, book, save, clear, changed, unsaved, downl
     <section>
       <h3>{device ? "This device" : "This session"} · {count}</h3>
       <p>{device ? "Move notes to this session before handing over a shared device."
-        : "Temporary notes stay in memory. This choice applies on future visits."}</p>
+        : book.raw === sessionOnlyMarker ? "Temporary notes stay in memory. This browser remembers the session-only setting for this notebook."
+        : "Temporary notes stay in memory. Download a copy before leaving."}</p>
       {book.problem === "damaged" ? confirm === "damaged" ? <div className="notebook-confirm">
         <p id={promptId}>Erase the unreadable browser copy permanently? Temporary notes will stay open.</p>
         {cancelButton}
