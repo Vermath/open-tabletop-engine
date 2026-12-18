@@ -20,6 +20,7 @@ const advancementSource = readFileSync(resolve(__dirname, "advancement-flow.tsx"
 const restSource = readFileSync(resolve(__dirname, "hit-dice-rest-card.tsx"), "utf8");
 const archiveWizardSource = readFileSync(resolve(__dirname, "archive-wizards.tsx"), "utf8");
 const chatSource = readFileSync(resolve(__dirname, "chat-rail.tsx"), "utf8");
+const tableChatSource = readFileSync(resolve(__dirname, "use-table-chat.ts"), "utf8");
 const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
 
 describe("world atlas surface", () => {
@@ -185,7 +186,8 @@ describe("player recovery and chat completion", () => {
     expect(chatSource).toContain("onModerateMessage");
     expect(chatSource).toContain("Select delete again to confirm.");
     expect(chatSource).toContain("Moderation status for message from");
-    expect(appSource).toContain("onReplyToMessage={(message) => setChatReplyToMessageId(message.id)}");
+    expect(appSource).toContain("<ChatRail {...chatActions}");
+    expect(tableChatSource).toContain("onReplyToMessage: (message) => updateComposer({ replyId: message.id })");
     expect(appSource).toContain('canModerate={hasPermission("chat.moderate")}');
     expect(chatSource).toContain("Send failed:");
     expect(chatSource).toContain("Saving formula...");

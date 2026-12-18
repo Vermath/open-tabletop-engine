@@ -27,6 +27,7 @@ const toolbarSource = sceneCanvasSource.slice(sceneCanvasSource.indexOf("functio
 const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const combatPanelSource = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const chatRailSource = readFileSync(resolve(__dirname, "chat-rail.tsx"), "utf8").replace(/\r\n/g, "\n");
+const tableChatSource = readFileSync(resolve(__dirname, "use-table-chat.ts"), "utf8");
 const aiPanelSource = readFileSync(resolve(__dirname, "ai-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const aiAgentEventUtilsSource = readFileSync(resolve(__dirname, "ai-agent-event-utils.ts"), "utf8").replace(/\r\n/g, "\n");
 const countOccurrences = (source: string, needle: string) => source.split(needle).length - 1;
@@ -165,7 +166,9 @@ describe("desktop layout regressions", () => {
 
   it("keeps the dice roller visible inside the chat rail instead of leaving dead dice handlers", () => {
     expect(appSource).toContain("diceFormula={diceFormula}");
-    expect(appSource).toContain("onRollDice={rollDice}");
+    expect(appSource).toContain("rail: chatActions, rollDice");
+    expect(appSource).toContain("<ChatRail {...chatActions}");
+    expect(tableChatSource).toContain("onRollDice: rollDice");
     expect(appSource).toContain("canRollDice={hasPermission(\"dice.roll\")}");
     expect(chatRailSource).toContain('className="dice-box chat-dice-box"');
     expect(chatRailSource).toContain('aria-label="Dice formula"');
@@ -532,8 +535,9 @@ describe("desktop layout regressions", () => {
   it("does not clear current workspace drafts when older form requests finish", () => {
     expect(requestsSource).toContain("function currentWorkspaceRequestIdentity(): WorkspaceRequestIdentity");
     expect(appSource).toContain("if (!workspaceIdentityIsCurrent(request)) return;");
-    expect(appSource).toContain('setChatBody((current) => current === submittedBody ? "" : current);');
-    expect(appSource).toContain('setChatReplyToMessageId((current) => current === submittedReplyToMessageId ? "" : current);');
+    expect(tableChatSource).toContain("setDraft((value) => !sameSeat(value) ? value :");
+    expect(tableChatSource).toContain('command: value.command === command ? "" : value.command');
+    expect(tableChatSource).toContain('replyId: value.replyId === replyId ? "" : value.replyId');
     expect(appSource).toContain('key={`journal:${campaignId}:${currentUserId}`}');
     expect(appSource).not.toContain("newJournalTitle");
     expect(appSource).not.toContain("newJournalBody");
