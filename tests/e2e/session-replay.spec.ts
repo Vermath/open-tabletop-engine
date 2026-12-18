@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { expectCurrentCampaign, tableApi, tableSeat } from "./table-seats.js";
 
 const journals = tableApi + "/campaigns/camp_demo/journal";
 const mutation = () => ({ "idempotency-key": "replay:" + randomUUID() });
@@ -238,7 +238,7 @@ test("the Session Desk loads older evidence for one completed session and flags 
       return route.continue({ url: url.toString() });
     });
     await page.goto("/?replay=bounded#/c/" + campaign.id + "/prep/panel/sessions");
-    await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText(name);
+    await expectCurrentCampaign(page, name);
     const desk = page.getByRole("region", { name: "Session Desk" });
     await desk.getByRole("button", { name: /Secret garden/ }).first().click();
     await desk.getByRole("button", { name: "Session highlights" }).click();
