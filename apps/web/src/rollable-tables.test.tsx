@@ -6,7 +6,7 @@ import { probabilityLabel, tableOdds, validTableEntry } from "./rollable-table-o
 import { exportTablePreset, parseTablePreset } from "./rollable-table-preset.js";
 import { TablePreview } from "./rollable-table-preview.js";
 import { tableStarters } from "./rollable-table-starters.js";
-import { RollableTablesPanel } from "./rollable-tables-panel.js";
+import { RollableTablesPanel, tableEdits } from "./rollable-tables-panel.js";
 import { choice, validTableChoice } from "./table-collection-preferences.js";
 import { maxPresetBytes, readPresetFile } from "./tabular-preset.js";
 
@@ -18,6 +18,19 @@ const publicTable: RollableTable = {
 const secret: RollableTable = { ...publicTable, id: "priv", name: "Hidden", visibility: "gm_only", entries: [entry("Never show")] };
 
 describe("weighted table preparation", () => {
+  it("leaves projected rows alone on a rename and includes deliberate row edits", () => {
+    const draft = {
+      name: "In town", visibility: publicTable.visibility, category: publicTable.category,
+      entries: publicTable.entries.map(row => ({ ...row })),
+    };
+    expect(tableEdits(publicTable, draft)).toEqual({ name: "In town", category: "rumor", visibility: "public" });
+    const linked = { ...draft, entries: [{ ...draft.entries[0]!, link: { kind: "journal" as const, id: "clue" } }, draft.entries[1]!] };
+    expect(tableEdits(publicTable, linked)).toEqual(linked);
+    expect(tableEdits({ ...publicTable, ...linked }, draft)).toEqual(draft);
+    expect(tableEdits(publicTable, { ...draft, entries: [entry("Shore")] })).toHaveProperty("entries");
+    expect(tableEdits(publicTable, { ...draft, entries: [entry("River", 1), entry("Shore")] })).toHaveProperty("entries");
+  });
+
   it("detects headered CSV and TSV, preserves valid quoting and supports either order without headers", () => {
     expect(parseTablePreset('\uFEFFWeight,Result\r\n2,"Red, blue"\r\n3,"A ""bell""\r\nrings."\r\n')).toEqual([
       entry("Red, blue", 2), entry('A "bell"\nrings.', 3),

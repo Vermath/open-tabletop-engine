@@ -106,7 +106,7 @@ await client.drawRollableTable(campaignId, encounters.id, {
 
 The JSON body for a single draw is `{"visibility":"gm_only"}` or `{"visibility":"public"}`. For a batch send the object shown above. `count` and `linked` are mutually exclusive. A public draw requires every selected table to be public. The server validates access and all supplied revisions before drawing. Success persists a single system `ChatMessage` with the primary `rollableTableId`. The same authorized retry can recover this recorded draw even after the general idempotency ledger rotates, while the tables and message remain available.
 
-A row can have a `link` with a `kind` of `journal`, `actor` or `item` and the record's `id`. The writer must be able to read that record in this campaign. Table reads, revision conflicts and retried responses omit links that have become inaccessible.
+A row can have a `link` with a `kind` of `journal`, `actor` or `item` and the record's `id`. The writer must be able to read that record in this campaign. Table reads, revision conflicts and retried responses omit links that have become inaccessible. Leave `entries` out of a metadata-only `PATCH` to preserve every row, including links hidden from the editor. Supplying `entries` replaces the result list.
 
 A new draw records `tableDraws` in pick order. Each entry has `tableId`, `tableUpdatedAt`, zero-based `entryIndex` in the original definition, one-based `ticket` and the current `ticketCount`. The receipt contains no linked record IDs or titles. An older draw may have no receipts. Show the saved message either way. Use only the exact table revision to look up a record and check the current reader's access.
 

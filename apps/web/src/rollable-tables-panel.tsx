@@ -1,6 +1,6 @@
 import { usePaletteTarget } from "./palette-launch.js";
 import { rollableTableLimits as limits, tableResultKey } from "@open-tabletop/api-contracts/rollable-table-draw";
-import type { RollableTable } from "@open-tabletop/core";
+import type { RollableTable, RollableTableInput } from "@open-tabletop/core";
 import { ChartPie, Dices, LockKeyhole, Plus } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import { errorMessage } from "./sheet-format.js";
@@ -9,6 +9,18 @@ import type { TableLinks } from "./rollable-table-links.js";
 import { useDevicePreference } from "./device-preference.js";
 import { choice, matchingChoice, validTableChoice, type CollectionChoice, type DrawSetup, type TableChoice } from "./table-collection-preferences.js";
 import "./rollable-tables.css";
+
+// Omit an unchanged result list. A manager can edit the table without being
+// able to read every linked journal or inventory record.
+export function tableEdits(reviewed: RollableTable, draft: RollableTableInput) {
+  const { entries, ...metadata } = draft;
+  const unchanged = entries.length === reviewed.entries.length && entries.every((entry, index) => {
+    const prior = reviewed.entries[index]!;
+    return entry.text === prior.text && entry.weight === prior.weight &&
+      entry.link?.kind === prior.link?.kind && entry.link?.id === prior.link?.id;
+  });
+  return unchanged ? metadata : draft;
+}
 
 const TableEditor = lazy(() => import("./rollable-table-editor.js"));
 type Drawer = { mode: "new" } | { mode: "edit" | "odds"; saved: RollableTable };
@@ -190,7 +202,7 @@ export function RollableTablesPanel({ tables: all, links, expanded, onExpand, ca
           loadLatest={latest ? () => show({ mode: "edit", saved: latest }) : undefined}
           draftKey={drawer.mode === "new" && canManage ? draftKey : undefined}
           close={() => show()} save={(input, onSaved, creation) => void submit(reviewed
-            ? { kind: "update", tableId: reviewed.id, expectedUpdatedAt: reviewed.updatedAt, input }
+            ? { kind: "update", tableId: reviewed.id, expectedUpdatedAt: reviewed.updatedAt, input: tableEdits(reviewed, input) }
             : { kind: "create", input, creation }, onSaved)} />
       </Suspense>}
     </div>

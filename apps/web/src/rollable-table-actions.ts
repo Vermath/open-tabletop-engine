@@ -11,7 +11,7 @@ import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
 
 export type TableMutation =
   | { kind: "create"; input: RollableTableInput; creation?: CollectionCreation }
-  | { kind: "update"; tableId: string; expectedUpdatedAt: string; input: RollableTableInput }
+  | { kind: "update"; tableId: string; expectedUpdatedAt: string; input: Omit<RollableTableInput, "entries"> & { entries?: RollableTableInput["entries"] } }
   | { kind: "delete"; tableId: string; expectedUpdatedAt: string }
   | ({ kind: "draw"; tableId: string } & RollableTableDraw);
 
