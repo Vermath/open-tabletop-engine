@@ -168,7 +168,7 @@ test("map tools and personal slots stay reachable as a signed-in GM rotates the 
   // Same rotations as the production navigation test, with an authenticated live table.
   for (const [width, height] of [
     [320, 568], [360, 740], [390, 844], [640, 840], [641, 840], [768, 1024],
-    [844, 390], [900, 640], [901, 640], [1024, 768], [1040, 760], [1041, 760], [1366, 800],
+    [844, 390], [667, 375], [568, 320], [900, 640], [901, 640], [1024, 768], [1040, 760], [1041, 760], [1366, 800],
   ] as const) {
     await page.setViewportSize({ width, height });
     if (width === 320 || width === 844) await show.click();
@@ -188,6 +188,13 @@ test("map tools and personal slots stay reachable as a signed-in GM rotates the 
       await expect(slots).toBeInViewport({ ratio: 1 });
       await checkTargets(".table-area > .toolbar .tool:visible, .hotbar-switch:visible");
       const dock = (await tools.boundingBox())!;
+      if (width > height && height <= 520) {
+        await checkTargets('.map-layer-dock[data-collapsed] button:visible');
+        const layers = (await page.getByRole("button", { name: "Expand layer panel" }).boundingBox())!;
+        const zoom = (await page.getByRole("group", { name: "Battle map zoom controls" }).boundingBox())!;
+        expect(Math.abs(layers.y + layers.height / 2 - zoom.y - zoom.height / 2), "One camera row at " + width).toBeLessThan(2);
+        expect(Math.max(layers.y + layers.height, zoom.y + zoom.height), "Camera clears the hotbar at " + width).toBeLessThanOrEqual(dock.y);
+      }
       if ([320, 641, 844].includes(width)) await capture(page, info, "hotbar-tools-" + width);
       if (width === 641 || width === 900) {
         const menu = tools.locator(".tool-more > summary");
@@ -204,7 +211,7 @@ test("map tools and personal slots stay reachable as a signed-in GM rotates the 
     }
     await expect(bar.getByRole("combobox", { name: "Hotbar page" })).toHaveValue("Play");
     await checkTargets(".personal-hotbar > :is(select, button):visible, .hotbar-slots > button:first-child");
-    if ([320, 641, 844, 901].includes(width)) await capture(page, info, "hotbar-live-" + width);
+    if ([320, 641, 844, 568, 901].includes(width)) await capture(page, info, "hotbar-live-" + width);
     if (width <= 900) await back.click();
   }
 });
