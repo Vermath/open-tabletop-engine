@@ -116,6 +116,14 @@ it("binds a queued private reply to the reviewed revision and preserves only the
       expect(recipient.body).not.toMatch(/An unrevealed alias|act_valen|expectedActorUpdatedAt/);
       expect(excluded.body).not.toContain(message.id);
     }
+    const search = (userId: string) => app.inject({
+      method: "GET", url: "/api/v1/campaigns/" + campaignId + "/search?types=chat&q=" + campaignId, headers: headers(userId),
+    });
+    const found = await search(gm);
+    expect(found.statusCode, found.body).toBe(200);
+    expect(found.body).toContain(message.id);
+    expect(found.body).toContain("Demo Player as " + campaignId);
+    expect((await search(guest)).body).not.toContain(message.id);
     const actor = store.state.actors.find((item) => item.id === original.id)!;
     actor.ownerUserId = guest;
     store.save();

@@ -20562,7 +20562,8 @@ function campaignSearchResults(store: StateStore, userId: string, campaignId: st
     for (const message of store.state.chat) {
       if (message.campaignId !== campaignId || !canReadChatMessage(store, userId, message)) continue;
       const author = store.state.users.find((candidate) => candidate.id === message.userId)?.displayName ?? message.userId;
-      add({ type: "chat", id: message.id, title: `${author} - ${message.type}`, searchable: message.body, snippetSource: message.body, updatedAt: message.updatedAt, visibility: message.visibility });
+      const byline = message.speakerName ? `${author} as ${message.speakerName}` : author;
+      add({ type: "chat", id: message.id, title: `${byline} - ${message.type}`, searchable: message.body, snippetSource: message.body, updatedAt: message.updatedAt, visibility: message.visibility });
     }
   }
   if (types.has("roll") && !worldId && canCampaign(store, userId, campaignId, "chat.read")) {
