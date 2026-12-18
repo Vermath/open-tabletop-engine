@@ -65,3 +65,19 @@ export function ownedItemRevisionMismatch(
   const removedId = Object.keys(expected).find((id) => !currentIds.has(id));
   return removedId ? { id: removedId, name: "An attached item" } : undefined;
 }
+
+/** An action can cover a subset of campaign records. Missing or newer references invalidate it. */
+export function matchesCampaignRevisions(
+  records: readonly { id: string; campaignId: string; updatedAt: string }[],
+  campaignId: string,
+  expected: Readonly<Record<string, string>>
+): boolean {
+  const pending = new Set(Object.keys(expected));
+  if (!pending.size) return true;
+  for (const record of records) {
+    if (record.campaignId !== campaignId || !pending.delete(record.id)) continue;
+    if (record.updatedAt !== expected[record.id]) return false;
+    if (!pending.size) return true;
+  }
+  return false;
+}

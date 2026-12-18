@@ -1,3 +1,5 @@
+import { createPreparedPreviewReader } from "./prepared-preview.js";
+import { type SystemActorRollBody, type FairActionRollResult, type VerifiedActorRoll, verifyPreparedActorRoll, reviewedRollConflict, sameReviewedRolls } from "./prepared-actor-roll.js";
 import { registerCharacterReviewRoutes } from "./character-review-routes.js";
 import { registerActorCompendiumRoutes } from "./actor-compendium-routes.js";
 import { registerActorConditionRoutes } from "./actor-condition-routes.js";
@@ -104,7 +106,7 @@ import { isStringRecord, clampNumber, numberFromRecord, booleanFromRecord, strin
 import { cloneJsonValue, cloneRecord, stableJson, hashStableJson } from "./stable-json.js";
 import { matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
 import { badRequest, unauthorized, forbidden, notFound, conflict, errorMessage, storageRecoveryBusy } from "./route-errors.js";
-import { ownedItemRevisionMismatch, requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
+import { matchesCampaignRevisions, ownedItemRevisionMismatch, requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
 import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
 import { type ServerAuditLogInput, appendServerAuditLog } from "./server-audit.js";
 import { campaignCharacterClaimRoster, characterClaimOption } from "./character-claims.js";
@@ -187,7 +189,6 @@ import {
   type RollableTable,
   type CardDeck,
   type DiceRoll,
-  type DiceRollFairness,
   type EmailOutboxMessage,
   type Encounter,
   type EncounterMonsterPlacementBatchInput,
@@ -269,7 +270,18 @@ import type {
 } from "@open-tabletop/core";
 import type { CampaignRulesProfile, CharacterTransfer, UserPreferences } from "@open-tabletop/core";
 import type { CalculationOverride, WorldRecord, WorldRelation } from "@open-tabletop/core";
-import type { DndControlledCreatureActionHandoff, DndControlledCreatureCommandRequest, DndControlledCreatureConcentrationEndRequest, DndControlledCreatureConfirmRequest, DndControlledCreatureCreatePrefill, DndControlledCreatureCreateRequest, DndControlledCreatureEndRequest, DndControlledCreatureMutationResult, DndControlledCreaturePreview, DndControlledCreatureRecord, DndControlledCreatureRevisionSet } from "@open-tabletop/core";
+import type {
+  DndControlledCreatureActionHandoff,
+  DndControlledCreatureCommandRequest,
+  DndControlledCreatureConcentrationEndRequest,
+  DndControlledCreatureConfirmRequest,
+  DndControlledCreatureCreateRequest,
+  DndControlledCreatureEndRequest,
+  DndControlledCreatureMutationResult,
+  DndControlledCreaturePreview,
+  DndControlledCreatureRecord,
+  DndControlledCreatureRevisionSet
+} from "@open-tabletop/core";
 import type { Dnd5eSrdCombatantSyncMutationResult, Dnd5eSrdCombatVitalsMutationResult, Dnd5eSrdCombatVitalsRequest, Dnd5eSrdCriticalOutcome, Dnd5eSrdPendingAdvancement, DndRulesMutation } from "@open-tabletop/core";
 import type { Dnd5eLootData } from "@open-tabletop/core";
 import type { Dnd5eSrdSpellPreparationApplyRequest, Dnd5eSrdSpellPreparationMutationResult, Dnd5eSrdSpellPreparationPreviewRequest, Dnd5eSrdSpellPreparationPreviewResponse } from "@open-tabletop/core";
@@ -486,7 +498,7 @@ import {
   proxyClientIdentity,
   trustedProxyHopsFromEnv,
 } from "./auth-security.js";
-import { rollFormulaWithFairness, verifyDiceRollRecord as verifyFairDiceRollRecord } from "./fair-dice.js";
+import { rollFormulaWithFairness } from "./fair-dice.js";
 import { applyHeroicInspirationReroll, heroicInspirationDieChoices } from "./heroic-inspiration.js";
 import { OperationsObservability, operationsMetricsEnabled } from "./operations-observability.js";
 import { containsForegroundData, foregroundContains, foregroundFitsScene, prepareForegroundEdit, projectForegroundTiles, resolveForeground, type ResolvedForeground } from "./scene-foreground.js";
@@ -712,54 +724,8 @@ interface CombatEffectScheduleBody {
   preparedPreviewKey?: unknown;
 }
 
-interface SystemActorRollBody {
-  [key: string]: unknown;
-  rollId?: string;
-  ability?: string;
-  visibility?: "public" | "gm_only" | "whisper";
-  consumeResources?: boolean;
-  applyEffect?: boolean;
-  targetActorId?: string;
-  spellSlotLevel?: number;
-  resourceAmount?: number;
-  useFreeResource?: boolean;
-  ritualCast?: boolean;
-  usePactSlot?: boolean;
-  targetActorIds?: string[];
-  effectChoice?: string;
-  saveOutcomes?: Record<string, RulesSaveOutcome>;
-  weaponMastery?: Dnd5eSrdWeaponMasteryUse;
-  reactionUse?: boolean;
-  sneakAttackEligible?: boolean;
-  tacticalMindCheck?: { failedCheckRollId: string; dc: number };
-  rechargeCheck?: number;
-  commit?: boolean;
-  preview?: boolean;
-  prepare?: boolean;
-  preparedPreviewKey?: string;
-  continuationId?: string;
-  expectedUpdatedAt?: string;
-  controlledCreature?: {
-    sceneId?: string;
-    token?: DndControlledCreatureCreatePrefill["token"];
-  };
-}
-
-interface FairActionRollResult {
-  resolutionRoll: RulesActionResolutionResult["rolls"][number];
-  rolled: ReturnType<typeof rollFormula>;
-  fairness: DiceRollFairness;
-}
-
-interface PreparedControlledCreatureAction {
+interface PreparedControlledCreatureAction extends VerifiedActorRoll {
   handoff: DndControlledCreatureActionHandoff;
-  request: SystemActorRollBody;
-  preparedAt: string;
-  actorUpdatedAt: Record<string, string>;
-  itemUpdatedAt: Record<string, string>;
-  combatUpdatedAt?: string;
-  rolledResults: FairActionRollResult[];
-  resolutionHash: string;
 }
 
 interface AppliedPreparedControlledCreatureAction {
@@ -855,6 +821,7 @@ const DEFAULT_WORKSPACE_SCENE_WIDTH = 1200;
 const DEFAULT_WORKSPACE_SCENE_HEIGHT = 800;
 const DEFAULT_WORKSPACE_GRID_SIZE = 50;
 
+const readPreparedPreview = createPreparedPreviewReader(idempotencyAuthorizationHash);
 const idempotencyContextSymbol = Symbol("otte.idempotencyContext");
 const idempotencyReplaySymbol = Symbol("otte.idempotencyReplay");
 const idempotencySaveScopeSymbol = Symbol("otte.idempotencySaveScope");
@@ -5363,15 +5330,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!preparedPreviewKey) return badRequest(reply, "Concentration cleanup must commit a preparedPreviewKey from a reviewed preview");
     if (!isStringRecord(body.expectedActorUpdatedAt) || !isStringRecord(body.expectedCombatUpdatedAt)) return badRequest(reply, "Exact actor and combat revisions are required");
     const previewPath = `/api/v1/actors/${actor.id}/concentration/end`;
-    const record = store.state.idempotencyRecords.find((candidate) => candidate.key === preparedPreviewKey && candidate.method === "POST" && candidate.userId === userId && candidate.path === previewPath);
-    const currentAuthorizationHash = idempotencyAuthorizationHash(store, request.headers, userId);
-    if (!record || !currentAuthorizationHash || record.authorizationHash !== currentAuthorizationHash) return conflict(reply, "Prepared concentration cleanup is unavailable or expired; review it again");
-    let storedPreview: unknown;
-    try {
-      storedPreview = JSON.parse(record.responseBody);
-    } catch {
-      return conflict(reply, "Prepared concentration cleanup is invalid; review it again");
-    }
+    const reviewed = readPreparedPreview(store, request.headers, { userId, key: preparedPreviewKey, path: previewPath });
+    if ("reason" in reviewed) return conflict(reply, `Prepared concentration cleanup is ${reviewed.reason}; review it again`);
+    const storedPreview = reviewed.value;
     if (!isRecord(storedPreview) || storedPreview.status !== "ready" || !isRecord(storedPreview.preparation)) return conflict(reply, "Prepared concentration cleanup is not ready to apply");
     const preparation = storedPreview.preparation;
     if (preparation.preparedPreviewKey !== preparedPreviewKey || preparation.actorId !== actor.id || !isRecord(preparation.request) || !isRecord(preparation.revisions) || !isStringRecord(preparation.revisions.actorUpdatedAt) || !isStringRecord(preparation.revisions.combatUpdatedAt) || typeof preparation.resolutionHash !== "string") return conflict(reply, "Prepared concentration cleanup is invalid; review it again");
@@ -6457,15 +6418,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const preparedPreviewKey = normalizeNonEmptyString(request.body?.preparedPreviewKey);
     if (!preparedPreviewKey) return badRequest(reply, "Scheduled effects must commit a preparedPreviewKey from a reviewed preview");
     const previewPath = `/api/v1/combats/${combat.id}/effects/preview`;
-    const record = store.state.idempotencyRecords.find((candidate) => candidate.key === preparedPreviewKey && candidate.method === "POST" && candidate.userId === userId && candidate.path === previewPath);
-    const currentAuthorizationHash = idempotencyAuthorizationHash(store, request.headers, userId);
-    if (!record || !currentAuthorizationHash || record.authorizationHash !== currentAuthorizationHash) return conflict(reply, "Prepared scheduled effects are unavailable or expired; review them again");
-    let storedPreview: unknown;
-    try {
-      storedPreview = JSON.parse(record.responseBody);
-    } catch {
-      return conflict(reply, "Prepared scheduled effects are invalid; review them again");
-    }
+    const reviewed = readPreparedPreview(store, request.headers, { userId, key: preparedPreviewKey, path: previewPath });
+    if ("reason" in reviewed) return conflict(reply, `Prepared scheduled effects are ${reviewed.reason}; review them again`);
+    const storedPreview = reviewed.value;
     if (!isRecord(storedPreview) || storedPreview.canApply !== true || !isRecord(storedPreview.preparation)) return conflict(reply, "Prepared scheduled effects are not ready to apply");
     const preparation = storedPreview.preparation;
     if (preparation.preparedPreviewKey !== preparedPreviewKey || preparation.combatId !== combat.id || !isRecord(preparation.request) || !isRecord(preparation.revisions) || typeof preparation.revisions.combatUpdatedAt !== "string" || !isStringRecord(preparation.revisions.actorUpdatedAt) || typeof preparation.resolutionHash !== "string") {
@@ -6474,9 +6429,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (request.body?.expectedUpdatedAt !== preparation.revisions.combatUpdatedAt) return conflict(reply, "The combat revision does not match the reviewed scheduled effects");
     const guard = requireCombatMechanicMutationGuard(request, reply, combat, preparation.revisions.combatUpdatedAt, "Advancing scheduled effects");
     if (guard !== true) return guard;
-    for (const [actorId, expectedUpdatedAt] of Object.entries(preparation.revisions.actorUpdatedAt)) {
-      const actor = store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === combat.campaignId);
-      if (!actor || actor.updatedAt !== expectedUpdatedAt) return conflict(reply, "An actor changed after scheduled effects were reviewed; review them again");
+    if (!matchesCampaignRevisions(store.state.actors, combat.campaignId, preparation.revisions.actorUpdatedAt)) {
+      return conflict(reply, "An actor changed after scheduled effects were reviewed; review them again");
     }
     const normalized = normalizeCombatEffectScheduleInput(preparation.request as CombatEffectScheduleBody);
     if (!normalized.ok) return badRequest(reply, normalized.message);
@@ -8828,16 +8782,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const replacementEntries = dndControlledCreatureEntries(store.state, request.params.campaignId).filter(({ actor }) => replacementActors.some((candidate) => candidate.id === actor.id));
     if (replacementEntries.some(({ actor, record }) => record.controllerUserId !== userId && record.ownerUserId !== userId && !canUpdateActorForUser(store, userId, actor))) return forbidden(reply, "Missing permission for a concentration-linked controlled creature");
     if (reviewedAction && "value" in reviewedAction) {
-      for (const [actorId, expectedUpdatedAt] of Object.entries(reviewedAction.value.actorUpdatedAt)) {
-        const currentActor = store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === request.params.campaignId);
-        if (!currentActor || currentActor.updatedAt !== expectedUpdatedAt) return conflict(reply, "An actor changed after the D&D action was reviewed; review the action again");
-      }
-      for (const [itemId, expectedUpdatedAt] of Object.entries(reviewedAction.value.itemUpdatedAt)) {
-        const currentItem = store.state.items.find((candidate) => candidate.id === itemId && candidate.campaignId === request.params.campaignId);
-        if (!currentItem || currentItem.updatedAt !== expectedUpdatedAt) return conflict(reply, "An item changed after the D&D action was reviewed; review the action again");
-      }
       const activeCombat = store.state.combats.find((candidate) => candidate.campaignId === request.params.campaignId && candidate.active);
-      if (reviewedAction.value.combatUpdatedAt !== undefined && (!activeCombat || activeCombat.updatedAt !== reviewedAction.value.combatUpdatedAt)) return conflict(reply, "Combat changed after the D&D action was reviewed; review the action again");
+      const mismatch = reviewedRollConflict(store.state, request.params.campaignId, reviewedAction.value, activeCombat);
+      if (mismatch) return conflict(reply, mismatch);
     }
 
     let nextState = structuredClone(store.state);
@@ -9305,17 +9252,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return badRequest(reply, "Exact actor and item revisions are required");
     }
     const previewPath = `/api/v1/campaigns/${request.params.campaignId}/systems/${request.params.systemId}/actors/${request.params.actorId}/rules-preview`;
-    const record = store.state.idempotencyRecords.find((candidate) => candidate.key === preparedPreviewKey && candidate.method === "POST" && candidate.userId === userId && candidate.path === previewPath);
-    const currentAuthorizationHash = idempotencyAuthorizationHash(store, request.headers, userId);
-    if (!record || !currentAuthorizationHash || record.authorizationHash !== currentAuthorizationHash) {
-      return conflict(reply, "Prepared typed-damage preview is unavailable or expired; preview the damage again");
-    }
-    let storedPreview: unknown;
-    try {
-      storedPreview = JSON.parse(record.responseBody);
-    } catch {
-      return conflict(reply, "Prepared typed-damage preview is invalid; preview the damage again");
-    }
+    const reviewed = readPreparedPreview(store, request.headers, { userId, key: preparedPreviewKey, path: previewPath });
+    if ("reason" in reviewed) return conflict(reply, `Prepared typed-damage preview is ${reviewed.reason}; preview the damage again`);
+    const storedPreview = reviewed.value;
     if (!isRecord(storedPreview) || storedPreview.operation !== "typed-damage" || storedPreview.status !== "ready" || storedPreview.actorId !== actor.id || !isRecord(storedPreview.batch) || !Array.isArray(storedPreview.batch.targets) || !isRecord(storedPreview.preparation)) {
       return conflict(reply, "Prepared typed damage is not ready to apply");
     }
@@ -9551,17 +9490,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
 
     const previewPath = `/api/v1/campaigns/${request.params.campaignId}/systems/${request.params.systemId}/actors/${request.params.actorId}/spell-preparation/preview`;
-    const record = store.state.idempotencyRecords.find((candidate) => candidate.key === body.preparedPreviewKey && candidate.method === "POST" && candidate.userId === userId && candidate.path === previewPath);
-    const currentAuthorizationHash = idempotencyAuthorizationHash(store, request.headers, userId);
-    if (!record || !currentAuthorizationHash || record.authorizationHash !== currentAuthorizationHash) {
-      return conflict(reply, "Spell-preparation preview is unavailable or expired; preview the changes again");
-    }
-    let storedPreview: unknown;
-    try {
-      storedPreview = JSON.parse(record.responseBody);
-    } catch {
-      return conflict(reply, "Spell-preparation preview is invalid; preview the changes again");
-    }
+    const reviewed = readPreparedPreview(store, request.headers, { userId, key: body.preparedPreviewKey, path: previewPath });
+    if ("reason" in reviewed) return conflict(reply, `Spell-preparation preview is ${reviewed.reason}; preview the changes again`);
+    const storedPreview = reviewed.value;
     if (!isRecord(storedPreview) || storedPreview.status !== "ready" || storedPreview.actorId !== actor.id || storedPreview.preparedPreviewKey !== body.preparedPreviewKey || (storedPreview.timing !== "long-rest" && storedPreview.timing !== "class-level") || !Array.isArray(storedPreview.selectedSpellIds) || storedPreview.selectedSpellIds.some((itemId) => typeof itemId !== "string") || typeof storedPreview.actorUpdatedAt !== "string" || !isStringRecord(storedPreview.itemUpdatedAt)) {
       return conflict(reply, "Spell preparation is not ready to apply; preview the changes again");
     }
@@ -9716,17 +9647,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (body.preparedPreviewKey !== undefined) {
       if (typeof body.preparedPreviewKey !== "string" || !body.preparedPreviewKey.trim()) return badRequest(reply, "preparedPreviewKey must be a non-empty string");
       const previewPath = `/api/v1/campaigns/${request.params.campaignId}/systems/${request.params.systemId}/actors/${request.params.actorId}/rules-preview`;
-      const record = store.state.idempotencyRecords.find((candidate) => candidate.key === body.preparedPreviewKey && candidate.method === "POST" && candidate.userId === userId && candidate.path === previewPath);
-      const currentAuthorizationHash = idempotencyAuthorizationHash(store, request.headers, userId);
-      if (!record || !currentAuthorizationHash || record.authorizationHash !== currentAuthorizationHash) {
-        return conflict(reply, "Prepared advancement preview is unavailable or expired; preview the advancement again");
-      }
-      let storedPreview: unknown;
-      try {
-        storedPreview = JSON.parse(record.responseBody);
-      } catch {
-        return conflict(reply, "Prepared advancement preview is invalid; preview the advancement again");
-      }
+      const reviewed = readPreparedPreview(store, request.headers, { userId, key: body.preparedPreviewKey, path: previewPath });
+      if ("reason" in reviewed) return conflict(reply, `Prepared advancement preview is ${reviewed.reason}; preview the advancement again`);
+      const storedPreview = reviewed.value;
       if (!isRecord(storedPreview) || storedPreview.operation !== "advancement" || storedPreview.status !== "ready" || storedPreview.actorId !== actor.id || !isRecord(storedPreview.proposedData) || !isRecord(storedPreview.preparation)) {
         return conflict(reply, "Prepared advancement is not ready to commit; preview the advancement again");
       }
@@ -9933,17 +9856,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const preparedPreviewKey = request.body.preparedPreviewKey;
       if (typeof preparedPreviewKey !== "string" || !preparedPreviewKey.trim()) return badRequest(reply, "preparedPreviewKey must be a non-empty string");
       const previewPath = `/api/v1/campaigns/${request.params.campaignId}/systems/${request.params.systemId}/actors/${request.params.actorId}/rules-preview`;
-      const record = store.state.idempotencyRecords.find((candidate) => candidate.key === preparedPreviewKey && candidate.method === "POST" && candidate.userId === userId && candidate.path === previewPath);
-      const currentAuthorizationHash = idempotencyAuthorizationHash(store, request.headers, userId);
-      if (!record || !currentAuthorizationHash || record.authorizationHash !== currentAuthorizationHash) {
-        return conflict(reply, "Prepared rest preview is unavailable or expired; preview the rest again");
-      }
-      let storedPreview: unknown;
-      try {
-        storedPreview = JSON.parse(record.responseBody);
-      } catch {
-        return conflict(reply, "Prepared rest preview is invalid; preview the rest again");
-      }
+      const reviewed = readPreparedPreview(store, request.headers, { userId, key: preparedPreviewKey, path: previewPath });
+      if ("reason" in reviewed) return conflict(reply, `Prepared rest preview is ${reviewed.reason}; preview the rest again`);
+      const storedPreview = reviewed.value;
       if (!isRecord(storedPreview) || storedPreview.operation !== "rest" || storedPreview.status !== "ready" || storedPreview.actorId !== actor.id || !isRecord(storedPreview.proposedData) || !isRecord(storedPreview.details) || !isRecord(storedPreview.preparation)) {
         return conflict(reply, "Prepared rest is not ready to commit; preview the rest again");
       }
@@ -10153,29 +10068,22 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     const submittedActionBody = request.body ?? {};
     let actionBody: SystemActorRollBody = submittedActionBody;
-    let preparedAction: { preparedPreviewKey: string; request: SystemActorRollBody; preparedAt: string; actorUpdatedAt: Record<string, string>; itemUpdatedAt: Record<string, string>; combatUpdatedAt?: string; rolledResults: FairActionRollResult[]; resolutionHash: string } | undefined;
+    let preparedAction: (VerifiedActorRoll & { preparedPreviewKey: string }) | undefined;
     if (actor.systemId === DND_5E_SRD_SYSTEM_ID && submittedActionBody.preparedPreviewKey !== undefined) {
       const preparedPreviewKey = normalizeNonEmptyString(submittedActionBody.preparedPreviewKey);
       if (!preparedPreviewKey) return badRequest(reply, "preparedPreviewKey must be a non-empty string");
       if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Committing a reviewed D&D action requires an Idempotency-Key header");
       const previewPath = `/api/v1/campaigns/${request.params.campaignId}/systems/${request.params.systemId}/actors/${request.params.actorId}/roll`;
-      const record = store.state.idempotencyRecords.find((candidate) => candidate.key === preparedPreviewKey && candidate.method === "POST" && candidate.userId === userId && candidate.path === previewPath);
-      const currentAuthorizationHash = idempotencyAuthorizationHash(store, request.headers, userId);
-      if (!record || !currentAuthorizationHash || record.authorizationHash !== currentAuthorizationHash) return conflict(reply, "Prepared D&D action is unavailable or expired; review the action again");
-      let storedPreview: unknown;
-      try {
-        storedPreview = JSON.parse(record.responseBody);
-      } catch {
-        return conflict(reply, "Prepared D&D action is invalid; review the action again");
-      }
+      const reviewed = readPreparedPreview(store, request.headers, { userId, key: preparedPreviewKey, path: previewPath });
+      if ("reason" in reviewed) return conflict(reply, `Prepared D&D action is ${reviewed.reason}; review the action again`);
+      const storedPreview = reviewed.value;
       if (!isRecord(storedPreview) || storedPreview.status !== "ready" || !isRecord(storedPreview.preparation) || !isRecord(storedPreview.resolution)) return conflict(reply, "Prepared D&D action is not ready to commit");
       if (storedPreview.controlledCreatureHandoff !== undefined) return conflict(reply, "Prepared controlled-creature actions must be confirmed with the controlled-creature review");
-      const preparation = storedPreview.preparation;
-      if (preparation.preparedPreviewKey !== preparedPreviewKey || preparation.sourceActorId !== actor.id || typeof preparation.preparedAt !== "string" || !isRecord(preparation.request) || !isRecord(preparation.revisions) || !isStringRecord(preparation.revisions.actorUpdatedAt) || !isStringRecord(preparation.revisions.itemUpdatedAt) || (preparation.revisions.combatUpdatedAt !== undefined && typeof preparation.revisions.combatUpdatedAt !== "string") || !Array.isArray(preparation.rolledResults) || typeof preparation.resolutionHash !== "string") return conflict(reply, "Prepared D&D action is invalid; review the action again");
-      const sourceRevision = preparation.revisions.actorUpdatedAt[actor.id];
-      if (typeof submittedActionBody.expectedUpdatedAt !== "string" || submittedActionBody.expectedUpdatedAt !== sourceRevision) return conflict(reply, "The commit actor revision does not match the reviewed D&D action");
-      if (!preparation.rolledResults.every(isFairActionRollResult)) return conflict(reply, "Prepared D&D action predates verifiable rolls; review the action again");
-      preparedAction = { preparedPreviewKey, request: structuredClone(preparation.request) as SystemActorRollBody, preparedAt: preparation.preparedAt, actorUpdatedAt: structuredClone(preparation.revisions.actorUpdatedAt), itemUpdatedAt: structuredClone(preparation.revisions.itemUpdatedAt), ...(typeof preparation.revisions.combatUpdatedAt === "string" ? { combatUpdatedAt: preparation.revisions.combatUpdatedAt } : {}), rolledResults: structuredClone(preparation.rolledResults), resolutionHash: preparation.resolutionHash };
+      const verified = verifyPreparedActorRoll(storedPreview.preparation, {
+        kind: "roll", actorId: actor.id, preparedPreviewKey, expectedUpdatedAt: submittedActionBody.expectedUpdatedAt,
+      });
+      if ("error" in verified) return conflict(reply, verified.error);
+      preparedAction = { preparedPreviewKey, ...verified.value };
       actionBody = preparedAction.request;
     }
     if (actionBody.expectedUpdatedAt !== undefined && (typeof actionBody.expectedUpdatedAt !== "string" || !actionBody.expectedUpdatedAt.trim())) {
@@ -10293,17 +10201,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         return conflict(reply, "Consequential D&D actions must be prepared and reviewed before commit");
       }
       if (preparedAction) {
-        for (const [actorId, expectedUpdatedAt] of Object.entries(preparedAction.actorUpdatedAt)) {
-          const currentActor = store.state.actors.find((candidate) => candidate.id === actorId && candidate.campaignId === actor.campaignId);
-          if (!currentActor || currentActor.updatedAt !== expectedUpdatedAt) return conflict(reply, "An actor changed after the D&D action was reviewed; review the action again");
-        }
-        for (const [itemId, expectedUpdatedAt] of Object.entries(preparedAction.itemUpdatedAt)) {
-          const currentItem = store.state.items.find((candidate) => candidate.id === itemId && candidate.campaignId === actor.campaignId);
-          if (!currentItem || currentItem.updatedAt !== expectedUpdatedAt) return conflict(reply, "An item changed after the D&D action was reviewed; review the action again");
-        }
-        if (preparedAction.combatUpdatedAt !== undefined && (!activeCombat || activeCombat.updatedAt !== preparedAction.combatUpdatedAt)) {
-          return conflict(reply, "Combat changed after the D&D action was reviewed; review the action again");
-        }
+        const mismatch = reviewedRollConflict(store.state, actor.campaignId, preparedAction, activeCombat);
+        if (mismatch) return conflict(reply, mismatch);
       }
       const resolutionOptions = { ...actionOptions, consumeResources: Boolean(actionBody.consumeResources), applyEffect: Boolean(actionBody.applyEffect), commit: actionBody.prepare === true || preparedAction ? true : (actionBody.commit ?? (actionBody.preview === true ? false : true)), effectChoice: actionBody.effectChoice, saveOutcomes: actionBody.saveOutcomes, reactionUse: actionBody.reactionUse, sneakAttackEligible: actionBody.sneakAttackEligible, rechargeCheck: actionBody.rechargeCheck, continuationId: actionBody.continuationId, ...(tacticalMindCheck ? { tacticalMindCheck } : {}), weaponMastery };
       let resolution = resolveDnd5eSrdAction({ actor, items, roll: resolvedRollDefinition, targets: targetActorsForResolution.map((targetActor) => ({ actor: targetActor, items: actorItems(store, targetActor), saveOutcome: actionBody.saveOutcomes?.[targetActor.id] })), combat: activeCombat, options: resolutionOptions, now: resolutionNow });
@@ -10314,10 +10213,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const pendingMessage = dnd5eSrdCommitInputMessage(resolution, effectRequested);
       if (pendingMessage) return pendingResolution(reply, pendingMessage, rulesResolutionPayloadForUser(store, userId, actor.campaignId, resolution), actor, systemSheetForStore(store, actor, actorItems(store, actor)));
 
-      if (preparedAction) {
-        const reviewedRolls = preparedAction.rolledResults.map(({ resolutionRoll }) => ({ formula: resolutionRoll.formula, targetActorId: resolutionRoll.targetActorId }));
-        const currentRolls = resolution.rolls.map((resolutionRoll) => ({ formula: resolutionRoll.formula, targetActorId: resolutionRoll.targetActorId }));
-        if (hashStableJson(reviewedRolls) !== hashStableJson(currentRolls)) return conflict(reply, "D&D action rolls changed after review; review the action again");
+      if (preparedAction && !sameReviewedRolls(preparedAction.rolledResults, resolution.rolls)) {
+        return conflict(reply, "D&D action rolls changed after review; review the action again");
       }
       const rolledResults = preparedAction?.rolledResults ?? resolution.rolls.map((resolutionRoll): FairActionRollResult => ({ resolutionRoll, ...rollFormulaWithFairness(resolutionRoll.formula) }));
       const defaultRollTotal = rolledResults[0]?.rolled.total;
@@ -21841,18 +21738,6 @@ function combatActionReferencesActor(action: CombatAction, actorId: string): boo
     || nestedValueContainsExactString(action.resolution, actorId);
 }
 
-function isFairActionRollResult(value: unknown): value is FairActionRollResult {
-  if (!isRecord(value) || !isRecord(value.resolutionRoll) || !isRecord(value.rolled) || !isRecord(value.fairness)) return false;
-  if (typeof value.resolutionRoll.formula !== "string" || !Array.isArray(value.rolled.terms) || typeof value.rolled.total !== "number" || !Number.isFinite(value.rolled.total)) return false;
-  return verifyFairDiceRollRecord({
-    id: "prepared-action-roll",
-    formula: value.resolutionRoll.formula,
-    terms: value.rolled.terms as DiceRoll["terms"],
-    total: value.rolled.total,
-    fairness: value.fairness as unknown as DiceRollFairness,
-  }).verified;
-}
-
 function dnd5eSrdCriticalOutcomesForCombatAction(value: unknown): Dnd5eSrdCriticalOutcome[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((candidate) => {
@@ -23837,9 +23722,7 @@ function applyPreparedControlledCreatureAction(
   if (resolution.blocked) throw new Error(resolution.blocked.reason);
   const pending = dnd5eSrdCommitInputMessage(resolution, effectRequested);
   if (pending) throw new Error(pending);
-  const reviewedRolls = prepared.rolledResults.map(({ resolutionRoll }) => ({ formula: resolutionRoll.formula, targetActorId: resolutionRoll.targetActorId }));
-  const currentRolls = resolution.rolls.map((roll) => ({ formula: roll.formula, targetActorId: roll.targetActorId }));
-  if (hashStableJson(reviewedRolls) !== hashStableJson(currentRolls)) throw new Error("D&D action rolls changed after review; review the action again");
+  if (!sameReviewedRolls(prepared.rolledResults, resolution.rolls)) throw new Error("D&D action rolls changed after review; review the action again");
   const defaultRollTotal = prepared.rolledResults[0]?.rolled.total;
   const rollTotalByTarget = new Map<string, number>();
   const naturalD20ByTarget = new Map<string, number>();
@@ -23931,49 +23814,24 @@ function preparedControlledCreatureAction(
   const origin = request.originatingAction;
   if (!origin) return { error: "Controlled-creature request is not linked to a prepared action" };
   const path = `/api/v1/campaigns/${campaignId}/systems/${DND_5E_SRD_SYSTEM_ID}/actors/${origin.actorId}/roll`;
-  const record = store.state.idempotencyRecords.find((candidate) => candidate.key === origin.preparedPreviewKey && candidate.method === "POST" && candidate.userId === userId && candidate.path === path);
-  const authorizationHash = idempotencyAuthorizationHash(store, headers, userId);
-  if (!record || !authorizationHash || record.authorizationHash !== authorizationHash) return { error: "Prepared D&D action is unavailable or expired; review the action again" };
-  let stored: unknown;
-  try {
-    stored = JSON.parse(record.responseBody);
-  } catch {
-    return { error: "Prepared D&D action is invalid; review the action again" };
-  }
+  const reviewed = readPreparedPreview(store, headers, { userId, key: origin.preparedPreviewKey, path });
+  if ("reason" in reviewed) return { error: `Prepared D&D action is ${reviewed.reason}; review the action again` };
+  const stored = reviewed.value;
   if (!isRecord(stored) || stored.status !== "ready" || !isControlledCreatureActionHandoff(stored.controlledCreatureHandoff) || !isRecord(stored.preparation)) return { error: "Prepared D&D action does not contain a controlled-creature handoff" };
-  const preparation = stored.preparation;
-  if (preparation.preparedPreviewKey !== origin.preparedPreviewKey
-    || preparation.sourceActorId !== origin.actorId
-    || typeof preparation.preparedAt !== "string"
-    || !isRecord(preparation.request)
-    || !isRecord(preparation.revisions)
-    || !isStringRecord(preparation.revisions.actorUpdatedAt)
-    || !isStringRecord(preparation.revisions.itemUpdatedAt)
-    || (preparation.revisions.combatUpdatedAt !== undefined && typeof preparation.revisions.combatUpdatedAt !== "string")
-    || !Array.isArray(preparation.rolledResults)
-    || !preparation.rolledResults.every(isFairActionRollResult)
-    || typeof preparation.resolutionHash !== "string") return { error: "Prepared D&D action is invalid; review the action again" };
+  const verified = verifyPreparedActorRoll(stored.preparation, {
+    kind: "controlled-creature", actorId: origin.actorId, preparedPreviewKey: origin.preparedPreviewKey,
+  });
+  if ("error" in verified) return verified;
   const handoff = stored.controlledCreatureHandoff;
   if (handoff.action.actorId !== origin.actorId
     || handoff.action.rollId !== origin.rollId
     || handoff.action.label !== origin.label
     || handoff.action.preparedPreviewKey !== origin.preparedPreviewKey
     || handoff.action.resolutionHash !== origin.resolutionHash
-    || preparation.resolutionHash !== origin.resolutionHash) return { error: "Controlled-creature handoff does not match its prepared action" };
+    || verified.value.resolutionHash !== origin.resolutionHash) return { error: "Controlled-creature handoff does not match its prepared action" };
   const requestErrors = dndControlledCreatureHandoffRequestErrors(handoff, request);
   if (requestErrors.length > 0) return { error: requestErrors.join(" ") };
-  return {
-    value: {
-      handoff,
-      request: structuredClone(preparation.request) as SystemActorRollBody,
-      preparedAt: preparation.preparedAt,
-      actorUpdatedAt: structuredClone(preparation.revisions.actorUpdatedAt),
-      itemUpdatedAt: structuredClone(preparation.revisions.itemUpdatedAt),
-      ...(typeof preparation.revisions.combatUpdatedAt === "string" ? { combatUpdatedAt: preparation.revisions.combatUpdatedAt } : {}),
-      rolledResults: structuredClone(preparation.rolledResults),
-      resolutionHash: preparation.resolutionHash,
-    },
-  };
+  return { value: { handoff, ...verified.value } };
 }
 
 function isControlledCreatureActionHandoff(value: unknown): value is DndControlledCreatureActionHandoff {
