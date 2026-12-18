@@ -789,13 +789,90 @@ describe("table chat actions", () => {
     expect(t.invalidate).not.toHaveBeenCalled();
   });
 
-  it("uses the existing seat-checked responses for table draws and private card decks", async () => {
-    const t = table();
-    const { rail } = t.render();
+  it("keeps a deleted draw out of chat when the first HTTP response arrives late", async () => {
+    const t = table(false, true);
     const draw = { ...t.first, id: "outcome", body: "Moonstone", rollableTableId: "loot" };
-    const apiPost = vi.spyOn(api, "apiPost").mockResolvedValueOnce(draw);
+    vi.spyOn(api, "apiPost").mockImplementationOnce(async () => {
+      t.snapshot().chat.push(draw);
+      t.snapshot().chat = t.snapshot().chat.filter(message => message.id !== draw.id);
+      return draw;
+    });
+    await t.render().rail.onTableMutation({ kind: "draw", tableId: "loot", visibility: "public" });
+    expect(t.refreshTable).toHaveBeenCalledExactlyOnceWith(true);
+    expect(t.snapshot().chat).not.toContainEqual(draw);
+    expect(t.invalidate).not.toHaveBeenCalled();
+  });
+
+  it("distinguishes a confirmed draw from a failed chat refresh without inserting its receipt", async () => {
+    const t = table(false, true);
+    const draw = { ...t.first, id: "outcome", body: "Moonstone", rollableTableId: "loot" };
+    vi.spyOn(api, "apiPost").mockResolvedValueOnce(draw);
+    t.refreshTable.mockRejectedValueOnce(new Error("offline"));
+    await t.render().rail.onTableMutation({ kind: "draw", tableId: "loot", visibility: "public" });
+    expect(t.status).toHaveBeenCalledWith(expect.stringMatching(/Draw confirmed.*Refresh/));
+    expect(t.snapshot().chat).not.toContainEqual(draw);
+  });
+
+  it.each([false, true])("reconciles a replayed draw after deletion (missed delete event: %s)", async (missedDeletion) => {
+    const t = table(false, true);
+    const draw = { ...t.first, id: "outcome", body: "Moonstone", rollableTableId: "loot" };
+    const post = vi.spyOn(api, "apiPost").mockRejectedValueOnce(new Error("lost response"))
+      .mockImplementationOnce(async (_path, _body, options) => { options?.onReplay?.(); return draw; });
+    const submit = () => t.render().rail.onTableMutation({ kind: "draw", tableId: "loot", visibility: "public" });
+    await expect(submit()).rejects.toThrow("lost response");
+    if (missedDeletion) t.snapshot().chat.push(draw);
+    t.refreshTable.mockImplementationOnce(async () => {
+      t.snapshot().chat = t.snapshot().chat.filter(message => message.id !== draw.id);
+      return t.snapshot();
+    });
+    await submit();
+    const key = post.mock.calls[0]![2]!.idempotencyKey;
+    expect(key).toBeTruthy();
+    expect(post.mock.calls[1]![2]!.idempotencyKey).toBe(key);
+    expect(t.refreshTable).toHaveBeenCalledExactlyOnceWith(true);
+    expect(t.snapshot().chat).not.toContainEqual(draw);
+    expect(t.invalidate).not.toHaveBeenCalled();
+  });
+
+  it("recovers a missed live draw from the current snapshot and ignores a private receipt after losing access", async () => {
+    const t = table(false, true);
+    const draw = { ...t.first, id: "outcome", body: "Moonstone", rollableTableId: "loot" };
+    const live = { ...draw };
+    const post = vi.spyOn(api, "apiPost").mockResolvedValueOnce(draw);
+    t.refreshTable.mockImplementationOnce(async () => {
+      t.snapshot().chat.push(live);
+      return t.snapshot();
+    });
+    const { rail } = t.render();
     await rail.onTableMutation({ kind: "draw", tableId: "loot", visibility: "public" });
-    expect(t.snapshot().chat.at(-1)).toBe(draw);
+    expect(t.snapshot().chat.at(-1)).toBe(live);
+    const applied = vi.fn();
+    const hidden = { ...draw, id: "hidden", visibility: "gm_only" };
+    for (const permissions of [["chat.read"], ["campaign.update"]] as const) {
+      post.mockImplementationOnce(async () => {
+        t.snapshot().members[0]!.permissions = [...permissions];
+        return hidden;
+      });
+      await rail.onTableMutation({ kind: "draw", tableId: "loot", visibility: "gm_only" }, applied);
+    }
+    expect(t.snapshot().chat).not.toContainEqual(hidden);
+    expect(applied).not.toHaveBeenCalled();
+    expect(t.refreshTable).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("uses live private draws without a snapshot reload and applies seat-checked card decks", async () => {
+    const t = table(false, true);
+    const { rail } = t.render();
+    const draw = { ...t.first, id: "outcome", visibility: "gm_only" as const, body: "Moonstone", rollableTableId: "loot" };
+    const live = { ...draw };
+    const apiPost = vi.spyOn(api, "apiPost").mockImplementationOnce(async () => {
+      setTimeout(() => t.snapshot().chat.push(live), 0);
+      return draw;
+    });
+    await rail.onTableMutation({ kind: "draw", tableId: "loot", visibility: "gm_only" });
+    expect(t.snapshot().chat.at(-1)).toBe(live);
+    expect(t.snapshot().chat.filter(message => message.id === draw.id)).toHaveLength(1);
+    expect(t.refreshTable).not.toHaveBeenCalled();
     const input: CardDeckInput = {
       name: "Court", visibility: "gm_only", allowPlayerDraw: false, back: "indigo", contents: { kind: "standard", jokers: false }
     };
@@ -808,7 +885,7 @@ describe("table chat actions", () => {
     await rail.onCardDeckMutation({ kind: "create", input }, applied);
     expect(applied).toHaveBeenCalledExactlyOnceWith("deck");
     expect(t.snapshot().cardDecks).toEqual([deck]);
-    expect(t.invalidate).toHaveBeenCalledTimes(2);
+    expect(t.invalidate).toHaveBeenCalledTimes(1);
     expect(t.post).not.toHaveBeenCalled();
   });
 });

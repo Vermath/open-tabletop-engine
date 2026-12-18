@@ -142,6 +142,20 @@ export function useTableChat(options: TableChatOptions) {
     setStatus(`Saved ${formula} for this demo tab`);
   }
 
+  async function reconcilePost(result: ChatMessage | DiceRoll, controller: AbortController, syncStatus: boolean) {
+    // HTTP can finish before React commits the matching socket event. Give
+    // the event a short grace period, then reconcile missing or partial data.
+    if (seat && result.campaignId === campaignId && result.userId === currentUserId) {
+      if (!receivedPost(snapshotRef.current, result)) await new Promise(resolve => setTimeout(resolve, 150));
+      if (controller.signal.aborted || !workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+      if (receivedPost(snapshotRef.current, result)) {
+        if (syncStatus) setStatus("Synced");
+        return;
+      }
+    }
+    await refreshTable(syncStatus);
+  }
+
   async function send(origin: Origin, action: OutboundAction, demoLabel = "Table roll") {
     assertCurrent();
     const fromChat = origin === "chat-command";
@@ -176,17 +190,7 @@ export function useTableChat(options: TableChatOptions) {
         }
         setRollStatusAfterDiceReveal(result, `Rolled ${result.total}`);
       }
-      // HTTP can finish before React commits the matching socket event. Give
-      // the event a short grace period, then reconcile missing or partial data.
-      if (seat && result.campaignId === campaignId && result.userId === currentUserId) {
-        if (!receivedPost(snapshotRef.current, result)) await new Promise(resolve => setTimeout(resolve, 150));
-        if (controller.signal.aborted || !workspaceRequestIsCurrent(campaignId, currentUserId)) return;
-        if (receivedPost(snapshotRef.current, result)) {
-          if (action.kind === "chat") setStatus("Synced");
-          return;
-        }
-      }
-      await refreshTable(action.kind === "chat");
+      await reconcilePost(result, controller, action.kind === "chat");
     });
   }
 
@@ -338,10 +342,28 @@ export function useTableChat(options: TableChatOptions) {
       requireCampaign();
       const creation = mutation.kind === "create" ? mutation.creation : undefined;
       checkCreation("table", creation);
-      let createdId: string | undefined;
       await runWorkspaceBoundAction(
-        (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation, (id) => { createdId = id; }),
-        (update) => { checkCreation("table", creation); apply(update); onApplied?.(createdId); }
+        (request) => submitTableMutation(request, mutation, beginAppendMutation, completeAppendMutation),
+        async (result, { controller }) => {
+          if ("draw" in result) {
+            const current = activeTableSeat(snapshotRef.current, campaignId, currentUserId);
+            if (!current?.permissions.includes("chat.read") ||
+                (result.draw.visibility === "gm_only" && !current.permissions.includes("campaign.update"))) return;
+            const stillHere = () => !controller.signal.aborted && workspaceRequestIsCurrent(campaignId, currentUserId);
+            try {
+              // A replay may match a stale local row if we missed a deletion while disconnected.
+              if (result.replayed) await refreshTable(true);
+              else await reconcilePost(result.draw, controller, true);
+            } catch {
+              if (stillHere()) setStatus("Draw confirmed. Refresh the page to check chat before drawing again.");
+            }
+            if (stillHere()) onApplied?.();
+            return;
+          }
+          checkCreation("table", creation);
+          apply(result.update);
+          onApplied?.(result.createdId);
+        }
       );
     }
   } satisfies Partial<ChatRailProps>;

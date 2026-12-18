@@ -4,7 +4,8 @@ import { apiDelete, apiPatch, apiPost, type Snapshot } from "./api.js";
 import type { AppendMutationAttempt } from "./append-mutation-idempotency.js";
 import { createCollectionRecord } from "./collection-create-request.js";
 import type { CollectionCreation } from "./creation-receipt.js";
-import { removeRealtimeRecord, upsertBoundedRealtimeRecord, upsertNewestRealtimeRecord } from "./realtime-snapshot-delta.js";
+import { removeRealtimeRecord, upsertNewestRealtimeRecord } from "./realtime-snapshot-delta.js";
+import { mutationReceipt } from "./shared-mutation.js";
 import { activeTableSeat } from "./table-seat.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
 
@@ -14,12 +15,15 @@ export type TableMutation =
   | { kind: "delete"; tableId: string; expectedUpdatedAt: string }
   | ({ kind: "draw"; tableId: string } & RollableTableDraw);
 
+type TableMutationResult =
+  | { draw: ChatMessage; replayed: boolean }
+  | { update(current: Snapshot): Snapshot; createdId?: string };
+
 export async function submitTableMutation(
   request: WorkspaceBoundRequest, mutation: TableMutation,
   begin: (scope: string, intent: unknown) => AppendMutationAttempt,
   complete: (scope: string, attempt: AppendMutationAttempt) => void,
-  created?: (tableId: string) => void,
-): Promise<(current: Snapshot) => Snapshot> {
+): Promise<TableMutationResult> {
   const { campaignId, userId } = request;
   const collection = `/api/v1/campaigns/${encodeURIComponent(campaignId)}/rollable-tables`;
   const resource = mutation.kind === "create" ? collection : `${collection}/${encodeURIComponent(mutation.tableId)}`;
@@ -30,15 +34,15 @@ export async function submitTableMutation(
   const options = { idempotencyKey: attempt.idempotencyKey, signal: request.controller.signal };
   if (mutation.kind === "draw") {
     const { kind: _kind, tableId: _tableId, ...draw } = mutation;
-    const message = await apiPost<ChatMessage>(path, draw, options);
+    const { value: message, replayed } = await mutationReceipt((onReplay) =>
+      apiPost<ChatMessage>(path, draw, { ...options, onReplay }));
+    if (message?.campaignId !== campaignId || message.userId !== userId ||
+        message.rollableTableId !== mutation.tableId || message.visibility !== draw.visibility) {
+      throw new Error("Could not confirm this draw. Check chat before retrying.");
+    }
     finish();
-    return (current) => {
-      const seat = activeTableSeat(current, campaignId, userId);
-      if (!seat?.permissions.includes("chat.read") || (message.visibility === "gm_only" && !seat.permissions.includes("campaign.update"))) return current;
-      if (message.campaignId !== campaignId || message.userId !== userId || message.rollableTableId !== mutation.tableId) return current;
-      if (current.chat.some((item) => item.id === message.id && item.updatedAt >= message.updatedAt)) return current;
-      return { ...current, chat: upsertBoundedRealtimeRecord(current.chat, message) };
-    };
+    // Moderation can precede even the first HTTP response. Only live chat can supply the row.
+    return { draw: message, replayed };
   }
   let table: RollableTable;
   if (mutation.kind === "delete") table = await apiDelete(`${path}?${new URLSearchParams({ expectedUpdatedAt: mutation.expectedUpdatedAt })}`, options);
@@ -46,12 +50,11 @@ export async function submitTableMutation(
   else {
     const { live } = await createCollectionRecord<RollableTable>(request, path, mutation.input, attempt,
       (item) => Array.isArray(item.entries) && item.entries.length > 0);
-    if (!live) { finish(); return (current) => current; }
+    if (!live) { finish(); return { update: (current) => current }; }
     table = live;
-    created?.(live.id);
   }
   finish();
-  return (current) => {
+  const update = (current: Snapshot) => {
     if (table.campaignId !== campaignId || !activeTableSeat(current, campaignId, userId)?.permissions.includes("campaign.update")) return current;
     const tables = current.rollableTables ?? [];
     if (mutation.kind !== "create" && (table.id !== mutation.tableId ||
@@ -59,4 +62,5 @@ export async function submitTableMutation(
     const rollableTables = mutation.kind === "delete" ? removeRealtimeRecord(tables, table.id) : upsertNewestRealtimeRecord(tables, table);
     return tables === rollableTables ? current : { ...current, rollableTables };
   };
+  return mutation.kind === "create" ? { update, createdId: table.id } : { update };
 }
