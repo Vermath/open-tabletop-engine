@@ -880,7 +880,6 @@ a[href]:focus-visible,
 
 .scene-board {
   position: relative;
-  contain: paint;
   width: min(calc(100% * var(--map-zoom, 1)), calc(1120px * var(--map-zoom, 1)));
   max-height: 100%;
   overflow: hidden;
