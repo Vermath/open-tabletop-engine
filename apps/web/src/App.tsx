@@ -3828,6 +3828,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           {liveMember && hasPermission("chat.read") && hasPermission("chat.write") && (
             <NativeCallControl key={`native:${campaignId}:${currentUserId}:${sessionTransportEpoch}`} link={callLink} campaign={selectedCampaign?.name ?? "This table"} />
           )}
+          {!tableFocusMode && lastDndRulesUndo && (
+            <button className="ghost-button small" type="button" onClick={() => void undoLastDndRulesMutation()}>
+              <RotateCcw size={14} /> Undo last D&amp;D rules change
+            </button>
+          )}
         </RailTools>
         {showTableWorkspace && <>
         <section className="party-rail" aria-label="Party">
@@ -3957,11 +3962,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           </div>
         </section>
         {!tableFocusMode && <div className="status" role="status" aria-live="polite" aria-atomic="true">{status}</div>}
-        {!tableFocusMode && lastDndRulesUndo && (
-          <button className="ghost-button small" type="button" onClick={() => void undoLastDndRulesMutation()}>
-            <RotateCcw size={14} /> Undo last D&amp;D rules change
-          </button>
-        )}
       </aside>
 
       {tableFocusMode && <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{status}</div>}

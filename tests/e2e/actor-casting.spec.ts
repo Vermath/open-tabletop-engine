@@ -145,6 +145,14 @@ test("the phone sheet bounds Lay on Hands, spends the chosen amount and explains
     await expect(review(page)).toContainText("Spend 3");
     await review(page).getByRole("button", { name: "Commit exact action" }).click();
     await expect.poll(async () => remaining(await read(), "resources", "layOnHands")).toBe(points - 3);
+    const rail = page.locator(".rail-play");
+    const undo = rail.getByRole("button", { name: "Undo last D&D rules change" });
+    await expect(undo).toBeHidden();
+    expect(await rail.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await rail.getByRole("button", { name: "Tools", exact: true }).click();
+    await expect(undo).toBeInViewport();
+    await undo.click();
+    await expect.poll(async () => remaining(await read(), "resources", "layOnHands")).toBe(points);
 
     const current = await read();
     const changed = await request.post(route + "/conditions", { headers: auth(), data: { conditionId: "paralyzed", expectedUpdatedAt: current.updatedAt } });
