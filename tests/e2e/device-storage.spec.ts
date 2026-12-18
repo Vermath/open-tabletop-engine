@@ -144,12 +144,8 @@ test("play preferences stay on this device while public display names still go t
   const sync = form.getByRole("checkbox", { name: "Sync play preferences across devices" });
   const name = form.getByRole("textbox", { name: "Profile display name" });
   const save = form.getByRole("button", { name: "Save profile & preferences", exact: true });
-  const open = async () => {
-    const account = page.getByRole("button", { name: "Account", exact: true });
-    if (!await form.isVisible()) await account.click();
-    await expect(form).toBeVisible();
-  };
-  await open();
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  await expect(form).toBeVisible();
   const original = await name.inputValue();
   const next = (await theme.inputValue()) === "ember" ? "midnight" : "ember";
   await expect(sync).not.toBeChecked();
@@ -168,8 +164,9 @@ test("play preferences stay on this device while public display names still go t
   await expect(sync).toHaveAccessibleDescription(/Saving sends the settings below to your account/);
   await expect(form.getByRole("status")).toHaveCount(0);
   // An unsubmitted opt-in must not survive reload or send account preferences.
+  // The Account route survives reload. On a phone it replaces the bottom rail.
   await page.reload();
-  await open();
+  await expect(form).toBeVisible({ timeout: 20_000 });
   await expect(sync).not.toBeChecked();
   await expect(theme).toHaveValue(next);
   expect(writes).toEqual([]);
