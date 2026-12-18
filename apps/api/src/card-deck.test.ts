@@ -346,6 +346,44 @@ describe("card deck rules", () => {
     } finally { await app.close(); }
   });
 
+  it("restores a reserved answer after interruption and keeps a GM-only round and its points out of public play", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "otte-card-round-"));
+    const path = join(dir, "private.sqlite");
+    let db = new SqliteStateStore(path, { seedDemo: true });
+    let h = await harness(db);
+    try {
+      const baseline = db.state.chat.length;
+      const deck = await h.success(h.create({ ...custom, visibility: "gm_only" }));
+      const hand = await h.success(h.act(deck, { type: "draw", count: 1 }));
+      const started = await h.success(h.act(hand, { type: "round.start", prompt: "Which secret should we keep?" }));
+      const answer = await h.success(h.act(started, { type: "round.choose", cardId: hand.hand[0]!.id }));
+      await h.app.close();
+      db.close();
+      db = new SqliteStateStore(path, { seedDemo: false });
+      h = await harness(db);
+      expect((await h.view(gm))[0]).toEqual(answer);
+      expect(await h.view(player)).toEqual([]);
+      const shown = await h.success(h.act(answer, { type: "round.reveal" }));
+      if (shown.round?.phase !== "revealed") throw new Error("Expected the saved answer");
+      const scored = await h.success(h.act(shown, { type: "round.award", answerId: shown.round.answers[0]!.id }));
+      const closed = await h.success(h.act(scored, { type: "round.close" }));
+      const fresh = await h.success(h.act(closed, { type: "recall", from: "all" }));
+      expect(db.state.chat).toHaveLength(baseline);
+      expect(await h.view(player)).toEqual([]);
+      expect((await h.act(fresh, { type: "edit", input: custom })).statusCode).toBe(409);
+      const cleared = await h.success(h.act(fresh, { type: "round.resetScores" }));
+      await h.success(h.act(cleared, { type: "edit", input: custom }));
+      const publicDeck = (await h.view(player))[0]!;
+      expect(publicDeck.drawCount).toBe(3);
+      expect(publicDeck.scores).toBeUndefined();
+      expect(publicDeck.round).toBeUndefined();
+    } finally {
+      await h.app.close();
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("serializes simultaneous moves and preserves order, private hands and replay records across SQLite restarts", async () => {
     const dir = mkdtempSync(join(tmpdir(), "otte-decks-"));
     const path = join(dir, "deck.sqlite");

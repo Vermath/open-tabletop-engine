@@ -11,6 +11,19 @@ Open **Live Table → Chat → Card decks**. The badge counts cards in your hand
 
 Only you receive your hand. Everyone who can view the deck sees seat counts, public faces and the backs of hidden cards. Even a GM sees no other hand. A public play or reveal leaves a chat message. A face-down play announces the move without a name for the card. A GM-only deck sends no chat messages. Deleting a deck leaves prior messages in place.
 
+## Tell a story together
+
+Try a **Blind round** during session zero, a break or downtime. On a new **Custom deck**, choose **Use story deck · 24** for a set of original rumors and discoveries. Any deck works.
+
+1. Deal a few cards to each interested player. The GM can join too. Select **Blind round**, write a prompt or try **Another prompt**, then start the round.
+2. Each player can submit one card, change it, withdraw it or sit out. Cards stay in their hands until the reveal. Other players see the answer count. Closing the window leaves the round open.
+3. Select **Reveal answers** when the group is ready. The server shuffles the submitted cards and displays them without names. The GM can continue even when a player disconnects. A disconnected member’s submitted answer still counts. An account that lost access is skipped.
+4. Read the answers aloud and weave them into a story. Choose and confirm a favorite to name that player and award a point, or **Finish without a point**. Ending the round moves the revealed cards to the discard pile.
+
+Before the reveal, the GM can **Cancel round** and keep all hands intact. Normal deck moves pause during a round. **Clear scores** removes every point on this deck. Before changing card faces or the audience, clear scores and recall every card.
+
+The feature hides names on answers, but small groups, timing, hand counts or familiar cards may give away a choice. A public round posts the prompt, reveal count and favorite card name to chat. It also announces a pre-reveal cancellation. Private picks and withdrawals stay out of chat. The host can access stored game data. The audit records who used a round control without storing their answer. A restart with persistent storage preserves the round and points. Portable copies leave both behind.
+
 ## Reuse custom cards
 
 Open **Import cards or paste a list**. Use one name per line, optionally followed by `| card text`, or choose a UTF-8 CSV or tab-separated file up to 256 KiB. Structured files require a `name` column and accept `text`, `symbol` and `copies` in any order. Quote cells with commas or line breaks. Double a quote to include it inside a quoted cell.
@@ -45,3 +58,17 @@ Every write requires a new `Idempotency-Key`. Retry a lost response with the sam
 An active member with `campaign.read` and `chat.read` can watch public decks. Playing requires `dice.roll` and `chat.write`. Managers with `campaign.update` can create, edit, delete, deal, recall, shuffle and reveal all. The server uses Fisher–Yates with cryptographic random integers. Audits summarize counts, revisions and the shuffle method without exposing the draw order.
 
 `snapshot.cardDecks` and `cardDeck.updated` use the same seat-specific view. Match `viewerUserId` and `campaignId`, ignore older revisions and replace the entire deck view. A `cardDeck.deleted` event removes a deck, including when a manager makes it private. Refresh after reconnecting or missing events.
+
+### Blind round actions
+
+Use the same action endpoint and retry rules. For `round.choose` and `round.withdraw` send your own `round.choiceUpdatedAt` as `expectedUpdatedAt`. This lets different seats answer at once. The full deck revision is also accepted. All other moves require the exact deck revision.
+
+| Action | Who | Input and effect |
+| --- | --- | --- |
+| `round.start` | Manager | `prompt`, one line up to 180 characters. At least one eligible seat must have a card. |
+| `round.choose` | Player with cards | `cardId` from your hand. Replaces any earlier choice. Only you receive `round.selectedCardId`. |
+| `round.withdraw` | Player with an answer | Clears your choice and advances your personal revision. |
+| `round.reveal` | Manager | Reveals at least one eligible answer. Each receives a fresh random ID. |
+| `round.award` | Manager | `answerId` from `round.answers`. Sets `round.winner` and increases the winner’s score once. |
+| `round.close` | Manager | Cancels before reveal or discards the revealed cards. |
+| `round.resetScores` | Manager | Clears scores between rounds. |

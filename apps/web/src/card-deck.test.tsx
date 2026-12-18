@@ -6,7 +6,8 @@ import { CardArt, cardSymbols } from "./card-deck-art.js";
 import { playingSeats } from "./card-deck-controls.js";
 import { CardDeckEditor } from "./card-deck-editor.js";
 import { CardDeckLauncher } from "./card-deck-launcher.js";
-import { exportCardPreset, maxPresetBytes, parseCardPreset } from "./card-deck-preset.js";
+import { exportCardPreset, maxPresetBytes, parseCardPreset, validCard } from "./card-deck-preset.js";
+import { storyCards, storyPrompts } from "./card-deck-stories.js";
 import { CardTable } from "./card-deck-table.js";
 
 const deck: CardDeck = {
@@ -22,6 +23,37 @@ const player = {
 } as CampaignMemberInfo;
 
 describe("card art, seats and editor", () => {
+  it("renders only eligible blind round controls, private choices and the one named favorite", () => {
+    const render = (round: CardDeck["round"], canManage = false, canPlay = true) => renderToStaticMarkup(
+      <CardTable deck={{ ...deck, round }} members={[player]} busy={false} canManage={canManage} canPlay={canPlay} status="" act={vi.fn()} />
+    );
+    const choosing = { phase: "choosing", prompt: "<What changed?>", answerCount: 1, selectedCardId: "private", choiceUpdatedAt: "1" } as const;
+    const mine = render(choosing);
+    expect(mine).toContain("&lt;What changed?&gt;");
+    expect(mine).toContain("Your answer · The Witness");
+    expect(mine).toContain("Withdraw answer");
+    expect(mine).not.toMatch(/Reveal answers|Choose favorite|Cancel round|Play face up/);
+    expect(render(choosing, false, false)).not.toMatch(/The Witness|Withdraw answer|Your answer choices/);
+    expect(render(choosing, true)).toContain("Reveal answers");
+    const shown: CardDeck["round"] = { phase: "revealed", prompt: "A rumor?", answers: [
+      { id: "answer", face: { name: "New name", text: "Read aloud", symbol: "crown" } },
+    ] };
+    const table = render(shown);
+    expect(table).toContain("Read aloud");
+    expect(table).not.toMatch(/The Witness|answer choices|Choose favorite|story point/);
+    expect(render(shown, true)).toContain("Choose favorite 1 · New name");
+    const awarded = render({ ...shown, winner: { answerId: "answer", userId: "me" } }, true);
+    expect(awarded).toContain("You earned one story point");
+    expect(awarded).not.toContain("Choose favorite");
+  });
+
+  it("supplies 24 distinct portable story seeds and valid opt-in prompts", () => {
+    expect(storyCards.every(validCard)).toBe(true);
+    expect(new Set(storyCards.map((card) => card.name)).size).toBe(24);
+    expect(storyPrompts.every((prompt) => prompt.length && prompt.length <= 180)).toBe(true);
+    expect(parseCardPreset(exportCardPreset(storyCards, "csv"), "csv")).toEqual(storyCards);
+  });
+
   it("renders all face styles and avoids showing a hidden seat's card details in the board or launcher", () => {
     for (const symbol of cardSymbols) {
       const custom = renderToStaticMarkup(<CardArt face={{ symbol, name: "<card>" }} back="slate" />);

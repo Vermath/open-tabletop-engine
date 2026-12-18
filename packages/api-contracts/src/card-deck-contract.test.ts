@@ -2,6 +2,21 @@ import { describe, expect, it } from "vitest";
 import { openApiSpec, routes } from "./index.js";
 
 describe("card deck contract", () => {
+  it("keeps blind selections, answer ownership and mutable scores out of deck definitions", () => {
+    const { CardDeck, CardDeckInput, CardDeckActionRequest } = openApiSpec.components.schemas;
+    expect(CardDeckInput.properties).not.toHaveProperty("round");
+    expect(CardDeckInput.properties).not.toHaveProperty("scores");
+    const [choosing, reveal] = CardDeck.properties.round.oneOf;
+    expect(choosing?.properties).toHaveProperty("selectedCardId");
+    expect(choosing?.properties).not.toHaveProperty("choices");
+    expect(reveal?.properties).toMatchObject({ answers: { items: { required: ["id", "face"], additionalProperties: false } } });
+    expect(reveal?.properties).not.toHaveProperty("winnerId");
+    const actions = CardDeckActionRequest.properties.action.oneOf;
+    expect(actions.find(({ properties }) => properties.type.enum[0] === "round.choose")).toMatchObject({
+      required: ["type", "cardId"], additionalProperties: false,
+    });
+  });
+
   it("requires an idempotency key and exact revision, and encodes campaign and deck IDs", () => {
     expect(routes.cardDeckActions("camp/a", "deck/b")).toBe("/api/v1/campaigns/camp%2Fa/card-decks/deck%2Fb/actions");
     const path = "/api/v1/campaigns/{campaignId}/card-decks";
