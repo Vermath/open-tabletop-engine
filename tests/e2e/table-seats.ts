@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { errors, expect, type Page } from "@playwright/test";
 
 export const tableApi = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}/api/v1`;
 
@@ -62,8 +62,10 @@ export async function expectCurrentCampaign(page: Page, name: string) {
   if (await bundling.isVisible()) {
     try { await bundling.waitFor({ state: "hidden", timeout: 3_000 }); }
     catch (error) {
-      if (!await bundling.isVisible()) throw error;
-      await page.reload();
+      if (!(error instanceof errors.TimeoutError)) throw error;
+      // The dev server can replace its placeholder between the timeout and
+      // this check. Reload only when that same placeholder is still on screen.
+      if (await bundling.isVisible()) await page.reload();
     }
   }
   const current = page.getByLabel("Current campaign", { exact: true });
