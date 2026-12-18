@@ -23,6 +23,20 @@ function toggleId(values: string[], id: string, checked: boolean): string[] {
   return checked ? [...new Set([...values, id])] : values.filter((value) => value !== id);
 }
 
+function reviewSessionLinks(ids: string[], choices: { id: string; name: string }[], saved: string[] = []) {
+  if (!ids.length) return { missing: [], keep: ids, names: "None" };
+  const names = new Map(choices.map(({ id, name }) => [id, name]));
+  // A saved link can be outside the current seat's picker. Only offer to
+  // remove draft additions that no longer have an available record.
+  const keep: string[] = [];
+  const missing: string[] = [];
+  for (const id of ids) {
+    if (names.has(id) || saved.includes(id)) keep.push(id);
+    else missing.push(id);
+  }
+  return { missing, keep, names: keep.map((id) => names.get(id) ?? "Saved link").join(", ") || "None" };
+}
+
 function localDateTimeValue(value?: string): string {
   if (!value) return "";
   const date = new Date(value);
@@ -506,6 +520,9 @@ export function SessionEditor(props: {
   const [activateSceneId, setActivateSceneId] = useState(props.session?.sceneIds[0] ?? "");
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
   const stale = Boolean(props.session && props.session.updatedAt !== draft.expectedUpdatedAt);
+  const scenes = reviewSessionLinks(draft.sceneIds, props.scenes, props.session?.sceneIds);
+  const encounters = reviewSessionLinks(draft.encounterIds, props.encounters, props.session?.encounterIds);
+  const missingLinks = props.canManage && !stale && (scenes.missing.length > 0 || encounters.missing.length > 0);
   const deletion = useDeleteConfirmation(props.canManage && props.session?.status === "planned" && !stale ? props.session : undefined);
   const persistedScenes = props.scenes.filter((scene) => props.session?.sceneIds.includes(scene.id));
   const validActivateSceneId = persistedScenes.some((scene) => scene.id === activateSceneId) ? activateSceneId : "";
@@ -530,7 +547,7 @@ export function SessionEditor(props: {
   }, [activateSceneId, validActivateSceneId]);
 
   async function saveDraft() {
-    if (props.busy || stale || zoneChanged || !props.canManage) return;
+    if (props.busy || stale || zoneChanged || missingLinks || !props.canManage) return;
     const saved = local && props.draftKey ? await props.onSave(draft, {
       key: "session-plan:" + local.requestKey, acknowledged: () => device.reset(undefined),
     }) : await props.onSave(draft);
@@ -592,6 +609,21 @@ export function SessionEditor(props: {
       </div>}
       <label><span>Agenda</span><textarea aria-label="Session agenda" maxLength={20000} value={draft.agenda} rows={4} disabled={!props.canManage || props.busy} placeholder="Opening beat, scenes, encounters, close" onChange={(event) => setDraft((current) => ({ ...current, agenda: event.target.value }))} /></label>
       <label><span>Notes</span><textarea aria-label="Session notes" maxLength={20000} value={draft.notes} rows={4} disabled={!props.canManage || props.busy} placeholder="Live notes and follow-ups" onChange={(event) => setDraft((current) => ({ ...current, notes: event.target.value }))} /></label>
+      {missingLinks && <div className="lore-load-state error editor-conflict" role="alert">
+        <span>Some links in this draft are unavailable. Review them before saving.</span>
+        <details key={JSON.stringify([scenes.missing, encounters.missing])}>
+          <summary>Review unavailable links</summary>
+          <p>Unavailable scenes · {formatNumber(scenes.missing.length)}</p>
+          <p>Unavailable encounters · {formatNumber(encounters.missing.length)}</p>
+          <p>Scenes to keep · {scenes.names}</p>
+          <p>Encounters to keep · {encounters.names}</p>
+          <p>This changes only the links in your draft. Your writing stays intact.</p>
+          <button type="button" className="ghost-button small" disabled={props.busy}
+            onClick={() => setDraft((current) => ({ ...current, sceneIds: scenes.keep, encounterIds: encounters.keep }))}>
+            Remove unavailable links
+          </button>
+        </details>
+      </div>}
       <details className="lore-link-drawer" open={!props.session}>
         <summary>Linked scenes <span>{formatNumber(draft.sceneIds.length)}</span></summary>
         <div className="lore-target-grid">
@@ -613,7 +645,7 @@ export function SessionEditor(props: {
       {dirty && props.session?.status !== "completed" && <p className="account-summary">Save your changes before starting or completing this session.</p>}
       {props.session?.status === "live" && props.canManage && <button className="primary-button" type="button" disabled={props.busy || dirty || stale} onClick={() => { if (!dirty && !stale && !props.busy) void props.onComplete(draft.notes); }}><CheckCircle2 size={14} /> Complete session</button>}
       {props.canManage && <div className="button-row wrap">
-        <button className="ghost-button" type="submit" disabled={props.busy || stale || zoneChanged || !draft.title.trim()}><Save size={14} /> Save</button>
+        <button className="ghost-button" type="submit" disabled={props.busy || stale || zoneChanged || missingLinks || !draft.title.trim()}><Save size={14} /> Save</button>
         {local && !stale && <button className="ghost-button" type="button" disabled={props.busy} onClick={reloadDraft}>Discard draft</button>}
         {!props.session && <button className="ghost-button" type="button" disabled={props.busy} onClick={props.onCancel}><X size={14} /> Cancel</button>}
         {props.session?.status === "planned" && <DeleteAction confirmation={deletion} keep="Keep session"

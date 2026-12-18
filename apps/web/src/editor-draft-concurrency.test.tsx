@@ -20,6 +20,7 @@ vi.mock("react", async () => {
     ...actual,
     useId: () => "draft-input",
     useCallback: <T,>(fn: T) => fn,
+    useEffectEvent: <T,>(fn: T) => fn,
     useLayoutEffect: () => undefined,
     useState: <T,>(initial: T | (() => T)) => {
       const index = hooks.cursor++;
@@ -722,6 +723,64 @@ describe("private encounter compositions", () => {
 });
 
 describe("session editor revision and activation safety", () => {
+  it.each([
+    { lostScenes: ["gone-scene"], lostEncounters: [] },
+    { lostScenes: [], lostEncounters: ["gone-encounter"] },
+    { lostScenes: ["gone-scene"], lostEncounters: ["gone-encounter"] },
+  ])("reviews unavailable draft links before removing only those IDs ($lostScenes, $lostEncounters)", ({ lostScenes, lostEncounters }) => {
+    const props = sessionProps();
+    props.session = undefined;
+    props.draftKey = "new-plan";
+    props.onDraftChange = vi.fn();
+    props.encounters = [{ id: "watch", name: "Night watch" }] as Encounter[];
+    const draft = {
+      ...sessionDraftFromSession(), title: "The crossing", agenda: "Approach at dusk", notes: "Bring rope",
+      scheduledFor: "2030-07-14T09:00", sceneIds: ["scene-b", ...lostScenes, "scene-a"], encounterIds: [...lostEncounters, "watch"],
+    };
+    const plan = { draft, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, requestKey: "a".repeat(36) };
+    writeLocalDraft(props.draftKey, plan);
+    const editor = () => render(() => SessionEditor(props));
+    const blocked = editor();
+    expect(text(blocked)).toContain("Review unavailable links");
+    expect(text(blocked)).toContain("Scenes to keep · Forest camp, Old bridge");
+    expect(text(blocked)).toContain("Encounters to keep · Night watch");
+    expect(button(blocked, "Save").props.disabled).toBe(true);
+    submit(blocked);
+    expect(props.onSave).not.toHaveBeenCalled();
+    expect(props.onDraftChange).not.toHaveBeenCalled();
+    expect(readLocalDraft(props.draftKey)).toEqual(plan);
+
+    call(button(blocked, "Remove unavailable links"), "onClick");
+    expect(props.onDraftChange).toHaveBeenCalledOnce();
+    const revised = readLocalDraft<typeof plan>(props.draftKey)!;
+    expect(revised.requestKey).not.toBe(plan.requestKey);
+    expect(revised.draft).toEqual({ ...draft, sceneIds: ["scene-b", "scene-a"], encounterIds: ["watch"] });
+    expect(props.onSave).not.toHaveBeenCalled();
+    hooks.values = [];
+    const reopened = editor();
+    expect(text(reopened)).not.toContain("Review unavailable links");
+    expect(button(reopened, "Save").props.disabled).toBe(false);
+    submit(reopened);
+    expect(props.onSave).toHaveBeenCalledWith(revised.draft, expect.objectContaining({ key: "session-plan:" + revised.requestKey }));
+  });
+
+  it("preserves saved links outside the picker and accepts a draft link that becomes available again", () => {
+    const props = sessionProps();
+    props.draftKey = "edited-plan";
+    const draft = { ...sessionDraftFromSession(props.session), sceneIds: ["scene-a", "scene-b"], notes: "Keep my writing" };
+    const plan = { draft, timeZone: "UTC", requestKey: "b".repeat(36) };
+    writeLocalDraft(props.draftKey, plan);
+    const editor = () => render(() => SessionEditor(props));
+    const scenes = props.scenes;
+    props.scenes = [];
+    expect(text(editor())).toContain("Unavailable scenes · 1");
+    props.scenes = scenes.slice(1);
+    expect(text(editor())).not.toContain("Review unavailable links");
+    expect(readLocalDraft(props.draftKey)).toEqual(plan);
+    submit(editor());
+    expect(props.onSave).toHaveBeenCalledWith(draft, expect.objectContaining({ key: "session-plan:" + plan.requestKey }));
+  });
+
   it("restores only the current plan and carries its retry key across reloads until explicit save", async () => {
     const props = sessionProps();
     props.draftKey = localDraftKey("session-plan", "campaign-1", "gm-1", "seat", "gm", oldRevision, "session-1");

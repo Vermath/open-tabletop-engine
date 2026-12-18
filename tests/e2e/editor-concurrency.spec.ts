@@ -1,4 +1,4 @@
-import { expectEmberTable, prepareTableSeat, tableRoute } from "./table-seats.js";
+import { expectCurrentCampaign, expectEmberTable, prepareTableSeat, tableRoute, watchForSentText } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIResponse, type Page } from "@playwright/test";
@@ -108,6 +108,62 @@ for (const editor of editors) {
     }
   });
 }
+
+test("a restored session plan keeps its writing and valid links when a scene and encounter disappear", async ({ page }) => {
+  await prepareDemoGm(page);
+  const name = `Lost links ${randomUUID().slice(0, 8)}`;
+  const campaign = await json(page.request.post(apiBaseUrl + "/api/v1/campaigns", { headers: mutationHeaders(), data: { name } }));
+  const path = "/api/v1/campaigns/" + campaign.id;
+  const create = async (collection: "scenes" | "encounters", data: object) => {
+    const current = await json(page.request.get(apiBaseUrl + path, { headers: gmHeaders }));
+    return json(page.request.post(apiBaseUrl + path + "/" + collection, {
+      headers: mutationHeaders(), data: { expectedUpdatedAt: current.updatedAt, ...data },
+    }));
+  };
+  try {
+    const map = { width: 900, height: 700, gridSize: 50 };
+    const bridge = await create("scenes", { ...map, name: "Bridge", active: true });
+    const cave = await create("scenes", { ...map, name: "Cave", active: false });
+    const patrol = await create("encounters", { name: "Patrol", tokenIds: [] });
+    const ambush = await create("encounters", { name: "Ambush", tokenIds: [] });
+    const note = "Remember the signal lantern";
+    const sent = watchForSentText(page, note);
+    await page.goto("/#/c/" + campaign.id + "/live/" + bridge.id);
+    await expectCurrentCampaign(page, name);
+    await page.getByRole("button", { name: "Prep", exact: true }).click();
+    await selectInspectorPanel(page, "Sessions");
+    const desk = page.getByRole("region", { name: "Session Desk" });
+    const plan = desk.getByRole("button", { name: "Plan session", exact: true });
+    const draft = desk.getByRole("form", { name: "Plan campaign session" });
+    const link = (name: string) => draft.getByRole("checkbox", { name, exact: true });
+    const save = draft.getByRole("button", { name: "Save", exact: true });
+    await plan.click();
+    await draft.getByRole("textbox", { name: "Session notes" }).fill(note);
+    for (const label of ["Bridge", "Cave", "Patrol", "Ambush"]) await link(label).check();
+    await expect(draft).toContainText("Draft saved on this device");
+    await draft.getByRole("button", { name: "Cancel" }).click();
+    await deleteRecord(page, "/api/v1/scenes/" + cave.id);
+    await deleteRecord(page, "/api/v1/encounters/" + ambush.id);
+    await page.reload();
+    await expectCurrentCampaign(page, name);
+    await plan.click();
+    await expect(save).toBeDisabled();
+    await draft.getByText("Review unavailable links", { exact: true }).click();
+    await expect(draft).toContainText("Scenes to keep · Bridge");
+    await expect(draft).toContainText("Encounters to keep · Patrol");
+    await draft.getByRole("button", { name: "Remove unavailable links" }).click();
+    await expect(link("Bridge")).toBeChecked();
+    await expect(link("Patrol")).toBeChecked();
+    await expect(draft.getByRole("textbox", { name: "Session notes" })).toHaveValue(note);
+    await expect(save).toBeEnabled();
+    expect(sent).toEqual([]);
+    const saved = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === path + "/sessions");
+    await save.click();
+    expect(await json(saved)).toMatchObject({ notes: note, sceneIds: [bridge.id], encounterIds: [patrol.id] });
+  } finally {
+    await deleteRecord(page, path);
+  }
+});
 
 test("replacing a session's linked scene clears its old start selection and starts the saved replacement", async ({ page }) => {
   await prepareDemoGm(page);
