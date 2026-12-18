@@ -10,6 +10,14 @@ const message = blankCanvasChatMessage({ ...seat, id: "m" }, {
   visibility: "whisper", recipientUserIds: ["owl"], type: "emote", rollId: roll.id, body: "Lights 17 candles.", inlineRollAt: 7,
 });
 
+it("removes reply text when the source is no longer visible", () => {
+  const row = (visible: boolean) => renderToStaticMarkup(<ChatMessageItem campaignId={seat.campaignId}
+    memberNames={new Map()} message={{ ...message, id: "response", body: "I follow.", replyToMessageId: message.id }}
+    replyMessage={visible ? message : undefined} />);
+  expect(row(true)).toContain("Lights 17 candles.");
+  expect(row(false)).not.toContain("candles");
+});
+
 it("offers a distinct roll action, audience and keyboard hint only for valid bracketed text", () => {
   const preview = (command: string) => renderToStaticMarkup(<ChatComposer
     command={command} setCommand={() => {}} currentUserId={seat.userId} onSubmitCommand={async () => {}} onClearReply={() => {}}
@@ -39,7 +47,7 @@ it("emphasizes only the recorded number in a correctly linked result", () => {
 
 it("keeps totals out of emotes, reply previews and roll cards during a dice reveal", () => {
   for (const result of [roll, undefined]) {
-    const pending = renderToStaticMarkup(<ChatMessageItem campaignId={seat.campaignId} memberNames={new Map()} messageById={new Map()}
+    const pending = renderToStaticMarkup(<ChatMessageItem campaignId={seat.campaignId} memberNames={new Map()}
       message={message} roll={result} rollConcealed onReplyToMessage={() => {}} />);
     expect(pending).toContain("Roll result pending");
     expect(pending).not.toContain("candles");

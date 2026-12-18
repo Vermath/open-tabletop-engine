@@ -59,7 +59,7 @@ describe("Speak as", () => {
 
   it("keeps account attribution in history and searches the agreed name without looking up the actor", () => {
     const markup = renderToStaticMarkup(<ChatMessageItem campaignId="vault" message={message} memberNames={names}
-      canEdit onEditMessage={vi.fn()} onReplyToMessage={vi.fn()} messageById={new Map()} />);
+      canEdit onEditMessage={vi.fn()} onReplyToMessage={vi.fn()} />);
     expect(markup).toContain("Ari");
     expect(markup).toContain("Juniper");
     expect(markup).toContain("turns the key.");

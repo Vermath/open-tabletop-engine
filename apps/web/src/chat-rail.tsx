@@ -9,7 +9,7 @@ import { useDevicePreference } from "./device-preference.js";
 import { EmptyState } from "./workspace-states.js";
 import type { CardDeck, ChatMessage, ChatSpeaker, DiceRoll, RollableTable } from "@open-tabletop/core";
 import { Check, ChevronDown, Dices, Drama, LockKeyhole, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Sigma, Trash2, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { TableSkipLink } from "./table-skip-link.js";
 import { verifyDiceRoll, type DiceRollVerification, type Snapshot } from "./api.js";
 import { ActionMenu } from "./action-menu.js";
@@ -156,15 +156,9 @@ function CampaignChatRail(props: ChatRailProps) {
     ? { campaignId: props.campaignId, members: props.members, selected: props.whisperTo, choose: props.onWhisperTo } : undefined;
   const visibleMessage = (message: ChatMessage) => !message.rollId || !props.concealedRollIds.has(message.rollId);
   const messageById = new Map(props.messages.filter(visibleMessage).map((message) => [message.id, message]));
-  const rollById = new Map(props.rolls.map((roll) => [roll.id, roll]));
+  const rollById = useMemo(() => new Map(props.rolls.map((roll) => [roll.id, roll])), [props.rolls]);
   const sceneNames = new Map(props.scenes.map((scene) => [scene.id, scene.name]));
   const macros = props.canRollDice ? props.macroTools : undefined;
-  function repeatRoll(message: ChatMessage) {
-    if (!macros || !message.rollId || message.campaignId !== props.campaignId) return;
-    const roll = rollById.get(message.rollId);
-    const source = roll && repeatableRoll(roll, message, props.currentUserId);
-    if (source) return () => macros.reviewFormula(source.formula, source.visibility);
-  }
 
   useEffect(() => {
     const stream = streamRef.current;
@@ -346,10 +340,12 @@ function CampaignChatRail(props: ChatRailProps) {
           <EmptyState icon={<MessageSquare size={17} />} text="No messages yet." action={props.canWrite ? { label: "Write a message", run: () => streamRef.current?.closest(".chat-rail")?.querySelector<HTMLElement>('[aria-label="Chat message"]')?.focus() } : undefined} />
         ) : (
           props.messages.map((message) => (
-            <ChatMessageItem key={message.id} campaignId={props.campaignId} message={message} memberNames={memberNames} messageById={messageById}
+            <ChatMessageItem key={message.id} campaignId={props.campaignId} message={message} memberNames={memberNames}
+              replyMessage={message.replyToMessageId ? messageById.get(message.replyToMessageId) : undefined}
               roll={message.rollId ? rollById.get(message.rollId) : undefined}
               rollConcealed={message.rollId ? props.concealedRollIds.has(message.rollId) : false}
-              macroTools={message.macroInvite ? macros : undefined} onDamageRoll={props.onDamageRoll} onRepeat={repeatRoll(message)}
+              macroTools={message.macroInvite ? macros : undefined} onDamageRoll={props.onDamageRoll}
+              currentUserId={props.currentUserId} reviewFormula={message.rollId ? macros?.reviewFormula : undefined}
               canEdit={message.userId === props.currentUserId && !message.rollableTableId && !message.rollId && message.type !== "roll"}
               canModerate={props.canModerate} onReplyToMessage={props.onReplyToMessage} onEditMessage={props.onEditMessage}
               onDeleteMessage={props.onDeleteMessage} onModerateMessage={props.onModerateMessage} />
@@ -374,11 +370,13 @@ function CampaignChatRail(props: ChatRailProps) {
 }
 
 
-export function ChatMessageItem(props: {
+// A new message changes the history index. Pass only the visible reply that
+// belongs to each row so appends and typing leave unrelated rows untouched.
+export const ChatMessageItem = memo(function ChatMessageItem(props: {
   campaignId: string; message: ChatMessage; roll?: DiceRoll; rollConcealed?: boolean;
-  memberNames: Map<string, string>; messageById: Map<string, ChatMessage>; canEdit?: boolean; canModerate?: boolean;
+  memberNames: Map<string, string>; replyMessage?: ChatMessage; canEdit?: boolean; canModerate?: boolean;
   macroTools?: Pick<MacroControls, "entries" | "reviewInvitation">;
-  onDamageRoll?: ChatRailProps["onDamageRoll"]; onRepeat?(): void;
+  onDamageRoll?: ChatRailProps["onDamageRoll"]; currentUserId?: string; reviewFormula?: MacroControls["reviewFormula"];
   onReplyToMessage?: ChatRailProps["onReplyToMessage"]; onEditMessage?: ChatRailProps["onEditMessage"];
   onDeleteMessage?: ChatRailProps["onDeleteMessage"]; onModerateMessage?: ChatRailProps["onModerateMessage"];
 }) {
@@ -390,7 +388,9 @@ export function ChatMessageItem(props: {
   const messageKind = props.roll || props.message.rollId || props.message.type === "roll" ? "roll" : props.message.type;
   const author = props.memberNames.get(props.message.userId) ?? props.message.userId;
   const invitation = props.macroTools?.reviewInvitation ? invitedMacro(props.campaignId, props.message, props.macroTools.entries) : undefined;
-  const replyMessage = props.message.replyToMessageId ? props.messageById.get(props.message.replyToMessageId) : undefined;
+  const { replyMessage, reviewFormula } = props;
+  const repeat = props.roll && props.currentUserId && reviewFormula && props.message.campaignId === props.campaignId
+    ? repeatableRoll(props.roll, props.message, props.currentUserId) : undefined;
   const recipientLabel = props.message.visibility === "whisper" ? whisperNames(props.message.recipientUserIds, props.memberNames) : "";
 
   return (
@@ -463,7 +463,8 @@ export function ChatMessageItem(props: {
           </div>
         </form>
       ) : props.roll ? (
-        <RollMessageCard campaignId={props.campaignId} onDamageRoll={props.onDamageRoll} message={props.message} roll={props.roll} concealed={props.rollConcealed === true} onRepeat={props.onRepeat} />
+        <RollMessageCard campaignId={props.campaignId} onDamageRoll={props.onDamageRoll} message={props.message} roll={props.roll} concealed={props.rollConcealed === true}
+          onRepeat={repeat && reviewFormula ? () => reviewFormula(repeat.formula, repeat.visibility) : undefined} />
       ) : props.rollConcealed ? (
         <p className="chat-body">Roll result pending</p>
       ) : props.message.rollableTableId ? (
@@ -485,8 +486,7 @@ export function ChatMessageItem(props: {
       {moderationStatus && <p className="chat-action-status" role="status">{moderationStatus}</p>}
     </article>
   );
-}
-
+});
 
 export function RollMessageCard(props: { campaignId: string; onDamageRoll?: ChatRailProps["onDamageRoll"]; message: ChatMessage; roll: DiceRoll; concealed?: boolean; onRepeat?(): void }) {
   const [verification, setVerification] = useState<DiceRollVerification | undefined>();
