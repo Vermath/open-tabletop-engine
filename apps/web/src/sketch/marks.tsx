@@ -1,5 +1,6 @@
 import { castFitsScene, sketchDurationSeconds, type MapSketch, type Scene, type VisionPoint } from "@open-tabletop/core";
 import { useLayoutEffect, useState } from "react";
+import { watchTableVisibility } from "../page-visibility.js";
 import type { TableSignals } from "../table-signals.js";
 import { drawingLabel, labelPlacement } from "./stroke.js";
 import "./sketch.css";
@@ -35,16 +36,18 @@ interface Mark {
   expires: number;
 }
 
+const emptyMarks: Mark[] = [];
+
 /** Each mark is an authoritative echo. Switching scenes, going to the
  * background, reconnecting or muting immediately clears every mark. */
 export function PartySketches({ scene, pixel, table, still }: {
   scene: Scene; pixel: number; table: TableSignals; still: boolean;
 }) {
   const { id, width, height } = scene;
-  const [marks, setMarks] = useState<Mark[]>([]);
+  const [marks, setMarks] = useState(emptyMarks);
   useLayoutEffect(() => {
     let timer: number | undefined;
-    let current: Mark[] = [];
+    let current = emptyMarks;
     function update(next: Mark[]) {
       window.clearTimeout(timer);
       current = next;
@@ -54,7 +57,8 @@ export function PartySketches({ scene, pixel, table, still }: {
         timer = window.setTimeout(() => update(current.filter((mark) => mark.expires > performance.now())), Math.ceil(until));
       }
     }
-    const clear = () => update([]);
+    const clear = () => update(emptyMarks);
+    const unwatch = watchTableVisibility(clear);
     const stop = table.subscribe((event) => {
       if (!event) return clear();
       if (document.hidden || event.signal.kind !== "sketch" || !castFitsScene(event.signal, { id, width, height })) return;
@@ -63,11 +67,9 @@ export function PartySketches({ scene, pixel, table, still }: {
         expires: performance.now() + sketchDurationSeconds * 1000,
       }]);
     });
-    clear();
-    document.addEventListener("visibilitychange", clear);
     return () => {
       stop();
-      document.removeEventListener("visibilitychange", clear);
+      unwatch();
       window.clearTimeout(timer);
     };
   }, [table, id, width, height]);

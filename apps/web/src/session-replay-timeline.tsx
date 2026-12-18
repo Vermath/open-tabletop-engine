@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Dice5, Feather, MessageSquare, Pause, Play, RotateCcw, Sparkles, Swords } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { watchTableVisibility } from "./page-visibility.js";
 import { CAPTION_LIMIT, REPLAY_LIMIT, type ReplaySource } from "./session-replay.js";
 
 interface ReplayEditing {
@@ -50,10 +51,10 @@ export function ReplayTimeline({ moments, cursor, jump, editing }: Props) {
     if (!playing) return;
     const pause = () => setPlaying(false);
     const timer = window.setTimeout(() => next ? jump(next.key) : pause(), Math.min(14_000, Math.max(3_500, text.length * 55)));
-    document.addEventListener("visibilitychange", pause);
+    const unwatch = watchTableVisibility((visible) => { if (!visible) pause(); });
     return () => {
       window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", pause);
+      unwatch();
     };
   }, [playing, active?.key, next?.key, text, jump]);
 

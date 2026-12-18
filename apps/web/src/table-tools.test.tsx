@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CampaignMemberInfo, Snapshot } from "./api.js";
 import { writeLocalDraft } from "./local-draft-storage.js";
 import { activityKey, timerDuration, validClockDraft, validPollDraft, validTimerDraft } from "./table-tool-drafts.js";
-import { TableToolsPanel, watchTableVisibility } from "./table-tools-panel.js";
+import { TableToolsPanel } from "./table-tools-panel.js";
 import { PollPanel, ReadyCheckPanel } from "./table-tools-questions.js";
 import { TableClocksPanel, TableTimerPanel } from "./table-tools-time.js";
 import {
@@ -30,43 +30,6 @@ const controls = {
   tools: initial, playerId: userId, players: [{ id: userId, name: "Ada" }],
   canManage: false, busy: false, send: async () => true,
 };
-
-describe("table visibility for catch-up and countdowns", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  function watch() {
-    const tab = new EventTarget();
-    const page = Object.assign(new EventTarget(), { hidden: false });
-    vi.stubGlobal("window", tab);
-    vi.stubGlobal("document", page);
-    const updates: boolean[] = [];
-    const stop = watchTableVisibility(visible => updates.push(visible));
-    return { tab, page, updates, stop };
-  }
-
-  it("marks regular tab switches and a return from the back/forward cache", () => {
-    const { tab, page, updates, stop } = watch();
-    page.hidden = true;
-    page.dispatchEvent(new Event("visibilitychange"));
-    page.hidden = false;
-    page.dispatchEvent(new Event("visibilitychange"));
-    tab.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
-    tab.dispatchEvent(new Event("pageshow"));
-    stop();
-    page.hidden = true;
-    page.dispatchEvent(new Event("visibilitychange"));
-    expect(updates).toEqual([true, false, true, false, true]);
-  });
-
-  it("stops before the final visibility event of a discarded Firefox tab", () => {
-    const { tab, page, updates, stop } = watch();
-    tab.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: false }));
-    page.hidden = true;
-    page.dispatchEvent(new Event("visibilitychange"));
-    expect(updates).toEqual([true]);
-    stop();
-  });
-});
 
 describe("table tools state", () => {
   it("keeps safety-only updates local to the matching seat and protects newer activity from late HTTP responses", () => {

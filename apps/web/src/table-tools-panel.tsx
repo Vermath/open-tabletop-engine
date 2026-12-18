@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useId, useLayoutEffect, useReducer, useRef, 
 import { createPortal } from "react-dom";
 import type { CampaignMemberInfo } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-panel.js";
+import { watchTableVisibility } from "./page-visibility.js";
 import { TableCatchUpPanel } from "./table-catch-up-panel.js";
 import type { CatchUpContext, CatchUpItem } from "./table-catch-up.js";
 import { useTableCatchUp } from "./use-table-catch-up.js";
@@ -37,26 +38,6 @@ const tabs = {
   rules: { label: "Rules", Icon: Workflow },
 };
 const allTabs = Object.keys(tabs) as TableToolsTab[];
-
-/** A discarded page can receive visibilitychange mid-render in Firefox.
- * Only a page entering the back/forward cache needs a matching pageshow. */
-export function watchTableVisibility(report: (visible: boolean) => void) {
-  const check = () => report(!document.hidden);
-  function hide(event: PageTransitionEvent) {
-    if (event.persisted) report(false);
-    else stop();
-  }
-  function stop() {
-    document.removeEventListener("visibilitychange", check);
-    window.removeEventListener("pagehide", hide);
-    window.removeEventListener("pageshow", check);
-  }
-  document.addEventListener("visibilitychange", check);
-  window.addEventListener("pagehide", hide);
-  window.addEventListener("pageshow", check);
-  check();
-  return stop;
-}
 
 function useCountdown(tools: ReceivedTableTools, visible: boolean) {
   const [, tick] = useReducer((count) => count + 1, 0);
