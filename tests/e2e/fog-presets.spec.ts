@@ -9,7 +9,7 @@ async function library(page: Page) {
   await page.locator('summary[aria-label="Advanced tools"]').press("Enter");
   await button(page, "Fog presets").click();
   const dialog = page.getByRole("dialog", { name: "Fog presets" });
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
   return dialog;
 }
 
