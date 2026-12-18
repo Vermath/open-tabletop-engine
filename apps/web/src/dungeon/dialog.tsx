@@ -19,7 +19,9 @@ interface Props extends DungeonTarget { launcher: HTMLButtonElement | null; onCl
 
 export default function DungeonDialog({ campaign, local, canWriteKey, disabled, launcher, onCreated, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const roomKey = useRef<HTMLElement>(null);
   const transfer = useRef<AbortController | undefined>(undefined);
+  const submitted = useRef<Attempt | undefined>(undefined);
   const epoch = useRef(getSessionTransportEpoch());
   const [theme, setTheme] = useState<Theme>("cistern");
   const [seed, setSeed] = useState(rollSeed);
@@ -66,6 +68,13 @@ export default function DungeonDialog({ campaign, local, canWriteKey, disabled, 
     setError("");
   }
 
+  function inspect(number: number) {
+    setRoom(number);
+    if (window.matchMedia("(max-width: 790px)").matches) {
+      requestAnimationFrame(() => roomKey.current?.scrollIntoView({ block: "nearest" }));
+    }
+  }
+
   async function download() {
     if (!ready || !art) return;
     try {
@@ -84,6 +93,7 @@ export default function DungeonDialog({ campaign, local, canWriteKey, disabled, 
     setError("");
     const operation = new AbortController();
     transfer.current = operation;
+    submitted.current = undefined;
     const current = () => !operation.signal.aborted && getSessionTransportEpoch() === epoch.current;
     let attempt = retry;
     try {
@@ -100,6 +110,7 @@ export default function DungeonDialog({ campaign, local, canWriteKey, disabled, 
         const { result, journal } = localDungeon(attempt.input, art.blob);
         onCreated(result, journal);
       } else {
+        submitted.current = attempt;
         const result = await apiImportUniversalVtt(campaign.id, attempt.input, { idempotencyKey: attempt.key, signal: operation.signal });
         if (!current()) return;
         if (result.scene.campaignId !== campaign.id || result.asset.campaignId !== campaign.id) throw new Error("Refresh this campaign to confirm the new scene.");
@@ -115,7 +126,19 @@ export default function DungeonDialog({ campaign, local, canWriteKey, disabled, 
       else setError(errorMessage(cause));
       if (recovery.action === "applied") setApplied(true);
     } finally {
-      if (transfer.current === operation) { transfer.current = undefined; setPending(false); }
+      if (transfer.current === operation) { transfer.current = undefined; submitted.current = undefined; setPending(false); }
+    }
+  }
+
+  function stop() {
+    transfer.current?.abort();
+    transfer.current = undefined;
+    setPending(false);
+    // Aborting a request can race with a committed transaction. Retain the
+    // exact input and key until a retry confirms its outcome.
+    if (submitted.current) {
+      setRetry(submitted.current);
+      setError("Stopped before confirmation. Retry to check whether the scene was created.");
     }
   }
 
@@ -127,7 +150,7 @@ export default function DungeonDialog({ campaign, local, canWriteKey, disabled, 
       <button type="button" className="icon-button" aria-label="Close dungeon builder" disabled={pending} onClick={onClose}><X size={18} /></button>
     </header>
     <div className="dungeon-body">
-      <DungeonPreview plan={plan} art={art} selected={selected} onSelect={setRoom} error={drawError} />
+      <DungeonPreview plan={plan} art={art} selected={selected} onSelect={inspect} error={drawError} />
       <aside className="dungeon-settings" aria-label="Dungeon settings">
         <fieldset disabled={pending || !!retry || applied}>
           <legend>Theme</legend>
@@ -144,6 +167,7 @@ export default function DungeonDialog({ campaign, local, canWriteKey, disabled, 
             <label htmlFor="dungeon-seed">Seed</label>
             <div className="dungeon-seed">
               <input id="dungeon-seed" aria-label="Dungeon seed" value={typedSeed} maxLength={48} spellCheck={false}
+                placeholder="Enter a seed or reroll"
                 aria-invalid={!usableSeed(typedSeed)} onChange={(e) => setTypedSeed(e.target.value)} />
               <button type="button" className="ghost-button" onClick={reroll}><Dices size={17} aria-hidden="true" /> Reroll</button>
             </div>
@@ -156,7 +180,7 @@ export default function DungeonDialog({ campaign, local, canWriteKey, disabled, 
             Save a private room key with GM pins
           </label> : <p>Saving private notes requires journal and GM map pin permissions.</p>}
         </fieldset>
-        <section className="dungeon-key" aria-label="Room key">
+        <section ref={roomKey} className="dungeon-key" aria-label="Room key">
           <h3>Adventure hook</h3>
           <p>{plan.introduction.split("\n")[0]}</p>
           <div className="dungeon-navigator">
@@ -177,7 +201,8 @@ export default function DungeonDialog({ campaign, local, canWriteKey, disabled, 
           : <p>{local ? "Local to this tab. " : "Creates an inactive scene. "}The UVTT file excludes GM notes.</p>}
       </div>
       <div className="dungeon-actions">
-        {stale ? <button type="button" className="ghost-button" onClick={() => { setReviewedAt(latest); setError(""); }}>Use latest revision</button>
+        {pending ? <button type="button" className="ghost-button" onClick={stop}>Stop request</button>
+          : stale ? <button type="button" className="ghost-button" onClick={() => { setReviewedAt(latest); setError(""); }}>Use latest revision</button>
           : <button type="button" className="ghost-button" disabled={!ready || pending} onClick={() => void download()}><Download size={15} aria-hidden="true" /> Download UVTT</button>}
         <button type="button" className="primary-button" disabled={!canCreate} onClick={() => void create()}>
           {pending ? "Creating…" : retry ? "Retry creation" : "Create dungeon"}

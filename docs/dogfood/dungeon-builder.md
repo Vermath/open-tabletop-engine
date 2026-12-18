@@ -19,7 +19,7 @@ Double-click a door handle to open or close the passage. A closed door blocks si
 
 - **Download UVTT** exports the public artwork, scale, wall segments, doors and lights. It excludes the room key and generation seed. As with any complete battle map, sharing the file reveals the whole layout.
 - The map is drawn on your device without remote images, AI calls or changes to campaign AI settings. A browser with PNG-only output may use a lower print resolution. The grid and positions scale with the artwork.
-- A failed save rolls back the map, image and private journal together. If confirmation is lost, **Retry creation** repeats the same request safely. A changed campaign revision requires review before the save proceeds.
+- A failed save rolls back the map, image and private journal together. **Stop request** stops waiting for the server. It may already have saved the scene. If confirmation is lost, **Retry creation** repeats the same request safely. A changed campaign revision requires review before the save proceeds.
 - For Blank Canvas, download the UVTT file before leaving or reloading the tab. Local demo records disappear when the tab resets.
 
 See [Universal VTT import](../api/universal-vtt.md) for file limits and permissions.

@@ -3999,6 +3999,7 @@ export function App() {
         blankCanvasAssetUrlsRef.current.add(result.asset.url);
         if (localKey) setSnapshot((current) => ({ ...current, journals: [...current.journals, localKey] }));
       }
+      setSceneManagementOpen(false);
       finishUniversalVttImport(result);
       setStatus(`${result.scene.name} ready in Prep${result.scene.mapPins?.length ? " · Private room key saved" : ""}`);
       if (!blankCanvasDemoOpen) void refresh(campaignId, result.scene.id, { syncStatus: false }).catch(reportError);
