@@ -27,6 +27,8 @@ Server admins can run redacted enterprise-auth readiness checks with `POST /api/
 
 Versioning policy: public routes live under `/api/v1`; v1 additions should be backward-compatible, and incompatible request/response semantics require a new `/api/v{n}` base path. Error responses should keep a stable machine-readable `error` field and may include `message`, `code`, `details`, and `requestId`. Mutating clients should send `Idempotency-Key` per logical user action; the runtime persists successful JSON mutation responses in the engine store and replays matching method/path/user/body requests with `Idempotency-Replayed: true`, while reusing a key for a different request returns `409`. List-style `GET` routes should converge on `limit`, `cursor`, `filter`, and `sort`. The API runtime enforces a fixed-window per-route caller rate limit when `OTTE_RATE_LIMIT_ENABLED=true` and enables it by default in production; throttled requests return `429` with `Retry-After`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`. Tune the limiter with `OTTE_RATE_LIMIT_WINDOW_SECONDS` and `OTTE_RATE_LIMIT_MAX_REQUESTS`.
 
+The engine retains up to 1,000 eligible idempotency responses across the server. D&D keeps up to 1,000 undo records and 500 pending advancement drafts, with one draft per actor. Each new entry counts as the most recent accepted write, including a revised draft. This order survives restarts even if the system clock goes back or multiple writes have the same timestamp. After a response leaves the history, check the current resource state before retrying a write.
+
 - `GET /api/v1/health`
 - `GET /api/v1/auth/bootstrap`
 - `POST /api/v1/auth/bootstrap`

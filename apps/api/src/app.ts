@@ -57,6 +57,7 @@ import { registerDndLootRoutes } from "./dnd-loot-routes.js";
 import { normalizedEncounterThreatSelections } from "./encounter-selections.js";
 import { canStageEncounter, validateEncounterStaging } from "./encounter-staging.js";
 import { ratio, sortTimestampsDesc } from "./operation-summary.js";
+import { dndRulesMutationUndoDescriptor, rememberAdvancement, rememberIdempotencyRecord, rememberRulesMutation } from "./recent-history.js";
 import {
   DEFAULT_SYSTEM_ID,
   UnsupportedSystemCapabilityError,
@@ -780,7 +781,6 @@ const RENDERING_TOTAL_POLYGON_VERTEX_BUDGET = 512;
 const PLUGIN_REGISTRY_STALE_SECONDS = 7 * 24 * 60 * 60;
 const IDEMPOTENCY_MAX_KEY_LENGTH = 160;
 const IDEMPOTENCY_MAX_RESPONSE_BYTES = 512 * 1024;
-const IDEMPOTENCY_MAX_RECORDS = 1000;
 const PLUGIN_EVENT_QUEUE_MAX_PENDING = 256;
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const DEFAULT_RATE_LIMIT_MAX_REQUESTS = 600;
@@ -5366,9 +5366,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
     for (const root of actorRoots) root.afterRevision = store.state.actors.find((candidate) => candidate.id === root.actorId)!.updatedAt;
     if (combatRoot) combatRoot.afterRevision = affectedCombats[0]!.combat.updatedAt;
-    const mutationCreatedAt = nowIso();
-    const mutation: DndRulesMutation = { id: createId("drmut"), campaignId: actor.campaignId, kind: "concentration", preparedPreviewKey, committedByUserId: userId, status: "applied", roots: { actors: actorRoots, items: [], ...(combatRoot ? { combat: combatRoot } : {}) }, createdAt: mutationCreatedAt, updatedAt: mutationCreatedAt };
-    store.state.dndRulesMutations = [...store.state.dndRulesMutations, mutation].sort(sortTimestampsDesc).slice(0, 1000);
+    const mutation = rememberRulesMutation(store.state, {
+      campaignId: actor.campaignId, kind: "concentration", preparedPreviewKey, committedByUserId: userId,
+      roots: { actors: actorRoots, items: [], ...(combatRoot ? { combat: combatRoot } : {}) },
+    });
     appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "actor.concentrationEnded", targetType: "actor", targetId: actor.id, before: { actorUpdatedAt, combatUpdatedAt }, after: { reason, updatedActorCount: lifecycle.actorUpdates.length, removedEffectCount: lifecycle.changes.reduce((total, change) => total + change.removedEffectIds.length, 0), removedConditionCount: lifecycle.changes.reduce((total, change) => total + change.removedConditionIds.length, 0), preparedPreviewKey, rulesMutationId: mutation.id } });
     appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "dnd.rulesMutationCommitted", targetType: "actor", targetId: actor.id, after: { rulesMutationId: mutation.id, preparedPreviewKey, kind: mutation.kind } });
     store.save();
@@ -5978,9 +5979,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if ("error" in applied) return applied.conflict ? conflict(reply, applied.error) : badRequest(reply, applied.error);
     for (const root of actorRoots) root.afterRevision = store.state.actors.find((candidate) => candidate.id === root.actorId)!.updatedAt;
     for (const root of itemRoots) root.afterRevision = store.state.items.find((candidate) => candidate.id === root.itemId)!.updatedAt;
-    const mutationCreatedAt = nowIso();
-    const mutation: DndRulesMutation = { id: createId("drmut"), campaignId: combat.campaignId, kind: "action", preparedPreviewKey: action.preparedPreviewKey, committedByUserId: userId, status: "applied", roots: { actors: actorRoots, items: itemRoots, combat: { combatId: combat.id, before: combatBefore, afterRevision: combat.updatedAt } }, createdAt: mutationCreatedAt, updatedAt: mutationCreatedAt };
-    store.state.dndRulesMutations = [...store.state.dndRulesMutations, mutation].sort(sortTimestampsDesc).slice(0, 1000);
+    const mutation = rememberRulesMutation(store.state, {
+      campaignId: combat.campaignId, kind: "action", preparedPreviewKey: action.preparedPreviewKey, committedByUserId: userId,
+      roots: { actors: actorRoots, items: itemRoots, combat: { combatId: combat.id, before: combatBefore, afterRevision: combat.updatedAt } },
+    });
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "dnd.rulesMutationCommitted", targetType: "combat", targetId: combat.id, after: { rulesMutationId: mutation.id, preparedPreviewKey: mutation.preparedPreviewKey, actionId: action.id, ...(action.continuationId ? { continuationId: action.continuationId } : {}), ...(action.criticalOutcomes?.length ? { criticalOutcomes: action.criticalOutcomes } : {}) } });
     store.save();
     stageRequestEventsUntilDurableSave(request, () => {
@@ -6470,14 +6472,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     combat.effectScheduleEvents = [...(combat.effectScheduleEvents ?? []), ...evaluation.events.map((event) => ({ ...event, createdAt: changedAt, updatedAt: changedAt }))].slice(-100);
     combat.updatedAt = changedAt;
     for (const root of actorRoots) root.afterRevision = store.state.actors.find((candidate) => candidate.id === root.actorId)!.updatedAt;
-    const rulesMutationId = createId("drmut");
-    const mutationCreatedAt = nowIso();
-    store.state.dndRulesMutations = [...store.state.dndRulesMutations, { id: rulesMutationId, campaignId: combat.campaignId, kind: "effect_schedule", preparedPreviewKey, committedByUserId: userId, status: "applied", roots: { actors: actorRoots, items: [], combat: { combatId: combat.id, before: combatBefore, afterRevision: combat.updatedAt } }, createdAt: mutationCreatedAt, updatedAt: mutationCreatedAt } satisfies DndRulesMutation].sort(sortTimestampsDesc).slice(0, 1000);
+    const rulesMutation = rememberRulesMutation(store.state, {
+      campaignId: combat.campaignId, kind: "effect_schedule", preparedPreviewKey, committedByUserId: userId,
+      roots: { actors: actorRoots, items: [], combat: { combatId: combat.id, before: combatBefore, afterRevision: combat.updatedAt } },
+    });
+    const rulesMutationId = rulesMutation.id;
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.effectScheduleAdvanced", targetType: "combat", targetId: combat.id, after: { phase: evaluation.phase, eventCount: evaluation.events.length, updatedActorIds: evaluation.actorUpdates.map((update) => update.actorId), statuses: countBy(evaluation.events, (event) => event.status), preparedPreviewKey, rulesMutationId } });
     store.save();
     broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
     for (const actor of updatedActors) broadcastActorUpdated(broadcast, actor);
-    return { combat: combatPayloadForUser(store, userId, combat), evaluation: effectScheduleEvaluationPayload(evaluation, changedAt), rulesMutationId, undo: dndRulesMutationUndoDescriptor(store.state.dndRulesMutations.find((candidate) => candidate.id === rulesMutationId)!) };
+    return { combat: combatPayloadForUser(store, userId, combat), evaluation: effectScheduleEvaluationPayload(evaluation, changedAt), rulesMutationId, undo: dndRulesMutationUndoDescriptor(rulesMutation) };
   });
 
   app.post<{ Params: { campaignId: string; systemId: string }; Body: Dnd5eSpellHelperPreviewBody }>("/api/v1/campaigns/:campaignId/systems/:systemId/spell-helper/preview", async (request, reply) => {
@@ -6622,22 +6626,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     combat.updatedAt = updatedAt;
     let rulesMutation: DndRulesMutation | undefined;
     if (actorToSync?.systemId === DND_5E_SRD_SYSTEM_ID && actorBefore) {
-      rulesMutation = {
-        id: createId("drmut"),
+      rulesMutation = rememberRulesMutation(store.state, {
         campaignId: combat.campaignId,
         kind: "combatant_sync",
         preparedPreviewKey: idempotencyKey,
         committedByUserId: userId,
-        status: "applied",
         roots: {
           actors: [{ actorId: actorToSync.id, before: { data: actorBefore.data, revision: actorBefore.updatedAt }, afterRevision: actorToSync.updatedAt }],
           items: [],
           combat: { combatId: combat.id, before: combatBefore, afterRevision: combat.updatedAt },
         },
-        createdAt: updatedAt,
-        updatedAt,
-      };
-      store.state.dndRulesMutations = [...store.state.dndRulesMutations, rulesMutation].sort(sortTimestampsDesc).slice(0, 1000);
+      }, updatedAt);
     }
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.combatantUpdated", targetType: "combatant", targetId: current.id, before, after: { ...combatAuditSummary(combat), ...(rulesMutation ? { rulesMutationId: rulesMutation.id } : {}) } });
     store.save();
@@ -8829,9 +8828,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         const preview = previewDnd5eSrdRules({ ...preparedBody, actor, ...(spellChoicesRequested ? { serverAlwaysPreparedSpellIds } : {}) });
         const durableIncompleteChoice = preview.status === "blocked" && preview.blockers.length > 0 && preview.blockers.every((blocker) => blocker.code === "rules.choice_required");
         const previous = store.state.pendingAdvancements.find((candidate) => candidate.actorId === actor.id);
-        const pendingAdvancement: Dnd5eSrdPendingAdvancement | undefined = preview.status === "ready" || durableIncompleteChoice ? { id: previous?.id ?? createId("padv"), campaignId: actor.campaignId, actorId: actor.id, systemId: DND_5E_SRD_SYSTEM_ID, status: preview.status === "ready" ? "ready" : "draft", request: structuredClone(preparedBody) as unknown as Record<string, unknown>, ...(preview.status === "ready" ? { preparedPreviewKey: idempotencyKey } : {}), actorUpdatedAt: actor.updatedAt, createdByUserId: userId, createdAt: previous?.createdAt ?? nowIso(), updatedAt: nowIso() } : undefined;
+        const pendingAdvancement: Dnd5eSrdPendingAdvancement | undefined = preview.status === "ready" || durableIncompleteChoice ? { id: previous?.id ?? createId("padv"), campaignId: actor.campaignId, actorId: actor.id, systemId: DND_5E_SRD_SYSTEM_ID, status: preview.status === "ready" ? "ready" : "draft", request: structuredClone(preparedBody) as unknown as Record<string, unknown>, ...(preview.status === "ready" ? { preparedPreviewKey: idempotencyKey } : {}), actorUpdatedAt: actor.updatedAt, createdByUserId: userId, createdAt: previous?.createdAt ?? nowIso(), updatedAt: previous ? nextRevisionTimestamp(previous.updatedAt) : nowIso() } : undefined;
         if (pendingAdvancement) {
-          store.state.pendingAdvancements = [...store.state.pendingAdvancements.filter((candidate) => candidate.actorId !== actor.id), pendingAdvancement].sort(sortTimestampsDesc).slice(0, 500);
+          rememberAdvancement(store.state, pendingAdvancement);
           appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: preview.status === "ready" ? "actor.advancementPrepared" : "actor.advancementDrafted", targetType: "actor", targetId: actor.id, before: previous ? { pendingAdvancementId: previous.id, preparedPreviewKey: previous.preparedPreviewKey } : undefined, after: { pendingAdvancementId: pendingAdvancement.id, status: pendingAdvancement.status, preparedPreviewKey: pendingAdvancement.preparedPreviewKey, actorUpdatedAt: actor.updatedAt } });
           store.save();
         }
@@ -8984,22 +8983,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const combatChanged = activeCombat ? syncCombatDefeatedFromActorIds(activeCombat, store.state.actors, [actor.id]) : false;
     if (activeCombat && combatChanged) activeCombat.updatedAt = committedAt;
 
-    const rulesMutation: DndRulesMutation = {
-      id: createId("drmut"),
+    const rulesMutation = rememberRulesMutation(store.state, {
       campaignId: actor.campaignId,
       kind: "vitals",
       preparedPreviewKey: idempotencyKey,
       committedByUserId: userId,
-      status: "applied",
       roots: {
         actors: [{ actorId: actor.id, before: { data: actorBefore.data, revision: actorBefore.updatedAt }, afterRevision: actor.updatedAt }],
         items: [],
         ...(activeCombat && combatBefore && combatChanged ? { combat: { combatId: activeCombat.id, before: combatBefore, afterRevision: activeCombat.updatedAt } } : {}),
       },
-      createdAt: committedAt,
-      updatedAt: committedAt,
-    };
-    store.state.dndRulesMutations = [...store.state.dndRulesMutations, rulesMutation].sort(sortTimestampsDesc).slice(0, 1000);
+    }, committedAt);
     const { data: _data, ...adjustment } = applied;
     const combatantBefore = combatBefore?.combatants.find((combatant) => combatant.actorId === actor.id);
     const combatantAfter = activeCombat?.combatants.find((combatant) => combatant.actorId === actor.id);
@@ -9110,10 +9104,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       activeCombat.combatants = activeCombat.combatants.map((combatant) => structuredClone(replacements.get(combatant.id) ?? combatant));
       activeCombat.updatedAt = nextRevisionTimestamp(activeCombat.updatedAt);
     }
-    const mutationId = createId("drmut");
-    const mutationCreatedAt = nowIso();
-    const rulesMutation: DndRulesMutation = { id: mutationId, campaignId: actor.campaignId, kind: "typed_damage", preparedPreviewKey, committedByUserId: userId, status: "applied", roots: { actors: actorRoots, items: [], ...(activeCombat && combatBefore ? { combat: { combatId: activeCombat.id, before: combatBefore, afterRevision: activeCombat.updatedAt } } : {}) }, createdAt: mutationCreatedAt, updatedAt: mutationCreatedAt };
-    store.state.dndRulesMutations = [...store.state.dndRulesMutations, rulesMutation].sort(sortTimestampsDesc).slice(0, 1000);
+    const rulesMutation = rememberRulesMutation(store.state, {
+      campaignId: actor.campaignId, kind: "typed_damage", preparedPreviewKey, committedByUserId: userId,
+      roots: { actors: actorRoots, items: [], ...(activeCombat && combatBefore ? { combat: { combatId: activeCombat.id, before: combatBefore, afterRevision: activeCombat.updatedAt } } : {}) },
+    });
+    const mutationId = rulesMutation.id;
     appendServerAuditLog(store, userId, {
       campaignId: actor.campaignId,
       action: "system.actor.typedDamageApplied",
@@ -9583,13 +9578,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         activeCombat.actions = [...(activeCombat.actions ?? []), action];
         activeCombat.updatedAt = nextRevisionTimestamp(activeCombat.updatedAt);
         action.expectedCombatUpdatedAt = activeCombat.updatedAt;
-        const rulesMutationId = createId("drmut");
-        const mutationCreatedAt = nowIso();
-        store.state.dndRulesMutations = [...store.state.dndRulesMutations, { id: rulesMutationId, campaignId: actor.campaignId, kind: "action", preparedPreviewKey: preparedAction?.preparedPreviewKey ?? "", committedByUserId: userId, status: "applied", roots: { actors: [], items: [], combat: { combatId: activeCombat.id, before: combatBefore, afterRevision: activeCombat.updatedAt } }, createdAt: mutationCreatedAt, updatedAt: mutationCreatedAt } satisfies DndRulesMutation].sort(sortTimestampsDesc).slice(0, 1000);
+        const rulesMutation = rememberRulesMutation(store.state, {
+          campaignId: actor.campaignId, kind: "action", preparedPreviewKey: preparedAction?.preparedPreviewKey ?? "", committedByUserId: userId,
+          roots: { actors: [], items: [], combat: { combatId: activeCombat.id, before: combatBefore, afterRevision: activeCombat.updatedAt } },
+        });
+        const rulesMutationId = rulesMutation.id;
         appendServerAuditLog(store, userId, { campaignId: activeCombat.campaignId, action: "combat.actionPending", targetType: "combat", targetId: activeCombat.id, after: { actionId: action.id, actorId: action.actorId, rollId: action.rollId, targetActorIds: action.targetActorIds, blockedByPermission: unauthorizedActorUpdate.id, preparedPreviewKey: preparedAction?.preparedPreviewKey, rulesMutationId, ...(action.continuationId ? { continuationId: action.continuationId } : {}), ...(action.criticalOutcomes?.length ? { criticalOutcomes: action.criticalOutcomes } : {}) } });
         store.save();
         broadcast(createEvent({ campaignId: activeCombat.campaignId, type: "combat.turnChanged", targetId: activeCombat.id, payload: activeCombat }));
-        return { combatAction: combatActionPayloadForUser(store, userId, activeCombat.campaignId, action), rulesMutationId, undo: dndRulesMutationUndoDescriptor(store.state.dndRulesMutations.find((candidate) => candidate.id === rulesMutationId)!), resolution: rulesResolutionPayloadForUser(store, userId, actor.campaignId, resolution), actor, sheet: systemSheetForStore(store, actor, actorItems(store, actor)) };
+        return { combatAction: combatActionPayloadForUser(store, userId, activeCombat.campaignId, action), rulesMutationId, undo: dndRulesMutationUndoDescriptor(rulesMutation), resolution: rulesResolutionPayloadForUser(store, userId, actor.campaignId, resolution), actor, sheet: systemSheetForStore(store, actor, actorItems(store, actor)) };
       }
       for (const actorUpdate of resolution.actorUpdates) {
         const updateActor = store.state.actors.find((item) => item.id === actorUpdate.actorId && item.campaignId === request.params.campaignId);
@@ -9661,15 +9658,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       store.state.rolls.push(...rolls);
       store.state.chat.push(...chatMessages);
       if (combatUpdated && activeCombat) activeCombat.updatedAt = nextRevisionTimestamp(activeCombat.updatedAt);
-      let rulesMutationId: string | undefined;
+      let rulesMutation: DndRulesMutation | undefined;
       if (undoActorRoots.length > 0 || undoItemRoots.length > 0 || (combatUpdated && activeCombat && undoCombatBefore)) {
-        rulesMutationId = createId("drmut");
         for (const root of undoActorRoots) root.afterRevision = store.state.actors.find((candidate) => candidate.id === root.actorId)!.updatedAt;
         for (const root of undoItemRoots) root.afterRevision = store.state.items.find((candidate) => candidate.id === root.itemId)!.updatedAt;
-        const createdAt = nowIso();
-        const rulesMutation: DndRulesMutation = { id: rulesMutationId, campaignId: actor.campaignId, kind: "action", preparedPreviewKey: preparedAction?.preparedPreviewKey ?? "", committedByUserId: userId, status: "applied", roots: { actors: undoActorRoots, items: undoItemRoots, ...(combatUpdated && activeCombat && undoCombatBefore ? { combat: { combatId: activeCombat.id, before: undoCombatBefore, afterRevision: activeCombat.updatedAt } } : {}) }, createdAt, updatedAt: createdAt };
-        store.state.dndRulesMutations = [...store.state.dndRulesMutations, rulesMutation].sort(sortTimestampsDesc).slice(0, 1000);
+        rulesMutation = rememberRulesMutation(store.state, {
+          campaignId: actor.campaignId, kind: "action", preparedPreviewKey: preparedAction?.preparedPreviewKey ?? "", committedByUserId: userId,
+          roots: { actors: undoActorRoots, items: undoItemRoots, ...(combatUpdated && activeCombat && undoCombatBefore ? { combat: { combatId: activeCombat.id, before: undoCombatBefore, afterRevision: activeCombat.updatedAt } } : {}) },
+        });
       }
+      const rulesMutationId = rulesMutation?.id;
       const calculationOverrideAudit = resolution.auditEvents.find((event) => event.code === "calculation.override.applied");
       const resolutionContinuationId = normalizeNonEmptyString(resolution.action.metadata.continuationId);
       const resolutionCriticalOutcomes = dnd5eSrdCriticalOutcomesForCombatAction(resolution.action.metadata.criticalOutcomes);
@@ -9689,7 +9687,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const responseActor = store.state.actors.find((item) => item.id === actor.id && item.campaignId === request.params.campaignId) ?? actor;
       const responseResolution = rulesResolutionPayloadForUser(store, userId, actor.campaignId, resolution);
       const responseEffects = responseResolution?.effects ?? [];
-      return { roll: rolls[0], rolls, chat: chatMessages[0], chatMessages, quickRoll: { ...rollDefinition, formula: resolution.rolls[0]?.formula ?? resolvedRollDefinition.formula }, usage: resolution.usage, effect: responseEffects[0], effects: responseEffects, resolution: responseResolution, actor: responseActor, updatedActors: updatedActors.map((updatedActor) => actorPayloadForUser(store, userId, updatedActor)), ...(rulesMutationId ? { rulesMutationId, undo: dndRulesMutationUndoDescriptor(store.state.dndRulesMutations.find((candidate) => candidate.id === rulesMutationId)!) } : {}), sheet: systemSheetForStore(store, responseActor, actorItems(store, responseActor)) };
+      return { roll: rolls[0], rolls, chat: chatMessages[0], chatMessages, quickRoll: { ...rollDefinition, formula: resolution.rolls[0]?.formula ?? resolvedRollDefinition.formula }, usage: resolution.usage, effect: responseEffects[0], effects: responseEffects, resolution: responseResolution, actor: responseActor, updatedActors: updatedActors.map((updatedActor) => actorPayloadForUser(store, userId, updatedActor)), ...(rulesMutation ? { rulesMutationId: rulesMutation.id, undo: dndRulesMutationUndoDescriptor(rulesMutation) } : {}), sheet: systemSheetForStore(store, responseActor, actorItems(store, responseActor)) };
     }
     const resolvedFormula = baseResolvedFormula;
     let usage: SystemActionUseResult | undefined;
@@ -17259,7 +17257,7 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     const record: IdempotencyRecord = { ...context, authorizationHash, statusCode: reply.statusCode, contentType: reply.getHeader("content-type")?.toString(), responseBody, createdAt: now, updatedAt: now };
     const pluginRevision = pluginReceiptRevision(store, request);
     if (pluginRevision) record.pluginInstallationRevision = pluginRevision;
-    store.state.idempotencyRecords = [...store.state.idempotencyRecords.filter((record) => !(record.key === context.key && record.method === context.method && record.userId === context.userId)), record].sort(sortTimestampsDesc).slice(0, IDEMPOTENCY_MAX_RECORDS);
+    rememberIdempotencyRecord(store.state, record);
     Reflect.set(request, idempotencyPreparedRecordSymbol, record);
     const saveScope = Reflect.get(request, idempotencySaveScopeSymbol) as IdempotencySaveScope | undefined;
     if (saveScope) saveScope.saveRequested = true;
@@ -22644,10 +22642,6 @@ function normalizeCombatSaveOutcomes(value: unknown): { ok: true; value?: Record
 
 function recordFromUnknown(value: unknown): Record<string, unknown> {
   return isRecord(value) ? value : {};
-}
-
-function dndRulesMutationUndoDescriptor(mutation: DndRulesMutation): { mutationId: string; expectedActorUpdatedAt: Record<string, string>; expectedItemUpdatedAt: Record<string, string>; expectedCombatUpdatedAt?: string } {
-  return { mutationId: mutation.id, expectedActorUpdatedAt: Object.fromEntries(mutation.roots.actors.map((root) => [root.actorId, root.afterRevision])), expectedItemUpdatedAt: Object.fromEntries(mutation.roots.items.map((root) => [root.itemId, root.afterRevision])), ...(mutation.roots.combat ? { expectedCombatUpdatedAt: mutation.roots.combat.afterRevision } : {}) };
 }
 
 function combatDndActors(store: StateStore, combat: Combat): Actor[] {

@@ -1,5 +1,6 @@
 import { stableJson } from "./stable-json.js";
 import { SqliteRecordChanges } from "./sqlite-record-changes.js";
+import { newestFirstCollections } from "./recent-history.js";
 import { createHash, randomBytes } from "node:crypto";
 import {
   copyFileSync,
@@ -433,6 +434,7 @@ export class SqliteStateStore implements StateStore {
         set campaign_id = ?, created_at = ?, updated_at = ?, data = ?
         where collection = ? and id = ?
       `);
+      let renew: SqliteStatement | undefined;
 
       for (const record of pending.deleted) deleteRecord.run(record.collection, record.id);
 
@@ -448,7 +450,17 @@ export class SqliteStateStore implements StateStore {
             record.data,
           );
         } else {
-          update.run(
+          // Re-preparing a draft or replacing a receipt reuses its key. Give
+          // it a new position even if several renewals share this transaction.
+          const statement = record.collection === "pendingAdvancements" || record.collection === "idempotencyRecords"
+            ? (renew ??= this.db.prepare(`
+                update engine_records
+                set campaign_id = ?, created_at = ?, updated_at = ?, data = ?,
+                    rowid = (select max(rowid) + 1 from engine_records)
+                where collection = ? and id = ?
+              `))
+            : update;
+          statement.run(
             record.campaignId,
             record.createdAt,
             record.updatedAt,
@@ -1014,9 +1026,8 @@ export class SqliteStateStore implements StateStore {
 
   private load(): EngineState {
     const state = emptyState();
-    // Writes insert new records in collection order and UPDATE existing rows
-    // in place. Reading in that same sequence preserves chat history and the
-    // actual last roll when several checks share a timestamp and random IDs.
+    // Reading rows in acceptance order preserves chat history and the actual
+    // last roll when several checks share a timestamp and random IDs.
     const rows = this.db
       .prepare(
         `
@@ -1030,6 +1041,7 @@ export class SqliteStateStore implements StateStore {
       if (!isStateCollection(row.collection)) continue;
       (state[row.collection] as unknown[]).push(JSON.parse(row.data));
     }
+    for (const collection of newestFirstCollections) state[collection].reverse();
     const normalizedState = normalizeEngineState(state);
     assertDeclarativeSystemState(normalizedState);
     this.persistedRecords = new Map(
@@ -1066,7 +1078,10 @@ export class SqliteStateStore implements StateStore {
     }
 
     for (const collection of stateCollections) {
-      for (const source of this.state[collection] as IdentifiedRecord[]) {
+      const rows = this.state[collection] as IdentifiedRecord[];
+      // Insert older rows first even when several changes are flushed at once.
+      const oldestFirst = newestFirstCollections.has(collection) ? rows.slice().reverse() : rows;
+      for (const source of oldestFirst) {
         if (!source || typeof source !== "object") {
           throw new Error(`State record is not an object: ${collection}`);
         }
