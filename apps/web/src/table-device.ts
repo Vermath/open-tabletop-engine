@@ -1,7 +1,9 @@
 import type { DiceRoll } from "@open-tabletop/core";
 import { parseFormula } from "@open-tabletop/dice-engine";
+import { useMemo } from "react";
 import type { CampaignMemberInfo } from "./api.js";
-import { localDraftKeyForSeat } from "./table-seat.js";
+import { useDevicePreference } from "./device-preference.js";
+import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "./table-seat.js";
 import { useDeviceDraft } from "./use-device-draft.js";
 
 type DraftKind = "chat" | "dice" | "deck" | "table" | "macro";
@@ -51,6 +53,35 @@ export function validDiceTray(value: unknown): value is DiceTray {
 
 export function storedDiceTray({ formula, visibility }: DiceTray): DiceTray {
   return { formula: numericFormula(formula) ? formula : "", visibility };
+}
+
+const quickFormulas = ["1d20+5", "2d20kh1+5", "2d20kl1+5", "1d8+3", "2d6"];
+const recentLimit = 12;
+
+function reusableFormula(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 512 && !/\s/.test(value) && numericFormula(value);
+}
+
+export function validRecentDice(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= recentLimit && value.every(reusableFormula) &&
+    new Set(value.map((item) => item.toLowerCase())).size === value.length;
+}
+
+export function useDiceFormulas(seat: CampaignMemberInfo | undefined, demo: boolean) {
+  const key = seat?.permissions.includes("dice.roll") ? devicePreferenceKeyForSeat("dice-formulas", seat) : undefined;
+  const [recent, setRecent] = useDevicePreference<string[]>(key, [], validRecentDice);
+  const savedDiceFormulas = useMemo(() => {
+    const known = new Set(recent.map((formula) => formula.toLowerCase()));
+    return [...recent, ...quickFormulas.filter((formula) => !known.has(formula))];
+  }, [recent]);
+  function rememberFormula(raw: string) {
+    const formula = raw.replace(/\s+/g, "");
+    if ((!key && !demo) || !reusableFormula(formula)) return false;
+    setRecent((items) => items[0] === formula ? items :
+      [formula, ...items.filter((item) => item.toLowerCase() !== formula.toLowerCase())].slice(0, recentLimit));
+    return true;
+  }
+  return { savedDiceFormulas, recentDiceCount: recent.length, rememberFormula };
 }
 
 export function useDiceTray(deviceSeat?: CampaignMemberInfo) {

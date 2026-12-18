@@ -1,5 +1,4 @@
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
-import { useState } from "react";
 import { apiChatExport, apiDelete, apiPatch, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { blankCanvasPost } from "./blank-canvas-demo.js";
 import { submitCardDeckMutation } from "./card-deck-actions.js";
@@ -11,8 +10,7 @@ import type { MacroControls } from "./dice-macro-state.js";
 import { submitTableMutation } from "./rollable-table-actions.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { downloadBlob, titleCaseLabel } from "./sheet-format.js";
-import { initialSavedDiceFormulas } from "./startup-state.js";
-import { plainDraft, tableDraftKey, validChatDraft, type ChatDraft } from "./table-device.js";
+import { plainDraft, tableDraftKey, useDiceFormulas, validChatDraft, type ChatDraft } from "./table-device.js";
 import type { TableOutbox } from "./table-outbox.js";
 import type { OutboundAction } from "./table-outbox-store.js";
 import { useDeviceDraft } from "./use-device-draft.js";
@@ -43,10 +41,10 @@ export function useTableChat(options: TableChatOptions) {
   const { campaignId, currentUserId, messages, snapshotRef, setSnapshot, demo, diceFormula, diceVisibility,
     macroDesk, outbox, refreshTable, setStatus, setRollStatusAfterDiceReveal } = options;
   const { workspaceRequestIsCurrent, runWorkspaceBoundAction, beginAppendMutation, completeAppendMutation } = options.requests;
-  const [savedDiceFormulas, setSavedDiceFormulas] = useState(initialSavedDiceFormulas);
   const empty: ChatDraft = { campaignId, currentUserId, command: "", replyId: "" };
   const seat = !demo && options.deviceSeat?.campaignId === campaignId && options.deviceSeat.userId === currentUserId
     ? options.deviceSeat : undefined;
+  const { savedDiceFormulas, recentDiceCount, rememberFormula } = useDiceFormulas(seat, Boolean(demo));
   const [draft, setDraft, device] = useDeviceDraft<ChatDraft>(tableDraftKey("chat", seat), empty,
     (value): value is ChatDraft => validChatDraft(value, campaignId, currentUserId), plainDraft);
   const sameSeat = (value: typeof draft) => value.campaignId === campaignId && value.currentUserId === currentUserId;
@@ -100,7 +98,7 @@ export function useTableChat(options: TableChatOptions) {
     const formula = diceFormula.trim();
     if (!formula) return;
     if (!demo) return macros().create();
-    setSavedDiceFormulas((items) => [formula, ...items.filter((item) => item !== formula)].slice(0, 12));
+    if (!rememberFormula(formula)) return setStatus("Use a numeric dice formula up to 512 characters.");
     setStatus(`Saved ${formula} for this demo tab`);
   }
 
@@ -131,7 +129,13 @@ export function useTableChat(options: TableChatOptions) {
     }, async (result) => {
       if (fromChat) clearSubmitted();
       if (!result) return setStatus(action.kind === "chat" ? "Message queued for reconnection" : "Roll queued for reconnection");
-      if ("total" in result) setRollStatusAfterDiceReveal(result, `Rolled ${result.total}`);
+      if ("total" in result) {
+        if (action.kind === "roll" && !action.data.macro && action.data.visibility === "public" && result.visibility === "public"
+          && result.campaignId === campaignId && result.userId === currentUserId && result.formula === action.data.formula) {
+          rememberFormula(result.formula);
+        }
+        setRollStatusAfterDiceReveal(result, `Rolled ${result.total}`);
+      }
       await refreshTable(action.kind === "chat");
     });
   }
@@ -227,7 +231,7 @@ export function useTableChat(options: TableChatOptions) {
   }
 
   const rail = {
-    command, replyTarget, replyAudience, commandAudience, inlinePreview, savedDiceFormulas,
+    command, replyTarget, replyAudience, commandAudience, inlinePreview, savedDiceFormulas, recentDiceCount,
     chatDraftStatus: device.status, deckDraftKey: tableDraftKey("deck", seat), tableDraftKey: tableDraftKey("table", seat),
     setCommand: (text) => updateComposer({ command: text }),
     onReplyToMessage: (message) => {

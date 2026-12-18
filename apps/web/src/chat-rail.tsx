@@ -59,6 +59,7 @@ export type ChatRailProps = {
   diceVisibility: DiceRoll["visibility"];
   setDiceVisibility(value: DiceRoll["visibility"]): void;
   savedDiceFormulas: string[];
+  recentDiceCount?: number;
   macroTools?: MacroControls;
   onRollDice(): Promise<void>;
   onDamageRoll?(message: ChatMessage, roll: DiceRoll): void;
@@ -275,7 +276,12 @@ function CampaignChatRail(props: ChatRailProps) {
               {item.name}{item.scope === "device" && " · Personal"}{privateMacro(item) && " · GM only"}
             </option>)}
           </optgroup>}
-          {[...new Set(props.savedDiceFormulas)].map((formula) => <option key={formula} value={formula}>{formula}</option>)}
+          {!!props.recentDiceCount && <optgroup label={props.localDemo ? "This demo tab" : "Recent public rolls on this device"}>
+            {props.savedDiceFormulas.slice(0, props.recentDiceCount).map((formula) => <option key={formula} value={formula}>{formula}</option>)}
+          </optgroup>}
+          <optgroup label="Quick formulas">
+            {props.savedDiceFormulas.slice(props.recentDiceCount ?? 0).map((formula) => <option key={formula} value={formula}>{formula}</option>)}
+          </optgroup>
         </select>
         <div className="dice-tray" role="group" aria-label="Quick dice">
           {diceTraySides.map((sides) => (

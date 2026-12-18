@@ -80,6 +80,48 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("table chat actions", () => {
+  it("remembers only confirmed public numeric table rolls, independently of legacy presets and private actions", async () => {
+    const memory = deviceStorage();
+    memory.set("otte:savedDiceFormulas", JSON.stringify(["9d4+30", "/gmroll 2d8", "d20+@ask.secret"]));
+    const t = table(false, true);
+    const identity = { id: "roll", campaignId: t.campaignId, userId: t.userId };
+    const post = (formula: string, visibility: "public" | "gm_only" = "public") =>
+      t.post.mockResolvedValueOnce(blankCanvasTableRoll(identity, formula, visibility, "Table roll"));
+    expect(t.render().rail.savedDiceFormulas).not.toContain("9d4+30");
+    expect(memory.size).toBe(1);
+    for (const formula of ["5d10>=8", "4dF + 2", "5d10>=8"]) {
+      post(formula);
+      await t.draft("/roll " + formula).onSubmitCommand();
+    }
+    expect(t.render().rail.savedDiceFormulas.slice(0, 2)).toEqual(["5d10>=8", "4dF+2"]);
+    post("2d8+123", "gm_only");
+    await t.draft("/gr 2d8+123").onSubmitCommand();
+    post("3d8+777", "gm_only");
+    await t.render().rollDice("3d8+777");
+    await t.draft("/w owl Secret [[3d4+88]]").onSubmitCommand("inline");
+    await t.draft("/r d8+@ask.secret").onSubmitCommand();
+    await t.draft("/r 8d6+91").onSubmitCommand();
+    const records = [...memory].filter(([key]) => key.includes("otte:preference:dice-formulas:"));
+    expect(records).toHaveLength(1);
+    expect(JSON.parse(records[0]![1])).toEqual(["5d10>=8", "4dF+2"]);
+    hooks.values.length = 0;
+    expect(t.render().rail.recentDiceCount).toBe(2);
+    expect(t.render().rail.savedDiceFormulas[0]).toBe("5d10>=8");
+    for (let n = 1; n <= 13; n++) {
+      post(n + "d6");
+      await t.draft("/r " + n + "d6").onSubmitCommand();
+    }
+    expect(t.render().rail.recentDiceCount).toBe(12);
+    expect(t.render().rail.savedDiceFormulas[0]).toBe("13d6");
+    expect(t.render().rail.savedDiceFormulas.filter((item) => item === "2d6")).toHaveLength(1);
+    expect(t.render().rail.savedDiceFormulas).not.toContain("5d10>=8");
+    t.selection.current.userId = "owl";
+    expect(t.render().rail.savedDiceFormulas).not.toContain("13d6");
+    t.selection.current.userId = t.userId;
+    t.snapshot().members[0]!.permissions = [];
+    expect(t.render().rail.recentDiceCount).toBe(0);
+  });
+
   it("recovers plain drafts for this seat without posting and removes them after a confirmed delivery", async () => {
     const memory = deviceStorage();
     const t = table(false, true);
@@ -438,10 +480,12 @@ describe("table chat actions", () => {
 
 function deviceStorage() {
   const memory = new Map<string, string>();
-  vi.stubGlobal("window", { crypto: globalThis.crypto, localStorage: {
+  const localStorage = {
     getItem: (key: string) => memory.get(key) ?? null,
     setItem: (key: string, value: string) => memory.set(key, value),
     removeItem: (key: string) => memory.delete(key),
-  } });
+  };
+  vi.stubGlobal("localStorage", localStorage);
+  vi.stubGlobal("window", { crypto: globalThis.crypto, localStorage });
   return memory;
 }

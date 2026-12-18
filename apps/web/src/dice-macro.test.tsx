@@ -9,7 +9,6 @@ import {
   prepareMacroRoll, readPersonalMacros, repeatableRoll, updatePersonalMacros, type MacroEntry,
 } from "./dice-macro-state.js";
 import { readHotbar, validHotbarFormula } from "./personal-hotbar-state.js";
-import { initialSavedDiceFormulas } from "./startup-state.js";
 import { loadOutbox, storeOutbox } from "./table-outbox-store.js";
 
 const updatedAt = "2026-10-14T12:00:00.000Z";
@@ -92,12 +91,6 @@ describe("macro availability", () => {
     data.set(key, JSON.stringify([null, {}, { ...saved, formula: "@arbitrary.path" }, updated]));
     expect(readPersonalMacros(key)).toEqual([updated]);
     expect(updatePersonalMacros(key, updated)).toEqual([]);
-  });
-
-  it("does not expose legacy GM expressions or bindings via unscoped browser presets", () => {
-    const data = storage();
-    data.set("otte:savedDiceFormulas", JSON.stringify(["2d8+3", " /GMROLL 1d20", "d20+@ask.hidden", "/r /gr d8", "not a roll"]));
-    expect(initialSavedDiceFormulas()).toEqual(["2d8+3"]);
   });
 });
 

@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { validDeckDraft } from "./card-deck-editor.js";
 import { validMacroDraft } from "./dice-macro-state.js";
 import { validTableDraft } from "./rollable-table-editor.js";
-import { plainDraft, storedDiceTray, tableDraftKey, validChatDraft, validDiceTray } from "./table-device.js";
-import { activeTableSeat, localDraftKeyForSeat, seatStorageScope } from "./table-seat.js";
+import { plainDraft, storedDiceTray, tableDraftKey, validChatDraft, validDiceTray, validRecentDice } from "./table-device.js";
+import { activeTableSeat, devicePreferenceKeyForSeat, localDraftKeyForSeat, seatStorageScope } from "./table-seat.js";
 
 const timestamp = "2026-03-09T11:10:10.000Z";
 const member: CampaignMemberInfo = {
@@ -21,6 +21,9 @@ describe("this seat's drafts", () => {
     expect(activeTableSeat({ ...snapshot, membershipScope: undefined }, "c", "p", 7)).toBeUndefined();
     expect(activeTableSeat({ ...snapshot, members: [{ ...member, userId: "q" }] }, "c", "p", 7)).toBeUndefined();
     expect(seatStorageScope(member)).toEqual(["c", "p", "seat", "gm", timestamp]);
+    expect(devicePreferenceKeyForSeat("dice-formulas", member)).toContain("otte:preference:dice-formulas:");
+    expect(devicePreferenceKeyForSeat("dice-formulas", { ...member, active: false })).toBeUndefined();
+    expect(devicePreferenceKeyForSeat("dice-formulas", { ...member, userId: "q" })).toBeUndefined();
     for (const kind of ["chat", "deck", "table", "macro", "dice"] as const) {
       const key = tableDraftKey(kind, member);
       expect(key).toBe(localDraftKeyForSeat(kind, member));
@@ -58,7 +61,11 @@ describe("this seat's drafts", () => {
     for (const formula of ["/w Quill secret", "/gmroll d20", "d6+@level", "@ask.force", "3d0", "1d6+"]) {
       expect(validDiceTray({ ...tray, formula })).toBe(false);
       expect(storedDiceTray({ ...tray, formula })).toEqual({ visibility: "gm_only", formula: "" });
+      expect(validRecentDice(["1d8", formula])).toBe(false);
     }
+    expect(validRecentDice(["2d10>=7", "4dF+1"])).toBe(true);
+    expect(validRecentDice(["4df", "4dF"])).toBe(false);
+    expect(validRecentDice(Array.from({ length: 13 }, (_, index) => index + 1 + "d6"))).toBe(false);
   });
 
   it("allows incomplete editable fields but rejects hands, extra data and unsupported values", () => {

@@ -3,6 +3,44 @@ import { expect, test, type Locator } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expectEmberTable, tableSeat } from "./table-seats.js";
 
+test("recent public dice survive reload on this seat while private rolls and legacy shortcuts stay out", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.addInitScript(() => localStorage.setItem("otte:savedDiceFormulas", JSON.stringify(["8d6+337"])));
+  await tableSeat(page, "player");
+  await selectInspectorPanel(page, "Chat");
+  const choices = page.getByRole("combobox", { name: "Saved dice formula", exact: true });
+  const formula = page.getByRole("textbox", { name: "Dice formula", exact: true });
+  const visibility = page.getByRole("combobox", { name: "Dice roll visibility", exact: true });
+  const submit = page.getByRole("button", { name: "Roll dice", exact: true });
+  const recent = choices.locator('optgroup[label="Recent public rolls on this device"] option');
+  await expect(choices).not.toContainText("8d6+337");
+  await expect(recent).toHaveCount(0);
+  let requests = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/dice/roll")) requests++;
+  });
+  for (const [value, audience] of [["6d10>=8", "public"], ["4dF+6", "public"], ["1d8+501", "gm_only"]] as const) {
+    await visibility.selectOption(audience);
+    await formula.fill(value);
+    const result = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/dice/roll"));
+    await submit.click();
+    const response = await result;
+    expect(response.ok(), await response.text()).toBe(true);
+    if (audience === "public") await expect(recent.first()).toHaveText(value);
+  }
+  await expect(recent).toHaveText(["4dF+6", "6d10>=8"]);
+  await page.reload();
+  await expectEmberTable(page);
+  await selectInspectorPanel(page, "Chat");
+  await expect(recent).toHaveText(["4dF+6", "6d10>=8"]);
+  await expect(choices).not.toContainText("1d8+501");
+  await expect(choices).not.toContainText("8d6+337");
+  await choices.selectOption("6d10>=8");
+  await expect(formula).toHaveValue("6d10>=8");
+  await expect(visibility).toHaveValue("gm_only");
+  expect(requests).toBe(3);
+});
+
 test("a GM recovers local drafts and dice settings without publishing or retaining a whisper", async ({ page }, info) => {
   test.setTimeout(90_000);
   const id = randomUUID().slice(0, 8);
