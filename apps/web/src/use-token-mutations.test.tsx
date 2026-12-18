@@ -42,6 +42,23 @@ function tokenFixture(blankCanvasDemoOpen = false) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("token mutations", () => {
+  it("refuses to overwrite another GM's latest aura or marker list and permits a rebase after movement alone", async () => {
+    const { mutations, token, snapshotRef, setStatus } = tokenFixture();
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValue({ ...token, updatedAt: later });
+    const moved = { ...token, x: 50, updatedAt: later };
+    snapshotRef.current = { ...snapshotRef.current, tokens: [{ ...moved,
+      conditions: [{ id: "leader", name: "Leader" }], auras: [{ id: "guard", name: "Guard", radius: 10 }]
+    }] };
+    await expect(mutations.updateSelectedToken({ conditions: [] })).resolves.toBe(false);
+    await expect(mutations.updateSelectedToken({ auras: [] })).resolves.toBe(false);
+    expect(setStatus).toHaveBeenLastCalledWith(expect.stringContaining("Markers changed"));
+    expect(patch).not.toHaveBeenCalled();
+    snapshotRef.current = { ...snapshotRef.current, tokens: [moved] };
+    await expect(mutations.updateSelectedToken({ auras: [] })).resolves.toBe(true);
+    expect(patch).toHaveBeenCalledExactlyOnceWith("/api/v1/tokens/one", { auras: [], expectedUpdatedAt: later },
+      expect.objectContaining({ signal: expect.any(AbortSignal), idempotencyKey: expect.any(String) }));
+  });
+
   it("keeps other players' targets when adding and clearing demo targets", async () => {
     const { mutations, snapshotRef, refresh } = tokenFixture(true);
     const post = vi.spyOn(api, "apiPost").mockResolvedValue(undefined);

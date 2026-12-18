@@ -1,0 +1,40 @@
+.board-auras {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.board-auras .aura-halo {
+  fill: currentColor;
+  fill-opacity: .045;
+  stroke: var(--color-black);
+  stroke-opacity: .62;
+  stroke-width: 3.5;
+}
+
+.board-auras .aura-edge {
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.8;
+  fill: none;
+}
+
+.board-auras [data-selected] .aura-halo { stroke-width: 5; fill-opacity: .1; }
+.board-auras [data-selected] .aura-edge { stroke-width: 2.8; }
+.board-auras .aura-measure rect { fill: var(--surface-0); stroke: currentColor; stroke-width: 1.5; }
+.board-auras .aura-measure text { fill: var(--paper); font-weight: 700; font-size: var(--type-small); }
+
+@media (prefers-contrast: more) {
+  .board-auras .aura-halo { stroke-opacity: 1; stroke-width: 6; fill: none; }
+  .board-auras .aura-edge { stroke-width: 3; }
+}
+@media (forced-colors: active) {
+  .board-auras .aura-halo { stroke: Canvas; stroke-opacity: 1; fill: none; }
+  .board-auras .aura-edge, .board-auras .aura-measure rect { stroke: CanvasText; }
+  .board-auras .aura-measure rect { fill: Canvas; }
+  .board-auras .aura-measure text { fill: CanvasText; }
+}

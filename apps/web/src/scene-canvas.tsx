@@ -43,6 +43,8 @@ import type { SceneLevelProps } from "./scene-level-client.js";
 import { ForegroundMessages, SceneForegroundLayer } from "./scene-foreground-layer.js";
 import { ScenePinDialog, ScenePinMarkers, type PinSelection, type ScenePinProps } from "./scene-map-pins.js";
 import { BoardToken, type BoardTokenHandlers } from "./board-token.js";
+import { BoardAuras } from "./board-auras.js";
+import { auraLabel, displayAuras } from "./token-auras.js";
 import { safeLightCssColor } from "./light-color.js";
 
 export { lightPolygonClassName, polygonPoints, visionPolygonClassName } from "./board-layers.js";
@@ -613,6 +615,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   );
   const boardTokenById = useMemo(() => new Map(tokens.map((token) => [token.id, token])), [tokens]);
   const orderedActiveLayerTokens = useMemo(() => orderedTokens.filter((token) => activeLayerTokenIds.has(token.id)), [orderedTokens, activeLayerTokenIds]);
+  const auraTokens = useMemo(() => orderedTokens.filter((token) => token.auras?.length), [orderedTokens]);
   const selectedTokenIdSet = useMemo(() => new Set(props.selectedTokenIds), [props.selectedTokenIds]);
   const selectedViewportToken = useMemo(() => tokens.find((token) => token.id === props.selectedTokenId), [tokens, props.selectedTokenId]);
   const [keyboardCursor, setKeyboardCursor] = useState<VisionPoint>(() => ({ x: Math.round(props.scene.width / 2), y: Math.round(props.scene.height / 2) }));
@@ -1171,6 +1174,13 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   function renderedTokenFrame(token: Token): TokenFrame {
     return tokenFrameOverrides[token.id] ?? tokenFrame(token);
+  }
+
+  function displayTokenFrame(token: Token): TokenFrame {
+    if (tokenResize?.tokenId === token.id) return tokenResize.frame;
+    const origin = tokenDrag?.origins[token.id];
+    if (!tokenDrag || !origin) return renderedTokenFrame(token);
+    return { ...tokenFrame(token), x: origin.x + tokenDrag.x - tokenDrag.startX, y: origin.y + tokenDrag.y - tokenDrag.startY };
   }
 
   function tokenPositionFromPointer(token: Token, clientX: number, clientY: number, offsetX: number, offsetY: number): Pick<TokenDragDraft, "x" | "y"> | undefined {
@@ -1999,6 +2009,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       />
       <BoardDifficultTerrainLayer width={props.scene.width} height={props.scene.height} regions={difficultTerrain}
         cell={props.scene.gridSize} originX={props.scene.gridOrigin?.x} originY={props.scene.gridOrigin?.y} />
+      <BoardAuras scene={props.scene} tokens={auraTokens} frame={displayTokenFrame} selectedId={props.selectedTokenId} pixel={drawingPixel} />
       <BoardWallLayer width={props.scene.width} height={props.scene.height} walls={sceneWalls} />
       {(renderedAnnotations.length > 0 || localPings.length > 0) && (
         <svg className="annotation-layer" viewBox={`0 0 ${props.scene.width} ${props.scene.height}`} aria-label="Scene annotations">
@@ -2135,11 +2146,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         );
       })()}
       {orderedTokens.map((token) => {
-        const dragOrigin = tokenDrag?.origins[token.id];
-        const dragPosition = tokenDrag && dragOrigin ? { x: dragOrigin.x + tokenDrag.x - tokenDrag.startX, y: dragOrigin.y + tokenDrag.y - tokenDrag.startY } : undefined;
-        const frameOverride = tokenFrameOverrides[token.id];
-        const resizeFrame = tokenResize?.tokenId === token.id ? tokenResize.frame : undefined;
-        const displayFrame = resizeFrame ?? (dragPosition ? { ...tokenFrame(token), ...dragPosition } : frameOverride ?? tokenFrame(token));
+        const displayFrame = displayTokenFrame(token);
         const visualScale = tokenVisualScaleFor(displayFrame, props.scene.gridSize);
         const visualWidth = displayFrame.width * visualScale;
         const visualHeight = displayFrame.height * visualScale;
@@ -2155,6 +2162,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         const tokenHpRatio = tokenHp && typeof tokenHp.current === "number" && typeof tokenHp.max === "number" && tokenHp.max > 0 ? Math.max(0, Math.min(1, tokenHp.current / tokenHp.max)) : undefined;
         const showTokenVitals = tokenHpRatio !== undefined && (props.canSeeAllVitals || token.ownerUserIds?.includes(props.boardCurrentUserId));
         const tokenConditionEntries = [...(token.conditions ?? []).map((condition) => condition.name), ...(linkedActor ? actorConditionLabels(linkedActor) : [])];
+        const auras = token.auras?.length ? displayAuras(props.scene, token) : undefined;
         const isCurrentTurn = currentTurnTokenIdSet.has(token.id);
         const isNextTurn = !isCurrentTurn && nextTurnTokenIdSet.has(token.id);
         return (
@@ -2170,8 +2178,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
             selected={selected}
             primarySelected={props.selectedTokenId === token.id}
             targeted={Boolean(token.targetedByUserIds?.length)}
-            auraCount={token.auras?.length ?? 0}
-            dragging={Boolean(dragPosition)}
+            auraCount={auras?.length ?? 0}
+            auraDescription={auras?.map((aura) => auraLabel(props.scene, aura)).join(". ")}
+            dragging={Boolean(tokenDrag?.origins[token.id])}
             turnState={isCurrentTurn ? "current" : isNextTurn ? "next" : undefined}
             left={(visualX / props.scene.width) * 100}
             top={(visualY / props.scene.height) * 100}

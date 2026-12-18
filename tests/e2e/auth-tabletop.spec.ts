@@ -1337,6 +1337,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(statusMessage(page, /Valen Ash (used action|action posted).*applied/)).toBeVisible();
   await page.getByRole("button", { name: "Token Valen Ash" }).first().click();
   await openActorDisclosure(selectedActorPanel(page), "Token settings");
+  await page.getByText("Paste marker lists", { exact: true }).click();
   await page.getByRole("textbox", { name: "Token conditions" }).fill("Marked, Blessed");
   await page.getByRole("textbox", { name: "Token conditions" }).blur();
   await expect(statusMessage(page, "Token updated")).toBeVisible();

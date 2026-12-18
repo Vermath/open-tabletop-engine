@@ -102,6 +102,16 @@ describe("board token", () => {
     expect(icons(["Grappled", "Restrained"])).toMatch(/title="Grappled"><svg[^>]+lucide-link.*title="Restrained"><svg[^>]+lucide-lock-keyhole/);
   });
 
+  it("describes measured auras and deduplicates the same map and actor label", () => {
+    const html = render({
+      conditions: JSON.stringify(["Marked", "marked", "Prone"]), auraCount: 1, auraDescription: "Beacon, 15 ft"
+    });
+    expect(html).toMatch(/token-condition-description" id="[^"]+">marked, Prone. Auras. Beacon, 15 ft/i);
+    expect(html.match(/token-condition-chip"/g)).toHaveLength(2);
+    expect(html).toContain('class="token-aura-count" title="Beacon, 15 ft" aria-hidden="true"');
+    expect(html).toContain("lucide-crosshair");
+  });
+
   it("rotates only the artwork", () => {
     const markup = render({ rotation: 45, imageUrl: "blob:art" });
     expect(markup).toContain('<span class="token-visual" style="transform:rotate(45deg)" aria-hidden="true">');

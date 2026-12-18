@@ -17,8 +17,8 @@ import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween } from "./t
 import { CalculationExplanationPanel } from "./calculation-explanation-panel.js";
 import { LazyDndInventoryCommercePanel } from "./deferred-panels.js";
 import { tokenCenter, tokenCoordinatesFromCenter, tokenLayer, tokenLayerLabel, tokenLayers } from "./scene-canvas.js";
-import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConcentrationLabel, actorConditionLabels, actorCoreStatistics, actorRageStatus, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, formatActorConditions, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, parseActorConditions, quickActorConditionIds, tokenBrightVisionPatch, tokenDimVisionPatch, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type ActorCoreStatistics, type ActorSheetQuickRoll, type RulesCompendiumEntry, type TokenVisionPatch } from "./actor-sheet-data.js";
-import { clampNumber, formatGp, formatNumber, numericValue, slugId, titleCaseLabel } from "./sheet-format.js";
+import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConcentrationLabel, actorConditionLabels, actorCoreStatistics, actorRageStatus, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, formatActorConditions, isPointInsidePoints, isPurchasableCompendiumEntry, itemDisplayLabel, parseActorConditions, tokenBrightVisionPatch, tokenDimVisionPatch, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type ActorCoreStatistics, type ActorSheetQuickRoll, type RulesCompendiumEntry, type TokenVisionPatch } from "./actor-sheet-data.js";
+import { clampNumber, formatGp, formatNumber, numericValue, titleCaseLabel } from "./sheet-format.js";
 import { formatTokenSenses, parseTokenSenses } from "./actor-sheet-data.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { clampFloatingPanel, useMovablePanel } from "./movable-panel.js";
@@ -30,6 +30,9 @@ import { WeaponMasteryControls, emptyWeaponMasteryDraft, weaponMasterySelectionF
 import { actorActionPreviewRequiresInput } from "./actor-action-review.js";
 import { actionPreviewContinuationMetadata, actionPreviewContinuationSelection, actionPreviewContinuationTickets, actorActionDraftForScope, actorActionDraftScopeKey, actorActionTargetLabel, actionPreviewForFingerprint, actionPreviewIsReady, actionPreviewStatusMessage, createActionPreviewFingerprint, initialActorActionDraft, initialActionPreviewState, reduceActionPreviewState, scopedActorActionTargetIds, type ActionPreviewContinuationTicket } from "./action-preview-state.js";
 import { ActionPreviewCommitButton, ActionPreviewUseButton } from "./action-preview-binding.js";
+import { TokenStatusEditor } from "./token-status-editor.js";
+import { lampAccess, type TokenLampProps } from "./token-lamp-access.js";
+import { ActorConditionPicker } from "./actor-condition-picker.js";
 import { ActorPlacementTray } from "./actor-placement-tray.js";
 import { combatTurnCombatant } from "./combat-panel.js";
 import { DeclarativeActorSheet } from "./declarative-actor-sheet.js";
@@ -101,34 +104,6 @@ function initialActorSheetPanelPosition() {
     x: clampFloatingPanel(window.innerWidth - floatingPanelInspectorAllowance() - width - 24, window.innerWidth - 48),
     y: clampFloatingPanel(64, window.innerHeight - 48)
   };
-}
-
-function parseTokenConditions(value: string): NonNullable<Token["conditions"]> {
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .map((name) => ({ id: slugId(name), name }));
-}
-
-function formatTokenConditions(token?: Token): string {
-  return token?.conditions?.map((condition) => condition.name).join(", ") ?? "";
-}
-
-function parseTokenAuras(value: string): NonNullable<Token["auras"]> {
-  return value
-    .split(";")
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .map((item) => {
-      const [name = "", radius = "0", color] = item.split(":").map((part) => part.trim());
-      return { id: slugId(name), name, radius: Math.max(0, Math.round(Number(radius) || 0)), ...(color ? { color } : {}) };
-    })
-    .filter((aura) => aura.id && aura.name);
-}
-
-function formatTokenAuras(token?: Token): string {
-  return token?.auras?.map((aura) => `${aura.name}:${aura.radius}${aura.color ? `:${aura.color}` : ""}`).join("; ") ?? "";
 }
 
 function signedModifier(modifier: number): string {
@@ -309,7 +284,7 @@ export function actorActionPreviewRevisions(
   };
 }
 
-export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken(patch: Partial<Token>): void; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
+export function ActorPanel(inputProps: TokenLampProps & { campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken(patch: Partial<Token>): void; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
   const props = inputProps.token && inputProps.token.actorId !== inputProps.actor?.id
     ? { ...inputProps, actor: undefined }
     : inputProps;
@@ -676,6 +651,8 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
             <span>Token State</span>
             <strong>{[tokenLayerLabel(tokenLayer(props.token)), ...(props.token.conditions?.map((condition) => condition.name) ?? []), ...(props.token.auras?.map((aura) => `${aura.name} ${aura.radius}`) ?? []), ...(props.token.ownerUserIds?.length ? [`Owners ${props.token.ownerUserIds.length}`] : []), ...(props.token.targetedByUserIds?.length ? [`Targeted ${props.token.targetedByUserIds.length}`] : [])].join(", ") || "Ready"}</strong>
           </div>
+          <TokenStatusEditor key={props.token.id} scene={props.scene} token={props.token} tokens={sceneTargetTokens}
+            currentUserId={props.currentUserId} canEdit={props.canUpdateToken} update={props.updateToken} target={props.targetTokens} />
           <div className="inspector-grid" key={`${props.token.id}-${props.token.x}-${props.token.y}-${props.token.width}-${props.token.height}-${props.token.imageAssetId ?? "marker"}`}>
             <label>
               <span>Name</span>
@@ -919,17 +896,15 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
             </div>
           </section>
           <label className="sheet-row">
-            <span>Conditions</span>
-            <input aria-label="Token conditions" defaultValue={formatTokenConditions(props.token)} disabled={!props.canUpdateToken} onBlur={(event) => props.updateToken({ conditions: parseTokenConditions(event.currentTarget.value) })} />
-          </label>
-          <label className="sheet-row">
-            <span>Auras</span>
-            <input aria-label="Token auras" defaultValue={formatTokenAuras(props.token)} disabled={!props.canUpdateToken} onBlur={(event) => props.updateToken({ auras: parseTokenAuras(event.currentTarget.value) })} />
-          </label>
-          <label className="sheet-row">
             <span>Notes</span>
             <textarea aria-label="Token notes" defaultValue={props.token.notes ?? ""} disabled={!props.canUpdateToken} onBlur={(event) => props.updateToken({ notes: event.currentTarget.value })} />
           </label>
+          {lampAccess(props, props.token, props.currentUserId, props.actors) && <div className="sheet-row">
+            <span>Carried light</span>
+            <button className="ghost-button" aria-haspopup="dialog" type="button" onClick={() => props.onOpenLamp?.(props.token!)}>
+              {props.token.lamp ? props.token.lamp.lit ? "On · Adjust" : "Off · Adjust" : "Attach light"}
+            </button>
+          </div>}
           <div className="sheet-row">
             <label htmlFor="token-vision-enabled">Token vision</label>
             <input id="token-vision-enabled" type="checkbox" checked={props.token.visionEnabled} disabled={!props.canUpdateToken} onChange={(event) => { void props.updateTokenVision({ visionEnabled: event.target.checked }); }} />
@@ -1100,7 +1075,6 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
   const rollActions = actionOptions.filter((action) => actorActionDiceFormula(action));
   const featureActions = actionOptions.filter((action) => !actorActionDiceFormula(action));
   const activeConditionIds = parseActorConditions(formatActorConditions(props.actor));
-  const conditionChipIds = [...new Set([...quickActorConditionIds, ...activeConditionIds])];
   const toggleCondition = (conditionId: string) => {
     const applying = !activeConditionIds.includes(conditionId);
     props.toggleActorCondition(props.actor!, conditionId, applying && conditionOverrideReason.trim()
@@ -1352,20 +1326,8 @@ export function ActorPanel(inputProps: { campaignId: string; actor?: Actor; toke
               <section id={typedDamageSectionId} tabIndex={-1} aria-label="Reviewed typed damage"><TypedDamageCard campaignId={props.campaignId} actor={props.actor} actors={props.actors} canApply={props.canUpdateActor} onApplied={props.onTypedDamageApplied} /></section>
             </details>
           )}
-          <div className="condition-quick-chips" role="group" aria-label="Toggle common conditions">
-            {conditionChipIds.map((conditionId) => (
-              <button
-                className={activeConditionIds.includes(conditionId) ? "condition-chip active" : "condition-chip"}
-                key={`condition-chip-${conditionId}`}
-                type="button"
-                aria-pressed={activeConditionIds.includes(conditionId)}
-                disabled={!props.canUpdateActor}
-                onClick={() => toggleCondition(conditionId)}
-              >
-                {titleCaseLabel(conditionId)}
-              </button>
-            ))}
-          </div>
+          <ActorConditionPicker entries={props.compendiumEntries} active={activeConditionIds}
+            canUpdate={props.canUpdateActor} toggle={toggleCondition} />
           <details className="actor-maintenance-disclosure actor-condition-editor">
             <summary>Custom conditions &amp; rulings{conditionOverrideReason.trim() && <span className="actor-override-active">Override active</span>}</summary>
             <div className="actor-maintenance-body">
@@ -1873,6 +1835,7 @@ const MemoizedActorPanel = memoWithEventProps(ActorPanel, [
   "onSpellPreparationApplied", "updateToken", "onUploadTokenImage", "targetToken", "targetTokens",
   "deleteToken", "deleteActor", "updateTokenVision", "useActorAction", "onImportCompendiumEntry",
   "onPurchaseCompendiumEntry", "onPlaceActor",
+  "onOpenLamp", "onSwitchLamp",
 ]);
 
 export function LiveActorPanel(props: ComponentProps<typeof ActorPanel>) {

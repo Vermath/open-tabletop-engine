@@ -1504,15 +1504,6 @@ a[href]:focus-visible,
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--red) 42%, transparent), 0 8px 18px color-mix(in srgb, var(--color-black) 42%, transparent);
 }
 
-.token.has-aura::before {
-  content: "";
-  position: absolute;
-  inset: -42%;
-  border: 2px dashed color-mix(in srgb, var(--turn-next) 65%, transparent);
-  border-radius: 50%;
-  pointer-events: none;
-}
-
 .token.has-image {
   background: var(--surface-1);
 }

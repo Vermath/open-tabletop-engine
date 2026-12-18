@@ -24,7 +24,9 @@ export function useActorCompendium(options: ActorCompendiumOptions) {
     campaignId, selectedActor, blankCanvasDemoOpen, tab, realtimeSelectionRef,
     runWorkspaceBoundAction, refresh, reconcileStaleWriteConflict, setStatus
   } = options;
-  const [compendiumEntries, setCompendiumEntries] = useState<RulesCompendiumEntry[]>([]);
+  const scope = JSON.stringify([campaignId, realtimeSelectionRef.current.userId, selectedActor?.systemId]);
+  const [catalog, setCatalog] = useState<{ scope: string; entries: RulesCompendiumEntry[] }>();
+  const compendiumEntries = catalog?.scope === scope ? catalog.entries : [];
   const [compendiumSearch, setCompendiumSearch] = useState("");
   const [compendiumStatus, setCompendiumStatus] = useState("No compendium entry imported this session");
 
@@ -33,7 +35,7 @@ export function useActorCompendium(options: ActorCompendiumOptions) {
     let cancelled = false;
     apiGet<{ entries: RulesCompendiumEntry[] }>(`/api/v1/campaigns/${campaignId}/systems/${selectedActor.systemId}/compendium`)
       .then((result) => {
-        if (!cancelled) setCompendiumEntries(result.entries);
+        if (!cancelled) setCatalog({ scope, entries: result.entries });
       })
       .catch((error) => {
         if (!cancelled) setCompendiumStatus(`Compendium unavailable: ${errorMessage(error)}`);
@@ -41,7 +43,7 @@ export function useActorCompendium(options: ActorCompendiumOptions) {
     return () => {
       cancelled = true;
     };
-  }, [blankCanvasDemoOpen, campaignId, selectedActor?.id, selectedActor?.systemId, tab]);
+  }, [blankCanvasDemoOpen, scope, campaignId, selectedActor?.id, selectedActor?.systemId, tab]);
 
   async function importCompendiumEntry(entry: RulesCompendiumEntry) {
     if (!selectedActor) return;
@@ -93,6 +95,6 @@ export function useActorCompendium(options: ActorCompendiumOptions) {
 
   return {
     compendiumEntries, compendiumSearch, setCompendiumSearch, compendiumStatus,
-    importCompendiumEntry, purchaseCompendiumEntry, clearCompendiumEntries: () => setCompendiumEntries([])
+    importCompendiumEntry, purchaseCompendiumEntry, clearCompendiumEntries: () => setCatalog(undefined)
   };
 }

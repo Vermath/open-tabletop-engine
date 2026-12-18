@@ -1,16 +1,11 @@
 import type { Token, TokenLayer } from "@open-tabletop/core";
-import { Ban, Bed, Droplet, EarOff, EyeOff, Footprints, Ghost, HeartOff, Link, LockKeyhole, Moon, Skull, Snowflake, Sparkles, Unlink, Zap, ZapOff } from "lucide-react";
+import { LockKeyhole } from "lucide-react";
+import { conditionIcons } from "./status-icons.js";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { memo, useId } from "react";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { formatNumber } from "./sheet-format.js";
 import "./board-token.css";
-
-const conditionIcons = new Map(Object.entries({
-  blinded: EyeOff, charmed: Sparkles, deafened: EarOff, exhaustion: Moon, frightened: Ghost,
-  grappled: Link, incapacitated: Ban, invisible: Unlink, paralyzed: ZapOff, petrified: Snowflake,
-  poisoned: Droplet, prone: Footprints, restrained: LockKeyhole, stunned: Zap, unconscious: Bed, dead: Skull, dying: HeartOff,
-}));
 
 const tokenTints = ["var(--brass)", "var(--green)", "var(--teal)", "var(--red)", "var(--arcane)"] as const;
 
@@ -57,6 +52,7 @@ export interface BoardTokenProps {
   primarySelected: boolean;
   targeted: boolean;
   auraCount: number;
+  auraDescription?: string;
   dragging: boolean;
   turnState: "current" | "next" | undefined;
   /** Position and size as percentages of the scene. */
@@ -89,9 +85,11 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
   const isNextTurn = props.turnState === "next";
   const turnStateLabel = isCurrentTurn ? "current turn" : isNextTurn ? "up next" : undefined;
   const tokenHpTone = hpRatio === undefined ? "" : hpRatio <= 0.25 ? "danger" : hpRatio <= 0.5 ? "warning" : "healthy";
-  const conditionEntries = JSON.parse(props.conditions) as string[];
+  const rawConditions = (JSON.parse(props.conditions) as unknown[]).filter((entry): entry is string => typeof entry === "string" && entry.length > 0);
+  const conditionEntries = rawConditions.length > 1
+    ? [...new Map(rawConditions.map((label) => [label.toLowerCase(), label])).values()] : rawConditions;
   const descriptionId = useId();
-  const conditionDescription = conditionEntries.length ? descriptionId : undefined;
+  const conditionDescription = conditionEntries.length || props.auraDescription ? descriptionId : undefined;
   return (
     <button
       className={`token layer-${props.layer} ${props.activeLayer ? "active-layer" : "inactive-layer"} ${props.disposition} ${props.imageUrl ? "has-image" : ""} ${props.selected ? "selected" : ""} ${props.primarySelected ? "primary-selected" : ""} ${props.targeted ? "targeted" : ""} ${props.auraCount ? "has-aura" : ""} ${props.dragging ? "dragging" : ""} ${isCurrentTurn ? "turn-current" : ""} ${isNextTurn ? "turn-next" : ""} ${hpRatio !== undefined && hpRatio <= 0 ? "down" : hpRatio !== undefined && hpRatio <= 0.5 ? "bloodied" : ""}`}
@@ -148,8 +146,10 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
           {conditionEntries.length > 3 && <small className="token-condition-chip overflow">+{conditionEntries.length - 3}</small>}
         </span>
       ) : null}
-      {conditionDescription && <span className="token-condition-description" id={conditionDescription}>{conditionEntries.join(", ")}</span>}
-      {props.auraCount ? <small className="token-aura-count">{props.auraCount}</small> : null}
+      {conditionDescription && <span className="token-condition-description" id={conditionDescription}>
+        {[conditionEntries.join(", "), props.auraDescription && "Auras. " + props.auraDescription].filter(Boolean).join(". ")}
+      </span>}
+      {props.auraCount ? <small className="token-aura-count" title={props.auraDescription} aria-hidden={props.auraDescription ? true : undefined}>{props.auraCount}</small> : null}
       {props.resizeHandles && (
         <>
           <span className="token-selection-frame" aria-hidden="true" />
