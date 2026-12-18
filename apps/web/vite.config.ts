@@ -361,6 +361,8 @@ export default defineConfig({
   // Desktop can serve the same bundle under a relay mount. Only the HTML
   // entry needs rebasing when fonts and lazy chunks resolve beside their importer.
   experimental: {
+    // Optional single-pass development graph for multi-seat testing on slow links.
+    bundledDev: process.env.OTTE_BUNDLED_DEV === "true",
     renderBuiltUrl: (_filename, { hostType }) => ({ relative: hostType !== "html" })
   },
   define: {
