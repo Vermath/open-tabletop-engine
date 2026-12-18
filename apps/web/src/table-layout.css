@@ -1,3 +1,24 @@
+.table-skip-link {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--accent-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface-0);
+  box-shadow: var(--shadow-1);
+  color: var(--paper);
+  font-size: var(--type-control);
+  font-weight: 650;
+}
+.table-skip-link:not(:focus) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
 .rail:not(:has(.ai-agent-toggle, .rail-utility, .desktop-host-panel)) .rail-utilities-heading { display: none; }
 .rail .brand-block { gap: 4px; justify-content: space-between; }
 .rail .brand { font-size: var(--type-title); }

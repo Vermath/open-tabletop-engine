@@ -10,6 +10,7 @@ import { EmptyState } from "./workspace-states.js";
 import type { CardDeck, ChatMessage, DiceRoll, RollableTable } from "@open-tabletop/core";
 import { Check, ChevronDown, Dices, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Sigma, Trash2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { TableSkipLink } from "./table-skip-link.js";
 import { verifyDiceRoll, type DiceRollVerification, type Snapshot } from "./api.js";
 import { ActionMenu } from "./action-menu.js";
 import { memoWithEventProps } from "./memo-with-event-props.js";
@@ -104,6 +105,7 @@ export const MemoizedChatRail = memoWithEventProps(ChatRail, [
 ]);
 
 function CampaignChatRail(props: ChatRailProps) {
+  const messageInputId = useId();
   const streamRef = useRef<HTMLDivElement>(null);
   const previousMessagesRef = useRef(props.messages);
   const compact = useMedia(shortLandscape);
@@ -193,6 +195,7 @@ function CampaignChatRail(props: ChatRailProps) {
   return (
     <section className="chat-rail" aria-label="Chat" data-compact={props.docked || trayHidden || undefined}
       data-short-rail={shortRail || props.docked || undefined}>
+      {props.canWrite !== false && <TableSkipLink targetId={messageInputId}>Skip to chat message</TableSkipLink>}
       <div className="chat-presence-summary" aria-label="Campaign chat status">
         {props.localDemo ? <span>Local demo</span> : <>
           <span><span className={`presence-dot presence-${props.connectionState}`} aria-hidden="true" /> {props.connectionState === "connected" ? "Connected" : props.connectionState === "syncing" ? "Syncing table" : props.connectionState === "reconnecting" || props.connectionState === "connecting" ? "Reconnecting table" : "Table offline"}</span>
@@ -347,6 +350,7 @@ function CampaignChatRail(props: ChatRailProps) {
         </button>
       )}
       <ChatComposer command={props.command} setCommand={props.setCommand} replyTarget={props.replyTarget && visibleMessage(props.replyTarget) ? props.replyTarget : undefined}
+        inputId={messageInputId}
         chatDraftStatus={props.chatDraftStatus} commandAudience={props.commandAudience}
         inlinePreview={props.canRollDice && props.canWrite !== false ? props.inlinePreview : undefined}
         replyAudience={props.replyAudience} memberNames={memberNames} currentUserId={props.currentUserId}
@@ -568,6 +572,7 @@ export function diceVerificationReasonLabel(reason: DiceRollVerification["reason
 
 
 type ComposerProps = Pick<ChatRailProps, "command" | "chatDraftStatus" | "commandAudience" | "setCommand" | "replyTarget" | "replyAudience" | "inlinePreview" | "currentUserId" | "onSubmitCommand" | "onClearReply"> & {
+  inputId?: string;
   memberNames: ReadonlyMap<string, string>;
 };
 
@@ -627,6 +632,7 @@ export function ChatComposer(props: ComposerProps) {
       <div className="chat-composer-row">
         <MessageSquare size={16} />
         <textarea
+          id={props.inputId}
           aria-label="Chat message"
           aria-describedby={hint || undefined}
           value={props.command}

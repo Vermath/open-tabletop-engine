@@ -78,6 +78,7 @@ import { usePlayerPresentation } from "./presentation.js";
 import { settleWorkspaceLoreLoad } from "./workspace-lore-load.js";
 import { type WorkspaceBoundRequest } from "./workspace-bound-action.js";
 import { sceneSelectionDestination } from "./scene-tabs.js";
+import { TableSkipLink } from "./table-skip-link.js";
 import { inspectorPanelNames, useWorkspacePanelVisibility, WorkspaceCampaignSwitcher, WorkspaceHeading, WorkspaceInspectorTabs, WorkspaceSceneTabs, WorkspaceViewControls, type InspectorTab } from "./workspace-navigation.js";
 import { useWorkspaceHistory } from "./use-workspace-history.js";
 import { placeMissingPartyTokens, ScenePartyPlacementControl } from "./scene-party-placement.js";
@@ -3350,6 +3351,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const sceneWorkspaceHidden = showTableWorkspace && ((contentWorkspace && !prepScenePreview) || shortPhone || phonePanel) && inspectorVisible;
   const showSceneTabs = workspaceMode !== "manage" && !sceneWorkspaceHidden && !(playingVault && accessibleScenes.length === 1);
   const showScenePrepControls = workspaceMode === "prep" && !sceneWorkspaceHidden;
+  const canJumpToMap = showTableWorkspace && !sceneWorkspaceHidden && Boolean(selectedScene);
+  const inspectorTabId = "inspector-tab-" + tab;
   const prepOnMap = workspaceMode === "prep" && !sceneWorkspaceHidden && selectedScene;
   const workspaceEyebrow = workspaceMode === "ai" ? "AI Studio" : workspaceMode === "manage" ? manageWorkspaceEyebrow
     : workspaceMode === "prep" ? ["Prep", prepOnMap ? inspectorVisible && inspectorPanelNames[tab] : selectedScene?.name].filter(Boolean).join(" · ") : campaignSystemName;
@@ -3474,6 +3477,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       className="global-action-failure"
     />
     <main className="shell" aria-label="OpenTabletop workspace" aria-busy={realtimeUiState === "syncing"} inert={realtimeUiState === "syncing" ? true : undefined} data-table-focus={tableFocusMode ? "true" : undefined}>
+      {showTableWorkspace && inspectorVisible && <TableSkipLink targetId={inspectorTabId}>Skip to inspector</TableSkipLink>}
+      {canJumpToMap && <TableSkipLink targetId="table-battle-map">Skip to map</TableSkipLink>}
       <aside className={`rail rail-${workspaceMode}${workspaceMode === "manage" ? "" : " rail-play"}`}>
         <div className="brand-block">
           <div>
@@ -3868,6 +3873,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             <Toolbar key={`${workspaceMode}-${tab}`} onSelectTool={selectCanvasTool} onCreateToken={async () => { await createToken(); }} onStartCombat={openCombatSetup} onRevealFog={revealFog} onHideFog={hideFog} onRevealFogPolygon={revealFogPolygon} onToggleFogBrush={toggleFogBrush} onToggleAnnotationTool={toggleAnnotationTool} onDeleteLatestAnnotation={deleteLatestAnnotation} onUndoScene={undoSceneEdit} onUndoFog={undoFog} onShowFogHistory={showFogHistory} onMapMemory={openMapMemory} onSampleVisionPoint={sampleVisionPoint} onFogPresets={openFogPresets} onCyclePlayerVisionPreview={playerPreview.show} onEditGeometry={geometry.open} onActionError={(error) => reportError(error)} canCreateToken={hasPermission("token.create")} canManageCombat={hasPermission("combat.manage")} canRevealFog={hasPermission("token.reveal")} canPreviewPlayerVision={Boolean(selectedScene && canPreviewPlayer && playerPreview.players.length > 0)} playerVisionPreviewLabel={playerPreview.open ? playerPreview.playerName : undefined} activeFogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} activeAnnotationTool={annotationTool} canUpdateScene={hasPermission("scene.update")} canAnnotate={hasPermission("scene.read")} canSketch={canSketch} />
             <div className="map-play-surface">
               {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
+              {canJumpToMap && inspectorVisible && <TableSkipLink targetId={inspectorTabId}>Back to inspector</TableSkipLink>}
               {selectedScene ? <LiveSceneCanvas
                 {...lampTools.props} boardOverlay={adventure?.overlay} boardFrame={adventure?.frame}
                 showGeometry={geometry.shown}
@@ -3988,6 +3994,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
           {inspectorVisible && <InspectorResizeHandle inspectorId="workspace-inspector" onResize={inspectorWidth.setWidth} />}
           <aside id="workspace-inspector" className="inspector" aria-label="Inspector" hidden={!inspectorVisible} {...liveLayout.inspectorProps}>
+            {canJumpToMap && inspectorVisible && <TableSkipLink targetId="table-battle-map">Back to map</TableSkipLink>}
             <WorkspaceInspectorTabs inspectorTabs={liveLayout.docked ? inspectorTabs.filter((item) => item !== "chat") : inspectorTabs} tab={tab} chatUnreadCount={chatUnreadCount} onSelectTab={selectInspectorTab} />
             <InspectorPanelContent key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} tab={tab}>
             <DeferredPanel label={`${tab} panel`}>

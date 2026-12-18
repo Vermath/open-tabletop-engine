@@ -1353,6 +1353,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{keyboardStatus}</span>
       <div
         ref={boardRef}
+        id={props.readOnly ? undefined : "table-battle-map"}
         data-agent-board-root={props.readOnly ? undefined : "true"}
         data-scene-id={props.scene.id}
         data-map-renderer={mapRenderer}
