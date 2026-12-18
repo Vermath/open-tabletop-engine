@@ -1,6 +1,37 @@
 import { expect, test } from "@playwright/test";
 import { expectEmberTable, tableSeat, watchForSentText } from "./table-seats.js";
 
+test("waiting for the character sheet keeps lower controls below the ability rows", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/systems/dnd-5e-srd/actors/act_valen/sheet", async (route) => {
+    await pending;
+    await route.continue();
+  });
+  try {
+    await tableSeat(page, "player");
+    await page.getByRole("button", { name: "Sheet · full screen" }).click();
+    const stats = page.getByRole("region", { name: "Actor stats sheet" });
+    await expect(stats.getByText("Loading core statistics...")).toBeVisible();
+    const check = stats.getByRole("button", { name: /^Roll Strength check/ });
+    await expect(check).toHaveCount(0);
+    const exportControl = stats.getByText("Export character", { exact: true });
+    await expect(exportControl).toBeVisible();
+    const position = () => exportControl.evaluate((row) => row.getBoundingClientRect().top
+      - row.closest("section")!.getBoundingClientRect().top);
+    const before = await position();
+    release();
+    await expect(check).toBeEnabled();
+    const after = await position();
+    // A delayed answer must not replace an on-screen export with a roll.
+    expect(Math.abs(after - before), JSON.stringify({ before, after })).toBeLessThan(44);
+    await expect(stats.getByText("Loading core statistics...")).toHaveCount(0);
+  } finally {
+    release();
+  }
+});
+
 test("a phone returns to the character's sheet tab and inventory filter without saving searches or actions", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const marker = "Unsent inventory search";
