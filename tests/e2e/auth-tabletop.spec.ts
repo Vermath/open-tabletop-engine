@@ -1,4 +1,4 @@
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, sceneTab } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
@@ -392,12 +392,6 @@ async function commitCombatantDraft(page: Page, input: Locator, value: string) {
 
 function statusMessage(page: Page, text: string | RegExp) {
   return page.getByRole("status").filter({ hasText: text }).first();
-}
-
-function sceneTab(page: Page, sceneName: string) {
-  return page.locator(".scene-tabs button.scene-tab").filter({
-    has: page.getByText(sceneName, { exact: true })
-  });
 }
 
 async function startCombatFromPanel(panel: Locator, options: { currentTurnTokenName?: string } = {}) {
