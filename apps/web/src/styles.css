@@ -4133,7 +4133,7 @@ input {
   overflow: auto;
 }
 
-@media (max-width: 900px) and (min-width: 641px) {
+@media (max-width: 1040px) and (min-width: 641px) {
   .rail-play + .workspace {
     flex: 0 1 calc(100svh - 64px);
     max-height: calc(100svh - 64px);
@@ -10268,7 +10268,7 @@ a:focus-visible {
   width: 100%;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1040px) {
   .rail-utilities-heading {
     display: none;
   }
@@ -15997,6 +15997,12 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
   .table-grid[data-content-workspace="true"]:not([data-scene-preview="true"]) .handout-navigation .lore-filter-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
+@media (min-width: 901px) and (max-width: 1040px) {
+  /* This width still uses the bottom navigation and a full-height board. */
+  .shell .rail-play { max-height: calc(64px + env(safe-area-inset-bottom, 0px)); padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .table-area > .toolbar { right: auto; bottom: auto; }
+}
+
 @media (min-width: 901px) {
   .shell { grid-template-columns: 220px minmax(0, 1fr); }
   .rail-admin:has(> .manage-category-list) { left: 220px; grid-template-columns: 180px minmax(0, 1fr); }
@@ -16103,7 +16109,7 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
 
 /* On compact screens the campaign menu has its own row; it must not compete
    with the workspace and utility controls for their touch targets. */
-@media (max-width: 900px) {
+@media (max-width: 1040px) {
   .rail:has(> .campaign-switcher) { display: flex; flex-wrap: wrap; align-content: start; align-items: center; gap: 4px 6px; min-height: calc(108px + env(safe-area-inset-bottom, 0px)); max-height: calc(108px + env(safe-area-inset-bottom, 0px)); padding: 6px 8px calc(10px + env(safe-area-inset-bottom, 0px)); overflow: visible; }
   .rail:has(> .campaign-switcher) + .workspace { flex: 0 1 calc(100svh - 108px - env(safe-area-inset-bottom, 0px)); max-height: calc(100svh - 108px - env(safe-area-inset-bottom, 0px)); }
   .rail:has(> .campaign-switcher) > .rail-utility,

@@ -24,8 +24,28 @@
 .vault-guide .ghost-button { display: grid; justify-items: start; gap: 4px; background: var(--surface-2); }
 .vault-guide .ghost-button:hover { border-color: var(--accent-strong); }
 .vault-guide small { display: flex; align-items: center; gap: 6px; color: var(--accent-strong); font-size: var(--type-small); }
-.vault-guide .icon-button { flex: none; }
-.vault-guide[data-collapsed="true"] { padding-block: 3px; }
+.vault-guide .vault-guide-toggle {
+  flex: none;
+  justify-items: center;
+  gap: 2px;
+  padding: 5px 8px;
+  font-size: var(--type-small);
+  min-height: 44px;
+  color: var(--muted);
+  background: transparent;
+}
+.vault-guide .vault-hero { grid-template-columns: auto 1fr; column-gap: 10px; }
+.vault-guide .vault-hero img {
+  grid-row: span 2;
+  align-self: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--accent-strong);
+}
+.vault-guide[data-collapsed="true"] .vault-guide-toggle { display: flex; padding-block: 3px; }
+
+.vault-guide[data-collapsed="true"] { padding-block: 0; }
 
 @media (min-width: 901px) {
   .table-area:has(.vault-guide) > .map-layer-dock[data-collapsed="true"] { bottom: calc(var(--guide-height) + 14px); }
@@ -39,24 +59,84 @@
   .vault-guide .vault-guide-actions button { padding: 6px 8px; justify-content: center; gap: 2px; }
   .vault-guide-message { gap: 3px; font-size: var(--type-small); }
   .vault-guide-message strong { font-size: var(--type-title); }
-  .vault-guide .icon-button { width: 40px; height: 44px; }
 }
 @media (max-width: 900px) {
-  /* Folding the guide restores the full editor, leaving the reopen action clear. */
-  .table-area:has(.vault-guide[data-collapsed="false"]) > :is(.toolbar, .map-layer-dock[data-collapsed="true"]),
-  .map-play-surface:has(> .vault-guide[data-collapsed="false"]) > .scene-canvas-tools { visibility: hidden; }
+  .workspace:has(.vault-guide[data-collapsed="false"]) > .topbar .quick-create-toggle { display: none; }
+  .workspace:has(.vault-guide[data-collapsed="false"]) > .topbar:not(:has(.scene-tabs, .quick-create-form:not([hidden]))) {
+    grid-template-areas: "title actions";
+  }
   .table-area:has(.vault-guide[data-collapsed="true"]) > .toolbar { bottom: calc(var(--guide-height) + 12px); }
   .map-play-surface:has(> .vault-guide[data-collapsed="true"]) > .scene-canvas-tools { bottom: calc(var(--guide-height) + 72px); }
   .table-area:has(.vault-guide) { padding: 6px; }
   .map-play-surface:has(> .vault-guide) > .scene-viewport { padding: 2px; }
-  .vault-guide[data-collapsed="true"] { padding-block: 0; }
 }
 @media (max-width: 520px) {
   .vault-guide .vault-guide-eyebrow { font-size: var(--type-label); gap: 4px; }
   .vault-guide-message span { overflow-wrap: anywhere; }
-  .vault-guide .vault-guide-actions button { font-size: var(--type-small); }
+  .vault-guide .vault-guide-actions button { padding-inline: 6px; font-size: var(--type-small); }
+  .vault-guide .vault-guide-actions .vault-hero { column-gap: 6px; }
+  .vault-guide .vault-hero img { width: 28px; height: 28px; }
+  .vault-guide .vault-guide-toggle { padding-inline: 4px; }
+  .vault-guide small { gap: 3px; }
 }
 @media (max-height: 490px) {
   .table-area:has(.vault-guide) { --guide-height: 104px; }
   .vault-guide { align-items: start; }
+}
+
+@media (max-width: 365px) {
+  .vault-guide { padding-inline: 6px; }
+  .vault-guide-actions { gap: 5px; }
+  .vault-guide .vault-hero small svg { display: none; }
+  .vault-guide .vault-guide-actions .vault-hero { column-gap: 4px; }
+}
+
+/* Keep editing controls and grab handles one press away. */
+.table-area:has(.vault-guide[data-collapsed="false"]) > :is(.toolbar, .map-layer-dock[data-collapsed="true"]),
+.map-play-surface:has(> .vault-guide[data-collapsed="false"]) :is(.scene-canvas-tools, .token-resize-corner, .token-selection-frame),
+.map-play-surface:has(> .vault-guide[data-collapsed="true"]) .vault-objective { visibility: hidden; }
+.map-play-surface:has(> .vault-guide[data-collapsed="false"]) .scene-board .token:not(:is(:hover, :focus-visible)) .token-nameplate { opacity: 0; }
+.vault-objective { position: absolute; inset: 0; pointer-events: none; z-index: 4; color: var(--accent-strong); }
+.vault-objective[data-goal="recovered"] { color: var(--teal); }
+.vault-objective[data-goal="sealed"] { color: var(--red); }
+.vault-objective svg { filter: drop-shadow(0 1px 2px var(--ink)); }
+.vault-objective span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  border: 1px solid currentColor;
+  background: var(--surface-1);
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 25%, transparent), 0 0 28px currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion="true"]) .vault-objective span {
+    animation: vault-mark var(--motion-slow) ease-out;
+  }
+}
+@keyframes vault-mark { from { opacity: 0; scale: 1.25; } }
+@media (max-width: 520px) {
+  .vault-objective span { width: 24px; height: 24px; }
+  .vault-objective span svg { width: 14px; }
+}
+/* At overview scale, enlarge the thumb and hit area about their true centre.
+   Unfolding map tools restores the exact footprint for sizing and editing. */
+@container board-piece (width < 24px) {
+  .map-play-surface:has(> .vault-guide[data-collapsed="false"]) .token.has-image .token-visual {
+    inset: 50% auto auto 50%;
+    translate: -50% -50%;
+    width: 24px;
+    height: 24px;
+    background: var(--ink);
+    border: 1px solid var(--token-edge);
+    box-shadow: 0 1px 4px var(--ink);
+    pointer-events: auto;
+  }
+  .map-play-surface:has(> .vault-guide[data-collapsed="false"]) .token.has-image.selected .token-visual {
+    outline: 2px solid var(--accent-strong);
+    outline-offset: 1px;
+  }
 }

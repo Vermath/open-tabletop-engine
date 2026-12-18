@@ -145,7 +145,7 @@ import { assetTagsFromInput, compareScenesForDisplay, type ManageCategoryId, typ
 
 import { baseUrl as apiBase } from "./api.js";
 import { createVaultDemoSnapshot } from "./ember-vault-demo.js";
-import { VaultGuide } from "./vault-guide.js";
+import { VaultGuide, useVaultAdventure } from "./vault-guide.js";
 import "./table-styles.css";
 const aiAgentAuthRetryIntervalMs = 3_000;
 const aiAgentAuthRetryTimeoutMs = 10 * 60_000;
@@ -3761,6 +3761,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const phonePanel = liveLayout.panelOnly && workspaceModeOptions.length === 2 && inspectorVisible;
   const sceneWorkspaceHidden = showTableWorkspace && ((contentWorkspace && !prepScenePreview) || shortPhone || phonePanel) && inspectorVisible;
   const playingVault = launch.kind === "vault" && workspaceMode === "live" && selectedScene?.id === blankCanvasDemoSceneId;
+  const adventure = useVaultAdventure(playingVault ? selectedScene : undefined, snapshot);
   const showSceneTabs = workspaceMode !== "manage" && !sceneWorkspaceHidden && !(playingVault && accessibleScenes.length === 1);
   const showScenePrepControls = workspaceMode === "prep" && !sceneWorkspaceHidden;
   const prepOnMap = workspaceMode === "prep" && !sceneWorkspaceHidden && selectedScene;
@@ -4257,7 +4258,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             <div className="map-play-surface">
               {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
               {selectedScene ? <LiveSceneCanvas
-                {...lampTools.props}
+                {...lampTools.props} boardOverlay={adventure?.overlay}
                 showGeometry={geometry.shown}
                 drawing={annotationTool === "drawing" ? drawing : undefined} onEraseDrawing={deleteSceneAnnotation}
                 combatActive={Boolean(activeCombat)}
@@ -4299,8 +4300,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                   </>}
                 </div>
               )}
-              {playingVault && (
-                <VaultGuide scene={selectedScene} snapshot={snapshot} roll={rollDice} move={persistSceneCanvasTokenMove}
+              {adventure && (
+                <VaultGuide adventure={adventure} snapshot={snapshot} select={selectSingleToken} roll={rollDice} move={persistSceneCanvasTokenMove}
                   openDoor={toggleScenePortal} reset={entry.restartVault} showLog={() => selectInspectorTab("chat")} reportError={reportError} />
               )}
               {workspaceMode === "live" && !sceneWorkspaceHidden && !playerPreview.open && !blankCanvasDemoOpen && selectedScene?.campaignId === campaignId && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId &&

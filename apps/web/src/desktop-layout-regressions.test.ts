@@ -381,7 +381,7 @@ describe("desktop layout regressions", () => {
   });
 
   it("keeps tablet play navigation visible without pushing the table below a full rail", () => {
-    expect(stylesSource).toContain("@media (max-width: 900px) and (min-width: 641px) {");
+    expect(stylesSource).toContain("@media (max-width: 1040px) and (min-width: 641px) {\n  .rail-play + .workspace {");
     expect(stylesSource).toContain(".rail-play + .workspace {\n    flex: 0 1 calc(100svh - 64px);\n    max-height: calc(100svh - 64px);");
     expect(stylesSource).toContain(".rail-play {\n    display: flex;\n    flex-direction: row;\n    align-items: center;\n    gap: 8px;\n    max-height: 64px;");
     expect(stylesSource).toContain(".rail-play .campaign-list,\n  .rail-play .session-switcher,\n  .rail-play .rail-session-summary,\n  .rail-play .party-rail,\n  .rail-play > .status {\n    display: none;");

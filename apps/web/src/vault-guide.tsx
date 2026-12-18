@@ -1,14 +1,50 @@
-import { ChevronDown, ChevronUp, Dices, KeyRound, Shield } from "lucide-react";
-import { useState } from "react";
+import { Check, ChevronDown, ChevronUp, Dices, Footprints, KeyRound, LockKeyhole, Shield, Swords } from "lucide-react";
+import { useMemo, useState } from "react";
 import type { Scene, Token } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
 import { isVaultDemoActor, vaultDemoChecks } from "./ember-vault-actors.js";
-import { vaultCrossing, vaultProgress, type VaultCheck } from "./vault-challenge.js";
+import { vaultCrossing, vaultObjective, vaultProgress, type VaultCheck } from "./vault-challenge.js";
 import "./vault-guide.css";
 
+const markers = { gate: LockKeyhole, sentry: Swords, key: KeyRound, move: Footprints, sealed: LockKeyhole, recovered: Check };
+
+function VaultMarker({ scene, objective }: { scene: Scene; objective: ReturnType<typeof vaultObjective> }) {
+  const Icon = markers[objective.icon];
+  return (
+    <div className="vault-objective" aria-hidden="true" data-goal={objective.icon}>
+      {objective.route && <svg width="100%" height="100%" viewBox={`0 0 ${scene.width} ${scene.height}`} preserveAspectRatio="none">
+        <polyline points={objective.route.map(({ x, y }) => x + "," + y).join(" ")} fill="none"
+          stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeDasharray="1 7" vectorEffect="non-scaling-stroke" />
+      </svg>}
+      <span style={{ left: objective.at.x / scene.width * 100 + "%", top: objective.at.y / scene.height * 100 + "%" }}>
+        <Icon size={18} />
+      </span>
+    </div>
+  );
+}
+
+/** Keep the markers registered to the actual board through pan, zoom and scene changes. */
+export function useVaultAdventure(scene: Scene | undefined, { tokens, rolls }: Pick<Snapshot, "tokens" | "rolls">) {
+  return useMemo(() => {
+    if (!scene) return;
+    const progress = vaultProgress(rolls);
+    const { receipts, choices, misses } = progress;
+    const last = receipts.at(-1);
+    const finished = choices.length === 0;
+    const party = tokens.filter(token => token.sceneId === scene.id);
+    const hero = party.find(token => token.id === last?.hero.id);
+    const crossing = finished ? undefined : vaultCrossing(receipts.length, hero);
+    const from = hero && { x: hero.x + hero.width / 2, y: hero.y + hero.height / 2 };
+    const objective = vaultObjective(receipts.length, misses === 2, from, crossing);
+    const overlay = <VaultMarker key={objective.icon} scene={scene} objective={objective} />;
+    return { scene, ...progress, last, finished, party, hero, crossing, overlay };
+  }, [scene, tokens, rolls]);
+}
+
 interface VaultGuideProps {
-  scene: Scene;
-  snapshot: Pick<Snapshot, "actors" | "tokens" | "rolls">;
+  adventure: NonNullable<ReturnType<typeof useVaultAdventure>>;
+  snapshot: Pick<Snapshot, "actors" | "assets">;
+  select(id: string, actorId?: string): void;
   roll(formula: string, label: string): Promise<void>;
   move(changes: { token: Token; position: { x: number; y: number } }[]): Promise<unknown>;
   openDoor(door: Scene["walls"][number]): Promise<void>;
@@ -17,25 +53,22 @@ interface VaultGuideProps {
   reportError(error: unknown): void;
 }
 
-export function VaultGuide({ scene, snapshot, roll, move, openDoor, reset, showLog, reportError }: VaultGuideProps) {
+export function VaultGuide({ adventure, snapshot, select, roll, move, openDoor, reset, showLog, reportError }: VaultGuideProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const { title, choices, misses, receipts, door } = vaultProgress(snapshot.rolls);
-  const last = receipts.at(-1);
-  const finished = !choices.length;
-  const party = snapshot.tokens.filter(token => token.sceneId === scene.id);
-  const hero = party.find(token => token.id === last?.hero.id);
-  const crossing = !finished && vaultCrossing(receipts.length, hero);
+  const { scene, title, choices, misses, receipts, last, finished, door, party, hero, crossing } = adventure;
   const label = last ? `${last.hero.name} rolled ${last.total} · ${last.hit ? "Success" : "Miss"}` : "Two misses seal the vault";
   const actions = choices.flatMap(choice => {
     const token = party.find(item => item.id === choice.hero.id);
     const actor = snapshot.actors.find(item => item.id === token?.actorId);
     if (!isVaultDemoActor(actor)) return [];
     const check = vaultDemoChecks(actor).find(item => item.id === choice.hero.check);
-    return check ? [{ choice, formula: check.formula }] : [];
+    const portrait = snapshot.assets.find(asset => asset.id === actor.imageAssetId)?.url;
+    return check ? [{ choice, formula: check.formula, portrait }] : [];
   });
 
   async function attempt(choice: VaultCheck, formula: string) {
+    select(choice.hero.id);
     await roll(formula, choice.label);
     const wall = scene.walls.find(item => item.kind === "door" && item.id === door);
     if (wall && !wall.open && !wall.locked) await openDoor(wall);
@@ -68,17 +101,19 @@ export function VaultGuide({ scene, snapshot, roll, move, openDoor, reset, showL
           <button className="primary-button" type="button" disabled={hero.locked} onClick={() => move([{ token: hero, position: crossing }]).catch(reportError)}>
             {hero.locked ? "Unlock token to move" : "Move " + last!.hero.name}
           </button>
-        ) : actions.length ? actions.map(({ choice, formula }) => (
-          <button className="ghost-button" type="button" key={choice.hero.id}
+        ) : actions.length ? actions.map(({ choice, formula, portrait }) => (
+          <button className="ghost-button vault-hero" type="button" key={choice.hero.id}
             onClick={() => attempt(choice, formula).catch(reportError)}>
+            {portrait && <img alt="" src={portrait} draggable={false} />}
             <span>{choice.hero.name} · {choice.action}</span>
             <small><Dices size={14} /> {formula} vs {choice.dc}</small>
           </button>
         )) : <button type="button" className="ghost-button" onClick={() => setConfirm(true)}>Restore heroes</button>}
       </div>}
-      <button type="button" className="icon-button" onClick={() => setCollapsed(value => !value)}
-        aria-expanded={!collapsed} aria-label={collapsed ? "Show adventure" : "Hide adventure"}>
+      <button type="button" className="ghost-button vault-guide-toggle" onClick={() => setCollapsed(value => !value)}
+        aria-expanded={!collapsed} aria-label={collapsed ? "Show adventure" : "Hide adventure · Map tools"}>
         {collapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+        <span>{collapsed ? "Adventure" : "Map tools"}</span>
       </button>
     </section>
   );

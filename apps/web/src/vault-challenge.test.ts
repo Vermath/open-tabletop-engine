@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { vaultCrossing, vaultProgress } from "./vault-challenge.js";
+import { vaultCrossing, vaultObjective, vaultProgress } from "./vault-challenge.js";
 
 describe("local Ember Key challenge", () => {
   it("reconstructs exactly the three adventure checks while ignoring unrelated and repeated rolls", () => {
@@ -26,6 +26,18 @@ describe("local Ember Key challenge", () => {
     const gate = { label: vaultProgress([]).choices[1]!.label, total: 6 };
     const sentry = { label: vaultProgress([gate]).choices[1]!.label, total: 13 };
     expect(vaultProgress([gate, sentry, { ...sentry, total: 23 }])).toMatchObject({ misses: 2, title: "The vault sealed", choices: [] });
+  });
+
+  it("directs the next move through only the gates still ahead, then marks the result", () => {
+    const north = { x: 2250, y: 250 };
+    const start = { x: 1570, y: 1780 };
+    expect(vaultObjective(0, false).icon).toBe("gate");
+    expect(vaultObjective(1, false).icon).toBe("sentry");
+    expect(vaultObjective(2, false).icon).toBe("key");
+    expect(vaultObjective(2, false, start, north).route?.map(point => point.y)).toEqual([1780, 1450, 472, 300]);
+    expect(vaultObjective(2, false, { x: 1300, y: 1200 }, north).route?.map(point => point.y)).toEqual([1200, 472, 300]);
+    expect(vaultObjective(2, true).icon).toBe("sealed");
+    expect(vaultObjective(3, false).icon).toBe("recovered");
   });
 
   it("permits free dragging and never asks to move a hero back through a doorway they crossed", () => {

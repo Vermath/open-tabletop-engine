@@ -46,3 +46,19 @@ export function vaultCrossing(count: number, token?: Pick<Token, "y">) {
   if (count === 1 && token.y >= 1450) return { x: 1450, y: 1250 };
   if (count === 2 && token.y >= 472) return { x: 2250, y: 250 };
 }
+
+type Point = { x: number; y: number };
+const ward = { x: 2380, y: 270 };
+
+/** This route is an illustration. It never sends a movement order or changes a scene. */
+export function vaultObjective(step: number, sealed: boolean, from?: Point, to?: Point) {
+  if (sealed) return { icon: "sealed", at: ward } as const;
+  if (from && to) {
+    const target = { x: to.x + 50, y: to.y + 50 };
+    const gates = [1450, 472].filter(y => from.y >= y && target.y < y).map(y => ({ x: 1445, y }));
+    return { icon: "move", at: target, route: [from, ...gates, target] } as const;
+  }
+  if (step === 0) return { icon: "gate", at: { x: 1445, y: 1450 } } as const;
+  if (step === 1) return { icon: "sentry", at: { x: 1350, y: 826 } } as const;
+  return { icon: step === 2 ? "key" : "recovered", at: ward } as const;
+}
