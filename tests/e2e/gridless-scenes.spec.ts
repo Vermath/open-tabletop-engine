@@ -34,12 +34,17 @@ test("GM creates, reloads, and plays on gridless and square scenes", async ({ pa
   await expect(form.locator(".scene-size-presets")).toHaveCount(0);
   await expect(form.getByRole("note").filter({ hasText: "Distance, reach, and area placement" })).toContainText("Distance, reach, and area placement require a manual ruling");
   await form.locator('input[type="checkbox"]').check();
-  // A reload before the reconciling snapshot arrives must keep the scene
-  // returned by POST, even when a different map was active at creation.
+  // The URL must target the new scene before the reconciling snapshot
+  // arrives, even when a different map was active at creation.
   const snapshot = /\/api\/v1\/campaigns\/camp_demo\/snapshot/;
   let release!: () => void;
+  const held = new Set<string | null>();
   const pending = new Promise<void>((resolve) => { release = resolve; });
-  await page.route(snapshot, async (route) => { await pending; await route.continue(); });
+  await page.route(snapshot, async (route) => {
+    held.add(new URL(route.request().url()).searchParams.get("sceneId"));
+    await pending;
+    await route.continue();
+  });
   try {
     const gridlessCreate = page.waitForResponse((response) => response.request().method() === "POST" && /\/campaigns\/camp_demo\/scenes$/.test(response.url()));
     await form.getByRole("button", { name: "Add Scene" }).click();
@@ -47,11 +52,12 @@ test("GM creates, reloads, and plays on gridless and square scenes", async ({ pa
     expect(gridlessResponse.status()).toBe(200);
     const gridless = await gridlessResponse.json() as Scene;
     expect(gridless).toMatchObject({ active: true, gridType: "gridless" });
+    await expect.poll(() => held.has(gridless.id), { timeout: 15_000 }).toBe(true);
     await expect(page).toHaveURL((url) => url.hash === "#/c/camp_demo/manage/" + gridless.id);
     await expect(panel.getByRole("form", { name: "Edit scene Gridless E2E Field" })).toBeVisible();
   } finally {
     release();
-    await page.unroute(snapshot);
+    await page.unrouteAll({ behavior: "wait" });
   }
 
   await page.reload();
