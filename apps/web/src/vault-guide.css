@@ -1,4 +1,7 @@
 .table-area:has(.vault-guide) { --guide-height: 108px; }
+/* The guide already displays the last total. Keep the route and roll history clear. */
+.shell:has(.vault-guide[data-collapsed="false"]) > .dice-table-stage .dice-cast-static,
+.shell:has(.scene-workspace[hidden] .vault-guide) > .dice-table-stage { visibility: hidden; }
 .table-area:has(.vault-guide[data-collapsed="true"]) { --guide-height: 46px; }
 .map-play-surface:has(> .vault-guide) { grid-template-rows: minmax(0, 1fr) auto; }
 .map-play-surface:has(> .vault-guide[data-collapsed="false"]) > .scene-viewport {

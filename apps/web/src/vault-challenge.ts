@@ -44,7 +44,8 @@ export function vaultProgress(rolls: readonly TrialRoll[]) {
 export function vaultCrossing(count: number, token?: Pick<Token, "y">) {
   if (!token) return;
   if (count === 1 && token.y >= 1450) return { x: 1450, y: 1250 };
-  if (count === 2 && token.y >= 472) return { x: 2250, y: 250 };
+  // Leave room for the key marker even on a landscape phone at overview zoom.
+  if (count === 2 && token.y >= 472) return { x: 1850, y: 250 };
 }
 
 type Point = { x: number; y: number };

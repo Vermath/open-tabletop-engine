@@ -58,7 +58,9 @@ describe("local Ember Key challenge", () => {
     expect(vaultCrossing(0, { y: 1730 })).toBeUndefined();
     expect(vaultCrossing(1, { y: 1730 })).toEqual({ x: 1450, y: 1250 });
     expect(vaultCrossing(1, { y: 1200 })).toBeUndefined();
-    expect(vaultCrossing(2, { y: 1200 })).toEqual({ x: 2250, y: 250 });
+    const landing = vaultCrossing(2, { y: 1200 })!;
+    expect(landing).toEqual({ x: 1850, y: 250 });
+    expect(vaultObjective(2, false).at.x - (landing.x + 50)).toBeGreaterThan(400);
     expect(vaultCrossing(2, { y: 250 })).toBeUndefined();
     expect(vaultCrossing(2)).toBeUndefined();
   });
