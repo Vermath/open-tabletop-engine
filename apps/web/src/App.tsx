@@ -145,6 +145,7 @@ import { mergeUniversalVttImportResult } from "./universal-vtt-import.js";
 import { assetTagsFromInput, compareScenesForDisplay, type ChatExportFormat, type ChatModerationResolution, type ManageCategoryId, type WorkspaceMode } from "./workspace-types.js";
 
 import { baseUrl as apiBase } from "./api.js";
+import "./table-styles.css";
 const aiAgentAuthRetryIntervalMs = 3_000;
 const aiAgentAuthRetryTimeoutMs = 10 * 60_000;
 

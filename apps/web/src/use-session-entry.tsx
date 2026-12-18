@@ -286,12 +286,12 @@ export function useSessionEntry() {
       return (
         <main className="auth-shell">
           <section className="reset-panel" aria-labelledby="reset-title">
-            <div className="reset-mark">
-              <LockKeyhole size={22} />
-            </div>
-            <div>
-              <div className="eyebrow">Account</div>
-              <h1 id="reset-title">Reset Password</h1>
+            <div className="reset-heading">
+              <div className="reset-mark" aria-hidden="true"><LockKeyhole size={22} /></div>
+              <div>
+                <div className="eyebrow">Account</div>
+                <h1 id="reset-title">Reset Password</h1>
+              </div>
             </div>
             <form
               className="reset-form"
@@ -331,7 +331,7 @@ export function useSessionEntry() {
                 <Check size={16} /> Reset
               </button>
             </form>
-            <div className="status reset-status">{resetStatus}</div>
+            <div className="status reset-status" role="status">{resetStatus}</div>
             <button
               className="ghost-button wide"
               type="button"
@@ -352,12 +352,12 @@ export function useSessionEntry() {
       return (
         <main className="auth-shell">
           <section className="reset-panel" aria-labelledby="bootstrap-title">
-            <div className="reset-mark">
-              <Shield size={22} />
-            </div>
-            <div>
-              <div className="eyebrow">First Run</div>
-              <h1 id="bootstrap-title">Create Owner</h1>
+            <div className="reset-heading">
+              <div className="reset-mark" aria-hidden="true"><Shield size={22} /></div>
+              <div>
+                <div className="eyebrow">First Run</div>
+                <h1 id="bootstrap-title">Create Owner</h1>
+              </div>
             </div>
             <form
               className="reset-form"
@@ -386,7 +386,7 @@ export function useSessionEntry() {
                 <Check size={16} /> Create
               </button>
             </form>
-            <div className="status reset-status">{bootstrapStatus}</div>
+            <div className="status reset-status" role="status">{bootstrapStatus}</div>
           </section>
         </main>
       );
@@ -401,12 +401,12 @@ export function useSessionEntry() {
             <p>Build your world, gather your party, and bring the next session to life.</p>
           </div>
           <section className="reset-panel auth-panel" aria-labelledby="auth-title">
-            <div className="reset-mark">
-              <KeyRound size={22} />
-            </div>
-            <div>
-              <div className="eyebrow">Account</div>
-              <h1 id="auth-title">{joinFormOpen ? "Accept Invite" : authMode === "login" || !publicRegistration ? "Sign In" : "Register"}</h1>
+            <div className="reset-heading">
+              <div className="reset-mark" aria-hidden="true"><KeyRound size={22} /></div>
+              <div>
+                <div className="eyebrow">Account</div>
+                <h1 id="auth-title">{joinFormOpen ? "Accept Invite" : authMode === "login" || !publicRegistration ? "Sign In" : "Register"}</h1>
+              </div>
             </div>
             {!joinFormOpen && (
               <button className="ghost-button wide invite-entry-toggle" type="button" onClick={() => setJoinFormOpen(true)}>
@@ -545,7 +545,7 @@ export function useSessionEntry() {
             </div>
               </>
             )}
-            {authStatus && <div className="status reset-status">{authStatus}</div>}
+            {authStatus && <div className="status reset-status" role="status">{authStatus}</div>}
           </section>
         </main>
       );

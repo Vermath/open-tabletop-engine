@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TableDisplayBoard } from "@open-tabletop/api-contracts";
 import { ReadOnlyBoard } from "./table-display-board.js";
 import { defaultDisplayView, displayFrame, displayReady, type DisplayMessage, type DisplayReport, type DisplayState, type DisplayView, type DisplayViewport } from "./table-display.js";
+import "./table-styles.css";
 import "./table-display-screen.css";
 
 function viewport(): DisplayViewport {

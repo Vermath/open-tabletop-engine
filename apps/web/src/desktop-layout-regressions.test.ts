@@ -662,7 +662,7 @@ describe("desktop layout regressions", () => {
     expect(startup).toContain('offline ? "API connection required" : "Campaign load failed"');
     expect(startup).toContain("Can’t reach the table");
     expect(startup).toContain('className="status reset-status connection-status"');
-    expect(stylesSource).toContain(".reset-panel .connection-status {\n  line-height: 1.45;\n  text-transform: none;");
+    expect(readFileSync(resolve(__dirname, "session.css"), "utf8")).toContain(".reset-panel .connection-status {\n  line-height: 1.45;\n  text-transform: none;");
     expect(startup).toContain("Retry campaign load");
     expect(startup).toContain("onClick={() => window.location.reload()}");
   });

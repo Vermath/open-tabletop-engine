@@ -6,10 +6,7 @@ import { tableMount } from "./table-path.js";
 // operating system and works offline in the desktop app. Alegreya is the display face, Figtree the interface face.
 import "@fontsource-variable/alegreya/wght.css";
 import "@fontsource-variable/figtree/wght.css";
-import "./styles.css";
-import "./form-controls.css";
-import "./interface-motion.css";
-import "./table-layout.css";
+import "./session.css";
 
 const root = createRoot(document.getElementById("root")!);
 if (new URLSearchParams(window.location.search).has("table-display")) {
