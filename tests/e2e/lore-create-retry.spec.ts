@@ -82,8 +82,14 @@ test("lost create responses recover after reload without duplicating handouts or
     await expect(rows).toContainText(title + " revised");
 
     await selectInspectorPanel(page, "Worlds");
-    const field = atlas.getByLabel("New world name");
-    if (!await field.isVisible()) await atlas.getByText("Add a world", { exact: true }).click();
+    // An empty atlas opens this drawer by default. Wait for the lazy panel
+    // and its world list before deciding whether to expand it.
+    const drawer = atlas.locator("details.atlas-create-world");
+    const addWorld = drawer.getByText("Add a world", { exact: true });
+    await expect(addWorld).toBeVisible({ timeout: 20_000 });
+    await expect(atlas.getByText("Loading worlds…", { exact: true })).toHaveCount(0);
+    if (await drawer.getAttribute("open") === null) await addWorld.click();
+    const field = drawer.getByRole("textbox", { name: "New world name", exact: true });
     await field.fill(name);
     await atlas.getByRole("button", { name: "Create world" }).click();
     await expect(atlas).toContainText("Save unconfirmed");
