@@ -44,7 +44,7 @@ import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent }
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PhotoMapLauncher } from "./photo-map/control.js";
 import { LazyCombatSetupDialog, LazyDeviceStoragePanel, LazyFirstSessionSetupChecklist, LazyUniversalVttImportPanel } from "./deferred-panels.js";
-import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, createEmptySnapshot, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
 import { actorForSelection, actorRoster, campaignParty } from "./actor-rails.js";
 import { ActorRailList } from "./actor-rail-list.js";
 import { boardArtPlacement } from "./board-art.js";
@@ -84,6 +84,7 @@ import { sceneSelectionDestination } from "./scene-tabs.js";
 import { TableSkipLink } from "./table-skip-link.js";
 import { inspectorPanelNames, useWorkspacePanelVisibility, WorkspaceCampaignSwitcher, WorkspaceHeading, WorkspaceInspectorTabs, WorkspaceSceneTabs, WorkspaceViewControls, type InspectorTab } from "./workspace-navigation.js";
 import { useWorkspaceHistory } from "./use-workspace-history.js";
+import { initialWorkspaceSelection } from "./workspace-route.js";
 import { placeMissingPartyTokens, ScenePartyPlacementControl } from "./scene-party-placement.js";
 import { SceneAtmosphere } from "./scene-atmosphere.js";
 import { useSceneMapPreparation } from "./scene-map-preparation.js";
@@ -290,41 +291,7 @@ function initialAiAgentPanelPosition(): FloatingPanelPosition {
 export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLaunch }) {
   boardRenderCounts.app += 1;
   const sceneMapPreparation = useSceneMapPreparation();
-  const [snapshot, setSnapshot] = useState<Snapshot>({
-    campaigns: [],
-    organizations: [],
-    organizationMembers: [],
-    organizationInvites: [],
-    members: [],
-    presences: [],
-    eventSequence: 0,
-    realtimeRecovery: "refetch_snapshot_on_gap",
-    scenes: [],
-    worldRecords: [],
-    worldRelations: [],
-    fogPresets: [],
-    assets: [],
-    tokens: [],
-    actors: [],
-    calculationOverrides: [],
-    items: [],
-    journals: [],
-    chat: [],
-    rolls: [],
-    diceMacros: [],
-    audioTracks: [],
-    encounters: [],
-    combats: [],
-    combatAudit: [],
-    proposals: [],
-    contentImports: [],
-    memory: [],
-    aiThreads: [],
-    aiToolCalls: [],
-    plugins: [],
-    systems: [],
-    characterTemplates: []
-  });
+  const [snapshot, setSnapshot] = useState(createEmptySnapshot);
   const [currentUserId, setCurrentUserId] = useState(getSessionUserId());
   const { credentials, status, setStatus } = entry;
   const {
@@ -332,13 +299,18 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     sessionSwitchSeqRef, sessionSwitchAbortRef, sessionCredentialCommitQueueRef,
     invalidatePendingSessionSwitch, commitDeferredCredential
   } = credentials;
-  const [snapshotReady, setSnapshotReady] = useState(false);
+  const [loadPhase, setLoadPhase] = useState<"opening" | "switching" | "retry" | "ready">("opening");
+  const snapshotReady = loadPhase === "ready";
   const [snapshotRequests] = useState(createSnapshotRequests);
   const invalidateInFlightRefreshes = snapshotRequests.invalidate;
-  const [campaignId, setCampaignId] = useState(() => launch.campaignId ?? initialStoredId("otte:selectedCampaignId", "camp_demo"));
+  const [initialSelection] = useState(() => initialWorkspaceSelection(launch, {
+    campaignId: initialStoredId("otte:selectedCampaignId", "camp_demo"),
+    sceneId: initialStoredId("otte:selectedSceneId", "scn_vault_entry")
+  }, window.location));
+  const [campaignId, setCampaignId] = useState(initialSelection.campaignId);
   const [sceneSwitchTarget, setSceneSwitchTarget] = useState("");
   const sceneSwitchRef = useRef<{ sceneId: string; worldId?: string }>(undefined);
-  const [sceneId, setSceneId] = useState(() => launch.sceneId ?? initialStoredId("otte:selectedSceneId", "scn_vault_entry"));
+  const [sceneId, setSceneId] = useState(initialSelection.sceneId);
   const monsterPlacementAttempts = useRef<PlacementAttempts>(new Map());
   const [gridCalibrationOpen, setGridCalibrationOpen] = useState(false);
   const [tab, setTab] = useState<InspectorTab>("actors");
@@ -435,7 +407,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const snapshotRef = useRef(snapshot);
   useLayoutEffect(() => { snapshotRef.current = snapshot; }, [snapshot]);
   realtimeSelectionRef.current = { campaignId, sceneId, userId: currentUserId };
-  const realtimeConnectionKey = realtimeConnectionIdentity({ blankCanvasDemoOpen, campaignId, sessionToken, userId: currentUserId, sessionEpoch: sessionTransportEpoch });
+  const realtimeConnectionKey = snapshotReady ? realtimeConnectionIdentity({ blankCanvasDemoOpen, campaignId, sessionToken, userId: currentUserId, sessionEpoch: sessionTransportEpoch }) : null;
 
   const selectedCampaign = snapshot.campaigns.find((campaign) => campaign.id === campaignId);
   const activeOrganizationId = snapshot.session?.organization?.id ?? snapshot.session?.session?.activeOrganizationId ?? snapshot.organizations[0]?.id ?? "";
@@ -728,8 +700,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   function selectWorkspaceContext(nextCampaignId: string, nextSceneId = "", nextUserId = currentUserId, options: { preserveCampaignSetup?: boolean } = {}) {
     const current = realtimeSelectionRef.current;
-    const identityChanged = current.campaignId !== nextCampaignId || current.userId !== nextUserId;
-    if (identityChanged) {
+    // Switching organizations can take us from one empty workspace to another.
+    if (!nextCampaignId || current.campaignId !== nextCampaignId || current.userId !== nextUserId) {
       setLastDndRulesUndo(undefined); dismissActionableToasts();
       setPendingAdvancement(undefined);
       playerPreview.close();
@@ -743,6 +715,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       clearAccountSecurityState();
       if (!options.preserveCampaignSetup) leaveCampaignSetup();
       clearInviteLink();
+      if (!blankCanvasDemoOpen) {
+        // A loading screen alone would still let effects query this campaign
+        // with the prior table's actors, scenes, permissions and device keys.
+        setLoadPhase("switching");
+        setSnapshot(createEmptySnapshot());
+      }
     }
     realtimeSelectionRef.current = { campaignId: nextCampaignId, sceneId: nextSceneId, userId: nextUserId };
     setCampaignId(nextCampaignId);
@@ -752,7 +730,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   async function refresh(nextCampaignId = campaignId, nextSceneId = sceneId, options: { syncStatus?: boolean; reconcile?: boolean; selectSceneOnLoad?: () => boolean; sceneWorldId?: string } = {}) {
     if (blankCanvasDemoOpen) {
-      setSnapshotReady(true);
+      setLoadPhase("ready");
       if (options.syncStatus !== false) setStatus(blankCanvasDemoNotice);
       return snapshot;
     }
@@ -768,7 +746,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         if (options.selectSceneOnLoad) await preloadWorkspaceScene(next, nextSceneId);
       } catch (error) {
         if (!stillHere()) return snapshotRef.current;
-        if (read.current()) throw error;
+        if (read.current()) {
+          setLoadPhase(phase => phase === "switching" ? "retry" : phase);
+          throw error;
+        }
         if (options.reconcile && await read.retryAfterWrite(stillHere)) continue;
         return snapshotRef.current;
       }
@@ -802,9 +783,29 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const ownedCharacter = playerEntering ? next.tokens.find((item) => item.sceneId === resolvedSceneId && !item.hidden && (item.layer ?? "player") === "player" && next.actors.some((actor) => actor.id === item.actorId && actor.type === "character" && actor.ownerUserId === requestUserId)) : undefined;
     const firstLoadToken = !snapshotReady && scene ? ownedCharacter ?? next.tokens.find((item) => item.sceneId === scene.id) : undefined;
     reconcileBoardSelection(next.tokens, ownedCharacter, firstLoadToken);
-    setSnapshotReady(true);
+    setLoadPhase("ready");
     if (options.syncStatus !== false) setStatus("Synced");
     return next;
+  }
+
+  // Ordinary navigation is reversible. After a server mutation (such as
+  // deletion or changing organizations) only retry reading the destination.
+  function switchCampaign(next: string) {
+    if (blankCanvasDemoOpen || next === campaignId) return;
+    const name = snapshot.campaigns.find(campaign => campaign.id === next)?.name ?? "campaign";
+    selectWorkspaceContext(next);
+    void refresh(next, "").catch(async error => {
+      if (!workspaceRequestIsCurrent(next, currentUserId)) return;
+      selectWorkspaceContext(campaignId, sceneId);
+      try {
+        await refresh(campaignId, sceneId);
+        if (workspaceRequestIsCurrent(campaignId, currentUserId)) {
+          setStatus(`Could not load ${name}: ${errorMessage(error)}. Select the campaign again to retry.`);
+        }
+      } catch {
+        if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus("Could not reopen the previous campaign.");
+      }
+    });
   }
 
   // Apply the mutation response immediately. Realtime reconciles derived vision in the background.
@@ -853,7 +854,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setSessionToken("");
     setAuthMode("login");
     setAuthRequired(true);
-    setSnapshotReady(false);
+    setLoadPhase("opening");
     setStatus("Sign in required");
     setAuthStatus(message);
   }
@@ -1071,9 +1072,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   });
 
   useEffect(() => {
-    if (blankCanvasDemoOpen) return;
+    if (!snapshotReady || blankCanvasDemoOpen) return;
     persistStoredId("otte:selectedCampaignId", campaignId);
-  }, [blankCanvasDemoOpen, campaignId]);
+    persistStoredId("otte:selectedSceneId", sceneId);
+  }, [blankCanvasDemoOpen, campaignId, sceneId, snapshotReady]);
 
   const { renderArchivesPanel, renderFirstArchiveImport, archiveReportReady } = useCampaignArchives({
     snapshotRef, snapshotReady, campaignId, selectedCampaign, canManageArchives,
@@ -1132,11 +1134,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     abortWorkspaceRequests();
   }, []);
 
-  useEffect(() => {
-    if (blankCanvasDemoOpen) return;
-    persistStoredId("otte:selectedSceneId", sceneId);
-  }, [blankCanvasDemoOpen, sceneId]);
-
   const {
     authRequired, setAuthRequired, setAuthMode, setAuthStatus, setBootstrapRequired, publicRegistration,
     ssoEnabled, startSso, cancelInviteAcceptance, screen: sessionEntry, renderJoinDrawer
@@ -1153,7 +1150,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const nextScene = launch.sceneId ?? sceneId;
     const userId = getSessionUserId();
     if (launch.kind !== "restore") {
-      setSnapshotReady(false);
+      setLoadPhase("opening");
       if (launch.kind === "bootstrap") resetWorkspaceNavigation("prep", "content");
       else resetWorkspaceNavigation();
       if (launch.kind === "demo") {
@@ -1198,10 +1195,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }, [tab, workspaceMode]);
 
   useEffect(() => {
-    if (workspaceMode !== "prep" || canonicalPrepSceneId === sceneId || sceneSwitchRef.current) return;
-    // During a campaign switch the previous snapshot can render once under the
-    // new campaign id. Wait for its scene collection instead of persisting an
-    // id from the old campaign as the new canonical selection.
+    if (!snapshotReady || workspaceMode !== "prep" || canonicalPrepSceneId === sceneId || sceneSwitchRef.current) return;
+    // Keep prep selection scoped even when a scene list is being reconciled.
     if (accessibleScenes.some((scene) => scene.campaignId !== campaignId)) return;
     const request = { campaignId, userId: currentUserId };
     realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: canonicalPrepSceneId };
@@ -1211,7 +1206,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         setStatus(`Scene selection changed; refresh failed: ${errorMessage(syncError)}`);
       }
     });
-  }, [campaignId, canonicalPrepSceneId, currentUserId, sceneId, sceneSwitchTarget, workspaceMode]);
+  }, [campaignId, canonicalPrepSceneId, currentUserId, sceneId, sceneSwitchTarget, snapshotReady, workspaceMode]);
 
   useEffect(() => {
     if (workspaceMode !== "live" && workspaceMode !== "prep") setTableFocusMode(false);
@@ -1568,7 +1563,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   });
 
   const { clearAccountSecurityState, renderAccountSettings } = useAccountSettings({
-    credentials, requests, snapshot, setSnapshot, authRequired, blankCanvasDemoOpen, sceneId,
+    credentials, requests, snapshot, authRequired, blankCanvasDemoOpen, sceneId,
     campaignId, accountOpen: snapshotReady && workspaceMode === "manage" && manageCategory === "account" && !sessionEntry && snapshot.session?.user.id === currentUserId,
     setStatus, refresh, selectWorkspaceContext, blockCampaignSetupNavigation, blockUnsavedSceneDraft, cancelInviteAcceptance
   });
@@ -1601,7 +1596,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const committed = await commitDeferredCredential(login, credentialTicket, requestIsCurrent, () => {
       selectWorkspaceContext(requestedSelection.campaignId, requestedSelection.sceneId, login.user.id);
       setAuthRequired(false);
-      setSnapshotReady(false);
+      setLoadPhase("switching");
       setStatus("Switching session");
     });
     if (!committed) return;
@@ -1622,7 +1617,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setStatelessDemoApiMode(true);
     setSnapshot(snapshot);
     setSessionToken("");
-    setSnapshotReady(true);
+    setLoadPhase("ready");
     selectWorkspaceContext(blankCanvasDemoCampaignId, blankCanvasDemoSceneId, blankCanvasDemoUserId);
     clearTokenSelection();
     boardHistory.clear();
@@ -1674,7 +1669,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       if (!credentialIsCurrent()) return;
       setSessionToken("");
       setAuthRequired(true);
-      setSnapshotReady(false);
+      setLoadPhase("opening");
       clearInviteLink();
       resetWorkspaceNavigation();
       setSnapshot((current) => ({ ...current, session: undefined }));
@@ -2943,12 +2938,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     blocked: () => Boolean(document.querySelector("dialog[open][data-unsaved-notebook]"))
       || blockCampaignSetupNavigation("following a link") || blockUnsavedSceneDraft("following a link"),
     denied: () => pushToast("This link is unavailable or you don’t have access.", "error"),
-    selectCampaign(next) {
-      selectWorkspaceContext(next);
-      void refresh(next, "").catch(() => {
-        if (workspaceRequestIsCurrent(next, currentUserId)) selectWorkspaceContext(campaignId, sceneId);
-      });
-    },
+    selectCampaign: switchCampaign,
     selectScene(id) { resetSceneFilters(); selectScene(id, "all"); },
     openRoute({ workspace, target }, restoring) {
       playerPreview.close();
@@ -2965,6 +2955,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
   });
   if (sessionEntry) return sessionEntry;
+  if (loadPhase === "retry") return <WorkspaceLoading status={status} onRetry={() => {
+    setLoadPhase("switching");
+    setStatus("Loading campaign");
+    void refresh().catch(() => setStatus("Could not reach the campaign. Check your connection and try again."));
+  }} />;
+  if (loadPhase === "switching") return <WorkspaceLoading status="Opening the selected table" />;
   if (!snapshotReady) return <WorkspaceLoading status={status} />;
 
   const characterTransferPanel = workspaceMode === "manage" && deviceSeat?.permissions.includes("actor.read") && (
@@ -3187,10 +3183,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         if (destination.manageCategory) setManageCategory(destination.manageCategory);
         if (destination.workspaceMode !== workspaceMode) selectWorkspaceMode(destination.workspaceMode);
       },
-      switchCampaign(id) {
-        selectWorkspaceContext(id, "");
-        if (!blankCanvasDemoOpen) void refresh(id, "").catch(reportError);
-      },
+      switchCampaign,
       openActor(id) {
         if (workspaceMode !== "live" && workspaceMode !== "prep") setWorkspaceMode("live");
         selectActor(id);
@@ -3386,8 +3379,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           onSelectCampaign={(campaign) => {
             if (blockCampaignSetupNavigation("switching campaigns")) return;
             if (sceneEditorNavigationBlocked()) return;
-            selectWorkspaceContext(campaign.id, "");
-            if (!blankCanvasDemoOpen) void refresh(campaign.id, "").catch((error) => setStatus(`Could not load ${campaign.name}: ${errorMessage(error)}. Select the campaign again to retry.`));
+            switchCampaign(campaign.id);
           }}
         />
         {!accountOpen && demoSessionPicker}

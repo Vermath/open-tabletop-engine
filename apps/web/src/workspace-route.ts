@@ -26,6 +26,19 @@ function isIdentifier(value: string) {
   return /^[a-zA-Z0-9_-][a-zA-Z0-9_.:-]{0,199}$/.test(value);
 }
 
+/** Resolve the first request before rendering a remembered table. The API still
+ * selects from this account's campaigns and the history hook checks the target. */
+export function initialWorkspaceSelection(
+  launch: { campaignId?: string; sceneId?: string },
+  saved: { campaignId: string; sceneId: string },
+  location: Address
+) {
+  const link = !launch.campaignId && isWorkspaceAddress(location) ? parseWorkspaceHash(location.hash) : undefined;
+  const campaignId = launch.campaignId ?? link?.campaignId ?? saved.campaignId;
+  const sceneId = launch.sceneId ?? link?.sceneId ?? (saved.campaignId === campaignId ? saved.sceneId : "");
+  return { campaignId, sceneId };
+}
+
 /** #/c/:campaignId/:workspace[/:sceneId][/:kind/:id] */
 export function parseWorkspaceHash(hash: string): WorkspaceRoute | undefined {
   if (!hash.startsWith("#/c/") || hash.length > 1024) return;

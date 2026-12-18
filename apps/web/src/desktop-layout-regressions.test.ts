@@ -484,8 +484,8 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("if (!stillHere() || options.selectSceneOnLoad?.() === false) return next;");
     expect(appSource).toContain("if (!workspaceRequestIsCurrent(requestCampaignId, requestUserId)) return;");
     expect(appSource).toContain("if (scene.campaignId !== realtimeSelectionRef.current.campaignId) return;");
-    expect(appSource).toContain('selectWorkspaceContext(campaign.id, "");');
-    expect(appSource).toContain('refresh(campaign.id, "").catch((error) => setStatus(`Could not load ${campaign.name}:');
+    expect(appSource).toContain("switchCampaign(campaign.id);");
+    expect(appSource).toContain("selectCampaign: switchCampaign,");
   });
 
   it("synchronously deduplicates paid AI generation jobs", () => {
