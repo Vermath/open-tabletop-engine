@@ -95,6 +95,56 @@ test("GM authors weighted results, controls chat visibility and invalidates a pl
   }
 });
 
+test("a delayed draw response cannot restore a message the GM deleted", async ({ page, request }) => {
+  const headers = () => ({ "x-user-id": "usr_demo_gm", "idempotency-key": randomUUID() });
+  const name = "Lost expedition " + randomUUID().slice(0, 6);
+  const collection = api + "/campaigns/camp_demo/rollable-tables";
+  const created = await request.post(collection, {
+    headers: headers(), data: { name, visibility: "public", category: "rumor", entries: [{ text: "A map", weight: 1 }] },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const table = await created.json();
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await signIn(page, "player");
+    const panel = page.locator("details.rollable-tables");
+    await panel.locator("summary").click();
+    await panel.getByRole("combobox", { name: "Campaign table" }).selectOption(table.id);
+    const draw = panel.getByRole("button", { name: "Draw to chat" });
+    const result = page.getByLabel("Chat messages").getByText(new RegExp(name));
+    let message: { id: string; updatedAt: string } | undefined;
+    await page.route("**/rollable-tables/" + table.id + "/draw", async route => {
+      const response = await route.fetch();
+      message = await response.json();
+      await delayed;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    await draw.click();
+    await expect(draw).toBeDisabled();
+    await expect(result).toHaveCount(1);
+    await expect.poll(() => message?.id).toBeTruthy();
+
+    // Both the creation and deletion arrive over the live connection before
+    // the player receives the original successful HTTP response.
+    const removed = await request.delete(api + "/chat/messages/" + message!.id, {
+      headers: headers(), params: { expectedUpdatedAt: message!.updatedAt },
+    });
+    expect(removed.ok(), await removed.text()).toBe(true);
+    await expect(result).toHaveCount(0);
+    release();
+    await expect(draw).toBeEnabled();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await expect(result).toHaveCount(0);
+  } finally {
+    release();
+    const deleted = await request.delete(collection + "/" + table.id, {
+      headers: headers(), params: { expectedUpdatedAt: table.updatedAt },
+    });
+    expect(deleted.ok(), await deleted.text()).toBe(true);
+  }
+});
+
 test("a private table draft stays with its original campaign", async ({ page, request }) => {
   const gm = { "x-user-id": "usr_demo_gm" };
   const headers = () => ({ ...gm, "idempotency-key": randomUUID() });
