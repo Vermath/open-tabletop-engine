@@ -455,6 +455,7 @@ test("a hidden chat inspector reports new messages and clears unread only when r
   await manage.locator(".manage-category-button", { hasText: "Account" }).click();
   const preference = manage.getByRole("combobox", { name: "Chat notification preference", exact: true });
   const originalPreference = await preference.inputValue();
+  await manage.getByRole("checkbox", { name: "Sync play preferences across devices" }).check();
   await preference.selectOption("all");
   await manage.getByRole("button", { name: "Save profile & preferences", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Profile preferences synced" })).toBeVisible();

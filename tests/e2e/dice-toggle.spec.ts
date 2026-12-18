@@ -12,9 +12,9 @@ async function openInspectorPanel(page: Page, panelName: string) {
   await selectInspectorPanel(page, panelName);
 }
 
-async function loginSeededDemo(page: Page, email = "gm@example.test") {
+async function loginSeededDemo(page: Page, email = "gm@example.test", sync = false) {
   await page.goto("/");
-  await page.evaluate(async ({ apiBaseUrl, email }) => {
+  await page.evaluate(async ({ apiBaseUrl, email, sync }) => {
     const response = await fetch(`${apiBaseUrl}/api/v1/auth/login`, {
       method: "POST",
       credentials: "include",
@@ -22,10 +22,12 @@ async function loginSeededDemo(page: Page, email = "gm@example.test") {
       body: JSON.stringify({ email })
     });
     if (!response.ok) throw new Error(await response.text());
-    const login = (await response.json()) as { user: { id: string } };
+    const login = (await response.json()) as { user: User };
+    if (sync) localStorage.setItem("otte:play-preferences:1:" + JSON.stringify([login.user.id, login.user.createdAt]),
+      JSON.stringify({ sync: true }));
     localStorage.setItem("otte:userId", login.user.id);
     localStorage.setItem("otte:sessionTransport", "cookie");
-  }, { apiBaseUrl, email });
+  }, { apiBaseUrl, email, sync });
   await page.goto("/");
 }
 
@@ -39,9 +41,7 @@ async function ensure3dDiceEnabled(page: Page) {
 
   const enable3dToggle = page.getByRole("button", { name: "Enable 3D dice" });
   await expect(enable3dToggle).toBeVisible();
-  const profileUpdate = page.waitForResponse(isProfilePreferenceUpdate);
   await enable3dToggle.click();
-  expect((await profileUpdate).ok()).toBe(true);
   await expect(textOnlyToggle).toHaveAttribute("aria-pressed", "true");
   return textOnlyToggle;
 }
@@ -57,9 +57,11 @@ test("demo GM can turn 3D dice off for text-only rolling", async ({ page }) => {
   await openInspectorPanel(page, "Chat");
   const textOnlyToggle = await ensure3dDiceEnabled(page);
   await expect(textOnlyToggle).toHaveAttribute("aria-pressed", "true");
-  const profileUpdate = page.waitForResponse(isProfilePreferenceUpdate);
+  const updates: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PATCH" && request.url().endsWith("/api/v1/auth/profile")) updates.push(request.url());
+  });
   await textOnlyToggle.click();
-  expect((await profileUpdate).ok()).toBe(true);
 
   const enable3dToggle = page.getByRole("button", { name: "Enable 3D dice" });
   await expect(enable3dToggle).toHaveAttribute("aria-pressed", "false");
@@ -69,6 +71,11 @@ test("demo GM can turn 3D dice off for text-only rolling", async ({ page }) => {
   await page.getByRole("button", { name: "Roll dice" }).click();
   await expect(page.locator(".rail > .status")).toContainText(/Rolled \d+/);
   await expect(page.locator(".dice-cast-overlay")).toHaveCount(0);
+  await page.reload();
+  await expectEmberTable(page);
+  await openInspectorPanel(page, "Chat");
+  await expect(enable3dToggle).toHaveAttribute("aria-pressed", "false");
+  expect(updates).toEqual([]);
 });
 
 test("3D dice preloads the physics stage when enabled", async ({ page }) => {
@@ -255,7 +262,7 @@ test("mute works before profile persistence and text-only dice still play a cue"
       }
     };
   });
-  await loginSeededDemo(page);
+  await loginSeededDemo(page, "gm@example.test", true);
   await openInspectorPanel(page, "Chat");
   await ensure3dDiceEnabled(page);
   const mute = page.getByRole("button", { name: "Mute interface sounds", exact: true });
@@ -305,7 +312,7 @@ test("mute works before profile persistence and text-only dice still play a cue"
 });
 
 test("a saved profile replaces an unsaved rail sound override", async ({ page }) => {
-  await loginSeededDemo(page);
+  await loginSeededDemo(page, "gm@example.test", true);
   const mute = page.getByRole("button", { name: "Mute interface sounds", exact: true });
   const unmute = page.getByRole("button", { name: "Unmute interface sounds", exact: true });
   await expect(mute.or(unmute)).toBeVisible();
@@ -369,7 +376,7 @@ async function holdSoundPreferenceWrites(page: Page) {
 }
 
 test("overlapping sound toggles keep the last choice and save it on the latest revision", async ({ page }) => {
-  await loginSeededDemo(page);
+  await loginSeededDemo(page, "gm@example.test", true);
   const mute = page.getByRole("button", { name: "Mute interface sounds", exact: true });
   const unmute = page.getByRole("button", { name: "Unmute interface sounds", exact: true });
   await expect(mute.or(unmute)).toBeVisible();
@@ -410,7 +417,7 @@ test("overlapping sound toggles keep the last choice and save it on the latest r
 });
 
 test("a profile save in flight preserves a newer rail mute", async ({ page }) => {
-  await loginSeededDemo(page);
+  await loginSeededDemo(page, "gm@example.test", true);
   const mute = page.getByRole("button", { name: "Mute interface sounds", exact: true });
   const unmute = page.getByRole("button", { name: "Unmute interface sounds", exact: true });
   await expect(mute.or(unmute)).toBeVisible();

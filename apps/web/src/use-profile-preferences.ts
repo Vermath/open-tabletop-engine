@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { dice3dStorageKey, initialDice3dEnabled } from "./dice-3d.js";
 import { initialUiTheme, nextUiTheme, uiThemeLabel, uiThemeStorageKey, type UiTheme } from "./ui-theme.js";
 import { applyProfilePreferences, applyProfileUserToSnapshot, mostRecentProfileUser, resolvedUserPreferences, updateUserProfile, type ProfileUpdateInput } from "./profile-preferences.js";
+import { usePlayPreferences } from "./play-preferences.js";
 import { KeyedMutationQueue } from "./keyed-mutation-queue.js";
 import { useInterfaceSounds, type InterfaceSoundSave } from "./interface-sounds.js";
 import { dice3dPreferenceEnvironment } from "./startup-state.js";
@@ -31,6 +32,9 @@ export function useProfilePreferences({
 }: ProfileOptions) {
   const [uiTheme, setUiTheme] = useState<UiTheme>(() => initialUiTheme((key) => window.localStorage.getItem(key)));
   const [dice3dEnabled, setDice3dEnabled] = useState(() => initialDice3dEnabled((key) => window.localStorage.getItem(key), dice3dPreferenceEnvironment()));
+  const device = usePlayPreferences(localDemo ? undefined : signedInUser);
+  const profileUser = signedInUser && device.apply(signedInUser);
+  const playPreferences = resolvedUserPreferences(profileUser ?? {});
   const profilePreferenceQueueRef = useRef(new KeyedMutationQueue());
   const savedProfileRef = useRef<User | undefined>(undefined);
   const {
@@ -38,7 +42,7 @@ export function useProfilePreferences({
     applySavedSettings: applySavedInterfaceSounds, readToggleVersion: readSoundToggleVersion
   } = useInterfaceSounds({
     ...sounds,
-    preferences: signedInUser?.preferences?.interfaceSounds,
+    preferences: playPreferences.interfaceSounds,
     onSettingsChange: (settings, save) => persistQuickPreferences({ interfaceSounds: settings }, "Set interface sounds", save)
   });
 
@@ -52,36 +56,50 @@ export function useProfilePreferences({
   }, [dice3dEnabled, localDemo]);
 
   useEffect(() => {
-    if (signedInUser) applyPreferenceRuntime(signedInUser);
-  }, [signedInUser?.id, signedInUser?.updatedAt]);
+    if (profileUser) applyPreferenceRuntime(profileUser);
+  }, [profileUser?.id, profileUser?.updatedAt, playPreferences.theme, playPreferences.dice3dEnabled,
+    playPreferences.reducedMotion, playPreferences.chatNotifications]);
 
   function applyPreferenceRuntime(user: User): void {
     applyProfilePreferences(user, setUiTheme, setDice3dEnabled);
   }
 
-  function applyAuthenticatedUser(user: User, soundToggleVersion?: number): void {
-    if (user.id !== realtimeSelectionRef.current.userId) return;
-    if (mostRecentProfileUser(user, savedProfileRef.current) !== user) return;
-    savedProfileRef.current = user;
-    if (soundToggleVersion !== undefined) applySavedInterfaceSounds(user.id, user.preferences?.interfaceSounds, soundToggleVersion);
-    applyPreferenceRuntime(user);
-    setSnapshot((current) => applyProfileUserToSnapshot(current, user));
-    setStatus(localDemo ? "Preferences updated in this tab" : "Profile preferences synced");
+  async function savePreferences(input: ProfileUpdateInput, soundToggleVersion?: number): Promise<string> {
+    const { user, preferences } = input;
+    const sync = !localDemo && (input.sync ?? device.current()?.sync ?? false);
+    const displayName = input.displayName.trim();
+    let account = user;
+    if (localDemo) {
+      const timestamp = Math.max(Date.now(), Date.parse(user.updatedAt) + 1);
+      account = { ...user, displayName, preferences, updatedAt: new Date(timestamp).toISOString() };
+    } else if (sync || displayName !== user.displayName) {
+      // With sync off only the public name goes over the wire. Keep the server revision separate.
+      account = (await updateUserProfile({ ...input, displayName, sync,
+        idempotencyKey: `${input.idempotencyKey}:${user.updatedAt}` })).user;
+    }
+    if (account.id !== realtimeSelectionRef.current.userId || mostRecentProfileUser(account, savedProfileRef.current) !== account) return "";
+    if (account !== user) {
+      savedProfileRef.current = account;
+      setSnapshot((current) => applyProfileUserToSnapshot(current, account));
+    }
+    const stored = !localDemo && device.set(sync ? { sync: true } : { sync: false, preferences });
+    const effective = device.apply(account);
+    if (soundToggleVersion !== undefined) applySavedInterfaceSounds(account.id, effective.preferences?.interfaceSounds, soundToggleVersion);
+    applyPreferenceRuntime(effective);
+    const status = localDemo ? "Preferences updated in this tab"
+      : sync ? stored ? "Profile preferences synced" : "Profile preferences synced. Enable sync again next visit."
+      : stored ? "Preferences saved on this device" : "Preferences applied in this tab. Browser storage is unavailable.";
+    setStatus(status);
+    return status;
   }
 
-  async function writePreferences(input: ProfileUpdateInput) {
-    if (!localDemo) return updateUserProfile(input);
-    const timestamp = Math.max(Date.now(), Date.parse(input.user.updatedAt) + 1);
-    return { user: { ...input.user, displayName: input.displayName.trim(), preferences: input.preferences, updatedAt: new Date(timestamp).toISOString() } };
-  }
-
-  function saveProfilePreferences(input: ProfileUpdateInput): Promise<void> {
+  function saveProfilePreferences(input: ProfileUpdateInput) {
     const soundToggleVersion = readSoundToggleVersion();
     return profilePreferenceQueueRef.current.enqueue(input.user.id, async () => {
       if (input.user.id !== realtimeSelectionRef.current.userId) throw new Error("The signed-in account changed before the profile could be saved.");
-      const user = mostRecentProfileUser(input.user, savedProfileRef.current);
-      const result = await writePreferences({ ...input, user, idempotencyKey: `${input.idempotencyKey}:${user.updatedAt}` });
-      applyAuthenticatedUser(result.user, soundToggleVersion);
+      const account = snapshotRef.current.session?.user;
+      if (account?.id !== input.user.id) throw new Error("The signed-in account changed before the profile could be saved.");
+      return savePreferences({ ...input, user: mostRecentProfileUser(account, savedProfileRef.current) }, soundToggleVersion);
     });
   }
 
@@ -90,20 +108,19 @@ export function useProfilePreferences({
     if (!signedIn) return;
     const { id } = signedIn;
     const attemptKey = `profile-quick-preference:${id}:${globalThis.crypto.randomUUID()}`;
-    if (!save) applyPreferenceRuntime({ ...signedIn, preferences: { ...resolvedUserPreferences(signedIn), ...patch } });
+    if (!save) applyPreferenceRuntime({ ...signedIn, preferences: { ...playPreferences, ...patch } });
     void runAction(label, () => profilePreferenceQueueRef.current.enqueue(id, async () => {
       const active = snapshotRef.current.session?.user;
       if (active?.id !== id || realtimeSelectionRef.current.userId !== id || (save && !save.isCurrent())) return;
       const user = mostRecentProfileUser(active, savedProfileRef.current);
-      const previous = resolvedUserPreferences(user);
+      const previous = resolvedUserPreferences(device.apply(user));
       const preferences = { ...previous, ...patch };
       if (save && patch.interfaceSounds) {
         preferences.interfaceSounds = { ...(previous.interfaceSounds ?? patch.interfaceSounds), enabled: patch.interfaceSounds.enabled };
       }
       try {
-        const result = await writePreferences({ user, displayName: user.displayName, preferences, idempotencyKey: `${attemptKey}:${user.updatedAt}` });
-        applyAuthenticatedUser(result.user);
-        save?.onSaved();
+        const status = await savePreferences({ user, displayName: user.displayName, preferences, idempotencyKey: attemptKey });
+        if (status) save?.onSaved();
       } catch (failure) {
         if (!save && realtimeSelectionRef.current.userId === id) applyPreferenceRuntime({ ...user, preferences: previous });
         throw failure;
@@ -127,6 +144,6 @@ export function useProfilePreferences({
 
   return {
     uiTheme, themeTitle, themeActionLabel, toggleTheme, dice3dEnabled, dice3dActionLabel, toggleDice3d,
-    interfaceSounds, toggleInterfaceSounds, playInterfaceCue, saveProfilePreferences
+    interfaceSounds, toggleInterfaceSounds, playInterfaceCue, saveProfilePreferences, profileUser, playPreferences, syncPreferences: device.sync
   };
 }

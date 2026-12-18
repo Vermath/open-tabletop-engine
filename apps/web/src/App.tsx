@@ -91,7 +91,7 @@ import { roomKeyPermissions } from "@open-tabletop/core";
 import { useDungeonBuilder } from "./dungeon/control.js";
 import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { SceneDelegationPanel } from "./scene-delegation-panel.js";
-import { ProfilePreferences, resolvedUserPreferences } from "./profile-preferences.js";
+import { ProfilePreferences } from "./profile-preferences.js";
 import { saveScenePin } from "./scene-pin-client.js";
 import { ChatSplitter, PhonePanels, useLiveLayout } from "./live-layout.js";
 import { MemoizedChatRail as ChatRail } from "./chat-rail.js";
@@ -535,7 +535,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   });
   const {
     uiTheme, themeTitle, themeActionLabel, toggleTheme, dice3dEnabled, dice3dActionLabel, toggleDice3d,
-    interfaceSounds, toggleInterfaceSounds, playInterfaceCue, saveProfilePreferences
+    interfaceSounds, toggleInterfaceSounds, playInterfaceCue, saveProfilePreferences, profileUser, playPreferences, syncPreferences
   } = useProfilePreferences({
     signedInUser: snapshot.session?.user, localDemo: blankCanvasDemoOpen,
     snapshotRef, setSnapshot, realtimeSelectionRef, runAction: campaignAction.runAction, setStatus: blankCanvasDemoOpen ? setQuietStatus : setStatus,
@@ -1499,7 +1499,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const { activeDiceCasts, concealedRollIds, setRollStatusAfterDiceReveal } = useDiceReveal({
     identity: JSON.stringify([campaignId, currentUserId, sessionTransportEpoch]),
     rolls: snapshot.rolls, ready: snapshotReady, enabled: dice3dEnabled,
-    reducedMotion: Boolean(resolvedUserPreferences(snapshot.session?.user ?? {}).reducedMotion),
+    reducedMotion: playPreferences.reducedMotion,
     canReadGmRolls: hasPermission("chat.moderate") || hasPermission("journal.readSecret") || hasPermission("ai.readGmMemory"),
     isCurrent: () => workspaceRequestIsCurrent(campaignId, currentUserId),
     playCue: () => playInterfaceCue("dice"), setStatus, setQuietStatus,
@@ -1534,7 +1534,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const fresh = snapshot.chat.filter((message) => !seen.has(message.id));
     for (const message of fresh) seen.add(message.id);
     if (fresh.length === 0 || chatPanelVisible) return;
-    const preferences = resolvedUserPreferences(snapshot.session?.user ?? {});
+    const preferences = playPreferences;
     if (preferences.chatNotifications === "none") return;
     const displayName = snapshot.session?.user.displayName.toLowerCase() ?? "";
     const firstName = displayName.split(/\s+/)[0] ?? "";
@@ -1550,7 +1550,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const latest = alertable[alertable.length - 1]!;
     const author = snapshot.members.find((member) => member.user.id === latest.userId)?.user.displayName ?? "A campaign member";
     pushToast(`${author}: ${latest.body.slice(0, 96)}`, "info", 6000);
-  }, [chatPanelVisible, currentUserId, snapshot.chat, snapshot.members, snapshot.session?.user, snapshotReady]);
+  }, [chatPanelVisible, currentUserId, snapshot.chat, snapshot.members, snapshot.session?.user, snapshotReady, playPreferences.chatNotifications]);
 
   useEffect(() => {
     if (chatPanelVisible) setChatUnreadCount(0);
@@ -3391,7 +3391,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     diceFormula={diceFormula} setDiceFormula={setDiceFormula} diceVisibility={diceVisibility} setDiceVisibility={setDiceVisibility}
     tables={blankCanvasDemoOpen || currentMember?.campaignId !== campaignId || snapshot.session?.user.id !== currentUserId ? undefined : snapshot.rollableTables}
     canManageTables={hasPermission("campaign.update")} canWrite={hasPermission("chat.write")} canModerate={hasPermission("chat.moderate")} canRollDice={hasPermission("dice.roll")}
-    dice3dEnabled={dice3dEnabled} onToggleDice3d={toggleDice3d} notificationPreference={resolvedUserPreferences(snapshot.session?.user ?? {}).chatNotifications}
+    dice3dEnabled={dice3dEnabled} onToggleDice3d={toggleDice3d} notificationPreference={playPreferences.chatNotifications}
     connectionState={realtimeUiState} />
   const aiPanelElement = (
     <DeferredPanel label="AI Studio"><LazyAiPanel
@@ -3658,7 +3658,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           <div className="manage-category-content">
             {activeManageCategory === "account" && (
               <div className="manage-card-grid">
-                {snapshot.session?.user && <ProfilePreferences user={snapshot.session.user} localDemo={blankCanvasDemoOpen} onSave={saveProfilePreferences} />}
+                {profileUser && <ProfilePreferences user={profileUser} sync={syncPreferences} localDemo={blankCanvasDemoOpen} onSave={saveProfilePreferences} />}
                 {deviceSeat && <DeferredPanel label="device storage">
                   <LazyDeviceStoragePanel key={JSON.stringify([campaignId, currentUserId, deviceSeat.id, deviceSeat.role, deviceSeat.createdAt])}
                     seat={deviceSeat} apiBase={apiBase} campaignName={selectedCampaign?.name ?? "this campaign"} />

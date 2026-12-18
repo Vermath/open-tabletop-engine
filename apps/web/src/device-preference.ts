@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
+import { useState, useSyncExternalStore, type SetStateAction } from "react";
 import { tableStorageKey } from "./table-path.js";
 
 export function devicePreferenceKey(kind: string, campaignId: string, userId: string, ...scope: string[]) {
@@ -34,12 +34,13 @@ export function devicePreference<T>(key: string | undefined, initial: T, validat
   const saved = readDevicePreference(key, validate);
   let current = saved === undefined ? initial : saved;
   const subscribers = new Set<() => void>();
-  const set: Dispatch<SetStateAction<T>> = (update) => {
+  const set = (update: SetStateAction<T>) => {
     const next = typeof update === "function" ? (update as (previous: T) => T)(current) : update;
-    if (Object.is(next, current)) return;
+    if (Object.is(next, current)) return false;
     current = next;
-    if (validate(next)) writeDevicePreference(key, next);
+    const saved = validate(next) && writeDevicePreference(key, next);
     subscribers.forEach((notify) => notify());
+    return saved;
   };
   return {
     key, set, get: () => current,

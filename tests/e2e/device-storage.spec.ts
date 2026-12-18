@@ -41,3 +41,51 @@ test("a player can review and clear only their own local notebook, preserving ed
   await expect(clear).toHaveCount(0);
   expect(await page.evaluate((name) => [localStorage.getItem(name), localStorage.getItem(name + "-other")], key)).toEqual([null, "other account"]);
 });
+
+test("play preferences stay on this device while public display names still go to the table", async ({ page }) => {
+  test.setTimeout(90_000);
+  await tableSeat(page, "player");
+  const writes: Record<string, unknown>[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PATCH" && request.url().endsWith("/api/v1/auth/profile")) writes.push(request.postDataJSON());
+  });
+  const form = page.locator(".profile-preferences");
+  const theme = form.getByRole("combobox", { name: "Persisted interface theme" });
+  const sync = form.getByRole("checkbox", { name: "Sync play preferences across devices" });
+  const name = form.getByRole("textbox", { name: "Profile display name" });
+  const save = form.getByRole("button", { name: "Save profile & preferences", exact: true });
+  const open = async () => {
+    const account = page.getByRole("button", { name: "Account", exact: true });
+    if (!await form.isVisible()) await account.click();
+    await expect(form).toBeVisible();
+  };
+  await open();
+  const original = await name.inputValue();
+  const next = (await theme.inputValue()) === "ember" ? "midnight" : "ember";
+  await expect(sync).not.toBeChecked();
+  await theme.selectOption(next);
+  await save.click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", next);
+  await page.reload();
+  await open();
+  await expect(sync).not.toBeChecked();
+  await expect(theme).toHaveValue(next);
+  expect(writes).toEqual([]);
+  const renamed = original + " · local profile check";
+  async function rename(value: string) {
+    await name.fill(value);
+    const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith("/api/v1/auth/profile"));
+    await save.click();
+    expect((await saved).ok()).toBe(true);
+    await expect(save).toBeEnabled();
+    await expect(name).toHaveValue(value);
+  }
+  try {
+    await rename(renamed);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.displayName).toBe(renamed);
+    expect(writes[0]).not.toHaveProperty("preferences");
+  } finally {
+    if (writes[0]?.displayName === renamed) await rename(original);
+  }
+});
