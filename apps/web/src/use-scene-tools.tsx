@@ -1,8 +1,8 @@
-import { annotationTranslationDelta, createTimestamped, normalizeAnnotationRadius, templateTargets, translatedAnnotationPoints, type FogHistoryEntry, type FogMode, type Scene, type SceneAnnotation, type SceneAnnotationKind, type SceneAnnotationLayer, type VisionPoint, type VisionPointSample } from "@open-tabletop/core";
+import { annotationTranslationDelta, createTimestamped, normalizeAnnotationRadius, templateTargets, tokenCenter, translatedAnnotationPoints, type FogHistoryEntry, type FogMode, type Scene, type SceneAnnotation, type SceneAnnotationKind, type SceneAnnotationLayer, type VisionPoint, type VisionPointSample } from "@open-tabletop/core";
 import { Grip, Hand, X } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
 import { apiDelete, apiGet, apiPost, type Snapshot } from "./api.js";
-import { annotationColor, annotationGroupKey, annotationToolLabel, annotationToolShowsSettings, defaultAnnotationLayer, tokenCenter } from "./scene-canvas.js";
+import { annotationColor, annotationGroupKey, annotationToolLabel, annotationToolShowsSettings, defaultAnnotationLayer } from "./board-drawing.js";
 import { formatFogHistoryEntry, formatNumber, formatVisionPointSample, titleCaseLabel } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { useSceneMemory } from "./use-scene-memory.js";

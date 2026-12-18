@@ -112,6 +112,31 @@ async function settledCounts(page: Page): Promise<RenderCounts> {
   throw new Error("The board never stopped rendering");
 }
 
+test("a pointer ruler redraws only its transient preview", async ({ page }) => {
+  await login(page);
+  const board = page.locator(".scene-board");
+  await expect(board).toBeVisible();
+  await page.getByRole("button", { name: "Ruler", exact: true }).click();
+  const box = (await board.boundingBox())!;
+  const x = box.x + box.width * .40, y = box.y + box.height * .55;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 16, y);
+  const ruler = board.locator(".annotation-layer.draft .ruler");
+  await expect(ruler).toBeVisible();
+  const end = () => ruler.locator("line").first().getAttribute("x2").then(Number);
+  const first = await end();
+  const before = await settledCounts(page);
+  await page.mouse.move(x + box.width * .2, y + 10, { steps: 32 });
+  await expect.poll(end).toBeGreaterThan(first);
+  const after = await renderCounts(page);
+  expect(after.scene - before.scene).toBe(0);
+  expect(after.token - before.token).toBe(0);
+  expect(after.lighting - before.lighting).toBe(0);
+  await page.mouse.up();
+  await expect(ruler).toHaveCount(0);
+});
+
 test("a pointer drag paints the moving piece without rendering the scene on each frame", async ({ page }) => {
   test.setTimeout(180_000);
   await login(page);

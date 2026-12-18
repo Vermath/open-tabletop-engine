@@ -1,31 +1,9 @@
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import type { Token } from "@open-tabletop/core";
-import { stripTypeScriptTypes } from "node:module";
 import { describe, expect, it, vi } from "vitest";
 import { scenePointFromClient } from "./board-geometry.js";
+import type { TokenFrame, TokenFrameOverrides } from "./board-token-geometry.js";
+import { scheduleTokenRecentre, tokenInteractions } from "./board-token-input.js";
 import { createTokenPointer, previewFrame, tokenPosition, type TokenMotion } from "./board-token-motion.js";
-import {
-  boundedTokenCoordinates, clampSceneCoordinate, finishedTokenDragChanges, tokenFrame,
-  tokenFrameChanged, tokenResizeFrameFromPoint, type TokenFrame,
-  type TokenFrameOverrides, type TokenResizeHandle,
-} from "./scene-canvas.js";
-
-const source = readFileSync(new URL("./scene-canvas.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-function section(start: string, end: string) {
-  const begin = source.indexOf(start);
-  const finish = source.indexOf(end, begin);
-  if (begin < 0 || finish < 0) throw new Error(`Canvas section not found: ${start}`);
-  return source.slice(begin, finish);
-}
-const pointerCode = stripTypeScriptTypes([
-  section("  function boardPoint(", "  function annotationDraftPoint("),
-  section("  function boundedTokenPosition(", "  function appendFogStrokePoint("),
-  "function scheduleRecenter() {",
-  section("  useEffect(() => {\n    const token = selectedViewportToken;", "  function boardPoint(").replace(/\r\n/g, "\n"),
-  "}",
-  "({ startTokenDrag, moveTokenDrag, finishTokenDrag, cancelTokenDrag, startTokenResize, moveTokenResize, finishTokenResize, cancelTokenResize, scheduleRecenter });",
-].join("\n"));
 
 function token(id: string, x = 208.5, y = 206.5): Token {
   return { id, sceneId: "scene", name: id, x, y, width: 50, height: 50, rotation: 0, disposition: "friendly", layer: "player", metadata: {} } as Token;
@@ -45,7 +23,7 @@ function harness(tokens = [token("hero")], selectedTokenIds: string[] = []) {
   const scrollTo = vi.fn();
   const scope = {
     tokens, props: {
-      scene, zoom: 0.75, selectedTokenIds, canMoveToken: true, canResizeToken: true,
+      scene, zoom: 0.75, selectedTokenIds, canMoveToken: true, canResizeToken: true, readOnly: false,
       fogBrushMode: null, annotationTool: null, onSelect, onTokenMovePersist, onTokenResizePersist,
       onTokenResizeCommit: vi.fn(), onMoved: vi.fn(async () => undefined),
     },
@@ -56,23 +34,17 @@ function harness(tokens = [token("hero")], selectedTokenIds: string[] = []) {
     boardRef: { current: { getBoundingClientRect: () => ({ ...rect }), clientWidth: rect.width, clientHeight: rect.height } },
     viewportRef: { current: { clientWidth: 400, clientHeight: 300, scrollWidth: 1000, scrollHeight: 800, scrollTo } },
     selectedViewportToken: tokens[0],
-    mutationAction: { runAction(_label: string, action: () => Promise<unknown>) { const promise = action(); pending.push(promise); return promise; } },
-    useEffect(effect: () => unknown) { effect(); },
-    window: { requestAnimationFrame(callback: () => void) { frames.push(callback); return frames.length; }, cancelAnimationFrame: vi.fn() },
-    scenePointFromClient, boundedTokenCoordinates, clampSceneCoordinate, finishedTokenDragChanges, tokenFrame, tokenFrameChanged, tokenResizeFrameFromPoint,
+    setKeyboardCursor: vi.fn(), keyboardMovePendingRef: { current: false },
+    runAction(_label: string, action: () => Promise<void>) { pending.push(action()); },
+    clock: { requestAnimationFrame(callback: () => void) { frames.push(callback); return frames.length; }, cancelAnimationFrame: vi.fn() },
+    boardPoint(x: number, y: number, options?: { clamp?: boolean }) {
+      return scenePointFromClient(rect, scene, x, y, options);
+    },
   };
-  type PointerInput = ReturnType<typeof pointer>;
-  const handlers = runInNewContext(pointerCode, scope) as {
-    startTokenDrag(token: Token, event: PointerInput): void;
-    moveTokenDrag(x: number, y: number, pointerId: number): void;
-    finishTokenDrag(pointerId: number): void;
-    cancelTokenDrag(pointerId: number): void;
-    startTokenResize(token: Token, handle: TokenResizeHandle, event: PointerInput): void;
-    moveTokenResize(x: number, y: number, pointerId: number): void;
-    finishTokenResize(pointerId: number): void;
-    cancelTokenResize(pointerId: number): void;
-    scheduleRecenter(): void;
-  };
+  const handlers = tokenInteractions(scope);
+  function scheduleRecenter() {
+    return scheduleTokenRecentre({ ...scope, scene, renderedTokenFrame: handlers.renderedTokenFrame });
+  }
   function pointer(x: number, y: number, modifiers: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean } = {}) {
     return {
       button: 0, pointerId: 1, clientX: 100 + x * 0.75, clientY: 60 + y * 0.75,
@@ -80,7 +52,7 @@ function harness(tokens = [token("hero")], selectedTokenIds: string[] = []) {
       currentTarget: { setPointerCapture: vi.fn() }, preventDefault: vi.fn(), stopPropagation: vi.fn(),
     };
   }
-  return { ...handlers, scope, pointer, tokens, tokenPointer, onMotion, pointerSelectedTokenRef, skipTokenRecentreRef, frames, onSelect, onTokenMovePersist, onTokenResizePersist, scrollTo, flush: () => Promise.all(pending) };
+  return { ...handlers, scope, scheduleRecenter, pointer, tokens, tokenPointer, onMotion, pointerSelectedTokenRef, skipTokenRecentreRef, frames, onSelect, onTokenMovePersist, onTokenResizePersist, scrollTo, flush: () => Promise.all(pending) };
 }
 
 describe("pointer selection and viewport layout", () => {
@@ -138,6 +110,54 @@ describe("pointer selection and viewport layout", () => {
     await board.flush();
     expect(board.onTokenMovePersist).not.toHaveBeenCalled();
     expect(board.tokenPointer.drag).toBeNull();
+  });
+
+  it("uses one optimistic save for a keyboard group and rolls it back on failure", async () => {
+    const board = harness([token("first", 10, 10), token("second", 900, 10)], ["first", "second"]);
+    const first = board.tokens[0]!;
+    board.onTokenMovePersist.mockRejectedValueOnce(new Error("offline"));
+    board.nudgeToken(first, { x: 120, y: 0 });
+    expect(board.scope.keyboardMovePendingRef.current).toBe(true);
+    expect(board.scope.setKeyboardCursor).toHaveBeenCalledWith({ x: 85, y: 35 });
+    expect(board.scope.tokenFrameOverrides.first?.x).toBe(60);
+    expect(board.scope.tokenFrameOverrides.second?.x).toBe(950);
+    expect(board.onTokenMovePersist).toHaveBeenCalledExactlyOnceWith([
+      { token: first, position: { x: 60, y: 10 } },
+      { token: board.tokens[1], position: { x: 950, y: 10 } },
+    ]);
+    await expect(board.flush()).rejects.toThrow("offline");
+    expect(board.scope.keyboardMovePendingRef.current).toBe(false);
+    expect(board.scope.tokenFrameOverrides).toEqual({});
+    expect(board.scope.setKeyboardStatus).toHaveBeenLastCalledWith(expect.stringContaining("Use Retry"));
+  });
+
+  it("preserves a later speculative frame if an earlier move fails", async () => {
+    const board = harness();
+    const hero = board.tokens[0]!;
+    board.onTokenMovePersist.mockRejectedValueOnce(new Error("conflict"));
+    board.nudgeToken(hero, { x: 50, y: 0 });
+    const later = { x: 500, y: 450, width: 50, height: 50 };
+    board.scope.tokenFrameOverrides[hero.id] = later;
+    await expect(board.flush()).rejects.toThrow("conflict");
+    expect(board.scope.tokenFrameOverrides[hero.id]).toBe(later);
+  });
+
+  it("blocks movement without permission and rechecks the seat before releasing a gesture", () => {
+    const board = harness();
+    const hero = board.tokens[0]!;
+    const down = board.pointer(hero.x + 25, hero.y + 25);
+    board.scope.props.canMoveToken = false;
+    board.startTokenDrag(hero, down);
+    board.nudgeToken(hero, { x: 50, y: 0 });
+    expect(down.currentTarget.setPointerCapture).not.toHaveBeenCalled();
+    board.scope.props.canMoveToken = true;
+    board.startTokenDrag(hero, down);
+    board.moveTokenDrag(down.clientX + 30, down.clientY, 1);
+    board.scope.props.readOnly = true;
+    board.finishTokenDrag(1);
+    expect(board.tokenPointer.drag).toBeNull();
+    expect(board.onTokenMovePersist).not.toHaveBeenCalled();
+    expect(board.onSelect).not.toHaveBeenCalled();
   });
 
   it("saves the pointer delta before selection opens the inspector", async () => {
@@ -246,6 +266,20 @@ describe("pointer selection and viewport layout", () => {
     board.scheduleRecenter();
     board.frames[1]!();
     expect(board.scrollTo).toHaveBeenCalledExactlyOnceWith({ left: 280, top: 172.5, behavior: "auto" });
+  });
+
+  it("places selections clear of compact screen controls and clamps to the map", () => {
+    const board = harness([token("hero", 600, 400)]);
+    Object.assign(board.scope.viewportRef.current, { clientWidth: 320, clientHeight: 170 });
+    board.scheduleRecenter();
+    board.frames[0]!();
+    const { left, top } = board.scrollTo.mock.calls[0]![0];
+    expect(left).toBeCloseTo(625 * 0.75 - 320 * 0.24);
+    expect(top).toBeCloseTo(425 * 0.75 - 170 * 0.22);
+    board.scope.tokenFrameOverrides.hero = { x: 0, y: 0, width: 50, height: 50 };
+    board.scheduleRecenter();
+    board.frames[1]!();
+    expect(board.scrollTo).toHaveBeenLastCalledWith({ left: 0, top: 0, behavior: "auto" });
   });
 
   it("does not pull the view back to the selected token after a pointer-anchored zoom", () => {

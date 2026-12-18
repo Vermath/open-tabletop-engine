@@ -1,6 +1,7 @@
 import type { Scene, Token } from "@open-tabletop/core";
 import { useSyncExternalStore } from "react";
-import type { TokenDragDraft, TokenFrame, TokenResizeDraft } from "./scene-canvas.js";
+import { createPointerFrame } from "./board-pointer-frame.js";
+import type { TokenDragDraft, TokenFrame, TokenResizeDraft } from "./board-token-geometry.js";
 
 type MapSize = Pick<Scene, "width" | "height" | "gridSize">;
 type Draft = TokenDragDraft | TokenResizeDraft;
@@ -59,21 +60,11 @@ export function createTokenPointer(changed: (motion?: TokenMotion) => void) {
       return draft && "frame" in draft ? draft : null;
     },
     start(scene: MapSize, initial: Draft) {
-      const listeners = new Set<Listener>();
-      let current = initial;
       active = {
+        ...createPointerFrame(initial),
         scene: { width: scene.width, height: scene.height, gridSize: scene.gridSize },
         moving: "origins" in initial,
         includes: (id) => "origins" in initial ? Object.hasOwn(initial.origins, id) : initial.tokenId === id,
-        subscribe(listener) {
-          listeners.add(listener);
-          return () => listeners.delete(listener);
-        },
-        snapshot: () => current,
-        update(next) {
-          current = next;
-          for (const listener of listeners) listener();
-        },
       };
       changed(active);
     },

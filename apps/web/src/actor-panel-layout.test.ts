@@ -7,6 +7,7 @@ const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "ut
 const actorPlacementTraySource = readFileSync(resolve(__dirname, "actor-placement-tray.tsx"), "utf8");
 const sceneCanvasSource = readFileSync(resolve(__dirname, "scene-canvas.tsx"), "utf8");
 const tokenMotionSource = readFileSync(resolve(__dirname, "board-token-motion.ts"), "utf8");
+const tokenGeometrySource = readFileSync(resolve(__dirname, "board-token-geometry.ts"), "utf8");
 const boardTokenSource = readFileSync(resolve(__dirname, "board-token.tsx"), "utf8");
 const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
 
@@ -69,11 +70,11 @@ describe("actor panel layout", () => {
   it("keeps board tokens readable inside a full grid square", () => {
     expect(tokenMotionSource).toContain("const tokenVisualScale = 0.92;");
     expect(tokenMotionSource).toContain("const largeTokenVisualScale = 0.96;");
-    expect(sceneCanvasSource).toContain("tokenCoordinatesFromCenter");
+    expect(tokenGeometrySource).toContain("tokenCoordinatesFromCenter");
   });
 
   it("exposes token resize handles and selectable map backgrounds on the board", () => {
-    expect(sceneCanvasSource).toContain("tokenResizeHandles");
+    expect(tokenGeometrySource).toContain("tokenResizeHandles");
     expect(sceneCanvasSource).toContain("onTokenResizeCommit");
     expect(sceneCanvasSource).toContain("scene-map-hitbox");
     expect(boardTokenSource).toContain("token-resize-corner");

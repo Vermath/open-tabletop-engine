@@ -353,9 +353,8 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain("max-height: min(190px, calc(100svh - 240px));");
     expect(stylesSource).toContain(".map-layer-dock .map-zoom-control {\n    grid-column: 2;");
     expect(stylesSource).toContain(".map-selection-status {\n    right: auto;\n    bottom: 76px;\n    left: 12px;");
-    expect(sceneCanvasSource).toContain("const selectedViewportToken = useMemo(() => tokens.find((token) => token.id === props.selectedTokenId), [tokens, props.selectedTokenId]);");
-    expect(sceneCanvasSource).toContain("const compactViewport = viewport.clientWidth < 360 || viewport.clientHeight < 220;");
-    expect(sceneCanvasSource).toContain("viewport.scrollTo({\n        left: Math.min(maxScrollLeft, Math.max(0, tokenCenterX - targetViewportX)),\n        top: Math.min(maxScrollTop, Math.max(0, tokenCenterY - targetViewportY)),");
+    expect(sceneCanvasSource).toContain("const selectedViewportToken = boardTokenById.get(props.selectedTokenId);");
+    expect(sceneCanvasSource).toContain("useEffect(() => scheduleTokenRecentre(");
   });
 
   it("keeps mobile table panels usable by compacting the rail instead of starving the inspector", () => {
@@ -586,8 +585,6 @@ describe("desktop layout regressions", () => {
     expect(sceneCanvasSource).toContain("activeSceneAnnotations(props.scene?.annotations, annotationExpiryNow).length");
     expect(sceneToolsSource).toContain("const annotations = selectedCurrentAnnotations;");
     expect(sceneToolsSource).toContain("annotationToolShowsSettings(next)");
-    expect(sceneCanvasSource).toContain("function annotationToolShowsSettings(kind: ActiveAnnotationTool): boolean");
-    expect(sceneCanvasSource).toContain('return kind === "drawing" || kind === "template";');
   });
 
   it("keeps the mobile layer stack shallow so it does not swallow the board", () => {
