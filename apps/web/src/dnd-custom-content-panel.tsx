@@ -11,6 +11,7 @@ import {
 } from "./dnd-custom-content-draft.js";
 import { DndMonsterVariantPanel } from "./dnd-monster-variant-panel.js";
 import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDraftDiscard } from "./editor-draft-discard.js";
 
 export { parseNamedFeatures as parseCustomNamedRows } from "./dnd-builder-inputs.js";
 export {
@@ -62,6 +63,8 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
   const [newDraft, setNewDraft, device] = useDeviceDraft(draftKey, baseline, validCustomInput, storedCustomInput);
   const [editing, setEditing] = useState<{ itemId: string; input: CustomInput }>();
   const [discardTo, setDiscardTo] = useState<DndCustomContentKind>();
+  const replacement = discardTo && blankCustomInput(discardTo);
+  const removal = useDraftDiscard(device, newDraft, replacement ?? baseline);
   const [review, setReview] = useState<Review>();
   const active = useRef(true);
   const changes = useRef(0);
@@ -131,8 +134,10 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
   }
 
   function startNew(kind: DndCustomContentKind): void {
-    const next = blankCustomInput(kind);
-    device.reset(next);
+    const next = replacement ?? blankCustomInput(kind);
+    if (replacement) {
+      if (!removal.discard()) return;
+    } else device.reset(next);
     setBaseline(next);
     clearReview();
   }
@@ -287,7 +292,7 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
           </div>
         ) : (
           <div className="row-actions">
-            <DeviceDraftNotice status={device.status} />
+            {removal.notice ?? <DeviceDraftNotice status={device.status} />}
             {hasNewWork && device.status === "idle" && (
               <small role="alert">{draftKey ? "Links or oversized fields keep this draft in the editor only." : "This draft is only in this editor."}</small>
             )}

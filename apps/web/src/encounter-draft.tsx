@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { plainBuilderText } from "./builder-device-draft.js";
 import { loreCreateAttempt as recoverableCreateAttempt, validCreateRevision, type RecoverableCreate } from "./lore-create-attempt.js";
 import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDraftDiscard } from "./editor-draft-discard.js";
 
 export interface EncounterFields {
   name: string;
@@ -56,6 +57,7 @@ export function useEncounterDraft(options: {
   const { draftKey, actorIds, threats, catalogReady, saved, busy, canSave } = options;
   const [local, setLocal, device] = useDeviceDraft<EncounterDraft | undefined>(draftKey, undefined, validEncounterDraft,
     (value) => validEncounterDraft(value) ? value : undefined);
+  const removal = useDraftDiscard(device, local, undefined);
   const [reviewed, setReviewed] = useState(!local);
   const [confirming, setConfirming] = useState(false);
   const [edit, setEdit] = useState<EncounterFields>();
@@ -95,9 +97,10 @@ export function useEncounterDraft(options: {
     <span>Unavailable choices · {missingActors} party {missingActors === 1 ? "member" : "members"} and {missingThreats} threat {missingThreats === 1 ? "type" : "types"}. Check the roster before continuing.</span>;
   const recovery = confirming ? <div className="encounter-draft" role="group" aria-label="Discard encounter draft">
     <span>Discard this unsaved composition on this device? Saved encounters stay at the table.</span>
+    {removal.notice}
     <button type="button" className="ghost-button small" onClick={() => setConfirming(false)}>Keep draft</button>
     <button type="button" className="danger-button small" disabled={busy} onClick={() => {
-      device.reset(undefined);
+      if (!removal.discard()) return;
       setReviewed(true);
       setConfirming(false);
     }}>Confirm discard</button>
@@ -110,7 +113,7 @@ export function useEncounterDraft(options: {
   const discard = !saved && local && !creating.pending && <button className="ghost-button small" type="button"
     disabled={busy || confirming} onClick={() => setConfirming(true)}>Discard draft</button>;
   const notice = exceeds ? <small role="alert">Select up to 100 party members and 100 threat types.</small>
-    : !saved && draftKey && !review && (local && !validEncounterDraft(local)
+    : !saved && draftKey && !review && !confirming && (local && !validEncounterDraft(local)
       ? <small role="status">Autosave paused. Use plain text without links.</small>
       : <DeviceDraftNotice status={device.status} />);
   return { fields, locked, open, change, recovery, discard, notice, creating, hasLocal: !!local,

@@ -1,5 +1,6 @@
 import { adapterDefaults, afterImportPreview, emptyImportDraft, importEntry, importKinds, queueImportEntry, storedImportDraft, validImportDraft } from "./content-import-draft.js";
 import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDraftDiscard } from "./editor-draft-discard.js";
 import { EmptyState } from "./workspace-states.js";
 import { foundryAdapterId, type ContentImportBatch, type ContentImportEntityKind, type ContentImportSource, type MapAsset, type Scene } from "@open-tabletop/core";
 import { Boxes, Check, ChevronDown, ChevronRight, Download, Eye, FileText, Image as ImageIcon, MapPin, Plus, RefreshCw, RotateCcw, Trash2, Upload, X } from "lucide-react";
@@ -60,6 +61,8 @@ export function ContentImportPanel(props: {
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [importSelections, setImportSelections] = useState<Record<string, string[]>>({});
   const [draft, setDraft, device] = useDeviceDraft(props.draftKey, emptyImportDraft, validImportDraft, storedImportDraft);
+  const emptyQueue = { ...draft, queued: [] };
+  const removal = useDraftDiscard(device, draft, emptyQueue);
   const { kind, name, body, queued: draftEntities, adapter: adapterPresetId, sourceName: adapterSourceName, config: adapterConfig } = draft;
   const change = (values: Partial<typeof draft>) => setDraft((previous) => ({ ...previous, ...values }));
   const [worldOpen, setWorldOpen] = useState(false);
@@ -159,6 +162,10 @@ export function ContentImportPanel(props: {
     if (id === adapterPresetId) return;
     setAdapterSourceUrl("");
     change(adapterDefaults(id));
+  }
+  function removeQueuedEntry(index: number) {
+    if (draftEntities.length === 1 && !storedImportDraft(emptyQueue)) removal.discard();
+    else change({ queued: draftEntities.filter((_, position) => position !== index) });
   }
   function setAssetSelected(assetId: string, selected: boolean) {
     setSelectedAssetIds((current) => {
@@ -603,7 +610,7 @@ export function ContentImportPanel(props: {
             }}
           >
         {props.draftKey && <div className="admin-actions">
-          <DeviceDraftNotice status={device.status} />
+          {removal.notice ?? <DeviceDraftNotice status={device.status} />}
           <small>Text drafts stay on this device. Reattach files and re-enter source URLs after reopening.</small>
         </div>}
         <section className="operator-section compact" aria-label="Content import adapter setup">
@@ -711,7 +718,7 @@ export function ContentImportPanel(props: {
             {draftEntities.map((entity, index) => (
               <div className="operator-row tool-call-row" key={`${entity.kind}-${entity.name}-${index}`}>
                 <span>{titleCaseLabel(entity.kind)}: {entity.name}</span>
-                <button className="ghost-button" type="button" onClick={() => change({ queued: draftEntities.filter((_, currentIndex) => currentIndex !== index) })}>
+                <button className="ghost-button" type="button" onClick={() => removeQueuedEntry(index)}>
                   <X size={14} /> Remove
                 </button>
               </div>

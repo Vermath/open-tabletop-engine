@@ -12,6 +12,7 @@ import { startingPoints } from "./sheet-builder-presets.js";
 import { SheetBuilderPreview } from "./sheet-builder-preview.js";
 import { SheetSetup, type BuilderAccess } from "./sheet-builder-setup.js";
 import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
+import { useDraftDiscard } from "./editor-draft-discard.js";
 import "./sheet-builder.css";
 
 const pages: Record<BuilderStep, string> = {
@@ -87,6 +88,7 @@ function SheetEditor({ open, close, draftKey, ...access }: SheetBuilderProps & {
   const [status, setStatus] = useState("");
   const generation = useRef(0);
   const draft = design?.draft;
+  const removal = useDraftDiscard(device, draft, undefined);
   const checked = useMemo(() => draft && checkSheet(draft), [draft]);
   const busy = pending || reading;
   const editing = draft && !choosing && !replacement;
@@ -142,7 +144,7 @@ function SheetEditor({ open, close, draftKey, ...access }: SheetBuilderProps & {
   function discard() {
     if (busy || !design) return;
     if (design.fromFile && stored) return start({ draft: stored, fromFile: false });
-    if (!design.fromFile) device.reset(undefined);
+    if (!design.fromFile && !removal.discard()) return;
     setDesign(undefined);
     setReplacement(undefined);
     setChoosing(false);
@@ -224,6 +226,7 @@ function SheetEditor({ open, close, draftKey, ...access }: SheetBuilderProps & {
           : <p>Opening {replacement.draft.name || "a blank sheet"} clears the active design and undo history.
             {replacement.fromFile ? " File changes stay in memory. Any device draft is kept separately."
               : stored && " This replaces your device draft."}</p>}
+        {replacement === "discard" && !design?.fromFile && removal.notice}
         <div className="sb-inline">
           <button className="ghost-button" type="button" onClick={() => { setReplacement(undefined); setChoosing(false); }}>Keep my draft</button>
           {replacement === "discard"

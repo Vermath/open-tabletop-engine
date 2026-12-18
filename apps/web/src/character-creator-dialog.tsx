@@ -688,10 +688,14 @@ function CheckCharacterCreation({ name, busy, saved, error, close, check, edit }
   </div>;
 }
 
+type DraftCloseStep = "choose" | "failed" | "conflict";
+
 function CharacterDraftClosePrompt(props: {
+  step: DraftCloseStep;
   onContinue(): void;
   onKeep(): void;
   onDiscard(): void;
+  onLeave(): void;
 }) {
   const promptRef = useModalAccessibility<HTMLDivElement>(props.onContinue);
   return (
@@ -706,11 +710,19 @@ function CharacterDraftClosePrompt(props: {
         tabIndex={-1}
       >
         <h2 id="character-draft-close-title">Keep this character draft?</h2>
-        <p id="character-draft-close-description">Choose what happens before the creator closes.</p>
+        <p id="character-draft-close-description" role={props.step === "choose" ? undefined : "alert"}>
+          {props.step === "failed" ? "Couldn’t delete the device draft. Check browser storage and retry. Closing now loses any unsaved edits."
+            : props.step === "conflict" ? "Another tab changed the draft. Its copy is safe. Closing now loses your edits in this tab."
+              : "Choose what happens before the creator closes."}
+        </p>
         <div className="inline-actions">
           <button className="ghost-button" type="button" onClick={props.onContinue}>Continue editing</button>
-          <button className="ghost-button" type="button" onClick={props.onDiscard}>Discard and close</button>
-          <button className="ghost-button wide" type="button" onClick={props.onKeep}>Keep draft and close</button>
+          {props.step !== "conflict" && <button className="ghost-button" type="button" onClick={props.onDiscard}>
+            {props.step === "failed" ? "Retry discard" : "Discard and close"}
+          </button>}
+          {props.step === "choose"
+            ? <button className="ghost-button wide" type="button" onClick={props.onKeep}>Keep draft and close</button>
+            : <button className="ghost-button wide" type="button" onClick={props.onLeave}>Close without saving or deleting</button>}
         </div>
       </div>
     </div>
@@ -780,7 +792,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const [pactTomeRitualChoices, setPactTomeRitualChoices] = useState<string[]>(initialInput?.pactTomeRitualChoices ?? []);
   const [draftTouched, setDraftTouched] = useState(Boolean(storedDraft));
   const [draftSaveStatus, setDraftSaveStatus] = useState<DraftWriteStatus>(storedDraft ? "saved" : "idle");
-  const [closePromptOpen, setClosePromptOpen] = useState(false);
+  const [closeStep, setCloseStep] = useState<DraftCloseStep>();
+  const closePromptOpen = Boolean(closeStep);
   const [creating, setCreating] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(storedDraft?.pending ? storedDraft : undefined);
   const [error, setError] = useState("");
@@ -804,7 +817,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       return;
     }
     if (draftTouched) {
-      setClosePromptOpen(true);
+      setCloseStep("choose");
       return;
     }
     props.onClose();
@@ -1045,20 +1058,16 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
 
   function discardDraft(): void {
     const result = store.change();
-    if (result === "failed" && draftSaveStatus === "saved") {
-      setClosePromptOpen(false);
-      setError("This browser could not delete the saved copy. Keep the creator open and try again.");
-      return;
-    }
-    // A conflict belongs to a different editor. Discard this view without clearing their copy.
-    props.onClose();
+    if (result === "conflict") setDraftSaveStatus(result);
+    if (result === "failed" || result === "conflict") setCloseStep(result);
+    else props.onClose();
   }
 
   function keepDraftAndClose(): void {
     const result = store.change(draftSnapshot);
     setDraftSaveStatus(result);
     if (result !== "saved") {
-      setClosePromptOpen(false);
+      setCloseStep(undefined);
       setError("This browser could not save the character draft. The creator stayed open so your work is not lost.");
       return;
     }
@@ -1650,11 +1659,13 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
           )}
         </footer>
       </div>
-      {closePromptOpen && (
+      {closeStep && (
         <CharacterDraftClosePrompt
-          onContinue={() => setClosePromptOpen(false)}
+          step={closeStep}
+          onContinue={() => setCloseStep(undefined)}
           onKeep={keepDraftAndClose}
           onDiscard={discardDraft}
+          onLeave={props.onClose}
         />
       )}
     </div>
