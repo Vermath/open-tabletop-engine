@@ -2,7 +2,7 @@ import { ArrowRight, CircleAlert, Files, FolderPlus, Upload, X } from "lucide-re
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ReviewedArchive } from "./archive-import-plan.js";
-import type { CampaignImportResult } from "./content-import-data.js";
+import { archiveRecordLabel, type CampaignImportResult } from "./content-import-data.js";
 import { formatDateTime, formatNumber, formatStorageBytes } from "./sheet-format.js";
 import "./archive-import-review.css";
 
@@ -24,24 +24,24 @@ function ArchiveRows<T>({ label, rows, render }: { label: string; rows: T[]; ren
 
 export function ArchiveImportReport({ report, fileName }: { report: CampaignImportResult; fileName?: string }) {
   const counts = Object.entries(report.counts).filter(([, value]) => value > 0);
-  const scope = report.importScope === "assets_only" ? "assets only" : report.importScope === "selected_collections" ? "selected records" : "all records";
+  const scope = report.importScope === "assets_only" ? "Assets only" : report.importScope === "selected_collections" ? "Selected records" : "All records";
   const conflicts = report.conflicts;
   const warnings = report.importWarnings ?? [];
   const recordCount = counts.reduce((sum, [, value]) => sum + value, 0);
   return <div className="archive-impact" aria-label="Archive import validation">
     {fileName && <div><strong>{fileName}</strong> · {report.dryRun ? "dry run" : "applied"}</div>}
-    <div>{scope}{report.importScope === "selected_collections" && " · " + report.importCollections?.join(", ")}</div>
+    <div>{scope}{report.importScope === "selected_collections" && " · " + report.importCollections?.map((key) => archiveRecordLabel(key)).join(", ")}</div>
     <dl>
       <div><dt>{report.dryRun ? "In scope" : "Imported"}</dt><dd>{formatNumber(recordCount)}</dd></div>
       <div><dt>Asset files</dt><dd>{formatNumber(report.assetFiles)}</dd></div>
       <div data-warning={Boolean(conflicts.length)}><dt>Conflicts</dt><dd>{formatNumber(conflicts.length)}</dd></div>
     </dl>
-    {counts.length > 0 && <div className="archive-counts">{counts.map(([key, count]) => <span key={key}><b>{formatNumber(count)}</b> {key}</span>)}</div>}
+    {counts.length > 0 && <div className="archive-counts">{counts.map(([key, count]) => <span key={key}><b>{formatNumber(count)}</b> {archiveRecordLabel(key, count)}</span>)}</div>}
     {Boolean(report.counts.cardDecks) && <div>Imported decks start shuffled. Replacing a deck clears its hands, table and discards.</div>}
     {Boolean(report.counts.tableRules) && <div>Imported table rules start disabled. Review them before activation.</div>}
     <ArchiveRows label="Dependency warnings" rows={warnings} render={(warning) => warning} />
-    <ArchiveRows label="Conflicting records" rows={conflicts} render={({ collection, id }) => <>{collection} · <code>{id}</code></>} />
-    {report.skippedConflicts && <div>Skipped {formatNumber(report.skippedConflicts.length)} conflicting records.</div>}
+    <ArchiveRows label="Conflicting records" rows={conflicts} render={({ collection, id }) => <>{archiveRecordLabel(collection, 1)} · <code>{id}</code></>} />
+    {report.skippedConflicts && <div>Skipped {formatNumber(report.skippedConflicts.length)} conflicting {report.skippedConflicts.length === 1 ? "record" : "records"}.</div>}
   </div>;
 }
 
@@ -85,7 +85,7 @@ export function ArchiveImportReview({ plan, selectedId, selectedName, busy, onCo
         <div>
           <small>Source · {formatStorageBytes(file.size)}</small>
           <strong>{source.name}</strong>
-          <code>{source.campaignId}</code>
+          {source.demo ? <span>Local demo</span> : <code>{source.campaignId}</code>}
           <span>{file.name}</span>
           <span>OTTX {source.version}{source.systemId && " · " + source.systemId}</span>
           {source.exportedAt && <span>Exported {formatDateTime(source.exportedAt)}</span>}
@@ -94,7 +94,7 @@ export function ArchiveImportReview({ plan, selectedId, selectedName, busy, onCo
         <div>
           <small>{target ? "Will update" : independent ? "New independent campaign" : "New campaign"}</small>
           <strong>{destination}</strong>
-          {independent ? <span>New IDs · You’ll be the owner and only member. Invite players after import.</span> : <code>{target?.id ?? source.campaignId}</code>}
+          {independent ? <span>Private · You’ll be the owner and only member. Invite players after import.</span> : <code>{target?.id ?? source.campaignId}</code>}
           {target && <span>Updated {formatDateTime(target.updatedAt)}</span>}
           {independent && <label>New campaign name
             <input value={copyName} maxLength={160} onChange={(event) => setCopyName(event.target.value)} />

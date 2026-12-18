@@ -113,16 +113,17 @@ export function useArchiveImport(options: ImportOptions) {
       }
       setReport(result);
       setReportFileName(fileName);
+      const conflicts = result.conflicts.length + (result.conflicts.length === 1 ? " conflict" : " conflicts");
       if (result.dryRun) {
-        setImportStatus(fileName + " · Dry run · " + summarizeImport(result) + " · " + result.conflicts.length + " conflicts");
-        setStatus(result.conflicts.length > 0 ? `Archive dry run found ${result.conflicts.length} conflicts` : "Archive dry run passed");
+        setImportStatus(fileName + " · Dry run · " + summarizeImport(result) + " · " + conflicts);
+        setStatus(result.conflicts.length > 0 ? "Archive dry run found " + conflicts : "Archive dry run passed");
         return;
       }
       accepted = true;
       const skipped = result.skippedConflicts?.length ?? 0;
-      const outcome = skipped ? `Imported non-conflicting records; skipped ${skipped} conflicts`
-        : result.conflicts.length > 0 ? `Imported with ${result.conflicts.length} conflicts` : "Archive imported";
-      setImportStatus(`${fileName}: ${summarizeImport(result)} · ${outcome}`);
+      const outcome = skipped ? `Imported non-conflicting records · skipped ${skipped} ${skipped === 1 ? "conflict" : "conflicts"}`
+        : result.conflicts.length > 0 ? "Imported with " + conflicts : "Archive imported";
+      setImportStatus(`${fileName} · ${summarizeImport(result)} · ${outcome}`);
       setStatus(outcome);
       await options.committed(result, attempt.expectedCampaignId);
     } catch (error) {

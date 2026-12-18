@@ -66,6 +66,8 @@ test("the anonymous adventure exports a playable campaign without touching a ser
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   await manage.locator(".manage-category-button").filter({ hasText: "Campaign" }).click();
   await expect(manage.getByText("Bring an existing campaign")).toBeVisible();
+  await expect(manage.getByRole("button", { name: "Choose archive to review" })).toBeInViewport();
+  await capture(page, info, "first-setup");
   const waitForImport = () => page.waitForResponse(res => res.url().endsWith("/import/campaign") && res.request().method() === "POST");
   const review = waitForImport();
   await manage.locator("#import-file").setInputFiles({ name: file.suggestedFilename(), mimeType: "application/json", buffer: Buffer.from(text) });
@@ -89,7 +91,7 @@ test("the anonymous adventure exports a playable campaign without touching a ser
   try {
     expect(restored).toMatchObject({ name, visibility: "private", ownerUserId: user.id });
     await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText(name);
-    await page.getByRole("button", { name: "Live Table", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Live Table", exact: true })).toHaveAttribute("aria-pressed", "true");
     const board = page.locator(".scene-board");
     await expect(board.locator(".token-image")).toHaveCount(5);
     await expect.poll(() => board.locator(".scene-map, .token-image").evaluateAll((images: HTMLImageElement[]) =>

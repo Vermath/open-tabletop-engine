@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { approvedArchiveImport, archiveImportOptions, archiveImportQuery, describeArchive, prepareArchiveFile, reviewArchive } from "./archive-import-plan.js";
 import { ArchiveImportReport } from "./archive-import-review.js";
 import { blankCanvasDemoCampaignId } from "./blank-canvas-demo.js";
-import { summarizeImport, type CampaignImportResult } from "./content-import-data.js";
+import { archiveRecordLabel, summarizeImport, type CampaignImportResult } from "./content-import-data.js";
 import type { ArchiveImportAttempt } from "./workspace-types.js";
 
 const archive = (id = "source", scope = "campaign") => ({
@@ -101,7 +101,12 @@ describe("campaign archive decisions", () => {
     const warnings = ["One", "Two", "Three", "<strong>Four</strong>"];
     const rendered = renderToStaticMarkup(<ArchiveImportReport report={{ ...report, conflicts: rows, importWarnings: warnings }} fileName="table.ottx" />);
     expect(rendered).toContain("dry run");
-    expect(rendered).toContain("tableClocks");
+    expect(rendered).toContain("progress clocks");
+    expect(rendered).toContain("All records");
+    expect(summarizeImport(report)).toBe("1 campaign, 2 scenes, 1 asset, 4 progress clocks · 1 asset file");
+    expect(archiveRecordLabel("contentImports", 1)).toBe("import batch");
+    expect(archiveRecordLabel("aiMemory", 1)).toBe("AI memory entry");
+    expect(archiveRecordLabel("members", 1)).toBe("member");
     expect(rendered).toContain("&lt;strong&gt;Four&lt;/strong&gt;");
     expect(rendered).toContain("row-19");
     expect(rendered).not.toContain("row-20");

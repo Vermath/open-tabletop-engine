@@ -2404,16 +2404,16 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
   await expect(statusMessage(page, /Archive dry run found \d+ conflicts/)).toBeVisible();
   await expect(importWizard.getByLabel("Archive import validation")).toContainText("dry run");
-  await expect(importWizard.getByLabel("Archive import validation")).toContainText("campaigns");
+  await expect(importWizard.getByLabel("Archive import validation")).toContainText("1 campaign");
   await importWizard.getByRole("combobox", { name: "Archive import scope" }).selectOption("assets_only");
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
-  await expect(importWizard.getByLabel("Archive import validation")).toContainText("assets only");
+  await expect(importWizard.getByLabel("Archive import validation")).toContainText("Assets only");
   await importWizard.getByRole("combobox", { name: "Archive import scope" }).selectOption("selected_collections");
   await expect(importWizard.getByLabel("Archive import collection selection")).toContainText("Journals");
   await importWizard.getByLabel("Import Tokens").check();
   await importWizard.getByLabel("Import Assets").uncheck();
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
-  await expect(importWizard.getByLabel("Archive import validation")).toContainText("selected records");
+  await expect(importWizard.getByLabel("Archive import validation")).toContainText("Selected records");
   await expect(importWizard.getByLabel("Archive import validation")).toContainText("tokens");
   await expect(importWizard.getByLabel("Archive import validation")).toContainText("Dependency warnings");
   await importWizard.getByRole("combobox", { name: "Archive import mode" }).selectOption("upsert");
@@ -2422,7 +2422,7 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   await page.getByLabel("Import campaign archive").setInputFiles(selectedCollectionArchivePath);
   await apply.click();
   await expect(statusMessage(page, /Archive imported|Imported with \d+ conflicts/)).toBeVisible();
-  await expect(importWizard.getByLabel("Archive import validation")).toContainText("selected records");
+  await expect(importWizard.getByLabel("Archive import validation")).toContainText("Selected records");
   await expect(importWizard.getByLabel("Archive import validation")).toContainText("journals");
   await closeManage(page);
   await page.getByRole("button", { name: "Prep", exact: true }).click();
@@ -2449,7 +2449,7 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
   await expect(review).toContainText("Keep existing records");
   await apply.click();
-  await expect(statusMessage(page, /Imported non-conflicting records; skipped \d+ conflicts/)).toBeVisible();
+  await expect(statusMessage(page, /Imported non-conflicting records · skipped \d+ conflicts?/)).toBeVisible();
   await expect(reopenedImportWizard.getByLabel("Archive import validation")).toContainText("Skipped");
 
   await expect(page.getByLabel("Import campaign archive")).toHaveValue("");

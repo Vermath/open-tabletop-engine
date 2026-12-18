@@ -31,7 +31,7 @@ export function ArchiveImportWizard({
           </select>
         </label>
       )}
-      {mode === "copy" ? (
+      {firstCampaign ? null : mode === "copy" ? (
         <label>
           New campaign name
           <input disabled={locked} maxLength={160} value={copyName} placeholder="Use a name from the file" onChange={(event) => onCopyNameChange(event.target.value)} />
@@ -82,7 +82,7 @@ export function ArchiveImportWizard({
           if (file) await onImport(file, event.currentTarget);
         }}
       />
-      <div id="import-status" className="import-status" role="status" aria-live="polite">
+      <div id="import-status" className="import-status" role="status" aria-live="polite" hidden={firstCampaign && status === "No archive imported this session"}>
         <strong>Import</strong>
         <span>{status}</span>
       </div>

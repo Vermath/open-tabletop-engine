@@ -29,6 +29,7 @@ interface CampaignArchiveOptions {
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   refresh: RefreshWorkspace;
   selectWorkspaceContext: SelectWorkspace;
+  openFirstMap(): void;
 }
 
 interface ArchivePanelData {
@@ -72,9 +73,24 @@ export function useCampaignArchives(options: CampaignArchiveOptions) {
     transfer: setArchiveTransfer, setStatus,
     async committed(result, reviewedTarget) {
       const destination = result.importedCampaignIds[0] ?? reviewedTarget ?? campaignId;
-      if (destination !== campaignId) selectWorkspaceContext(destination);
-      await refresh(destination, destination === campaignId ? realtimeSelectionRef.current.sceneId : "", { syncStatus: false });
-      if (!active() || destination !== campaignId) return;
+      if (destination !== campaignId) {
+        selectWorkspaceContext(destination);
+        // Selecting the new campaign closes the old import view. Report the
+        // result in the destination only if this seat is still looking at it.
+        const stillHere = () => realtimeSelectionRef.current.campaignId === destination &&
+          realtimeSelectionRef.current.userId === userId && getSessionTransportEpoch() === epoch;
+        try {
+          await refresh(destination, "", { syncStatus: false });
+          if (firstCampaign && stillHere() && snapshotRef.current.scenes.some(scene => scene.campaignId === destination)) {
+            options.openFirstMap();
+          }
+        } catch {
+          if (stillHere()) setStatus("Campaign imported. The new table could not load. Refresh to open it.");
+        }
+        return;
+      }
+      await refresh(destination, realtimeSelectionRef.current.sceneId, { syncStatus: false });
+      if (!active()) return;
       await loadArchiveImportOperations();
       if (active() && result.operation) setSelectedArchiveImportOperationId(result.operation.id);
     },
@@ -252,7 +268,7 @@ export function useCampaignArchives(options: CampaignArchiveOptions) {
   function renderFirstArchiveImport() {
     if (!firstCampaign || blankCanvasDemoOpen) return null;
     return <DeferredPanel label="first campaign archive">
-      <div>
+      <div className="first-campaign-import">
         <ArchiveTransferProgress state={archiveTransfer} onCancel={cancelArchiveTransfer} />
         <LazyArchiveImportWizard {...importer} transferBusy={archiveTransferBusy}>{null}</LazyArchiveImportWizard>
       </div>

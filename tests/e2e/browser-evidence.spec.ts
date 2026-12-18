@@ -479,7 +479,7 @@ test.describe("browser acceptance evidence", () => {
     await page.getByRole("dialog", { name: "Review archive import" }).getByRole("button", { name: "Apply reviewed import" }).click();
     const importStatus = importPanel.locator("#import-status");
     await expect(importStatus).toContainText(download.suggestedFilename());
-    await expect(importStatus).toContainText(/: \d+ campaigns, \d+ scenes, \d+ tokens, \d+ actors, \d+ journals/);
+    await expect(importStatus).toContainText(/· 1 campaign, \d+ scenes?, \d+ tokens?, \d+ actors?, \d+ journals?/);
     await expect(importPanel.getByLabel("Archive import recovery")).toHaveCount(0);
     await closeManage(page);
     await page.reload();
