@@ -5,7 +5,7 @@ import { blankCanvasChatMessage, blankCanvasTableRoll } from "./blank-canvas-dem
 import { submitCardDeckMutation } from "./card-deck-actions.js";
 import { parseChatCommand } from "./chat-command.js";
 import type { ChatRailProps } from "./chat-rail.js";
-import { resolveChatRecipientId } from "./chat-recipient.js";
+import { chatAudience } from "./chat-recipient.js";
 import type { MacroControls } from "./dice-macro-state.js";
 import { submitTableMutation } from "./rollable-table-actions.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -44,7 +44,11 @@ export function useTableChat(options: TableChatOptions) {
   const [draft, setDraft] = useState(empty);
   const sameSeat = (value: typeof draft) => value.campaignId === campaignId && value.currentUserId === currentUserId;
   const { command, replyId } = sameSeat(draft) ? draft : empty;
-  const replyTarget = messages.find((message) => message.id === replyId && message.campaignId === campaignId);
+  const replyTarget = replyId ? messages.find((message) => message.id === replyId && message.campaignId === campaignId) : undefined;
+  const privateDraft = replyId && replyTarget?.visibility !== "public" ? parseChatCommand(command) : undefined;
+  const replyAudience = !replyId || replyTarget?.visibility === "public" ? undefined : replyTarget
+    ? chatAudience(privateDraft, snapshotRef.current.members, campaignId, currentUserId, replyTarget)
+    : { error: "The original message is unavailable. Clear the reply to choose a new audience." };
 
   function updateComposer(patch: { command?: string; replyId?: string }) {
     setDraft((value) => ({ ...(sameSeat(value) ? value : empty), ...patch }));
@@ -59,12 +63,11 @@ export function useTableChat(options: TableChatOptions) {
     if (demo) throw new Error("Open a campaign to use this tool.");
   }
 
-  // A delayed send or macro review must not erase the next draft or reply.
+  // Treat the text and reply as a unit. A delayed send must never strip
+  // the private audience from text typed while it was in flight.
   function clearSubmitted() {
     if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
-    setDraft((value) => !sameSeat(value) ? value : {
-      ...value, command: value.command === command ? "" : value.command, replyId: value.replyId === replyId ? "" : value.replyId
-    });
+    setDraft((value) => sameSeat(value) && value.command === command && value.replyId === replyId ? empty : value);
   }
 
   function macros() {
@@ -128,7 +131,8 @@ export function useTableChat(options: TableChatOptions) {
 
   async function submitChatCommand() {
     assertCurrent();
-    const parsed = parseChatCommand(command);
+    if (replyAudience && "error" in replyAudience) return setStatus(replyAudience.error);
+    const parsed = privateDraft ?? parseChatCommand(command);
     if (!parsed) return;
     if (parsed.kind === "error") return setStatus(parsed.message);
     if (parsed.kind === "macro") {
@@ -139,15 +143,11 @@ export function useTableChat(options: TableChatOptions) {
     if (parsed.kind === "roll") {
       return send("chat-command", { kind: "roll", data: { campaignId, formula: parsed.formula, visibility: parsed.visibility, label: "Table roll" } });
     }
-    const recipientUserIds: string[] = [];
-    if (parsed.visibility === "whisper") {
-      const others = snapshotRef.current.members.filter((member) => member.campaignId === campaignId && member.user.id !== currentUserId);
-      const recipient = resolveChatRecipientId(others, parsed.recipientQuery);
-      if (!recipient) return setStatus(parsed.recipientQuery ? `No whisper recipient matched "${parsed.recipientQuery}"` : "Use /w name message to whisper");
-      recipientUserIds.push(recipient);
-    }
+    const audience = replyAudience ?? chatAudience(parsed, snapshotRef.current.members, campaignId, currentUserId);
+    if ("error" in audience) return setStatus(audience.error);
+    const type = parsed.messageType === "plain" && audience.visibility === "whisper" ? "whisper" : parsed.messageType;
     return send("chat-command", { kind: "chat", data: {
-      campaignId, body: parsed.body, type: parsed.messageType, visibility: parsed.visibility, recipientUserIds, replyToMessageId: replyTarget?.id
+      campaignId, body: parsed.body, type, ...audience, replyToMessageId: replyTarget?.id
     } });
   }
 
@@ -211,9 +211,12 @@ export function useTableChat(options: TableChatOptions) {
   }
 
   const rail = {
-    command, replyTarget, savedDiceFormulas,
+    command, replyTarget, replyAudience, savedDiceFormulas,
     setCommand: (text) => updateComposer({ command: text }),
-    onReplyToMessage: (message) => updateComposer({ replyId: message.id }),
+    onReplyToMessage: (message) => {
+      if (command.trim() && replyAudience && message.id !== replyId) return setStatus("Finish or clear your private reply first.");
+      updateComposer({ replyId: message.id });
+    },
     onClearReply: () => updateComposer({ replyId: "" }),
     onRollDice: rollDice, onSaveDiceFormula: saveCurrentDiceFormula, onSubmitCommand: submitChatCommand,
     onEditMessage: (message, body) => changeMessage(message, { kind: "edit", body }),

@@ -1,0 +1,15 @@
+.chat-composer-dock .chat-reply-draft {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.chat-reply-draft > div { display: grid; gap: var(--space-1); min-width: 0; }
+.chat-reply-draft strong {
+  color: var(--accent-strong);
+  font-size: var(--type-small);
+  overflow-wrap: anywhere;
+  max-height: 5em;
+  overflow-y: auto;
+}
+.chat-reply-draft[data-blocked] strong { color: var(--brass); }
+@media (pointer: coarse), (max-width: 640px) {
+  .chat-reply-draft .ghost-button { min-width: 44px; min-height: 44px; }
+}

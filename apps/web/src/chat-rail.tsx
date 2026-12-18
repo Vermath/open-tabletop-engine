@@ -6,7 +6,7 @@ import type { TableOutbox } from "./table-outbox.js";
 import { EmptyState } from "./workspace-states.js";
 import type { CardDeck, ChatMessage, DiceRoll, RollableTable } from "@open-tabletop/core";
 import { Activity, Check, ChevronDown, Dices, MessageSquare, MoreHorizontal, PencilLine, Plus, Reply, Save, Send, ShieldCheck, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { verifyDiceRoll, type DiceRollVerification, type Snapshot } from "./api.js";
 import { ActionMenu } from "./action-menu.js";
 import { memoWithEventProps } from "./memo-with-event-props.js";
@@ -17,6 +17,8 @@ import { RollableTablesPanel } from "./rollable-tables-panel.js";
 import type { TableMutation } from "./rollable-table-actions.js";
 import type { MutateCardDeck } from "./card-deck-actions.js";
 import { ChatLogLauncher } from "./chat-log-launcher.js";
+import type { ChatAudience } from "./chat-recipient.js";
+import "./chat-reply.css";
 import type { ChatExportFormat } from "./workspace-types.js";
 import { CardDeckLauncher } from "./card-deck-launcher.js";
 import { macroKey, privateMacro, repeatableRoll, type MacroControls } from "./dice-macro-state.js";
@@ -36,6 +38,7 @@ export type ChatRailProps = {
   command: string;
   setCommand(value: string): void;
   replyTarget?: ChatMessage;
+  replyAudience?: ChatAudience;
   messages: ChatMessage[];
   rolls: DiceRoll[];
   concealedRollIds: ReadonlySet<string>;
@@ -285,7 +288,9 @@ function CampaignChatRail(props: ChatRailProps) {
           <ChevronDown size={14} /> {formatNumber(unseenMessageCount)} new {unseenMessageCount === 1 ? "message" : "messages"} - jump to latest
         </button>
       )}
-      <ChatComposer command={props.command} setCommand={props.setCommand} replyTarget={props.replyTarget} onSubmitCommand={props.onSubmitCommand} onClearReply={props.onClearReply} />
+      <ChatComposer command={props.command} setCommand={props.setCommand} replyTarget={props.replyTarget}
+        replyAudience={props.replyAudience} memberNames={memberNames} currentUserId={props.currentUserId}
+        onSubmitCommand={props.onSubmitCommand} onClearReply={props.onClearReply} />
     </section>
   );
 }
@@ -479,9 +484,25 @@ export function diceVerificationReasonLabel(reason: DiceRollVerification["reason
 }
 
 
-export function ChatComposer(props: { command: string; setCommand(value: string): void; replyTarget?: ChatMessage; onSubmitCommand(): Promise<void>; onClearReply(): void }) {
+type ComposerProps = Pick<ChatRailProps, "command" | "setCommand" | "replyTarget" | "replyAudience" | "currentUserId" | "onSubmitCommand" | "onClearReply"> & {
+  memberNames: ReadonlyMap<string, string>;
+};
+
+export function ChatComposer(props: ComposerProps) {
   const [submitStatus, setSubmitStatus] = useState("");
+  const [confirmClear, setClearing] = useState(false);
+  const replyHint = useId();
+  const { replyTarget, replyAudience } = props;
+  const privateDraft = Boolean(replyAudience && props.command.trim());
+  const clearing = privateDraft && confirmClear;
+  const blocked = Boolean(replyAudience && "error" in replyAudience) || clearing;
+  const notice = !replyAudience ? undefined
+    : clearing ? "Removing this audience could make your draft public."
+    : "error" in replyAudience ? replyAudience.error
+    : replyAudience.visibility === "gm_only" ? (replyTarget?.userId === props.currentUserId ? "You and the GMs" : "GM only · The original author may not see this")
+    : "Whisper to " + replyAudience.recipientUserIds.map((id) => props.memberNames.get(id) ?? id).join(", ") + " · Moderators can read";
   const submit = async () => {
+    if (blocked) return;
     setSubmitStatus("Sending...");
     try {
       await props.onSubmitCommand();
@@ -492,27 +513,38 @@ export function ChatComposer(props: { command: string; setCommand(value: string)
   };
   return (
     <form className="chat-composer-dock" aria-label="Chat composer" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-      {props.replyTarget && (
-        <div className="chat-reply-draft" role="status" aria-label="Chat reply target">
-          <span>Replying to {props.replyTarget.body.slice(0, 80)}</span>
-          <button className="ghost-button small" type="button" onClick={props.onClearReply}>Clear</button>
+      {(replyTarget || notice) && (
+        <div className="chat-reply-draft" role="status" aria-label="Chat reply target" data-blocked={blocked || undefined}>
+          <div id={replyHint}>
+            {notice && <strong>{notice}</strong>}
+            {replyTarget && <span>Replying to {replyTarget.body.slice(0, 80)}</span>}
+          </div>
+          <div>
+            {clearing && <button className="ghost-button small" type="button" onClick={() => setClearing(false)}>Keep reply</button>}
+            <button className="ghost-button small" type="button" onClick={() => {
+              if (privateDraft && !clearing) return setClearing(true);
+              setClearing(false);
+              props.onClearReply();
+            }}>{clearing ? "Keep text only" : "Clear"}</button>
+          </div>
         </div>
       )}
       <div className="chat-composer-row">
         <MessageSquare size={16} />
         <textarea
           aria-label="Chat message"
+          aria-describedby={replyTarget || notice ? replyHint : undefined}
           value={props.command}
           placeholder="Message, /1d20 + 2, /roll 2d6, /gm secret, /w player message"
           rows={2}
-          onChange={(event) => props.setCommand(event.target.value)}
+          onChange={(event) => { setClearing(false); props.setCommand(event.target.value); }}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.shiftKey) return;
             event.preventDefault();
             void submit();
           }}
         />
-        <button className="icon-button chat-send-button" type="submit" title="Send chat command" aria-label="Send chat command" disabled={!props.command.trim()}>
+        <button className="icon-button chat-send-button" type="submit" title="Send chat command" aria-label="Send chat command" disabled={blocked || !props.command.trim()}>
           <Send size={16} />
         </button>
       </div>

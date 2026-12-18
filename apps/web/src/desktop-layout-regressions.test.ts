@@ -498,9 +498,7 @@ describe("desktop layout regressions", () => {
   it("does not clear current workspace drafts when older form requests finish", () => {
     expect(requestsSource).toContain("function currentWorkspaceRequestIdentity(): WorkspaceRequestIdentity");
     expect(appSource).toContain("if (!workspaceIdentityIsCurrent(request)) return;");
-    expect(tableChatSource).toContain("setDraft((value) => !sameSeat(value) ? value :");
-    expect(tableChatSource).toContain('command: value.command === command ? "" : value.command');
-    expect(tableChatSource).toContain('replyId: value.replyId === replyId ? "" : value.replyId');
+    expect(tableChatSource).toContain("setDraft((value) => sameSeat(value) && value.command === command && value.replyId === replyId ? empty : value)");
     expect(appSource).toContain('key={`journal:${campaignId}:${currentUserId}`}');
     expect(appSource).not.toContain("newJournalTitle");
     expect(appSource).not.toContain("newJournalBody");

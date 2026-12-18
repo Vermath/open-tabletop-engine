@@ -157,8 +157,8 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `GET|POST /api/v1/campaigns/{campaignId}/card-decks`, `POST .../{deckId}/actions` and `DELETE .../{deckId}` manage [playing cards, custom decks, private hands and shared plays](./card-decks.md).
 - `GET|POST /api/v1/campaigns/{campaignId}/rollable-tables`, `PATCH|DELETE .../{tableId}` and `POST .../{tableId}/draw` support [weighted tables, unique draws and linked results](./rollable-tables.md).
 - `PATCH|DELETE /api/v1/dice-macros/{macroId}`
-- `GET|POST /api/v1/chat/messages`
-- `DELETE /api/v1/chat/messages/{messageId}` requires `chat.moderate`; whisper posts require campaign-member `recipientUserIds`.
+- `GET|POST /api/v1/chat/messages` supports [audience-checked replies](./chat-replies.md). Whispers require active campaign recipients with chat access.
+- `DELETE /api/v1/chat/messages/{messageId}` requires `chat.moderate`.
 - `GET /api/v1/campaigns/{campaignId}/chat/export?format=json|ndjson` exports only chat messages visible to the caller and appends a redacted `chat.export` audit row.
 - `GET|POST /api/v1/campaigns/{campaignId}/encounters`
 - `GET|PATCH|DELETE /api/v1/encounters/{encounterId}`

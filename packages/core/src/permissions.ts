@@ -1,4 +1,4 @@
-import type { CampaignMember, PermissionGrant, PermissionName, UserRole } from "./types.js";
+import type { CampaignMember, ChatMessage, PermissionGrant, PermissionName, UserRole } from "./types.js";
 
 const rolePermissions: Record<UserRole, PermissionName[]> = {
   owner: [
@@ -151,6 +151,27 @@ const rolePermissions: Record<UserRole, PermissionName[]> = {
 
 export function permissionsForRole(role: UserRole): PermissionName[] {
   return [...rolePermissions[role]];
+}
+
+type ReplyParent = Pick<ChatMessage, "userId" | "recipientUserIds" | "visibility">;
+
+export function chatReplyParticipants(parent: ReplyParent) {
+  const participants = new Set(parent.visibility === "whisper" ? parent.recipientUserIds : []);
+  return participants.add(parent.userId);
+}
+
+/** Reply audiences can narrow. The caller checks access to the parent and
+ * active membership for each recipient. Moderators retain normal read access. */
+export function allowsChatReply(
+  parent: ReplyParent,
+  visibility: ChatMessage["visibility"],
+  recipientUserIds: readonly string[],
+): boolean {
+  if (parent.visibility === "public") return true;
+  if (visibility === "gm_only") return parent.visibility === "gm_only";
+  if (visibility !== "whisper" || !recipientUserIds.length) return false;
+  const original = chatReplyParticipants(parent);
+  return recipientUserIds.every((id) => original.has(id));
 }
 
 export function hasPermission(input: {

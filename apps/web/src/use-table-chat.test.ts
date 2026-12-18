@@ -146,6 +146,65 @@ describe("table chat actions", () => {
     expect(t.refreshTable).toHaveBeenCalledExactlyOnceWith(true);
   });
 
+  it("keeps private replies with the original seats by ID, including drafts changed during an offline send", async () => {
+    const t = table();
+    Object.assign(t.first, { userId: "owl", visibility: "whisper", recipientUserIds: [t.userId, "bird"] });
+    const group = t.draft("First draft", t.first);
+    const audience = { visibility: "whisper", recipientUserIds: ["bird", "owl"] };
+    expect(group.replyAudience).toEqual(audience);
+    const pending = group.onSubmitCommand();
+    t.draft("A new secret");
+    await pending;
+    expect(t.post.mock.calls[0]![0]).toEqual({
+      kind: "chat", data: { campaignId: t.campaignId, ...audience, type: "whisper", body: "First draft", replyToMessageId: t.first.id },
+    });
+    t.render().rail.onReplyToMessage(t.second);
+    expect(t.render().rail).toMatchObject({ command: "A new secret", replyTarget: t.first, replyAudience: audience });
+    const direct = t.draft('/w "Blue Owl" A quieter reply');
+    expect(direct.replyAudience).toEqual({ ...audience, recipientUserIds: ["owl"] });
+    await direct.onSubmitCommand();
+    expect(t.post.mock.calls[1]![0].data).toMatchObject({ ...audience, recipientUserIds: ["owl"], body: "A quieter reply" });
+    expect(t.render().rail.replyTarget).toBeUndefined();
+    Object.assign(t.second, { visibility: "whisper", recipientUserIds: ["bird"] });
+    await t.draft("/me nods", t.second).onSubmitCommand();
+    expect(t.post.mock.calls[2]![0].data).toMatchObject({ visibility: "whisper", recipientUserIds: ["bird"], type: "emote" });
+  });
+
+  it("addresses another author's GM note directly and keeps one's own notes in the GM channel", async () => {
+    const t = table();
+    Object.assign(t.first, { userId: "owl", visibility: "gm_only" });
+    Object.assign(t.second, { visibility: "gm_only" });
+    await t.draft("I can help.", t.first).onSubmitCommand();
+    expect(t.post.mock.calls[0]![0].data).toMatchObject({ type: "whisper", visibility: "whisper", recipientUserIds: ["owl"] });
+    await t.draft("/gm Check the door first", t.first).onSubmitCommand();
+    await t.draft("My own note", t.second).onSubmitCommand();
+    for (const [action] of t.post.mock.calls.slice(1)) expect(action.data).toMatchObject({ visibility: "gm_only", recipientUserIds: [] });
+  });
+
+  it("blocks broader audiences, lost recipients, unthreaded rolls and vanished parents without erasing text", async () => {
+    const t = table();
+    Object.assign(t.first, { userId: "owl", visibility: "whisper", recipientUserIds: [t.userId] });
+    for (const command of ["/gm A secret", "/w bird A secret", "/r 1d6", "/gmroll 1d6", "/macro Secret"]) {
+      const action = t.draft(command, t.first);
+      expect(action.replyAudience).toMatchObject({ error: expect.any(String) });
+      await action.onSubmitCommand();
+      expect(t.render().rail.command).toBe(command);
+    }
+    t.snapshot().members.find((member) => member.user.id === "owl")!.active = false;
+    await t.draft("A secret").onSubmitCommand();
+    expect(t.status).toHaveBeenLastCalledWith(expect.stringContaining("chat access"));
+    t.snapshot().chat = [t.second];
+    const blocked = t.render().rail;
+    expect(blocked.replyTarget).toBeUndefined();
+    expect(blocked.replyAudience).toMatchObject({ error: expect.stringContaining("unavailable") });
+    await blocked.onSubmitCommand();
+    expect(t.post).not.toHaveBeenCalled();
+    expect(t.macroDesk.command).not.toHaveBeenCalled();
+    expect(t.render().rail.command).toBe("A secret");
+    blocked.onClearReply();
+    expect(t.render().rail.replyAudience).toBeUndefined();
+  });
+
   it("preserves reviewed macros, their audience and drafts typed after the review opened", async () => {
     const t = table();
     await t.draft("/gmroll 1d20+@dex", t.second).onSubmitCommand();
