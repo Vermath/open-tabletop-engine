@@ -6,6 +6,15 @@ import { describe, expect, it } from "vitest";
 import { configuredAssetCdnOrigin, configuredCallEmbedOrigin, createWebContentSecurityPolicy, createWebPermissionsPolicy, createWebSecurityHeaders, startWebStaticRuntime } from "./static-runtime.js";
 
 describe("web static runtime", () => {
+  it("allows devices only to the first-party page when native calls are enabled", () => {
+    const policy = "camera=(self), geolocation=(), microphone=(self), display-capture=(self)";
+    for (const mode of ["direct", "relay"]) {
+      expect(createWebPermissionsPolicy(undefined, mode)).toBe(policy);
+      expect(createWebSecurityHeaders(undefined, undefined, mode)["permissions-policy"]).toBe(policy);
+    }
+    expect(createWebPermissionsPolicy(undefined, "invalid")).toBe(createWebPermissionsPolicy());
+  });
+
   it("adds only the configured CDN origin to production fetch permissions", async () => {
     const root = mkdtempSync(join(tmpdir(), "otte-web-runtime-cdn-"));
     const dist = join(root, "dist");

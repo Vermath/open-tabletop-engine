@@ -19,6 +19,8 @@ export interface WebStaticRuntimeOptions {
   assetCdnBaseUrl?: string;
   /** OTTE_CALL_EMBED_URL: the voice and video room the operator allows the client to frame. */
   callEmbedUrl?: string;
+  /** First-party, opt-in WebRTC. Both API and web host must enable the same mode. */
+  tableCalls?: string;
   closeTimeoutMs?: number;
 }
 
@@ -104,25 +106,23 @@ export function createWebContentSecurityPolicy(assetCdnBaseUrl?: string, callEmb
 export const webContentSecurityPolicy = createWebContentSecurityPolicy();
 
 /**
- * Camera, microphone and screen capture are denied to every origin unless the
- * operator configured a call provider; then they are delegated to that origin
- * alone. The page itself is listed because a frame can only be granted what
- * its embedding page is allowed.
+ * Devices stay disabled until the operator enables native calls or an embedded
+ * provider. A trusted frame can only receive what its parent is allowed.
  */
-export function createWebPermissionsPolicy(callEmbedUrl?: string): string {
+export function createWebPermissionsPolicy(callEmbedUrl?: string, tableCalls?: string): string {
   const callEmbedOrigin = configuredCallEmbedOrigin(callEmbedUrl);
-  if (!callEmbedOrigin) return "camera=(), geolocation=(), microphone=()";
-  const delegated = `(self "${callEmbedOrigin}")`;
+  if (!callEmbedOrigin && tableCalls !== "direct" && tableCalls !== "relay") return "camera=(), geolocation=(), microphone=()";
+  const delegated = callEmbedOrigin ? `(self "${callEmbedOrigin}")` : "(self)";
   return `camera=${delegated}, geolocation=(), microphone=${delegated}, display-capture=${delegated}`;
 }
 
-export function createWebSecurityHeaders(assetCdnBaseUrl?: string, callEmbedUrl?: string): Record<string, string> {
+export function createWebSecurityHeaders(assetCdnBaseUrl?: string, callEmbedUrl?: string, tableCalls?: string): Record<string, string> {
   return {
   "content-security-policy": createWebContentSecurityPolicy(assetCdnBaseUrl, callEmbedUrl),
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
-  "permissions-policy": createWebPermissionsPolicy(callEmbedUrl),
+  "permissions-policy": createWebPermissionsPolicy(callEmbedUrl, tableCalls),
   };
 }
 
@@ -153,7 +153,7 @@ export async function startWebStaticRuntime(
   const host = options.host ?? "0.0.0.0";
   const port = options.port ?? 4173;
   const sockets = new Set<Socket>();
-  const securityHeaders = createWebSecurityHeaders(options.assetCdnBaseUrl, options.callEmbedUrl);
+  const securityHeaders = createWebSecurityHeaders(options.assetCdnBaseUrl, options.callEmbedUrl, options.tableCalls);
   const server = createServer((request, response) => {
     void handleStaticRequest(server, options, request, response, sockets, securityHeaders).catch(
       (error) => {

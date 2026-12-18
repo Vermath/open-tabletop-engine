@@ -14,6 +14,7 @@ export * from "./scene-levels.js";
 export * from "./scene-vision-budget.js";
 export * from "./state.js";
 export * from "./table-signals.js";
+export type * from "./table-call.js";
 export * from "./tactical.js";
 export * from "./types.js";
 export * from "./universal-vtt.js";

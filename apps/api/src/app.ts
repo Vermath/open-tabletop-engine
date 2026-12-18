@@ -352,6 +352,8 @@ import { assertDeclarativeSystemRecord, assertDeclarativeSystemStateCandidate, D
 import { advanceDeclarativeBindingRevisions, advanceImportedDeclarativeBindingRevisions, declarativeRuntimeForActor, initialDeclarativeBinding, installedDeclarativeIdentity, isDeclarativeSystem, sameSystemIdentity } from "./declarative-system-host.js";
 import { PRESENTATION_TTL_MS, type RealtimePresentation } from "@open-tabletop/core";
 import { RealtimeHub, type RealtimeClient } from "./realtime.js";
+import { TableCalls } from "./table-calls.js";
+import { tableCallConfig } from "./table-call-config.js";
 import { receiveTableSignal } from "./table-signals.js";
 import { castFitsScene, type MapCast } from "@open-tabletop/core";
 import { createRequestLoggerOptions, type RequestLogStream } from "./request-logging.js";
@@ -1238,6 +1240,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const activeSceneIds = [...new Set(clients.map((client) => client.activeSceneId).filter((sceneId): sceneId is string => Boolean(sceneId)))].sort();
     return { campaignId, userId, displayName: user.displayName, role: member.role, connectionCount: clients.length, connectedAt, lastSeenAt, activeSceneIds };
   };
+  const tableCalls = new TableCalls(hub, tableCallConfig(process.env), {
+    allowed: (client) => realtimeClientAuthorizationIsCurrent(store, client) &&
+      canCampaign(store, client.userId!, client.campaignId!, "chat.read") && canCampaign(store, client.userId!, client.campaignId!, "chat.write"),
+    name: (campaign, user) => presenceForUser(campaign, user)?.displayName,
+  });
   const visiblePresence = (presence: CampaignPresence, viewerId: string): CampaignPresence => {
     if (!presence.activeSceneIds.length) return presence;
     const activeSceneIds = presence.activeSceneIds.filter((id) => store.state.scenes.some((scene) =>
@@ -1289,6 +1296,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const disconnectRealtimeSession = (sessionId: string) => publishRealtimeRemovals(hub.disconnectSession(sessionId));
   const disconnectUnauthorizedRealtimeClients = () => publishRealtimeRemovals(hub.disconnectWhere((client) => {
     if (!realtimeClientAuthorizationIsCurrent(store, client)) return true;
+    tableCalls.recheck(client);
     const grant = client.presentation;
     if (grant && !store.state.members.some((member) => member.campaignId === client.campaignId && member.userId === client.userId && member.role === "player")) {
       delete client.presentation;
@@ -3424,6 +3432,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         return;
       }
       if (!isRecord(message)) return;
+      if (message.type === "table.call") return tableCalls.receive(client, message.command);
       if (message.type === "table.signal") {
         receiveTableSignal(hub, {
           allowed: (user, campaign, permission) => canCampaign(store, user, campaign, permission),
@@ -3448,6 +3457,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const receivedHeartbeatAt = Date.parse(heartbeatAt);
       operationsObservability.recordRealtimeHeartbeat(Number.isFinite(previousHeartbeatAt) && Number.isFinite(receivedHeartbeatAt) ? Math.max(0, receivedHeartbeatAt - previousHeartbeatAt) : 0);
       client.lastSeenAt = heartbeatAt;
+      tableCalls.pulse(client);
       const sceneId = normalizeNonEmptyString(message.sceneId);
       client.activeSceneId = sceneId && store.state.scenes.some((scene) => scene.id === sceneId && scene.campaignId === campaignId && canReadSceneRecord(store, userId, scene)) ? sceneId : undefined;
       const presence = presenceForUser(campaignId, userId);
