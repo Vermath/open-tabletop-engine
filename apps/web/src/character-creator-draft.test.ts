@@ -67,6 +67,17 @@ describe("character creator draft recovery", () => {
     expect(storedCharacterCreatorDraft(value)).toBeUndefined();
   });
 
+  it("only recovers a pending submission with a valid key for its original system", () => {
+    const pending = { systemId: fighterTemplate.systemId, idempotencyKey: "create:dfb7a503-96ad-4b82-9c76-a8cf6d5e8d5c" };
+    const submitted = { ...validDraft, pending };
+    expect(storedCharacterCreatorDraft(submitted)).toEqual(submitted);
+    expect(recoverableCharacterCreatorDraft(submitted, [fighterTemplate])).toBe(submitted);
+    expect(recoverableCharacterCreatorDraft(submitted, [{ ...fighterTemplate, systemId: "other" }])).toBeUndefined();
+    for (const marker of [null, {}, { ...pending, idempotencyKey: "unknown" }, { ...pending, systemId: "" }, { ...pending, replayOnly: false }]) {
+      expect(storedCharacterCreatorDraft({ ...submitted, pending: marker })).toBeUndefined();
+    }
+  });
+
   it("only resumes drafts whose class template is still available", () => {
     expect(recoverableCharacterCreatorDraft(validDraft, [fighterTemplate])).toBe(validDraft);
     expect(recoverableCharacterCreatorDraft(validDraft, [{ ...fighterTemplate, id: "wizard" }])).toBeUndefined();
@@ -81,7 +92,7 @@ describe("character creator draft recovery", () => {
     expect(source).toContain("Discard and close");
     expect(source).toContain("Draft could not be saved in this browser.");
     expect(source).toContain("It remains stored unchanged until you explicitly discard it.");
-    expect(source).toContain("await props.onCreate(template, creationInput())");
+    expect(source).toContain("Check original submission");
     expect(source).toContain("Another tab changed the draft.");
   });
 

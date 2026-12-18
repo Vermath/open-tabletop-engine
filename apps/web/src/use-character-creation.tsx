@@ -1,5 +1,6 @@
 import type { Actor, Item } from "@open-tabletop/core";
 import { useState, type RefObject } from "react";
+import type { CollectionCreation } from "./creation-receipt.js";
 import { characterDraftKey } from "./character-draft-store.js";
 import { apiGet, apiPost, type CampaignMemberInfo, type CharacterTemplateInfo, type Snapshot } from "./api.js";
 import { systemEncounterThreatId } from "./system-actions.js";
@@ -77,17 +78,18 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     setCharacterCreatorOpen(true);
   }
 
-  async function createCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterCreateInput) {
+  async function createCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterCreateInput,
+    attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">) {
     const request = currentWorkspaceRequestIdentity();
-    const payload = {
-      templateId: template.id,
-      ...input,
-      name: input.name.trim() || template.name
-    };
-    const scope = `system-character:create:${request.campaignId}`;
-    const attempt = beginAppendMutation(scope, payload);
-    const created = await apiPost<{ actor: Actor }>(`/api/v1/campaigns/${request.campaignId}/systems/${template.systemId}/characters`, payload, { idempotencyKey: attempt.idempotencyKey });
-    completeAppendMutation(scope, attempt);
+    if (request.campaignId !== campaignId || request.userId !== currentUserId) throw new Error("The table changed. Reopen the creator.");
+    const payload = { ...input, templateId: template.id, name: input.name.trim() || template.name };
+    let replayed = false;
+    const created = await apiPost<{ actor: Actor }>(`/api/v1/campaigns/${request.campaignId}/systems/${template.systemId}/characters`, payload,
+      { ...attempt, signal: AbortSignal.timeout?.(30_000), onReplay: () => { replayed = true; } });
+    if (!created?.actor?.id || created.actor.campaignId !== request.campaignId || created.actor.systemId !== template.systemId ||
+        (attempt.replayOnly && !replayed)) {
+      throw new Error("Could not confirm this character. Check the party before trying again.");
+    }
     if (!workspaceIdentityIsCurrent(request)) return;
     const successStatus = `${created.actor.name} joined the party`;
     try {
