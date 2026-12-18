@@ -36,5 +36,7 @@ With Playwright Chromium installed, run these checks from the repository root on
 ```sh
 pnpm exec playwright test --workers=1 tests/e2e/scene-levels.spec.ts \
   tests/e2e/map-ambience.spec.ts tests/e2e/line-of-fire.spec.ts \
-  tests/e2e/session-check.spec.ts
+  tests/e2e/session-check.spec.ts tests/e2e/two-floor-encounter.spec.ts
 ```
+
+The two-floor check uses a GM and a separate player. At the Gatehouse the player hears running water at 10%. After the crossing they see the Cistern keeper and hear cave drops at 80%. A step away lowers the drops to 40%. Only the GM sees the ambush. The player's snapshot omits both the ambush and the sound zones. The check also verifies that the scout keeps its owner and that the move leaves the prepared walls and sounds in place.
