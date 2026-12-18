@@ -16,10 +16,10 @@ export const inspectorPanelNames: Record<InspectorTab, string> = {
   actors: "Actors", compendium: "Compendium", sessions: "Sessions", worlds: "Worlds", handouts: "Handouts", journal: "Journal", memory: "Canon", search: "Search", chat: "Chat", combat: "Combat", content: "Assets", plugins: "Plugins"
 };
 
-const shortPhoneWorkspaceQuery = "(max-width: 640px) and (max-height: 680px)";
-
 /** Preserves the current editor while small phones show one workspace surface at a time. */
-export function useWorkspacePanelVisibility() {
+export function useWorkspacePanelVisibility(guided = false) {
+  // The guided adventure also needs its roll and movement controls on the map.
+  const shortPhoneWorkspaceQuery = guided ? "(max-width: 900px)" : "(max-width: 640px) and (max-height: 680px)";
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [prepScenePreview, setPrepScenePreview] = useState(false);
   const [shortPhone, setShortPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(shortPhoneWorkspaceQuery).matches);
@@ -30,7 +30,7 @@ export function useWorkspacePanelVisibility() {
     update();
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
-  }, []);
+  }, [shortPhoneWorkspaceQuery]);
 
   const showScene = () => {
     setPrepScenePreview(true);
@@ -291,22 +291,24 @@ interface WorkspaceHeadingProps {
   sessionPulseStatus: string;
   onlineParticipantLabel: string;
   onlineCount: number;
+  localDemo?: boolean;
   sceneActive?: boolean;
 }
 
 export function WorkspaceHeading({
   campaignName, workspaceEyebrow, heading, realtimeUiState,
-  sessionPulseStatus, onlineParticipantLabel, onlineCount, sceneActive
+  sessionPulseStatus, onlineParticipantLabel, onlineCount, sceneActive, localDemo
 }: WorkspaceHeadingProps) {
   return (
     <div className="workspace-heading">
       <div className="eyebrow"><span aria-label="Current campaign">{campaignName ?? "No campaign selected"}</span><span aria-hidden="true"> · </span>{workspaceEyebrow}</div>
       <h1>{heading}</h1>
+      {localDemo ? <div className="session-pulse" role="status">Local demo · Only in this tab</div> :
       <div className="session-pulse" data-connection-state={realtimeUiState} role="status" aria-live="polite" aria-atomic="true" aria-label={`Session connection: ${sessionPulseStatus}; ${onlineParticipantLabel}`}>
         <span aria-hidden="true" />
         {sessionPulseStatus} · {formatNumber(onlineCount)} online
-      </div>
-      {sceneActive !== undefined && (
+      </div>}
+      {!localDemo && sceneActive !== undefined && (
         <div className={sceneActive ? "scene-visibility-badge live" : "scene-visibility-badge draft"} role="status">
           {sceneActive ? <Eye size={13} aria-hidden="true" /> : <PencilLine size={13} aria-hidden="true" />}
           {sceneActive ? "Live to players" : "Draft preview"}

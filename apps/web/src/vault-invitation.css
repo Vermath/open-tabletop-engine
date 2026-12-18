@@ -10,6 +10,7 @@
 
 .vault-stage {
   position: relative;
+  width: 100%;
   aspect-ratio: 1.68;
   max-height: 38vh;
   isolation: isolate;
@@ -72,14 +73,14 @@
   font-weight: 700;
 }
 .vault-kicker::before { content: ""; width: 24px; height: 1px; background: currentColor; }
-.vault-invitation h2 { font: 550 clamp(34px, 3.4vw, 52px)/1 var(--font-display); letter-spacing: -.028em; }
+.vault-invitation .vault-invite-copy h2 { font: 550 clamp(34px, 3.4vw, 52px)/1 var(--font-display); letter-spacing: -.028em; }
 .vault-invitation p { color: var(--paper); }
 .vault-invitation .vault-invite-copy button { width: auto; margin-top: 6px; padding-inline: 20px 14px; min-height: 46px; font-size: var(--type-control); }
 .vault-invitation small { color: var(--muted); font-size: var(--type-small); }
 
 @media (max-height: 680px) and (min-width: 791px) {
   .vault-stage { max-height: 32vh; }
-  .vault-piece { width: min(12%, 9vh); }
+  .vault-piece, .vault-piece.sentry { width: min(12%, 9vh); }
   .vault-piece.valen { top: 57%; }
 }
 @media (max-width: 790px) {
@@ -90,7 +91,7 @@
   .vault-piece.valen { width: 22%; left: 51%; top: 50%; }
   .vault-piece.mira { display: none; }
   .vault-invite-copy { gap: 7px; padding: 14px 16px; }
-  .vault-invitation h2 { font-size: var(--type-display); text-shadow: 0 2px 6px var(--color-black); }
+  .vault-invitation .vault-invite-copy h2 { font-size: var(--type-display); text-shadow: 0 2px 6px var(--color-black); }
   .vault-invitation p { display: none; }
   .vault-invitation small { color: var(--paper); text-shadow: 0 1px 2px var(--color-black); }
   .vault-invitation .vault-invite-copy button { min-height: 44px; margin: 0; padding-inline: 12px; font-size: var(--type-body); }

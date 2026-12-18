@@ -41,6 +41,16 @@
   .vault-guide-message strong { font-size: var(--type-title); }
   .vault-guide .icon-button { width: 40px; height: 44px; }
 }
+@media (max-width: 900px) {
+  /* Folding the guide restores the full editor, leaving the reopen action clear. */
+  .table-area:has(.vault-guide[data-collapsed="false"]) > :is(.toolbar, .map-layer-dock[data-collapsed="true"]),
+  .map-play-surface:has(> .vault-guide[data-collapsed="false"]) > .scene-canvas-tools { visibility: hidden; }
+  .table-area:has(.vault-guide[data-collapsed="true"]) > .toolbar { bottom: calc(var(--guide-height) + 12px); }
+  .map-play-surface:has(> .vault-guide[data-collapsed="true"]) > .scene-canvas-tools { bottom: calc(var(--guide-height) + 72px); }
+  .table-area:has(.vault-guide) { padding: 6px; }
+  .map-play-surface:has(> .vault-guide) > .scene-viewport { padding: 2px; }
+  .vault-guide[data-collapsed="true"] { padding-block: 0; }
+}
 @media (max-width: 520px) {
   .vault-guide .vault-guide-eyebrow { font-size: var(--type-label); gap: 4px; }
   .vault-guide-message span { overflow-wrap: anywhere; }

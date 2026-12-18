@@ -16130,9 +16130,9 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
   .rail > .ai-agent-toggle { font-size: var(--type-label); white-space: nowrap; }
 }
 
-/* A short phone has room for one useful pane at a time. Both stay mounted;
-   the existing inspector toggle selects which surface receives the space. */
-@media (max-width: 640px) and (max-height: 680px) {
+/* Small screens use one pane for the guided adventure or when the screen
+   is too short to split. Keep both mounted so the inspector retains edits. */
+@media (max-width: 900px) {
   .shell .table-grid[data-short-phone="true"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   .shell .table-grid[data-short-phone="true"] > .inspector,
   .shell .table-grid[data-short-phone="true"] > .scene-workspace { grid-column: 1; grid-row: 1; min-height: 0; height: 100%; }

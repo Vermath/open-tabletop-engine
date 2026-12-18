@@ -319,7 +319,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [gridCalibrationPoints, setGridCalibrationPoints] = useState<VisionPoint[]>([]);
   const [tab, setTab] = useState<InspectorTab>("actors");
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("live");
-  const { inspectorOpen, setInspectorOpen, prepScenePreview, setPrepScenePreview, shortPhone, showScene } = useWorkspacePanelVisibility();
+  const { inspectorOpen, setInspectorOpen, prepScenePreview, setPrepScenePreview, shortPhone, showScene } = useWorkspacePanelVisibility(launch.kind === "vault");
   const [sceneManagementOpen, setSceneManagementOpen] = useState(false);
   const [worlds, setWorlds] = useState<WorldAtlasWorld[]>([]);
   const [handouts, setHandouts] = useState<HandoutLibraryItem[]>([]);
@@ -1253,7 +1253,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   useEffect(() => {
     setTableFocusMode(false);
-    setInspectorOpen(true);
+    setInspectorOpen(launch.kind !== "vault" || !shortPhone);
     setPrepScenePreview(false);
     setSceneManagementOpen(false);
   }, [campaignId, currentUserId]);
@@ -1626,7 +1626,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       resetWorkspaceNavigation();
       const lead = snapshot.tokens[0]!;
       selectSingleToken(lead.id, lead.actorId);
-      if (window.matchMedia("(max-width: 900px)").matches) setInspectorOpen(false);
     } else {
       resetWorkspaceNavigation("prep", "content");
     }
@@ -3990,7 +3989,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const contentWorkspace = workspaceMode === "prep" && ["sessions", "worlds", "handouts", "journal", "memory", "search", "compendium", "plugins"].includes(tab);
   const phonePanel = liveLayout.panelOnly && workspaceModeOptions.length === 2 && inspectorVisible;
   const sceneWorkspaceHidden = showTableWorkspace && ((contentWorkspace && !prepScenePreview) || shortPhone || phonePanel) && inspectorVisible;
-  const showSceneTabs = workspaceMode !== "manage" && !sceneWorkspaceHidden;
+  const playingVault = launch.kind === "vault" && workspaceMode === "live" && selectedScene?.id === blankCanvasDemoSceneId;
+  const showSceneTabs = workspaceMode !== "manage" && !sceneWorkspaceHidden && !(playingVault && accessibleScenes.length === 1);
   const showScenePrepControls = workspaceMode === "prep" && !sceneWorkspaceHidden;
   const prepOnMap = workspaceMode === "prep" && !sceneWorkspaceHidden && selectedScene;
   const workspaceEyebrow = workspaceMode === "ai" ? "AI Studio" : workspaceMode === "manage" ? manageWorkspaceEyebrow
@@ -4354,6 +4354,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             sessionPulseStatus={sessionPulseStatus}
             onlineParticipantLabel={onlineParticipantLabel}
             onlineCount={snapshot.presences.length}
+            localDemo={blankCanvasDemoOpen}
             sceneActive={canManageScenes && selectedScene && workspaceMode !== "manage" && !sceneWorkspaceHidden ? selectedScene.active : undefined}
           />
           {workspaceMode === "live" && liveMember && <LiveTableActions
@@ -4522,7 +4523,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                   </>}
                 </div>
               )}
-              {launch.kind === "vault" && blankCanvasDemoOpen && workspaceMode === "live" && selectedScene?.id === blankCanvasDemoSceneId && (
+              {playingVault && (
                 <VaultGuide scene={selectedScene} snapshot={snapshot} roll={rollDice} move={persistSceneCanvasTokenMove}
                   openDoor={toggleScenePortal} reset={entry.restartVault} showLog={() => selectInspectorTab("chat")} reportError={reportError} />
               )}

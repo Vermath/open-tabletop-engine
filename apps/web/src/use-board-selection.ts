@@ -1,5 +1,5 @@
 import type { MapAsset, Scene, Token, TokenLayer } from "@open-tabletop/core";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { clampBattleMapZoom, tokenLayer, type TokenSelectionOptions } from "./scene-canvas.js";
 
 export interface BoardSelection {
@@ -84,7 +84,9 @@ export function useBoardSelection(options: BoardSelectionOptions) {
   const layerTokenKey = useMemo(() => selectedSceneTokens
     .filter((token) => tokenLayer(token) === activeTokenLayer)
     .map((token) => token.id).join("|"), [selectedSceneTokens, activeTokenLayer]);
-  useEffect(() => {
+  // Run before the launch transition selects a token on the incoming board.
+  // A deferred cleanup from the previous scene would clear that new selection.
+  useLayoutEffect(() => {
     const ids = new Set(layerTokenKey ? layerTokenKey.split("|") : []);
     setSelection((current) => visibleSelection(current, ids));
   }, [activeTokenLayer, sceneId, layerTokenKey]);

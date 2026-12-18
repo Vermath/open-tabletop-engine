@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "../e2e/map-drawing.js";
 
-for (const viewport of [{ width: 1366, height: 810 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
+for (const viewport of [{ width: 1366, height: 810 }, { width: 1024, height: 768 }, { width: 768, height: 1024 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
   test(`play the local sample, start over and exit at ${viewport.width}px without a session`, async ({ page }, info) => {
     test.setTimeout(60_000);
     await page.setViewportSize(viewport);
@@ -29,7 +29,17 @@ for (const viewport of [{ width: 1366, height: 810 }, { width: 390, height: 844 
     await enter.click();
     const guide = page.getByRole("region", { name: "Ember key adventure" });
     const token = page.locator('[data-token-id="tok_ember_vault_mira"]');
-    await expect(token).toBeVisible();
+    await expect(token).toBeInViewport({ ratio: .99 });
+    await expect(page.getByText("Live to players")).toHaveCount(0);
+    await expect(page.getByText("Local demo · Only in this tab")).toBeVisible();
+    const lead = page.locator('[data-token-id="tok_ember_vault_valen"]');
+    await expect(lead).toHaveAttribute("aria-pressed", "true");
+    if (viewport.width <= 900) {
+      await page.getByRole("button", { name: "Show inspector" }).click();
+      await expect(page.getByRole("heading", { name: "Valen Ash" })).toBeVisible();
+      await expect(page.getByText("No linked token")).toHaveCount(0);
+      await page.getByRole("button", { name: "Show scene" }).click();
+    }
     await expect(guide).toContainText("Open the south gate");
     await expect.poll(() => artwork.size).toBeGreaterThanOrEqual(10);
     const position = () => token.evaluate(element => (element as HTMLElement).style.top);
@@ -40,6 +50,7 @@ for (const viewport of [{ width: 1366, height: 810 }, { width: 390, height: 844 
     await capture(page, info, "vault-start");
     await guide.getByRole("button", { name: "Hide adventure" }).click();
     await expect(pick).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Map tools" })).toBeVisible();
     await guide.getByRole("button", { name: "Show adventure" }).click();
     await pick.click();
     await expect(guide).toContainText(/Mira rolled \d+/);
@@ -56,6 +67,9 @@ for (const viewport of [{ width: 1366, height: 810 }, { width: 390, height: 844 
     }
     await expect(guide).toContainText(/Ember key recovered|The vault sealed/);
     await capture(page, info, "vault-finish");
+    await guide.getByRole("button", { name: "See rolls" }).click();
+    await expect(page.getByRole("tabpanel", { name: "Chat" })).toContainText("Ember key");
+    if (viewport.width <= 900) await page.getByRole("button", { name: "Show scene" }).click();
     await guide.getByRole("button", { name: "Play again" }).click();
     await guide.getByRole("button", { name: "Keep playing" }).click();
     await expect(guide).toContainText(/Ember key recovered|The vault sealed/);
