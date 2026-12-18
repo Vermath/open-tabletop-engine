@@ -3,6 +3,9 @@
 .rail .brand { font-size: var(--type-title); }
 .rail .rail-quick-actions { flex-shrink: 0; }
 .workspace-heading .eyebrow { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.topbar .scene-tabs { scrollbar-width: thin; }
+.topbar .scene-tab small { overflow: hidden; text-overflow: ellipsis; }
+.topbar .scene-tabs :is(button, input):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
 .live-table-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .live-table-actions > .party-roll-control { min-width: 0; }

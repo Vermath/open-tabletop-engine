@@ -39,7 +39,7 @@ export type SceneLibrary = ReturnType<typeof useSceneLibrary>;
 /** Prep and Manage share filters, selection and the same atomic copy preview. */
 export function useSceneLibrary(options: SceneLibraryOptions) {
   const {
-    campaignId, sceneId, selectedScene, orderedScenes, accessibleScenes, workspaceMode, selectedWorldId,
+    campaignId, sceneId, selectedScene, accessibleScenes, workspaceMode, selectedWorldId,
     snapshotRef, runSharedMutation, refresh, hasPermission, setStatus, setSceneId, selectCreatedScene
   } = options;
   const [sceneFolderFilter, setSceneFolderFilter] = useState("all");
@@ -56,7 +56,9 @@ export function useSceneLibrary(options: SceneLibraryOptions) {
     return counts;
   }, {}), [accessibleScenes]);
   const normalizedSceneSearch = sceneSearch.trim().toLocaleLowerCase();
-  const visibleScenes = useMemo(() => accessibleScenes
+  // Live has no library filter controls. Keep Prep's draft filters for the
+  // next visit without letting them hide the live board or a shared scene.
+  const visibleScenes = useMemo(() => workspaceMode === "live" ? accessibleScenes : accessibleScenes
     .filter((scene) => workspaceMode !== "prep" || worldFilterMatchesScene(scene, selectedWorldId))
     .filter((scene) => sceneFolderFilter === "all" || scene.folder === sceneFolderFilter)
     .filter((scene) => !normalizedSceneSearch || [scene.name, scene.folder ?? "", scene.id].some((value) => value.toLocaleLowerCase().includes(normalizedSceneSearch))),
@@ -67,6 +69,10 @@ export function useSceneLibrary(options: SceneLibraryOptions) {
   }, [visibleScenes, selectedPrepSceneIds]);
 
   useEffect(() => {
+    setSceneFolderFilter("all");
+    setSceneSearch("");
+    setSelectedPrepSceneIds([]);
+    setBulkSceneFolder("");
     setSceneDuplicationReview(undefined);
     setSceneDuplicationBusy(false);
   }, [campaignId]);
@@ -240,7 +246,7 @@ export function useSceneLibrary(options: SceneLibraryOptions) {
             }
             const nextFolder = event.target.value;
             setSceneFolderFilter(nextFolder);
-            const nextScene = nextFolder === "all" ? orderedScenes[0] : orderedScenes.find((scene) => scene.folder === nextFolder);
+            const nextScene = nextFolder === "all" ? accessibleScenes[0] : accessibleScenes.find((scene) => scene.folder === nextFolder);
             if (nextScene && (nextFolder !== "all" || !selectedScene)) selectScene(nextScene.id);
           }}
         >

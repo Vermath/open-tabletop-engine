@@ -220,6 +220,18 @@ test("desktop workspaces emphasize the scene and give preparation its own readin
     await expect(page.getByRole("heading", { level: 1, name: "Vault Entry", exact: true })).toBeVisible();
     await expect.poll(() => page.locator(".scene-tabs .scene-tab").count()).toBeGreaterThanOrEqual(11);
 
+    const tabs = page.getByRole("group", { name: "Scene navigation" }).locator("button.scene-tab");
+    const current = page.locator("button.scene-tab.active");
+    await current.press("End");
+    await expect(tabs.last()).toBeFocused();
+    await expect(tabs.last()).toBeInViewport();
+    await expect(current).toContainText("Vault Entry");
+    await tabs.last().press("Home");
+    await expect(tabs.first()).toBeFocused();
+    await tabs.first().press("ArrowRight");
+    await expect(tabs.nth(1)).toBeFocused();
+    await expect(current).toContainText("Vault Entry");
+
     const inspector = page.locator("#workspace-inspector");
     const originalInspectorWidth = (await inspector.boundingBox())!.width;
     await page.getByRole("button", { name: "Hide inspector", exact: true }).click();
@@ -257,11 +269,17 @@ test("desktop workspaces emphasize the scene and give preparation its own readin
     await sceneTools.locator(":scope > summary").click();
     await expect(sceneTools.getByRole("textbox", { name: "Scene search", exact: true })).toBeVisible();
     await expect(sceneTools.getByRole("button", { name: "Select visible scenes", exact: true })).toBeVisible();
+    await sceneTools.getByRole("textbox", { name: "Scene search", exact: true }).fill("Never matches a live scene");
+    await expect(page.getByText("No scenes match filters.")).toBeVisible();
     await sceneTools.locator(":scope > summary").click();
     await expect(sceneTools.getByRole("textbox", { name: "Scene search", exact: true })).toBeHidden();
 
     await selectInspectorPanel(page, "Actors");
     await expect(scene).toBeVisible();
+    await page.getByRole("button", { name: "Live Table", exact: true }).click();
+    await expect(current).toBeInViewport();
+    await expect(current).toContainText("Vault Entry");
+    expect(await tabs.count()).toBeGreaterThanOrEqual(11);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } finally {
     for (const sceneId of sceneIds.reverse()) {

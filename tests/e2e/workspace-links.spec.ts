@@ -14,6 +14,8 @@ test("a fresh browser opens a scene link and traverses scenes with Back and Forw
   const link = origin + live + activeTestScene.id;
   await expect(board).toHaveAttribute("data-scene-id", activeTestScene.id);
   await expect(page).toHaveURL(link);
+  await expect(page.locator(".scene-tabs button.scene-tab.active")).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Copy scene link" })).toBeInViewport();
   await page.getByRole("button", { name: "Copy scene link" }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(link);
   await page.locator(".scene-tab").filter({ hasText: /^Vault Entry$/ }).click();
@@ -21,6 +23,7 @@ test("a fresh browser opens a scene link and traverses scenes with Back and Forw
   await expect(page).toHaveURL(origin + live + "scn_vault_entry");
   await page.goBack();
   await expect(board).toHaveAttribute("data-scene-id", activeTestScene.id);
+  await expect(page.locator(".scene-tabs button.scene-tab.active")).toBeInViewport();
   await expect(page).toHaveURL(link);
   await page.goForward();
   await expect(board).toHaveAttribute("data-scene-id", "scn_vault_entry");
