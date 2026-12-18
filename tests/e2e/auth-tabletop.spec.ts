@@ -2574,23 +2574,47 @@ test("GM can run the browser combat tracker lifecycle", async ({ page }) => {
   await expect(healingTargetHp).toHaveValue("11");
   await healingTargetHp.fill("17");
   await expect(healingTargetHp).toHaveValue("17");
-  const hpUpdateResponse = page.waitForResponse((response) => {
-    const request = response.request();
-    return request.method() === "POST" && /\/api\/v1\/campaigns\/[^/]+\/systems\/[^/]+\/actors\/[^/]+\/combat-vitals$/.test(new URL(request.url()).pathname);
+  const healingPath = /\/api\/v1\/campaigns\/[^/]+\/systems\/[^/]+\/actors\/act_valen\/combat-vitals$/;
+  const conditionField = actorPanel.getByLabel("Actor sheet conditions");
+  let releaseHealing!: () => void;
+  const editingConditions = new Promise<void>((resolve) => { releaseHealing = resolve; });
+  // Moving focus starts healing. Let the player type before the real response
+  // removes the unconscious and stable conditions from the character sheet.
+  await page.route(healingPath, async (route) => {
+    if (route.request().method() === "POST") await editingConditions;
+    await route.continue();
   });
-  const conditionsPatchResponse = page.waitForResponse((response) => {
-    const request = response.request();
-    if (request.method() !== "PATCH" || !/\/api\/v1\/actors\/[^/]+$/.test(new URL(request.url()).pathname)) return false;
-    const body = request.postDataJSON() as { data?: { conditions?: unknown[] } };
-    return Array.isArray(body.data?.conditions) && JSON.stringify(body.data.conditions).toLowerCase().includes("blessed");
-  });
-  await actorPanel.getByLabel("Actor sheet conditions").fill("blessed, prone");
-  await actorPanel.getByLabel("Actor sheet conditions").blur();
-  const hpResult = await expectJsonResponse<{ actor: { updatedAt: string } }>(await hpUpdateResponse);
-  const conditionsResponse = await conditionsPatchResponse;
-  const conditionsRequest = conditionsResponse.request().postDataJSON() as { expectedUpdatedAt?: string };
-  expect(conditionsRequest.expectedUpdatedAt).toBe(hpResult.actor.updatedAt);
-  await expectJsonResponse(conditionsResponse);
+  try {
+    const [healing] = await Promise.all([
+      page.waitForResponse((response) => response.request().method() === "POST" && healingPath.test(new URL(response.url()).pathname)),
+      (async () => {
+        try {
+          await conditionField.fill("blessed, prone");
+          await expect(conditionField).toHaveValue("blessed, prone");
+        } finally {
+          releaseHealing();
+        }
+      })(),
+    ]);
+    const hpResult = await expectJsonResponse<{ actor: { updatedAt: string } }>(healing);
+    await expect(actorPanel.locator(".metric-row", { hasText: "Conditions" }).locator("strong")).toHaveText(/Prone, Stunned, Concentration Lost$/i);
+    await expect(conditionField).toBeFocused();
+    await expect(conditionField).toHaveValue("blessed, prone");
+    const [conditionsResponse] = await Promise.all([
+      page.waitForResponse((response) => {
+        const request = response.request();
+        if (request.method() !== "PATCH" || !new URL(request.url()).pathname.endsWith("/api/v1/actors/act_valen")) return false;
+        const body = request.postDataJSON() as { data?: { conditions?: unknown[] } };
+        return Array.isArray(body.data?.conditions) && JSON.stringify(body.data.conditions).toLowerCase().includes("blessed");
+      }),
+      conditionField.blur(),
+    ]);
+    const conditionsRequest = conditionsResponse.request().postDataJSON() as { expectedUpdatedAt?: string };
+    expect(conditionsRequest.expectedUpdatedAt).toBe(hpResult.actor.updatedAt);
+    await expectJsonResponse(conditionsResponse);
+  } finally {
+    await page.unroute(healingPath);
+  }
   await expect(actorPanel.locator(".metric-row", { hasText: "Conditions" })).toContainText(/Blessed, Prone/i);
   await openActorDisclosure(actorPanel, "Actor details");
   await actorPanel.getByLabel("Focus resource current").fill("2");
