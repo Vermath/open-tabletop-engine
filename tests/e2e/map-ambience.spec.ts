@@ -40,6 +40,19 @@ test("a GM places a stream and a phone hears distance and closed doors from its 
     await button(desk, "Add sound").click();
     await desk.getByLabel("Sound type").selectOption("stream");
     await desk.getByRole("application", { name: "Map sound placement" }).press("ArrowRight");
+    const deviceDraft = () => page.evaluate(() => Object.keys(localStorage)
+      .filter((key) => key.includes("otte:draft:map-sounds:")).map((key) => localStorage.getItem(key)));
+    await button(desk, "Close soundboard").click();
+    await expect(desk).toHaveCount(0);
+    const saved = await deviceDraft();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toContain("stream");
+    expect(saved[0]).not.toMatch(/tokens|player|assetId|url|base|playing/);
+    expect((await scene()).soundZones ?? []).toEqual([]);
+    await button(page, "Soundboard").click();
+    await button(desk, "Map").click();
+    await expect(desk).toContainText("Draft restored from this device");
+    await expect(desk.getByLabel("Sound type")).toHaveValue("stream");
     await button(desk, "Listen here").click();
     await desk.getByRole("application", { name: "Map listening point" }).press("ArrowLeft");
     await expect(desk.locator(".map-sound-check")).toContainText("Running water 15%");
@@ -50,6 +63,7 @@ test("a GM places a stream and a phone hears distance and closed doors from its 
     await capture(page, info, "private-listening-point");
     await button(desk, "Save map sounds").click();
     await expect(button(desk, "Play map ambience")).toBeEnabled();
+    expect(await deviceDraft()).toHaveLength(0);
     expect((await scene()).soundZones).toEqual([{ sound: "stream", volume: .65, radius: 250, x: 450, y: 300, walls: "muffle" }]);
     expect((await scene("usr_demo_player")).soundZones).toBeUndefined();
     const started = cueResponse(page);

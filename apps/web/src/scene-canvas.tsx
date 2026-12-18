@@ -408,7 +408,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   );
   // A reconciled snapshot arrives as new objects even when nothing changed; keep the old references then, so the memoised layers below skip.
   const vision = useStructurallyStable(props.vision?.sceneId === props.scene.id ? props.vision : undefined);
-  const memory = useMapMemory(props.scene, vision, Boolean(props.readOnly || props.visionPreviewLabel));
+  const memory = useMapMemory(props.scene, vision, Boolean(props.readOnly || props.visionPreviewLabel), props.deviceSeat);
   const doors = useDoorTools(props.scene, tokens, vision,
     props.readOnly || props.visionPreviewLabel || vision?.userId !== props.boardCurrentUserId ? undefined : props.onDoorInteraction);
   const authoredWalls = useStructurallyStable(props.scene.walls);
@@ -1725,6 +1725,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       table={props.canShareRuler && !props.visionPreviewLabel && props.tableSignals?.userId === props.boardCurrentUserId ? props.tableSignals : undefined} />}
     {plannerRole && plannerToken && boardRef.current && <DeferredPanel label="movement planner">
       <LazyMovementPlanner key={menuScope} board={boardRef.current} scene={props.scene}
+        deviceSeat={props.deviceSeat}
         userId={props.boardCurrentUserId} actors={actorById} tokens={tokens}
         order={plannedIds} setOrder={setPlannedIds} eligible={eligibleMovers}
         vision={plannerRole === "player" ? vision : undefined} combatActive={props.combatActive}

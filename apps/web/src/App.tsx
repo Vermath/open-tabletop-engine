@@ -523,6 +523,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const currentTurnCombatant = combatTurnCombatant(activeCombat, "current");
   const nextTurnCombatant = combatTurnCombatant(activeCombat, "next");
   const { audioSoundboardOpen, setAudioSoundboardOpen, playback, controls: soundboardControls } = useSoundboard({
+    deviceSeat,
     campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus: setQuietStatus,
     seat: { store: visionStore, vision: snapshot.vision, sceneId: selectedScene?.id, userId: currentUserId },
     mapScene: canUpdateScenes && hasPermission("token.reveal") && !blankCanvasDemoOpen && !playerPreview.open ? selectedScene : undefined, mapAsset: selectedMapAsset,

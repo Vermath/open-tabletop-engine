@@ -1,6 +1,9 @@
 import type { Scene, SceneMemoryMask, VisionSnapshot } from "@open-tabletop/core";
 import { Map as MapIcon, MapPinOff } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import type { CampaignMemberInfo } from "./api.js";
+import { devicePreferenceKey, useDevicePreference } from "./device-preference.js";
+import { seatStorageScope } from "./table-seat.js";
 
 export interface RememberedGround {
   path: string;
@@ -47,22 +50,28 @@ export function memoryShape(mask: SceneMemoryMask): RememberedGround | undefined
   return { path: paths.join(""), columns, rows, percent };
 }
 
-export function useMapMemory(scene: Scene, vision: VisionSnapshot | undefined, readOnly: boolean) {
-  const [hidden, setHidden] = useState<string>();
+const isHidden = (value: unknown): value is boolean => typeof value === "boolean";
+
+export function useMapMemory(scene: Scene, vision: VisionSnapshot | undefined, readOnly: boolean, seat?: CampaignMemberInfo) {
   const view = vision?.mapMemory;
   const mask = vision?.sceneId === scene.id && vision.strictVisibility && vision.fogActive &&
     view?.sceneUpdatedAt === scene.updatedAt ? view?.mask : undefined;
   const shape = useMemo(() => mask && memoryShape(mask), [mask]);
+  // Only the presentation choice belongs here. The server's current mask
+  // remains the sole source of remembered ground on every render.
+  const key = !readOnly && view && vision?.sceneId === scene.id && seat?.active && seat.campaignId === scene.campaignId &&
+    seat.userId === seat.user.id && seat.userId === vision.userId && seat.permissions.includes("scene.read")
+    ? devicePreferenceKey("map-memory", ...seatStorageScope(seat), scene.id, scene.createdAt, view.generation) : undefined;
+  const [hidden, setHidden] = useDevicePreference(key, false, isHidden);
   if (!shape || !view || !vision) return {};
-  const key = JSON.stringify([vision.userId, scene.id, view.generation]);
-  const shown = readOnly || key !== hidden;
+  const shown = readOnly || !hidden;
   const name = view.mode === "party" ? "Party map" : "My map";
   const Icon = shown ? MapIcon : MapPinOff;
   const title = name + " · " + shape.percent + " explored. Dim ground is remembered. Only live sight shows pieces.";
   return {
     ground: shown ? shape : undefined,
     button: !readOnly && <button className="ghost-button map-memory-key" type="button" title={title}
-      aria-label={name + " · Show explored ground"} aria-pressed={shown} onClick={() => setHidden(shown ? key : undefined)}>
+      aria-label={name + " · Show explored ground"} aria-pressed={shown} onClick={() => setHidden(shown)}>
       <Icon size={16} aria-hidden="true" /><span>{name} · {shown ? shape.percent : "hidden"}</span>
     </button>,
   };

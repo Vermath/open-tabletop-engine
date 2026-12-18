@@ -17,7 +17,7 @@ Give a locked gate an audible clue. Select the scene, open **Soundboard → Map*
 
 1. Set the **Radius** where the sound fades out. Set **Volume** for the loudest point. Use **Walls muffle** to let a quarter of the sound through physical barriers, **Walls block** for silence or **Ignore walls** for a sound such as rainfall. Opening a door can let the full sound through.
 2. Choose **Listen here** and place the headphones by the party. The percentages show the nearby sounds before table and device volume. Choose **Listen privately** to hear this spot for 12 seconds. The party stays put. Choose **Move sound** to edit the source again.
-3. **Save map sounds** stores the sources with the scene. Use the map’s undo control to restore the previous setup. Save before leaving this scene or closing the panel. Your draft stays here while you switch Soundboard tabs.
+3. **Save map sounds** stores the sources with the scene. Use the map’s undo control to restore the previous setup. Until you save, the GM's draft stays on this device. Reopen **Soundboard → Map** on the same scene to continue. If the scene has changed, choose **Reload sounds** to discard the old draft. A successful save or **Discard** clears the draft.
 4. Choose **Play map ambience** on the live scene. This replaces the ambience layer and keeps music and effects playing. **Stop map ambience** frees that layer. **Stop all** silences the full mix. While map ambience is live, saving a new setup changes what players hear.
 
 Map ambience follows the live scene and each occupied floor. You can also select **Map ambience** in a saved cue. The cue’s headphones sample the first source with volume, and **Map → Listen here** lets you try other spots. A scene without sources is quiet.
@@ -41,7 +41,7 @@ Choose **Tracks**, select the kind and upload an audio file you have permission 
 
 Under **Playlists**, choose **New playlist**, give the list a name and add tracks in order. Use the arrows to reorder them. Save, then choose **Play next** when the action calls for a change. Each step replaces its own layer, so a new song can leave the rain running. The next position advances after a successful command and wraps at the end. Playback never advances automatically. Editing the order starts the list again.
 
-Saved cues, playlists and the next position live in this browser for this account and campaign. Browser storage is shared by anyone with access to this browser profile. These settings are outside campaign backups. To use a second device, prepare its cues there. The active mix belongs to the campaign.
+Saved cues, playlists and the next position live in this browser for this account and campaign. Browser storage is shared by anyone with access to this browser profile. These settings are outside campaign backups. To use a second device, prepare its cues there. The active mix belongs to the campaign. The host stores the live tracks, levels and start times. Rejoining after a restart restores looping layers at the table's current position. A stopped mix stays stopped. Your master volume, mute, file permissions and private listening previews never change that shared state.
 
 ## Control what you hear
 

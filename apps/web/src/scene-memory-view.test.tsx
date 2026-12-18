@@ -1,6 +1,9 @@
 import { seedState, type Scene, type SceneMemoryMask, type VisionSnapshot } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { CampaignMemberInfo } from "./api.js";
+import { devicePreferenceKey } from "./device-preference.js";
+import { seatStorageScope } from "./table-seat.js";
 import SceneMemoryDialog from "./scene-memory-dialog.js";
 import { memoryShape, useMapMemory } from "./scene-memory-view.js";
 import { DynamicVisibilityMask } from "./scene-visibility-mask.js";
@@ -15,8 +18,8 @@ const vision: VisionSnapshot = {
     { id: "secret", source: "fog", sourceId: "region", mode: "hide", points: [{ x: 35, y: 10 }, { x: 38, y: 9 }, { x: 37, y: 22 }] },
   ],
 };
-function Board({ frame = vision, locked = false, art }: { frame?: VisionSnapshot; locked?: boolean; art?: string }) {
-  const { ground, button } = useMapMemory(scene, frame, locked);
+function Board({ frame = vision, locked = false, art, seat }: { frame?: VisionSnapshot; locked?: boolean; art?: string; seat?: CampaignMemberInfo }) {
+  const { ground, button } = useMapMemory(scene, frame, locked, seat);
   return <><DynamicVisibilityMask scene={scene} vision={frame} ground={ground} art={art} />{button}</>;
 }
 
@@ -50,6 +53,27 @@ describe("a map without historical tokens", () => {
     expect(preview).toContain("remembered-map");
     expect(preview).not.toContain("map-memory-key");
     expect(preview).not.toContain("<image");
+  });
+
+  it("only hides the host mask for this device, seat and generation, never for previews", () => {
+    const seat: CampaignMemberInfo = {
+      id: "seat", campaignId: scene.campaignId, userId: vision.userId, role: "player", active: true, permissions: ["scene.read"],
+      user: { id: vision.userId, displayName: "Scout", email: "test@example.com" }, createdAt: scene.createdAt, updatedAt: scene.updatedAt,
+    };
+    const key = devicePreferenceKey("map-memory", ...seatStorageScope(seat), scene.id, scene.createdAt, "survey");
+    const data = new Map([[key, "true"]]);
+    vi.stubGlobal("localStorage", { getItem: (name: string) => data.get(name) ?? null });
+    try {
+      expect(renderToStaticMarkup(<Board seat={seat} />)).toContain("My map · hidden");
+      expect(renderToStaticMarkup(<Board seat={seat} />)).not.toContain("remembered-map");
+      expect(renderToStaticMarkup(<Board seat={seat} locked />)).toContain("remembered-map");
+      expect(renderToStaticMarkup(<Board seat={{ ...seat, id: "replacement" }} />)).toContain("remembered-map");
+      const fresh = { ...vision, mapMemory: { ...vision.mapMemory!, generation: "new" } };
+      expect(renderToStaticMarkup(<Board seat={seat} frame={fresh} />)).toContain("remembered-map");
+      data.set(key, JSON.stringify(mask));
+      expect(renderToStaticMarkup(<Board seat={seat} />)).toContain("remembered-map");
+      expect(renderToStaticMarkup(<Board seat={seat} frame={{ ...vision, mapMemory: undefined }} />)).not.toContain("remembered-map");
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("gives simultaneous GM and player views independent SVG clip IDs", () => {

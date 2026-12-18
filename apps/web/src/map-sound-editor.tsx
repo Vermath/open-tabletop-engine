@@ -1,16 +1,20 @@
 import { soundZoneLimit, zoneSounds, type AudioCueCommand, type AudioCueLayer } from "@open-tabletop/api-contracts/audio-cue";
 import {
-  mixMapAmbience, sceneGridSize, type AudioTrack, type MapAsset, type Scene, type SceneSoundZone, type VisionPoint,
+  mixMapAmbience, sceneGridSize, validSoundZones, type AudioTrack, type MapAsset, type Scene, type SceneSoundZone, type VisionPoint,
 } from "@open-tabletop/core";
 import { Headphones, MapPin, Play, Plus, Square, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { audioCommand } from "./audio-cues.js";
 import { describeMix, mapLayerUrl } from "./map-audio.js";
+import type { CampaignMemberInfo } from "./api.js";
+import { localDraftKeyForSeat } from "./table-seat.js";
+import { DeviceDraftNotice, useDeviceDraft } from "./use-device-draft.js";
 import { MapSoundStage } from "./map-sound-stage.js";
 import "./map-sound-editor.css";
 
 export interface SoundEditor {
   scene: Scene;
+  deviceSeat?: CampaignMemberInfo;
   asset?: MapAsset;
   save(scene: Scene, zones: SceneSoundZone[]): Promise<void>;
 }
@@ -28,17 +32,29 @@ interface Props {
   endPreview(): void;
 }
 
+interface SoundDraft { revision: string; zones: SceneSoundZone[]; selected: number }
+
+export function isSoundDraft(value: unknown): value is SoundDraft {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const { revision, zones, selected } = value as Partial<SoundDraft>;
+  return typeof revision === "string" && validSoundZones(zones) && typeof selected === "number" &&
+    Number.isInteger(selected) && selected >= 0 && selected < soundZoneLimit;
+}
+
 export function MapSoundEditor(props: Props) {
   const { editor, busy, tracks, run, endPreview } = props;
-  const [draft, setDraft] = useState<{ base: Scene; zones: SceneSoundZone[] }>();
-  const [index, setIndex] = useState(0);
+  const scene = editor.scene;
+  const member = editor.deviceSeat;
+  const key = member?.campaignId === scene.campaignId && member.permissions.includes("scene.update") && member.permissions.includes("token.reveal")
+    ? localDraftKeyForSeat("map-sounds", member, scene.id, scene.createdAt) : undefined;
+  const [draft, setDraft, device] = useDeviceDraft<SoundDraft | undefined>(key, undefined, isSoundDraft);
+  const [index, setIndex] = useState(draft?.selected ?? 0);
   const [listener, listen] = useState<VisionPoint>();
   if (!props.active) return null;
 
-  const scene = draft?.base ?? editor.scene;
-  const stale = scene.updatedAt !== editor.scene.updatedAt;
+  const stale = Boolean(draft && (draft.revision !== scene.updatedAt || !validSoundZones(draft.zones, scene)));
   const disabled = busy || stale;
-  const zones = draft?.zones ?? scene.soundZones ?? [];
+  const zones = draft && !stale ? draft.zones : scene.soundZones ?? [];
   const selected = Math.min(index, Math.max(0, zones.length - 1));
   const zone = zones[selected];
   const current = listener ?? zone;
@@ -52,7 +68,7 @@ export function MapSoundEditor(props: Props) {
   function update(next: SceneSoundZone[], at = selected) {
     endPreview();
     setIndex(at);
-    setDraft({ base: scene, zones: next });
+    setDraft({ revision: scene.updatedAt, zones: next, selected: at });
   }
   function patch(change: Partial<SceneSoundZone>) {
     update(zones.map((item, id) => selected === id ? { ...item, ...change } : item));
@@ -70,7 +86,7 @@ export function MapSoundEditor(props: Props) {
     endPreview();
     run("Save map sounds", async () => {
       await editor.save(scene, zones);
-      setDraft(undefined);
+      device.reset(undefined);
     });
   }
   function play() {
@@ -138,11 +154,12 @@ export function MapSoundEditor(props: Props) {
         </button>
       </div>
     </>}
+    {!stale && <DeviceDraftNotice status={device.status} />}
     {stale && <p className="audio-warning" role="alert">This scene changed. Reload its sounds to discard your draft.</p>}
     {draft && live && !stale && <p>Map ambience is live. Saving will change what players hear.</p>}
     {draft ? <div className="audio-row audio-tools">
       <button type="button" className="ghost-button small" disabled={busy}
-        onClick={() => { endPreview(); setDraft(undefined); listen(undefined); }}>{stale ? "Reload sounds" : "Discard"}</button>
+        onClick={() => { endPreview(); device.reset(undefined); listen(undefined); }}>{stale ? "Reload sounds" : "Discard"}</button>
       <button type="button" className="primary-button small" disabled={disabled} onClick={save}>Save map sounds</button>
     </div> : scene.active && (zone || live) ? <>
       <button type="button" className="primary-button small" disabled={disabled || (!live && !zones.some((row) => row.volume))}

@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cueDetails, cueFromPlayback, readListeningPreferences, rememberAudio } from "./audio-cues.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { describeMix, listeningTracks, mapLayerUrl, useAudibleMap, type AudioSeat } from "./map-audio.js";
-import { MapSoundEditor } from "./map-sound-editor.js";
+import type { CampaignMemberInfo } from "./api.js";
+import { localDraftKeyForSeat } from "./table-seat.js";
+import { writeLocalDraft } from "./local-draft-storage.js";
+import { MapSoundEditor, isSoundDraft } from "./map-sound-editor.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
 
 const at = "2026-10-15T00:00:00.000Z";
@@ -55,6 +58,32 @@ describe("local map audio", () => {
     expect(rememberAudio("key", { ...prefs, mapSounds: false })).toBe(true);
     expect(readListeningPreferences("key", true)).toEqual({ ...prefs, mapSounds: false });
     expect(readListeningPreferences("other", true)).toEqual(prefs);
+  });
+  it("recovers only the current GM's private sound inputs and blocks stale or out-of-bounds edits", () => {
+    const entries = new Map<string, string>();
+    vi.stubGlobal("window", { localStorage: { getItem: (key: string) => entries.get(key) ?? null, setItem: entries.set.bind(entries) } });
+    const member = (id: string): CampaignMemberInfo => ({
+      id, campaignId: scene.campaignId, userId: "gm", role: "gm", active: true, permissions: ["scene.update", "token.reveal"],
+      user: { id: "gm", displayName: "Host", email: "test@example.com" }, createdAt: scene.createdAt, updatedAt: scene.updatedAt,
+    });
+    const key = localDraftKeyForSeat("map-sounds", member("gm"), scene.id, scene.createdAt)!;
+    const draft = { revision: scene.updatedAt, zones: [{ ...zone, sound: "stream" }], selected: 0 };
+    const render = (seatId = "gm", map = scene) => renderToStaticMarkup(<MapSoundEditor
+      editor={{ scene: map, deviceSeat: member(seatId), save: vi.fn() }} active quiet={false} busy={false}
+      run={vi.fn()} play={vi.fn()} toggle={vi.fn()} tracks={[]} endPreview={vi.fn()} preview={vi.fn()} />);
+    expect(writeLocalDraft(key, draft)).toBe(true);
+    expect(render()).toContain("Draft restored from this device");
+    expect(render()).toContain("Running water 60%");
+    expect(render("other")).toContain("Distant forge 60%");
+    expect(render("gm", { ...scene, createdAt: "copy" })).not.toContain("Draft restored");
+    expect(render("gm", { ...scene, updatedAt: "changed" })).toContain("Reload sounds");
+    expect(render("gm", { ...scene, width: 40 })).toContain("Reload sounds");
+    expect(render("gm", { ...scene, updatedAt: "changed" })).not.toContain("Running water 60%");
+    expect(isSoundDraft({ ...draft, selected: -1 })).toBe(false);
+    expect(isSoundDraft({ ...draft, zones: [null] })).toBe(false);
+    expect(isSoundDraft({ ...draft, zones: [{ ...zone, url: "/private" }] })).toBe(false);
+    expect(isSoundDraft({ ...draft, zones: [] })).toBe(true);
+    expect(isSoundDraft(undefined)).toBe(false);
   });
   it("requires an authored destination and never stores its private sources inside a reusable cue", () => {
     const cue = cueFromPlayback([marker]);

@@ -18,6 +18,12 @@ Tap a destination in the highlighted range. On touch screens and at overview sca
 
 On a keyboard, focus the map destination and use the arrow keys. Page Up and Page Down move along the third axis of a hex grid. Space adds a waypoint and Enter confirms a selected destination. Tab reaches the budget, Dash, waypoint, reaction and confirmation controls. Press Escape to cancel.
 
+## Resume an interrupted plan
+
+If you reload the table before confirming, open **Plan move** on the same leader in the same browser. Choose **Resume plan** to recover your waypoints, destination, budget, Dash, reaction setting and marching order. The planner checks the map and your control of every member again. A changed map or a missing, locked or moved piece can make an older plan unavailable. Review the new route and any reactions before confirming.
+
+The draft belongs to your seat on this device. Other players cannot see it. It contains your inputs and piece references. The browser does not save the sight mask, opponent names, computed paths or reaction approvals with it. **Discard draft**, **Cancel move**, Escape or a successful move clears the draft. If browser storage is blocked, you can still move while the planner is open.
+
 ## Move a group
 
 Select a leader, then Shift-click up to five more pieces and choose **Plan group move**. On a phone, choose **Find token**, use **Plan** beside the leader, then add each **Follower** in order. The pieces must be unlocked, on the same layer and yours to move. Tap a follower's name to make them the leader or remove them with the cross. Changing the group starts a fresh plan.

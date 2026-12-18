@@ -5,10 +5,12 @@ import {
 import { ArrowRight, Check, Footprints, MapPinPlus, Undo2, X, Zap } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
+import type { CampaignMemberInfo } from "./api.js";
 import { scenePointFromClient } from "./board-geometry.js";
 import { touchTapTolerancePx } from "./map-viewport-gestures.js";
 import type { UndoBoardMove } from "./board-history.js";
 import { initialMovementBudget, movementSteps } from "./movement-controls.js";
+import { useMovementDraft, type DraftInputs } from "./movement-draft.js";
 import { useRouteFeedback } from "./movement-feedback.js";
 import { AddFollower, followerProblem, PartyChoices, reactionSteps, reviewedChanges, type PartyControl, type ReviewedPath } from "./movement-party.js";
 import { MovementRangePaint } from "./movement-range-paint.js";
@@ -19,6 +21,7 @@ import "./movement-planner.css";
 type Receipt = { cost: string; undo?: UndoBoardMove; paths: ReviewedPath[] };
 interface PlannerProps extends PartyControl {
   userId: string;
+  deviceSeat?: CampaignMemberInfo;
   board: HTMLDivElement;
   scene: Scene;
   actors: ReadonlyMap<string, Actor>;
@@ -77,33 +80,38 @@ export default function MovementPlanner(props: PlannerProps) {
   const [mode, setMode] = useState<MovementGroupMode>("formation");
   const members = useMemo(() => props.order.flatMap((id) => props.eligible.find((piece) => piece.id === id) ?? []),
     [props.order, props.eligible]);
+  const draft = useMovementDraft(props, members, setMode);
+  const cancel = () => { draft.discard(); props.onClose(); };
   if (!receipt && members.length !== props.order.length) return <section className="movement-plan">
     <p role="alert">A group member is no longer available. Select the pieces again.</p>
-    <button type="button" className="ghost-button small" onClick={props.onClose}>Close</button>
+    <button type="button" className="ghost-button small" onClick={cancel}>Close</button>
   </section>;
   return <>
     {members.map((member) => <MoveFeedback key={member.id} board={props.board} userId={props.userId}
       scene={props.scene} token={member} receipt={receipt} />)}
     {receipt ? <MoveReceipt receipt={receipt} onClose={props.onClose} /> :
-      <Plan key={JSON.stringify(props.order)} {...props} members={members} mode={mode} setMode={setMode} onCommitted={setReceipt} />}
+      <Plan key={JSON.stringify(props.order)} {...props} draft={draft} members={members} mode={mode} setMode={setMode}
+        setOrder={draft.setOrder} onClose={cancel} onCommitted={(next) => { draft.discard(); setReceipt(next); }} />}
   </>;
 }
 
-function Plan({ board, scene, members, mode, setMode, eligible, order, setOrder, actors, tokens, vision, combatActive, smallCells, onPersist, arrowDelta, onClose, onCommitted }:
-  PlannerProps & { members: Token[]; mode: MovementGroupMode; setMode(mode: MovementGroupMode): void; onCommitted(receipt: Receipt): void }) {
+const noStops: VisionPoint[] = [];
+
+function Plan({ board, scene, draft, members, mode, setMode, eligible, order, setOrder, actors, tokens, vision, combatActive, smallCells, onPersist, arrowDelta, onClose, onCommitted }:
+  PlannerProps & { draft: ReturnType<typeof useMovementDraft>; members: Token[]; mode: MovementGroupMode; setMode(mode: MovementGroupMode): void; onCommitted(receipt: Receipt): void }) {
   const token = members[0]!;
   const group = members.length > 1;
-  const [budgetText, setBudget] = useState(() => String(Math.min(...members.map((piece) =>
-    initialMovementBudget(scene, piece, piece.actorId ? actors.get(piece.actorId) : undefined)))));
-  const [dash, setDash] = useState(false);
-  const [avoid, setAvoid] = useState(false);
+  const budgetText = draft.active?.budgetText ?? String(Math.min(...members.map((piece) =>
+    initialMovementBudget(scene, piece, piece.actorId ? actors.get(piece.actorId) : undefined))));
+  const dash = draft.active?.dash ?? false;
+  const avoid = draft.active?.avoid ?? false;
   const opponents = useMemo(() => combatActive
     ? [...new Set(members.flatMap((mover) => movementOpponents(scene, mover, tokens)))] : [], [scene, tokens, members, combatActive]);
   const canAvoid = opponents.length > 0;
   const avoidReactions = canAvoid && avoid;
   const avoidFrom = avoidReactions ? opponents : undefined;
-  const [via, setVia] = useState<VisionPoint[]>([]);
-  const [selected, setSelected] = useState<VisionPoint>();
+  const via = draft.active?.via ?? noStops;
+  const selected = draft.active?.selected;
   const [hover, setHover] = useState<VisionPoint>();
   const [touch] = useState(() => Boolean(globalThis.matchMedia?.("(any-pointer: coarse)").matches));
   const [reviewed, setReviewed] = useState("");
@@ -155,16 +163,20 @@ function Plan({ board, scene, members, mode, setMode, eligible, order, setOrder,
     return () => { (opener ?? board).focus({ preventScroll: true }); };
   }, [board, token.id]);
 
+  function edit(change: Partial<DraftInputs>) {
+    if (busy || changed) return;
+    draft.save({ budgetText, dash, avoid, mode, via, selected, ...change });
+  }
+
   function reset() {
-    setVia([]); setSelected(undefined); setHover(undefined); setReviewed(""); setError(""); setOpened(revision);
+    draft.discard(); setHover(undefined); setReviewed(""); setError(""); setOpened(revision);
     overlay.current?.focus({ preventScroll: true });
   }
 
   function choose(point: VisionPoint, stop = false) {
     if (busy || changed) return;
     const end = stop && via.length < MAX_MOVEMENT_STOPS ? field.routeTo(point)?.points.at(-1) : undefined;
-    if (end) setVia([...via, end]);
-    setSelected(end ? undefined : point);
+    edit(end ? { via: [...via, end], selected: undefined } : { selected: point });
     setReviewed(""); setHover(undefined); setError("");
     overlay.current?.focus({ preventScroll: true });
   }
@@ -266,8 +278,9 @@ function Plan({ board, scene, members, mode, setMode, eligible, order, setOrder,
     <div className="movement-meter" aria-hidden="true" data-dash={dash}>
       <div style={{ width: (allowance > 0 ? Math.min(100, 100 * cost / allowance) : 0) + "%" }} />
     </div>
+    {!changed && draft.notice(() => overlay.current?.focus({ preventScroll: true }))}
     {group && <PartyChoices eligible={eligible} members={members} followers={followers} order={order} setOrder={setOrder}
-      unit={unit} busy={busy} mode={mode} setMode={(next) => { setMode(next); setReviewed(""); setError(""); }} />}
+      unit={unit} busy={busy} mode={mode} setMode={(next) => { setMode(next); edit({ mode: next }); setReviewed(""); setError(""); }} />}
     {(touch || smallCells) && <div className="movement-steps" role="group" aria-label="Adjust destination">
       <span>{scene.gridType === "gridless" ? "Step 1 px" : "Step"}</span>
       {movementSteps(scene, arrowDelta).map(({ key, delta, degrees, direction }) =>
@@ -278,21 +291,21 @@ function Plan({ board, scene, members, mode, setMode, eligible, order, setOrder,
     </div>}
     <div className="movement-actions">
       <label>Budget <input type="number" aria-label={"Movement budget in " + unit} min=".01" max={max} step="any" value={budgetText}
-        disabled={busy} onChange={(event) => { setBudget(event.target.value); setError(""); }} /> {unit}</label>
+        disabled={busy} onChange={(event) => { edit({ budgetText: event.target.value }); setError(""); }} /> {unit}</label>
       <button type="button" className="ghost-button small" aria-pressed={dash} title="Double the budget. Resolve the action at the table."
-        disabled={busy} onClick={() => { setDash(!dash); setError(""); }}><Zap size={14} /> Dash</button>
+        disabled={busy} onClick={() => { edit({ dash: !dash }); setError(""); }}><Zap size={14} /> Dash</button>
       <button type="button" className="ghost-button small" aria-label="Add waypoint" title="Add waypoint (Space or Shift-click)"
         disabled={busy || !active || via.length >= MAX_MOVEMENT_STOPS} onClick={() => selected && choose(selected, true)}>
         <MapPinPlus size={15} /> Waypoint{via.length ? " · " + via.length : ""}
       </button>
       {via.length > 0 && <button className="icon-button small" aria-label="Remove last waypoint" title="Remove last waypoint" type="button" disabled={busy}
-        onClick={() => { setVia(via.slice(0, -1)); setSelected(undefined); setError(""); setReviewed(""); }}>
+        onClick={() => { edit({ via: via.slice(0, -1), selected: undefined }); setError(""); setReviewed(""); }}>
         <Undo2 size={15} />
       </button>}
       {!group && <AddFollower eligible={eligible} order={order} setOrder={setOrder} busy={busy} />}
       {canAvoid && <button type="button" className="ghost-button small" aria-pressed={avoidReactions}
         title="Find a route without stepping out of visible opponents’ reach. Each piece must stay within budget."
-        disabled={busy} onClick={() => { setAvoid(!avoid); setReviewed(""); setError(""); }}>Avoid reactions</button>}
+        disabled={busy} onClick={() => { edit({ avoid: !avoid }); setReviewed(""); setError(""); }}>Avoid reactions</button>}
       {changed ? <button type="button" className="primary-button small" disabled={busy} onClick={reset}>Start again</button> :
         <button type="button" className="primary-button small" disabled={!canMove} onClick={() => void commit()}>
           {busy ? "Moving…" : group ? "Confirm group move" : "Confirm move"} <ArrowRight size={16} />

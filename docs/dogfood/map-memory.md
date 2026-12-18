@@ -15,7 +15,7 @@ A scout walks down a dim hall and turns a corner. The hall stays on the scout’
 
 ## Read the map
 
-**My map** or **Party map** shows the approximate percentage of this floor recorded so far. Click it to hide or show remembered ground on this device. Static backgrounds appear muted. Blank boards and video maps use hatching. At walls and narrow openings, the map leaves partially visible cells dark.
+**My map** or **Party map** shows the approximate percentage of this floor recorded so far. Click it to hide or show remembered ground on this device. The browser remembers this choice for your seat until the GM resets the map. The host stores the discoveries. Rejoining from another device uses your current map and sight permissions. Static backgrounds appear muted. Blank boards and video maps use hatching. At walls and narrow openings, the map leaves partially visible cells dark.
 
 Even with a shared map, each seat keeps its own live sight. Only live sight can reveal another creature, trigger an entry message, offer a [stair or portal](scene-levels.md) or authorize a planned route. A shared table display receives no player's discoveries.
 

@@ -2,7 +2,7 @@ import type { AudioTrack, MapAsset, Scene, SceneSoundZone } from "@open-tabletop
 import type { AudioSeat } from "./map-audio.js";
 import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts/audio-cue";
 import { useState, type RefObject } from "react";
-import { ApiError, apiDelete, apiPatch, apiPost, apiUploadAsset } from "./api.js";
+import { ApiError, apiDelete, apiPatch, apiPost, apiUploadAsset, type CampaignMemberInfo } from "./api.js";
 import { useLocalAudio } from "./use-local-audio.js";
 import { audioTrackNameFromFile } from "./audio-workspace.js";
 import type { AppendMutationAttempt } from "./append-mutation-idempotency.js";
@@ -12,6 +12,7 @@ import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSel
 interface SoundboardOptions {
   campaignId: string;
   seat: AudioSeat;
+  deviceSeat?: CampaignMemberInfo;
   mapScene?: Scene;
   mapAsset?: MapAsset;
   canManage?: boolean;
@@ -177,7 +178,10 @@ export function useSoundboard(options: SoundboardOptions) {
     audioSoundboardOpen, setAudioSoundboardOpen,
     playback: { ...playback, seat: options.seat },
     controls: {
-      mapEditor: options.canManage && options.mapScene ? { scene: options.mapScene, asset: options.mapAsset, save: saveSoundZones } : undefined,
+      mapEditor: options.canManage && options.mapScene ? {
+        deviceSeat: options.deviceSeat?.userId === userId ? options.deviceSeat : undefined,
+        scene: options.mapScene, asset: options.mapAsset, save: saveSoundZones,
+      } : undefined,
       ...listening, onCue: applyAudioCue,
       onToggleTrack: toggleAudioTrack,
       onDeleteTrack: deleteAudioTrack,

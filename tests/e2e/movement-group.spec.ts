@@ -44,6 +44,22 @@ test("a player threads a party through a narrow gate, undoes both and reviews a 
   await expect(panel).toContainText("12.07 ft");
   await expect(confirm).toBeEnabled();
   await expect(map.locator(".movement-group-end")).toHaveCount(2);
+  const privateDraft = () => page.evaluate(() => Object.keys(localStorage)
+    .filter((key) => key.includes("otte:draft:movement:")).map((key) => localStorage.getItem(key)));
+  const saved = await privateDraft();
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toContain("single-file");
+  expect(saved[0]).not.toMatch(/Guide|Scout|Merchant|route|approved|walls|polygons/);
+  // Reload without cancelling. The leader can reopen the full private draft
+  // but the table has seen no movement, and a new confirmation is required.
+  await openTable(page, activeTestScene.name, true);
+  await piece(leader).press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Plan move", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Confirm move", exact: true })).toBeDisabled();
+  await panel.getByRole("button", { name: "Resume plan" }).click();
+  await expect(panel.getByRole("button", { name: "Single file" })).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("spinbutton", { name: "Movement budget in ft" })).toHaveValue("15");
+  await expect(map.locator(".movement-group-end")).toHaveCount(2);
   const result = () => page.waitForResponse((response) => response.url() === url + "/tokens/move" && response.request().method() === "POST");
   const moving = result();
   await confirm.click();
@@ -58,6 +74,7 @@ test("a player threads a party through a narrow gate, undoes both and reviews a 
   const positions = (tokens: Token[]) => [leader, ally].map(({ id }) => tokens.find((token) => token.id === id));
   expect(positions(moved.tokens)).toMatchObject([{ x: 250, y: 100 }, { x: 200, y: 100 }]);
   const reversing = result();
+  await expect.poll(privateDraft).toHaveLength(0);
   await page.getByRole("button", { name: "Undo move", exact: true }).click();
   const reversed = await reversing;
   expect(reversed.request().postDataJSON()).toEqual(moved.undo);
@@ -77,6 +94,9 @@ test("a player threads a party through a narrow gate, undoes both and reviews a 
   expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await panel.getByRole("button", { name: "Remove Guide from group" }).tap();
   await expect(panel.getByRole("button", { name: "Confirm move" })).toBeDisabled();
+  await panel.getByRole("button", { name: "Adjust destination right" }).tap();
+  expect(await privateDraft()).toHaveLength(1);
   await panel.getByRole("button", { name: "Cancel move" }).tap();
+  expect(await privateDraft()).toHaveLength(0);
   await expect(board).toHaveCount(0);
 });
