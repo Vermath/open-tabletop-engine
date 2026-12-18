@@ -187,7 +187,9 @@ describe("player recovery and chat completion", () => {
     expect(chatSource).toContain("Select delete again to confirm.");
     expect(chatSource).toContain("Moderation status for message from");
     expect(appSource).toContain("<ChatRail {...chatActions}");
-    expect(tableChatSource).toContain("onReplyToMessage: (message) => updateComposer({ replyId: message.id })");
+    expect(tableChatSource).toContain("onReplyToMessage: (message) =>");
+    expect(tableChatSource).toContain("Finish or clear your private reply first.");
+    expect(tableChatSource).toContain("updateComposer({ replyId: message.id })");
     expect(appSource).toContain('canModerate={hasPermission("chat.moderate")}');
     expect(chatSource).toContain("Send failed:");
     expect(chatSource).toContain("Saving formula...");
