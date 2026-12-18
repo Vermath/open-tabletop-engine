@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Token, TokenMoveBatchEventPayload } from "@open-tabletop/core";
 import { describe, expect, it, vi } from "vitest";
+import { cascadeRefresh } from "./realtime-refresh.js";
 import { realtimeSequenceDecision } from "./realtime-sequence.js";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
@@ -18,8 +19,11 @@ describe("realtime fast path wiring", () => {
   });
 
   it("falls back to authoritative snapshots for cascade-sensitive deletions", () => {
-    expect(appSource).toContain('if (event.type === "world.deleted") return "snapshot"');
-    expect(appSource).toContain('if (event.type === "combat.ended") return "snapshot"');
+    expect(cascadeRefresh("world.deleted")).toBe("snapshot");
+    expect(cascadeRefresh("combat.ended")).toBe("snapshot");
+    expect(cascadeRefresh("world.updated")).toBe("lore");
+    expect(cascadeRefresh("world.record.deleted")).toBe("lore");
+    expect(cascadeRefresh("combat.updated")).toBeUndefined();
   });
 
   it("applies a sequenced batch as one snapshot change and ignores older or duplicate envelopes", () => {

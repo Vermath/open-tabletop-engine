@@ -71,7 +71,7 @@ import { useTableOutbox } from "./use-table-outbox.js";
 import { applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 import { realtimeConnectionIdentity, realtimeUiLabel } from "./realtime-connection.js";
 import { useLiveConnection } from "./use-live-connection.js";
-import { boardCaptureRequestDecision, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
+import { boardCaptureRequestDecision, cascadeRefresh, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
 import { loadRealtimeWorkspaceChanges } from "./realtime-workspace-load.js";
 import { removeRealtimeRecord, sameSnapshotValue, upsertBoundedRealtimeRecord, upsertNewestRealtimeRecord, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
@@ -954,11 +954,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       setHandouts(update);
       return "applied";
     }
-    if (event.type.startsWith("world.")) {
-      loreRealtimeRefreshPendingRef.current = true;
-      // Deleting a world also detaches actors, journals and handouts.
-      return event.type === "world.deleted" ? "snapshot" : "lore";
-    }
+    if (event.type.startsWith("world.")) loreRealtimeRefreshPendingRef.current = true;
+    const records = cascadeRefresh(event.type);
+    if (records) return records;
     if (event.type === "tableTools.updated" && isTableToolsUpdate(payload)) {
       applyTableTools(payload);
       return "applied";
@@ -1028,10 +1026,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       setSnapshot((current) => ({ ...current, items: removeRealtimeRecord(current.items, itemId) }));
       return "applied";
     }
-    // `combat.ended` also represents proposal-driven combat deletion. The
-    // payload intentionally carries the prior record, so a snapshot is the
-    // only reliable way to distinguish deactivation from removal.
-    if (event.type === "combat.ended") return "snapshot";
     if (event.type.startsWith("combat.") && payload && typeof payload.id === "string" && payload.campaignId === campaignId) {
       applyCombatToSnapshot(payload as unknown as Combat);
       return "applied";

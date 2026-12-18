@@ -3,6 +3,13 @@ export const realtimeRefreshDebounceMs = 250;
 export type RealtimeReconcileScope = "vision" | "lore" | "snapshot";
 export type RealtimeApplyResult = "applied" | "ignored" | RealtimeReconcileScope;
 
+/** A deleted world detaches actors, journals and handouts. A combat end
+ * may carry the prior record from a deletion. Both need a full snapshot. */
+export function cascadeRefresh(type: string): RealtimeReconcileScope | undefined {
+  if (type === "combat.ended" || type === "world.deleted") return "snapshot";
+  if (type.startsWith("world.")) return "lore";
+}
+
 export interface WorkspaceSelectionIdentity {
   campaignId: string;
   userId: string;
