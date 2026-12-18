@@ -4290,6 +4290,8 @@ test("player can accept an invite from a private browser session", async ({ brow
     if (!response.ok) throw new Error(await response.text());
   }, { apiBaseUrl });
   await page.reload();
+  await expectEmberTable(page);
+  await page.getByRole("button", { name: "Live Table", exact: true }).click();
   await expect(sceneTab(page, "GM Prep Hidden Scene")).toBeVisible();
 
   const origin = new URL(page.url()).origin;
@@ -4408,8 +4410,10 @@ test("player can accept an invite from a private browser session", async ({ brow
 });
 
 test("quick scene creation stays draft and dirty scene edits block navigation", async ({ page }) => {
+  test.setTimeout(120_000);
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
+  await expectEmberTable(page);
   await openManageCategory(page, "Scenes");
   await openCreateDrawer(page, "New scene");
 

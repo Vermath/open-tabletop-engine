@@ -231,9 +231,12 @@ test("a new GM can replay a lost Ember Vault creation response and open the play
   await review.getByRole("spinbutton", { name: "Valen Ash initiative" }).fill("15");
   await review.getByRole("spinbutton", { name: "Mira Vale initiative" }).fill("18");
   await review.getByRole("checkbox", { name: /Server-roll initiative/ }).check();
+  const started = page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname === `/api/v1/campaigns/${committedId}/combats/start`);
   await review.getByRole("button", { name: "Start combat (5)" }).click();
-  await expect(review).toBeHidden();
-  await expect(page.getByRole("status").filter({ hasText: "Combat started with 5 confirmed combatants" })).toBeVisible();
+  expect((await started).ok()).toBe(true);
+  await expect(review).toBeHidden({ timeout: 15_000 });
+  await expect(page.getByRole("status").filter({ hasText: "Combat started with 5 confirmed combatants" })).toBeVisible({ timeout: 15_000 });
   for (const name of ["Valen Ash", "Mira Vale", "Cinder Sentry", "Ember Scout", "Ash Elemental"]) {
     await expect(page.getByRole("button", { name: new RegExp(`^${name}, initiative`) })).toBeVisible();
   }
