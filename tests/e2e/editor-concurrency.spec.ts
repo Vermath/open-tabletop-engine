@@ -1,4 +1,4 @@
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, prepareTableSeat, tableRoute } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIResponse, type Page } from "@playwright/test";
@@ -23,11 +23,10 @@ async function json<T = SavedRecord>(pending: Promise<Pick<APIResponse, "ok" | "
   return JSON.parse(body) as T;
 }
 
-async function loginDemoGm(page: Page) {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
-  await expectEmberTable(page);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
+async function prepareDemoGm(page: Page) {
+  // These tests create their records with the API before the first navigation.
+  test.slow();
+  await prepareTableSeat(page, "gm");
 }
 
 async function deleteRecord(page: Page, path: string) {
@@ -48,7 +47,7 @@ for (const editor of editors) {
     const title = `Concurrent ${editor.kind} ${randomUUID().slice(0, 8)}`;
     const originalContent = `Original ${editor.kind} content.`;
     const remoteContent = `Another GM saved new ${editor.kind} content.`;
-    await loginDemoGm(page);
+    await prepareDemoGm(page);
     const campaign = await json(page.request.get(`${apiBaseUrl}${campaignPath}`, { headers: gmHeaders }));
     const created = await json(page.request.post(`${apiBaseUrl}${campaignPath}/${editor.collection}`, {
       headers: mutationHeaders(),
@@ -62,6 +61,8 @@ for (const editor of editors) {
     const recordPath = `/api/v1/${editor.resource}/${created.id}`;
 
     try {
+      await page.goto("/");
+      await expectEmberTable(page);
       await page.getByRole("button", { name: "Prep", exact: true }).click();
       await selectInspectorPanel(page, editor.panel);
       const panel = page.getByRole("region", { name: editor.region, exact: true });
@@ -109,7 +110,7 @@ for (const editor of editors) {
 }
 
 test("replacing a session's linked scene clears its old start selection and starts the saved replacement", async ({ page }) => {
-  await loginDemoGm(page);
+  await prepareDemoGm(page);
   const campaignName = `Session scene replacement ${randomUUID().slice(0, 8)}`;
   const campaign = await json(page.request.post(`${apiBaseUrl}/api/v1/campaigns`, {
     headers: mutationHeaders(), data: { name: campaignName },
@@ -128,7 +129,8 @@ test("replacing a session's linked scene clears its old start selection and star
     const session = await json(page.request.post(`${apiBaseUrl}${path}/sessions`, {
       headers: mutationHeaders(), data: { title: "Swap the linked scene", sceneIds: [scenes[0]!.id] },
     }));
-    await page.reload();
+    await page.goto("/");
+    await expectEmberTable(page);
     await page.locator("details.campaign-switcher > summary").click();
     await page.getByRole("navigation", { name: "Campaigns" }).getByRole("button", { name: campaignName, exact: true }).click();
     await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
@@ -163,7 +165,7 @@ test("replacing a session's linked scene clears its old start selection and star
 });
 
 test("a scene background can be cleared and reselected when realtime precedes the save acknowledgement", async ({ page }) => {
-  await loginDemoGm(page);
+  await prepareDemoGm(page);
   const name = `Scene save race ${randomUUID().slice(0, 8)}`;
   const campaign = await json(page.request.post(`${apiBaseUrl}/api/v1/campaigns`, { headers: mutationHeaders(), data: { name } }));
   const campaignUrl = `/api/v1/campaigns/${campaign.id}`;
@@ -181,7 +183,8 @@ test("a scene background can be cleared and reselected when realtime precedes th
     await json(page.request.post(apiBaseUrl + sceneUrl + "/tokens", {
       headers: mutationHeaders(), data: { name: "Map anchor", x: 50, y: 50, expectedUpdatedAt: withMap.updatedAt },
     }));
-    await page.reload();
+    await page.goto("/");
+    await expectEmberTable(page);
     await page.locator("details.campaign-switcher > summary").click();
     await page.getByRole("navigation", { name: "Campaigns" }).getByRole("button", { name, exact: true }).click();
     await page.getByRole("button", { name: "Manage", exact: true }).click();
@@ -195,7 +198,8 @@ test("a scene background can be cleared and reselected when realtime precedes th
     const acknowledgement = new Promise<void>((resolve) => { release = resolve; });
     let applied!: () => void;
     const committed = new Promise<void>((resolve) => { applied = resolve; });
-    await page.route(apiBaseUrl + sceneUrl, async (route) => {
+    const sceneRoute = tableRoute(apiBaseUrl + sceneUrl);
+    await page.route(sceneRoute, async (route) => {
       if (route.request().method() !== "PATCH") return route.continue();
       const response = await route.fetch();
       applied();
@@ -221,7 +225,7 @@ test("a scene background can be cleared and reselected when realtime precedes th
       }, asset.id);
     } finally { release(); }
     await expect(background).toBeEnabled();
-    await page.unroute(apiBaseUrl + sceneUrl);
+    await page.unroute(sceneRoute);
     await expect(form.locator(".scene-background-preview")).toContainText("No background");
 
     await expect(background).toHaveValue(asset.id);

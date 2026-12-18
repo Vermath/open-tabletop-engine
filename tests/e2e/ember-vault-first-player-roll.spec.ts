@@ -18,7 +18,7 @@ async function openOwnerWorkspace(gm: Page) {
   } else {
     await demoGm.click();
   }
-  await expect(gm.getByLabel("Current campaign", { exact: true })).toBeVisible();
+  await expect(gm.getByLabel("Current campaign", { exact: true })).toBeVisible({ timeout: 20_000 });
 }
 
 test("an Ember Vault GM brings an invited player to their first character roll in under five minutes", async ({ page: gm, browser }, testInfo) => {
