@@ -2430,13 +2430,34 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { ok: true };
   });
 
-  app.get("/api/v1/auth/session", async (request, reply) => {
+  app.get<{ Querystring: { include?: "workspace" } }>("/api/v1/auth/session", async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     const session = sessionFromRequest(store, undefined, request.headers);
     const user = store.state.users.find((item) => item.id === userId);
     if (!user) return unauthorized(reply, "Unknown user session");
-    return { user: publicUser(user), session: session ? publicSession(session) : undefined, memberships: store.state.members.filter((member) => member.userId === userId).map(publicCampaignMember), serverAdmin: isServerAdminUser(store, userId), serverAdmins: serverAdminRuntimePosture(store), organization: organizationWorkspaceForRequest(store, userId, request.headers), organizations: organizationWorkspaceInfos(store, userId) };
+    const organization = organizationWorkspaceForRequest(store, userId, request.headers);
+    const campaigns = request.query.include === "workspace" ? organizationCampaigns(store, organization.id, userId) : undefined;
+    const current = {
+      user: publicUser(user),
+      session: session ? publicSession(session) : undefined,
+      memberships: store.state.members.filter((member) => member.userId === userId).map(publicCampaignMember),
+      serverAdmin: isServerAdminUser(store, userId),
+      serverAdmins: serverAdminRuntimePosture(store),
+      organization,
+      organizations: organizationWorkspaceInfos(store, userId, campaigns && { id: organization.id, campaignCount: campaigns.length }),
+    };
+    if (!campaigns) return current;
+    const organizationInvites = organizationInviteInfos(store, organization.id, userId);
+    return {
+      ...current,
+      workspaceResources: {
+        campaigns,
+        organizationMembers: organizationMemberInfos(store, organization.id),
+        ...(organizationInvites && { organizationInvites }),
+      },
+    };
   });
 
   app.get("/api/v1/auth/profile", async (request, reply) => {
@@ -2535,8 +2556,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     const workspace = organizationWorkspaceRecordForRequest(store, userId, request.headers);
-    if (!canManageOrganization(store, workspace.id, userId)) return forbidden(reply, "Organization admin permission is required");
-    return organizationInviteInfos(store, workspace.id);
+    return organizationInviteInfos(store, workspace.id, userId) ?? forbidden(reply, "Organization admin permission is required");
   });
 
   app.post<{ Body: OrganizationInviteCreateBody }>("/api/v1/organization/invites", async (request, reply) => {
@@ -2711,7 +2731,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
     const workspace = organizationWorkspaceRecordForRequest(store, userId, request.headers);
-    return store.state.campaigns.filter((campaign) => campaign.organizationId === workspace.id && canCampaign(store, userId, campaign.id, "campaign.read"));
+    return organizationCampaigns(store, workspace.id, userId);
   });
 
   app.post<{ Body: CampaignCreateBody }>("/api/v1/campaigns", async (request, reply) => {
@@ -18474,7 +18494,11 @@ function organizationWorkspaceRecordForUser(store: StateStore, userId: string, a
   return workspace;
 }
 
-function organizationWorkspaceInfos(store: StateStore, userId: string): Array<OrganizationWorkspace & { role: OrganizationMemberRole; memberCount: number; campaignCount: number }> {
+function organizationCampaigns(store: StateStore, organizationId: string, userId: string): Campaign[] {
+  return store.state.campaigns.filter((campaign) => campaign.organizationId === organizationId && canCampaign(store, userId, campaign.id, "campaign.read"));
+}
+
+function organizationWorkspaceInfos(store: StateStore, userId: string, active?: { id: string; campaignCount: number }): Array<OrganizationWorkspace & { role: OrganizationMemberRole; memberCount: number; campaignCount: number }> {
   const state = store.state as EngineState & { organizations?: OrganizationWorkspace[]; organizationMembers?: OrganizationMember[] };
   state.organizations ??= [];
   state.organizationMembers ??= [];
@@ -18483,7 +18507,8 @@ function organizationWorkspaceInfos(store: StateStore, userId: string): Array<Or
     .flatMap((workspace) => {
       const member = state.organizationMembers?.find((item) => item.organizationId === workspace.id && item.userId === userId);
       if (!member) return [];
-      return [{ ...publicOrganizationWorkspace(workspace), role: member.role, memberCount: state.organizationMembers?.filter((item) => item.organizationId === workspace.id).length ?? 0, campaignCount: store.state.campaigns.filter((campaign) => campaign.organizationId === workspace.id && canCampaign(store, userId, campaign.id, "campaign.read")).length }];
+      const campaignCount = active?.id === workspace.id ? active.campaignCount : organizationCampaigns(store, workspace.id, userId).length;
+      return [{ ...publicOrganizationWorkspace(workspace), role: member.role, memberCount: state.organizationMembers?.filter((item) => item.organizationId === workspace.id).length ?? 0, campaignCount }];
     })
     .sort((left, right) => roleSortValue(left.role) - roleSortValue(right.role) || left.name.localeCompare(right.name));
 }
@@ -18505,7 +18530,8 @@ function organizationMemberInfos(store: StateStore, organizationId: string): Arr
     .sort((left, right) => roleSortValue(left.role) - roleSortValue(right.role) || left.user.displayName.localeCompare(right.user.displayName));
 }
 
-function organizationInviteInfos(store: StateStore, organizationId: string): Array<ReturnType<typeof publicInvite> & { campaign: Pick<Campaign, "id" | "name"> }> {
+function organizationInviteInfos(store: StateStore, organizationId: string, userId: string): Array<ReturnType<typeof publicInvite> & { campaign: Pick<Campaign, "id" | "name"> }> | undefined {
+  if (!canManageOrganization(store, organizationId, userId)) return;
   const campaignById = new Map(store.state.campaigns.filter((campaign) => campaign.organizationId === organizationId).map((campaign) => [campaign.id, campaign]));
   return store.state.invites
     .flatMap((invite) => {
