@@ -130,6 +130,40 @@ describe("prepared mixed damage", () => {
     }
   }, 30_000);
 
+  it("checks every recipient's current sheet access before replaying damage previews and commits", async () => {
+    const store = new MemoryStateStore();
+    const player = "usr_demo_player";
+    const app = await buildApp({ store });
+    try {
+      const first = await createFighter(store, app, player, "First");
+      const second = await createFighter(store, app, player, "Private second defender");
+      const preview = () => app.inject({
+        method: "POST", url: system + "/actors/" + first.id + "/rules-preview", headers: headers("two-actors", player),
+        payload: { operation: "typed-damage", prepare: true, components, targetActorIds: [second.id] }
+      });
+      const plan = await preview();
+      expect(plan.statusCode, plan.body).toBe(200);
+      expect(plan.json().batch.targets).toHaveLength(2);
+      const apply = { ...applyRequest(first, plan.json(), "two-actor-hit"), headers: headers("two-actor-hit", player) };
+      const hit = await app.inject(apply);
+      expect(hit.statusCode, hit.body).toBe(200);
+      expect((await app.inject(apply)).headers["idempotency-replayed"]).toBe("true");
+      const activeDefender = () => store.state.actors.find((actor) => actor.id === second.id)!;
+      const revision = activeDefender().updatedAt;
+      activeDefender().ownerUserId = "usr_demo_gm";
+      for (const result of [await preview(), await app.inject(apply)]) {
+        expect(result.headers["idempotency-replayed"]).toBeUndefined();
+        expect(result.statusCode).toBe(403);
+        expect(result.body).toContain("actor.readPrivate");
+        expect(result.body).not.toContain(second.name);
+        expect(result.body).not.toContain("proposedData");
+      }
+      expect(activeDefender().updatedAt).toBe(revision);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("checks all recipients, previews each defense, applies once to unique actors and undoes the batch", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });

@@ -1,3 +1,4 @@
+import { createTimestamped } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { MemoryStateStore } from "./store.js";
@@ -334,6 +335,57 @@ describe("D&D validation and rules preview API", () => {
       expect(replay.headers["idempotency-replayed"]).toBe("true");
       expect(replay.json()).toEqual(committed.json());
       expect(store.state.actors.find((actor) => actor.id === fighter.id)?.data).toEqual(preview.json().proposedData);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each([
+    ["advance", { operation: "advancement", optionId: "level-up", hitPointMode: "fixed", prepare: true }],
+    ["rest", { operation: "rest", restType: "long", prepare: true }]
+  ] as const)("rechecks private sheet sharing when committing and replaying %s", async (operation, payload) => {
+    const store = new MemoryStateStore();
+    const player = playerHeaders["x-user-id"];
+    store.state.permissionGrants.push(createTimestamped("grant", {
+      subjectType: "user" as const, subjectId: player, campaignId: "camp_demo", permissions: ["actor.update"]
+    }));
+    const app = await buildApp({ store });
+    try {
+      const fighter = await createPrivateFighter(app, player);
+      const current = () => store.state.actors.find((actor) => actor.id === fighter.id)!;
+      const route = `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${fighter.id}`;
+      const preparedPreviewKey = `private-preview-${operation}`;
+      const preview = () => app.inject({
+        method: "POST", url: `${route}/rules-preview`,
+        headers: { ...playerHeaders, "idempotency-key": preparedPreviewKey }, payload
+      });
+      const commit = () => app.inject({
+        method: "POST", url: `${route}/${operation}`,
+        headers: { ...playerHeaders, "idempotency-key": `private-commit-${operation}` },
+        payload: { expectedUpdatedAt: fighter.updatedAt, preparedPreviewKey }
+      });
+      const denied = (response: { statusCode: number; body: string }) => {
+        expect(response.statusCode).toBe(403);
+        expect(response.body).toContain("actor.readPrivate");
+        expect(response.body).not.toContain("proposedData");
+        expect(response.body).not.toContain("attributes");
+      };
+      const plan = await preview();
+      expect(plan.statusCode, plan.body).toBe(200);
+      expect(plan.json().status).toBe("ready");
+      current().ownerUserId = "usr_demo_gm";
+      denied(await preview());
+      denied(await commit());
+      expect(current().updatedAt).toBe(fighter.updatedAt);
+
+      current().permissions[player] = ["actor.readPrivate"];
+      const changed = await commit();
+      expect(changed.statusCode, changed.body).toBe(200);
+      expect(changed.json().actor.data).toEqual(plan.json().proposedData);
+      expect((await commit()).headers["idempotency-replayed"]).toBe("true");
+      delete current().permissions[player];
+      denied(await commit());
+      expect(store.state.auditLogs.filter((entry) => entry.action === `system.actor.${operation}`)).toHaveLength(1);
     } finally {
       await app.close();
     }

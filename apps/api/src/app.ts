@@ -1,4 +1,5 @@
 import { registerSpellPreparationRoutes } from "./spell-preparation-routes.js";
+import { actorReviewReplayDenial } from "./actor-review-access.js";
 import {
   appendCombatantConditions,
   normalizeCombatantConditionList,
@@ -9306,6 +9307,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
     const body = request.body ?? {};
     const isSrd = actor.systemId === DND_5E_SRD_SYSTEM_ID;
+    if (isSrd && !canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
     if (isSrd && !opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Committing D&D advancement requires an Idempotency-Key header");
     if (isSrd && (typeof body.preparedPreviewKey !== "string" || !body.preparedPreviewKey.trim())) {
       return badRequest(reply, "D&D advancement must commit a preparedPreviewKey from a reviewed advancement preview");
@@ -9514,6 +9516,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (typeof userId !== "string") return userId;
     if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
     const isSrd = actor.systemId === DND_5E_SRD_SYSTEM_ID;
+    if (isSrd && !canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
     if (isSrd && !opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Committing a D&D rest requires an Idempotency-Key header");
     if (isSrd && (typeof request.body?.preparedPreviewKey !== "string" || !request.body.preparedPreviewKey.trim())) {
       return badRequest(reply, "D&D rest must commit a preparedPreviewKey from a reviewed rest preview");
@@ -17500,6 +17503,11 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     if (!authorizationHash || authorizationHash !== record.authorizationHash) return false;
     if (record.userId && !cardDeckReplayAllowed(store, request, record.userId)) return false;
     if (record.userId && !calculationOverrideReplayAllowed(store, request, record.userId)) return false;
+    const reviewDenial = record.userId && actorReviewReplayDenial(store, request, record.userId);
+    if (reviewDenial) {
+      forbidden(reply, reviewDenial);
+      return true;
+    }
     if (record.userId && !sceneReplayAllowed(store, request, record.userId)) return false;
     Reflect.set(request, idempotencyReplaySymbol, true);
     const replayHeaders = scimReplayResponseHeaders(record.path, record.responseBody, record.statusCode);

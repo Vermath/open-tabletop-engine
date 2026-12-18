@@ -1,5 +1,5 @@
 import { findSystemActor } from "./system-actor-access.js";
-import { canUpdateActorForUser, actorPayloadForUser } from "./campaign-record-access.js";
+import { canReadActorPrivateData, canUpdateActorForUser, actorPayloadForUser } from "./campaign-record-access.js";
 import { isStringRecord, isRecord, opaqueHeaderText } from "./route-input.js";
 import { cloneRecord } from "./stable-json.js";
 import { badRequest, forbidden, notFound, conflict } from "./route-errors.js";
@@ -64,6 +64,9 @@ export function registerSpellPreparationRoutes(app: FastifyInstance, dependencie
       return { response: notFound(reply, "D&D character not found") };
     }
     if (!canUpdateActorForUser(store, userId, actor)) return { response: forbidden(reply, "Missing permission: actor.update") };
+    if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) {
+      return { response: forbidden(reply, "Missing permission: actor.readPrivate") };
+    }
     return { actor, userId };
   }
 
