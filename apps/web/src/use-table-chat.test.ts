@@ -80,6 +80,49 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("table chat actions", () => {
+  it("uses live chat and roll confirmations without reloading the campaign or signing all of its assets", async () => {
+    const t = table(false, true);
+    const line = { ...t.first, id: "new", body: "I enter the tower" };
+    const roll = blankCanvasTableRoll({ userId: t.userId, campaignId: t.campaignId, id: "cast" }, "1d20", "public", "Table roll");
+    const rolled = { ...line, id: "rolled", rollId: roll.id, type: "roll" as const };
+    t.post.mockImplementationOnce(async () => {
+      t.snapshot().chat.push(line);
+      return line;
+    }).mockImplementationOnce(async () => {
+      t.snapshot().rolls.push(roll);
+      setTimeout(() => t.snapshot().chat.push(rolled), 0);
+      return roll;
+    });
+    await t.draft(line.body).onSubmitCommand();
+    expect(t.status).toHaveBeenCalledWith("Synced");
+    await t.draft("/r 1d20").onSubmitCommand();
+    expect(t.reveal).toHaveBeenCalledWith(roll, "Rolled " + roll.total);
+    expect(t.refreshTable).not.toHaveBeenCalled();
+    expect(t.snapshot().chat.filter(message => message.id === line.id)).toHaveLength(1);
+  });
+
+  it("reconciles missing and incomplete live posts without putting stale receipts into chat", async () => {
+    const t = table(false, true);
+    const line = { ...t.first, id: "missing" };
+    const cast = blankCanvasTableRoll({ userId: t.userId, campaignId: t.campaignId, id: "cast" }, "1d20", "public", "Table roll");
+    t.post.mockResolvedValueOnce(line).mockResolvedValueOnce(cast);
+    await t.draft("Missed message").onSubmitCommand();
+    t.snapshot().rolls.push(cast);
+    await t.draft("/r 1d20").onSubmitCommand();
+    expect(t.refreshTable.mock.calls).toEqual([[true], [false]]);
+    expect(t.snapshot().chat).not.toContain(line);
+  });
+
+  it("cancels a delayed fallback when the sender leaves the campaign", async () => {
+    const t = table(false, true);
+    t.post.mockImplementationOnce(async () => {
+      setTimeout(t.abort, 0);
+      return { ...t.first, id: "missing" };
+    });
+    await t.draft("Before leaving").onSubmitCommand();
+    expect(t.refreshTable).not.toHaveBeenCalled();
+  });
+
   it("keeps a selected group in this tab across sends without restoring it or its text", async () => {
     const memory = deviceStorage();
     const t = table(false, true);

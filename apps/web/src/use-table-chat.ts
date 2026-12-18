@@ -41,6 +41,16 @@ interface TableChatOptions extends SnapshotUpdates {
 type MessageChange = { kind: "edit"; body: string } | { kind: "delete" } | { kind: "moderate"; moderationStatus: ChatModerationResolution };
 type Origin = "table" | "chat-command";
 
+// Both transports acknowledge the write. Only the live projection tells us
+// which rows we may render. A roll also needs its matching chat entry.
+function receivedPost(snapshot: Snapshot, post: ChatMessage | DiceRoll) {
+  const isRoll = "total" in post;
+  const rollId = isRoll ? post.id : post.rollId;
+  return snapshot.chat.some(message => message.campaignId === post.campaignId && message.userId === post.userId
+    && (isRoll ? message.rollId === post.id : message.id === post.id && message.updatedAt >= post.updatedAt))
+    && (!rollId || snapshot.rolls.some(roll => roll.id === rollId && roll.campaignId === post.campaignId && roll.userId === post.userId));
+}
+
 export function useTableChat(options: TableChatOptions) {
   const { campaignId, currentUserId, messages, snapshotRef, setSnapshot, demo, diceFormula, diceVisibility,
     macroDesk, outbox, refreshTable, setStatus, setRollStatusAfterDiceReveal } = options;
@@ -153,7 +163,7 @@ export function useTableChat(options: TableChatOptions) {
       const result = await outbox.post(action, { idempotencyKey: attempt.idempotencyKey, signal: controller.signal });
       completeAppendMutation(scope, attempt);
       return result;
-    }, async (result) => {
+    }, async (result, { controller }) => {
       if (fromChat) clearSubmitted();
       if (!result) return setStatus(action.kind === "chat" ? "Message queued for reconnection" : "Roll queued for reconnection");
       if ("total" in result) {
@@ -162,6 +172,16 @@ export function useTableChat(options: TableChatOptions) {
           rememberFormula(result.formula);
         }
         setRollStatusAfterDiceReveal(result, `Rolled ${result.total}`);
+      }
+      // HTTP can finish before React commits the matching socket event. Give
+      // the event a short grace period, then reconcile missing or partial data.
+      if (seat && result.campaignId === campaignId && result.userId === currentUserId) {
+        if (!receivedPost(snapshotRef.current, result)) await new Promise(resolve => setTimeout(resolve, 150));
+        if (controller.signal.aborted || !workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+        if (receivedPost(snapshotRef.current, result)) {
+          if (action.kind === "chat") setStatus("Synced");
+          return;
+        }
       }
       await refreshTable(action.kind === "chat");
     });
