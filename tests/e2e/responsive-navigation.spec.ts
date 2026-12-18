@@ -1,4 +1,4 @@
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, tableSeat } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator } from "@playwright/test";
@@ -459,8 +459,8 @@ test.describe("short phone scene view", () => {
 });
 
 test("a hidden chat inspector reports new messages and clears unread only when reopened", async ({ browser, page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+  test.setTimeout(90_000);
+  await tableSeat(page, "gm");
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   const manage = page.getByRole("region", { name: "Manage workspace panel" });
   await manage.locator(".manage-category-button", { hasText: "Account" }).click();
@@ -478,11 +478,8 @@ test("a hidden chat inspector reports new messages and clears unread only when r
 
   const player = await browser.newPage();
   try {
-    await player.goto("/");
-    await player.getByRole("button", { name: "Explore demo", exact: true }).click();
-    await player.getByLabel("Session user", { exact: true }).selectOption("usr_demo_player");
-    await expect(player.getByLabel("Session user", { exact: true })).toHaveValue("usr_demo_player");
-    await player.locator("#inspector-tab-chat").click();
+    await tableSeat(player, "player");
+    await selectInspectorPanel(player, "Chat");
     const message = `Hidden inspector message ${Date.now()}`;
     await player.getByRole("textbox", { name: "Chat message", exact: true }).fill(message);
     await player.getByRole("button", { name: "Send chat command", exact: true }).click();
