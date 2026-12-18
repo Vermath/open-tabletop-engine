@@ -103,6 +103,7 @@ describe("web static runtime", () => {
       "<main>OpenTabletop Desktop</main>",
     );
     writeFileSync(join(dist, "assets", "index-ABCDEFGH.js"), "export {};");
+    writeFileSync(join(dist, "assets", "pdf.worker.min-ABCDEFGH.mjs"), "export {};");
     writeFileSync(
       join(dist, "assets", "figtree-latin-wght-normal-ABCDEFGH.woff2"),
       "test-font",
@@ -137,6 +138,9 @@ describe("web static runtime", () => {
       expect(fingerprinted.headers.get("cache-control")).toBe(
         "public, max-age=31536000, immutable",
       );
+      const worker = await fetch(`${web.url}/assets/pdf.worker.min-ABCDEFGH.mjs`);
+      expect(worker.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+      expect(await worker.text()).toBe("export {};");
       const diceSupportAsset = await fetch(
         `${web.url}/assets/dice-box/sounds/roll.mp3`,
       );

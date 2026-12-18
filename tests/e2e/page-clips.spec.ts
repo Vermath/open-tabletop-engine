@@ -4,7 +4,8 @@ import { expect, test, type Locator, type Page, type TestInfo } from "@playwrigh
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { tableApi, tableSeat } from "./table-seats.js";
 
-const route = tableApi + "/campaigns/camp_demo/page-clips";
+const clipPath = "/api/v1/campaigns/camp_demo/page-clips";
+const clipRoute = (url: URL) => url.pathname === clipPath;
 
 // Two original pages, including a deliberately inert link and a hidden note.
 // No fixtures, PDF generators or external content are required.
@@ -77,7 +78,7 @@ test("edit one PDF page locally and share only the flattened private clipping wi
   const { dialog, button, editor } = await open(page);
   const uploaded: string[] = [];
   page.on("request", (request) => {
-    if (request.url() === route && request.method() === "POST" || request.url().includes("never-fetch.invalid") || request.url().includes("/pdf/ai")) {
+    if (clipRoute(new URL(request.url())) && request.method() === "POST" || request.url().includes("never-fetch.invalid") || request.url().includes("/pdf/ai")) {
       uploaded.push(request.url());
     }
   });
@@ -130,7 +131,7 @@ test("edit one PDF page locally and share only the flattened private clipping wi
   expect(file.suggestedFilename()).toBe(title + ".png");
   const png = await readFile(await file.path());
   expect(uploaded).toEqual([]);
-  const response = page.waitForResponse((r) => r.url() === route && r.request().method() === "POST");
+  const response = page.waitForResponse((r) => clipRoute(new URL(r.url())) && r.request().method() === "POST");
   await button("Save handout").click();
   const result = await response;
   expect(result.status(), (await result.text()).slice(0, 200)).toBe(201);
@@ -138,7 +139,8 @@ test("edit one PDF page locally and share only the flattened private clipping wi
     destination: "handout", title, width: 1200, height: 730, caption: "Walk from the light to the red cross.",
     expectedCampaignUpdatedAt: expect.any(String), pngBase64: png.toString("base64")
   });
-  expect(uploaded).toEqual([route]);
+  expect(uploaded).toEqual([result.url()]);
+  expect([new URL(page.url()).origin, new URL(tableApi).origin]).toContain(new URL(result.url()).origin);
   const { asset, handout } = await result.json();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByLabel("Handout title")).toHaveValue(title);
@@ -212,7 +214,7 @@ test("crop a camera photo on a phone, rotate with the keyboard and recover a los
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await evidence(page, dialog, info, "page-phone-preview");
   let lostKey = "";
-  await page.route(route, async (intercept) => {
+  await page.route(clipRoute, async (intercept) => {
     if (intercept.request().method() !== "POST" || lostKey) return intercept.continue();
     const response = await intercept.fetch();
     expect(response.status(), (await response.text()).slice(0, 160)).toBe(201);
@@ -221,7 +223,7 @@ test("crop a camera photo on a phone, rotate with the keyboard and recover a los
   });
   await button("Create map").click();
   await expect(dialog.getByRole("alert")).toContainText("Retry this exact clipping");
-  const replaying = page.waitForResponse((r) => r.url() === route && r.request().method() === "POST");
+  const replaying = page.waitForResponse((r) => clipRoute(new URL(r.url())) && r.request().method() === "POST");
   await button("Retry save").click();
   const replay = await replaying;
   expect(replay.status()).toBe(201);
