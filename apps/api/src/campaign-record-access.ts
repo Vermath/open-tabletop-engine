@@ -226,6 +226,16 @@ export function canReadEncounter(store: StateStore, userId: string, encounter: E
   return canAccessPreparedScenes(store, userId, encounter.campaignId) || store.state.combats.some((combat) => combat.campaignId === encounter.campaignId && combat.active && combat.encounterId === encounter.id);
 }
 
+export function visibleEncountersForUser(store: StateStore, userId: string, campaignId: string) {
+  const encounters = store.state.encounters.filter((encounter) => encounter.campaignId === campaignId);
+  if (canAccessPreparedScenes(store, userId, campaignId)) return encounters;
+  const activeIds = new Set(store.state.combats
+    .filter((combat) => combat.campaignId === campaignId && combat.active)
+    .map((combat) => combat.encounterId));
+  return encounters.filter((encounter) => activeIds.has(encounter.id))
+    .map((encounter) => encounterPayloadForUser(store, userId, encounter));
+}
+
 export function encounterPayloadForUser(store: StateStore, userId: string, encounter: Encounter): Encounter & { redacted?: true } {
   if (canAccessPreparedScenes(store, userId, encounter.campaignId)) return encounter;
   const { difficulty: _difficulty, partyActorIds: _partyActorIds, threats: _threats, ...visible } = encounter;

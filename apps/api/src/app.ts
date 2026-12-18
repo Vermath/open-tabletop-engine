@@ -108,6 +108,7 @@ import {
   itemPayloadForUser,
   canReadEncounter,
   encounterPayloadForUser,
+  visibleEncountersForUser,
   canReadHandout,
   handoutPayloadForUser,
   canReadJournalEntry,
@@ -19827,16 +19828,6 @@ interface CampaignSnapshotBundled {
   aiUsage?: ReturnType<typeof summarizeAiUsage>;
   aiToolCalls?: AiToolCall[];
   combatAudit?: AuditLog[];
-}
-
-function visibleEncountersForUser(store: StateStore, userId: string, campaignId: string) {
-  const encounters = store.state.encounters.filter((encounter) => encounter.campaignId === campaignId);
-  if (canAccessPreparedScenes(store, userId, campaignId)) return encounters;
-  const activeIds = new Set(store.state.combats
-    .filter((combat) => combat.campaignId === campaignId && combat.active)
-    .map((combat) => combat.encounterId));
-  return encounters.filter((encounter) => activeIds.has(encounter.id))
-    .map((encounter) => encounterPayloadForUser(store, userId, encounter));
 }
 
 /**
