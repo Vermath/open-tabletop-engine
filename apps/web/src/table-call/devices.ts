@@ -28,7 +28,7 @@ export class CallDevices {
   private serial = 0;
   private state: DeviceView = { media: devicesOff, pushToTalk: false };
 
-  constructor(private changed: (view: DeviceView, error?: string) => void) {}
+  constructor(private changed: (view: DeviceView, error?: string) => void, private connected: () => boolean) {}
 
   private emit(next: Partial<DeviceView>, error?: string) {
     this.state = { ...this.state, ...next };
@@ -58,7 +58,7 @@ export class CallDevices {
   }
 
   async start(source: DeviceSource, deviceId?: string) {
-    if (this.state.pending) return;
+    if (this.state.pending || !this.connected()) return;
     const kind = source === "microphone" ? "audio" : "video";
     if (this.tracks[kind]) this.stop(kind);
     const serial = ++this.serial;

@@ -93,7 +93,7 @@ export default function CallPanel({ link, campaign, available, reveal }: Props) 
   const session = useMemo(() => new CallSession(link), [link]);
   const view = useSyncExternalStore(session.subscribe, session.snapshot);
   const { room, phase, invite, devices, message } = view;
-  const panel = useMovablePanel(() => ({ x: window.innerWidth - 394, y: 64 }), { width: 378, height: 496 }, { minWidth: 285, minHeight: 210 });
+  const panel = useMovablePanel(() => ({ x: window.innerWidth - 394, y: 64 }), { width: 378, height: 520 }, { minWidth: 285, minHeight: 250 });
   const { collapsed, setCollapsed } = panel;
   const heading = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);

@@ -116,6 +116,7 @@ export class PeerLink {
   }
 
   speaking(): boolean {
+    if (this.stopped || this.status !== "connected") return false;
     const audio = this.pc.getReceivers().find((receiver) => receiver.track.kind === "audio");
     return audio?.getSynchronizationSources?.().some((source) => (source.audioLevel ?? 0) > 0.04) ?? false;
   }

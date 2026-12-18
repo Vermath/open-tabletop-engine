@@ -26,8 +26,9 @@ export function tableCallLink(campaignId: string) {
   function close() {
     clearTimeout(expiry);
     if (view.open || view.available) {
-      for (const receive of receivers) receive();
+      // A failed send during teardown can report a second disconnect immediately.
       publish({ open: false });
+      for (const receive of receivers) receive();
     }
   }
   function open() { if (view.available) publish({ ...view, open: true, reveal: (view.reveal ?? 0) + 1 }); }
@@ -43,7 +44,7 @@ export function tableCallLink(campaignId: string) {
       return () => { receivers.delete(receive); };
     },
     open,
-    dismiss() { publish({ ...view, open: false }); },
+    dismiss() { if (view.open) publish({ ...view, open: false }); },
     send(command: CallCommand) { return transport?.(command) ?? false; },
     connect(send: Send) { transport = send; },
     disconnect() {

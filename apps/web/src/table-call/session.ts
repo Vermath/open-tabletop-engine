@@ -25,6 +25,7 @@ export class CallSession {
   private listeners = new Set<() => void>();
   private peers = new Map<string, PeerLink>();
   private id?: string;
+  private previousId?: string;
   private config?: RTCConfiguration;
   private deadline?: ReturnType<typeof setTimeout>;
   private inviteTimer?: ReturnType<typeof setTimeout>;
@@ -38,7 +39,7 @@ export class CallSession {
     if ((previous.mic !== mic || previous.video !== video) && !this.link.send({ action: "media", id: this.id, media: devices.media })) {
       this.leave("Lost the connection to this table.");
     }
-  });
+  }, () => this.state.phase === "connected");
 
   constructor(private link: TableCallLink) {}
 
@@ -73,6 +74,7 @@ export class CallSession {
   private clear() {
     clearTimeout(this.deadline);
     clearTimeout(this.inviteTimer);
+    if (this.id) this.previousId = this.id;
     this.id = undefined;
     this.config = undefined;
     this.peers.forEach((connection) => connection.close());
@@ -125,7 +127,8 @@ export class CallSession {
       return;
     }
     if (event.type === "joined") {
-      if (this.state.phase !== "waiting" && event.id !== this.id) return;
+      // A credential refresh for the old room can cross an audience change.
+      if (event.id === this.previousId || (this.state.phase !== "waiting" && event.id !== this.id)) return;
       this.id = event.id;
       const config: RTCConfiguration = {
         iceServers: event.servers, iceTransportPolicy: event.mode === "relay" ? "relay" : "all", bundlePolicy: "max-bundle",
