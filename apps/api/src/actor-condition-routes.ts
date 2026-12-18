@@ -1,5 +1,5 @@
-import { compendiumEntryForSystem, applySystemCondition, removeSystemCondition } from "./system-catalog.js";
-import { actorItems, canCampaign } from "./campaign-record-access.js";
+import { compendiumEntryForSystem, removeSystemCondition } from "./system-catalog.js";
+import { canCampaign } from "./campaign-record-access.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { cloneRecord } from "./stable-json.js";
 import { badRequest, forbidden, notFound } from "./route-errors.js";
@@ -12,6 +12,7 @@ import {
   requireSystemActorEditor,
   staleActorRevision,
   actorChangePayload,
+  prepareActorCondition,
   saveActorChange,
 } from "./system-actor-changes.js";
 
@@ -43,15 +44,12 @@ export function registerActorConditionRoutes(app: FastifyInstance, dependencies:
       }
       const reviewedUpdatedAt = actor.updatedAt;
       const changedAt = nextRevisionTimestamp(actor.updatedAt);
-      try {
-        actor.data = applySystemCondition(actor, entry.id, changedAt, {
-          level: body.level,
-          items: actorItems(store, actor),
-          ...(overrideReason ? { overrideReason } : {}),
-        });
-      } catch (error) {
-        return badRequest(reply, error instanceof Error ? error.message : "Condition application failed");
-      }
+      const prepared = prepareActorCondition(store, actor, entry.id, changedAt, {
+        level: body.level,
+        ...(overrideReason ? { overrideReason } : {}),
+      });
+      if ("error" in prepared) return badRequest(reply, prepared.error);
+      actor.data = prepared.data;
       actor.updatedAt = changedAt;
       saveActorChange(dependencies, editor, {
         action: "actor.conditionApplied",

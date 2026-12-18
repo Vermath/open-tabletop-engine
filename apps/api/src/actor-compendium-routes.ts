@@ -6,7 +6,7 @@ import {
   withActorConditionProvenance,
   compendiumItemData,
 } from "./campaign-compendium.js";
-import { UnsupportedSystemCapabilityError, applySystemCondition, removeSystemCondition } from "./system-catalog.js";
+import { UnsupportedSystemCapabilityError, removeSystemCondition } from "./system-catalog.js";
 import { canCampaign } from "./campaign-record-access.js";
 import { isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { cloneRecord } from "./stable-json.js";
@@ -26,6 +26,7 @@ import {
   requireSystemActorEditor,
   staleActorRevision,
   actorChangePayload,
+  prepareActorCondition,
   saveActorChange,
 } from "./system-actor-changes.js";
 
@@ -143,7 +144,9 @@ export function registerActorCompendiumRoutes(app: FastifyInstance, dependencies
       const changedAt = nextRevisionTimestamp(actor.updatedAt);
       if (entry.type === "condition") {
         const conditionActor = entryConflict ? { ...actor, data: removeSystemCondition(actor, entry.id) } : actor;
-        actor.data = withActorConditionProvenance(applySystemCondition(conditionActor, entry.id, changedAt), entry);
+        const prepared = prepareActorCondition(store, conditionActor, entry.id, changedAt);
+        if ("error" in prepared) return badRequest(reply, prepared.error);
+        actor.data = withActorConditionProvenance(prepared.data, entry);
         actor.updatedAt = changedAt;
         saveActorChange(dependencies, editor, {
           action: entryConflict ? "actor.compendiumConditionReplaced" : "actor.compendiumConditionAdded",

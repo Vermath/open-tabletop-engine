@@ -22,6 +22,57 @@ function addDndActor(store: MemoryStateStore): Actor {
 }
 
 describe("system actor condition mutation safety", () => {
+  it("checks actor and active gear immunities before adding or replacing a compendium condition", async () => {
+    const store = new MemoryStateStore();
+    const actor = addDndActor(store);
+    const ward = createTimestamped("itm", {
+      campaignId: actor.campaignId, systemId: actor.systemId, actorId: actor.id,
+      type: "item", name: "Ward of Freedom",
+      data: { equipped: true, requiresAttunement: true, conditionImmunity: ["restrained"] }
+    }) satisfies Item;
+    actor.ownerUserId = "usr_demo_player";
+    actor.data.conditionImmunities = ["poisoned"];
+    actor.data.rulesEngine = { attunedItemIds: [ward.id] };
+    store.state.items.push(ward);
+    const app = await buildApp({ store });
+    const current = () => store.state.actors.find((entry) => entry.id === actor.id)!;
+    const attach = (entryId: string, key: string, conflictChoice?: string) => app.inject({
+      method: "POST",
+      url: `/api/v1/campaigns/${actor.campaignId}/systems/${actor.systemId}/actors/${actor.id}/compendium`,
+      headers: { ...playerHeaders, "idempotency-key": key },
+      payload: { entryId, expectedUpdatedAt: current().updatedAt, conflictChoice },
+    });
+    const mutations = () => store.state.auditLogs.filter((entry) => entry.targetId === actor.id && entry.action.startsWith("actor.compendiumCondition"));
+    try {
+      const original = structuredClone(current());
+      for (const id of ["restrained", "poisoned"]) {
+        const denied = await attach(id, "immune-" + id);
+        expect(denied.statusCode, denied.body).toBe(400);
+        expect(denied.json().message).toContain("is immune to");
+        expect(current()).toEqual(original);
+      }
+      expect(mutations()).toEqual([]);
+
+      current().data.rulesEngine = { attunedItemIds: [] };
+      const added = await attach("restrained", "inactive-ward");
+      expect(added.statusCode, added.body).toBe(200);
+      expect(added.json().resolution).toBe("added");
+      expect(current().data.conditions).toContainEqual(expect.objectContaining({ id: "restrained" }));
+      current().data.rulesEngine = { attunedItemIds: [ward.id] };
+      const beforeReplacement = structuredClone(current());
+      const kept = await attach("restrained", "keep-ward", "keep_existing");
+      expect(kept.statusCode, kept.body).toBe(200);
+      expect(kept.json().resolution).toBe("kept_existing");
+      const replacement = await attach("restrained", "replace-ward", "replace_existing");
+      expect(replacement.statusCode, replacement.body).toBe(400);
+      expect(replacement.json().message).toContain("is immune to");
+      expect(current()).toEqual(beforeReplacement);
+      expect(mutations().map((entry) => entry.action)).toEqual(["actor.compendiumConditionAdded"]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("enforces actor, monster, effect, and active-item condition immunities with an audited manager override", async () => {
     const store = new MemoryStateStore();
     const actor = addDndActor(store);

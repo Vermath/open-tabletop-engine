@@ -1,4 +1,5 @@
 import { findSystemActor } from "./system-actor-access.js";
+import { applySystemCondition, UnsupportedSystemCapabilityError } from "./system-catalog.js";
 import { systemSheetForStore } from "./actor-runtime.js";
 import { broadcastActorUpdated } from "./campaign-record-write.js";
 import { actorItems, canReadActorPrivateData, canUpdateActorForUser, actorPayloadForUser, itemPayloadForUser } from "./campaign-record-access.js";
@@ -48,6 +49,23 @@ export function actorChangePayload(store: StateStore, { actor, userId, privateDa
     ...(item ? { item: itemPayloadForUser(store, userId, item) } : {}),
     ...(privateDataVisible ? { sheet: systemSheetForStore(store, actor, actorItems(store, actor)) } : {}),
   };
+}
+
+/** Both entry paths must consult active gear before changing any live actor data. */
+export function prepareActorCondition(
+  store: StateStore,
+  actor: Actor,
+  conditionId: string,
+  changedAt: string,
+  options: { level?: unknown; overrideReason?: string } = {},
+): { data: Actor["data"] } | { error: string } {
+  try {
+    const data = applySystemCondition(actor, conditionId, changedAt, { ...options, items: actorItems(store, actor) });
+    return { data };
+  } catch (error) {
+    if (error instanceof UnsupportedSystemCapabilityError) throw error;
+    return { error: error instanceof Error ? error.message : "Condition application failed" };
+  }
 }
 
 /** The actor revision and optional owned item are one write, followed by ordered events. */
