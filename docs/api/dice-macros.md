@@ -15,6 +15,14 @@ Pin a macro to a numbered slot on the current [personal hotbar page](../dogfood/
 
 A character or macro edit during review requires checking the current version. Removed characters, lost control and missing numeric fields prevent the roll. **Roll again** in your own chat breakdown reviews the recorded numbers. Use the original macro to fetch current sheet values. **Replay recorded roll** checks the existing result without rolling again.
 
+### Invite the table
+
+In **Chat → Macros**, choose **Invite table** beside a public campaign macro. Write a prompt of up to 240 characters, check the public chat preview, then choose **Post invitation**. Keep character details and secrets out of the prompt. Commands and inline rolls are blocked. Publishing requires an online connection and never rolls dice.
+
+Anyone who can read chat sees the prompt. Players with roll access can choose **Review**, pick a character they control if needed, fill in any prompts and check the exact expression. Even a fixed expression waits for **Roll for everyone** or **Roll for GM**. Each result replies to the prompt with its chosen audience. A player can skip it or answer again. Use [Party rolls](party-rolls.md) for a named group, a response deadline or a shared outcome.
+
+Invitations stay in campaign chat and refer to the version the GM shared. The text cannot be edited. A moderator can delete the invitation. Changing, removing or making the macro private retires the old invitation, including an open review or a pending offline answer. Post a fresh invitation for a new version. Earlier public prompts and roll results can remain visible.
+
 ### Variable dice and pools
 
 Open **Variable dice and pools** in the macro editor. Pick a die, then choose **Add faces**, **Count at least** or **Count at most**. For the dice count and any target face, choose a fixed number, a prompt or a numeric field from the sample sheet. **Replace formula** starts over with that term. **Add to formula** keeps the other terms.
@@ -72,3 +80,19 @@ const result = await client.roll({
 Use `macro.template` in place of the campaign macro ID and revision for an inline or personal formula. Omit actor fields unless the expression uses a sheet. Supply `inputs: []` for a fixed expression and omit the top-level `label` for all reviewed rolls. The public or GM-only audience must match in both places.
 
 The server checks campaign membership, macro visibility, actor control, private sheet access and exact record revisions. It rebuilds the formula before rolling. A stale revision or formula mismatch returns HTTP 409. Malformed inputs, unresolved bindings and incompatible audiences return HTTP 400. Inaccessible actor and macro references return HTTP 404. Numeric table rolls without a macro continue to work. Use `GET /api/v1/campaigns/{campaignId}/rolls/{rollId}/verify` to check the stored roll against its recorded seed.
+
+### Posting and answering an invitation
+
+Use `POST /api/v1/chat/messages` with `campaign.update`, `chat.read`, `chat.write` and `dice.roll`. Send a new public message with the current user ID and an exact public campaign macro reference. The stored invitation contains the prompt and reference. It carries no character, formula, prompt answers or personal macro name.
+
+```ts
+const invitation = await client.sendChat({
+  campaignId,
+  expectedUserId: gmId,
+  body: "Who takes first watch?",
+  visibility: "public",
+  macroInvite: { macroId: saved.id, expectedMacroUpdatedAt: saved.updatedAt }
+}, crypto.randomUUID());
+```
+
+The responding account needs `chat.read` and `dice.roll`. Resolve the reference through that account's current public macro library, review the roll, then include `macro.inviteMessageId: invitation.id` in the roll request above. Supply the responder's own `expectedUserId` and a new idempotency key. A retry of the same action must keep its key. The server checks that the invitation, campaign macro and any character revision still match before rolling. The resulting chat message uses `replyToMessageId`. Deleting the invitation leaves past results intact.

@@ -4134,6 +4134,7 @@ export class OpenTabletopClient {
       visibility?: ChatMessage["visibility"];
       recipientUserIds?: string[];
       inlineRoll?: boolean;
+      macroInvite?: ChatMessage["macroInvite"];
       replyToMessageId?: string;
     },
     idempotencyKey: string,

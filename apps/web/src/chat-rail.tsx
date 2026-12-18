@@ -25,7 +25,7 @@ import "./chat-inline-roll.css";
 import "./chat-reply.css";
 import type { ChatExportFormat } from "./workspace-types.js";
 import { CardDeckLauncher } from "./card-deck-launcher.js";
-import { macroKey, privateMacro, repeatableRoll, type MacroControls } from "./dice-macro-state.js";
+import { invitedMacro, macroKey, privateMacro, repeatableRoll, type MacroControls } from "./dice-macro-state.js";
 
 export type ChatRailProps = {
   localDemo?: boolean;
@@ -321,7 +321,13 @@ function CampaignChatRail(props: ChatRailProps) {
           <EmptyState icon={<MessageSquare size={17} />} text="No messages yet." action={props.canWrite ? { label: "Write a message", run: () => streamRef.current?.closest(".chat-rail")?.querySelector<HTMLElement>('[aria-label="Chat message"]')?.focus() } : undefined} />
         ) : (
           props.messages.map((message) => (
-            <ChatMessageItem key={message.id} onDamageRoll={props.onDamageRoll} onRepeat={repeatRoll(message)} campaignId={props.campaignId} message={message} roll={message.rollId ? rollById.get(message.rollId) : undefined} rollConcealed={message.rollId ? props.concealedRollIds.has(message.rollId) : false} memberNames={memberNames} messageById={messageById} canEdit={message.userId === props.currentUserId && !message.rollableTableId && !message.rollId && message.type !== "roll"} canModerate={props.canModerate} onReplyToMessage={props.onReplyToMessage} onEditMessage={props.onEditMessage} onDeleteMessage={props.onDeleteMessage} onModerateMessage={props.onModerateMessage} />
+            <ChatMessageItem key={message.id} campaignId={props.campaignId} message={message} memberNames={memberNames} messageById={messageById}
+              roll={message.rollId ? rollById.get(message.rollId) : undefined}
+              rollConcealed={message.rollId ? props.concealedRollIds.has(message.rollId) : false}
+              macroTools={message.macroInvite ? macros : undefined} onDamageRoll={props.onDamageRoll} onRepeat={repeatRoll(message)}
+              canEdit={message.userId === props.currentUserId && !message.rollableTableId && !message.rollId && message.type !== "roll"}
+              canModerate={props.canModerate} onReplyToMessage={props.onReplyToMessage} onEditMessage={props.onEditMessage}
+              onDeleteMessage={props.onDeleteMessage} onModerateMessage={props.onModerateMessage} />
           ))
         )}
       </div>
@@ -340,7 +346,14 @@ function CampaignChatRail(props: ChatRailProps) {
 }
 
 
-export function ChatMessageItem(props: { campaignId: string; onDamageRoll?: ChatRailProps["onDamageRoll"]; onRepeat?(): void; message: ChatMessage; roll?: DiceRoll; rollConcealed?: boolean; memberNames: Map<string, string>; messageById: Map<string, ChatMessage>; canEdit?: boolean; canModerate?: boolean; onReplyToMessage?(message: ChatMessage): void; onEditMessage?(message: ChatMessage, body: string): Promise<void>; onDeleteMessage?(message: ChatMessage): Promise<void>; onModerateMessage?(message: ChatMessage, status: "open" | "follow_up" | "reviewed"): Promise<void> }) {
+export function ChatMessageItem(props: {
+  campaignId: string; message: ChatMessage; roll?: DiceRoll; rollConcealed?: boolean;
+  memberNames: Map<string, string>; messageById: Map<string, ChatMessage>; canEdit?: boolean; canModerate?: boolean;
+  macroTools?: Pick<MacroControls, "entries" | "reviewInvitation">;
+  onDamageRoll?: ChatRailProps["onDamageRoll"]; onRepeat?(): void;
+  onReplyToMessage?: ChatRailProps["onReplyToMessage"]; onEditMessage?: ChatRailProps["onEditMessage"];
+  onDeleteMessage?: ChatRailProps["onDeleteMessage"]; onModerateMessage?: ChatRailProps["onModerateMessage"];
+}) {
   const [editing, setEditing] = useState(false);
   const [editBody, setEditBody] = useState(props.message.body);
   const [editStatus, setEditStatus] = useState("");
@@ -348,6 +361,7 @@ export function ChatMessageItem(props: { campaignId: string; onDamageRoll?: Chat
   const [moderationStatus, setModerationStatus] = useState("");
   const messageKind = props.roll || props.message.rollId || props.message.type === "roll" ? "roll" : props.message.type;
   const author = props.memberNames.get(props.message.userId) ?? props.message.userId;
+  const invitation = props.macroTools?.reviewInvitation ? invitedMacro(props.campaignId, props.message, props.macroTools.entries) : undefined;
   const replyMessage = props.message.replyToMessageId ? props.messageById.get(props.message.replyToMessageId) : undefined;
   const recipientLabel = props.message.visibility === "whisper" ? props.message.recipientUserIds.map((recipientId) => props.memberNames.get(recipientId) ?? recipientId).join(", ") : "";
 
@@ -366,7 +380,7 @@ export function ChatMessageItem(props: { campaignId: string; onDamageRoll?: Chat
         </div>
         <span className="chat-message-actions">
           {props.onReplyToMessage && !props.rollConcealed && <button className="chat-message-action" type="button" aria-label={`Reply to message from ${author}`} title="Reply" onClick={() => props.onReplyToMessage?.(props.message)}><Reply size={15} /></button>}
-          {props.canEdit && !props.message.cardDeckId && !editing && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={() => { setEditBody(props.message.body); setEditing(true); }}><PencilLine size={15} /></button>}
+          {props.canEdit && !props.message.cardDeckId && !props.message.macroInvite && !editing && <button className="chat-message-action" type="button" aria-label={`Edit message from ${author}`} title="Edit message" onClick={() => { setEditBody(props.message.body); setEditing(true); }}><PencilLine size={15} /></button>}
           {props.canModerate && (props.onDeleteMessage || props.onModerateMessage) && (
             <ActionMenu label={"More actions for message from " + author} className="chat-message-action" onDismiss={() => setDeleteConfirmation(false)} trigger={<MoreHorizontal size={14} aria-hidden="true" />}>
               {(close) => <>
@@ -429,6 +443,12 @@ export function ChatMessageItem(props: { campaignId: string; onDamageRoll?: Chat
       ) : messageKind === "emote" ? null : (
         <p className="chat-body">{props.message.body}</p>
       )}
+      {props.message.macroInvite && (invitation
+        ? <button type="button" className="ghost-button small chat-macro-invite" aria-haspopup="dialog"
+            onClick={() => props.macroTools?.reviewInvitation?.(props.message.id)}>
+            <Dices size={15} aria-hidden="true" /> Review {invitation.name}
+          </button>
+        : <small className="chat-recipient-line">Roll invitation unavailable</small>)}
       {props.message.visibility === "whisper" && recipientLabel && <p className="chat-recipient-line">To {recipientLabel}</p>}
       {props.message.rollId && !props.roll && !props.rollConcealed && <p className="chat-recipient-line">Roll result is not available in this snapshot.</p>}
       {moderationStatus && <p className="chat-action-status" role="status">{moderationStatus}</p>}

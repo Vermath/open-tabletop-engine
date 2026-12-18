@@ -10,6 +10,12 @@
   overflow-y: auto;
 }
 .chat-reply-draft[data-blocked] strong { color: var(--brass); }
+.chat-message button.chat-macro-invite {
+  max-width: 100%;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .chat-composer-dock .chat-draft-status {
   margin: 0;
   color: var(--accent-strong);

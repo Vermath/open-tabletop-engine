@@ -38,10 +38,15 @@ it("recovers chat, rolls, macro revisions and drawn results from SQLite without 
     const chat = await post<ChatMessage>("/api/v1/chat/messages", player, {
       campaignId, body: "I scout [[2d6]] streets.", inlineRoll: true, visibility: "public",
     });
+    const invite = await post<ChatMessage>("/api/v1/chat/messages", gm, {
+      campaignId, expectedUserId: gm, body: "Who takes the lead?", visibility: "public",
+      macroInvite: { macroId: saved.id, expectedMacroUpdatedAt: saved.updatedAt },
+    });
     const key = randomUUID();
     const submit = () => post<DiceRoll>("/api/v1/dice/roll", player, {
       campaignId, expectedUserId: player, formula: "4d10>=8", visibility: "public",
-      macro: { macroId: saved.id, expectedMacroUpdatedAt: saved.updatedAt, inputs: [{ name: "pool", value: 4 }], visibility: "public" },
+      macro: { macroId: saved.id, expectedMacroUpdatedAt: saved.updatedAt, inviteMessageId: invite.id,
+        inputs: [{ name: "pool", value: 4 }], visibility: "public" },
     }, key);
     const roll = await submit();
     await app.close();
@@ -55,6 +60,8 @@ it("recovers chat, rolls, macro revisions and drawn results from SQLite without 
     for (const snapshot of [everyone, manager]) {
       expect(snapshot.diceMacros).toContainEqual(saved);
       expect(snapshot.chat).toContainEqual(chat);
+      expect(snapshot.chat).toContainEqual(invite);
+      expect(snapshot.chat.find((entry) => entry.rollId === roll.id)?.replyToMessageId).toBe(invite.id);
       expect(snapshot.chat.filter((entry) => entry.rollId === roll.id)).toHaveLength(1);
       expect(snapshot.rolls.filter((entry) => entry.id === roll.id)).toEqual([roll]);
       expect(snapshot.rolls.some((entry) => entry.id === chat.rollId)).toBe(true);

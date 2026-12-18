@@ -10,6 +10,7 @@ interface ReviewProps {
   source: MacroSource;
   visibility: MacroAudience;
   privateOnly?: boolean;
+  inviteMessageId?: string;
   actors: Actor[];
   selectedActorId?: string;
   busy: boolean;
@@ -54,7 +55,8 @@ export function DiceMacroReview(props: ReviewProps) {
   let reason = "";
   try {
     request = prepareMacroRoll(props.campaignId, source, audience, {
-      actor, d20: mode, inputs: prompts.map(({ name, initial }) => ({ name, value: reviewedValue(answers.get(name) ?? initial) })),
+      actor, d20: mode, inviteMessageId: props.inviteMessageId,
+      inputs: prompts.map(({ name, initial }) => ({ name, value: reviewedValue(answers.get(name) ?? initial) })),
     });
   } catch (error) { reason = errorMessage(error); }
   const range = request && safeProbabilityRange(request.formula);

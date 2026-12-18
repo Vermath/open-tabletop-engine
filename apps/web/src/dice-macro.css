@@ -69,6 +69,9 @@
   background: var(--surface-2);
 }
 .macro-row:focus-within, .macro-row:has(.macro-choose:hover) { border-color: var(--accent-border); }
+.macro-row:has(.macro-invite) { grid-template-columns: minmax(0, 1fr) repeat(3, auto); }
+.macro-result + .macro-form { margin-top: var(--space-3); }
+.macro-result :is(strong, p) { overflow-wrap: anywhere; }
 .macro-choose {
   display: flex;
   gap: 10px;

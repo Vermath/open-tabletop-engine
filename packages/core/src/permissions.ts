@@ -155,6 +155,24 @@ export function permissionsForRole(role: UserRole): PermissionName[] {
 
 type ReplyParent = Pick<ChatMessage, "userId" | "recipientUserIds" | "visibility">;
 
+/** An invitation is an inert reference, never an expression or a saved character selection. */
+export function isMacroInvite(value: unknown): value is NonNullable<ChatMessage["macroInvite"]> {
+  const ref = value as ChatMessage["macroInvite"];
+  return typeof ref?.macroId === "string" && Boolean(ref.macroId.trim()) && Object.keys(ref).length === 2 &&
+    typeof ref.expectedMacroUpdatedAt === "string" && Number.isFinite(Date.parse(ref.expectedMacroUpdatedAt));
+}
+
+export function isMacroPrompt(text: string) {
+  return typeof text === "string" && text.trim().length > 0 && text.length <= 240 && !/^\s*\//m.test(text) && !text.includes("[[");
+}
+
+export function validMacroInvitation(message: ChatMessage) {
+  return isMacroInvite(message.macroInvite) && isMacroPrompt(message.body) && message.type === "plain" &&
+    message.visibility === "public" && Array.isArray(message.recipientUserIds) && !message.recipientUserIds.length &&
+    !message.replyToMessageId && !message.rollId && message.inlineRollAt === undefined &&
+    !message.sceneId && !message.cardDeckId && !message.rollableTableId;
+}
+
 /** An inline result may grant its author replay access only for the exact
  * roll they sent. A message containing bracketed prose is always just text. */
 export function matchesInlineRoll(message: ChatMessage, roll: DiceRoll): message is ChatMessage & { inlineRollAt: number } {

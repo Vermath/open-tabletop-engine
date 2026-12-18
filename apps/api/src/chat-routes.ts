@@ -7,9 +7,10 @@ import { type ListPaginationQuery, normalizeListPagination, paginateList } from 
 import type { ServerAuditLogInput } from "./server-audit.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { apiContractPolicy } from "@open-tabletop/api-contracts";
-import { allowsChatReply, createTimestamped, nowIso, type ChatMessage, type DiceRoll, type MessageType } from "@open-tabletop/core";
+import { allowsChatReply, createTimestamped, isMacroInvite, nowIso, validMacroInvitation, type ChatMessage, type DiceRoll, type MessageType } from "@open-tabletop/core";
 import { parseInlineRoll, renderInlineRoll } from "@open-tabletop/dice-engine";
 import { makeTableRoll, saveTableMessage } from "./table-roll.js";
+import { validateMacroTemplate } from "./dice-macro-roll.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
 import { countBy } from "./collection-counts.js";
@@ -100,8 +101,20 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     }
     const message = createTimestamped("msg", {
       campaignId: body.campaignId, sceneId: body.sceneId, userId, type, ...text, visibility, recipientUserIds,
-      rollId: roll?.id ?? rollLink.rollId, replyToMessageId,
+      rollId: roll?.id ?? rollLink.rollId, replyToMessageId, macroInvite: body.macroInvite,
     }) satisfies ChatMessage;
+    const invite = body.macroInvite;
+    if (invite) {
+      if (!validMacroInvitation(message)) return badRequest(reply, "Use a short public prompt without commands or inline rolls.");
+      for (const permission of ["campaign.update", "dice.roll", "chat.read"] as const) {
+        if (!canCampaign(store, userId, body.campaignId, permission)) return forbidden(reply, "Missing permission: " + permission);
+      }
+      const macro = store.state.diceMacros.find((item) => item.campaignId === body.campaignId && item.id === invite.macroId);
+      if (macro?.visibility !== "public") return notFound(reply, "Public campaign macro unavailable.");
+      if (macro.updatedAt !== invite.expectedMacroUpdatedAt) return conflict(reply, "The macro changed. Review the current version before inviting players.");
+      try { validateMacroTemplate(macro.formula, macro.visibility); }
+      catch { return badRequest(reply, "Review the public macro formula before sharing it."); }
+    }
     saveTableMessage(dependencies, message, roll);
     return message;
   });
@@ -117,6 +130,7 @@ export function registerChatRoutes(app: FastifyInstance, dependencies: ChatRoute
     if (message.rollableTableId) return badRequest(reply, "Table draw results cannot be edited");
     if (message.cardDeckId) return badRequest(reply, "Card plays cannot be edited");
     if (message.inlineRollAt !== undefined) return badRequest(reply, "Inline roll results cannot be edited");
+    if (message.macroInvite) return badRequest(reply, "Macro invitations cannot be edited");
     if (!isRecord(request.body)) return badRequest(reply, "Chat message payload must be an object");
     if (!isChatText(request.body.body)) return badRequest(reply, CHAT_MESSAGE_BODY_VALIDATION_MESSAGE);
     const before = messageAuditSummary(message);
@@ -181,6 +195,7 @@ interface ChatMessageCreateBody {
   recipientUserIds?: string[];
   rollId?: string;
   inlineRoll?: boolean;
+  macroInvite?: ChatMessage["macroInvite"];
   replyToMessageId?: unknown;
 }
 
@@ -239,6 +254,14 @@ function parseChatMessageCreateBody(input: unknown, reply: FastifyReply): { ok: 
       return { ok: false, reply: badRequest(reply, "Use an inline roll in a new text message without a linked roll.") };
     }
     body.inlineRoll = input.inlineRoll;
+  }
+  if (input.macroInvite !== undefined) {
+    if (!isMacroInvite(input.macroInvite) || !body.expectedUserId || body.visibility !== "public" || body.inlineRoll ||
+      body.recipientUserIds?.length || (body.type !== undefined && body.type !== "plain") ||
+      input.rollId !== undefined || input.sceneId !== undefined || input.replyToMessageId !== undefined) {
+      return { ok: false, reply: badRequest(reply, "Confirm the account and public macro revision in a new public invitation.") };
+    }
+    body.macroInvite = input.macroInvite;
   }
   body.replyToMessageId = input.replyToMessageId;
   return { ok: true, body };

@@ -1,8 +1,8 @@
-import type { Actor, DiceMacro, DiceMacroReview, DiceRoll } from "@open-tabletop/core";
+import { validMacroInvitation, type Actor, type DiceMacro, type DiceMacroReview, type DiceRoll } from "@open-tabletop/core";
 import { parseDiceMacro, resolveDiceMacro } from "@open-tabletop/dice-engine";
 import type { FastifyReply } from "fastify";
 import { canCampaign, canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
-import { badRequest, conflict, notFound } from "./route-errors.js";
+import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import type { StateStore } from "./store.js";
 
 export interface TableDiceRoll {
@@ -36,10 +36,19 @@ export function prepareTableDiceRoll(store: StateStore, reply: FastifyReply, use
   }
   let template: string;
   let label = "Table roll";
+  if (review.inviteMessageId !== undefined) {
+    if (!body.expectedUserId || !review.macroId) return invalid("Confirm the account and campaign macro before answering.");
+    if (!canCampaign(store, userId, campaignId, "chat.read")) return { ok: false, reply: forbidden(reply, "Missing permission: chat.read") };
+    const invite = store.state.chat.find((entry) => entry.campaignId === campaignId && entry.id === review.inviteMessageId);
+    if (!invite || !validMacroInvitation(invite) || invite.macroInvite?.macroId !== review.macroId ||
+      invite.macroInvite.expectedMacroUpdatedAt !== review.expectedMacroUpdatedAt) {
+      return { ok: false, reply: notFound(reply, "Macro invitation unavailable.") };
+    }
+  }
   if (review.macroId !== undefined) {
     if (review.template !== undefined || !review.expectedMacroUpdatedAt) return invalid("Choose one saved macro revision.");
     const macro = store.state.diceMacros.find((item) => item.id === review.macroId && item.campaignId === campaignId);
-    if (!macro || (macro.visibility !== "public" && !canCampaign(store, userId, campaignId, "campaign.update"))) {
+    if (!macro || (macro.visibility !== "public" && (review.inviteMessageId || !canCampaign(store, userId, campaignId, "campaign.update")))) {
       return { ok: false, reply: notFound(reply, "Dice macro unavailable.") };
     }
     if (macro.updatedAt !== review.expectedMacroUpdatedAt) return changed("The macro changed. Review the new version before rolling.");
@@ -53,6 +62,7 @@ export function prepareTableDiceRoll(store: StateStore, reply: FastifyReply, use
 
   try {
     const plan = parseDiceMacro(template);
+    if (review.inviteMessageId && plan.gmOnly) return invalid("This invitation is no longer public.");
     if (plan.gmOnly && visibility !== "gm_only") return invalid("This macro requires a GM roll.");
     let actor: Actor | undefined;
     if (plan.fields.length) {

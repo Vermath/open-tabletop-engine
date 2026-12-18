@@ -175,6 +175,7 @@ export function useTableChat(options: TableChatOptions) {
     if (message.campaignId !== campaignId) throw new Error("This message belongs to another campaign.");
     if (change.kind === "edit" && message.userId !== currentUserId) throw new Error("You can only edit your own messages.");
     if (change.kind === "edit" && message.inlineRollAt !== undefined) throw new Error("Inline roll results cannot be edited.");
+    if (change.kind === "edit" && message.macroInvite) throw new Error("Macro invitations cannot be edited.");
     const marked = change.kind === "moderate" ? "marked " + titleCaseLabel(change.moderationStatus) : undefined;
     if (demo) {
       const updatedAt = new Date().toISOString();

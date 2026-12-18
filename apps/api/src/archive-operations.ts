@@ -1944,6 +1944,7 @@ export function archiveReferenceProtection(
       validateReference(message.campaignId, "rolls", message.rollId, `Chat message ${message.id}`) ??
       validateReference(message.campaignId, "rollableTables", message.rollableTableId, `Chat message ${message.id}`, false) ??
       validateReference(message.campaignId, "cardDecks", message.cardDeckId, `Chat message ${message.id}`, false) ??
+      validateReference(message.campaignId, "diceMacros", message.macroInvite?.macroId, `Chat message ${message.id}`, false) ??
       validateReference(message.campaignId, "chat", message.replyToMessageId, `Chat message ${message.id}`, false);
     if (error) return { ok: false, error };
   }

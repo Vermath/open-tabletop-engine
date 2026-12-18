@@ -35,7 +35,11 @@ export function registerDiceRoutes(app: FastifyInstance, dependencies: DiceRoute
     } catch (error) {
       return badRequest(reply, error instanceof Error ? error.message : "Invalid dice formula");
     }
-    const message = createTimestamped("msg", { campaignId: request.body.campaignId, userId, type: "roll" as const, body: `${roll.label ? `${roll.label}: ` : ""}${roll.formula} = ${roll.total}`, visibility: roll.visibility, recipientUserIds: [], rollId: roll.id });
+    const message = createTimestamped("msg", {
+      campaignId: request.body.campaignId, userId, type: "roll" as const,
+      body: `${roll.label ? `${roll.label}: ` : ""}${roll.formula} = ${roll.total}`,
+      visibility: roll.visibility, recipientUserIds: [], rollId: roll.id, replyToMessageId: request.body.macro?.inviteMessageId,
+    });
     saveTableMessage(dependencies, message, roll);
     return roll;
   });

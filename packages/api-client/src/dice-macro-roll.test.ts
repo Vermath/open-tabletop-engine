@@ -5,6 +5,29 @@ import { OpenTabletopClient } from "./index.js";
 const time = "2026-10-03T12:00:00.000Z";
 
 describe("reviewed dice macro client", () => {
+  it("keeps an invitation separate from a later reviewed response and carries the same revision", async () => {
+    const requests: Array<{ path: string; body: unknown; key: string | null }> = [];
+    const client = new OpenTabletopClient("https://api.test", {
+      fetch: async (input, init) => {
+        requests.push({ path: new URL(String(input)).pathname, body: JSON.parse(String(init?.body)), key: new Headers(init?.headers).get("idempotency-key") });
+        return Response.json({ id: "invitation" });
+      },
+    });
+    const macroInvite = { macroId: "macro", expectedMacroUpdatedAt: time };
+    const invite = { campaignId: "c", expectedUserId: "gm", visibility: "public" as const, body: "Who stands watch?", macroInvite };
+    const message = await client.sendChat(invite, "share");
+    expect(requests).toEqual([{ path: "/api/v1/chat/messages", key: "share", body: invite }]);
+    const review = { campaignId: "c", expectedUserId: "player", visibility: "public" as const, formula: "5d10>=8",
+      macro: { ...macroInvite, inviteMessageId: message.id, visibility: "public" as const, inputs: [{ name: "dice", value: 5 }] } };
+    await client.roll(review, "answer");
+    expect(requests[1]).toEqual({ path: "/api/v1/dice/roll", key: "answer", body: review });
+    const schemas = openApiSpec.components.schemas;
+    for (const schema of [schemas.ChatMessage, schemas.ChatMessageCreateRequest]) {
+      expect(schema.properties?.macroInvite).toMatchObject({ additionalProperties: false, required: ["macroId", "expectedMacroUpdatedAt"] });
+    }
+    expect(schemas.DiceMacroReview.properties?.inviteMessageId).toMatchObject({ type: "string" });
+  });
+
   it("uses the ordinary roll route with both revisions, the reviewed audience and exact retry key", async () => {
     const requests: Array<{ url: string; body: unknown; key: string | null }> = [];
     const client = new OpenTabletopClient("https://api.test", {

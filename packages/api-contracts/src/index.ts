@@ -1512,6 +1512,14 @@ const idSchema = {
   minLength: 1,
 };
 
+const macroInviteSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["macroId", "expectedMacroUpdatedAt"],
+  properties: { macroId: idSchema, expectedMacroUpdatedAt: dateTimeSchema },
+  description: "Invite the table to review a specific public campaign macro. Requires a plain public message, expectedUserId, campaign.update, dice.roll, chat.read and chat.write. No roll is made.",
+};
+
 const timestampProperties = {
   createdAt: {
     type: "string",
@@ -7311,6 +7319,7 @@ const componentSchemas = {
       recipientUserIds: arrayOf(idSchema),
       rollId: idSchema,
       inlineRollAt: { type: "integer", minimum: 0, description: "UTF-16 offset of the linked roll total in the saved message body." },
+      macroInvite: macroInviteSchema,
       rollableTableId: idSchema,
       cardDeckId: idSchema,
       replyToMessageId: idSchema,
@@ -7352,6 +7361,7 @@ const componentSchemas = {
       recipientUserIds: arrayOf(idSchema),
       rollId: idSchema,
       inlineRoll: { type: "boolean", description: "Explicitly roll one numeric [[formula]] in this new message. Requires dice.roll. Excludes rollId." },
+      macroInvite: macroInviteSchema,
       replyToMessageId: idSchema,
     },
   },
@@ -7487,6 +7497,7 @@ const componentSchemas = {
     properties: {
       macroId: idSchema,
       expectedMacroUpdatedAt: dateTimeSchema,
+      inviteMessageId: { ...idSchema, description: "Optional public chat invitation to answer. Requires the same campaign macro revision, expectedUserId and chat.read." },
       template: { type: "string", minLength: 1, maxLength: 4096 },
       actorId: idSchema,
       expectedActorUpdatedAt: dateTimeSchema,

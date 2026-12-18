@@ -1,11 +1,12 @@
-import type { Actor, DiceRoll } from "@open-tabletop/core";
-import { ArrowLeft, Check, Copy, Dices, HardDrive, LockKeyhole, PencilLine, Pin, Plus, Search, Users, X } from "lucide-react";
+import type { Actor, ChatMessage, DiceRoll } from "@open-tabletop/core";
+import { ArrowLeft, Check, Copy, Dices, HardDrive, LockKeyhole, PencilLine, Pin, Plus, Search, Send, Users, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DiceMacroEditor } from "./dice-macro-editor.js";
+import { DiceMacroInvite } from "./dice-macro-invite.js";
 import { DiceMacroReview } from "./dice-macro-review.js";
 import {
-  findMacro, macroKey, macroPin, macroReference, macroVisibility, privateMacro, validMacroDraft,
+  findMacro, invitedMacro, macroKey, macroPin, macroReference, macroVisibility, privateMacro, publicCampaignMacro, validMacroDraft,
   type MacroDraft, type MacroEntry, type MacroReference, type MacroRoll, type MacroScreen, type MacroUpdate,
 } from "./dice-macro-state.js";
 import { activeHotbarPage, hotbarPagePrefix, readHotbar, writeHotbar, type HotbarPage } from "./personal-hotbar-state.js";
@@ -15,6 +16,8 @@ import "./dice-macro.css";
 
 interface PanelProps {
   draftKey?: string;
+  invitation?: ChatMessage;
+  onInvite?(entry: MacroEntry, prompt: string): Promise<void>;
   start: MacroScreen;
   campaignId: string;
   actors: Actor[];
@@ -46,8 +49,8 @@ function PinPicker({ prefix, onChoose }: { prefix: string; onChoose(index: numbe
   </div>;
 }
 
-function Library({ entries, hotbarPrefix, canManage, diceVisibility, diceFormula, navigate, notify, initialQuery }: Pick<PanelProps,
-  "entries" | "hotbarPrefix" | "canManage" | "diceVisibility" | "diceFormula"> & {
+function Library({ entries, hotbarPrefix, canManage, onInvite, diceVisibility, diceFormula, navigate, notify, initialQuery }: Pick<PanelProps,
+  "entries" | "hotbarPrefix" | "canManage" | "onInvite" | "diceVisibility" | "diceFormula"> & {
   navigate(screen: MacroScreen): void;
   notify(message: string): void;
   initialQuery?: string;
@@ -88,6 +91,9 @@ function Library({ entries, hotbarPrefix, canManage, diceVisibility, diceFormula
                 {privateMacro(entry) && <small><LockKeyhole size={12} aria-hidden="true" /> GM only</small>}
                 <code>{entry.formula}</code></span>
             </button>
+            {onInvite && publicCampaignMacro(entry) && <button type="button" className="icon-button macro-invite"
+              aria-label={"Invite table to " + entry.name} title="Invite the table to review this roll"
+              onClick={() => navigate({ kind: "invite", source: macroReference(entry) })}><Send size={15} aria-hidden="true" /></button>}
             <button type="button" className="icon-button" aria-label={"Pin " + entry.name} title="Pin to hotbar" aria-expanded={pin === key}
               onClick={() => setPin(pin === key ? "" : key)}><Pin size={15} aria-hidden="true" /></button>
             <button type="button" className="icon-button" aria-label={(canEdit ? "Edit " : "Copy ") + entry.name}
@@ -124,7 +130,12 @@ export function DiceMacroPanel(props: PanelProps) {
   const source = screen.kind !== "library" ? screen.source : undefined;
   const current = source && source.scope !== "inline" ? findMacro(props.entries, source) : undefined;
   const stale = source && source.scope !== "inline" && current?.updatedAt !== source.updatedAt;
-  const title = screen.kind === "library" ? "Dice macros" : screen.kind === "review" ? "Review roll" : screen.source ? "Edit macro" : "New macro";
+  const invitationId = screen.kind === "review" ? screen.inviteMessageId : undefined;
+  const expired = invitationId ? stale || !current || props.invitation?.id !== invitationId ||
+    invitedMacro(props.campaignId, props.invitation, props.entries) !== current :
+    screen.kind === "invite" && (stale || !props.onInvite || !publicCampaignMacro(current));
+  const title = screen.kind === "library" ? "Dice macros" : screen.kind === "review" ? "Review roll" :
+    screen.kind === "invite" ? "Invite the table" : screen.source ? "Edit macro" : "New macro";
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -138,7 +149,7 @@ export function DiceMacroPanel(props: PanelProps) {
   useLayoutEffect(() => {
     scroll.current?.scrollTo({ top: 0 });
     heading.current?.focus({ preventScroll: true });
-  }, [screen, stale]);
+  }, [screen, stale, expired]);
 
   function navigate(next: MacroScreen, message = "") {
     if (!draftKey) setEdits(undefined);
@@ -178,7 +189,10 @@ export function DiceMacroPanel(props: PanelProps) {
     </header>
     {status && <div className="macro-notice" role="status"><Check size={14} aria-hidden="true" /> {status}</div>}
     <div className="macro-scroll" ref={scroll} inert={props.busy}>
-      {stale ? <div className="macro-changed" role="alert">
+      {expired ? <div className="macro-changed" role="alert">
+        <p>This invitation is no longer available. A GM can share the current public macro from the library.</p>
+        <button type="button" className="ghost-button" onClick={() => leave("back")}>Open library</button>
+      </div> : stale ? <div className="macro-changed" role="alert">
         <p>{current ? "The macro changed. Check the latest version before continuing." : "This macro is no longer available."}</p>
         {current && edits && <>
           <p>Copy your unsaved expression before reloading.</p>
@@ -189,6 +203,11 @@ export function DiceMacroPanel(props: PanelProps) {
         </button>}
       </div> : <>
         {screen.kind === "library" && <Library {...props} initialQuery={screen.query} navigate={navigate} notify={setStatus} />}
+        {screen.kind === "invite" && current && <DiceMacroInvite entry={current} busy={props.busy}
+          post={(prompt) => void act(async () => {
+            await props.onInvite!(current, prompt);
+            props.onClose();
+          })} />}
         {screen.kind === "edit" && <DeviceDraftNotice status={device.status} />}
         {screen.kind === "edit" && <DiceMacroEditor {...props} screen={screen} edits={edits} onChange={(values) => { setEdits(values); setDiscard(undefined); setError(""); }}
           onSave={(update) => void act(async () => {
@@ -196,8 +215,9 @@ export function DiceMacroPanel(props: PanelProps) {
             if (draftKey) device.reset(undefined);
             navigate({ kind: "library" }, update.fields ? "Macro saved" : "Macro deleted");
           })} />}
+        {invitationId && <div className="macro-result"><small>Table invitation</small><p>{props.invitation?.body}</p></div>}
         {screen.kind === "review" && <DiceMacroReview {...props} source={screen.source.scope === "inline" ? screen.source : current!}
-          visibility={screen.visibility} privateOnly={screen.privateOnly}
+          visibility={screen.visibility} privateOnly={screen.privateOnly} inviteMessageId={invitationId}
           onRoll={(data) => void act(() => props.onRoll(data, screen.source.scope === "inline" ? undefined : screen.source))} />}
       </>}
     </div>

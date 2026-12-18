@@ -2077,6 +2077,8 @@ export interface ChatMessage extends Timestamps {
   rollId?: ID;
   /** UTF-16 offset of the server-rendered total in body for an inline roll. */
   inlineRollAt?: number;
+  /** Immutable reference only. Access to the named public revision is checked for each roller. */
+  macroInvite?: { macroId: ID; expectedMacroUpdatedAt: string };
   rollableTableId?: ID;
   cardDeckId?: ID;
   replyToMessageId?: ID;
@@ -2317,8 +2319,8 @@ export interface DiceMacro extends Timestamps {
 /** The enclosing roll formula is the reviewed, fully resolved dice expression.
  * The server checks it against a campaign macro revision or a personal template. */
 export type DiceMacroReview = (
-  | { macroId: ID; expectedMacroUpdatedAt: string; template?: never }
-  | { template: string; macroId?: never; expectedMacroUpdatedAt?: never }
+  | { macroId: ID; expectedMacroUpdatedAt: string; inviteMessageId?: ID; template?: never }
+  | { template: string; macroId?: never; expectedMacroUpdatedAt?: never; inviteMessageId?: never }
 ) & {
   actorId?: ID;
   expectedActorUpdatedAt?: string;
