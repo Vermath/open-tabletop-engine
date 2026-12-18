@@ -107,6 +107,7 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `GET|POST /api/v1/campaigns/{campaignId}/scenes` (GET returns campaign scenes ordered by `sortOrder`; scene create/update accepts optional `worldId` and `folder` metadata for browser scene organization)
 - `POST /api/v1/campaigns/{campaignId}/scene-duplications` previews or atomically commits a selected scene graph with exact campaign/source revisions and a required `Idempotency-Key`.
 - `POST /api/v1/campaigns/{campaignId}/scenes/import-universal-vtt` creates an inactive scene and image from a [reviewed Universal VTT map](./universal-vtt.md).
+- `POST /api/v1/campaigns/{campaignId}/page-clips` saves a [reviewed page clipping](./page-clips.md) as a GM-only handout or inactive gridless scene.
 - `GET|POST /api/v1/campaigns/{campaignId}/assets`
 - `GET /api/v1/campaigns/{campaignId}/assets/storage`
 - `POST /api/v1/campaigns/{campaignId}/assets/upload`

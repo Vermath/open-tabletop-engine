@@ -1,4 +1,4 @@
-import { pageClipLimits, type PageClipInput } from "@open-tabletop/api-contracts";
+import { pageClipLimits, type PageClipInput } from "@open-tabletop/api-contracts/page-clip";
 import { cover, fullPage, highlighter, inkColors, pageSize, type Mark, type PageEdit, type Size } from "./page-clip-geometry.js";
 
 export type PagePreview = Size & { png: Blob; reduced: boolean };

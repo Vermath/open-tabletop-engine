@@ -93,6 +93,10 @@
 .page-clip-stage[data-actual="true"] img { max-width: none; max-height: none; }
 .page-clip-sheet canvas, .page-clip-sheet svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .page-clip-sheet svg { cursor: crosshair; user-select: none; touch-action: none; }
+.page-clip-sheet svg[data-pan="true"] { cursor: grab; }
+.page-clip-sheet svg[data-pan="true"]:active { cursor: grabbing; }
+.page-clip-zoom { flex-wrap: wrap; }
+.page-clip-zoom .page-clip-group { margin-left: auto; gap: 4px; }
 .page-clip-sheet svg:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .page-clip-tools { padding: var(--clip-pad); border-left: 1px solid var(--line); overflow: auto; overscroll-behavior: contain; }
 .page-clip-destination, .page-clip-fields, .page-clip-palette { display: grid; gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }

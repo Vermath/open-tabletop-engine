@@ -191,6 +191,15 @@ test("crop a camera photo on a phone, rotate with the keyboard and recover a los
   await expect(editor).toBeVisible();
   await button("Rotate right").press("Enter");
   await expect(dialog.getByText("640 × 360 px")).toBeVisible();
+  await button("Zoom in").click();
+  await button("Pan page").click();
+  await editor.focus();
+  await editor.press("Shift+ArrowRight");
+  await expect.poll(() => dialog.locator(".page-clip-stage").evaluate((stage) => stage.scrollLeft)).toBeGreaterThan(0);
+  await editor.press("Escape");
+  await expect(button("Pan page")).toHaveAttribute("aria-pressed", "false");
+  await button("Fit page").click();
+  await expect(dialog.getByText("0 marks · 0 covered")).toBeVisible();
   await button("Cover").click();
   await editor.focus();
   await editor.press("Enter");

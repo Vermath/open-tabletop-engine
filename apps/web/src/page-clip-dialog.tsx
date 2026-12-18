@@ -1,4 +1,4 @@
-import { pageClipLimits, routes, type PageClipInput, type PageClipResult } from "@open-tabletop/api-contracts";
+import { pageClipLimits, type PageClipInput, type PageClipResult } from "@open-tabletop/api-contracts/page-clip";
 import { createId } from "@open-tabletop/core";
 import { ArrowLeft, ArrowRight, BookOpen, Camera, Download, FileUp, LockKeyhole, Map as MapIcon, Scissors, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
@@ -119,7 +119,10 @@ export default function PageClipDialog({ campaignId, campaignUpdatedAt, access, 
         paper = await next.render(number, signal);
         signal.throwIfAborted();
       } catch (error) {
-        if (file) next.close();
+        if (file) {
+          if (!source.current && next.pages > 1 && !signal.aborted) source.current = next;
+          else next.close();
+        }
         throw error;
       }
       if (file) {
@@ -171,7 +174,7 @@ export default function PageClipDialog({ campaignId, campaignUpdatedAt, access, 
       };
       signal.throwIfAborted();
       try {
-        const result = await apiPost<PageClipResult>(routes.pageClips(campaignId), attempt.payload, { idempotencyKey: attempt.key });
+        const result = await apiPost<PageClipResult>(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/page-clips`, attempt.payload, { idempotencyKey: attempt.key });
         if (!signal.aborted) saved(result);
       } catch (cause) {
         if (signal.aborted) return;
@@ -239,6 +242,7 @@ export default function PageClipDialog({ campaignId, campaignUpdatedAt, access, 
           <span>One page · Local editing</span>}
         <SourcePicker compact choose={(file) => select(1, file)} />
       </div>
+      {!page && <div className="page-clip-entry"><p>Choose another page above or replace this file.</p></div>}
       {page && <div className="page-clip-work" inert={pending}>
         <PageClipCanvas paper={page.paper} key={page.number} state={page.history.now} {...settings}
           apply={(next) => update(editPage(page.history, next))} needLabel={() => labelRef.current?.focus()} />
@@ -265,7 +269,7 @@ export default function PageClipDialog({ campaignId, campaignUpdatedAt, access, 
           {retry ? "Retry save" : destination === "handout" ? "Save handout" : "Create map"}
         </button>}
         {!preview && <button type="button" className="ghost-button" disabled={busy === "Saving"} onClick={cancel}>Cancel</button>}
-        {editing && <button type="button" disabled={pending} className="primary-button" onClick={review}>Preview <ArrowRight size={15} /></button>}
+        {editing && <button type="button" disabled={pending || !page} className="primary-button" onClick={review}>Preview <ArrowRight size={15} /></button>}
       </div>
     </footer>
   </dialog>;

@@ -1,4 +1,4 @@
-import { pageClipLimits } from "@open-tabletop/api-contracts";
+import { pageClipLimits } from "@open-tabletop/api-contracts/page-clip";
 
 export type Size = { width: number; height: number };
 export type Point = { x: number; y: number };

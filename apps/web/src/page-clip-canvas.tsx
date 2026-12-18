@@ -1,4 +1,4 @@
-import { Maximize2, Minus, Plus } from "lucide-react";
+import { Hand, Maximize2, Minus, Plus } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import {
   completeStroke, cover, highlighter, maxMarks, maxStroke, onPaper, pageSize, rectangle,
@@ -33,8 +33,8 @@ function CropFrame({ box, size }: { box: Box; size: Size }) {
 }
 
 function extended(points: Point[], point: Point, freehand: boolean) {
-  const last = points.at(-1)!;
-  if (last.x === point.x && last.y === point.y) return points;
+  const last = points.at(-1);
+  if (!last || (last.x === point.x && last.y === point.y)) return points;
   if (!freehand) return [points[0]!, point];
   return points.length >= maxStroke ? [...points.slice(0, -1), point] : [...points, point];
 }
@@ -43,6 +43,8 @@ export function PageClipCanvas({ paper, state, apply, tool, label, color, weight
   const canvas = useRef<HTMLCanvasElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const pointer = useRef<number | null>(null);
+  const origin = useRef<Point | null>(null);
+  const [pan, setPan] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [fit, setFit] = useState(.25);
   const size = pageSize(paper, state.turns);
@@ -65,7 +67,8 @@ export function PageClipCanvas({ paper, state, apply, tool, label, color, weight
   }, [width, height]);
 
   useLayoutEffect(() => { paintPage(canvas.current!, paper, state, false); }, [paper, state]);
-  useEffect(() => { setPath([]); pointer.current = null; }, [state, tool]);
+  useEffect(() => { setPath([]); pointer.current = null; origin.current = null; setPan(false); }, [state, tool]);
+  useEffect(() => { if (zoom === 1) setPan(false); }, [zoom]);
   useEffect(() => {
     if (!cursor || zoom === 1) return;
     const viewport = frame.current!;
@@ -90,6 +93,18 @@ export function PageClipCanvas({ paper, state, apply, tool, label, color, weight
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const at = cursor ?? { x: Math.floor(width / 2), y: Math.floor(height / 2) };
     const delta = moves[event.key];
+    if (pan) {
+      if (delta) {
+        event.preventDefault();
+        const by = event.shiftKey ? 120 : 30;
+        frame.current!.scrollBy(delta.x * by, delta.y * by);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setPan(false);
+      }
+      return;
+    }
     const step = event.shiftKey ? Math.max(10, Math.round(Math.max(width, height) / 40)) : 1;
     if (delta) {
       event.preventDefault();
@@ -113,29 +128,35 @@ export function PageClipCanvas({ paper, state, apply, tool, label, color, weight
     <div className="page-clip-stage" ref={frame}>
       <div className="page-clip-sheet" style={{ width: width * fit * zoom, height: height * fit * zoom }}>
         <canvas ref={canvas} aria-hidden="true" />
-        <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" tabIndex={0} role="application"
+        <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" tabIndex={0} role="application" data-pan={pan}
           aria-label="Edit page image" aria-describedby={hintId} onKeyDown={keyboard}
-          onFocus={() => { if (pointer.current === null) setCursor({ x: Math.floor(width / 2), y: Math.floor(height / 2) }); }}
-          onBlur={() => { setCursor(undefined); setPath([]); pointer.current = null; }}
+          onFocus={() => { if (!pan && pointer.current === null) setCursor({ x: Math.floor(width / 2), y: Math.floor(height / 2) }); }}
+          onBlur={() => { setCursor(undefined); setPath([]); pointer.current = null; origin.current = null; }}
           onPointerDown={(event) => {
             if (!event.isPrimary || event.button !== 0) return;
-            if (tool === "label" && !label.trim()) return needLabel();
+            if (!pan && tool === "label" && !label.trim()) return needLabel();
             event.preventDefault();
             pointer.current = event.pointerId;
             event.currentTarget.focus({ preventScroll: true });
             event.currentTarget.setPointerCapture(event.pointerId);
             setCursor(undefined);
-            setPath([point(event)]);
+            if (pan) origin.current = { x: frame.current!.scrollLeft + event.clientX, y: frame.current!.scrollTop + event.clientY };
+            else setPath([point(event)]);
           }}
           onPointerMove={(event) => {
-            if (pointer.current !== event.pointerId || !active) return;
+            if (pointer.current !== event.pointerId) return;
+            if (origin.current) {
+              frame.current!.scrollTo(origin.current.x - event.clientX, origin.current.y - event.clientY);
+              return;
+            }
+            if (!active) return;
             const next = point(event);
             setPath((points) => extended(points, next, tool === "ink"));
           }}
           onPointerUp={(event) => {
             if (pointer.current === event.pointerId && active) finish(extended(path, point(event), tool === "ink"));
           }}
-          onLostPointerCapture={() => { pointer.current = null; setPath([]); }}>
+          onLostPointerCapture={() => { pointer.current = null; origin.current = null; setPath([]); }}>
           {active && tool === "ink" && <polyline points={path.map(({ x, y }) => x + "," + y).join(" ")}
             stroke={color} strokeWidth={brushSize} fill="none" strokeLinecap="round" strokeLinejoin="round" />}
           {box && (tool === "mask" || tool === "highlight") && <rect {...box}
@@ -146,17 +167,20 @@ export function PageClipCanvas({ paper, state, apply, tool, label, color, weight
         </svg>
       </div>
     </div>
-    <div className="page-clip-bar">
+    <div className="page-clip-bar page-clip-zoom">
       <strong>{crop.width} × {crop.height} px</strong>
       <span className="sr-only" aria-live="polite">{cursor && `${cursor.x}, ${cursor.y}${active ? ", drawing" : ""}`}</span>
       <div className="page-clip-group">
+        {zoom > 1 && <button className="icon-button" type="button" aria-label="Pan page" title="Pan page" aria-pressed={pan}
+          onClick={() => setPan(!pan)}><Hand size={15} /></button>}
         <button className="icon-button" type="button" aria-label="Zoom out" disabled={zoom === 1} onClick={() => setZoom(zoom / 2)}><Minus size={15} /></button>
         <span>{zoom}×</span>
         <button className="icon-button" type="button" aria-label="Zoom in" disabled={zoom === 8} onClick={() => setZoom(zoom * 2)}><Plus size={15} /></button>
         <button className="icon-button" type="button" aria-label="Fit page" disabled={zoom === 1} onClick={() => setZoom(1)}><Maximize2 size={15} /></button>
       </div>
     </div>
-    <p id={hintId}>{state.marks.length >= maxMarks && tool !== "crop" ? "This page has 100 marks. Undo or clear a mark to add another." :
+    <p id={hintId}>{pan ? "Drag or use arrow keys to pan. Tap the hand again to edit." :
+      state.marks.length >= maxMarks && tool !== "crop" ? "This page has 100 marks. Undo or clear a mark to add another." :
       "Arrow keys move. Hold Shift for larger steps. Enter starts and finishes a mark. Escape cancels it."}</p>
   </section>;
 }
