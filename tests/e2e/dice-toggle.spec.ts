@@ -4,7 +4,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { User } from "../../packages/core/src/types.js";
 
-const apiBaseUrl = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}`;
+// The built client permits same-origin requests through its web proxy.
+const apiBaseUrl = process.env.OTTE_TEST_BUILT_WEB === "true" ? "" : `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}`;
 
 async function openInspectorPanel(page: Page, panelName: string) {
   const showInspector = page.getByRole("button", { name: "Show inspector", exact: true });
