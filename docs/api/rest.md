@@ -142,6 +142,7 @@ Versioning policy: public routes live under `/api/v1`; v1 additions should be ba
 - `GET|POST /api/v1/scenes/{sceneId}/tokens`
 - `POST /api/v1/tokens/{tokenId}/target`
 - `PATCH|DELETE /api/v1/tokens/{tokenId}`
+  - With `token.update`, PATCH replaces each supplied list of [map markers and measured auras](../dogfood/markers-and-auras.md). Send the token’s `expectedUpdatedAt` and an `Idempotency-Key`. Use `conditions: [{ "id": "marked", "name": "Marked" }]` for up to 20 visual labels and `auras: [{ "id": "guard", "name": "Guard", "radius": 10, "color": "#38bdf8" }]` for up to ten rings. Radius is a non-negative integer in feet on grids and pixels on gridless maps. The optional display color is six-digit hex. For character rules use the actor condition routes.
 - `GET|POST /api/v1/campaigns/{campaignId}/actors`
 - `GET|PATCH|DELETE /api/v1/actors/{actorId}`
 - `GET|POST /api/v1/campaigns/{campaignId}/items`
@@ -379,7 +380,13 @@ GMs can opt a scene into [individual or shared map memory](../dogfood/map-memory
 
 GM seats can drag a journal entry or handout onto the map, or use **Place map pin** and enter scene coordinates. A marker opens its linked entry. The scene PATCH accepts `mapPin` with `id`, `label`, `x`, `y`, `targetType` (`journal` or `handout`), `targetId`, and `audience` (`gm` or `readers`). Sending the same ID moves or edits that marker. Sending `mapPin: { "remove": "<id>" }` removes it. Each request edits one pin and requires the scene's `expectedUpdatedAt`, an `Idempotency-Key`, and `scene.update`, `campaign.update`, and `token.reveal` permissions. Readers see shared markers only while they can read the scene and linked entry. GM markers also require `token.reveal`. Scoped scene archives include the linked entries. Human exports require access to the restricted content included in the selected scope.
 
-Tactical map aids are deliberately advisory. `POST /path-measurement` accepts 2-64 scene coordinates and returns normal distance, distance inside the union of authored difficult-terrain polygons, total distance, and a movement-cost distance that counts difficult segments twice. Square-grid scenes report feet at 5 feet per grid square; gridless scenes report raw scene units. Measurement requires `scene.read` and never moves a token, chooses a route, or enforces wall/collision legality. Difficult-terrain and cover authoring require `scene.update`; all five write routes require `expectedUpdatedAt` plus `Idempotency-Key` and return a structured stale-scene conflict on revision mismatch. Cover is a directional manual ruling for one source-token/target-token pair (`none`, `half`, `three_quarters`, or `total`); it does not infer line of sight or geometry and does not automatically modify Armor Class, attacks, damage, or movement.
+### Terrain, distance and cover
+
+`POST /path-measurement` accepts 2–64 scene coordinates. It reports normal distance, distance inside the union of difficult regions, total distance and movement cost. Each difficult segment counts twice even if several regions overlap. Gridded scenes report feet at 5 feet per cell. Gridless scenes use map pixels. Measurement requires `scene.read` and leaves token positions unchanged. It cannot determine whether walls or collisions permit the move.
+
+[Paint terrain](../dogfood/terrain-painting.md) with `POST /difficult-terrain` and 3–64 in-bounds `points` enclosing an area. Optional fields include `label` (1–80 characters), `color` (six-digit hex) and `surface` (`plain`, `water`, `roots`, `rubble`, `ice`, `mud` or `embers`). Surfaces change the artwork only. A region without a surface keeps the plain tint. `PATCH /difficult-terrain/{regionId}` preserves omitted fields. Labels and geometry are public to scene readers.
+
+Terrain and cover authoring require `scene.update`. The five write routes take an `Idempotency-Key` and the scene's `expectedUpdatedAt` in the JSON body or DELETE query. Stale revisions return a structured conflict. Cover records a manual ruling for a directional token pair (`none`, `half`, `three_quarters` or `total`). The table resolves line of sight and any effects on Armor Class, attacks, damage or movement.
 
 Create a session token:
 

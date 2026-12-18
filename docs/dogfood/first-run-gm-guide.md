@@ -68,6 +68,10 @@ Enter `1d20+5` in the **Chat** dice tray and open **Odds**. At a target of **15*
 
 The [dice odds guide](./dice-odds.md) explains comparisons, exact totals and supported formulas. Close the dialog to leave your tray unchanged, or use a formula in the tray and roll separately.
 
+## Mark the party on the map
+
+Select a token and open **Token settings**. Choose **Leader** to mark it, then **Add aura** to draw a measured ring. Use the preview to see who’s inside. The [markers and auras guide](./markers-and-auras.md) explains targeting, distance and character conditions.
+
 ## Change the mood
 
 Open **Soundboard** and use the headphones beside **Fireside** to listen privately. Choose the cue’s play button to bring harp music and a crackling fire to the whole table. No files or links are required. Use **Stop all** to end playback for everyone.

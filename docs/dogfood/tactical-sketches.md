@@ -21,4 +21,4 @@ In **Prep** or **Live Table**, choose **Drawing**. **Save to map** is the defaul
 
 Players can send temporary marks with scene and chat access. Saved drawings require scene editing permission. GM-only marks also require hidden-token access.
 
-For persistent line-of-sight barriers, use [Walls and lights](walls-and-lights.md).
+To double movement costs over a pool or rubble, [paint difficult ground](terrain-painting.md). For persistent line-of-sight barriers, use [Walls and lights](walls-and-lights.md).
