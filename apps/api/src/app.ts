@@ -4879,7 +4879,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
     const movedTokens = prepared.value.changes.map(({ token, x, y }) => ({ ...token, x, y }));
     if (exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, movedTokens)) throw new SceneVisionBudgetError();
-    const committed = commitPreparedTokenMoveBatchCommand(prepared.value, (floor, travellers) => rememberSceneSight(store, floor, travellers));
+    const committed = commitPreparedTokenMoveBatchCommand(prepared.value, (floor, travellers, checked) => rememberSceneSight(store, floor, travellers, checked));
     appendServerAuditLog(store, userId, {
       campaignId,
       action: "token.move.batch",
@@ -17466,6 +17466,7 @@ interface TokenVisibilityCache {
 interface CachedSceneVisibility {
   key: string;
   sightScene: Scene;
+  projectedTokens?: Token[];
   memory?: StoredSceneMemory;
   activeFog: FogRegion[];
   fogPolygons: VisionPolygon[];
@@ -17490,7 +17491,7 @@ function visibleTokensForUser(store: StateStore, userId: string, campaignId: str
   return tokens.filter((token) => isTokenVisibleToUser(store, userId, campaignId, token, tokens, visibilityCache));
 }
 
-function rememberSceneSight(store: StateStore, scene: Scene, travellers: Token[]) {
+function rememberSceneSight(store: StateStore, scene: Scene, travellers: Token[], checked?: PreparedTokenMoveBatchCommand["checkedPlan"]) {
   if (!store.state.sceneMemories.length) return;
   const present = scene.active ? travellers : travellers.filter((token) => scene.levels?.arrivals?.includes(token.id));
   if (!present.length) return;
@@ -17498,12 +17499,21 @@ function rememberSceneSight(store: StateStore, scene: Scene, travellers: Token[]
   rememberSight(store.state, scene, present,
     (userId) => !canReadHiddenTokens(store, userId, scene.campaignId) && Boolean(boardPlayerSeat(store, userId, scene)),
     (userId, token) => isTokenOwnedByUser(store, userId, token),
-    (userId, tokens) => {
-      const visibility = sceneVisibilityForCache(store, scene, cache);
-      if ("overBudget" in visibility) return;
-      const covered = foregroundForUser(store, userId, scene, visibility)?.covered ?? [];
-      return { covered, polygons: liveSight(store, userId, scene, visibility, covered, tokens).polygons };
-    });
+    (projectedTokens) => {
+      const base = sceneVisibilityForCache(store, scene, cache);
+      if ("overBudget" in base) return;
+      // Reuse static walls, lights and fog. Source-dependent caches must
+      // never refer back to a different point in the journey.
+      const visibility: CachedSceneVisibility = projectedTokens ? {
+        ...base, projectedTokens, carried: lampFrames(base.sightScene, projectedTokens),
+        lightsByUser: undefined, foregroundByUser: undefined,
+        ownedVisionByStoreTokens: new Map(), ownedVisionByProvidedTokens: new WeakMap(),
+      } : base;
+      return (userId, tokens) => {
+        const covered = foregroundForUser(store, userId, scene, visibility)?.covered ?? [];
+        return { covered, polygons: liveSight(store, userId, scene, visibility, covered, tokens).polygons };
+      };
+    }, checked);
 }
 
 function movementContextForUser(store: StateStore, userId: string, scene: Scene) {
@@ -17603,8 +17613,8 @@ function foregroundForUser(store: StateStore, userId: string, scene: Scene, visi
     ? store.state.members.filter((member) => member.campaignId === scene.campaignId && member.role === "player").map((member) => member.userId)
     : canCampaign(store, userId, scene.campaignId, "token.move") ? [userId] : []);
   const actors = new Set(store.state.actors.filter((actor) => actor.campaignId === scene.campaignId && actor.ownerUserId && seats.has(actor.ownerUserId)).map((actor) => actor.id));
-  // Work from all committed tokens, never the subset in a move batch.
-  const result = resolveForeground(scene, store.state.tokens, gm,
+  // Work from a complete scene frame, never just the pieces that moved.
+  const result = resolveForeground(scene, visibility.projectedTokens ?? store.state.tokens, gm,
     (token) => Boolean(token.ownerUserIds?.some((id) => seats.has(id)) || (token.actorId && actors.has(token.actorId))),
     (point, covered) => isPointVisibleInSceneVision(point, liveSight(store, userId, scene, visibility, covered)));
   resolved.set(userId, result);
@@ -17679,7 +17689,7 @@ function ownedVisionPolygonsForUser(store: StateStore, userId: string, scene: Sc
   const userCache = sceneTokens ? providedTokenVisionCache(visibility, sceneTokens) : visibility.ownedVisionByStoreTokens;
   const cached = userCache.get(userId);
   if (cached) return cached;
-  const polygons = computeOwnedVisionPolygonsForUser(store, userId, visibility.sightScene, sceneTokens);
+  const polygons = computeOwnedVisionPolygonsForUser(store, userId, visibility.sightScene, sceneTokens ?? visibility.projectedTokens);
   userCache.set(userId, polygons);
   return polygons;
 }
@@ -21654,7 +21664,7 @@ function pluginTokenMoveBridgeFailure(failure: TokenMoveBatchCommandFailure): Pl
 
 function commitPluginBridgeTokenMoves(store: StateStore, campaignId: string, plugin: LoadedPlugin, tokenMoves: PreparedPluginBridgeTokenMove[], trigger: PluginBridgeTrigger): EngineEvent[] {
   return tokenMoves.map(({ requestId, prepared }) => {
-    const committed = commitPreparedTokenMoveBatchCommand(prepared, (floor, travellers) => rememberSceneSight(store, floor, travellers));
+    const committed = commitPreparedTokenMoveBatchCommand(prepared, (floor, travellers, checked) => rememberSceneSight(store, floor, travellers, checked));
     store.state.auditLogs.push(createTimestamped("audit", {
       campaignId,
       actorUserId: plugin.id,

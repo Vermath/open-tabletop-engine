@@ -18,6 +18,8 @@ Tap a destination in the highlighted range. On touch screens and at overview sca
 
 On a keyboard, focus the map destination and use the arrow keys. Page Up and Page Down move along the third axis of a hex grid. Space adds a waypoint and Enter confirms a selected destination. Tab reaches the budget, Dash, waypoint, reaction and confirmation controls. Press Escape to cancel.
 
+With [map memory](map-memory.md) on, confirming a route can record ground seen along the way. Passages, area cues and sounds still use the final positions. A preview leaves no discovery behind.
+
 ## Resume an interrupted plan
 
 If you reload the table before confirming, open **Plan move** on the same leader in the same browser. Choose **Resume plan** to recover your waypoints, destination, budget, Dash, reaction setting and marching order. The planner checks the map and your control of every member again. A changed map or a missing, locked or moved piece can make an older plan unavailable. Review the new route and any reactions before confirming.

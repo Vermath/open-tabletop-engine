@@ -7,7 +7,11 @@ A scout walks down a dim hall and turns a corner. The hall stays on the scout’
 1. Give each player control of a token, turn on its vision and set a useful range. On a [dynamic map](../api/universal-vtt.md), choose [daylight](living-maps.md#change-the-time-of-day), place lights, attach a [carried lantern](carried-light.md) or give the character a suitable sense.
 2. In **Map tools → More → Fog and vision → Map memory**, choose **Each player** for independent maps or **Party map** to share discoveries among players who can access that floor. Save the setting. New scenes start with memory **Off**.
 3. Use **Preview player view** to check a starting position. A preview, camera pan or hover leaves discovery history untouched.
-4. Move an owned piece. The host records what that piece could see at the start and end of the confirmed move. A [planned move](movement-planner.md) uses the same two endpoints. Undo restores position while the things already seen stay on the map.
+4. Move an owned piece. The host records what that piece could see at the start and end of the confirmed move. Undo restores position while the things already seen stay on the map.
+
+Use [Plan move](movement-planner.md) to explore on the way. A torch carried around a corner can reveal the bend, even if the scout can no longer see it after the move. The host checks up to 11 intermediate positions along the verified route. Long routes, busy maps and large groups may leave gaps. Direct drags and teleports only record the endpoints.
+
+These intermediate views reveal ground only. They never trigger a trap, cue, sound or level change. A route through a danger zone still needs a ruling from the GM.
 
 **Authored fog.** With memory enabled, unexplored ground goes dark even before the first brush stroke. Players see through their pieces and in areas you explicitly reveal. A reveal alone leaves no permanent discovery. Turning memory off on a scene without active fog opens the whole map.
 
