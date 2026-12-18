@@ -110,12 +110,14 @@ interface RulesPanelProps extends TableRuleContext {
   safetyPause: boolean;
   clocks: RuleSources["clocks"];
   active: boolean;
+  reviewRequest?: number;
 }
 
-export function TableRulesPanel({ active, safetyPause, clocks, userId, ...context }: RulesPanelProps) {
+export function TableRulesPanel({ active, safetyPause, clocks, userId, reviewRequest, ...context }: RulesPanelProps) {
   const [view, setView] = useState<View>({ kind: "list" });
   const workspace = useRef<HTMLDivElement>(null);
   const previousView = useRef(view);
+  const lastReview = useRef(reviewRequest);
   const list = () => setView({ kind: "list" });
   const inspect = (id: string) => setView({ kind: "preview", id });
   const { board, busy, error, revoked, dismiss, send, retry } = useTableRules(context, userId, active, (action, result) => {
@@ -133,6 +135,14 @@ export function TableRulesPanel({ active, safetyPause, clocks, userId, ...contex
   const controls = { busy, send, stopped };
   const selected = "id" in view && view.id ? board.rules.find((row) => row.id === view.id) : undefined;
   const pending = selected && board.pending.find((row) => row.ruleId === selected.id);
+
+  useLayoutEffect(() => {
+    if (lastReview.current === reviewRequest) return;
+    lastReview.current = reviewRequest;
+    // A notification opens the latest outcome, even from a previously inspected rule.
+    // Preserve any in-progress edits when a different rule fires.
+    setView((current) => current.kind === "edit" ? current : { kind: "list" });
+  }, [reviewRequest]);
 
   useLayoutEffect(() => {
     if (!active || (view === previousView.current && !error)) return;

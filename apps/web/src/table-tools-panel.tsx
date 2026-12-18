@@ -79,7 +79,12 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
   const playerId = players.find((player) => player.id === currentUserId)?.id;
   const now = serverTime(tools);
   const paused = tools.pauseRequestedAt;
-  const ruleAlert = useRuleAlert(rules?.board, !!paused || (open && tab === "rules"), () => { setTab("rules"); setOpen(true); });
+  const [reviewRequest, requestReview] = useReducer((count) => count + 1, 0);
+  const ruleAlert = useRuleAlert(rules?.board, !!paused || (open && tab === "rules"), () => {
+    requestReview();
+    setTab("rules");
+    setOpen(true);
+  });
   const waiting = rules?.board.pending.length;
   const status: TableToolsStatus = !paused && waiting
     ? { tab: "rules", tone: "prompt", text: "Review " + waiting, description: "Table rules awaiting GM review · " + waiting }
@@ -121,7 +126,8 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
     clocks: <TableClocksPanel {...controls} />,
     dates: <TableDatesPanel {...controls} now={now} />,
     rules: rules && <Suspense fallback={<p role="status">Loading rules…</p>}>
-      <LazyTableRulesPanel {...rules} userId={currentUserId} active={tab === "rules"} safetyPause={!!paused} clocks={tools.clocks} />
+      <LazyTableRulesPanel {...rules} userId={currentUserId} active={tab === "rules"} safetyPause={!!paused}
+        clocks={tools.clocks} reviewRequest={reviewRequest} />
     </Suspense>,
   };
 
