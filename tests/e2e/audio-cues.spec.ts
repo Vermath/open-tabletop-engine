@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./active-scene-fixture.js";
-import { button, capture, clean, cueResponse, endpoint, observePlayback, playback, tracks } from "./audio-fixture.js";
+import { button, capture, clean, cueResponse, matchesCue, observePlayback, playback, tracks } from "./audio-fixture.js";
 import { expectEmberTable, tableSeat } from "./table-seats.js";
 
 test("a GM previews privately, moves the table and respects a phone player's local mute", async ({ page, browser, baseURL, activeTestScene }, info) => {
@@ -15,7 +15,7 @@ test("a GM previews privately, moves the table and respects a phone player's loc
   const original = await tracks(page);
   const payloads: string[] = [];
   page.on("request", (request) => {
-    if (request.url() === endpoint + "/cue" && request.method() === "POST") payloads.push(request.postData() ?? "");
+    if (matchesCue(request.url()) && request.method() === "POST") payloads.push(request.postData() ?? "");
   });
   const gm = page.getByRole("complementary", { name: "Soundboard" });
   const listener = player.getByRole("complementary", { name: "Table audio" });

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { Scene } from "../../packages/core/src/types.js";
 import { test } from "./active-scene-fixture.js";
-import { tableApi, tableSeat } from "./table-seats.js";
+import { tableApi, tableRoute, tableSeat } from "./table-seats.js";
 
 const gm = { "x-user-id": "usr_demo_gm" };
 const mutation = () => ({ ...gm, "idempotency-key": randomUUID() });
@@ -109,7 +109,8 @@ test("a GM draws a room, cuts a working door, edits shared corners and previews 
   await expect(save).toBeDisabled({ timeout: 15_000 });
   await tool("Review latest");
   await expect(save).toBeEnabled();
-  const saved = page.waitForResponse((reply) => reply.url() === url && reply.request().method() === "PATCH");
+  const sceneRoute = tableRoute(url);
+  const saved = page.waitForResponse((reply) => sceneRoute(reply.url()) && reply.request().method() === "PATCH");
   await save.click();
   const response = await saved;
   expect(response.ok(), await response.text()).toBe(true);

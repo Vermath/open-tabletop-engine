@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import type { Token, TokenMoveBatchRequest, TokenMoveBatchResult } from "../../packages/core/src/types.js";
 import { openTable, test } from "./active-scene-fixture.js";
-import { tableApi } from "./table-seats.js";
+import { tableApi, tableRoute } from "./table-seats.js";
 
 test.use({ hasTouch: true, reducedMotion: "reduce" });
 
@@ -60,7 +60,8 @@ test("a player threads a party through a narrow gate, undoes both and reviews a 
   await expect(panel.getByRole("button", { name: "Single file" })).toHaveAttribute("aria-pressed", "true");
   await expect(panel.getByRole("spinbutton", { name: "Movement budget in ft" })).toHaveValue("15");
   await expect(map.locator(".movement-group-end")).toHaveCount(2);
-  const result = () => page.waitForResponse((response) => response.url() === url + "/tokens/move" && response.request().method() === "POST");
+  const matchesMove = tableRoute(url + "/tokens/move");
+  const result = () => page.waitForResponse((response) => matchesMove(response.url()) && response.request().method() === "POST");
   const moving = result();
   await confirm.click();
   const committed = await moving;

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import type { Combat, Token, TokenMoveBatchRequest } from "../../packages/core/src/types.js";
 import { openTable, test } from "./active-scene-fixture.js";
-import { tableApi } from "./table-seats.js";
+import { tableApi, tableRoute } from "./table-seats.js";
 
 test("a player reviews the exact step at risk, finds an affordable detour and undoes it", async ({ page, request, activeTestScene }) => {
   test.setTimeout(75_000);
@@ -61,7 +61,8 @@ test("a player reviews the exact step at risk, finds an affordable detour and un
     await expect(panel.getByRole("alert")).toContainText("No visible route avoids reactions within budget");
     await expect(confirm).toBeDisabled();
     await budget.fill("30");
-    const moved = () => page.waitForResponse((response) => response.url() === url + "/tokens/move" && response.request().method() === "POST");
+    const matchesMove = tableRoute(url + "/tokens/move");
+    const moved = () => page.waitForResponse((response) => matchesMove(response.url()) && response.request().method() === "POST");
     const moving = moved();
     await confirm.click();
     const committed = await moving;

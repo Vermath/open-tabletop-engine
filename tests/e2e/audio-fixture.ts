@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { AudioTrack } from "../../packages/core/src/types.js";
-import { tableApi } from "./table-seats.js";
+import { tableApi, tableRoute } from "./table-seats.js";
 
 export const endpoint = tableApi + "/campaigns/camp_demo/audio";
 export const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 const mutate = () => ({ "idempotency-key": randomUUID() });
-export const cueResponse = (page: Page) => page.waitForResponse((res) => res.url() === endpoint + "/cue" && res.request().method() === "POST");
+export const matchesCue = tableRoute(endpoint + "/cue");
+export const cueResponse = (page: Page) => page.waitForResponse((res) => matchesCue(res.url()) && res.request().method() === "POST");
 
 export async function capture(page: Page, info: TestInfo, name: string) {
   if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" });
