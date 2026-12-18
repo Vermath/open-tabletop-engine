@@ -650,7 +650,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { onDe
       {props.token && (
         <>
           {props.canUpdateToken && props.tokenFaceSets && props.onFaceChange &&
-            <TokenFaces key={props.token.id} campaignId={props.campaignId} token={props.token} assets={props.assets}
+            <TokenFaces key={"faces:" + props.token.id} campaignId={props.campaignId} token={props.token} assets={props.assets}
               sets={props.tokenFaceSets} change={props.onFaceChange} />}
           <TokenSightEditor key={props.token.id + ":" + props.currentUserId} scene={props.scene} token={props.token} actor={props.actor}
             tokens={sceneTargetTokens} assets={props.assets} viewer={props.members.find((member) => member.userId === props.currentUserId)}
