@@ -59,6 +59,7 @@ import { RailTools } from "./rail-tools.js";
 import { AudioPlaybackLayer, AudioSoundboard } from "./audio-workspace.js";
 import { useTableChat } from "./use-table-chat.js";
 import { useDiceMacros } from "./use-dice-macros.js";
+import { useDiceTray } from "./table-device.js";
 import { workspaceCommands } from "./tool-commands.js";
 import { palettePinKey, type PaletteCommand } from "./command-palette.js";
 import type { DesktopStatus } from "./desktop-api.js";
@@ -349,8 +350,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const notifications = useStatusToasts({ status, setStatus, ready: snapshotReady, suppressedStatus: blankCanvasDemoNotice });
   const { toasts, pushToast, dismissToast, dismissActionableToasts, setQuietStatus, reportError } = notifications;
   const campaignAction = useRetryableAction(`${campaignId}:${currentUserId}`);
-  const [diceFormula, setDiceFormula] = useState("1d20+5");
-  const [diceVisibility, setDiceVisibility] = useState<DiceRoll["visibility"]>("public");
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const seenChatMessageIdsRef = useRef<Set<string> | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -477,6 +476,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   });
   const canPreviewPlayer = hasPermission("campaign.update") && hasPermission("actor.readPrivate") && (hasPermission("scene.update") || selectedScene?.permissions?.[currentUserId]?.includes("scene.update") === true);
   const playerPreview = usePlayerPreview({ campaignId, sceneId: selectedScene?.id, viewerId: currentUserId, canPreview: canPreviewPlayer, members: snapshot.members, revision: snapshot });
+  const liveTable = snapshotReady && !blankCanvasDemoOpen && !playerPreview.open;
+  const deviceSeat = liveTable ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined;
+  const { diceFormula, setDiceFormula, diceVisibility, setDiceVisibility } = useDiceTray(deviceSeat);
   const gridAlignment = useGridAlignment(gridCalibrationOpen && workspaceMode === "prep" && !playerPreview.open && hasPermission("scene.update")
     ? selectedScene : undefined);
   const canonicalPrepSceneId = workspaceMode === "prep"
@@ -1499,7 +1501,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     tokens: selectedSceneTokens, concealedRollIds, onApplied: applyTypedDamageResult, onEndConcentration: endConcentration
   });
   const macroDesk = useDiceMacros({
-    enabled: snapshotReady && !blankCanvasDemoOpen && !playerPreview.open,
+    enabled: liveTable,
     campaignId, userId: currentUserId, snapshot, selectedActorId: selectedActor?.id, diceFormula, diceVisibility,
     outbox, workspaceRequestIsCurrent, beginAppendMutation, completeAppendMutation, runWorkspaceBoundAction,
     setStatus, setRollStatusAfterDiceReveal,
@@ -3864,6 +3866,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                   if (workspaceIdentityIsCurrent(request)) applySceneToSnapshot(result);
                 } : undefined}
                 templateBrush={templateBrush}
+                deviceSeat={deviceSeat}
                 visionStore={visionStore} scene={selectedScene} zoom={battleMapZoom} backgroundAsset={selectedMapAsset} selectedAssetId={selectedBoardAssetId} assets={snapshot.assets} tokens={snapshot.tokens} actors={snapshot.actors} boardCurrentUserId={currentUserId} canSeeAllVitals={hasPermission("combat.manage")} currentTurnTokenIds={currentTurnTokenIds} nextTurnTokenIds={nextTurnTokenIds} vision={snapshot.vision} selectedTokenId={selectedTokenId} selectedTokenIds={selectedTokenIds} activeTokenLayer={activeTokenLayer} fogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} annotationTool={annotationTool} calibration={gridAlignment} templateShape={templateShape} visibleAnnotationLayers={visibleAnnotationLayers} canDropToken={hasPermission("token.create")} canMoveToken={hasPermission("token.move")} canUpdateAnnotations={hasPermission("scene.update")} canResizeToken={hasPermission("token.update")} canUpdateTokenLayer={hasPermission("token.update")} onSelect={selectCanvasToken} onInspectToken={(tokenId) => { selectCanvasToken(tokenId); selectInspectorTab("actors"); }} onSelectMany={selectCanvasTokens} onSelectBackgroundAsset={selectBoardBackgroundAsset} onClearSelection={clearTokenSelection} onMoved={async () => undefined} onTokenMovePersist={persistSceneCanvasTokenMove} onTokenResizePersist={persistSceneCanvasTokenResize} onTokenResizeCommit={recordTokenResizeAction} onTokenLayerCycle={cycleTokenLayer} onTokenDrop={createTokenFromDrop} onBoardImages={boardImages.open} onFogStroke={paintFogStroke} onAnnotationCreate={createSceneAnnotation} onAnnotationMove={moveSceneAnnotation} onTogglePortal={toggleScenePortal} onSetLightAnimation={setSceneLightAnimation} selectedOverlay={selectedOverlay} onSelectOverlay={setSelectedOverlay} onZoomBy={zoomBattleMap} onTokenTarget={setTokenTarget} /> : (
                 <div className="empty-state empty-state-action">
                   {!selectedCampaign ? <>
