@@ -95,6 +95,23 @@ describe("weighted table batches", () => {
     expect(store.state.chat.filter((message) => message.rollableTableId === first.id)).toHaveLength(2);
   });
 
+  it("rechecks the private audience when the same user retries after losing the GM role", async () => {
+    const { store, create, draw } = await setup();
+    const table = await create("Watch", ["Midnight"]);
+    const secret = await create("Destination", ["Secret stair"], "gm_only");
+    const key = randomUUID();
+    const input = { visibility: "gm_only", expectedUpdatedAt: table.updatedAt, linked: [link(secret)] };
+    const [first, duplicate] = await Promise.all([draw(table, input, key), draw(table, input, key)]);
+    expect(first.statusCode).toBe(200);
+    expect(duplicate.json()).toEqual(first.json());
+    const seat = store.state.members.find((row) => row.campaignId === table.campaignId && row.userId === "usr_demo_gm")!;
+    seat.role = "player";
+    const denied = await draw(table, input, key);
+    expect(denied.statusCode).toBe(403);
+    expect(denied.body).not.toContain("Secret stair");
+    expect(store.state.chat.filter((message) => message.rollableTableId === table.id)).toHaveLength(1);
+  });
+
   it("rejects stale, ambiguous, oversized or cross-campaign batches with no partial draw", async () => {
     const { create, store, draw } = await setup();
     const first = await create("Stone", ["Agate", "Jade", "Jade"]);
