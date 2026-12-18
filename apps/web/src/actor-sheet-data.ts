@@ -245,7 +245,7 @@ export function rollFormulaModifier(formula: string): number | undefined {
   return terms.reduce((sum, term) => sum + Number(term), 0);
 }
 
-const passiveSkillIds = [
+export const passiveSkillIds = [
   { skillRollId: "skill-perception", id: "passive-perception", label: "Passive Perception" },
   { skillRollId: "skill-insight", id: "passive-insight", label: "Passive Insight" },
   { skillRollId: "skill-investigation", id: "passive-investigation", label: "Passive Investigation" }

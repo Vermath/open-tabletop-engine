@@ -1,3 +1,4 @@
+import { dnd5eAbilities } from "@open-tabletop/api-contracts/domain-types";
 import { ActionMapTarget, type ActionMapPick } from "./action-map-target.js";
 import { browserUuid } from "./browser-uuid.js";
 import type { Actor, Combat, DeclarativeActorSheet as DeclarativeSheet, Item, MapAsset, Scene, Token, TokenLayer } from "@open-tabletop/core";
@@ -27,7 +28,7 @@ import { TacticalMapAids, coverLevelLabel, sceneCoverOverrideBetween } from "./t
 import { CalculationExplanationPanel } from "./calculation-explanation-panel.js";
 import { LazyDndInventoryCommercePanel } from "./deferred-panels.js";
 import { TabButton, tokenLayer, tokenLayerLabel, tokenLayers } from "./scene-canvas.js";
-import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConcentrationLabel, actorConditionLabels, actorCoreStatistics, actorRageStatus, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, actorSheetItems, formatActorConditions, isPointInsidePoints, itemDisplayLabel, parseActorConditions, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type ActorCoreStatistics, type ActorSheetQuickRoll, type RulesCompendiumEntry } from "./actor-sheet-data.js";
+import { actorActionDiceFormula, actorActionOptions, actorActionSupportsEffect, actorArmorClass, actorCombatStateLabels, actorConcentrationLabel, actorConditionLabels, actorCoreStatistics, actorRageStatus, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSaveFormula, actorSheetItems, formatActorConditions, isPointInsidePoints, itemDisplayLabel, parseActorConditions, passiveSkillIds, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorActionOption, type ActorCoreStatistics, type ActorSheetQuickRoll, type RulesCompendiumEntry } from "./actor-sheet-data.js";
 import { formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { TokenSightEditor } from "./token-sight-editor.js";
 import type { TokenVisionPatch } from "./token-sight.js";
@@ -91,6 +92,24 @@ function initialActorSheetPanelPosition() {
     x: clampFloatingPanel(window.innerWidth - floatingPanelInspectorAllowance() - width - 24, window.innerWidth - 48),
     y: clampFloatingPanel(64, window.innerHeight - 48)
   };
+}
+
+/** Keep later controls in place without inventing scores or enabling stale rolls. */
+function PendingDndStatistics() {
+  return (
+    <div className="actor-core-statistics actor-statistics-pending" role="status">
+      <div className="actor-sheet-subheading">Loading core statistics...</div>
+      <div aria-hidden="true">
+        {["initiative", ...dnd5eAbilities].map((name) => (
+          <div className="metric-row" key={name}><span>{titleCaseLabel(name)}</span><span className="pending-roll" /></div>
+        ))}
+        {passiveSkillIds.map(({ id, label }) => (
+          <div className="metric-row" key={id}><span>{label}</span><span>…</span></div>
+        ))}
+        <div className="metric-row">Skill checks</div>
+      </div>
+    </div>
+  );
 }
 
 export function CoreStatisticsSection(props: { stats: ActorCoreStatistics; canRoll: boolean; onRoll(rollId: string): void }) {
@@ -1034,6 +1053,11 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { setA
     );
   };
   const sheetActor = props.actor;
+  const statisticRows = coreStatistics?.actorId === sheetActor.id
+    ? <CoreStatisticsSection stats={coreStatistics.stats} canRoll={props.canUseAction} onRoll={rollStatistic} />
+    : sheetError ? null
+    : sheetActor.systemId === "dnd-5e-srd" ? <PendingDndStatistics />
+    : <div className="empty-state compact" role="status">Loading core statistics...</div>;
   return (
     <div className="panel-stack actor-sidebar-summary">
       <header className={`panel-hero actor-hero actor-identity actor-tone-${sheetTone}`}>
@@ -1101,13 +1125,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { setA
           <div className="actor-sheet-body">
             <section className="actor-sheet-section" aria-label="Full sheet stats">
               <HpBar current={hp?.current} max={hp?.max} canEdit={props.canUpdateActor} damageRequiresReview={damageRequiresReview} onAdjust={(delta) => props.adjustActorHp(props.actor!, delta)} onReviewDamage={openReviewedDamage} />
-              {coreStatistics?.actorId === sheetActor.id && (
-                <CoreStatisticsSection
-                  stats={coreStatistics.stats}
-                  canRoll={props.canUseAction}
-                  onRoll={rollStatistic}
-                />
-              )}
+              {statisticRows}
               {(conditions.length > 0 || resources.length > 0 || combatState.length > 0 || Boolean(rage) || Boolean(concentration)) && (
                 <div className="actor-vitals-row">
                   {resources.map((resource) => (
@@ -1212,15 +1230,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { setA
       {standardSheet && <div id={sheetPanelId} role="tabpanel" aria-labelledby={sheetPanelId + "-" + sheetView} className="actor-sheet-content">
         {sheetView === "stats" && (
           <section className="operator-section" aria-label="Actor stats sheet">
-            {coreStatisticsLoading && !coreStatistics && <div className="empty-state compact">Loading core statistics...</div>}
             {sheetError && <div className="admin-status" role="alert">{sheetError} <button className="ghost-button small" type="button" onClick={() => setSheetRefresh((value) => value + 1)}>Retry sheet</button></div>}
-            {coreStatistics?.actorId === props.actor.id && (
-              <CoreStatisticsSection
-                stats={coreStatistics.stats}
-                canRoll={props.canUseAction}
-                onRoll={rollStatistic}
-              />
-            )}
+            {statisticRows}
             {!demoActor && !adversary && <CharacterExportControl key={`export:${actorSheetScope}`} actor={props.actor} userId={props.currentUserId} members={props.members} />}
             {!demoActor && !adversary && coreStatistics?.actorId === props.actor.id && props.actor.ownerUserId === props.currentUserId
               && viewer?.active && viewer.campaignId === props.campaignId && (

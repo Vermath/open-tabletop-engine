@@ -204,7 +204,20 @@
 .actor-catalog-actions .ghost-button:first-child { margin-right: auto; }
 .actor-catalog-actions label { width: 54px; }
 .actor-compendium .compendium-entry .actor-catalog-cost { text-align: end; }
-.actor-core-statistics { display: grid; min-width: 0; container-type: inline-size; }
+.actor-core-statistics { display: grid; min-width: 0; container-type: inline-size; --roll-height: 34px; }
+.actor-statistics-pending { color: var(--muted); }
+.actor-statistics-pending .pending-roll {
+  display: grid;
+  align-items: center;
+  width: 36%;
+  min-height: var(--roll-height);
+}
+.actor-statistics-pending .pending-roll::after {
+  content: "";
+  height: .65em;
+  border-radius: var(--radius-s);
+  background: var(--line);
+}
 .actor-core-statistics .actor-sheet-subheading { margin-bottom: 5px; }
 .actor-core-statistics .actor-sheet-subheading strong { color: var(--paper); }
 .actor-core-statistics .metric-row {
@@ -241,7 +254,7 @@
   gap: 5px;
 }
 .actor-core-statistics .metric-row .ghost-button {
-  min-height: 34px;
+  min-height: var(--roll-height);
   min-width: 0;
   padding: 4px 8px;
   gap: 5px;
@@ -276,11 +289,11 @@
 
 @media (max-width: 600px), (pointer: coarse) {
   .actor-sidebar-summary { padding: 12px; }
+  .actor-core-statistics { --roll-height: 44px; }
   .actor-sidebar-summary .actor-identity { gap: 6px; }
   .actor-identity .icon-button.workspace-link { width: 44px; height: 44px; }
   .actor-identity .actor-sheet-open,
   .actor-sidebar-summary > .tabs .tab,
-  .actor-core-statistics .metric-row .ghost-button,
   .actor-core-statistics .actor-rules-trace-disclosure > summary,
   .actor-compendium :is(button, input, select),
   .hp-step { min-height: 44px; }
