@@ -26,6 +26,8 @@ import {
 } from "./campaign-record-access.js";
 import { registerCampaignWorldRoutes } from "./campaign-world-routes.js";
 import { isRecord, optionalJsonObjectBody, normalizeNonEmptyString, normalizeBoundedText, normalizedStringIds, opaqueHeaderText } from "./route-input.js";
+import { stableJson, hashStableJson } from "./stable-json.js";
+import { matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
 import { badRequest, unauthorized, forbidden, notFound, conflict } from "./route-errors.js";
 import { requireExpectedRevision, staleWriteConflict, advanceCampaignAggregateRevision } from "./resource-revision.js";
 import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
@@ -21137,12 +21139,16 @@ function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): Ide
     // Anonymous mutation responses include bootstrap, login, registration, invite,
     // password-reset, and OIDC credentials. They are deliberately never replayed.
     if (!identity) return;
-    const context: IdempotencyContext = { key, method: request.method.toUpperCase(), path: request.url, userId: identity.userId, requestHash: hashStableJson(scimIdempotencyRequestRepresentation(routePath, request.body ?? null, request.headers)), authorizationHash: identity.authorizationHash };
+    const body = scimIdempotencyRequestRepresentation(routePath, request.body ?? null, request.headers);
+    const context: IdempotencyContext = {
+      key, method: request.method.toUpperCase(), path: request.url, userId: identity.userId,
+      requestHash: requestBodyHash(body), authorizationHash: identity.authorizationHash,
+    };
     const reservationKey = flightKey(context);
     while (true) {
       const existing = store.state.idempotencyRecords.find((record) => record.key === context.key && record.method === context.method && record.userId === context.userId);
       if (existing) {
-        if (existing.path !== context.path || existing.requestHash !== context.requestHash) return conflict(reply, "Idempotency-Key was already used for a different request");
+        if (existing.path !== context.path || !matchesStoredBody(existing.requestHash, context.requestHash, body)) return conflict(reply, "Idempotency-Key was already used for a different request");
         if (replayRecord(request, reply, existing)) return reply;
       }
       const activeFlight = inFlight.get(reservationKey);
@@ -21344,26 +21350,6 @@ function activeOrganizationIdForUser(store: StateStore, userId: string, requeste
     .filter((member) => member.userId === userId)
     .map((member) => store.state.campaigns.find((campaign) => campaign.id === member.campaignId)?.organizationId)
     .find((organizationId): organizationId is string => Boolean(organizationId));
-}
-
-function hashStableJson(value: unknown): string {
-  return createHash("sha256").update(stableJson(value)).digest("hex");
-}
-
-function stableJson(value: unknown): string {
-  return stableJsonValue(value) ?? "null";
-}
-
-function stableJsonValue(value: unknown): string | undefined {
-  if (Array.isArray(value)) return `[${value.map((entry) => stableJsonValue(entry) ?? "null").join(",")}]`;
-  if (isRecord(value)) {
-    const entries = Object.keys(value)
-      .sort()
-      .map((key) => [key, stableJsonValue(value[key])] as const)
-      .filter((entry): entry is readonly [string, string] => entry[1] !== undefined);
-    return `{${entries.map(([key, serialized]) => `${JSON.stringify(key)}:${serialized}`).join(",")}}`;
-  }
-  return JSON.stringify(value);
 }
 
 function permissionsForUser(store: StateStore, userId: string, campaignId: string): PermissionName[] {

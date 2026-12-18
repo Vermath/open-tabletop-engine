@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "./fixtures/legacy-build-app.js";
 import type { AssetStorage } from "./asset-storage.js";
 import { MemoryStateStore } from "./store.js";
+import { hashStableJson } from "./stable-json.js";
 
 class MemoryAssetStorage implements AssetStorage {
   readonly provider = "local" as const;
@@ -90,6 +91,33 @@ describe("asset thumbnail, compression, and deduplication API", () => {
       await app.close();
     }
   }, 60_000);
+
+  it("replays identical uploads before and after a host upgrade and rejects changed bytes", async () => {
+    const storage = new MemoryAssetStorage();
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store, assetStorage: storage });
+    const key = "asset-retry";
+    const upload = (payload: Buffer) => app.inject({
+      method: "POST", url: "/api/v1/campaigns/camp_demo/assets/upload",
+      headers: { ...headers, "idempotency-key": key }, payload,
+    });
+    const source = await sharp({ create: { width: 32, height: 40, channels: 3, background: "#234" } }).png().toBuffer();
+    try {
+      const first = await upload(source);
+      expect(first.statusCode).toBe(200);
+      const record = () => store.state.idempotencyRecords.find((item) => item.key === key)!;
+      expect(record().requestHash).toMatch(/^bytes:sha256:/);
+      const originalWrites = storage.putCalls;
+      for (const legacy of [false, true]) {
+        if (legacy) record().requestHash = hashStableJson(source);
+        expect((await upload(source)).json()).toEqual(first.json());
+        expect((await upload(source.subarray(1))).statusCode).toBe(409);
+        expect(storage.putCalls).toBe(originalWrites);
+      }
+    } finally {
+      await app.close();
+    }
+  });
 
   it("falls back to the authoritative original when a rebuildable rendition is missing", async () => {
     const source = await sharp({ create: { width: 640, height: 360, channels: 3, background: "#224466" } }).png().toBuffer();

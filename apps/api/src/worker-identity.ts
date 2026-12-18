@@ -1,3 +1,4 @@
+import { stableJson } from "./stable-json.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { JobType, WorkerJobRecord } from "@open-tabletop/core";
 
@@ -463,26 +464,6 @@ function compactRecord(
   );
 }
 
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => (item === undefined || typeof item === "function" || typeof item === "symbol" ? "null" : stableJson(item))).join(",")}]`;
-  }
-  if (isRecord(value)) {
-    return `{${Object.keys(value)
-      // Match JSON transport semantics: object properties whose values cannot
-      // be represented in JSON are omitted before Fastify receives the body.
-      .filter(
-        (key) =>
-          value[key] !== undefined &&
-          typeof value[key] !== "function" &&
-          typeof value[key] !== "symbol",
-      )
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
