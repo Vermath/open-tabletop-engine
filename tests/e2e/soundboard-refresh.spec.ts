@@ -25,21 +25,34 @@ test("a soundboard save survives a token move during its refresh without adding 
     });
     await expect(created).toBeOK();
     const token = await created.json() as Token;
-    await page.goto(campaign.live);
-    await expectCurrentCampaign(page, name);
-    await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
-    const piece = page.locator(`button[data-token-id="${token.id}"]`);
-    await expect(piece).toBeVisible();
-    const position = () => piece.evaluate(element => (element as HTMLElement).style.left);
-    const original = await position();
-
     const track = "Evening bells";
     const panel = page.getByRole("complementary", { name: "Soundboard" });
-    await page.getByRole("button", { name: "Soundboard", exact: true }).click();
-    await panel.getByRole("button", { name: "Tracks", exact: true }).click();
-    await panel.getByText("Link an audio file", { exact: true }).click();
+    const piece = page.locator(`button[data-token-id="${token.id}"]`);
+    const stored = () => page.evaluate(id => Object.entries(localStorage)
+      .find(([key]) => key.includes("otte:draft:audio-track:v1:" + encodeURIComponent(id) + ":"))?.[1], campaign.id);
+    const openTracks = async () => {
+      await expectCurrentCampaign(page, name);
+      await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+      await expect(piece).toBeVisible();
+      await page.getByRole("button", { name: "Soundboard", exact: true }).click();
+      await panel.getByRole("button", { name: "Tracks", exact: true }).click();
+      await panel.getByText("Link an audio file", { exact: true }).click();
+    };
+    await page.goto(campaign.live);
+    await openTracks();
     await panel.getByLabel("Track name").fill(track);
+    await panel.getByLabel("Track kind").selectOption("music");
+    await panel.getByLabel("Track URL").fill("/audio/unsent-link.wav");
+    expect(JSON.parse((await stored())!).value).toEqual({ name: track, kind: "music" });
+    await page.reload();
+    await openTracks();
+    await expect(panel.getByLabel("Track name")).toHaveValue(track);
+    await expect(panel.getByLabel("Track kind")).toHaveValue("music");
+    await expect(panel.getByLabel("Track URL")).toHaveValue("");
+    await expect(panel.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
     await panel.getByLabel("Track URL").fill("/audio/evening-bells.wav");
+    const position = () => piece.evaluate(element => (element as HTMLElement).style.left);
+    const original = await position();
 
     // Let the real write trigger its realtime read before the sender receives
     // the acknowledgement. Both snapshots must contain the old token position.
@@ -76,6 +89,9 @@ test("a soundboard save survives a token move during its refresh without adding 
 
     await expect(panel.getByRole("button", { name: "Play " + track, exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(panel.getByLabel("Track name")).toHaveValue("");
+    await expect(panel.getByLabel("Track kind")).toHaveValue("ambient");
+    await expect(panel.getByLabel("Track URL")).toHaveValue("");
+    expect(await stored()).toBeUndefined();
     expect(await position()).not.toBe(original);
     expect(writes).toBe(1);
   } finally {

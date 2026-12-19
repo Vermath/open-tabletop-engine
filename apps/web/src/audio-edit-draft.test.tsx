@@ -6,6 +6,7 @@ import type { CampaignMemberInfo } from "./api.js";
 import AudioCueDesk from "./audio-cue-desk.js";
 import { cueFromPlayback, deskKey, rememberAudio, type Playlist, type TableCue } from "./audio-cues.js";
 import { cueInput, originalChanged, playlistInput, saveAudioDesk, useAudioEdit, validAudioEdit, type AudioEdit } from "./audio-edit-draft.js";
+import { createTrackDraft } from "./audio-soundboard.js";
 import { writeLocalDraft } from "./local-draft-storage.js";
 import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "./table-seat.js";
 
@@ -53,6 +54,57 @@ function render(deviceSeat = seat) {
   </AudioCueDesk>);
 }
 afterEach(() => vi.unstubAllGlobals());
+
+describe("track drafts", () => {
+  const trackKey = localDraftKeyForSeat("audio-track", seat)!;
+  const track = { name: "Evening bells", kind: "music" } as const;
+  const blank = { name: "", kind: "ambient" } as const;
+
+  it("remembers only the editable seat's name and kind, including a kind selected first", () => {
+    const items = browser();
+    const editor = createTrackDraft(seat);
+    editor.setValue({ name: "", kind: "music" });
+    expect(createTrackDraft(seat).snapshot().value).toEqual({ name: "", kind: "music" });
+    const withSource = { ...track, url: song.url, file: new File(["audio"], "private.mp3") };
+    editor.setValue(withSource);
+    expect(JSON.parse(items.get(trackKey)!).value).toEqual(track);
+    expect(createTrackDraft(seat).snapshot()).toMatchObject({ status: "restored", value: track });
+    const others: Array<CampaignMemberInfo | undefined> = [
+      undefined, { ...seat, id: "replacement" }, { ...seat, role: "player" }, { ...seat, active: false }, { ...seat, permissions: [] }
+    ];
+    for (const other of others) expect(createTrackDraft(other).snapshot().value).toEqual(blank);
+    editor.setValue(blank);
+    expect(items.has(trackKey)).toBe(false);
+  });
+
+  it("rejects stored source fields and preserves the last safe title when a link is pasted into the wrong box", () => {
+    const items = browser();
+    const editor = createTrackDraft(seat);
+    editor.setValue(track);
+    const safe = items.get(trackKey);
+    editor.setValue({ ...track, name: song.url });
+    expect(editor.snapshot().status).toBe("failed");
+    expect(items.get(trackKey)).toBe(safe);
+    writeLocalDraft(trackKey, { ...track, url: song.url });
+    expect(createTrackDraft(seat).snapshot()).toMatchObject({ status: "conflict", value: blank });
+  });
+
+  it("checks for another tab before adding and leaves a later draft intact after success", () => {
+    const items = browser();
+    writeLocalDraft(trackKey, track);
+    const first = createTrackDraft(seat);
+    const second = createTrackDraft(seat);
+    const submitted = first.snapshot();
+    expect(first.review(submitted)).toBe(true);
+    const newer = { ...track, name: "Dawn chorus" };
+    writeLocalDraft(trackKey, newer);
+    expect(second.review(second.snapshot())).toBe(false);
+    expect(second.discard(blank, second.snapshot())).toBe(false);
+    expect(first.reset(blank, submitted)).toBe(false);
+    expect(first.snapshot().value).toEqual(blank);
+    expect(JSON.parse(items.get(trackKey)!).value).toEqual(newer);
+  });
+});
 
 describe("private sound edits", () => {
   it("keeps incomplete edits while refusing invalid IDs, embedded addresses and playback settings", () => {

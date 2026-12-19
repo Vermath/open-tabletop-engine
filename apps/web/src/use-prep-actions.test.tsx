@@ -237,6 +237,22 @@ describe("soundboard actions", () => {
     expect(setStatus).not.toHaveBeenCalled();
   });
 
+  it.each(["link", "upload"])("acknowledges a saved %s even if refreshing the track list fails", async source => {
+    vi.stubGlobal("window", { crypto: globalThis.crypto });
+    const { controls, refresh, setStatus } = prepWorkspace();
+    const asset = createBlankCanvasDemoAsset({ id: "music", name: "Theme", url: "/theme.mp3", mimeType: "audio/mpeg", sizeBytes: 4 });
+    vi.spyOn(api, "apiUploadAsset").mockResolvedValue({ asset });
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ id: "theme" });
+    refresh.mockRejectedValueOnce(new Error("Read failed"));
+    const options = { name: "Theme", kind: "music", loop: true } as const;
+    const result = source === "link"
+      ? await controls.onCreateTrack({ ...options, url: asset.url })
+      : await controls.onUploadTrack(new File(["song"], "theme.mp3"), options);
+    expect(result).toBe("refresh-needed");
+    expect(post).toHaveBeenCalledOnce();
+    expect(setStatus).toHaveBeenCalledWith(expect.stringContaining("Theme"));
+  });
+
   it("toggles against the current revision even when playback changed remotely", async () => {
     const { campaignId, snapshotRef, controls, refresh } = prepWorkspace();
     const track: AudioTrack = {
@@ -259,7 +275,7 @@ describe("soundboard actions", () => {
     const post = vi.spyOn(api, "apiPost").mockResolvedValue({});
     const pending = controls.onUploadTrack(new File(["song"], "theme.mp3", { type: "audio/mpeg" }), { kind: "ambient", loop: true });
     realtimeSelectionRef.current.userId = "guest";
-    await pending;
+    await expect(pending).resolves.toBeUndefined();
     expect(upload).toHaveBeenCalledOnce();
     expect(post).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();

@@ -8,7 +8,8 @@ import { describeMix, mapLayerUrl, useAudibleMap } from "./map-audio.js";
 import { DeferredPanel } from "./deferred-panels.js";
 import { clampFloatingPanel, useMovablePanel } from "./movable-panel.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
-import { devicePreferenceKeyForSeat } from "./table-seat.js";
+import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "./table-seat.js";
+import { createDeviceDraft, keepSavedDraft, useDraftEditor } from "./use-device-draft.js";
 import { audioTrackNameFromFile, type Playback } from "./audio-workspace.js";
 import type { useSoundboard } from "./use-soundboard.js";
 import "./audio-soundboard.css";
@@ -81,23 +82,46 @@ function ListeningControls(props: Panel & { busy: boolean; stopAll(): void }) {
   </>;
 }
 
+type TrackDraft = Pick<AudioTrack, "name" | "kind">;
+const emptyTrack: TrackDraft = { name: "", kind: "ambient" };
+
+export function createTrackDraft(seat: Controls["deskSeat"]) {
+  const key = seat?.permissions.includes("scene.update") ? localDraftKeyForSeat("audio-track", seat) : undefined;
+  function valid(value: unknown): value is TrackDraft {
+    const draft = value as Partial<TrackDraft> | null;
+    return typeof draft?.name === "string" && draft.name.length <= 120 && !/\b(?:https?|file|blob|data):|^\s*\//i.test(draft.name) &&
+      (draft.kind === "ambient" || draft.kind === "music" || draft.kind === "sfx") && Object.keys(draft).length === 2;
+  }
+  return createDeviceDraft(key, emptyTrack, valid, ({ name, kind }) => {
+    if (!name && kind === "ambient") return undefined;
+    return valid({ name, kind }) ? { name, kind } : keepSavedDraft;
+  });
+}
+
 function TrackLibrary(props: Controls & { busy: boolean; run(label: string, task: () => Promise<void>): void; play(command: AudioCueCommand): void }) {
-  const [name, setName] = useState("");
+  // The enclosing cue desk remounts for each editable seat. Sources never enter a draft.
+  const [editor] = useState(() => createTrackDraft(props.deskSeat));
+  const [{ name, kind }, setDraft, device] = useDraftEditor(editor);
+  const reviewed = editor.snapshot();
+  const conflict = device.status === "conflict";
+  const cleanup = reviewed.blockedRemoval?.action === "cleanup";
+  const [refreshNeeded, setRefreshNeeded] = useState(false);
   const [url, setUrl] = useState("");
-  const [kind, setKind] = useState<AudioTrack["kind"]>("ambient");
   const [deleting, setDeleting] = useState<string>();
   const tracks = props.tracks.filter((track) => !tableSoundFromUrl(track.url));
 
-  const submit = async () => {
-    if (!name.trim() || !url.trim()) return;
-    await props.onCreateTrack({ name: name.trim(), url: url.trim(), kind, loop: kind !== "sfx" });
-    setName("");
-    setUrl("");
-  };
-  const upload = async (file: File) => {
-    await props.onUploadTrack(file, { name: name.trim() || audioTrackNameFromFile(file), kind, loop: kind !== "sfx" });
-    setName("");
-    setUrl("");
+  const submit = async (file?: File) => {
+    if (props.busy || (!file && (!name.trim() || !url.trim())) || !editor.review(reviewed)) return;
+    const options = { kind, loop: kind !== "sfx" };
+    const saved = file
+      ? await props.onUploadTrack(file, { ...options, name: name.trim() || audioTrackNameFromFile(file) })
+      : await props.onCreateTrack({ ...options, name: name.trim(), url: url.trim() });
+    if (!saved) return;
+    setRefreshNeeded(saved === "refresh-needed");
+    if (editor.snapshot() !== reviewed) return;
+    // Keep the kind handy for a batch of uploads, only until the panel closes.
+    device.reset(file ? { name: "", kind } : emptyTrack);
+    setUrl(current => current === url ? "" : current);
   };
 
   return <div className="audio-track-library">
@@ -126,25 +150,35 @@ function TrackLibrary(props: Controls & { busy: boolean; run(label: string, task
     </ul>
     <form className="audio-soundboard-add" onSubmit={(event) => { event.preventDefault(); props.run("Add audio track", submit); }}>
       <div className="audio-soundboard-add-row">
-        <input value={name} disabled={props.busy} maxLength={120} placeholder="Track name" aria-label="Track name" onChange={(event) => setName(event.target.value)} />
-        <select value={kind} disabled={props.busy} aria-label="Track kind" onChange={(event) => setKind(event.target.value as AudioTrack["kind"])}>
+        <input value={name} disabled={props.busy} maxLength={120} placeholder="Track name" aria-label="Track name" onChange={(event) => setDraft({ name: event.target.value, kind })} />
+        <select value={kind} disabled={props.busy} aria-label="Track kind" onChange={(event) => setDraft({ name, kind: event.target.value as AudioTrack["kind"] })}>
           <option value="ambient">Ambience</option><option value="music">Music</option><option value="sfx">Effect</option>
         </select>
       </div>
+      {refreshNeeded && <small role="alert">Track added. Reload the table to refresh the list before adding another.</small>}
+      {conflict ? <small role="alert">The draft changed elsewhere. Copy your edits and reopen Soundboard to review the device copy.</small> :
+        <>{device.status === "saved" || device.status === "restored"
+          ? <small role="status">{device.restored ? "Name and kind restored. Choose a file or enter a link." : "Only the name and kind are saved on this device."}</small>
+          : device.notice}
+        {(name || url || kind !== "ambient" || cleanup) && <button className="ghost-button small" type="button" disabled={props.busy}
+          onClick={() => {
+            if (cleanup) device.reset(emptyTrack);
+            else if (device.discard(emptyTrack)) setUrl("");
+          }}>{cleanup ? "Retry clearing draft" : "Clear track draft"}</button>}</>}
       <label className="audio-upload-control">
         <span><Upload size={14} /> Upload audio</span>
-        <input type="file" accept="audio/*" aria-label="Upload audio file" disabled={props.busy} onChange={(event) => {
+        <input type="file" accept="audio/*" aria-label="Upload audio file" disabled={props.busy || conflict} onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
-          if (file) props.run("Upload " + file.name, () => upload(file));
+          if (file) props.run("Upload " + file.name, () => submit(file));
         }} />
       </label>
       <small>Listeners can see the name and source of a playing track.</small>
       <details className="audio-links">
         <summary>Link an audio file</summary>
         <p>Each device must allow linked sites before playing external audio. Use links without private tokens.</p>
-        <div><input value={url} disabled={props.busy} placeholder="https://… or /audio/…" aria-label="Track URL" onChange={(event) => setUrl(event.target.value)} />
-          <button className="primary-button" type="submit" disabled={props.busy || !name.trim() || !url.trim()}><Plus size={15} /> Add</button>
+        <div><input value={url} autoComplete="off" disabled={props.busy} placeholder="https://… or /audio/…" aria-label="Track URL" onChange={(event) => setUrl(event.target.value)} />
+          <button className="primary-button" type="submit" disabled={props.busy || conflict || !name.trim() || !url.trim()}><Plus size={15} /> Add</button>
         </div>
       </details>
     </form>

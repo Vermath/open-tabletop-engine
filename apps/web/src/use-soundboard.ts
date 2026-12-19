@@ -11,6 +11,8 @@ import type { AppendMutationAttempt } from "./append-mutation-idempotency.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
+type TrackSave = "added" | "refresh-needed";
+
 interface SoundboardOptions extends SceneFollowState {
   campaignId: string;
   seat: AudioSeat;
@@ -105,20 +107,33 @@ export function useSoundboard(options: SoundboardOptions) {
     }
   }
 
+  // An acknowledged add is complete even if the subsequent read fails.
+  async function afterTrackAdded(message: string): Promise<TrackSave> {
+    setStatus(message);
+    try {
+      await refreshAudio(campaignId);
+      return "added";
+    } catch {
+      return "refresh-needed";
+    }
+  }
+
   async function createAudioTrack(input: { name: string; url: string; kind: AudioTrack["kind"]; loop: boolean }) {
+    let saved: TrackSave | undefined;
     const attemptScope = "audio-track:url";
     const attempt = beginAppendMutation(attemptScope, { campaignId, ...input });
     await runWorkspaceBoundAction(
       (request) => apiPost<AudioTrack>(`/api/v1/campaigns/${request.campaignId}/audio`, input, { signal: request.controller.signal, idempotencyKey: attempt.idempotencyKey }),
-      async (_track, request) => {
+      async () => {
         completeAppendMutation(attemptScope, attempt);
-        setStatus(`Added ${input.name} to the soundboard`);
-        await refreshAudio(request.campaignId);
+        saved = await afterTrackAdded(`Added ${input.name} to the soundboard`);
       }
     );
+    return saved;
   }
 
   async function uploadAudioTrack(file: File, input: { name?: string; kind: AudioTrack["kind"]; loop: boolean }) {
+    let saved: TrackSave | undefined;
     const name = input.name?.trim() || audioTrackNameFromFile(file);
     const uploadScope = "asset-audio";
     const uploadAttempt = beginAppendMutation(uploadScope, { campaignId, name: file.name, size: file.size, type: file.type, lastModified: file.lastModified, kind: input.kind });
@@ -142,13 +157,13 @@ export function useSoundboard(options: SoundboardOptions) {
         trackAttempt = beginAppendMutation(trackScope, { campaignId: request.campaignId, ...payload });
         return apiPost<AudioTrack>(`/api/v1/campaigns/${request.campaignId}/audio`, payload, { signal: request.controller.signal, idempotencyKey: trackAttempt.idempotencyKey });
       },
-      async (_track, request) => {
+      async () => {
         completeAppendMutation(uploadScope, uploadAttempt);
         if (trackAttempt) completeAppendMutation(trackScope, trackAttempt);
-        setStatus(`Uploaded ${name} to the soundboard`);
-        await refreshAudio(request.campaignId);
+        saved = await afterTrackAdded(`Uploaded ${name} to the soundboard`);
       }
     );
+    return saved;
   }
 
   async function toggleAudioTrack(track: AudioTrack) {

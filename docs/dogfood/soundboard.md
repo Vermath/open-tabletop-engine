@@ -49,7 +49,9 @@ The campaign backup includes the prepared mixes. A world or scene export brings 
 
 Choose **Tracks**, select the kind and upload an audio file you have permission to share. Enter a name first to replace the filename. Play a single track to change its layer without clearing the others. The effect button triggers a new one-shot each time.
 
-Unsubmitted track names and URLs stay in the open panel. Uploading a file or choosing **Add** under **Link an audio file** saves a track to the campaign database. Adding a link leaves the audio file on its original host.
+Soundboard saves the unsent track name and kind on this device for your current campaign seat. Reopen **Tracks** to resume or choose **Clear track draft** to start over. Choose a file or enter the link again after reopening. Neither goes into the draft.
+
+Uploading a file or choosing **Add** under **Link an audio file** saves a track to the campaign database and clears the draft. Adding a link leaves the audio file on its original host. If the track was added but the list didn’t refresh, reload the table before adding another.
 
 Under **Playlists**, choose **New playlist**, give the list a name and add tracks in order. Use the arrows to reorder them. Save, then choose **Play next** when the action calls for a change. Each step replaces its own layer, so a new song can leave the rain running. The next position advances after a successful command and wraps at the end. Playback never advances automatically. Editing the order starts the list again.
 
