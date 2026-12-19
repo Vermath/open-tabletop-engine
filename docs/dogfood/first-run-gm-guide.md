@@ -49,6 +49,8 @@ The **First-session steps** card under **Manage → Campaign** links to characte
 5. Open **Actors → Place actors**, then click the character to place a token on the selected scene, or drag the character to a specific map position. Select the token and check its **Owners** in the token controls. Make sure the intended player can see it and it is unlocked for movement.
 6. In **Manage → Scenes**, save any scene edits and choose **Activate** for the opening scene. Selecting a different prep scene is separate from activating the scene for players.
 
+A player sees the next map with its own fog, even if they can still read the previous scene. Unrevealed areas of manual fog appear black to players. Fog covers the board on screen. The browser still loads the map image, so keep GM-only labels, solutions and secrets off that image.
+
 You can add encounters and handouts later. For the first check, one scene, one player character, and one controllable token are enough.
 
 ## Play and confirm the shared table

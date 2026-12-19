@@ -120,7 +120,14 @@ describe("static board layers", () => {
     expect(markup).toContain('class="structure-handle light-handle selected"');
   });
 
-  it("dims everything outside revealed areas and outlines revealed and hidden fog", () => {
+  it("covers the board on the first frame when manual fog has no reveals", () => {
+    const markup = renderToStaticMarkup(<BoardVisionMaskLayer width={600} height={400} maskId="sealed" revealed={[]} hidden={[]} />);
+    // The board styles the direct mask rectangle independently of nested reveal fades.
+    expect(markup).toContain('<mask id="sealed"><rect width="600" height="400" fill="white"></rect></mask></defs><rect class="vision-dim" width="600" height="400" mask="url(#sealed)"></rect></svg>');
+    expect(markup).not.toContain("fog-shade-transition");
+  });
+
+  it("cuts out revealed areas, restores hidden fog and outlines both", () => {
     const markup = renderToStaticMarkup(<BoardVisionMaskLayer width={1200} height={800} maskId="vision-mask-scene" revealed={[polygon("r", { source: "token", lightLevel: "bright" })]} hidden={[polygon("h", { source: "fog" })]} />);
     expect(markup).toContain('<mask id="vision-mask-scene"><rect width="1200" height="800" fill="white"></rect><polygon points="0,0 10.5,0 10.5,20" fill="black"></polygon><polygon points="0,0 10.5,0 10.5,20" fill="white"></polygon></mask>');
     expect(markup).toContain('<rect class="vision-dim" width="1200" height="800" mask="url(#vision-mask-scene)"></rect>');

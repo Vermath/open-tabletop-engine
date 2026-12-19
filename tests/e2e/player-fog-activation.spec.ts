@@ -86,7 +86,10 @@ for (const delegated of [false, true]) test(
     await expect(board).toBeVisible();
     release();
     const opened = page.locator('.scene-board[data-scene-id="' + next.id + '"]');
-    await expect(opened.locator(".vision-mask-layer > .vision-dim")).toBeVisible();
+    const fog = opened.locator(".vision-mask-layer > .vision-dim");
+    await expect(fog).toBeVisible();
+    await expect(fog).toHaveCSS("fill", "rgb(0, 0, 0)");
+    await expect(fog).toHaveCSS("fill-opacity", "1");
     await expect(opened.locator("[data-token-id]")).toHaveCount(1);
     await expect(opened.locator('[data-token-id="' + inside.id + '"]')).toBeVisible();
     await expect(opened.locator('[data-token-id="' + outside.id + '"]')).toHaveCount(0);
