@@ -37,7 +37,7 @@ import { CharacterClaimPanel, submitCharacterChoice } from "./character-claim-pa
 import { compendiumPlacementActions, type PlacementAttempts } from "./compendium-placement-client.js";
 import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceScene, retrySceneSwitch } from "./workspace-states.js";
 import { boardRenderCounts } from "./board-render-counts.js";
-import { applySceneVision } from "./player-scene-visibility.js";
+import { applySceneVision, hasSceneVision, workspaceScene } from "./player-scene-visibility.js";
 import type { Actor, AiMemoryFact, AiThread, AiToolCall, Combat, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
 import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -52,7 +52,7 @@ import { useBoardImages } from "./board-image-import.js";
 import { CanvasAssetDock, useAssetPicker } from "./canvas-asset-dock.js";
 import { useTableAssets } from "./use-table-assets.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
-import { applyActiveSceneIdentity, applyAuthoritativeScene, needsPlayerSceneSnapshot } from "./active-scene-state.js";
+import { applyActiveSceneIdentity, applyAuthoritativeScene, displayableScenes, needsPlayerSceneSnapshot, selectedDisplayScene } from "./active-scene-state.js";
 import { blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoSnapshot, editBlankCanvasPin } from "./blank-canvas-demo.js";
 import { activeShortcutModal, dispatchBoardShortcut, tableShortcut } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
@@ -75,7 +75,7 @@ import { useLiveConnection } from "./use-live-connection.js";
 import { createSnapshotRequests } from "./snapshot-requests.js";
 import { boardCaptureRequestDecision, cascadeRefresh, characterTransferNotice, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
-import { loadRealtimeWorkspaceChanges } from "./realtime-workspace-load.js";
+import { loadRealtimeWorkspaceChanges, matchPlayerVision } from "./realtime-workspace-load.js";
 import { applyHistoryChange, historyChange } from "./realtime-history.js";
 import { removeRealtimeRecord, sameSnapshotValue, upsertNewestRealtimeRecord, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
 import { usePlayerPresentation } from "./presentation.js";
@@ -430,10 +430,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   const orderedScenes = useMemo(() => [...snapshot.scenes].sort(compareScenesForDisplay), [snapshot.scenes]);
   const canUpdateScenes = hasPermission("scene.update");
-  const accessibleScenes = useMemo(() => canUpdateScenes ? orderedScenes : orderedScenes.filter((scene) => scene.active || scene.occupiedLevel), [canUpdateScenes, orderedScenes]);
+  const accessibleScenes = useMemo(() => displayableScenes(orderedScenes, canUpdateScenes), [canUpdateScenes, orderedScenes]);
   const selectedScene = workspaceMode === "prep" && !sceneSwitchTarget
     ? selectedSceneForWorldFilter(accessibleScenes, sceneId, selectedWorldId)
-    : accessibleScenes.find((scene) => scene.id === sceneId) ?? accessibleScenes.find((scene) => scene.active) ?? accessibleScenes.find((scene) => scene.occupiedLevel);
+    : selectedDisplayScene(accessibleScenes, sceneId);
+  const waitingForSight = selectedScene && !canUpdateScenes && !blankCanvasDemoOpen && !hasSceneVision(snapshot, selectedScene.id, currentUserId);
   const playingVault = launch.kind === "vault" && workspaceMode === "live" && selectedScene?.id === blankCanvasDemoSceneId;
   const adventure = useVaultAdventure(playingVault ? selectedScene : undefined, snapshot);
   const sceneLibrary = useSceneLibrary({
@@ -745,6 +746,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (!workspaceRequestIsCurrent(nextCampaignId, requestUserId)) return snapshotRef.current;
     const read = snapshotRequests.start();
     const stillHere = () => workspaceRequestIsCurrent(nextCampaignId, requestUserId) && getSessionUserId() === requestUserId;
+    const targetScene = () => options.selectSceneOnLoad ? nextSceneId : realtimeSelectionRef.current.sceneId;
     const canRetry = () => stillHere() && options.selectSceneOnLoad?.() !== false;
     let next: Snapshot;
     try {
@@ -753,7 +755,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           next = await loadSnapshot(nextCampaignId, nextSceneId, restoring ? scope => {
             if (read.current() && stillHere()) setOpeningScope(scope);
           } : undefined);
-          if (options.selectSceneOnLoad) await preloadWorkspaceScene(next, nextSceneId);
+          if (read.current() && canRetry()) {
+            next = await matchPlayerVision(next, targetScene());
+            if (options.selectSceneOnLoad) await preloadWorkspaceScene(next, nextSceneId);
+          }
         } catch (error) {
           if (!stillHere()) return snapshotRef.current;
           if (read.current()) {
@@ -781,10 +786,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setSnapshot(next);
     syncSessionTransportState();
     const campaign = next.campaigns.find((item) => item.id === nextCampaignId) ?? next.campaigns[0];
-    const scene = next.scenes.find((item) => item.id === nextSceneId) ?? next.scenes.find((item) => item.active) ?? next.scenes[0];
+    const scene = workspaceScene(next, targetScene());
     const resolvedCampaignId = next.campaigns.some((item) => item.id === realtimeSelectionRef.current.campaignId) ? realtimeSelectionRef.current.campaignId : campaign?.id ?? "";
-    const requestedSceneId = options.selectSceneOnLoad ? nextSceneId : realtimeSelectionRef.current.sceneId;
-    const resolvedSceneId = next.scenes.some((item) => item.id === requestedSceneId) ? requestedSceneId : scene?.id ?? "";
+    const resolvedSceneId = scene?.id ?? "";
     if (resolvedCampaignId !== realtimeSelectionRef.current.campaignId) {
       cancelAiAgentForWorkspaceChange();
       cancelWorkspaceBoundRequestsForChange();
@@ -3736,7 +3740,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             <div className="map-play-surface">
               {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
               {canJumpToMap && inspectorVisible && <TableSkipLink targetId={inspectorTabId}>Back to inspector</TableSkipLink>}
-              {selectedScene ? <LiveSceneCanvas
+              {waitingForSight ? (
+                <div className="empty-state empty-state-action">
+                  <span role="status">Waiting for your view of the map</span>
+                  <button className="ghost-button small" type="button" onClick={() => refreshLiveTable().catch(reportError)}>Reload map</button>
+                </div>
+              ) : selectedScene ? <LiveSceneCanvas
                 actionPick={actionPick}
                 {...lampTools.props} boardOverlay={adventure?.overlay} boardFrame={adventure?.frame}
                 showGeometry={geometry.shown}
