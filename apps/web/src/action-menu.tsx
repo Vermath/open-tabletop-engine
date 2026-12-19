@@ -61,7 +61,9 @@ export function ActionMenu({ label, trigger, className = "ghost-button small", d
         onClick={() => open ? close() : setOpen(true)}>{trigger}</button>
       {open && createPortal(<div ref={panel} id={id} className="action-menu" role="menu" aria-label={label}
         onKeyDown={(event) => {
-          if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); return; }
+          // Keep the board's shortcuts from acting on a selection behind this menu.
+          event.stopPropagation();
+          if (event.key === "Escape") { event.preventDefault(); close(); return; }
           if (event.key === "Tab") { close(); return; }
           const choices = items();
           const index = choices.indexOf(document.activeElement as HTMLButtonElement);

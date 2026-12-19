@@ -155,6 +155,7 @@ import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivit
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { InitiativeStrip } from "./initiative-strip.js";
 import { InspectorResizeHandle, useInspectorWidth } from "./inspector-resize.js";
+import { useFocusAfterRender } from "./use-focus-after-render.js";
 import { withDomBoardForCapture } from "./board-canvas-layers.js";
 import { TableDisplayControls } from "./table-display-controls.js";
 import { saveForegroundTile } from "./scene-foreground-client.js";
@@ -1334,11 +1335,17 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     return () => window.removeEventListener("beforeunload", warnBeforeUnload);
   }, [campaignSetupRecoveryPending, hasUnsavedSceneDraft, isCreatingCampaignSetup]);
 
+  // Let the command palette restore its opener first. A later animation
+  // frame could take focus away from the next token the player selects.
+  useEffect(() => {
+    if (tableFocusMode) tableFocusToggleRef.current?.focus({ preventScroll: true });
+  }, [tableFocusMode]);
+  const restorePanelFocus = useFocusAfterRender();
+
   function enterTableFocusMode() {
     if (!window.matchMedia("(min-width: 1041px)").matches) return;
     tableFocusRestoreRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setTableFocusMode(true);
-    window.requestAnimationFrame(() => tableFocusToggleRef.current?.focus());
   }
 
   function exitTableFocusMode() {
@@ -1346,10 +1353,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     tableFocusRestoreRef.current = null;
     setTableFocusMode(false);
     if (commandPaletteOpen) return; // The destination owns focus.
-    window.requestAnimationFrame(() => {
-      if (restoreTarget?.isConnected && restoreTarget.offsetParent !== null) restoreTarget.focus();
-      else tableFocusToggleRef.current?.focus();
-    });
+    restorePanelFocus(() => restoreTarget?.isConnected && restoreTarget.offsetParent !== null
+      ? restoreTarget : tableFocusToggleRef.current);
   }
 
   function toggleTableFocusMode() {
