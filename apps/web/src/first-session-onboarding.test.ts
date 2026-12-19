@@ -60,12 +60,17 @@ describe("first-session onboarding", () => {
     expect(setupSource).toContain("Keep campaign as-is");
   });
 
-  it("surfaces a shareable invite link instead of only a raw token", () => {
+  it("shows and clears the shareable link for the current campaign and issuer", () => {
     expect(setupFlowSource).toContain("showSetupInvite(progress);");
-    expect(peopleSource).toContain("setInviteAcceptUrl(absoluteInviteUrl(");
+    expect(peopleSource).toContain("setIssuedInvite(setupInvite)");
+    expect(peopleSource).toContain("setIssuedInvite(result)");
+    expect(peopleSource).toContain("issuedInvite?.invite.campaignId === campaignId");
+    expect(peopleSource).toContain("issuedInvite.invite.invitedByUserId === currentUserId");
+    expect(peopleSource).toContain('activeInvite ? absoluteInviteUrl(activeInvite.acceptUrl) : ""');
     expect(peopleSource).toContain('aria-label="Invite link"');
     expect(peopleSource).toContain("copyInviteLink()");
-    expect(peopleSource).toContain('setInviteAcceptUrl("")');
+    expect(peopleSource).toContain("setIssuedInvite(undefined)");
+    expect(peopleSource).toContain("current?.invite.id === inviteId ? undefined : current");
     expect(peopleSource).toContain("progress.inviteEmail");
     expect(peopleSource).toContain("progress.inviteRole");
     expect(peopleSource).toContain("focusInviteLinkAfterSetupRef.current = true");
