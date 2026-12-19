@@ -1,5 +1,6 @@
 import type { AudioTrack, MapAsset, Scene, SceneMixLayer, SceneSoundZone } from "@open-tabletop/core";
 import { canPreparePrivateMap } from "./private-map-draft-key.js";
+import { canFollowScene, type SceneFollowState } from "./active-scene-state.js";
 import type { AudioSeat } from "./map-audio.js";
 import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts/audio-cue";
 import { useState, type RefObject } from "react";
@@ -10,7 +11,7 @@ import type { AppendMutationAttempt } from "./append-mutation-idempotency.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
-interface SoundboardOptions {
+interface SoundboardOptions extends SceneFollowState {
   campaignId: string;
   seat: AudioSeat;
   deviceSeat?: CampaignMemberInfo;
@@ -18,7 +19,6 @@ interface SoundboardOptions {
   mapAsset?: MapAsset;
   canManage?: boolean;
   followLive?: boolean;
-  sceneDraftDirty?: RefObject<boolean>;
   snapshotRef: SnapshotUpdates["snapshotRef"];
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   requests: Pick<WorkspaceRequests, "runWorkspaceBoundAction" | "workspaceBoundRequestIsCurrent" | "beginAppendMutation" | "completeAppendMutation">;
@@ -56,7 +56,7 @@ export function useSoundboard(options: SoundboardOptions) {
           });
         },
         async (result, request) => {
-          const canFollow = () => workspaceBoundRequestIsCurrent(request) && realtimeSelectionRef.current.sceneId === fromScene && !options.sceneDraftDirty?.current;
+          const canFollow = () => workspaceBoundRequestIsCurrent(request) && canFollowScene(options, fromScene, realtimeSelectionRef.current.sceneId);
           const follow = result.activated && options.followLive && canFollow() ? command.scene?.sceneId : undefined;
           await refresh(request.campaignId, follow ?? realtimeSelectionRef.current.sceneId, { syncStatus: false, selectSceneOnLoad: follow ? canFollow : undefined });
           if (!workspaceBoundRequestIsCurrent(request)) return;

@@ -6,7 +6,7 @@ import { createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot } from "./bla
 import { useJournalActions } from "./use-journal-actions.js";
 import { useSoundboard } from "./use-soundboard.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
-import { useWorkspaceRequests } from "./use-workspace-requests.js";
+import { useWorkspaceRequests, type RefreshWorkspace } from "./use-workspace-requests.js";
 
 const createdAt = "2026-07-17T12:00:00.000Z";
 const updatedAt = "2026-07-17T12:01:00.000Z";
@@ -21,9 +21,11 @@ function prepWorkspace() {
   const snapshotRef = { current: snapshot };
   const userId = snapshot.members[0]!.userId;
   const realtimeSelectionRef = { current: { campaignId, sceneId, userId } };
+  const sceneSwitch = { current: undefined as { sceneId: string } | undefined };
+  const sceneDraftDirty = { current: false };
   const setStatus = vi.fn();
   const invalidateInFlightRefreshes = vi.fn();
-  const refresh = vi.fn(async () => snapshotRef.current);
+  const refresh = vi.fn<RefreshWorkspace>(async () => snapshotRef.current);
   let journal!: ReturnType<typeof useJournalActions>;
   let soundboard!: ReturnType<typeof useSoundboard>;
   function Probe() {
@@ -37,6 +39,7 @@ function prepWorkspace() {
     });
     soundboard = useSoundboard({
       seat: { store: createVisionReconciliation(), userId, sceneId }, canManage: true, mapScene: snapshot.scenes[0],
+      followLive: true, sceneSwitch, sceneDraftDirty,
       campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus
     });
     return null;
@@ -44,7 +47,7 @@ function prepWorkspace() {
   renderToStaticMarkup(<Probe />);
   return {
     journal, controls: soundboard.controls, campaignId, realtimeSelectionRef, snapshotRef,
-    setStatus, invalidateInFlightRefreshes, refresh
+    setStatus, invalidateInFlightRefreshes, refresh, sceneSwitch, sceneDraftDirty
   };
 }
 
@@ -179,6 +182,33 @@ describe("journal actions", () => {
 });
 
 describe("soundboard actions", () => {
+  it("applies a cue without overtaking a newer map choice during either the command or scene load", async () => {
+    vi.stubGlobal("window", { crypto: globalThis.crypto });
+    const { controls, campaignId, realtimeSelectionRef, refresh, sceneSwitch, sceneDraftDirty } = prepWorkspace();
+    const source = realtimeSelectionRef.current.sceneId;
+    vi.spyOn(api, "apiPost").mockResolvedValue({ activated: true, playing: 1, weatherChanged: false });
+    const play = () => controls.onCue({
+      mode: "mix", layers: [{ sound: "rain", volume: .5 }], expectedPlaying: [],
+      scene: { sceneId: "hall", expectedUpdatedAt: updatedAt, expectedActiveSceneId: source, activate: true },
+    });
+    const pending = play();
+    sceneSwitch.current = { sceneId: "tower" };
+    await expect(pending).resolves.toBe(true);
+    expect(refresh).toHaveBeenCalledWith(campaignId, source, { syncStatus: false, selectSceneOnLoad: undefined });
+
+    sceneSwitch.current = undefined;
+    await expect(play()).resolves.toBe(true);
+    const [, target, options] = refresh.mock.calls[1]!;
+    expect(target).toBe("hall");
+    const canFollow = options!.selectSceneOnLoad!;
+    expect(canFollow()).toBe(true);
+    sceneSwitch.current = { sceneId: "tower" };
+    expect(canFollow()).toBe(false);
+    sceneSwitch.current = undefined;
+    sceneDraftDirty.current = true;
+    expect(canFollow()).toBe(false);
+  });
+
   it("applies private scene sounds only to the reviewed scene revision and seat", async () => {
     const { controls, refresh, snapshotRef, realtimeSelectionRef } = prepWorkspace();
     const editor = controls.mapEditor!;

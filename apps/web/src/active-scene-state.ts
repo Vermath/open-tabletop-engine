@@ -1,5 +1,15 @@
 import type { Scene } from "@open-tabletop/core";
 
+export interface SceneFollowState {
+  sceneSwitch: { readonly current: { sceneId: string } | undefined };
+  sceneDraftDirty?: { readonly current: boolean };
+}
+
+/** The old scene stays selected while a manually chosen map is loading. */
+export function canFollowScene(state: SceneFollowState, from: string, current: string): boolean {
+  return from === current && !state.sceneSwitch.current && !state.sceneDraftDirty?.current;
+}
+
 function upsertScene(scenes: Scene[], scene: Scene): Scene[] {
   return scenes.some((candidate) => candidate.id === scene.id)
     ? scenes.map((candidate) => candidate.id === scene.id ? scene : candidate)

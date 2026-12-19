@@ -513,7 +513,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus: setQuietStatus,
     seat: { store: visionStore, vision: snapshot.vision, sceneId: selectedScene?.id, userId: currentUserId },
     mapScene: canUpdateScenes && hasPermission("token.reveal") && !blankCanvasDemoOpen && !playerPreview.open ? selectedScene : undefined, mapAsset: selectedMapAsset,
-    canManage: canUpdateScenes, followLive: workspaceMode === "live", sceneDraftDirty: sceneDraftDirtyRef
+    canManage: canUpdateScenes, followLive: workspaceMode === "live", sceneSwitch: sceneSwitchRef, sceneDraftDirty: sceneDraftDirtyRef
   });
   const {
     uiTheme, themeTitle, themeActionLabel, toggleTheme, dice3dEnabled, dice3dActionLabel, toggleDice3d,
@@ -3732,7 +3732,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 canShareRuler={canSketch}
                 combatActive={Boolean(activeCombat)}
                 tableSignals={workspaceMode === "live" && !sceneWorkspaceHidden && liveMember?.permissions.includes("chat.read") ? tableSignals : undefined}
-                {...(!blankCanvasDemoOpen && !playerPreview.open && sceneLevelControls({ requests, refresh, selectScene, createScene, hasPermission, scenes: orderedScenes, currentSceneId: () => realtimeSelectionRef.current.sceneId }))}
+                {...(!blankCanvasDemoOpen && !playerPreview.open && sceneLevelControls({
+                  requests, refresh, selectScene, createScene, hasPermission, scenes: orderedScenes,
+                  currentSceneId: () => realtimeSelectionRef.current.sceneId,
+                  sceneSwitch: sceneSwitchRef, sceneDraftDirty: sceneDraftDirtyRef
+                }))}
                 {...(!blankCanvasDemoOpen && !playerPreview.open && doorControls({ requests, refresh, hasPermission, currentSceneId: () => realtimeSelectionRef.current.sceneId }))}
                 onSaveForeground={hasPermission("campaign.update") && hasPermission("scene.update") && hasPermission("token.reveal") && !blankCanvasDemoOpen && !playerPreview.open
                   ? async (scene, foregroundTile) => {
