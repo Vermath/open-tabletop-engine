@@ -2247,7 +2247,28 @@ test("GM can create a campaign through the setup wizard", async ({ page }) => {
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(setupImpact).toContainText("Bare Opening - 1200x800 - grid 50 - session-0");
   await expect(setupImpact).toContainText("Public handout: Bare Welcome");
-  await page.getByRole("button", { name: "Create Campaign Setup" }).click();
+
+  // Hold the new table's first read until the previous rail is gone. Focus
+  // needs to reach the replacement Prep button after the real board mounts.
+  const current = await page.evaluate(() => localStorage.getItem("otte:selectedCampaignId"));
+  const destination = (url: URL) => /^\/api\/v1\/campaigns\/[^/]+\/snapshot$/.test(url.pathname)
+    && url.pathname !== "/api/v1/campaigns/" + current + "/snapshot";
+  let release!: () => void;
+  const paused = new Promise<void>(resolve => { release = resolve; });
+  await page.route(destination, async route => {
+    await paused;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await Promise.all([
+      page.waitForRequest(request => destination(new URL(request.url()))),
+      page.getByRole("button", { name: "Create Campaign Setup" }).click(),
+    ]);
+    await expect(page.getByText("Opening the selected table", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Prep", exact: true })).toHaveCount(0);
+  } finally {
+    release();
+  }
 
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 

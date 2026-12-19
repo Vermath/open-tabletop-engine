@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { useCampaignPeople } from "./use-campaign-people.js";
 import { useCampaignSettings } from "./use-campaign-settings.js";
-import { useCampaignSetup } from "./use-campaign-setup.js";
+import { focusCampaignSetupDestination, useCampaignSetup } from "./use-campaign-setup.js";
 import { useWorkspaceRequests } from "./use-workspace-requests.js";
 
 interface Seat {
@@ -36,7 +36,7 @@ function CampaignPanels({ permissions, organizationAdmin = false, empty = false 
     campaignId, currentUserId, activeOrganizationId: snapshot.organizations[0]!.id, snapshotReady: true, snapshot,
     setStatus, refresh, invalidateInFlightRefreshes: vi.fn(), selectWorkspaceContext, resetWorkspaceNavigation: vi.fn(),
     setManageCategory: vi.fn(), setWorkspaceMode: vi.fn(), showSetupInvite: people.showSetupInvite,
-    focusWorkspace: vi.fn(), selectStarterScene: vi.fn()
+    workspaceButton: vi.fn(), selectStarterScene: vi.fn()
   });
   const settings = useCampaignSettings({
     selectedCampaign, sceneId, snapshotRef, setSnapshot, realtimeSelectionRef, runSharedMutation: requests.runSharedMutation,
@@ -51,6 +51,60 @@ function CampaignPanels({ permissions, organizationAdmin = false, empty = false 
     </>
   );
 }
+
+describe("campaign setup keyboard handoff", () => {
+  const seat = { campaignId: "new-table", currentUserId: "gm" };
+
+  function workspace() {
+    const body = {};
+    const ownerDocument = { body, activeElement: body };
+    const button = {
+      ownerDocument, focus: vi.fn(), closest: vi.fn((): object | null => null),
+      getAttribute: vi.fn(() => "true")
+    };
+    const workspaceButton = vi.fn(() => button as unknown as HTMLButtonElement);
+    return { button, current: { ...seat, snapshotReady: true, workspaceButton } };
+  }
+
+  it.each(["prep", "live", "manage"] as const)("waits for the selected %s button and an interactive shell", (mode) => {
+    const request = { ...seat, mode };
+    const { current, button } = workspace();
+    expect(focusCampaignSetupDestination(request, { ...current, snapshotReady: false })).toBe(request);
+    expect(focusCampaignSetupDestination(request, { ...current, workspaceButton: () => null })).toBe(request);
+    button.closest.mockReturnValueOnce({});
+    expect(focusCampaignSetupDestination(request, current)).toBe(request);
+    expect(button.closest).toHaveBeenCalledWith("[inert]");
+    expect(button.focus).not.toHaveBeenCalled();
+    expect(focusCampaignSetupDestination(request, current)).toBeUndefined();
+    expect(current.workspaceButton).toHaveBeenCalledWith(mode);
+    expect(button.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("focuses a setup invitation once People is interactive, instead of its workspace button", () => {
+    const { current, button } = workspace();
+    const link = { focus: vi.fn() };
+    const inviteLink = { current: null as HTMLInputElement | null };
+    const request = { ...seat, mode: "manage" as const, inviteLink };
+    button.closest.mockReturnValueOnce({});
+    expect(focusCampaignSetupDestination(request, current)).toBe(request);
+    inviteLink.current = link as unknown as HTMLInputElement;
+    expect(focusCampaignSetupDestination(request, current)).toBeUndefined();
+    expect(link.focus).toHaveBeenCalledTimes(1);
+    expect(button.focus).not.toHaveBeenCalled();
+  });
+
+  it("drops a stale request or one overtaken by the user's own navigation", () => {
+    const request = { ...seat, mode: "prep" as const };
+    const { current, button } = workspace();
+    expect(focusCampaignSetupDestination(request, { ...current, campaignId: "elsewhere" })).toBeUndefined();
+    expect(focusCampaignSetupDestination(request, { ...current, currentUserId: "another" })).toBeUndefined();
+    button.getAttribute.mockReturnValueOnce("false");
+    expect(focusCampaignSetupDestination(request, current)).toBeUndefined();
+    button.ownerDocument.activeElement = {};
+    expect(focusCampaignSetupDestination(request, current)).toBeUndefined();
+    expect(button.focus).not.toHaveBeenCalled();
+  });
+});
 
 describe("campaign management hooks", () => {
   it("starts a fresh organization on the first setup step and hides controls for missing campaigns", async () => {

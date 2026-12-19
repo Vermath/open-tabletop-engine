@@ -1,7 +1,7 @@
 import { browserUuid } from "./browser-uuid.js";
 import type { Campaign, JournalEntry, Scene } from "@open-tabletop/core";
 import { Plus } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { apiGet, apiPost, loadCampaignInvites, type InviteCreateInfo, type Snapshot } from "./api.js";
 import type { InspectorTab } from "./workspace-navigation.js";
 import { campaignPermissionTemplates } from "./admin-data.js";
@@ -24,9 +24,31 @@ interface CampaignSetupOptions {
   resetWorkspaceNavigation(mode?: WorkspaceMode, nextTab?: InspectorTab): void;
   setManageCategory(category: ManageCategoryId): void;
   setWorkspaceMode(mode: WorkspaceMode): void;
-  showSetupInvite(progress: CampaignSetupProgress): void;
-  focusWorkspace(mode: WorkspaceMode): void;
+  showSetupInvite(progress: CampaignSetupProgress): RefObject<HTMLInputElement | null> | undefined;
+  workspaceButton(mode: WorkspaceMode): HTMLButtonElement | null | undefined;
   selectStarterScene(sceneId: string): void;
+}
+
+interface SetupFocus {
+  campaignId: string;
+  currentUserId: string;
+  mode: WorkspaceMode;
+  inviteLink?: RefObject<HTMLInputElement | null>;
+}
+
+/** Return the request only while the new workspace is still mounting or syncing. */
+export function focusCampaignSetupDestination(
+  request: SetupFocus,
+  current: Pick<CampaignSetupOptions, "campaignId" | "currentUserId" | "snapshotReady" | "workspaceButton">
+): SetupFocus | undefined {
+  if (request.campaignId !== current.campaignId || request.currentUserId !== current.currentUserId) return;
+  if (!current.snapshotReady) return request;
+  const button = current.workspaceButton(request.mode);
+  if (!button || button.closest("[inert]")) return request;
+  const { activeElement, body } = button.ownerDocument;
+  // A new selection or a user's own focus takes precedence over setup.
+  if (button.getAttribute("aria-pressed") !== "true" || (activeElement && activeElement !== body)) return;
+  (request.inviteLink?.current ?? button).focus();
 }
 
 /** One resumable setup per browser, organization, user and originating campaign. */
@@ -34,9 +56,15 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
   const {
     campaignId, currentUserId, activeOrganizationId, snapshotReady, snapshot,
     setStatus, refresh, invalidateInFlightRefreshes, selectWorkspaceContext, resetWorkspaceNavigation,
-    setManageCategory, setWorkspaceMode, showSetupInvite, focusWorkspace, selectStarterScene
+    setManageCategory, setWorkspaceMode, showSetupInvite, selectStarterScene
   } = options;
   const campaignSetupSubmitRef = useRef<HTMLButtonElement | null>(null);
+  const pendingFocus = useRef<SetupFocus>(undefined);
+  // A frame after the refresh promise can still show the switching screen.
+  // Recheck after each commit until the destination can take focus once.
+  useLayoutEffect(() => {
+    if (pendingFocus.current) pendingFocus.current = focusCampaignSetupDestination(pendingFocus.current, options);
+  });
   const [campaignSetupForm, setCampaignSetupForm] = useState<Omit<CampaignSetupDraftInput, "idempotencyKeys" | "progress">>(() => defaultCampaignSetupDraft());
   const { name: newCampaignName, description: newCampaignDescription, systemId: newCampaignSystemId, visibility: newCampaignVisibility, starterContent: setupStarterContent, starterAdventure: setupStarterAdventure, sceneName: setupSceneName, sceneFolder: setupSceneFolder, sceneWidth: setupSceneWidth, sceneHeight: setupSceneHeight, sceneGridType: setupSceneGridType, sceneGridSize: setupSceneGridSize } = campaignSetupForm;
   const { inviteEnabled: setupInviteEnabled, inviteEmail: setupInviteEmail, inviteRole: setupInviteRole, permissionTemplate: setupPermissionTemplate, onboardingTitle: setupOnboardingTitle, onboardingBody: setupOnboardingBody } = campaignSetupForm;
@@ -160,6 +188,7 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
   }
 
   function invalidateCampaignSetupProgress() {
+    pendingFocus.current = undefined;
     campaignSetupAbortRef.current?.abort();
     campaignSetupAbortRef.current = null;
     campaignSetupGenerationRef.current += 1;
@@ -202,16 +231,16 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
     invalidateCampaignSetupProgress();
     resetCampaignSetupDraft();
     selectWorkspaceContext(progress.campaign.id, targetSceneId, currentUserId);
-    showSetupInvite(progress);
+    const inviteLink = showSetupInvite(progress);
     if (hasSetupInvite) {
       setManageCategory("people");
     } else {
       setManageCategory("campaign");
     }
     setWorkspaceMode("manage");
+    pendingFocus.current = { campaignId: progress.campaign.id, currentUserId, mode: "manage", inviteLink };
     await refresh(progress.campaign.id, targetSceneId, { syncStatus: false });
     setStatus(progress.inviteCreatedWithoutLink ? `${progress.campaign.name} kept; revoke the existing invite and create a new one to get a fresh link` : `${progress.campaign.name} kept as-is`);
-    if (!setupInvite) window.requestAnimationFrame(() => focusWorkspace("manage"));
   }
 
   function leaveCampaignSetup() {
@@ -349,7 +378,7 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
       const hasSetupInvite = Boolean(setupInvite || progress.inviteCreatedWithoutLink);
       selectWorkspaceContext(campaign.id, progress.scene?.id ?? "", currentUserId, { preserveCampaignSetup: true });
       campaignSetupProgressRef.current = progress;
-      showSetupInvite(progress);
+      const inviteLink = showSetupInvite(progress);
       const refreshed = await refresh(campaign.id, progress.scene?.id ?? "", { syncStatus: false });
       if (!setupRequestIsCurrent()) return;
       const starterScene = setupStarterContent ? refreshed.scenes.find((scene) => scene.name === "First Session" && scene.active) ?? refreshed.scenes.find((scene) => scene.active) : progress.scene;
@@ -376,7 +405,7 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
         : setupInvite
           ? `${campaign.name} created${createdWith}; invite link ready to copy${permissionSummary}`
           : `${campaign.name} created${createdWith}; opened ${setupStarterAdventure ? "live table" : "session prep"}${permissionSummary}`);
-      if (!setupInvite) window.requestAnimationFrame(() => focusWorkspace(hasSetupInvite ? "manage" : setupStarterAdventure ? "live" : "prep"));
+      pendingFocus.current = { campaignId: campaign.id, currentUserId, mode: hasSetupInvite ? "manage" : setupStarterAdventure ? "live" : "prep", inviteLink };
     } catch (error) {
       if (isAbortError(error)) return;
       throw error;

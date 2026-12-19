@@ -73,9 +73,8 @@ describe("first-session onboarding", () => {
     expect(peopleSource).toContain("current?.invite.id === inviteId ? undefined : current");
     expect(peopleSource).toContain("progress.inviteEmail");
     expect(peopleSource).toContain("progress.inviteRole");
-    expect(peopleSource).toContain("focusInviteLinkAfterSetupRef.current = true");
-    expect(peopleSource).toContain('workspaceMode !== "manage" || manageCategory !== "people" || !inviteAcceptUrl');
-    expect(peopleSource).toContain("inviteLink.focus()");
+    expect(peopleSource).toContain("return inviteLinkRef;");
+    expect(peopleSource).toContain('ref={inviteLinkRef} aria-label="Invite link" readOnly');
   });
 
   it("makes map upload a recoverable background-to-calibration workflow", () => {

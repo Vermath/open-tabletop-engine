@@ -65,7 +65,6 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
     workspaceBoundRequestIsCurrent, workspaceRequestIsCurrent
   } = requests;
   const inviteLinkRef = useRef<HTMLInputElement | null>(null);
-  const focusInviteLinkAfterSetupRef = useRef(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<UserRole>("player");
   const [issuedInvite, setIssuedInvite] = useState<InviteCreateInfo>();
@@ -82,29 +81,17 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
   const invitations = organizationRoster ? snapshot.organizationInvites : Array.isArray(tableInvites.rows) ? tableInvites.rows : [];
   const pendingInviteCount = invitations.filter(row => row.campaignId === campaignId && row.status === "pending").length;
 
-  useEffect(() => {
-    if (!focusInviteLinkAfterSetupRef.current || workspaceMode !== "manage" || manageCategory !== "people" || !inviteAcceptUrl) return;
-    const frame = window.requestAnimationFrame(() => {
-      const inviteLink = inviteLinkRef.current;
-      if (!inviteLink) return;
-      focusInviteLinkAfterSetupRef.current = false;
-      inviteLink.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [inviteAcceptUrl, manageCategory, workspaceMode]);
-
   function showSetupInvite(progress: CampaignSetupProgress) {
     const setupInvite = progress.invite;
     if (!setupInvite) return;
-    focusInviteLinkAfterSetupRef.current = true;
     setIssuedInvite(setupInvite);
     setInviteEmail(progress.inviteEmail ?? "");
     setInviteRole(progress.inviteRole ?? "player");
+    return inviteLinkRef;
   }
 
   function clearInviteLink() {
     setIssuedInvite(undefined);
-    focusInviteLinkAfterSetupRef.current = false;
   }
 
   async function createInvite() {

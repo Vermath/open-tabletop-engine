@@ -1129,7 +1129,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     campaignId, currentUserId, activeOrganizationId, snapshotReady, snapshot,
     setStatus, refresh, invalidateInFlightRefreshes, selectWorkspaceContext, resetWorkspaceNavigation,
     setManageCategory, setWorkspaceMode, showSetupInvite,
-    focusWorkspace: (mode) => workspaceModeButtonRefs.current[mode]?.focus(),
+    workspaceButton: (mode) => workspaceModeButtonRefs.current[mode],
     selectStarterScene: (sceneId) => {
       realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId };
       setSceneId(sceneId);
