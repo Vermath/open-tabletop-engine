@@ -7,8 +7,9 @@ Status: release-owner checklist for the v1.0 release candidate. This checklist i
 - Confirm the release commit is the intended final candidate and has no uncommitted product or documentation changes.
 - Run `pnpm install --frozen-lockfile`.
 - Run `pnpm release:smoke`. For local checks without a GitHub token, `pnpm release:smoke:offline` runs tests and cold builds before the production dependency audit. The audit still needs network access to the npm advisory service.
-- Check all five Release Smoke stages. Tests and cold builds, the production dependency audit, browser journeys, runtime and recovery, and production images and SBOMs run independently. The summary requires every stage to pass. A failed audit leaves test results available.
-- For a failed browser test, download `failed-browser-traces` within seven days and open its ZIP with `pnpm exec playwright show-trace <trace.zip>`. For cold check diagnostics, look for `open-tabletop-release-gate-evidence` when a run produced evidence.
+- Check all six hosted Release Smoke stages. Tests and cold builds, the production dependency audit, browser journeys, local play, runtime and recovery, and production images and SBOMs run independently. The summary requires every stage to pass. A failed audit leaves test results available.
+- To reproduce the hosted local play stage, install Chromium with `pnpm exec playwright install chromium`, then run `pnpm sample:check` and `pnpm table:check --trace retain-on-failure` separately from `pnpm release:smoke`.
+- For a failed browser test, download `failed-browser-traces` or `failed-local-play-traces` within seven days. Extract the artifact and open a trace with `pnpm exec playwright show-trace <trace.zip>`. For cold check diagnostics, look for `open-tabletop-release-gate-evidence` when a run produced evidence.
 - Run `pnpm docs:site:test` if verifying publication guards outside the full release smoke run.
 - Run `pnpm docs:site:check`.
 - Run `pnpm identity:smoke` only when real OIDC/SCIM sandbox variables are configured; skipped output does not satisfy provider readiness.

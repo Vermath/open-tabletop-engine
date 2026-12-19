@@ -130,11 +130,17 @@ match(releaseWorkflow, /timeout-minutes: 120/);
 match(releaseWorkflow, /fail-fast: false/);
 doesNotMatch(releaseWorkflow, /^\s*continue-on-error:/m);
 match(workflowStep("Install dependencies"), /run: pnpm install --frozen-lockfile/);
+const chromium = workflowStep("Install Playwright Chromium");
+match(chromium, /if: matrix\.stage == 'browser' \|\| matrix\.stage == 'local-play'/);
+match(chromium, /run: pnpm exec playwright install --with-deps chromium/);
 strictEqual(releaseWorkflow.match(/run: pnpm security:audit/g)?.length, 1);
-for (const [stage, name, command] of [
+const failedBrowserSteps = [];
+for (const [stage, name, command, traceId] of [
   ["checks", "Run tests and cold builds", "pnpm release:smoke:checks"],
   ["audit", "Audit production dependencies", "pnpm security:audit"],
-  ["browser", "Run browser journeys", "pnpm e2e"],
+  ["browser", "Run browser journeys", "pnpm e2e", "journeys"],
+  ["local-play", "Check the disposable sample", "pnpm sample:check", "sample"],
+  ["local-play", "Check persistent table restarts", "pnpm table:check --trace retain-on-failure", "table"],
   ["runtime", "Run runtime and recovery checks", "pnpm release:smoke:runtime"],
   ["packages", "Verify packages and generate SBOMs", "pnpm release:smoke:packages"],
 ]) {
@@ -142,6 +148,10 @@ for (const [stage, name, command] of [
   const step = workflowStep(name);
   strictEqual(step.includes(`if: matrix.stage == '${stage}'`), true);
   strictEqual(step.includes(`run: ${command}\n`), true);
+  if (traceId) {
+    strictEqual(step.includes(`id: ${traceId}\n`), true);
+    failedBrowserSteps.push(`steps.${traceId}.outcome == 'failure'`);
+  }
 }
 
 match(releaseWorkflow, /name: pnpm release:smoke:offline\s+needs: stages\s+if: always\(\)/);
@@ -158,7 +168,8 @@ match(uploadEvidence, /path: artifacts\/release-evidence\/\*\.json/);
 match(uploadEvidence, /if-no-files-found: error/);
 
 const uploadTraces = workflowStep("Upload failed browser traces");
-match(uploadTraces, /failure\(\) && steps\.journeys\.outcome == 'failure'/);
+strictEqual(uploadTraces.includes(`if: failure() && (${failedBrowserSteps.join(" || ")})`), true);
+match(uploadTraces, /name: failed-\$\{\{ matrix\.stage \}\}-traces/);
 match(uploadTraces, /path: test-results\/\*\*\/trace\.zip/);
 match(uploadTraces, /retention-days: 7\b/);
 
