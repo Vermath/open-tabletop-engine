@@ -5,7 +5,7 @@ import type { CampaignMemberInfo } from "./api.js";
 import { JournalPanel } from "./journal-panel.js";
 import { clearSession } from "./api.js";
 import { watchNotebookSession } from "./notebook-session.js";
-import { allowOfflineNotebook, forgetOfflineNotebook, offlineNotebookPointer, readOfflineNotebook, reconcileOfflineNotebook } from "./offline-notebook.js";
+import { allowOfflineNotebook, forgetOfflineNotebook, offlineNotebookOwner, offlineNotebookPointer, readOfflineNotebook, reconcileOfflineNotebook } from "./offline-notebook.js";
 import { NotebookEditor } from "./personal-notebook-editor.js";
 import PersonalNotebook from "./personal-notebook-panel.js";
 import {
@@ -159,6 +159,30 @@ describe("personal notes stay with the signed-in seat", () => {
     expect(readOfflineNotebook()).toBeUndefined();
     expect(allowOfflineNotebook(seat)).toBe(false);
     expect(saved.get(offlineNotebookPointer)).toBeUndefined();
+  });
+
+  it("distinguishes blocked identity reads from an explicit offline sign-out or account switch", () => {
+    const { saved, storage } = storageFixture();
+    saved.set("otte:userId", userId);
+    saved.set("otte:sessionTransport", "cookie");
+    expect(allowOfflineNotebook(seat)).toBe(true);
+    const change = (name: string, newValue: string | null) =>
+      ({ key: name, newValue, storageArea: localStorage } as StorageEvent);
+    const switched = change("otte:userId", "someone-else");
+    const logout = change("otte:sessionTransport", null);
+    const read = vi.spyOn(storage, "getItem").mockImplementation(name => {
+      if (name === "otte:userId") throw new Error("blocked");
+      return saved.get(name) ?? null;
+    });
+    expect(readOfflineNotebook()).toBeUndefined();
+    expect(offlineNotebookOwner(key)).toBe("unavailable");
+    expect(offlineNotebookOwner(key, change("otte:userId", userId))).toBe("unavailable");
+    expect(offlineNotebookOwner(key, switched)).toBe("revoked");
+    expect(offlineNotebookOwner(key, logout)).toBe("revoked");
+    read.mockRestore();
+    expect(offlineNotebookOwner(key)).toBe("active");
+    expect(offlineNotebookOwner(key, switched)).toBe("revoked");
+    expect(offlineNotebookOwner(key, logout)).toBe("revoked");
   });
 
   it("does not mark an ignored browser write as saved", () => {

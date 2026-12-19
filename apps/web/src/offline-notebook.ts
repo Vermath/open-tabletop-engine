@@ -16,14 +16,23 @@ export function canUseNotebook(seat: CampaignMemberInfo) {
     && seat.permissions.includes("journal.read");
 }
 
-/** Identity guard for a draft that's already open. It cannot grant notebook access. */
-export function activeNotebookOwner(key: string | null): key is string {
-  try {
-    if (tableMount || !key?.startsWith(prefix)) return false;
-    const scope: unknown = JSON.parse(key.slice(prefix.length));
-    return Array.isArray(scope) && scope.length === 5 && scope.every(part => typeof part === "string" && part)
-      && key === prefix + JSON.stringify(scope) && activeOfflineUser(scope[1]);
-  } catch { return false; }
+/** Only a verified owner can open a notebook. A blocked read allows recovery
+ * of unsaved text in an already open editor, never access to saved entries. */
+export function offlineNotebookOwner(key: string, change?: StorageEvent): "active" | "revoked" | "unavailable" {
+  if (tableMount || !key.startsWith(prefix)) return "revoked";
+  let scope: unknown;
+  try { scope = JSON.parse(key.slice(prefix.length)); } catch { return "revoked"; }
+  if (!Array.isArray(scope) || scope.length !== 5 || !scope.every(part => typeof part === "string" && part)
+    || key !== prefix + JSON.stringify(scope)) return "revoked";
+  const userId = scope[1];
+  // Honor a sign-out or account switch even if reads fail or a later login has already completed.
+  if (change && (change.key === null
+    || (change.key === tableStorageKey("otte:userId") && change.newValue !== userId)
+    || (change.key === tableStorageKey("otte:sessionTransport") && change.newValue !== "cookie"))) {
+    try { if (change.storageArea === localStorage) return "revoked"; } catch { return "revoked"; }
+  }
+  try { return activeOfflineUser(userId) ? "active" : "revoked"; }
+  catch { return "unavailable"; }
 }
 
 // Only an explicit choice in the live workspace can enable this shortcut.
@@ -32,7 +41,7 @@ export function readOfflineNotebook() {
   try {
     if (tableMount) return;
     const key = localStorage.getItem(pointer);
-    if (!activeNotebookOwner(key)) return;
+    if (!key || offlineNotebookOwner(key) !== "active") return;
     if (localStorage.getItem(key) !== sessionOnlyMarker) return key;
   } catch { /* The notebook stays private when browser storage is unavailable. */ }
 }

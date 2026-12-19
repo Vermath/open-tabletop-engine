@@ -83,7 +83,7 @@ An offline sheet is separate and optional. On a character you own, choose **Stat
 - If **My notes** opens offline but storage is blocked or the notebook is unreadable, copy or download your draft before closing. The saved copy stays untouched. For a damaged notebook, return to the live table and open **My notes → Files**.
 - If the live table opens **My notes** with storage blocked, download your temporary writing. After restoring browser storage access, close and reopen **My notes** in the same tab. Reloading the page erases temporary writing.
 - If the notebook opened normally but a later save fails, keep it open. Restore storage access or free space, then choose **Retry autosave**. If another tab changed the notebook, choose **Review saved copy** to [compare drafts](table-tools.md#recovering-a-personal-draft).
-- If another tab changes the offline shortcut while your draft is unsaved, **Unsaved draft** lets you copy or download the text before closing, reloading or signing out.
+- If the offline editor loses access to browser storage or another tab removes its shortcut, **Unsaved draft** keeps only the unsaved text available for recovery. A reconnect leaves it open. Copy the text or choose **Save draft file** before closing, reloading, signing out or switching accounts. Returning access cannot reopen the old editor.
 
 ## Review a pending message or roll
 

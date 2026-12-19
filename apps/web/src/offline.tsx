@@ -6,7 +6,7 @@ import "@fontsource-variable/figtree/wght.css";
 import "./design-tokens.css";
 import "./offline.css";
 import { NotebookEditor } from "./personal-notebook-editor.js";
-import { activeNotebookOwner, forgetOfflineNotebook, readOfflineNotebook } from "./offline-notebook.js";
+import { forgetOfflineNotebook, offlineNotebookOwner, readOfflineNotebook } from "./offline-notebook.js";
 import { canQueueFromSheet, clearOfflineSheet, readOfflineSheet, type OfflineSheet } from "./offline-sheet.js";
 import { useFocusAfterRender } from "./use-focus-after-render.js";
 import { openOutbox, outboxLimit, type OutboundAction, type PendingPost } from "./table-outbox-store.js";
@@ -26,23 +26,26 @@ function OfflineApp() {
   const waiting = useRef<HTMLHeadingElement>(null);
   const returnLink = useRef<HTMLAnchorElement>(null);
   const focusNext = useFocusAfterRender();
+  const refresh = useCallback((event?: Event) => {
+    setCard(readOfflineSheet());
+    setOnline(navigator.onLine);
+    setSize(readOfflineTextSize());
+    const key = readOfflineNotebook();
+    setNotebook(key);
+    setEditing(active => {
+      if (!active) return;
+      const owner = offlineNotebookOwner(active.key, event instanceof StorageEvent ? event : undefined);
+      if (owner === "revoked") return;
+      // Recovery never reattaches the previous editor, even if storage access returns.
+      if (active.removed || (owner === "active" && active.key === key)) return active;
+      return { ...active, removed: true };
+    });
+  }, []);
   useEffect(() => {
-    const refresh = () => {
-      setCard(readOfflineSheet());
-      setOnline(navigator.onLine);
-      setSize(readOfflineTextSize());
-      const key = readOfflineNotebook();
-      setNotebook(key);
-      setEditing(active => {
-        if (!active || !activeNotebookOwner(active.key)) return undefined;
-        // Never reattach an old editor if the shortcut is added back in another tab.
-        return active.removed || active.key === key ? active : { ...active, removed: true };
-      });
-    };
     const events = ["online", "offline", "storage", "pageshow"];
     events.forEach(name => window.addEventListener(name, refresh));
     return () => events.forEach(name => window.removeEventListener(name, refresh));
-  }, []);
+  }, [refresh]);
   return (
     <>
     <main>
@@ -86,7 +89,8 @@ function OfflineApp() {
         <p>For next time, open your character’s Stats tab and choose <b>Offline sheet</b> to save a personal copy.</p>
       </section>}
     </main>
-    {editing && <NotebookEditor key={editing.key} storageKey={editing.key} shortcutRemoved={editing.removed} close={closeEditor} />}
+    {editing && <NotebookEditor key={editing.key} storageKey={editing.key} shortcutRemoved={editing.removed}
+      onOfflineAccessLost={refresh} close={closeEditor} />}
     </>
   );
 }

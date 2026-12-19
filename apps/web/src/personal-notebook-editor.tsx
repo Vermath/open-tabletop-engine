@@ -30,14 +30,16 @@ export interface LiveNotebook {
 }
 
 const groups = { journal: "Journal", actor: "Character", scene: "Scene" };
+const offlineAccessError = "Offline access changed. Copy or download this draft before closing.";
 const blank: NoteDraft = { text: "", task: false, link: "" };
 const sameDraft = (a: NoteDraft, b: NoteDraft) => a.text === b.text && a.task === b.task && a.link === b.link;
 const draftOf = (row: PersonalNote) => ({ text: row.text, task: row.task, link: row.link ? targetKey(row.link) : "" });
 
-export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
+export function NotebookEditor({ storageKey, online, shortcutRemoved, onOfflineAccessLost, close }: {
   storageKey: string;
   online?: LiveNotebook;
   shortcutRemoved?: boolean;
+  onOfflineAccessLost?(): void;
   close(): void;
 }) {
   const [memory] = useState(() => new Map<string, string>());
@@ -109,8 +111,8 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
     return () => window.removeEventListener("storage", check);
   }, [device, book.key, book.raw]);
 
-  // A removed shortcut can leave unsaved text in a second tab. Show only that
-  // text for copying or download. A sign-out unmounts this editor immediately.
+  // A removed shortcut or blocked read can leave unsaved text in this tab. Show
+  // only that text for copying or download. A sign-out unmounts this editor.
   useLayoutEffect(() => {
     if (!shortcutRemoved) return;
     if (!unsaved || !dirty || !draft.text) close();
@@ -138,7 +140,8 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
 
   function checkAccess(persistent = device) {
     if (!online && (!persistent || readOfflineNotebook() !== storageKey)) {
-      throw new Error("Offline access changed. Save your draft to a file and return to the table.");
+      onOfflineAccessLost?.();
+      throw new Error(offlineAccessError);
     }
   }
 
@@ -328,9 +331,9 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
     onCancel={event => { event.preventDefault(); input.current?.focus(); }}>
     <header><NotebookPen size={20} aria-hidden="true" /><h2>Unsaved draft</h2></header>
     <div className="notebook-body">
-      <p role="alert" id={storageHint}>The offline shortcut changed. Copy or download this draft before closing.</p>
+      <p role="alert" id={storageHint}>{offlineAccessError}</p>
       <textarea dir="auto" ref={input} rows={5} readOnly aria-label="Draft text" aria-describedby={storageHint} value={draft.text} />
-      {error && <p role="alert">{error}</p>}
+      {error && error !== offlineAccessError && <p role="alert">{error}</p>}
       <div className="notebook-actions">
         <button type="button" className="primary-button" onClick={downloadDraft}>Save draft file</button>
         <button type="button" className="ghost-button" onClick={close}>Discard and close</button>

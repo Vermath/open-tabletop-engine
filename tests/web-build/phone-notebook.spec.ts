@@ -1,8 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { selectInspectorPanel } from "../e2e/inspector-navigation.js";
 import { expectEmberTable, tableSeat } from "../e2e/table-seats.js";
+
+async function signOut(page: Page) {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const account = button("Account");
+  await (await account.isVisible() ? account : button("Manage")).click();
+  const panel = page.getByRole("region", { name: "Manage workspace panel" });
+  await panel.locator(".manage-category-button", { hasText: "Account" }).click();
+  await panel.getByRole("button", { name: "Logout", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+}
 
 test("a player keeps writing in the same device notebook across a fully offline reload", async ({ page, context }, info) => {
   test.setTimeout(90_000);
@@ -199,14 +209,63 @@ test("removing an offline shortcut leaves only a conflicting draft for recovery 
   await other.reload();
   await expectEmberTable(other);
   await expect(recovery).toBeVisible();
-  const account = other.getByRole("button", button("Account"));
-  await (await account.isVisible() ? account : other.getByRole("button", button("Manage"))).click();
-  const panel = other.getByRole("region", { name: "Manage workspace panel" });
-  await panel.locator(".manage-category-button", { hasText: "Account" }).click();
-  await panel.getByRole("button", button("Logout")).click();
-  await expect(other.getByRole("heading", { name: "Sign In" })).toBeVisible();
+  await signOut(other);
   await expect(recovery).toHaveCount(0);
   await expect(page.getByRole("button", button("My notes"))).toHaveCount(0);
+});
+
+test("offline notes keep only unsaved text when storage reads fail across reconnect", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  const saved = "Finished note " + randomUUID();
+  const draft = "Unfinished clue " + randomUUID();
+  const button = (name: string) => ({ name, exact: true });
+  await tableSeat(page, "player");
+  await selectInspectorPanel(page, "Journal");
+  await page.getByRole("button", button("My notes")).click();
+  await page.getByRole("textbox", button("Personal note")).fill(saved);
+  await page.getByRole("button", button("Add note")).click();
+  await page.getByRole("button", button("Files and storage")).click();
+  await page.getByRole("checkbox", { name: "Open My notes offline" }).check();
+  await page.getByRole("button", button("Close my notes")).click();
+  const offline = await context.newPage();
+  await offline.setViewportSize({ width: 390, height: 844 });
+  await context.setOffline(true);
+  try {
+    await offline.goto("/");
+    await offline.getByRole("button", button("My notes")).click();
+    await expect(offline.getByText(saved)).toBeVisible();
+    await offline.evaluate(() => {
+      const read = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key) {
+        if (this === localStorage) throw new DOMException("Access blocked", "SecurityError");
+        return read.call(this, key);
+      };
+    });
+    await offline.getByRole("textbox", button("Personal note")).fill(draft);
+    await context.setOffline(false);
+    const recovery = offline.getByRole("dialog", { name: "Unsaved draft" });
+    await expect(recovery).toBeVisible();
+    await expect(offline.getByRole("status")).toHaveText("Local copy");
+    const text = recovery.getByRole("textbox", button("Draft text"));
+    await expect(text).toHaveValue(draft);
+    await expect(text).not.toBeEditable();
+    await expect(offline.getByText(saved)).toHaveCount(0);
+    await expect(offline.getByRole("button", button("Save backup"))).toHaveCount(0);
+    const downloading = offline.waitForEvent("download");
+    await recovery.getByRole("button", button("Save draft file")).click();
+    expect(await readFile(await (await downloading).path(), "utf8")).toBe(draft);
+    const copy = await page.evaluate(() => localStorage.getItem(localStorage.getItem("otte:offline-notebook:1")!));
+    expect(copy).toContain(saved);
+    expect(copy).not.toContain(draft);
+
+    // The explicit logout event must still end recovery even while reads fail.
+    await signOut(page);
+    await expect(recovery).toHaveCount(0);
+    await expect(offline.getByRole("button", button("My notes"))).toHaveCount(0);
+  } finally {
+    await context.setOffline(false);
+    await offline.close();
+  }
 });
 
 test("a damaged offline notebook leaves a downloadable draft and a healthy one can retry a failed write", async ({ page, context }) => {
