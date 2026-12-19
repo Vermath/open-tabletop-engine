@@ -15,6 +15,10 @@ test("the anonymous adventure exports a playable campaign without touching a ser
   page.on("request", req => {
     if (req.url().includes("/api/")) calls.push(req.method() + " " + new URL(req.url()).pathname);
   });
+  page.on("websocket", socket => {
+    const path = new URL(socket.url()).pathname;
+    if (path.startsWith("/api/")) calls.push("WS " + path);
+  });
   await enter.click();
   const intro = page.getByRole("region", { name: "Ember key adventure" });
   await intro.getByRole("button", { name: /Mira · Pick/ }).click();
@@ -28,10 +32,18 @@ test("the anonymous adventure exports a playable campaign without touching a ser
   await expect(manage.getByLabel("Edit campaign rules system")).toHaveValue("generic-fantasy");
   await expect(manage.getByRole("button", { name: /Duplicate|Invite|Archive|Delete|Copy from/ })).toHaveCount(0);
   await manage.getByRole("button", { name: /Preferences/ }).click();
-  await manage.getByLabel("Profile display name").fill("Private guide");
-  await manage.getByRole("button", { name: "Save profile & preferences" }).click();
-  await expect(manage.getByRole("status")).toHaveText("Preferences updated in this tab");
-  await expect(manage.getByLabel("Profile display name")).toHaveValue("Private guide");
+  const size = manage.getByRole("combobox", { name: "Text size", exact: true });
+  await expect(size).toHaveAccessibleDescription("Applies in this tab until you leave the demo or reload.");
+  await size.selectOption("larger");
+  await expect(page.locator("html")).toHaveAttribute("data-text-size", "larger");
+
+  const profile = manage.locator("form").filter({ has: page.getByLabel("Profile display name") });
+  await expect(profile.getByRole("checkbox", { name: "Sync play preferences across devices" })).toHaveCount(0);
+  await profile.getByLabel("Profile display name").fill("Private guide");
+  await profile.getByRole("button", { name: "Save profile & preferences" }).click();
+  await expect(profile.getByRole("status")).toHaveText("Preferences updated in this tab");
+  await expect(profile.getByLabel("Profile display name")).toHaveValue("Private guide");
+  await expect(page.locator("html")).toHaveAttribute("data-text-size", "larger");
   await manage.getByRole("button", { name: /^Campaign/ }).click();
   const download = manage.getByRole("button", { name: "Download campaign" });
   await editor.fill(name);
@@ -57,6 +69,7 @@ test("the anonymous adventure exports a playable campaign without touching a ser
 
   // A new GM must be able to use the download without creating a throwaway campaign.
   await page.getByRole("button", { name: "Exit", exact: true }).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-text-size");
   await page.getByRole("group", { name: "Account mode" }).getByRole("button", { name: "Register" }).click();
   await page.getByLabel("Register email").fill("vault-" + randomUUID() + "@example.test");
   await page.getByLabel("Register display name").fill("New GM");
