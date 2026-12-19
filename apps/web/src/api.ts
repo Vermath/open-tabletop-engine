@@ -153,8 +153,10 @@ export function clearSession(): void {
   endSession(prepareOfflineCleanup());
 }
 
-function endSession(cleanup: ReturnType<typeof prepareOfflineCleanup>) {
-  clearOutboxes();
+type BlockedLogoutCleanup = { offline: boolean; outbox: boolean };
+
+function endSession(cleanup: ReturnType<typeof prepareOfflineCleanup>): BlockedLogoutCleanup {
+  const outboxCleared = clearOutboxes();
   inMemorySessionToken = "";
   sessionTransportEpoch += 1;
   legacySessionUpgradePending = false;
@@ -162,6 +164,10 @@ function endSession(cleanup: ReturnType<typeof prepareOfflineCleanup>) {
   verifiedUserId = undefined;
   ignoreStoredTransport = true;
   legacySessionMigrated = true;
+  return { offline: !clearOfflineAccess(cleanup), outbox: !outboxCleared };
+}
+
+function clearOfflineAccess(cleanup: ReturnType<typeof prepareOfflineCleanup>) {
   // A sibling tab may have signed in while the server processed logout.
   let current: string | null;
   try { current = localStorage.getItem(sessionUserKey); } catch { return false; }
@@ -282,7 +288,7 @@ export async function registerSession(input: { email: string; displayName: strin
   return readSessionResponse<SessionLoginInfo>(response, options.persist);
 }
 
-export async function logoutSession(onOfflineCleanupBlocked?: () => void): Promise<{ ok: boolean }> {
+export async function logoutSession(onCleanupBlocked?: (blocked: BlockedLogoutCleanup) => void): Promise<{ ok: boolean }> {
   const cleanup = prepareOfflineCleanup();
   try {
     const response = await apiFetch(`${baseUrl}/api/v1/auth/logout`, {
@@ -291,7 +297,8 @@ export async function logoutSession(onOfflineCleanupBlocked?: () => void): Promi
     });
     return readApiJson<{ ok: boolean }>(response);
   } finally {
-    if (!endSession(cleanup)) onOfflineCleanupBlocked?.();
+    const blocked = endSession(cleanup);
+    if (blocked.offline || blocked.outbox) onCleanupBlocked?.(blocked);
   }
 }
 

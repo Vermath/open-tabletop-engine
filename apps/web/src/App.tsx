@@ -1734,9 +1734,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
     await sessionCredentialCommitQueueRef.current.run(credentialTicket, async (credentialIsCurrent) => {
       let remoteLogoutFailed = false;
-      let offlineCleanupBlocked = false;
+      let blocked = { offline: false, outbox: false };
       try {
-        await logoutSession(() => { offlineCleanupBlocked = true; });
+        await logoutSession(result => { blocked = result; });
       } catch {
         remoteLogoutFailed = true;
       }
@@ -1750,9 +1750,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       clearAdminSnapshot();
       const message = remoteLogoutFailed ? "Signed out locally. The server could not be reached" : "Signed out";
       setStatus(message);
-      setAuthStatus(offlineCleanupBlocked
-        ? message + ". Your browser couldn’t confirm it cleared offline access. Restore storage access and remove any My notes shortcut or saved sheet before sharing this device."
-        : message);
+      const warnings = [];
+      if (blocked.offline) warnings.push("Your browser couldn’t confirm it cleared offline access. Restore storage access and remove any My notes shortcut or saved sheet before sharing this device.");
+      if (blocked.outbox) warnings.push("Queued messages or rolls may remain in this tab and send when you sign back in. Close this tab before sharing this device.");
+      setAuthStatus(warnings.length ? `${message}. ${warnings.join(" ")}` : message);
     });
   }
 

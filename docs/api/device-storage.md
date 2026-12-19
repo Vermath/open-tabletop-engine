@@ -99,7 +99,7 @@ If sign-out warns that offline access couldn’t be cleared, **keep this browser
 
 ## Review a pending message or roll
 
-Open **Chat → Outbox** in the tab that sent it. Up to 50 actions wait in order. The queue belongs to the signed-in user, campaign and seat, including its role and issue time. Signing out clears the tab’s queues. Closing the tab or clearing site data can lose unfinished deliveries. If you see **Keep page open**, some actions only exist in memory. Leave the page open until they finish.
+Open **Chat → Outbox** in the tab that sent it. Up to 50 actions wait in order. The queue belongs to the signed-in user, campaign and seat, including its role and issue time. Signing out normally clears this tab’s queues. If the browser refuses removal, the app tries to replace the queued text with a blank value and checks the result. A warning means a message or roll could still send when you sign back in. Close that tab before sharing your device. Closing the tab or clearing site data can lose unfinished deliveries. If you see **Keep page open**, some actions only exist in memory. Leave the page open until they finish.
 
 - If you reload during an online send, the tab can show a saved public message here instead of restoring it as a draft. It keeps your choice between rolling inline dice and sending the brackets literally. If tab storage is unavailable, check chat for the post before resending any restored draft.
 - The server checks access on reconnect. After a queued action is rejected or interrupted, **Needs review** keeps the first action paused, even across a reload. Check the audience and chat history, then choose **Retry first action** or **Remove**. Retries reuse the original receipt key. An action older than a day must be removed.

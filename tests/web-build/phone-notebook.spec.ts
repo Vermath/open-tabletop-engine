@@ -99,8 +99,12 @@ test("a player keeps writing in the same device notebook across a fully offline 
   expect(errors).toEqual([]);
 });
 
-for (const blocked of [false, true]) {
-  const outcome = blocked ? "warns if both removal and replacement are blocked" : "clears offline access when removal is refused";
+for (const [blocked, blockedOutbox, outcome] of [
+  [false, false, "clears offline access when removal is refused"],
+  [true, false, "warns if both removal and replacement are blocked"],
+  [false, true, "warns if only the outbox stays behind"],
+  [true, true, "warns about both a saved shortcut and the outbox"]
+] as const) {
   test("notebook logout " + outcome, async ({ page, context }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -117,8 +121,11 @@ for (const blocked of [false, true]) {
     await page.getByRole("checkbox", { name: "Open My notes offline" }).check();
     await button("Close my notes").click();
 
-    const original = await page.evaluate(blockWrite => {
+    const original = await page.evaluate(({ blocked, blockedOutbox }) => {
       const pointer = "otte:offline-notebook:1";
+      const queue = "otte:outbox:1:" + JSON.stringify(["prior-table", "usr_demo_player"]);
+      sessionStorage.setItem(queue, JSON.stringify([{ kind: "chat", data: { body: "Pending clue" } }]));
+      sessionStorage.setItem("other-tab-data", "left alone");
       const key = localStorage.getItem(pointer);
       if (!key?.startsWith("otte:personal-notes:1:")) throw new Error("Offline notebook was not enabled");
       const remove = Storage.prototype.removeItem;
@@ -126,22 +133,34 @@ for (const blocked of [false, true]) {
       // Keep the old transport hint too, so it cannot mask a failed shortcut cleanup.
       Storage.prototype.removeItem = function (name) {
         if (this === localStorage && (name === pointer || name === "otte:sessionTransport")) return;
+        if (this === sessionStorage && name === queue) return;
         return remove.call(this, name);
       };
       Storage.prototype.setItem = function (name, value) {
-        if (blockWrite && this === localStorage && name === pointer) throw new DOMException("Blocked", "SecurityError");
+        if (blocked && this === localStorage && name === pointer) throw new DOMException("Blocked", "SecurityError");
+        if (blockedOutbox && this === sessionStorage && name === queue) return;
         return write.call(this, name, value);
       };
-      return { key, body: localStorage.getItem(key) };
-    }, blocked);
+      return { key, body: localStorage.getItem(key), queue };
+    }, { blocked, blockedOutbox });
     expect(original.body).toContain(note);
     await signOut(page);
     const status = page.getByRole("region", { name: "Sign In" }).getByRole("status");
     await expect(status).toBeVisible();
-    const after = await page.evaluate(key => ({
+    const after = await page.evaluate(({ key, queue }) => ({
       pointer: localStorage.getItem("otte:offline-notebook:1"), body: localStorage.getItem(key),
-    }), original.key);
+      pending: sessionStorage.getItem(queue), unrelated: sessionStorage.getItem("other-tab-data")
+    }), { key: original.key, queue: original.queue });
     expect(after.body).toBe(original.body);
+    expect(after.unrelated).toBe("left alone");
+    if (blockedOutbox) {
+      expect(after.pending).toContain("Pending clue");
+      await expect(status).toContainText("Queued messages or rolls may remain in this tab");
+      await expect(status).toContainText("Close this tab before sharing this device");
+    } else {
+      expect(after.pending).toBeFalsy();
+      await expect(status).not.toContainText("Queued messages");
+    }
     if (blocked) {
       expect(after.pointer).toBe(original.key);
       await expect(status).toContainText("couldn’t confirm it cleared offline access");
@@ -149,7 +168,8 @@ for (const blocked of [false, true]) {
       return;
     }
     expect(after.pointer).toBe("");
-    await expect(status).toHaveText("Signed out");
+    await expect(status).not.toContainText("couldn’t confirm it cleared offline access");
+    if (!blockedOutbox) await expect(status).toHaveText("Signed out");
     // Use a clean tab without the tableSeat sign-in script or storage overrides.
     const offline = await context.newPage();
     await context.setOffline(true);

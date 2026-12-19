@@ -376,8 +376,48 @@ describe("table outbox", () => {
     await expect(tab.post(roll, options("b"))).rejects.toThrow("table changed");
     expect(send).not.toHaveBeenCalled();
     memory.set("other", "unchanged");
-    clearOutboxes();
+    expect(clearOutboxes()).toBe(true);
     expect([...memory.keys()]).toEqual(["other"]);
+  });
+
+  it.each(["ignored", "rejected"])("verifies a blank replacement when queue removal is %s", async mode => {
+    await harness().instance().post(whisper, options("private"));
+    const key = [...memory.keys()][0]!;
+    vi.spyOn(sessionStorage, "removeItem").mockImplementation(() => {
+      if (mode === "rejected") throw new Error("blocked");
+    });
+    expect(clearOutboxes()).toBe(true);
+    expect(memory.get(key)).toBe("");
+    expect(loadOutbox("c", "player", binding)).toEqual([]);
+  });
+
+  it.each(["ignored", "rejected"])("reports a blocked queue and still clears the other seats when replacement is %s", async mode => {
+    const { instance } = harness();
+    await instance().post(whisper, options("private"));
+    const key = [...memory.keys()][0]!;
+    await instance({ ...seat, id: "second" }).post(roll, options("other"));
+    const foreign = "/t/another:otte:outbox:1:elsewhere";
+    memory.set(foreign, "another table");
+    vi.spyOn(sessionStorage, "removeItem").mockImplementation(name => {
+      if (name !== key) memory.delete(name);
+    });
+    vi.spyOn(sessionStorage, "setItem").mockImplementation(() => {
+      if (mode === "rejected") throw new Error("blocked");
+    });
+    expect(clearOutboxes()).toBe(false);
+    expect([...memory.keys()]).toEqual([key, foreign]);
+    expect(loadOutbox("c", "player", binding)).toMatchObject([whisper]);
+    expect(memory.get(foreign)).toBe("another table");
+  });
+
+  it("does not blank a replacement queue or report a failure when there is no storage API", async () => {
+    await harness().instance().post(roll, options("old"));
+    const key = [...memory.keys()][0]!;
+    vi.spyOn(sessionStorage, "removeItem").mockImplementation(name => { memory.set(name, "newer queue"); });
+    expect(clearOutboxes()).toBe(false);
+    expect(memory.get(key)).toBe("newer queue");
+    vi.stubGlobal("sessionStorage", undefined);
+    expect(clearOutboxes()).toBe(true);
   });
 
   it("stops a late reply from changing the next seat's queue", async () => {

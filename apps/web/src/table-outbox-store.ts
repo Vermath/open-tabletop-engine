@@ -101,11 +101,33 @@ export function storeOutbox(campaignId: string, userId: string, posts: PendingPo
   return openOutbox(campaignId, userId, seatKey).write(posts);
 }
 
-export function clearOutboxes() {
+function clearOutbox(storage: Storage, key: string): boolean {
+  let original: string | null | undefined;
+  try { original = storage.getItem(key); } catch { /* Still attempt removal. */ }
+  try { storage.removeItem(key); } catch { /* Confirm before trying a blank replacement. */ }
+  const remaining = storage.getItem(key);
+  if (!remaining) return true;
+  if (remaining !== original) return false;
+  storage.setItem(key, "");
+  return !storage.getItem(key);
+}
+
+/** Check every queue in this tab and table, even if another one cannot be cleared. */
+export function clearOutboxes(): boolean {
   try {
-    for (let i = sessionStorage.length - 1; i >= 0; --i) {
-      const name = sessionStorage.key(i);
-      if (name?.startsWith(prefix)) sessionStorage.removeItem(name);
+    if (typeof sessionStorage === "undefined") return true;
+    const storage = sessionStorage;
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key?.startsWith(prefix)) keys.push(key);
     }
-  } catch { /* A browser can disable session storage. */ }
+    let cleared = true;
+    for (const key of keys) {
+      try {
+        if (!clearOutbox(storage, key)) cleared = false;
+      } catch { cleared = false; }
+    }
+    return cleared;
+  } catch { return false; }
 }

@@ -173,6 +173,33 @@ describe("logoutSession", () => {
     expect(localStorage.removeItem).toHaveBeenCalledWith("otte:sessionTokenUser");
   });
 
+  it.each(["none", "outbox", "both"])("checks both storage areas on logout (blocked: %s)", async mode => {
+    const { values, notes, sheetKey, card } = offlineCopies();
+    const key = "otte:outbox:1:" + card.outboxSeat;
+    const tab = new Map([[key, "pending whisper"], ["other", "unrelated"]]);
+    stubMutableSessionStorage(tab, "sessionStorage");
+    if (mode !== "none") {
+      vi.mocked(sessionStorage.removeItem).mockImplementation(() => { throw new Error("blocked"); });
+      vi.mocked(sessionStorage.setItem).mockImplementation(() => {});
+    }
+    if (mode === "both") {
+      vi.mocked(localStorage.removeItem).mockImplementation(() => {});
+      vi.mocked(localStorage.setItem).mockImplementation(() => {});
+    }
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ ok: true })));
+    const client = await import("./api.js");
+    const blocked = vi.fn();
+    await expect(client.logoutSession(blocked)).resolves.toEqual({ ok: true });
+    if (mode === "none") expect(blocked).not.toHaveBeenCalled();
+    else expect(blocked).toHaveBeenCalledExactlyOnceWith({ offline: mode === "both", outbox: true });
+    expect(client.getSessionToken()).toBe("");
+    expect(tab.get(key)).toBe(mode === "none" ? undefined : "pending whisper");
+    expect(tab.get("other")).toBe("unrelated");
+    expect(values.has(offlineNotebookPointer)).toBe(mode === "both");
+    expect(values.has(sheetKey)).toBe(mode === "both");
+    expect(values.get(notes)).toBe("private writing");
+  });
+
   it.each(["ignored", "rejected"])("blanks only offline access and the sheet when removal is %s", async mode => {
     const { values, notes, sheetKey, card } = offlineCopies();
     vi.mocked(localStorage.removeItem).mockImplementation(() => {
@@ -206,7 +233,7 @@ describe("logoutSession", () => {
     const result = client.logoutSession(blocked);
     if (unavailable) await expect(result).rejects.toThrow("offline");
     else await expect(result).resolves.toEqual({ ok: true });
-    expect(blocked).toHaveBeenCalledOnce();
+    expect(blocked).toHaveBeenCalledExactlyOnceWith({ offline: true, outbox: false });
     expect(client.getSessionToken()).toBe("");
     expect(values.get(notes)).toBe("private writing");
   });
@@ -1168,8 +1195,8 @@ function jsonResponse(body: unknown, headers: Record<string, string> = {}): Resp
   return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", ...headers } });
 }
 
-function stubMutableSessionStorage(values: Map<string, string>): void {
-  vi.stubGlobal("localStorage", {
+function stubMutableSessionStorage(values: Map<string, string>, area: "localStorage" | "sessionStorage" = "localStorage"): void {
+  vi.stubGlobal(area, {
     getItem: vi.fn((key: string) => values.get(key) ?? null),
     setItem: vi.fn((key: string, value: string) => { values.set(key, value); }),
     removeItem: vi.fn((key: string) => { values.delete(key); }),
