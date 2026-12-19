@@ -1,45 +1,22 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Page } from "@playwright/test";
 import { createOwner, invitePlayers, joinDesktopTable, sendChat, watchForNote } from "../e2e/desktop-fixtures.js";
 import { selectInspectorPanel } from "../e2e/inspector-navigation.js";
 import { expectCurrentCampaign } from "../e2e/table-seats.js";
+import { withTableHost } from "./table-host.js";
 
 async function withTable(profile: string, visit: (origin: string) => Promise<void>) {
-  const env = Object.fromEntries(Object.entries(process.env)
-    .filter(([key]) => !key.startsWith("OTTE_") && key !== "NODE_OPTIONS"));
-  const host = spawn(process.execPath, ["apps/desktop/dist/local-table.js", "--data-dir", profile], {
-    // Even from a shell used for demos, the local launcher must start private.
-    env: { ...env, OTTE_DEMO_SEED: "true", OTTE_PUBLIC_REGISTRATION: "true" },
-    stdio: ["ignore", "pipe", "inherit"],
+  // Even from a shell used for demos, the local launcher must start private.
+  const env = { OTTE_DEMO_SEED: "true", OTTE_PUBLIC_REGISTRATION: "true" };
+  return withTableHost(["apps/desktop/dist/local-table.js", "--data-dir", profile], env, async origin => {
+    const port = (await readFile(join(profile, "desktop-web-port"), "utf8")).trim();
+    expect(origin).toBe("http://127.0.0.1:" + port);
+    await visit(origin);
   });
-  const closed = once(host, "close");
-  const startup = setTimeout(() => host.kill("SIGKILL"), 30_000);
-  try {
-    for await (const line of createInterface({ input: host.stdout })) {
-      const origin = /^Open (http:\/\/127\.0\.0\.1:\d+)\/?$/.exec(line)?.[1];
-      if (!origin) continue;
-      clearTimeout(startup);
-      const port = (await readFile(join(profile, "desktop-web-port"), "utf8")).trim();
-      expect(origin).toBe("http://127.0.0.1:" + port);
-      await visit(origin);
-      return origin;
-    }
-    throw new Error("The local table stopped before announcing its loopback address.");
-  } finally {
-    clearTimeout(startup);
-    host.kill("SIGTERM");
-    const deadline = setTimeout(() => host.kill("SIGKILL"), 10_000);
-    const [code, signal] = await closed.finally(() => clearTimeout(deadline));
-    // Windows terminates child processes directly on SIGTERM.
-    if (process.platform !== "win32") expect(code, signal ?? "Local table exit code").toBe(0);
-  }
 }
 
 test("local table keeps shared chat in SQLite and a player's draft in their browser across restarts", async ({ request, playwright, browserName, browser }) => {
