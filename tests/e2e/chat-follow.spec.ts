@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { temporaryChat } from "./chat-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { expectCurrentCampaign, prepareTableSeat, tableApi, tableSeat, temporaryCampaign } from "./table-seats.js";
+import { expectCurrentCampaign, tableApi, tableSeat } from "./table-seats.js";
 
 test("chat follows the live tail, leaves a reader in history and resumes after a jump", async ({ page }) => {
   test.setTimeout(75_000);
@@ -54,7 +55,7 @@ test("a player catches up when a post arrives on the socket during the first rea
 async function postDuringOpening(page: Page, browser: Browser, order: "subscribe first" | "subscribe later") {
   const suffix = randomUUID().slice(0, 8);
   const table = "Camp " + suffix;
-  const campaign = await temporaryCampaign(page, table, "dnd-5e-srd");
+  const campaign = await temporaryChat(page, table);
   const player = await browser.newPage();
   const clue = "The cove is empty " + suffix;
   const secret = "Three hidden guards " + suffix;
@@ -63,15 +64,7 @@ async function postDuringOpening(page: Page, browser: Browser, order: "subscribe
   const frames: string[] = [];
   const headers = () => ({ "idempotency-key": randomUUID() });
   try {
-    await prepareTableSeat(player, "player");
-    const invite = await page.request.post(campaign.url + "/invites", {
-      data: { email: "player@example.test", role: "player" }, headers: headers(),
-    });
-    await expect(invite).toBeOK();
-    const { token, invite: invitation } = await invite.json();
-    await expect(await player.request.post(tableApi + "/invites/accept", {
-      data: { token, expectedUpdatedAt: invitation.updatedAt }, headers: headers(),
-    })).toBeOK();
+    await campaign.invitePlayer(player);
 
     player.on("websocket", (socket) => {
       if (new URL(socket.url()).pathname !== "/api/v1/realtime") return;
