@@ -10,6 +10,17 @@ export function canFollowScene(state: SceneFollowState, from: string, current: s
   return from === current && !state.sceneSwitch.current && !state.sceneDraftDirty?.current;
 }
 
+/** A delegated read can include an inactive map in a player's snapshot.
+ * Only an occupied level remains on the board after the active map changes. */
+export function displayableScenes(scenes: Scene[], canUpdateScenes: boolean): Scene[] {
+  return canUpdateScenes ? scenes : scenes.filter(scene => scene.active || scene.occupiedLevel);
+}
+
+export function selectedDisplayScene(accessibleScenes: readonly Scene[], sceneId: string): Scene | undefined {
+  return accessibleScenes.find(scene => scene.id === sceneId) ?? accessibleScenes.find(scene => scene.active)
+    ?? accessibleScenes.find(scene => scene.occupiedLevel);
+}
+
 function upsertScene(scenes: Scene[], scene: Scene): Scene[] {
   return scenes.some((candidate) => candidate.id === scene.id)
     ? scenes.map((candidate) => candidate.id === scene.id ? scene : candidate)

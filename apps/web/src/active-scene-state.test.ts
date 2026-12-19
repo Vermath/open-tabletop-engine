@@ -1,6 +1,6 @@
 import type { Scene } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
-import { applyActiveSceneIdentity, applyAuthoritativeScene, needsPlayerSceneSnapshot } from "./active-scene-state.js";
+import { applyActiveSceneIdentity, applyAuthoritativeScene, displayableScenes, needsPlayerSceneSnapshot, selectedDisplayScene } from "./active-scene-state.js";
 
 function scene(id: string, campaignId: string, active: boolean, updatedAt = "2026-07-18T12:00:00.000Z"): Scene {
   return {
@@ -24,6 +24,28 @@ function scene(id: string, campaignId: string, active: boolean, updatedAt = "202
 }
 
 describe("active scene state", () => {
+  it("uses the live map for a player who can still read the prior map by delegation", () => {
+    const previous = scene("old", "table", false);
+    previous.permissions = { player: ["scene.read"] };
+    const live = scene("new", "table", true);
+    const maps = [previous, live];
+    const player = displayableScenes(maps, false);
+    expect(player).toEqual([live]);
+    expect(selectedDisplayScene(player, previous.id)).toBe(live);
+    expect(selectedDisplayScene(displayableScenes(maps, true), previous.id)).toBe(previous);
+    expect(selectedDisplayScene(displayableScenes([previous], false), previous.id)).toBeUndefined();
+  });
+
+  it("preserves the player's occupied floor and chooses the live map before a fallback floor", () => {
+    const occupied = { ...scene("floor", "table", false), occupiedLevel: true };
+    const live = scene("street", "table", true);
+    const maps = displayableScenes([occupied, scene("prep", "table", false), live], false);
+    expect(maps).toEqual([occupied, live]);
+    expect(selectedDisplayScene(maps, occupied.id)).toBe(occupied);
+    expect(selectedDisplayScene(maps, "removed")).toBe(live);
+    expect(selectedDisplayScene([occupied], "removed")).toBe(occupied);
+  });
+
   it("waits for a player's vision on activation and any following edits until the new active map is loaded", () => {
     const previous = scene("old", "table", true);
     const destination = scene("next", "table", true);
