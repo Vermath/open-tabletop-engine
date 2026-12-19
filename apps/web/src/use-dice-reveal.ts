@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { DiceRoll } from "@open-tabletop/core";
 import { diceCastPlan, newDiceCastRolls, type DiceCastPlan } from "./dice-3d.js";
-import { castPhysicsDiceWhenReady, clearPhysicsDice, physicsDiceLabelDelayMs, physicsDiceLingerMs, primePhysicsDiceStage } from "./dice-box-stage.js";
+import { castPhysicsDiceWhenReady, clearPhysicsDice, clearRevokedPhysicsDice, physicsDiceLabelDelayMs, physicsDiceLingerMs, primePhysicsDiceStage } from "./dice-box-stage.js";
 import { dice3dPreferenceEnvironment } from "./startup-state.js";
 
 const rolling = "Rolling dice...";
@@ -67,13 +67,14 @@ export function useDiceReveal(options: Options) {
     return timer;
   }
 
-  function releaseStatus(id: string) {
+  function releaseStatus(id: string, revoked = false) {
     const current = status.current;
     if (!current || current.id !== id) return;
     window.clearTimeout(current.fallback);
     timers.current.delete(current.fallback);
     status.current = undefined;
-    setStatus((value) => value === rolling || value === "Synced" ? current.result : value);
+    const result = revoked ? "Synced" : current.result;
+    setStatus((value) => value === rolling || value === "Synced" ? result : value);
   }
 
   function setRollStatusAfterDiceReveal(roll: DiceRoll, result: string) {
@@ -92,6 +93,19 @@ export function useDiceReveal(options: Options) {
   }
 
   useLayoutEffect(() => {
+    // A removed whisper can revoke a roll while the renderer is warming
+    // up, tumbling the dice, or still showing the settled faces.
+    const visible = (id: string) => ready && rolls.some(roll => roll.id === id);
+    clearRevokedPhysicsDice(visible);
+    let revoked = false;
+    for (const id of pending.current) {
+      if (visible(id)) continue;
+      pending.current.delete(id);
+      releaseStatus(id, true);
+      revoked = true;
+    }
+    if (revoked) setHidden(new Set(pending.current));
+    if (activeDiceCasts.some(cast => !visible(cast.rollId))) setCasts(items => items.filter(cast => visible(cast.rollId)));
     if (!ready) return;
     const fresh = seen.current ? newDiceCastRolls(rolls, seen.current, Date.now()) : [];
     const known = seen.current ?? new Set<string>();
@@ -100,14 +114,15 @@ export function useDiceReveal(options: Options) {
     const casts = enabled ? fresh.slice(-2).map((roll) => diceCastPlan(roll)).filter((cast) => cast.dice.length) : [];
     const still = staticRoll();
     const generation = epoch.current;
-    const current = () => generation === epoch.current && isCurrent();
+    const current = (cast: DiceCastPlan) => generation === epoch.current && isCurrent() &&
+      (!cast.settleMs || pending.current.has(cast.rollId));
     function show(plan: DiceCastPlan) {
-      if (!current()) return;
+      if (!current(plan)) return;
       setCasts((items) => [...items.slice(-1), plan]);
       schedule(() => setCasts((items) => items.filter((item) => item.rollId !== plan.rollId)), plan.ttlMs);
       if (!plan.settleMs) return;
       schedule(() => {
-        pending.current.delete(plan.rollId);
+        if (!pending.current.delete(plan.rollId)) return;
         setHidden(new Set(pending.current));
         playCue();
         releaseStatus(plan.rollId);
@@ -124,7 +139,7 @@ export function useDiceReveal(options: Options) {
       setHidden(new Set(pending.current));
       const linger = physicsDiceLingerMs + (cast.highlight ? 400 : 0);
       // Fall back promptly when the optional renderer is still warming up.
-      void castPhysicsDiceWhenReady(cast, linger, 700, current).then((physics) => {
+      void castPhysicsDiceWhenReady(cast, linger, 700, () => current(cast)).then((physics) => {
         show(physics ? { ...cast, dice: [], settleMs: physicsDiceLabelDelayMs, ttlMs: physicsDiceLabelDelayMs + linger } : cast);
       }, () => show(cast));
     }

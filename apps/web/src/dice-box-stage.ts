@@ -38,7 +38,7 @@ let boxPromise: Promise<DiceBoxLike | null> | null = null;
 let readyBox: DiceBoxLike | null = null;
 let state: DiceBoxState = "idle";
 let clearTimer = 0;
-let currentRoll = 0;
+let currentRoll: { id: string } | undefined;
 
 export function diceBoxStatus(): DiceBoxState {
   return state;
@@ -117,7 +117,7 @@ export async function primePhysicsDiceStage(): Promise<boolean> {
 }
 
 export function clearPhysicsDice(): void {
-  currentRoll += 1;
+  currentRoll = undefined;
   if (clearTimer && typeof window !== "undefined") {
     window.clearTimeout(clearTimer);
     clearTimer = 0;
@@ -129,25 +129,25 @@ export function clearPhysicsDice(): void {
   }
 }
 
-function runPhysicsDiceRoll(box: DiceBoxLike, notation: string, lingerMs: number): boolean {
+/** The WebGL canvas can outlive the React result label and its chat link. */
+export function clearRevokedPhysicsDice(visible: (id: string) => boolean): void {
+  if (currentRoll && !visible(currentRoll.id)) clearPhysicsDice();
+}
+
+function runPhysicsDiceRoll(box: DiceBoxLike, rollId: string, notation: string, lingerMs: number): boolean {
   if (clearTimer) window.clearTimeout(clearTimer);
-  const roll = ++currentRoll;
+  const roll = { id: rollId };
+  currentRoll = roll;
   box
     .roll(notation)
     .then(() => {
       if (roll !== currentRoll) return;
-      clearTimer = window.setTimeout(() => {
-        box.clearDice();
-        clearTimer = 0;
-      }, lingerMs);
+      clearTimer = window.setTimeout(clearPhysicsDice, lingerMs);
     })
     .catch((error) => {
       console.warn("3D dice roll failed.", error);
       if (roll !== currentRoll) return;
-      clearTimer = window.setTimeout(() => {
-        box.clearDice();
-        clearTimer = 0;
-      }, 1200);
+      clearTimer = window.setTimeout(clearPhysicsDice, 1200);
     });
   return true;
 }
@@ -175,5 +175,5 @@ export async function castPhysicsDiceWhenReady(plan: DiceCastPlan, lingerMs = ph
   if (!notation) return false;
   const box = await waitForReadyDiceBox(maxWaitMs);
   if (!box || !isCurrent() || !fitPhysicsDice()) return false;
-  return runPhysicsDiceRoll(box, notation, lingerMs);
+  return runPhysicsDiceRoll(box, plan.rollId, notation, lingerMs);
 }
