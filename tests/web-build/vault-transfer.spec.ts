@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import type { CampaignArchive, Scene } from "../../packages/core/src/types.js";
+import type { Actor, CampaignArchive, Scene, Token } from "../../packages/core/src/types.js";
 import { capture } from "../e2e/map-drawing.js";
 import { tableApi } from "../e2e/table-seats.js";
 
@@ -61,7 +61,8 @@ test("the anonymous adventure exports a playable campaign without touching a ser
   expect(archive.manifest).toMatchObject({ name, assetFileCount: 6, assetCount: 6 });
   expect(archive.data).toMatchObject({ users: [], members: [], sessions: [], rolls: [], chat: [] });
   expect(archive.data.actors).toHaveLength(5);
-  expect(archive.data.tokens.find(row => row.name.includes("Mira"))?.y).toBe(1250);
+  const exported = archive.data.tokens.find(row => row.name === "Mira Vale")!;
+  expect(exported).toMatchObject({ y: 1250, actorId: expect.any(String) });
   await manage.getByRole("button", { name: /^Scenes/ }).click();
   await manage.getByRole("button", { name: "Close", exact: true }).click();
   await expect(intro).toContainText("Pass the sentry");
@@ -113,6 +114,15 @@ test("the anonymous adventure exports a playable campaign without touching a ser
     expect(calls.filter(path => path.endsWith("/delivery-url"))).toEqual([]);
     await capture(page, info, "imported-map");
     const [scene] = await (await request.get(campaign + "/scenes")).json() as Scene[];
+    const snapshot = await request.get(campaign + "/snapshot");
+    expect(snapshot.ok()).toBe(true);
+    const { actors, tokens } = await snapshot.json() as { actors: Actor[]; tokens: Token[] };
+    expect(actors).toHaveLength(5);
+    const mira = tokens.find(row => row.name === exported.name)!;
+    expect(mira).toMatchObject({ sceneId: scene!.id, x: exported.x, y: exported.y });
+    expect(mira.id).not.toBe(exported.id);
+    expect(mira.actorId).not.toBe(exported.actorId);
+    expect(actors.find(row => row.id === mira.actorId)).toMatchObject({ name: exported.name, campaignId: id });
     const art = archive.files!.find(row => row.assetId === archive.data.scenes[0]!.backgroundAssetId)!;
     expect(scene!.backgroundAssetId).not.toBe(art.assetId);
     const map = await request.get(tableApi + "/assets/" + scene!.backgroundAssetId + "/blob");
