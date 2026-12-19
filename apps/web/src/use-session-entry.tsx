@@ -7,6 +7,7 @@ import { VaultInvitation } from "./vault-invitation.js";
 import { clearJoinUrl, clearResetUrl, initialInviteToken, initialResetMode, initialResetToken, mfaCredential } from "./startup-state.js";
 import { baseUrl as apiBase } from "./api.js";
 import { tableMount } from "./table-path.js";
+import { TemporaryNotebookWarning, temporaryNotebookWarningId } from "./notebook-session-warning.js";
 import { useSessionCredentials } from "./use-session-credentials.js";
 import { useAppendMutations } from "./use-append-mutations.js";
 import { defaultCampaignSetupDraft } from "./campaign-setup-state.js";
@@ -602,7 +603,7 @@ export function useSessionEntry() {
     return null;
   }
 
-  function renderJoinDrawer(reportError: (error: unknown) => void) {
+  function renderJoinDrawer(reportError: (error: unknown) => void, temporaryNotebook: boolean) {
     return (
         <details className="account-box create-drawer">
           <summary><UserPlus size={15} /> Join with an invite token</summary>
@@ -615,6 +616,7 @@ export function useSessionEntry() {
           }}
         >
           <div className="section-title">Join</div>
+          {temporaryNotebook && <TemporaryNotebookWarning action="Accepting an invitation" />}
           <input aria-label="Invite token" value={joinToken} placeholder="oti_..." disabled={isAcceptingInvite} onChange={(event) => setJoinToken(event.target.value)} />
           <input aria-label="Join email" type="email" autoComplete="email" value={joinEmail} placeholder="player@example.com" disabled={isAcceptingInvite} onChange={(event) => setJoinEmail(event.target.value)} />
           <input aria-label="Display name" autoComplete="name" value={joinName} placeholder="Name for new accounts (optional)" disabled={isAcceptingInvite} onChange={(event) => setJoinName(event.target.value)} />
@@ -622,7 +624,8 @@ export function useSessionEntry() {
           {(joinMfaRequired || joinMfaCode) && (
             <input aria-label="Invite MFA code or recovery code" autoComplete="one-time-code" value={joinMfaCode} placeholder="6-digit code or recovery code" disabled={isAcceptingInvite} onChange={(event) => setJoinMfaCode(event.target.value)} />
           )}
-          <button className="ghost-button wide" type="submit" disabled={isAcceptingInvite || !joinToken.trim() || !joinEmail.trim() || joinPassword.length < 8 || (joinMfaRequired && !joinMfaCode.trim())}>
+          <button className="ghost-button wide" type="submit" aria-describedby={temporaryNotebook ? temporaryNotebookWarningId : undefined}
+            disabled={isAcceptingInvite || !joinToken.trim() || !joinEmail.trim() || joinPassword.length < 8 || (joinMfaRequired && !joinMfaCode.trim())}>
             <ChevronRight size={16} /> {isAcceptingInvite ? "Joining..." : "Join"}
           </button>
         </form>

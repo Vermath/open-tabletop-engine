@@ -57,7 +57,7 @@ describe("table-specific browser addresses", () => {
     await expect(registerSession(user)).rejects.toMatchObject({
       name: "ApiError", status: 503, body: offline, responseText: text, message: expect.stringContaining("The host is offline")
     });
-    await expect(loadInvitePreview("test")).rejects.toThrow("Ask the host for a fresh invite");
+    await expect(loadInvitePreview("test")).rejects.toThrow(/original tab open.*notes and draft.*new table address or an invitation/);
     await expect(loginPasswordSession(user)).rejects.toThrow("Try again in 20 seconds.");
     expect(request).toHaveBeenCalledTimes(4);
   });

@@ -88,7 +88,9 @@ export function useNotebookAccess(seat: CampaignMemberInfo | undefined, userId: 
       window.removeEventListener("online", prepare);
     };
   }, [enabled]);
-  return { session: enabled ? writing : undefined, needsRefresh: eligible && !enabled };
+  // A password change or sign-out ends the whole session, including any
+  // temporary writing left at a different table. Never read the entries here.
+  return { session: enabled ? writing : undefined, needsRefresh: eligible && !enabled, temporaryNotebook: writing.size > 0 };
 }
 
 export const LazyPersonalNotebook = lazy(deferredPanelImporters.notebook);

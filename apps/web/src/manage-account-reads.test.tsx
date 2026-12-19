@@ -50,7 +50,8 @@ afterEach(() => {
 });
 
 const enabled = { totpEnabled: true, totpPending: false, recoveryCodeCount: 5 };
-function accountPanel(open: boolean, epoch = 1, demo = false, overrides: Partial<Parameters<typeof useAccountSettings>[0]> = {}) {
+function accountPanel(open: boolean, epoch = 1, demo = false,
+  { temporaryNotebook = false, onSso, ...overrides }: Partial<Parameters<typeof useAccountSettings>[0]> & { temporaryNotebook?: boolean; onSso?: () => void } = {}) {
   hooks.cursor = 0;
   const snapshot = createBlankCanvasDemoSnapshot();
   const { userId, campaignId } = snapshot.members[0]!;
@@ -66,7 +67,7 @@ function accountPanel(open: boolean, epoch = 1, demo = false, overrides: Partial
     blockCampaignSetupNavigation: () => false, blockUnsavedSceneDraft: () => false, cancelInviteAcceptance: vi.fn(),
     ...overrides,
   });
-  return settings.renderAccountSettings({ currentUserId: userId, activeOrganizationId: "", submitLogout: vi.fn() });
+  return settings.renderAccountSettings({ currentUserId: userId, activeOrganizationId: "", temporaryNotebook, onSso, submitLogout: vi.fn() });
 }
 
 function renderAccount(open: boolean, epoch = 1, demo = false) {
@@ -74,6 +75,25 @@ function renderAccount(open: boolean, epoch = 1, demo = false) {
 }
 
 describe("Manage account reads", () => {
+  it("warns at Logout and Password only while this tab has temporary notebook writing", () => {
+    vi.mocked(loadMfaStatus).mockResolvedValue(enabled);
+    const html = renderToStaticMarkup(accountPanel(true, 1, false, { temporaryNotebook: true }));
+    const warning = html.match(/<div\b[^>]*id="temporary-notebook-warning"[^>]*>.*?<\/div>/s)?.[0];
+    expect(warning).toContain("temporary notes");
+    expect(warning).toContain("My notes");
+    expect(warning).not.toMatch(/\bhidden\b|sr-only/);
+    const described = html.match(/<button\b[^>]*aria-describedby="temporary-notebook-warning"[^>]*>.*?<\/button>/gs) ?? [];
+    expect(described.map(button => button.replace(/<[^>]+>/g, "").trim()).sort()).toEqual(["Logout", "Password"]);
+
+    const sso = renderToStaticMarkup(accountPanel(true, 1, false, { temporaryNotebook: true, onSso: vi.fn() }));
+    expect(sso).toContain("starting SSO");
+    expect(sso.match(/aria-describedby="temporary-notebook-warning"/g)).toHaveLength(3);
+
+    const cleared = renderAccount(true);
+    expect(cleared).not.toContain("temporary-notebook-warning");
+    expect(cleared).not.toContain("temporary notes");
+  });
+
   it("keeps an unsaved scene in place, then loads the new organization through one full refresh", async () => {
     const snapshot = createBlankCanvasDemoSnapshot();
     const organization = { ...snapshot.organizations[0]!, id: "new-org", name: "Side Workspace" };

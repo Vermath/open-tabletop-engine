@@ -84,7 +84,7 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, onOfflineA
   const tooLong = remaining < 0;
   const unsaved = dirty ? changed || !book.draft || !sameDraft(book.draft, draft) : !!book.draft;
   const staleDiscard = prompt && prompt !== "close" && (prompt !== draft || changed || unsaved);
-  const storageMessage = !device ? "Session only · cleared on reload, sign-out or closing this tab."
+  const storageMessage = !device ? "Session only · cleared on reload, sign-out, password change or closing this tab."
     : changed ? "Autosave is paused. The device copy is unencrypted."
     : unsaved ? "Your latest changes aren’t saved. The device copy is unencrypted."
     : "Autosaves on this device · unencrypted, even after sign-out.";

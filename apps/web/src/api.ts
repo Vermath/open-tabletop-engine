@@ -603,7 +603,7 @@ function responseErrorMessage(body: unknown, text: string, response: Response): 
         case "host_offline":
         case "host_disconnected": return "The host is offline. Keep this tab open to save your notes.";
         case "unknown_table":
-        case "table_expired": return "This link is no longer active. Ask the host for a fresh invite.";
+        case "table_expired": return "This link is no longer active. Keep the original tab open to download your notes and draft. Ask the host for the new table address or an invitation if you haven’t joined yet.";
         case "host_response_timeout": return "The host took too long to respond. Check the table before trying again.";
         case "rate_limited":
         case "request_buffer_full":

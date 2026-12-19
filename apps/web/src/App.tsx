@@ -3579,12 +3579,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                     seat={deviceSeat} apiBase={apiBase} campaignName={selectedCampaign?.name ?? "this campaign"} />
                 </DeferredPanel>}
                 {!blankCanvasDemoOpen && characterTransferPanel}
-                {!blankCanvasDemoOpen && ssoEnabled && (
-                  <button className="ghost-button" onClick={() => startSso().catch((error) => reportError(error))}>
-                    <Shield size={16} /> SSO
-                  </button>
-                )}
-                {!blankCanvasDemoOpen && renderAccountSettings({ currentUserId, activeOrganizationId, activeOrganization, submitLogout })}
+                {!blankCanvasDemoOpen && renderAccountSettings({
+                  currentUserId, activeOrganizationId, activeOrganization, submitLogout,
+                  temporaryNotebook: personalNotes.temporaryNotebook,
+                  onSso: ssoEnabled ? () => startSso().catch(reportError) : undefined
+                })}
                 {selectedCampaign && !canManageCampaignSettings && <DeferredPanel label="first session checklist"><LazyFirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage={false} canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={0} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} /></DeferredPanel>}
               </div>
             )}
@@ -3601,7 +3600,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 {currentMember && ["owner", "gm", "assistant_gm"].includes(currentMember.role) && hasPermission("actor.update") && hasPermission("token.update") && <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} managing snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, true)} />}
                 {characterTransferPanel}
                 {renderCampaignPeople({ selectedCampaign, hasPermission })}
-                {renderJoinDrawer(reportError)}
+                {renderJoinDrawer(reportError, personalNotes.temporaryNotebook)}
               </div>
             )}
             {activeManageCategory === "scenes" && (
