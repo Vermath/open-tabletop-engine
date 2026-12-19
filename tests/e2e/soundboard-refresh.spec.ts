@@ -43,7 +43,8 @@ test("a soundboard save survives a token move during its refresh without adding 
     await panel.getByLabel("Track name").fill(track);
     await panel.getByLabel("Track kind").selectOption("music");
     await panel.getByLabel("Track URL").fill("/audio/unsent-link.wav");
-    expect(JSON.parse((await stored())!).value).toEqual({ name: track, kind: "music" });
+    const draft = await stored();
+    expect(JSON.parse(draft!).value).toEqual({ name: track, kind: "music" });
     await page.reload();
     await openTracks();
     await expect(panel.getByLabel("Track name")).toHaveValue(track);
@@ -78,8 +79,10 @@ test("a soundboard save survives a token move during its refresh without adding 
     }, { times: 2 });
     await panel.getByRole("button", { name: "Add", exact: true }).click();
     await expect.poll(() => captured, { timeout: 15_000 }).toBe(1);
+    expect(await stored()).toBe(draft);
     acknowledgement.release();
     await expect.poll(() => captured, { timeout: 15_000 }).toBe(2);
+    expect(await stored()).toBeUndefined();
     const moved = await page.request.patch(tableApi + "/tokens/" + token.id, {
       headers: headers(), data: { x: token.x + 100, expectedUpdatedAt: token.updatedAt },
     });
