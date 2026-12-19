@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
+import type { Campaign } from "../../packages/core/src/index.js";
 import { test } from "./active-scene-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expectCurrentCampaign, expectEmberTable, prepareTableSeat, sceneTab, tableApi, tableSeat } from "./table-seats.js";
@@ -160,17 +161,20 @@ test("a slow, failed switch cannot mix two campaigns and Back restores the origi
 
 test("a GM keeps Prep across two owned campaigns and returns to Live as a player", async ({ page }) => {
   await prepareTableSeat(page, "player");
-  const campaigns: Array<{ id: string; name: string; updatedAt: string }> = [];
+  const campaigns: Campaign[] = [];
   const headers = () => ({ "idempotency-key": randomUUID() });
+  async function createOwnedCampaign(label: string) {
+    const created = await page.request.post(tableApi + "/campaigns", {
+      headers: headers(), data: { name: label + " " + randomUUID().slice(0, 8), starterContent: true },
+    });
+    await expect(created).toBeOK();
+    const campaign = await created.json() as Campaign;
+    campaigns.push(campaign);
+    return campaign;
+  }
   try {
-    for (const label of ["First", "Second"]) {
-      const created = await page.request.post(tableApi + "/campaigns", {
-        headers: headers(), data: { name: label + " " + randomUUID().slice(0, 8), starterContent: true },
-      });
-      await expect(created).toBeOK();
-      campaigns.push(await created.json());
-    }
-    const [first, second] = campaigns;
+    const first = await createOwnedCampaign("First");
+    const second = await createOwnedCampaign("Second");
     await page.goto("/#/c/" + first.id + "/live");
     await expectCurrentCampaign(page, first.name);
     const prep = page.getByRole("button", { name: "Prep", exact: true });
