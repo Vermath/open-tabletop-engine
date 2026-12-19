@@ -1415,6 +1415,11 @@ test("generated map, four legal level-3 sheets, encounter placement, R-04, and c
     const openingDistanceFt = gridDistanceFt(actorToken(playerPermissionState, fighterRecord.id), actorToken(playerPermissionState, hostileTarget.id));
     expect(openingDistanceFt, "the R-04 Greatsword Attack target must be within melee reach").toBeLessThanOrEqual(5);
     evidence.r04 = { ...(await exerciseSecondWindThenAttack(page, fighterRecord, fighterSheet, hostileTarget)), distanceFt: openingDistanceFt, maximumRangeFt: 5 };
+    // The API drives the remaining turns. Watch them on the tracker instead of
+    // asking the open sheet to preview the previous attack between revisions.
+    await openInspectorPanel(page, "Combat");
+    const combatPanel = page.locator(".inspector .panel-stack").filter({ has: page.locator(".combat-hero") });
+    await expect(combatPanel).toBeVisible();
     const healedFighter = (await snapshot(page)).actors.find((actor) => actor.id === fighterRecord.id);
     evidence.postSecondWindFighterHp = hitPoints(healedFighter);
     expect(evidence.postSecondWindFighterHp.current).toBeGreaterThan(evidence.preCombatFighterHp.current);
@@ -1514,22 +1519,25 @@ test("generated map, four legal level-3 sheets, encounter placement, R-04, and c
       action: sneakAttackTurn?.triggeredFeatureAction,
     };
 
+    const expectFinalRound = async () => {
+      await expect(combatPanel.getByRole("heading", { name: new RegExp(`Round ${resolved.finalCombat.round}`) })).toBeVisible();
+      await expect(combatPanel).toContainText("3 defeated");
+      await expect(combatPanel.getByRole("button", { name: /Goblin Warrior \d+ Defeated - dead/ })).toHaveCount(3);
+    };
+    await expectFinalRound();
     await page.reload();
     await expectCampaignReady(page);
     await page.getByRole("button", { name: "Live Table", exact: true }).click();
     await openInspectorPanel(page, "Combat");
-    const finalPanel = page.locator(".inspector .panel-stack").filter({ has: page.locator(".combat-hero") });
-    await expect(finalPanel.getByRole("heading", { name: new RegExp(`Round ${resolved.finalCombat.round}`) })).toBeVisible();
-    await expect(finalPanel).toContainText("3 defeated");
-    await expect(finalPanel.getByRole("button", { name: /Goblin Warrior \d+ Defeated - dead/ })).toHaveCount(3);
+    await expectFinalRound();
     await page.screenshot({ path: info.outputPath("05-all-hostiles-defeated.png") });
 
     const endResponse = page.waitForResponse((response) => response.request().method() === "DELETE" && /\/api\/v1\/combats\/[^/]+$/.test(new URL(response.url()).pathname));
-    await finalPanel.getByRole("button", { name: "End combat", exact: true }).click();
-    await finalPanel.getByRole("button", { name: "Confirm end combat", exact: true }).click();
+    await combatPanel.getByRole("button", { name: "End combat", exact: true }).click();
+    await combatPanel.getByRole("button", { name: "Confirm end combat", exact: true }).click();
     const ended = await endResponse;
     expect(ended.ok(), await ended.text()).toBeTruthy();
-    await expect(finalPanel.getByRole("heading", { name: "No Active Combat", exact: true })).toBeVisible();
+    await expect(combatPanel.getByRole("heading", { name: "No Active Combat", exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath("06-combat-ended.png") });
     evidence.endedCombat = await ended.json();
     expect(browserErrors, "the full combat journey must not emit browser console or page errors").toEqual([]);
