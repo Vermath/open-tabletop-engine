@@ -63,13 +63,14 @@ The desktop validates the assigned public address against the configured relay o
 
 Each publication has separate session, selection, draft and pending message keys. The offline worker and install manifest are disabled on relay paths. These measures prevent accidental collisions between tables. All paths on a relay domain still share a browser origin. Operate a relay only with trusted host software, and use separate origins when tenants need isolation from one another’s scripts.
 
-Build locally:
+To package the desktop app locally, run these commands from the repository root. The `dist` script builds the app and its workspace dependencies before packaging.
 
 ```bash
-pnpm install
-pnpm --filter @open-tabletop/desktop build
+pnpm install --frozen-lockfile
 pnpm --filter @open-tabletop/desktop dist --publish never
 ```
+
+To compile without packaging, run `pnpm --filter @open-tabletop/desktop... build` after installing dependencies. The three dots include the API, web client and tunnel protocol.
 
 Run `pnpm e2e:desktop` with Electron and Playwright Chromium installed. On a headless Linux worker use `xvfb-run -a -s "-screen 0 1536x1080x24" pnpm e2e:desktop`. The checks create temporary profiles and fictional tables, then remove them.
 
