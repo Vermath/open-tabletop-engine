@@ -27,10 +27,12 @@ function upsertScene(scenes: Scene[], scene: Scene): Scene[] {
     : [...scenes, scene];
 }
 
-/** Scene events carry no vision. A player must receive a new active map and
- * its mask together, even if another edit arrives before the snapshot. */
+/** Scene events carry neither background assets nor vision. Even previously
+ * loaded art can arrive with a new fog mask in the same edit. */
 export function needsPlayerSceneSnapshot(scenes: readonly Scene[], incoming: Scene, canUpdateScenes: boolean): boolean {
-  return !canUpdateScenes && incoming.active && !scenes.some((scene) => scene.id === incoming.id && scene.active);
+  if (canUpdateScenes || (!incoming.active && !incoming.occupiedLevel)) return false;
+  const previous = scenes.find((scene) => scene.id === incoming.id);
+  return (incoming.active && !previous?.active) || previous?.backgroundAssetId !== incoming.backgroundAssetId;
 }
 
 /**

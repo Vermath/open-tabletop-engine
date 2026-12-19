@@ -58,6 +58,18 @@ describe("active scene state", () => {
     expect(needsPlayerSceneSnapshot([previous], destination, true)).toBe(false);
   });
 
+  it("loads replacement art with the player's mask on a live map or occupied floor", () => {
+    const live = scene("live", "table", true);
+    const painted = { ...live, backgroundAssetId: "courtyard" };
+    const swap = { ...painted, backgroundAssetId: "vault" };
+    expect(needsPlayerSceneSnapshot([live], painted, false)).toBe(true);
+    expect(needsPlayerSceneSnapshot([painted], swap, false)).toBe(true);
+    expect(needsPlayerSceneSnapshot([swap], { ...swap, name: "Updated" }, false)).toBe(false);
+    expect(needsPlayerSceneSnapshot([painted], swap, true)).toBe(false);
+    const floor = { ...painted, active: false, occupiedLevel: true };
+    expect(needsPlayerSceneSnapshot([floor], { ...floor, backgroundAssetId: "cellar" }, false)).toBe(true);
+  });
+
   it("applies a session-start activation identity in one immutable update", () => {
     const previous = scene("scene-old", "campaign-one", true);
     const requested = scene("scene-next", "campaign-one", false);

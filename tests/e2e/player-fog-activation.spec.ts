@@ -1,13 +1,12 @@
 import { readFileSync } from "node:fs";
-import { expect } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import type { Scene } from "../../packages/core/src/types.js";
 import { openTable, placeSceneToken, test } from "./active-scene-fixture.js";
 import { tableApi } from "./table-seats.js";
 
-for (const delegated of [false, true]) test(
-  "a player receives a new active map and its fog together during a slow scene switch" + (delegated ? " with delegated access to the old map" : ""),
-  async ({ page, request, activeTestScene }) => {
+function mapSetup(request: APIRequestContext, activeTestScene: Scene) {
   const campaign = tableApi + "/campaigns/" + activeTestScene.campaignId;
+  const previous = tableApi + "/scenes/" + activeTestScene.id;
   const headers = () => ({ "x-user-id": "usr_demo_gm", "idempotency-key": crypto.randomUUID() });
   const revision = async (url: string): Promise<string> => {
     const result = await request.get(url, { headers: headers() });
@@ -18,14 +17,73 @@ for (const delegated of [false, true]) test(
     const result = await request.patch(url, { headers: headers(), data: { ...change, expectedUpdatedAt: await revision(url) } });
     await expect(result).toBeOK();
   };
-  // Both maps use the same art. A missing mask would expose an already decoded image.
-  const upload = await request.post(campaign + "/assets/upload", {
-    headers: { ...headers(), "content-type": "image/png", "x-asset-name": "fog-switch.png" },
-    data: readFileSync("tests/e2e/fixtures/offset-grid.png"),
+  const upload = async (file: string): Promise<string> => {
+    const result = await request.post(campaign + "/assets/upload", {
+      headers: { ...headers(), "content-type": "image/png", "x-asset-name": file },
+      data: readFileSync("tests/e2e/fixtures/" + file),
+    });
+    await expect(result).toBeOK();
+    return (await result.json()).asset.id;
+  };
+  return { campaign, previous, headers, revision, patch, upload };
+}
+
+// Catch even a single unmasked render before a corrective vision request.
+function watchArrival(page: Page, destination: string, allowed: string, art?: string) {
+  return page.evaluateHandle(({ destination, allowed, art }) => {
+    const leaks = new Set<string>();
+    const observer = new MutationObserver(() => {
+      const board = document.querySelector('.scene-board[data-scene-id="' + destination + '"]');
+      if (!board || (art && !board.querySelector('img.scene-map[src*="' + art + '"]'))) return;
+      if (!board.querySelector(".vision-mask-layer > .vision-dim")) leaks.add("missing fog");
+      if (board.querySelector('[data-token-id]:not([data-token-id="' + allowed + '"])')) leaks.add("unexpected token");
+    });
+    observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ["data-scene-id", "data-token-id", "src"] });
+    return () => { observer.disconnect(); return [...leaks]; };
+  }, { destination, allowed, art });
+}
+
+test("a player receives replacement art and the matching fog on the same active scene", async ({ page, request, activeTestScene }) => {
+  const { previous, patch, upload } = mapSetup(request, activeTestScene);
+  const known = await upload("offset-grid.png");
+  const privateArt = await upload("map-portrait.png");
+  await patch(previous, { backgroundAssetId: known });
+  // The guide keeps the original image readable even after the background changes.
+  const guide = await placeSceneToken(request, activeTestScene.id, { name: "Guide", x: 150, imageAssetId: known });
+  await placeSceneToken(request, activeTestScene.id, { name: "Lookout", x: 550 });
+  const board = await openTable(page, activeTestScene.name, true);
+  const decode = async (id: string) => {
+    const map = board.locator('img.scene-map[src*="' + id + '"]');
+    await expect(map).toHaveCount(1);
+    await map.evaluate((image: HTMLImageElement) => image.decode());
+  };
+  await decode(known);
+  await expect(board.locator("[data-token-id]")).toHaveCount(2);
+
+  // This art was not attached to anything when the player joined.
+  await patch(previous, { backgroundAssetId: privateArt });
+  await decode(privateArt);
+  await expect(board.locator(".vision-mask-layer")).toHaveCount(0);
+
+  const watch = await watchArrival(page, activeTestScene.id, guide.id, known);
+  await patch(previous, {
+    backgroundAssetId: known,
+    fog: [{ id: "entrance", x: 175, y: 275, radius: 90, hidden: false, mode: "reveal" }],
   });
-  await expect(upload).toBeOK();
-  const backgroundAssetId = (await upload.json()).asset.id;
-  const previous = tableApi + "/scenes/" + activeTestScene.id;
+  await decode(known);
+  await expect(board.locator(".vision-mask-layer > .vision-dim")).toBeVisible();
+  await expect(board.locator("[data-token-id]")).toHaveCount(1);
+  await expect(board.locator('[data-token-id="' + guide.id + '"]')).toBeVisible();
+  expect(await watch.evaluate(stop => stop())).toEqual([]);
+  await watch.dispose();
+});
+
+for (const delegated of [false, true]) test(
+  "a player receives a new active map and its fog together during a slow scene switch" + (delegated ? " with delegated access to the old map" : ""),
+  async ({ page, request, activeTestScene }) => {
+  const { campaign, previous, headers, revision, patch, upload } = mapSetup(request, activeTestScene);
+  // Both maps use the same art. A missing mask would expose an already decoded image.
+  const backgroundAssetId = await upload("offset-grid.png");
   await patch(previous, { backgroundAssetId });
   if (delegated) {
     const granted = await request.patch(previous + "/delegations/usr_demo_player", {
@@ -52,18 +110,7 @@ for (const delegated of [false, true]) test(
     await board.locator("img.scene-map").evaluate((image: HTMLImageElement) => image.decode());
     await expect(board.locator(".vision-mask-layer")).toHaveCount(0);
     await expect(board.locator("[data-token-id]")).toHaveCount(2);
-    // Catch even a single unmasked render before a corrective vision request.
-    const watch = await page.evaluateHandle(({ destination, allowed }) => {
-      const leaks = new Set<string>();
-      const observer = new MutationObserver(() => {
-        const board = document.querySelector('.scene-board[data-scene-id="' + destination + '"]');
-        if (!board) return;
-        if (!board.querySelector(".vision-mask-layer > .vision-dim")) leaks.add("missing fog");
-        if (board.querySelector('[data-token-id]:not([data-token-id="' + allowed + '"])')) leaks.add("unexpected token");
-      });
-      observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ["data-scene-id", "data-token-id"] });
-      return () => { observer.disconnect(); return [...leaks]; };
-    }, { destination: next.id, allowed: inside.id });
+    const watch = await watchArrival(page, next.id, inside.id);
     const waiting = new Map<string, boolean>();
     const snapshotPath = new URL(campaign).pathname + "/snapshot";
     await page.route(url => url.pathname === snapshotPath, async route => {
