@@ -33,6 +33,8 @@ for (const kind of ["deck", "table"] as const) {
     }
 
     const attempts: { id: string; updatedAt: string; key?: string; body: string | null; check?: string; replay?: string }[] = [];
+    let release!: () => void;
+    const replay = new Promise<void>((resolve) => { release = resolve; });
     await page.route(tableRoute(collection), async (route) => {
       const request = route.request();
       if (request.method() !== "POST") return route.continue();
@@ -43,6 +45,7 @@ for (const kind of ["deck", "table"] as const) {
         check: request.headers()["x-otte-replay-only"], replay: response.headers()["idempotency-replayed"],
       });
       if (attempts.length === 1 && response.ok()) return route.abort("failed");
+      if (attempts.length === 2) await replay;
       return route.fulfill({ response });
     });
     await open();
@@ -80,6 +83,12 @@ for (const kind of ["deck", "table"] as const) {
         await page.screenshot({ path: info.outputPath(kind + "-pending.png"), animations: "disabled" });
       }
       await button("Retry save").click();
+      await expect.poll(() => attempts.length).toBe(2);
+      expect(await drafts()).toEqual([pending]);
+      release();
+      // A reload can already have selected the only table. Wait for the editor
+      // to accept the replay and verify the current row before checking cleanup.
+      if (!deck) await expect(scope.getByRole("dialog", { name: "New rollable table", exact: true })).toHaveCount(0);
       await expect(scope.getByRole("combobox", { name: "Campaign " + kind, exact: true })).toHaveValue(first.id);
       if (deck) {
         await expect(scope).toContainText("Deck save confirmed");
@@ -90,6 +99,7 @@ for (const kind of ["deck", "table"] as const) {
       const rows = await (await page.request.get(collection)).json();
       expect(rows.filter((item: { name: string }) => item.name.startsWith(title))).toEqual([live]);
     } finally {
+      release();
       const rows = await (await page.request.get(collection)).json();
       for (const item of rows.filter((item: { name: string }) => item.name.startsWith(title))) {
         const cleanup = await page.request.delete(collection + "/" + item.id + "?expectedUpdatedAt=" + encodeURIComponent(item.updatedAt), { headers: headers() });
