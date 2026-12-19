@@ -5,7 +5,7 @@ import { selectInspectorPanel } from "./inspector-navigation.js";
 async function holdTableControls(page: Page) {
   let release!: () => void;
   const controls = new Promise<void>((resolve) => { release = resolve; });
-  // Bundled Vite starts with a lazy module request and then serves named chunks.
+  // Accept both precompiled chunks and Vite’s optional lazy module requests.
   await page.route((url) => {
     const module = url.pathname.endsWith("/@vite/lazy") ? url.searchParams.get("id") : url.pathname;
     return /\/(party-roll|table-tools)-panel[.-]/.test(module ?? "");

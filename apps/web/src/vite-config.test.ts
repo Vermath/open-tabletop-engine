@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import browserConfig, {
   ENTRY_CHUNK_BUDGET_BYTES,
   apiSourceFingerprintInputChanged,
+  bundledClientReadiness,
   checkDevApiCompatibility,
   devApiSourceFingerprint,
   devApiProxyTarget,
@@ -166,6 +167,23 @@ describe("web bundle boundaries", () => {
 });
 
 describe("multi-seat development server", () => {
+  it("reports readiness only after the development client is available", () => {
+    const use = vi.fn();
+    const client = { bundledDev: { hasBuildOutput: false } };
+    const configure = bundledClientReadiness().configureServer as (server: unknown) => void;
+    configure({ environments: { client }, middlewares: { use } });
+    expect(use).toHaveBeenCalledWith("/@otte/ready", expect.any(Function));
+    const check = use.mock.calls[0]?.[1];
+    for (const ready of [false, true]) {
+      client.bundledDev.hasBuildOutput = ready;
+      const response = { setHeader: vi.fn(), statusCode: 0, end: vi.fn() };
+      check({}, response);
+      expect(response.statusCode).toBe(ready ? 204 : 503);
+      expect(response.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
+      expect(response.end).toHaveBeenCalledOnce();
+    }
+  });
+
   it("compiles dynamic modules before opening more tabs without changing normal builds", async () => {
     try {
       vi.stubEnv("OTTE_BUNDLED_DEV", "true");
