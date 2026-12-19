@@ -314,7 +314,28 @@ test("a blind story round keeps concurrent choices private and lets a phone play
     await gm.button("Clear scores").click();
     await gm.button("Confirm clear").click();
     await expect(player.dialog.getByRole("group", { name: "Story points" })).toHaveCount(0);
-    await gm.remove();
+
+    const privatePrompt = "Who has the cellar key?";
+    await gm.button("Blind round").click();
+    await promptField.fill(privatePrompt);
+    await gm.button("Close round setup").click();
+    expect(await storedPrompt()).toBe(privatePrompt);
+    await gm.button("Edit deck").click();
+    await gm.button("Delete deck").click();
+    await gm.dialog.getByText("Review private drafts on this device (1)").click();
+    await expect(gm.dialog.getByLabel("Public deck prompt")).toHaveValue(privatePrompt);
+    await expect(player.dialog).not.toContainText(privatePrompt);
+    const clear = gm.dialog.getByRole("checkbox", { name: "Also clear these drafts from this device" });
+    await expect(clear).not.toBeChecked();
+    await clear.check();
+    await gm.button("Keep deck").click();
+    expect(await storedPrompt()).toBe(privatePrompt);
+    await gm.button("Delete deck").click();
+    await expect(clear).not.toBeChecked();
+    await clear.check();
+    await gm.button("Confirm deletion").click();
+    await expect(gm.button("Confirm deletion")).toHaveCount(0);
+    await expect.poll(storedPrompt).toBeNull();
   } finally {
     await phone.close();
   }

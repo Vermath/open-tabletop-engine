@@ -5,6 +5,7 @@ import type { CampaignMemberInfo } from "./api.js";
 import { CardArt } from "./card-deck-art.js";
 import type { CardAction } from "./card-deck-controls.js";
 import { storyPrompts } from "./card-deck-stories.js";
+import { openDraftCopy } from "./local-draft-storage.js";
 import { tableDraftKey } from "./table-device.js";
 import { createDeviceDraft, useDraftEditor } from "./use-device-draft.js";
 
@@ -19,6 +20,36 @@ export function roundPromptKey(deck: CardDeck, members: CampaignMemberInfo[], dr
 
 function validPrompt(value: unknown): value is string {
   return typeof value === "string" && value.length <= 180 && !/[\r\n]/.test(value);
+}
+
+/** A change of audience can leave two independent drafts for the same deck. */
+export function reviewRoundPrompts(deck: CardDeck, members: CampaignMemberInfo[], draftKey?: string) {
+  const copies = (["public", "gm_only"] as const).flatMap(visibility => {
+    const key = roundPromptKey({ ...deck, visibility }, members, draftKey);
+    if (!key) return [];
+    const copy = openDraftCopy<string>(key);
+    const { initial } = copy;
+    const prompt = initial.status === "ready" && validPrompt(initial.value) ? initial.value : undefined;
+    return [{ visibility, prompt, copy }];
+  });
+  const prompts = copies.flatMap(({ visibility, prompt }) => prompt === undefined ? [] : [{ visibility, prompt }]);
+  const unreadable = copies.some(({ prompt, copy }) => prompt === undefined &&
+    (copy.initial.status !== "missing" || !copy.unchanged()));
+  return {
+    deckId: deck.id, draftKey, prompts, unreadable,
+    changed: () => copies.some(({ copy }) => copy.changed()),
+    // Only the host's success callback may invoke this. Check each original
+    // separately so a concurrent edit survives even after confirmation.
+    afterDelete(clear: boolean) {
+      let complete = true;
+      for (const { prompt, copy } of copies) {
+        if (clear && prompt !== undefined) {
+          if (copy.change() !== "idle") complete = false;
+        } else if (copy.changed()) complete = false;
+      }
+      return complete;
+    },
+  };
 }
 
 export function RoundSetup({ deck, busy, act, close, promptKey }: RoundProps & { close(): void; promptKey?: string }) {

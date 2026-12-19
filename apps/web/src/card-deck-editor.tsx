@@ -1,11 +1,13 @@
 import type { CardBack, CardDeck, CardDeckInput, CustomCard } from "@open-tabletop/core";
 import { Check, LockKeyhole, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
+import type { CampaignMemberInfo } from "./api.js";
 import { downloadBlob } from "./browser-output.js";
 import type { CardDeckMutation } from "./card-deck-actions.js";
 import { CardArt, cardSymbols } from "./card-deck-art.js";
 import { CardPresetExport, CardPresetImport } from "./card-deck-import.js";
 import { maxCards, validCard } from "./card-deck-preset.js";
+import { reviewRoundPrompts } from "./card-deck-round.js";
 import { storyCards } from "./card-deck-stories.js";
 import { CreateRecovery, useCollectionDraft } from "./collection-create-draft.js";
 
@@ -102,10 +104,13 @@ export function validDeckDraft(value: unknown): value is CardDeckInput {
       Object.keys(card).every((key) => ["name", "symbol", "copies", "text"].includes(key)));
 }
 
-export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit }: {
+type DeleteReview = ReturnType<typeof reviewRoundPrompts> & { clear: boolean; stale?: boolean };
+
+export function CardDeckEditor({ source, latest, draftKey, members = [], busy, cancel, submit }: {
   source?: CardDeck;
   latest?: CardDeck;
   draftKey?: string;
+  members?: CampaignMemberInfo[];
   busy: boolean;
   cancel(): void;
   submit(mutation: CardDeckMutation, clearDraft: () => boolean): Promise<boolean>;
@@ -117,7 +122,7 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
   const cards = contents.kind === "custom" ? contents.cards : [];
   const jokers = contents.kind === "standard" && contents.jokers;
   const alternate = useRef({ cards: [emptyCard], jokers: true });
-  const [deleteRequested, confirmDelete] = useState(false);
+  const [review, confirmDelete] = useState<DeleteReview>();
   function update(patch: Partial<CardDeckInput>) {
     device.setDraft({ ...draft, ...patch });
   }
@@ -137,7 +142,7 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
     source.updatedAt !== latest.updatedAt || source.visibility !== latest.visibility);
   const conflict = device.status === "conflict";
   const readOnly = stale || (!!source && conflict);
-  const deleting = deleteRequested && !readOnly;
+  const deleting = !!review && review.deckId === source?.id && review.draftKey === draftKey && !readOnly;
   const blocked = busy || stale || conflict || (!source && !draftKey);
   const invalid = !name.trim() || (kind === "custom" && (total > maxCards || !cards.every(validCard)));
   function commit(operation: "save" | "delete") {
@@ -148,8 +153,14 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
     if (source) {
       if (!device.prepareEdit()) return;
       const target = { deckId: source.id, expectedUpdatedAt: source.updatedAt };
-      return submit(operation === "delete" ? { kind: "delete", ...target }
-        : { kind: "action", ...target, action: { type: "edit", input } }, device.discard);
+      if (operation === "delete" && review) {
+        if (review.changed()) return confirmDelete({ ...review, stale: true });
+        return submit({ kind: "delete", ...target }, () => {
+          const promptsCleared = review.afterDelete(review.clear);
+          return device.discard() && promptsCleared;
+        });
+      }
+      return submit({ kind: "action", ...target, action: { type: "edit", input } }, device.discard);
     }
     const attempt = device.prepare();
     if (attempt) return submit({ kind: "create", input, creation: attempt.creation }, attempt.confirm);
@@ -203,17 +214,36 @@ export function CardDeckEditor({ source, latest, draftKey, busy, cancel, submit 
         {locked && <p className="deck-warning"><LockKeyhole size={14} /> Recall all cards{source.scores?.length ? " and clear scores" : ""} to change the faces or visibility.</p>}
       </fieldset>
     </div>
-    <footer className="deck-footer">
+    <footer className={deleting ? "deck-tray deck-dealer" : "deck-footer"}>
       {pending && !busy && <CreateRecovery conflict={conflict} editAsNew={device.editAsNew} />}
       {source && conflict ? <p role="alert">Download your work before reopening to review the other copy.</p>
         : stale && <p role="alert">This deck changed. {latest && (latest.visibility === "public" ? "The live deck is public." : "The live deck is for GMs only.")} {device.status === "idle"
           ? "Reopen to review it." : "Download any work you need, then discard this draft and reopen."}</p>}
       {deleting && source ? <>
         <p role="alert">Delete “{source.name}” and every card in play? Past chat messages stay in the campaign.</p>
-        <button type="button" className="ghost-button" disabled={busy} onClick={() => confirmDelete(false)}>Keep deck</button>
-        <button type="button" className="ghost-button danger" disabled={blocked} onClick={() => void commit("delete")}>Confirm deletion</button>
+        {review.stale ? <p role="alert">A prompt changed on this device. Choose Keep deck, then Delete deck to review it again.</p> : <>
+          {review.prompts.length > 0 && <>
+            <p role="alert">Copy any blind round drafts you need now. You can’t reopen them after deletion. They stay in Unsent drafts unless you clear them.</p>
+            <details>
+              <summary>Review private drafts on this device ({review.prompts.length})</summary>
+              {review.prompts.map(({ visibility, prompt }) => <label key={visibility}>
+                {visibility === "public" ? "Public deck prompt" : "GM-only deck prompt"}
+                <input readOnly dir="auto" value={prompt} onFocus={event => event.currentTarget.select()} />
+              </label>)}
+            </details>
+            <label className="deck-check"><input type="checkbox" checked={review.clear} disabled={busy}
+              onChange={event => confirmDelete({ ...review, clear: event.target.checked })} />
+              Also clear these drafts from this device</label>
+          </>}
+          {review.unreadable && <p role="alert">Could not check every prompt. Unreadable drafts stay on this device. Review Unsent drafts in Manage → Account → On this device.</p>}
+        </>}
+        <div className="deck-line">
+          <button type="button" className="ghost-button" disabled={busy} onClick={() => confirmDelete(undefined)}>Keep deck</button>
+          <button type="button" className="ghost-button danger" disabled={blocked || review.stale} onClick={() => void commit("delete")}>Confirm deletion</button>
+        </div>
       </> : <>
-        {source && <button type="button" className="ghost-button danger" disabled={blocked} onClick={() => confirmDelete(true)}><Trash2 size={15} /> Delete deck</button>}
+        {source && <button type="button" className="ghost-button danger" disabled={blocked}
+          onClick={() => confirmDelete({ ...reviewRoundPrompts(source, members, draftKey), clear: false })}><Trash2 size={15} /> Delete deck</button>}
         <button type="button" className="ghost-button" disabled={busy} onClick={cancel}>Cancel</button>
         <button type="submit" className="primary-button" disabled={blocked || invalid}><Check size={16} /> {source ? "Save deck" : pending ? "Retry save" : "Create deck"}</button>
       </>}

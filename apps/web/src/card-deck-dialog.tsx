@@ -68,7 +68,7 @@ export default function CardDeckDialog({ decks, members, canManage, canPlay, mut
         if (clearDraft && !clearDraft()) {
           const confirmed = mutation.kind === "delete" ? "Deck deleted"
             : mutation.kind === "action" && mutation.action.type === "round.start" ? "Blind round started" : "Deck saved";
-          setError(confirmed + " on the host. Could not clear the local draft. Check Manage → Account → On this device.");
+          setError(confirmed + " on the host. Could not clear the local draft. Check Manage → Account → On this device → Unsent drafts.");
         }
       });
     } catch (cause) { setError(errorMessage(cause)); }
@@ -97,7 +97,7 @@ export default function CardDeckDialog({ decks, members, canManage, canPlay, mut
       <button className="icon-button" type="button" aria-label="Close card decks" onClick={close}><X size={20} /></button>
     </header>
     {error && <p role="alert" className="deck-error">{error}</p>}
-    {canManage && editor ? <CardDeckEditor source={editor === "create" ? undefined : editor} draftKey={draftKey}
+    {canManage && editor ? <CardDeckEditor source={editor === "create" ? undefined : editor} draftKey={draftKey} members={members}
       latest={editor === "create" ? undefined : decks.find((item) => item.id === editor.id)}
       cancel={() => decks.length ? reset() : close()} busy={busy} submit={submit} />
       : deck ? <CardTable key={deck.id + ":" + (deck.round?.phase ?? "table")} deck={deck} members={members} canManage={canManage} canPlay={canPlay} busy={busy} status={status}

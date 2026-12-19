@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CampaignMemberInfo } from "./api.js";
 import type { CardAction } from "./card-deck-controls.js";
-import { roundPromptKey, RoundSetup } from "./card-deck-round.js";
+import { reviewRoundPrompts, roundPromptKey, RoundSetup } from "./card-deck-round.js";
 import { readLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import { tableDraftKey } from "./table-device.js";
 
@@ -21,6 +21,7 @@ const deck: CardDeck = {
 };
 const scope = tableDraftKey("deck", seat);
 const key = roundPromptKey(deck, [seat], scope)!;
+const publicKey = roundPromptKey({ ...deck, visibility: "public" }, [seat], scope)!;
 const act = vi.fn<CardAction>(async () => false);
 const close = vi.fn();
 const storage = new Map<string, string>();
@@ -125,4 +126,65 @@ it("refuses a stale start or discard and never interprets stored play data as a 
   expect(invalid.prompt).not.toContain("The Witness");
   invalid.click("Start blind round");
   expect(act).not.toHaveBeenCalled();
+});
+
+it("offers only this seat's two audiences, leaving both intact until an opted-in deletion succeeds", () => {
+  const otherDeck = roundPromptKey({ ...deck, id: "other" }, [seat], scope)!;
+  const replacement = { ...seat, id: "replacement" };
+  const otherSeat = roundPromptKey(deck, [replacement], tableDraftKey("deck", replacement))!;
+  for (const id of [key, publicKey, otherDeck, otherSeat]) writeLocalDraft(id, "Private question");
+  expect(reviewRoundPrompts(deck, [replacement], scope).prompts).toEqual([]);
+  expect(reviewRoundPrompts(deck, [seat], undefined).prompts).toEqual([]);
+  const review = reviewRoundPrompts(deck, [seat], scope);
+  expect(review.prompts).toEqual([
+    { visibility: "public", prompt: "Private question" },
+    { visibility: "gm_only", prompt: "Private question" },
+  ]);
+  expect(review.changed()).toBe(false);
+  expect(review.afterDelete(false)).toBe(true);
+  expect(storage.size).toBe(4);
+  const confirmed = reviewRoundPrompts(deck, [seat], scope);
+  expect(storage.size).toBe(4);
+  expect(confirmed.afterDelete(true)).toBe(true);
+  expect([...storage.keys()]).toEqual([otherDeck, otherSeat]);
+});
+
+it("preserves changed or newly added copies while waiting for a deletion receipt", () => {
+  writeLocalDraft(key, "First");
+  const first = reviewRoundPrompts(deck, [seat], scope);
+  writeLocalDraft(publicKey, "New in another tab");
+  expect(first.changed()).toBe(true);
+  expect(first.afterDelete(true)).toBe(false);
+  expect(readLocalDraft(publicKey)).toBe("New in another tab");
+  expect(storage.has(key)).toBe(false);
+
+  const second = reviewRoundPrompts(deck, [seat], scope);
+  // Even identical prompt text can be part of a newer edit.
+  const replacement = JSON.stringify({ version: 1, savedAt: "newer", value: "New in another tab" });
+  storage.set(publicKey, replacement);
+  expect(second.changed()).toBe(true);
+  expect(second.afterDelete(true)).toBe(false);
+  expect(storage.get(publicKey)).toBe(replacement);
+});
+
+it("warns about unreadable copies, never removes unknown data and reports blocked cleanup", () => {
+  writeLocalDraft(key, { hand: deck.hand });
+  writeLocalDraft(publicKey, "An idea");
+  const review = reviewRoundPrompts(deck, [seat], scope);
+  expect(review.unreadable).toBe(true);
+  expect(review.prompts).toEqual([{ visibility: "public", prompt: "An idea" }]);
+  blocked = true;
+  expect(review.afterDelete(true)).toBe(false);
+  expect(storage.size).toBe(2);
+  blocked = false;
+  expect(reviewRoundPrompts(deck, [seat], scope).afterDelete(true)).toBe(true);
+  expect(readLocalDraft(key)).toEqual({ hand: deck.hand });
+  expect(storage.has(publicKey)).toBe(false);
+
+  vi.stubGlobal("window", { get localStorage(): never { throw new Error("No storage access"); } });
+  const denied = reviewRoundPrompts(deck, [seat], scope);
+  expect(denied.unreadable).toBe(true);
+  expect(denied.changed()).toBe(false);
+  expect(denied.afterDelete(false)).toBe(true);
+  expect(storage.has(key)).toBe(true);
 });

@@ -44,6 +44,8 @@ Try a **Blind round** during session zero, a break or downtime. On a new **Custo
 3. Select **Reveal answers** when the group is ready. The server shuffles the submitted cards and displays them without names. The GM can continue even when a player disconnects. A disconnected member’s submitted answer still counts. An account that lost access is skipped.
 4. Read the answers aloud and weave them into a story. Choose and confirm a favorite to name that player and award a point, or **Finish without a point**. Ending the round moves the revealed cards to the discard pile.
 
+Before deleting a deck, use **Review private drafts on this device** to copy any unsent prompts. **Also clear these drafts from this device** is optional. It removes the reviewed copies only after the host confirms deletion. **Keep deck** leaves them in place. After deletion, a retained prompt cannot be reopened from the deck. **Manage → Account → On this device** lets you clear the seat’s unsent drafts together.
+
 The GM’s unfinished prompt autosaves in this browser for the same campaign seat, deck and audience. Close setup or reload, then reopen **Blind round** to continue. Use **Discard prompt** to remove it. The device draft contains only the prompt. The campaign database keeps submitted cards and scores.
 
 Before the reveal, the GM can **Cancel round** and keep all hands intact. Normal deck moves pause during a round. **Clear scores** removes every point on this deck. Before changing card faces or the audience, clear scores and recall every card.
