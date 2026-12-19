@@ -348,6 +348,30 @@ describe("table chat actions", () => {
     expect(t.render().rail.command).toBe("");
   });
 
+  it.each([false, true])("transfers a saved draft to the tab receipt and restores only unchanged text on rejection (edited %s)", async (edited) => {
+    const memory = deviceStorage();
+    const t = table(false, true);
+    const text = "I see [[1d6]] light signals";
+    const newer = "Hide in the trees";
+    let reject!: () => void;
+    t.post.mockImplementationOnce(async (_, options) => {
+      const restore = options.takeDraft!();
+      await new Promise<void>(resolve => { reject = resolve; });
+      restore!();
+      throw new Error("Rejected");
+    });
+    const send = t.draft(text).onSubmitCommand("inline");
+    expect(t.render().rail.command).toBe(text);
+    expect(memory.size).toBe(0);
+    if (edited) t.draft(newer);
+    reject();
+    await expect(send).rejects.toThrow("Rejected");
+    hooks.values.length = 0;
+    expect(t.render().rail.command).toBe(edited ? newer : text);
+    await t.draft("Private reply", t.first).onSubmitCommand();
+    expect(t.post.mock.calls.at(-1)![1].takeDraft).toBeUndefined();
+  });
+
   it("restores an oversized paste verbatim and validates the parsed body before handing it to the outbox", async () => {
     const memory = deviceStorage();
     const t = table(false, true);

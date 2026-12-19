@@ -8,7 +8,16 @@ export interface OutboxView {
   offline: boolean;
   persisted: boolean;
   sending?: string;
+  direct?: boolean;
   error?: string;
+}
+
+interface PostOptions {
+  idempotencyKey: string;
+  signal?: AbortSignal;
+  /** Transfer a saved composer draft only after its tab receipt is durable.
+   * The returned function restores it if the server rejects this attempt. */
+  takeDraft?(): (() => void) | undefined;
 }
 
 interface Transport {
@@ -82,6 +91,16 @@ export function createTableOutbox(campaignId: string, userId: string, seatKey: s
     delay = Math.min(delay * 2, 30_000);
   }
 
+  function retryAfterDisconnect(item: PendingPost) {
+    update({ offline: !transport.online() });
+    if (view.legacyCount || item.reviewRequired) return;
+    const items = [item, ...view.items.slice(1)];
+    if (queue.write(items) || !queue.contains(item)) {
+      update({ items });
+      retrySoon();
+    }
+  }
+
   async function flush(reviewed?: PendingPost) {
     const signal = controller.signal;
     if (!current() || view.sending || (reviewed && reviewed !== view.items[0])) return;
@@ -115,14 +134,7 @@ export function createTableOutbox(campaignId: string, userId: string, seatKey: s
         } catch (error) {
           if (signal.aborted || !current()) return;
           if (transport.retryable(error)) {
-            update({ offline: !transport.online() });
-            if (!view.legacyCount && !item.reviewRequired) {
-              const items = [item, ...view.items.slice(1)];
-              if (queue.write(items) || !queue.contains(item)) {
-                update({ items });
-                retrySoon();
-              }
-            }
+            retryAfterDisconnect(item);
           } else {
             update({ error: error instanceof Error ? error.message : "The table could not accept this action." });
           }
@@ -141,7 +153,7 @@ export function createTableOutbox(campaignId: string, userId: string, seatKey: s
     }
   }
 
-  async function post(action: OutboundAction, options: { idempotencyKey: string; signal?: AbortSignal }) {
+  async function post(action: OutboundAction, options: PostOptions) {
     if (action.data.campaignId !== campaignId || !current()) throw new Error("The table changed. Reopen chat and try again.");
     const item: PendingPost = { ...action, userId, idempotencyKey: options.idempotencyKey, queuedAt: Date.now() };
     if (!transport.allowed(item)) throw new Error("This seat no longer has permission for that action.");
@@ -149,10 +161,34 @@ export function createTableOutbox(campaignId: string, userId: string, seatKey: s
     if (problem) throw new Error(problem);
     const signal = controller.signal;
     if (transport.online() && !view.items.length) {
+      // The host may accept the post just before a reload. Preserve its
+      // exact intent and key for review instead of restoring an unsent copy.
+      const paused = { ...item, reviewRequired: true as const };
+      const checkpointed = !!options.takeDraft && queue.write([paused]);
+      let restore: (() => void) | undefined;
       try {
-        return await transport.send(item, options.signal ? AbortSignal.any([signal, options.signal]) : signal);
+        if (checkpointed) {
+          update({ items: [paused], direct: true, sending: item.idempotencyKey });
+          restore = options.takeDraft?.();
+        }
+        const result = await transport.send(item, options.signal ? AbortSignal.any([signal, options.signal]) : signal);
+        if (checkpointed && !signal.aborted && current()) remove(0, true);
+        return result;
       } catch (error) {
-        if (signal.aborted || options.signal?.aborted || !current() || !transport.retryable(error)) throw error;
+        if (signal.aborted || options.signal?.aborted || !current()) throw error;
+        if (!transport.retryable(error)) {
+          if (checkpointed && remove(0, false)) restore?.();
+          throw error;
+        }
+        if (checkpointed) {
+          retryAfterDisconnect(item);
+          return;
+        }
+      } finally {
+        if (checkpointed && !signal.aborted && current()) {
+          update({ sending: undefined, direct: undefined });
+          if (view.items.length && timer === undefined) void flush();
+        }
       }
     }
     if (view.items.some((entry) => entry.idempotencyKey === item.idempotencyKey)) return;
@@ -182,7 +218,7 @@ export function createTableOutbox(campaignId: string, userId: string, seatKey: s
       controller.abort();
       clearTimeout(timer);
       timer = undefined;
-      view = { ...view, sending: undefined };
+      view = { ...view, sending: undefined, direct: undefined };
     };
   }
 

@@ -44,7 +44,7 @@ If you host a table, let players know before a planned role change or before you
 | Set push to talk, mute a speaker or adjust their volume in a [table call](../deployment/audio-video-integrations.md#built-in-table-calls) | This seat in this browser, with a separate mix per speaker | Join muted each time. Adjusting someone’s volume affects only what you hear. Clear these choices under **Audio cues and listening settings**. |
 | Draft a plain message | This browser | Replies, whispers, GM messages and slash commands stay in the open editor. Sending is a separate action. |
 | Edit a sent message | The open chat row | **Save** updates that message for its original audience. If you keep typing during a save, the new text stays in the editor. **Keep my text** after a conflict requires another **Save**. |
-| Send while disconnected | The sending tab's outbox, for supported messages and rolls | Keep the tab open. The server checks the action when it arrives and rolls the dice there. A lost response can leave a completed action in the outbox. |
+| Send a saved public draft or queue a supported message or roll while disconnected | The sending tab's outbox until delivery is confirmed | Keep the tab open. The server checks the action when it arrives and rolls the dice there. A lost response can leave a completed action in the outbox. |
 | Send a message, whisper, roll, vote, card action or party check | Host database | Authorized participants can recover the shared result on another device. A private audience still requires server storage. |
 | Change a map, token, character, inventory, combat, audio track or campaign | Host database and, for uploaded media, host file or object storage | Connected clients receive the allowed change. Reopening the campaign loads the current state. |
 
@@ -89,7 +89,8 @@ An offline sheet is separate and optional. On a character you own, choose **Stat
 
 Open **Chat → Outbox** in the tab that sent it. Up to 50 actions wait in order. The queue belongs to the signed-in user, campaign and seat, including its role and issue time. Signing out clears the tab’s queues. Closing the tab or clearing site data can lose unfinished deliveries. If you see **Keep page open**, some actions only exist in memory. Leave the page open until they finish.
 
-- The server checks access on reconnect. After a rejection or interrupted attempt, **Needs review** keeps the first action paused, even across a reload. Check the audience and chat history, then choose **Retry first action** or **Remove**. Retries reuse the original receipt key. An action older than a day must be removed.
+- If you reload during an online send, the tab can show a saved public message here instead of restoring it as a draft. It keeps your choice between rolling inline dice and sending the brackets literally. If tab storage is unavailable, check chat for the post before resending any restored draft.
+- The server checks access on reconnect. After a queued action is rejected or interrupted, **Needs review** keeps the first action paused, even across a reload. Check the audience and chat history, then choose **Retry first action** or **Remove**. Retries reuse the original receipt key. An action older than a day must be removed.
 - An older client or offline sheet may have saved actions for this account without identifying the seat. Check each one before choosing **Send first from this seat**. Update your saved offline sheet to record the current seat for future actions.
 - Removing an item stops retries. It cannot recall a received message or roll. If removal fails, keep the page open, check storage access and try **Remove** again. Other pending actions resume in order when the first action clears.
 

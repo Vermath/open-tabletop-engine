@@ -182,7 +182,16 @@ export function useTableChat(options: TableChatOptions) {
     const scope = action.kind === "chat" ? "chat:create" : `dice-roll:${origin}`;
     await runWorkspaceBoundAction(async ({ controller }) => {
       const attempt = beginAppendMutation(scope, { userId: currentUserId, data: action.data });
-      const result = await outbox.post(action, { idempotencyKey: attempt.idempotencyKey, signal: controller.signal });
+      const savedText = fromChat && action.kind === "chat" && (device.status === "saved" || device.status === "restored");
+      const result = await outbox.post(action, {
+        idempotencyKey: attempt.idempotencyKey, signal: controller.signal,
+        ...(savedText && { takeDraft() {
+          // Keep the text in the open editor. Never put a rejected post
+          // back over newer writing in this tab or on this device.
+          if (!device.discard(draft)) throw new Error("The device draft changed or could not be cleared. Review the message before retrying.");
+          return () => setDraft(current => current === draft ? { ...draft } : current);
+        } }),
+      });
       completeAppendMutation(scope, attempt);
       return result;
     }, async (result, { controller }) => {

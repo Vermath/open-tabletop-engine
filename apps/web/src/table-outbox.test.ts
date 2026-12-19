@@ -5,6 +5,7 @@ import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
 import type { CampaignMemberInfo } from "./api.js";
 
 const whisper: OutboundAction = { kind: "chat", data: { campaignId: "c", body: "The third door", type: "whisper", visibility: "whisper", recipientUserIds: ["rowan"] } };
+const publicText = { campaignId: "c", body: "I see [[1d6]] lights", visibility: "public" as const, recipientUserIds: [], type: "plain" as const };
 const roll: OutboundAction = { kind: "roll", data: { campaignId: "c", formula: "1d6+2", visibility: "public" } };
 const options = (id: string) => ({ idempotencyKey: "append:queue-test:" + id });
 const seat: CampaignMemberInfo = {
@@ -283,6 +284,66 @@ describe("table outbox", () => {
     expect(send).toHaveBeenCalledTimes(3);
     expect(send.mock.calls[0]![0]).toEqual(send.mock.calls[2]![0]);
     expect(tab.snapshot().items).toEqual([]);
+  });
+
+  it.each([false, true])("holds an interrupted online draft for review with its original receipt (inline %s)", async (inline) => {
+    const { instance, state, send } = harness();
+    state.online = true;
+    const tab = instance();
+    const stop = tab.start();
+    const data = { ...publicText, ...(inline && { inlineRoll: true as const }) };
+    let release!: () => void;
+    send.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { release = resolve; });
+      return { id: "original" } as ChatMessage;
+    });
+    const key = options("interrupted");
+    const restore = vi.fn();
+    const pending = tab.post({ kind: "chat", data }, { ...key, takeDraft() {
+      expect(loadOutbox("c", "player", binding)).toMatchObject([{ ...key, reviewRequired: true, data }]);
+      return restore;
+    } });
+    expect(send).toHaveBeenCalledOnce();
+    stop();
+    const restored = instance();
+    restored.start();
+    release();
+    await pending;
+    await vi.runAllTimersAsync();
+    expect(send).toHaveBeenCalledOnce();
+    expect(restore).not.toHaveBeenCalled();
+    expect(instance({ ...seat, id: "replacement" }).snapshot().items).toEqual([]);
+    const first = restored.snapshot().items[0]!;
+    expect(first).toMatchObject({ ...key, reviewRequired: true });
+    expect(first.data).toEqual(data);
+    await restored.retry(first);
+    expect(send.mock.calls[1]![0]).toEqual(first);
+    expect(memory.size).toBe(0);
+  });
+
+  it("restores a rejected draft, keeps an uncertain attempt queued and only takes durable copies", async () => {
+    const { instance, state, send } = harness();
+    state.online = true;
+    const tab = instance();
+    const action = { kind: "chat", data: publicText } satisfies OutboundAction;
+    const restore = vi.fn();
+    const takeDraft = vi.fn(() => restore);
+    send.mockRejectedValueOnce(new Error("Rejected"));
+    await expect(tab.post(action, { ...options("denied"), takeDraft })).rejects.toThrow("Rejected");
+    expect(restore).toHaveBeenCalledOnce();
+    expect(memory.size).toBe(0);
+    const fail = vi.spyOn(sessionStorage, "setItem").mockImplementationOnce(() => { throw new Error("Blocked"); });
+    await tab.post(action, { ...options("unstored"), takeDraft });
+    fail.mockRestore();
+    expect(takeDraft).toHaveBeenCalledOnce();
+    send.mockRejectedValueOnce(new TypeError("lost response"));
+    await tab.post(action, { ...options("unknown"), takeDraft });
+    expect(takeDraft).toHaveBeenCalledTimes(2);
+    expect(loadOutbox("c", "player", binding)).toMatchObject([options("unknown")]);
+    await vi.runAllTimersAsync();
+    expect(send.mock.calls[3]![0]).toEqual(send.mock.calls[2]![0]);
+    expect(restore).toHaveBeenCalledOnce();
+    expect(memory.size).toBe(0);
   });
 
   it("keeps a rejected whisper private and stops retries until reviewed", async () => {
