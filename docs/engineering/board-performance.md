@@ -78,7 +78,7 @@ Undo and redo history now lives in refs read by the keyboard handler. The moveme
 
 ## Preparing map colour before a zoom
 
-On supported browsers a short-lived worker applies the stylesheet’s colour adjustments once per map revision and seat. The board can draw the source immediately and use the prepared bitmap at the next redraw. Spatial filters, changes to the colour filter, images above 16,777,216 pixels and unavailable workers use the normal canvas path. The worker keeps the bitmap in memory.
+On supported browsers a short-lived worker applies the stylesheet’s colour adjustments once per map revision and seat. The board can draw the source immediately and use the prepared bitmap at the next redraw. Spatial filters, changes to the colour filter, images above 16,777,216 pixels and unavailable workers use the normal canvas path. The worker transfers the bitmap to the board and terminates. The board releases the bitmap when it stops using the image.
 
 Three production runs per revision used headless Chromium on the same Linux host. The 1440 × 900 viewport showed a 4096 × 3072 map. The fixture reported 301 walls, 13 lights and 50 tokens including existing features of the starting scene.
 

@@ -90,7 +90,7 @@ In the same two builds used for sign-in, the main web component fell from 11,136
 
 ## Six browsers and a host restart
 
-The live test passed all four performance targets at `f313e24`. The comparison starts at `9ac070e`, an earlier build on this branch. Both runs used six password-authenticated Chromium contexts on one Linux machine with a four-CPU quota. Each loaded a 4,096 × 3,072 map, 50 pieces (49 public), 100 scenes, 200 actors and a history of 2,001 messages and 2,000 rolls. Each seat displayed up to 200 messages.
+The live test passed all four performance targets at `f313e24`. The comparison starts at `9ac070e`, an earlier build on this branch. Both runs used six password-authenticated Chromium contexts on one Linux machine with a four-CPU quota. The host held 100 scenes, 200 actors, 2,001 messages and 2,000 rolls. Each seat decoded the 4,096 × 3,072 map. Of its 50 pieces, 49 were public. Initial snapshots respected seat permissions and included up to 200 messages and 200 rolls.
 
 | Measurement | Target p95 | Earlier p95 | Updated p95 | Updated median | Updated maximum |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -99,7 +99,7 @@ The live test passed all four performance targets at `f313e24`. The comparison s
 | Frame interval during pan | 33.3 ms | 49.9 ms | 16.8 ms | 16.7 ms | 50.0 ms |
 | Frame interval during token drag | 33.3 ms | 16.8 ms | 16.8 ms | 16.7 ms | 349.9 ms |
 
-The earlier run finished 20 rounds in 184.0 seconds. The updated run finished 33 in 183.9 seconds. In every round, each seat sent a message and moved a token. The other five browsers measured from keypress to the first animation frame with the result in view. That gave 600 observations per action in the earlier run and 990 in the updated run. Of those 990, 35 chat observations and two movement observations took over 250 ms. Both sets of five-second pointer gestures ran separately while the other five seats stayed connected.
+The earlier run finished 20 rounds in 184.0 seconds. The updated run finished 33 in 183.9 seconds. In each round, the six seats took turns sending a message and moving a token. The five recipients measured from keypress to the first animation frame with the result in view. That gave 600 observations per action in the earlier run and 990 in the updated run. Of those 990, 35 chat observations and two movement observations took over 250 ms. In a separate test, the first seat panned for five seconds and dragged a token for five seconds while the other five stayed connected.
 
 Both runs reconnected an offline seat, killed the API process and restarted it from SQLite. In the updated run all 398 acknowledged commands survived. One more message lost its successful response on purpose. The sending browser retried it automatically and the database contained one copy. There were no duplicate writes.
 
