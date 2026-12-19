@@ -1,9 +1,10 @@
-import { Children, isValidElement, type ReactNode } from "react";
+import { Children, isValidElement, type ComponentProps, type ReactNode, type SetStateAction } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as api from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { campaignSettingsKey, validCampaignText } from "./campaign-settings-draft.js";
+import { LazyCampaignRulesProfilePanel, LazyCampaignWebhooksPanel } from "./deferred-panels.js";
 import { readLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import { useCampaignSettings } from "./use-campaign-settings.js";
 
@@ -45,11 +46,16 @@ function panel(member?: api.CampaignMemberInfo, selectedCampaign = campaign, dem
   const setWorkspaceMode = vi.fn();
   const selectInspectorTab = vi.fn();
   const setStatus = vi.fn();
+  const setSnapshot = vi.fn<(next: SetStateAction<api.Snapshot>) => void>();
+  let rules!: ComponentProps<typeof LazyCampaignRulesProfilePanel>;
+  let webhooks!: ComponentProps<typeof LazyCampaignWebhooksPanel>;
   const reportError = vi.fn();
   let action: Promise<void>;
   const controls = new Map<string, Control>();
   function visit(node: ReactNode) {
     Children.forEach(node, (child) => {
+      if (isValidElement<typeof rules>(child) && child.type === LazyCampaignRulesProfilePanel) rules = child.props;
+      if (isValidElement<typeof webhooks>(child) && child.type === LazyCampaignWebhooksPanel) webhooks = child.props;
       if (!isValidElement<Control>(child)) return;
       const props = child.props;
       const label = props["aria-label"] ?? (typeof props.children === "string" ? props.children : props.className);
@@ -65,7 +71,7 @@ function panel(member?: api.CampaignMemberInfo, selectedCampaign = campaign, dem
     const { renderCampaignSettings } = useCampaignSettings({
       seat: member, selectedCampaign, demoAssets: demo ? new Set<string>() : undefined,
       sceneId: selection.sceneId, snapshotRef, realtimeSelectionRef: { current: selection },
-      runSharedMutation: (task) => task(), refresh, setSnapshot: vi.fn(), selectWorkspaceContext,
+      runSharedMutation: (task) => task(), refresh, setSnapshot, selectWorkspaceContext,
       setWorkspaceMode, selectInspectorTab, setStatus
     });
     const node = renderCampaignSettings({
@@ -85,7 +91,9 @@ function panel(member?: api.CampaignMemberInfo, selectedCampaign = campaign, dem
   }
   return {
     html: renderToStaticMarkup(<Settings />), snapshotRef, refresh, selection, selectWorkspaceContext,
-    setWorkspaceMode, selectInspectorTab, setStatus, reportError,
+    setWorkspaceMode, selectInspectorTab, setStatus, reportError, rules, webhooks, setSnapshot,
+    applyUpdates: (initial: api.Snapshot = snapshotRef.current) => setSnapshot.mock.calls.reduce(
+      (current, [next]) => typeof next === "function" ? next(current) : next, initial),
     duplicate: () => {
       controls.get("content-import-form")!.onSubmit!({ preventDefault() {} });
       return action;
@@ -97,6 +105,47 @@ function panel(member?: api.CampaignMemberInfo, selectedCampaign = campaign, dem
     click: (label: string) => controls.get(label)!.onClick!()
   };
 }
+
+const rulesReceipt = { ...campaign, updatedAt: "2026-01-02T00:00:00.000Z",
+  rulesProfile: { profileId: "custom", rulesVersion: "1", toggles: { flanking: true } } };
+const webhookRevision = "2026-01-03T00:00:00.000Z";
+
+it.each(["campaign", "account", "session", "seat"])("discards deferred campaign replies after a change of %s", async (change) => {
+  const view = panel(seat);
+  if (change === "campaign") view.selection.campaignId = "other";
+  if (change === "account") view.selection.userId = "other";
+  if (change === "session") vi.spyOn(api, "getSessionTransportEpoch").mockReturnValue(api.getSessionTransportEpoch() + 1);
+  if (change === "seat") view.snapshotRef.current.members = [{ ...seat, permissions: [] }];
+  view.rules.onSaved(rulesReceipt);
+  await view.rules.onRefresh();
+  view.webhooks.onCampaignUpdatedAt!(webhookRevision);
+  view.webhooks.onStatus!("Webhook private plans updated");
+  expect(view.setSnapshot).not.toHaveBeenCalled();
+  expect(view.setStatus).not.toHaveBeenCalled();
+  expect(view.refresh).not.toHaveBeenCalled();
+});
+
+it("applies deferred campaign replies to the same editor across scene navigation", async () => {
+  const view = panel(seat);
+  view.selection.sceneId = "next";
+  view.rules.onSaved(rulesReceipt);
+  view.webhooks.onCampaignUpdatedAt!(webhookRevision);
+  view.webhooks.onStatus!("Campaign webhook created");
+  expect(view.applyUpdates().campaigns).toEqual([{ ...rulesReceipt, updatedAt: webhookRevision }]);
+  expect(view.setStatus.mock.calls).toEqual([["Campaign rules profile saved"], ["Campaign webhook created"]]);
+  await view.rules.onRefresh();
+  expect(view.refresh).toHaveBeenCalledExactlyOnceWith(campaign.id, "next", { syncStatus: false });
+});
+
+it("keeps newer campaign data when deferred campaign replies reach React late", () => {
+  const view = panel(seat);
+  const newer = { ...campaign, name: "Newer campaign", updatedAt: "2026-01-04T00:00:00.000Z" };
+  view.rules.onSaved(rulesReceipt);
+  view.webhooks.onCampaignUpdatedAt!(webhookRevision);
+  const live = { ...view.snapshotRef.current, campaigns: [newer] };
+  expect(view.applyUpdates(live).campaigns).toEqual([newer]);
+  expect(view.applyUpdates({ ...live, campaigns: [campaign], members: [] }).campaigns).toEqual([campaign]);
+});
 
 const copy = { ...campaign, id: "copy", name: "Table copy" };
 it.each(["duplicate", "delete"] as const)("does not follow a late %s response into another workspace", async operation => {

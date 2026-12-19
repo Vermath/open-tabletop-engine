@@ -68,13 +68,25 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
     setCampaignDeleteConfirm("");
   }, [draftKey, selectedCampaign?.id, selectedCampaign?.name, selectedCampaign?.description, selectedCampaign?.defaultSystemId, selectedCampaign?.visibility]);
 
-  function currentEditorCampaign() {
+  function currentEditorCampaign(snapshot = snapshotRef.current) {
     if (!selectedCampaign || activeEditor.current !== setDraft || epoch !== getSessionTransportEpoch()) return;
-    const snapshot = snapshotRef.current;
     const target = snapshot.campaigns.find((row) => row.id === selectedCampaign.id);
     const { campaignId, userId } = realtimeSelectionRef.current;
     if (target && draftKey && target.id === campaignId &&
         campaignSettingsKey(target, activeTableSeat(snapshot, campaignId, userId)) === draftKey) return target;
+  }
+
+  // The table or its revision can change before the reply, or while React
+  // queues the update behind a fresh snapshot.
+  function applyCampaignRevision(updatedAt: string, update: (campaign: Campaign) => Campaign) {
+    const target = currentEditorCampaign();
+    if (!target || target.updatedAt > updatedAt) return false;
+    if (target.updatedAt < updatedAt) setSnapshot((current) => {
+      const latest = currentEditorCampaign(current);
+      if (!latest || latest.updatedAt >= updatedAt) return current;
+      return { ...current, campaigns: current.campaigns.map((row) => row === latest ? update(row) : row) };
+    });
+    return true;
   }
 
   async function saveCampaignSettings() {
@@ -256,6 +268,7 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
     const reportEditorError = (failure: unknown) => {
       if (currentEditorCampaign()) reportError(failure);
     };
+    const panelKey = `${epoch}:${draftKey ?? selectedCampaign.id + ":" + currentUserId}`;
     const campaignDeleteImpact = {
       scenes: snapshot.scenes.length,
       assets: snapshot.assets.length,
@@ -320,28 +333,24 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
         </details>
         <DeferredPanel label="campaign rules">
           <LazyCampaignRulesProfilePanel
+            key={panelKey}
             campaign={selectedCampaign}
             onSaved={(updated) => {
-              setSnapshot((current) => ({ ...current, campaigns: current.campaigns.map((campaign) => campaign.id === updated.id ? updated : campaign) }));
-              setStatus("Campaign rules profile saved");
+              if (updated.id !== selectedCampaign.id || updated.createdAt !== selectedCampaign.createdAt) return;
+              if (applyCampaignRevision(updated.updatedAt, () => updated)) setStatus("Campaign rules profile saved");
             }}
-            onRefresh={async () => { await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
+            onRefresh={async () => {
+              if (currentEditorCampaign()) await refresh(selectedCampaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false });
+            }}
           />
         </DeferredPanel>
         <DeferredPanel label="campaign webhooks">
           <LazyCampaignWebhooksPanel
-            key={`campaign-webhooks:${selectedCampaign.id}:${currentUserId}`}
+            key={panelKey}
             campaignId={selectedCampaign.id}
             campaignUpdatedAt={selectedCampaign.updatedAt}
-            onCampaignUpdatedAt={(updatedAt) => {
-              setSnapshot((current) => ({
-                ...current,
-                campaigns: current.campaigns.map((campaign) =>
-                  campaign.id === selectedCampaign.id ? { ...campaign, updatedAt } : campaign,
-                ),
-              }));
-            }}
-            onStatus={setStatus}
+            onCampaignUpdatedAt={(updatedAt) => applyCampaignRevision(updatedAt, (row) => ({ ...row, updatedAt }))}
+            onStatus={(message) => { if (currentEditorCampaign()) setStatus(message); }}
           />
         </DeferredPanel>
       </>
