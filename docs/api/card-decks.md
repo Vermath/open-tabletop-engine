@@ -39,7 +39,7 @@ Trades stay out of chat. Other viewers can see that the deck updated. The audit 
 
 Try a **Blind round** during session zero, a break or downtime. On a new **Custom deck**, choose **Use story deck · 24** for a set of original rumors and discoveries. Any deck works.
 
-1. Deal a few cards to each interested player. The GM can join too. Select **Blind round**, write a prompt or try **Another prompt**, then start the round.
+1. Deal a few cards to each interested player. The GM can join too. Select **Blind round**, write a prompt or try **Another prompt**. Canceling setup or reloading clears the unsent prompt. **Start blind round** saves the prompt and round to the campaign database.
 2. Each player can submit one card, change it, withdraw it or sit out. Cards stay in their hands until the reveal. Other players see the answer count. Closing the window leaves the round open.
 3. Select **Reveal answers** when the group is ready. The server shuffles the submitted cards and displays them without names. The GM can continue even when a player disconnects. A disconnected member’s submitted answer still counts. An account that lost access is skipped.
 4. Read the answers aloud and weave them into a story. Choose and confirm a favorite to name that player and award a point, or **Finish without a point**. Ending the round moves the revealed cards to the discard pile.

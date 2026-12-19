@@ -49,13 +49,15 @@ The campaign backup includes the prepared mixes. A world or scene export brings 
 
 Choose **Tracks**, select the kind and upload an audio file you have permission to share. Enter a name first to replace the filename. Play a single track to change its layer without clearing the others. The effect button triggers a new one-shot each time.
 
+Unsubmitted track names and URLs stay in the open panel. Uploading a file or choosing **Add** under **Link an audio file** saves a track to the campaign database. Adding a link leaves the audio file on its original host.
+
 Under **Playlists**, choose **New playlist**, give the list a name and add tracks in order. Use the arrows to reorder them. Save, then choose **Play next** when the action calls for a change. Each step replaces its own layer, so a new song can leave the rain running. The next position advances after a successful command and wraps at the end. Playback never advances automatically. Editing the order starts the list again.
 
 Choose **Back** to play something from your library while preparing a cue or playlist. Use **Resume cue draft** or **Resume playlist draft** to return to the editor. Each tab has room for one draft at a time. To start another, save the current draft or choose **Discard draft**.
 
 If the edit has saved on this device, you can close **Soundboard** or reload and return with the same seat. When a save succeeds but the browser keeps the draft, **Retry clearing draft** removes only that copy. If another tab changed or removed the original, save your edits as a copy. Drafts keep the private name, track references, levels, scene and weather choices or playlist order. Files, source links, private previews and playback commands stay out of drafts.
 
-Saved cues, playlists and the next position live in this browser for this account and campaign. Browser storage is shared by anyone with access to this browser profile. These settings are outside campaign backups. Save a scene mix to carry a sound selection across devices.
+Saved cues, playlists and the next position live in this browser for this account and campaign. If the panel warns that browser storage is unavailable, changes last only until you close it. Browser storage is shared by anyone with access to this browser profile. These settings are outside campaign backups. Save a scene mix to carry a sound selection across devices.
 
 The active mix belongs to the campaign. The host stores the live tracks, levels and start times. Rejoining after a restart restores looping layers at the table's current position. A stopped mix stays stopped. Your master volume, mute, file permissions and private listening previews never change that shared state.
 
