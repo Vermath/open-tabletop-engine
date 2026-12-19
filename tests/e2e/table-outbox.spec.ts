@@ -141,7 +141,12 @@ test("reloading during an online inline send leaves one reviewable receipt and n
       const fetch = window.fetch.bind(window);
       window.fetch = async (...args) => {
         const response = await fetch(...args);
-        if (args[1]?.method === "POST" && response.url.endsWith("/chat/messages")) return new Promise<Response>(() => {});
+        if (args[1]?.method === "POST" && response.url.endsWith("/chat/messages")) {
+          // Finish the browser's read so the test can verify the host's
+          // message and roll. Hold the result back from the app only.
+          await response.arrayBuffer();
+          return new Promise<Response>(() => {});
+        }
         return response;
       };
     });
