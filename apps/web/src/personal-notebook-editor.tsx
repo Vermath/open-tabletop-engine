@@ -71,6 +71,9 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
     ? notebookTargets(seat, journals, actors, context.scenes) : new Map<string, NoteTarget>(),
   [seat, journals, actors, context?.scenes]);
   const { notes, device } = book;
+  // The offline dialog owns no session that survives closing it. If opening
+  // failed, offer a file instead. Failed writes on a readable book can retry.
+  const offlineProblem = online ? undefined : book.problem;
   const rows = useMemo(() => matchingNotes(notes, filter, search, targets), [notes, filter, search, targets]);
   const editing = notes.find((row) => row.id === draft.edit);
   const original = editing ? draftOf(editing) : blank;
@@ -344,7 +347,7 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
       {online ? <button ref={filesButton} type="button" className="ghost-button" disabled={!!prompt || !!review} aria-label={files ? "Back to notes" : "Files and storage"}
         onClick={() => { setNotice(undefined); setDeleting(undefined); if (!dirty && !unsaved) startEdit(); setFiles(!files); }}>
         {files ? <ArrowLeft size={16} aria-hidden="true" /> : <HardDrive size={16} aria-hidden="true" />} {files ? "Notes" : "Files"}
-      </button> : <button type="button" className="ghost-button" disabled={!!prompt || !notes.length} onClick={() => {
+      </button> : !offlineProblem && <button type="button" className="ghost-button" disabled={!!prompt || !notes.length} onClick={() => {
         try { downloadNotebook(notes); } catch (cause) { setError(errorMessage(cause)); }
       }}>Save backup</button>}
       <button type="button" className="icon-button" aria-label="Close my notes" disabled={!!prompt} onClick={requestClose}><X size={18} /></button>
@@ -356,7 +359,22 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
       <button type="button" ref={keepEditing} className="ghost-button" aria-describedby={promptId} onClick={cancelPrompt}>Keep editing</button>
       <button type="button" className="ghost-button" onClick={confirmDiscard}>{prompt === "close" ? "Discard and close" : "Discard"}</button>
     </div>}
-    <div className="notebook-body" inert={!!prompt || undefined}>
+    {offlineProblem ? <div className="notebook-body" inert={!!prompt || undefined}>
+      <p role="alert" id={storageHint}>
+        {offlineProblem === "damaged" ? "The saved notebook could not be read. Its contents are untouched."
+          : "Browser storage is unavailable."}
+        {" "}This draft will disappear when you close My notes. Copy your text or choose Save draft file first.
+      </p>
+      <textarea dir="auto" ref={input} rows={5} aria-label="Personal note" aria-describedby={storageHint} autoComplete="off"
+        value={draft.text} onChange={event => setDraft({ ...blank, text: event.target.value })} />
+      {error && <p role="alert">{error}</p>}
+      <div className="notebook-actions">
+        <button type="button" className="primary-button" onClick={downloadDraft} disabled={!draft.text}>Save draft file</button>
+      </div>
+      <p className="notebook-status">{offlineProblem === "damaged"
+        ? "Return to the live table for storage options in My notes → Files."
+        : "Reopen My notes after restoring browser storage access."} Nothing is shared with the table.</p>
+    </div> : <div className="notebook-body" inert={!!prompt || undefined}>
       <p className="notebook-status" id={storageHint}>{storageMessage} Nothing is shared with the table.
         {unsaved && online && " Close My notes before using Back or Forward."}</p>
       {book.problem && <p role="alert">{book.problem === "damaged"
@@ -440,6 +458,6 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, close }: {
         {!rows.length && <p>{notes.length ? "No notes match this view." : online ? "Add a note to start your list, or open a backup in Files." : "Add a note to start your list."}</p>}
         {entries}
       </>}
-    </div>
+    </div>}
   </dialog>;
 }

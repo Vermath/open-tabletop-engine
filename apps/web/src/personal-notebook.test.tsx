@@ -6,6 +6,7 @@ import { JournalPanel } from "./journal-panel.js";
 import { clearSession } from "./api.js";
 import { watchNotebookSession } from "./notebook-session.js";
 import { allowOfflineNotebook, forgetOfflineNotebook, offlineNotebookPointer, readOfflineNotebook, reconcileOfflineNotebook } from "./offline-notebook.js";
+import { NotebookEditor } from "./personal-notebook-editor.js";
 import PersonalNotebook from "./personal-notebook-panel.js";
 import {
   canKeepBoth, discardDamagedCopy, loadNotebook, NotebookChangedError, restoreNotebook, reviewSavedNotebook, saveNotebook,
@@ -166,6 +167,38 @@ describe("personal notes stay with the signed-in seat", () => {
     expect(() => saveNotebook(memory, loadNotebook(key, memory), [entry])).toThrow("couldn’t update");
   });
 
+  it.each(["damaged", "unavailable"])("offers a file if the offline notebook is %s at open", (problem) => {
+    const { saved, storage } = storageFixture();
+    saved.set("otte:userId", userId);
+    saved.set("otte:sessionTransport", "cookie");
+    expect(allowOfflineNotebook(seat)).toBe(true);
+    const original = problem === "damaged" ? "unreadable private content" : encodeNotes([entry]);
+    saved.set(key, original);
+    const shortcut = readOfflineNotebook();
+    expect(shortcut).toBe(key);
+    if (problem === "unavailable") vi.spyOn(storage, "getItem").mockImplementationOnce(() => { throw new Error("blocked"); });
+    const open = () => renderToStaticMarkup(<NotebookEditor storageKey={shortcut!} close={vi.fn()} />);
+    const html = open();
+    expect(html).toContain(problem === "damaged" ? "contents are untouched" : "Browser storage is unavailable");
+    expect(html).toContain("This draft will disappear when you close My notes");
+    expect(html).toContain("Save draft file</button>");
+    expect(html).not.toMatch(/temporary notes|Autosaves|Add note|Save backup|Task|Retry autosave|Review saved copy|aria-keyshortcuts/);
+    expect(html).not.toContain(original);
+    expect(html).not.toContain(entry.text);
+    expect(saved.get(key)).toBe(original);
+    expect(readOfflineNotebook()).toBe(key);
+    if (problem === "unavailable") {
+      expect(open()).toContain(entry.text);
+      expect(open()).toContain("Add note");
+    } else {
+      const context = { session: new Map<string, string>(), openActor: vi.fn(), openScene: vi.fn(), scenes: [] };
+      const live = renderToStaticMarkup(<PersonalNotebook context={context} seat={seat} journals={[]} actors={[]}
+        close={vi.fn()} onJournal={vi.fn()} />);
+      expect(live).toContain("You can still take temporary notes");
+      expect(live).toContain("Files and storage");
+    }
+  });
+
   it("allows readers to take notes without giving them shared journal controls", () => {
     const context = { session: new Map(), scenes: [], openActor: vi.fn(), openScene: vi.fn() };
     const render = (member: CampaignMemberInfo) => renderToStaticMarkup(<JournalPanel campaignId={campaignId} currentUserId={userId}
@@ -236,7 +269,10 @@ describe("personal notes stay with the signed-in seat", () => {
     const next = saveNotebook(memory, book, [], book.device, draft);
     expect(next.draft).toEqual(draft);
     expect(storage.setItem).not.toHaveBeenCalled();
-    expect(loadNotebook(key, memory)).toMatchObject({ device: false, draft });
+    const reopened = loadNotebook(key, memory);
+    expect(reopened.problem).toBeUndefined();
+    expect(reopened).toMatchObject({ device: false, draft });
+    expect(storage.setItem).not.toHaveBeenCalled();
     expect(loadNotebook(key, new Map()).draft).toBeUndefined();
     const optedOut = saveNotebook(memory, loadNotebook(key, new Map()), [], false, draft);
     const onboard = saveNotebook(memory, optedOut, [], true, draft);

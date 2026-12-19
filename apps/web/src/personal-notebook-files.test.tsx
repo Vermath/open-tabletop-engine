@@ -11,8 +11,8 @@ const seat: CampaignMemberInfo = {
   createdAt: at, updatedAt: at,
 };
 
-function files(raw: string | null, problem?: Notebook["problem"]) {
-  return renderToStaticMarkup(<NotebookFiles book={{ key: "notes", device: false, notes: [], raw, problem }}
+function files(raw: string | null, problem?: Notebook["problem"], device = false) {
+  return renderToStaticMarkup(<NotebookFiles book={{ key: "notes", device, notes: [], raw, problem }}
     seat={seat} changed={false} unsaved={false} discardDamaged={vi.fn()} clear={vi.fn()} save={vi.fn()} />);
 }
 
@@ -22,4 +22,14 @@ it("only promises to remember session-only storage when the preference has been 
     expect(html).toContain("Download a copy before leaving");
     expect(html).not.toMatch(/remembers|future visits/);
   }
+});
+
+it("explains how to retry blocked storage without reloading or losing temporary writing", () => {
+  const blocked = files(null, "unavailable");
+  expect(blocked).toContain("close and reopen My notes in this tab");
+  expect(blocked).toContain("Reloading the page erases temporary writing");
+  expect(blocked).not.toMatch(/Keep on device|Remove damaged data/);
+  expect(files("broken", "damaged")).toContain("Remove damaged data");
+  expect(files(null)).toContain("Keep on device");
+  expect(files(null, undefined, true)).toContain("sign out before handing it over");
 });

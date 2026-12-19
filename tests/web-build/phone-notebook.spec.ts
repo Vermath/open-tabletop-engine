@@ -208,3 +208,72 @@ test("removing an offline shortcut leaves only a conflicting draft for recovery 
   await expect(recovery).toHaveCount(0);
   await expect(page.getByRole("button", button("My notes"))).toHaveCount(0);
 });
+
+test("a damaged offline notebook leaves a downloadable draft and a healthy one can retry a failed write", async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await tableSeat(page, "player");
+  await selectInspectorPanel(page, "Journal");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const dialog = page.getByRole("dialog", { name: "My notes" });
+  const editor = dialog.getByRole("textbox", { name: "Personal note", exact: true });
+  await button("My notes").click();
+  await editor.fill("Original clue");
+  await button("Files and storage").click();
+  await dialog.getByRole("checkbox", { name: "Open My notes offline" }).check();
+  await context.setOffline(true);
+  try {
+    await page.reload();
+    await expect(page.getByRole("status")).toHaveText("Offline");
+    const damaged = "Broken copy " + randomUUID();
+    const saved = await page.evaluate(value => {
+      const key = localStorage.getItem("otte:offline-notebook:1")!;
+      const raw = localStorage.getItem(key)!;
+      localStorage.setItem(key, value);
+      return { key, raw };
+    }, damaged);
+    await button("My notes").press("Enter");
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveAccessibleDescription(/contents are untouched.*disappear when you close My notes/);
+    const text = "Look under the arch 🌒\n" + randomUUID();
+    await editor.fill(text);
+    await expect(dialog).not.toContainText(damaged);
+    await expect(dialog).not.toContainText(/Offline access changed|temporary notes/);
+    for (const name of ["Add note", "Save backup", "Retry autosave", "Review saved copy"]) {
+      await expect(button(name)).toHaveCount(0);
+    }
+    await editor.press("Escape");
+    await expect(button("Keep editing")).toBeFocused();
+    await button("Keep editing").press("Enter");
+    await expect(editor).toHaveValue(text);
+    const downloading = page.waitForEvent("download");
+    await button("Save draft file").click();
+    expect(await readFile(await (await downloading).path(), "utf8")).toBe(text);
+    await button("Close my notes").click();
+    await button("Discard and close").click();
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(key => localStorage.getItem(key), saved.key)).toBe(damaged);
+
+    // A healthy notebook with a later transient write failure keeps its normal retry path.
+    await page.evaluate(({ key, raw }) => {
+      localStorage.setItem(key, raw);
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (this !== localStorage || name !== key) return write.call(this, name, value);
+        Storage.prototype.setItem = write;
+        throw new DOMException("Temporarily full", "QuotaExceededError");
+      };
+    }, saved);
+    await button("My notes").click();
+    await expect(editor).toHaveValue("Original clue");
+    await editor.fill(text);
+    await expect(dialog).toContainText("Draft not saved");
+    await button("Retry autosave").click();
+    await expect(dialog).toContainText("Draft saved on this device");
+    await button("Close my notes").click();
+    await button("My notes").click();
+    await expect(editor).toHaveValue(text);
+  } finally {
+    await context.setOffline(false);
+  }
+});

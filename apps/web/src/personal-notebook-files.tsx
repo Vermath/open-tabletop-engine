@@ -88,10 +88,13 @@ export function NotebookFiles({ seat, book, save, clear, changed, unsaved, downl
   }}>
     <section>
       <h3>{device ? "This device" : "This session"} · {count}</h3>
-      <p>{device ? "Move notes to this session before handing over a shared device."
+      <p>{device ? "On a shared device, back up your work privately, choose Use session only and sign out before handing it over."
         : book.raw === sessionOnlyMarker ? "Temporary notes stay in memory. This browser remembers the session-only setting for this notebook."
         : "Temporary notes stay in memory. Download a copy before leaving."}</p>
-      {book.problem === "damaged" ? confirm === "damaged" ? <div className="notebook-confirm">
+      {book.problem === "unavailable" ? <p>
+        After restoring storage access for this site, close and reopen My notes in this tab.
+        Reloading the page erases temporary writing.
+      </p> : book.problem === "damaged" ? confirm === "damaged" ? <div className="notebook-confirm">
         <p id={promptId}>Erase the unreadable browser copy permanently? Temporary notes will stay open.</p>
         {cancelButton}
         <button type="button" className="ghost-button" onClick={() => {
@@ -108,7 +111,7 @@ export function NotebookFiles({ seat, book, save, clear, changed, unsaved, downl
           device ? "Browser copy removed." : "Notes saved on this device.", !device)}>
           {device ? "Remove saved copy" : "Save on this device"}
         </button>
-      </div> : <button type="button" ref={storage} className="ghost-button" disabled={computing || !!book.problem || !!confirm}
+      </div> : <button type="button" ref={storage} className="ghost-button" disabled={computing || !!confirm}
         onClick={() => ask("move")}>
         {device ? "Use session only" : "Keep on device"}
       </button>}
