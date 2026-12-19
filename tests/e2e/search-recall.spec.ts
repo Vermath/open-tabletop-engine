@@ -1,47 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import type { CampaignSearchResult, ChatMessage } from "../../packages/core/src/types.js";
-import { selectInspectorPanel } from "./inspector-navigation.js";
-import { expectCurrentCampaign, prepareTableSeat, tableApi, temporaryCampaign } from "./table-seats.js";
+import type { CampaignSearchResult } from "../../packages/core/src/types.js";
+import { temporaryChat } from "./chat-fixture.js";
 
 test("an open player search hides a deleted whisper before the replacement results arrive", async ({ page, browser }) => {
   test.setTimeout(75_000);
   const query = "Lantern" + randomUUID().slice(0, 8);
-  const name = "Harbor search " + query;
-  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  const campaign = await temporaryChat(page, "Harbor search " + query);
   const player = await browser.newPage();
-  const headers = () => ({ "idempotency-key": randomUUID() });
-  const messages = tableApi + "/chat/messages";
-  async function post(body: string, visibility: "public" | "whisper") {
-    const response = await page.request.post(messages, {
-      headers: headers(), data: {
-        campaignId: campaign.id, body, visibility,
-        recipientUserIds: visibility === "whisper" ? ["usr_demo_player"] : [],
-      },
-    });
-    await expect(response).toBeOK();
-    return await response.json() as ChatMessage;
-  }
-
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
   try {
-    await prepareTableSeat(player, "player");
-    const invite = await page.request.post(campaign.url + "/invites", {
-      data: { email: "player@example.test", role: "player" }, headers: headers(),
-    });
-    await expect(invite).toBeOK();
-    const { token, invite: invitation } = await invite.json();
-    await expect(await player.request.post(tableApi + "/invites/accept", {
-      data: { token, expectedUpdatedAt: invitation.updatedAt }, headers: headers(),
-    })).toBeOK();
-
-    const kept = await post(query + " marks the harbor.", "public");
-    const secret = await post(query + " hides the key.", "whisper");
-    await player.goto(campaign.live);
-    await expectCurrentCampaign(player, name);
-    await expect(player.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
-    await selectInspectorPanel(player, "Search");
+    await campaign.invitePlayer(player);
+    const kept = await campaign.post(query + " marks the harbor.", "public");
+    const secret = await campaign.post(query + " hides the key.", "whisper");
+    await campaign.openPanel(player, "Search");
     const search = player.getByRole("region", { name: "Campaign Search" });
     const input = search.getByRole("textbox", { name: "Search this campaign" });
     const results = search.getByRole("list", { name: "Campaign search results" });
@@ -62,9 +35,7 @@ test("an open player search hides a deleted whisper before the replacement resul
       await hold;
       await route.fulfill({ response });
     });
-    await expect(await page.request.delete(messages + "/" + secret.id, {
-      headers: headers(), params: { expectedUpdatedAt: secret.updatedAt },
-    })).toBeOK();
+    await campaign.recall(secret);
     await expect.poll(() => replacementIds, { timeout: 15_000 }).toEqual([kept.id]);
     await expect(results).toHaveAttribute("aria-busy", "true");
     await expect(search).not.toContainText(secret.body);
