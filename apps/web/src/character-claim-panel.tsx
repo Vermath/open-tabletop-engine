@@ -1,6 +1,7 @@
 import { browserUuid } from "./browser-uuid.js";
 import type { CharacterClaimOption, CharacterClaimResult } from "@open-tabletop/api-contracts";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { apiGet, apiPost, type Snapshot } from "./api.js";
 import { errorMessage } from "./sheet-format.js";
 
@@ -30,12 +31,19 @@ export function CharacterClaimPanel(props: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const [showOffers, setShowOffers] = useState<boolean>();
+  const toggle = useRef<HTMLButtonElement>(null);
+  const choicesId = useId();
   const attempt = useRef<{ fingerprint: string; key: string } | undefined>(undefined);
   useEffect(() => {
     const controller = new AbortController();
     apiGet<CharacterClaimOption[]>(`/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/character-claims`, { signal: controller.signal })
       .then((next) => { if (!controller.signal.aborted) setOptions(next); })
-      .catch((failure) => { if (!controller.signal.aborted) setError(errorMessage(failure)); });
+      .catch((failure) => {
+        if (controller.signal.aborted) return;
+        setError(errorMessage(failure));
+        setShowOffers(true);
+      });
     return () => controller.abort();
   }, [props.campaignId, rosterRevision, reload]);
 
@@ -49,6 +57,7 @@ export function CharacterClaimPanel(props: {
       attempt.current = undefined;
     } catch (failure) {
       setError(errorMessage(failure));
+      setShowOffers(true);
     } finally {
       setBusy(false);
       setReload((value) => value + 1);
@@ -56,14 +65,31 @@ export function CharacterClaimPanel(props: {
   }
 
   const title = props.managing ? "Offer player characters" : "Choose your character";
+  // Open the first offers automatically, but respect a player who wants to see the map.
+  const expanded = props.managing || (showOffers ?? Boolean(options?.length));
   return (
-    <section className={props.managing ? "account-box character-claim-panel" : "character-claim-panel claim-at-table"} aria-label={title}>
-      <h3>{title}</h3>
-      {options?.length ? options.map((option) => {
-        const action = props.managing ? option.offered ? "Withdraw" : "Offer" : "Claim";
-        return <button key={option.actorId} type="button" className={props.managing ? "ghost-button small" : "primary-button"} disabled={busy} onClick={() => void choose(option)}>{action} {option.name}</button>;
-      }) : <p>{options ? props.managing ? "Place a token on the active scene for an unassigned character or one you own." : "Your GM can offer you a character from the People panel." : "Loading characters..."}</p>}
-      {error && <p role="alert">{error} <button className="ghost-button small" type="button" onClick={() => { setError(""); setReload((value) => value + 1); }}>Refresh choices</button></p>}
+    <section className={props.managing ? "account-box character-claim-panel" : "character-claim-panel claim-at-table"} aria-label={title}
+      onKeyDown={(event) => {
+        if (props.managing || !expanded || event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        toggle.current?.focus();
+        setShowOffers(false);
+      }}>
+      <h3>{props.managing ? title : (
+        <button ref={toggle} className="ghost-button" type="button" aria-expanded={expanded} aria-controls={choicesId}
+          onClick={() => setShowOffers(!expanded)}>
+          {options?.length ? title : "Character offers"}
+          {expanded ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
+        </button>
+      )}</h3>
+      <div id={choicesId} className="claim-options" hidden={!expanded}>
+        {options?.length ? options.map((option) => {
+          const action = props.managing ? option.offered ? "Withdraw" : "Offer" : "Claim";
+          return <button key={option.actorId} type="button" className={props.managing ? "ghost-button small" : "primary-button"} disabled={busy} onClick={() => void choose(option)}>{action} {option.name}</button>;
+        }) : !error && <p>{options ? props.managing ? "Place a token on the active scene for an unassigned character or one you own." : "Your GM can offer you a character from the People panel." : "Loading characters..."}</p>}
+        {error && <p role="alert">{error} <button className="ghost-button small" type="button" onClick={() => { setError(""); setReload((value) => value + 1); }}>Refresh choices</button></p>}
+      </div>
     </section>
   );
 }

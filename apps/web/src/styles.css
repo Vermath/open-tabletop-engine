@@ -12821,22 +12821,48 @@ a:focus-visible {
   margin: 0;
 }
 
+.character-claim-panel .claim-options:not([hidden]) { display: contents; }
+
 .claim-at-table {
+  /* Leave room for the vertical tools, including the wider touch controls. */
+  --claim-start: 132px;
   position: absolute;
   z-index: 12;
-  inset-block-start: 58px;
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
+  inset-block-start: 14px;
+  inset-inline-start: var(--claim-start);
   width: max-content;
-  max-width: calc(100% - 24px);
+  max-width: calc(100% - var(--claim-start) - 12px);
   max-height: 28vh;
   overflow: auto;
-  justify-content: center;
-  padding: 9px 12px;
+  gap: 6px;
+  padding: 5px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-m);
   background: var(--ink);
   box-shadow: var(--shadow-2);
+}
+
+.claim-at-table :is(h3, button, p) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.claim-at-table:has([aria-expanded="false"]) {
+  padding: 0;
+  border: 0;
+  overflow: visible;
+}
+
+.table-area:has(.initiative-strip) > .claim-at-table { inset-block-start: 88px; }
+
+@media (max-width: 900px) {
+  .claim-at-table {
+    --claim-start: 8px;
+    inset-block-start: 68px;
+    max-height: min(28vh, max(60px, 100% - 136px));
+  }
+  .claim-at-table button { min-height: 44px; }
 }
 
 .live-session-banner {

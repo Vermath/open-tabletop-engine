@@ -60,6 +60,21 @@ test("an invited player claims a GM-prepared character, reconnects to its token 
     ));
     const choice = player.getByRole("button", { name: "Claim " + name, exact: true });
     await expect(choice).toBeVisible();
+    const offers = player.getByRole("region", { name: "Choose your character" });
+    const toggle = offers.getByRole("button", { name: "Choose your character", exact: true });
+    const tools = player.getByRole("group", { name: "Map tools", exact: true });
+    await expect(tools).toBeVisible();
+    await expect.poll(async () => {
+      const [bar, panel] = await Promise.all([tools.boundingBox(), offers.boundingBox()]);
+      return !!bar && !!panel && bar.x + bar.width <= panel.x;
+    }).toBe(true);
+    await choice.press("Escape");
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(choice).toBeHidden();
+    await toggle.press("Space");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(choice).toBeVisible();
     // Both identities are public. Even the offered character is private until the claim succeeds.
     const party = player.getByRole("region", { name: "Party", exact: true });
     const inspector = player.locator("#workspace-inspector");
