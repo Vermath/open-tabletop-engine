@@ -7,7 +7,7 @@ Start as GM with an active scene, [an invited player](first-run-gm-guide.md#invi
 ## Prepare the floors
 
 1. Use **Manage → Scenes → New scene** twice. Name the floors **Gatehouse** and **Cistern**. Choose **Player visibility → Dynamic lighting**, leave **Activate for players** unchecked and select **Add Scene**.
-2. Use blank grids or [align](grid-alignment.md) your [still or animated maps](living-maps.md). Keep secrets out of shared artwork. To speed up prep, [trace walls](map-tracing.md), [import Universal VTT](../api/universal-vtt.md) or [generate a dungeon](dungeon-builder.md).
+2. Use blank grids or [align](grid-alignment.md) your [still or animated maps](living-maps.md). Keep secrets out of shared artwork. Leave **Pin audience** set to **GM only** for secret locations. Readers of a linked entry can see a shared pin through fog on their own maps. To speed up prep, [trace walls](map-tracing.md), [import Universal VTT](../api/universal-vtt.md) or [generate a dungeon](dungeon-builder.md).
 3. In **Prep**, select **Gatehouse** and open [Walls & lights](walls-and-lights.md). Draw a **Room**, cut a **Door** into a wall and add **More → Window** beside it. Set the door’s **Player access** to [Nearby players](interactive-doors.md). Place a **Light** inside and another outside. Choose **Save map edits**. Light the cistern landing too.
 4. Use **Actors → Place actors** to put the scout outside the window and the guard inside. Check **Token settings → Owners** and unlock the scout. In [Sight & senses](token-sight.md), enable **Token vision**, set **Normal sight** and choose **Save sight**.
 

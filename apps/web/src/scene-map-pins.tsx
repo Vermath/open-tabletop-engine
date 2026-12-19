@@ -1,7 +1,7 @@
 import { browserUuid } from "./browser-uuid.js";
 import type { JournalEntry, MapAsset, Scene, SceneMapPin, VisionPoint } from "@open-tabletop/core";
 import { MapPin } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { HandoutAssetGallery } from "./handout-asset-gallery.js";
 import type { HandoutLibraryItem } from "./handout-library-panel.js";
 import { MarkdownDocument } from "./markdown-document.js";
@@ -85,6 +85,7 @@ function PinForm({ scene, entries, pin, target, point, onSave, onClose }: {
   const targetKey = (item: PinTarget) => JSON.stringify([item.targetType, item.targetId]);
   const [selected, setSelected] = useState(target ? targetKey(target) : "");
   const [label, setLabel] = useState(pin?.label ?? "");
+  const audienceHint = useId();
   const [audience, setAudience] = useState<SceneMapPin["audience"]>(pin?.audience ?? "gm");
   const [x, setX] = useState(String(pin?.x ?? Math.round(point?.x ?? scene.width / 2)));
   const [y, setY] = useState(String(pin?.y ?? Math.round(point?.y ?? scene.height / 2)));
@@ -107,8 +108,9 @@ function PinForm({ scene, entries, pin, target, point, onSave, onClose }: {
     <label>Pin label<input required maxLength={40} placeholder="A3" value={label} onChange={(event) => setLabel(event.target.value)} /></label>
     <div className="lore-filter-grid"><label>X coordinate<input required type="number" step="any" min={0} max={scene.width} value={x} onChange={(event) => setX(event.target.value)} /></label>
       <label>Y coordinate<input required type="number" step="any" min={0} max={scene.height} value={y} onChange={(event) => setY(event.target.value)} /></label></div>
-    <label>Pin audience<select value={audience} onChange={(event) => setAudience(event.target.value as SceneMapPin["audience"])}>
+    <label>Pin audience<select aria-describedby={audienceHint} value={audience} onChange={(event) => setAudience(event.target.value as SceneMapPin["audience"])}>
       <option value="gm">GM only</option><option value="readers">Readers of the linked entry</option></select></label>
+    <small id={audienceHint}>Readers can see a shared pin’s label and location through fog. Keep secret locations GM only.</small>
     {error && <p role="alert">{error} Close and reopen the pin to load its latest position.</p>}
     <div className="button-row"><button className="primary-button" type="submit" disabled={busy || !entry || !label.trim()}>Save pin</button>
       {pin && <button className="ghost-button" type="button" disabled={busy} onClick={() => void save({ remove: pin.id })}>Remove pin</button>}</div>

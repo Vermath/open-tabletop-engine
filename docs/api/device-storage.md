@@ -14,7 +14,7 @@ A new desktop share, membership or role opens a separate notebook, even if the c
 2. Open **My notes → Files → Review backup** at the new table. Check the list and the **skipped** count before closing the review. By default, the app skips entries that match one already in your notebook or earlier in the file. It compares the type (note or task) and exact text after trimming whitespace at both ends. Dates, pins and completion status can differ.
 3. To keep intentional repeats, select **Include repeated entries**. This puts every entry in the file on the list, even those already in your notebook. Choose **Add reviewed notes** to add fresh copies of the listed entries or **Cancel** to leave the notebook unchanged.
 4. Check the imported entries and keep the original backup private. If **Files** says **This session**, reloading clears the imported copies. On a trusted device choose **Keep on device → Save on this device** to keep them. Confirm **This device** before reloading. If storage is blocked, keep the tab open and follow **When My notes can’t save** below.
-5. To resume a downloaded draft, paste the text into an empty editor. Reconnect links by hand.
+5. To resume a downloaded draft, paste the text into an empty editor. The file contains only the text. Select **Task** again if needed and reconnect links by hand.
 
 The backup preserves creation and edit dates, task status and pins. It omits entry IDs and record links. Importing leaves your existing entries and draft untouched. The backup and the resulting notebook must each fit within 200 entries and 512 KiB. Your draft counts toward the notebook’s size.
 
@@ -48,7 +48,7 @@ If you host a table, let players know before a planned role change or before you
 | Set push to talk, mute a speaker or adjust their volume in a [table call](../deployment/audio-video-integrations.md#built-in-table-calls) | This seat in this browser, with a separate mix per speaker | Join muted each time. Adjusting someone’s volume affects only what you hear. Clear these choices under **Audio cues and listening settings**. |
 | Draft a plain message | This browser | Replies, whispers, GM messages and slash commands stay in the open editor. Sending is a separate action. |
 | Edit a sent message | The open chat row | **Save** updates that message for its original audience. If you keep typing during a save, the new text stays in the editor. **Keep my text** after a conflict requires another **Save**. |
-| Send a saved public draft or queue a supported message or roll while disconnected | The sending tab's outbox until delivery is confirmed | Keep the tab open. The server checks the action when it arrives and rolls the dice there. A lost response can leave a completed action in the outbox. |
+| Send a saved public draft or queue a supported message or roll while disconnected | The sending tab's outbox until delivery is confirmed | Keep the same tab, link and seat for retries. Copy pending text before changing links or seats. The server checks the action when it arrives and rolls the dice there. A lost response can leave a completed action in the outbox. |
 | Send a message, whisper, roll, vote, card action or party check | Host database | Authorized participants can recover the shared result on another device. A private audience still requires server storage. |
 | Change a map, token, character, inventory, combat, audio track or campaign | Host database and, for uploaded media, host file or object storage | Connected clients receive the allowed change. Reopening the campaign loads the current state. |
 
@@ -74,7 +74,7 @@ In **Prep → Compendium**, the builders keep new entries separate from changes 
 
 ## Keep writing offline
 
-1. On your own browser profile, open **My notes → Files** and turn on **Open My notes offline**. The option appears after the production web client installs its offline resources on a supported secure origin. The Electron app, desktop relay links and the development server do not install them.
+1. In a trusted browser profile, open **My notes → Files**. If you see **This session**, choose **Keep on device → Save on this device** and confirm **This device** first. Turn on **Open My notes offline**. The option appears after the production web client installs its offline resources on a supported secure origin. The Electron app, desktop relay links and the development server do not install them.
 2. Reopen the root address of the table while offline. Choose **My notes**. The shortcut opens your existing device notebook. You can keep editing, search, check off tasks and download a backup. The header says **Offline** if your device reports no connection or **Local copy** when the network is available. The host may still be stopped. Choose **Return to table** when it is back. Reopen My notes to follow links.
 3. Choose **Remove shortcut** to hide it from the offline screen. Signing out normally removes the shortcut too. The writing stays in the browser unless you clear it. Only one notebook has an offline shortcut at a time.
 
