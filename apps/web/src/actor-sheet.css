@@ -204,7 +204,15 @@
 .actor-catalog-actions .ghost-button:first-child { margin-right: auto; }
 .actor-catalog-actions label { width: 54px; }
 .actor-compendium .compendium-entry .actor-catalog-cost { text-align: end; }
-.actor-core-statistics { display: grid; min-width: 0; container-type: inline-size; --roll-height: 34px; }
+.actor-core-statistics {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  container-type: inline-size;
+  font-size: var(--type-body);
+  --roll-height: 34px;
+  --skills-height: max(40px, var(--roll-height));
+}
 .actor-statistics-pending { color: var(--muted); }
 .actor-statistics-pending .pending-roll {
   display: grid;
@@ -218,7 +226,7 @@
   border-radius: var(--radius-s);
   background: var(--line);
 }
-.actor-core-statistics .actor-sheet-subheading { margin-bottom: 5px; }
+.actor-core-statistics .actor-sheet-subheading { min-height: calc(1.4 * var(--type-small)); margin-bottom: 5px; }
 .actor-core-statistics .actor-sheet-subheading strong { color: var(--paper); }
 .actor-core-statistics .metric-row {
   display: flex;
@@ -234,6 +242,7 @@
   font-size: var(--type-body);
 }
 .actor-core-statistics .metric-row > span:first-child { flex: 1; }
+.actor-core-statistics .ability-row > span:first-child { flex-basis: auto; }
 .ability-name { display: flex; align-items: center; gap: 9px; font-weight: 600; }
 .ability-score {
   display: grid;
@@ -246,11 +255,15 @@
   color: var(--paper);
   font: 700 var(--type-heading)/1 var(--font-display);
 }
-.ability-roll-actions {
-  flex: 0 0 clamp(150px, 49%, 208px);
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
+/* Fit the whole formula beside the ability when possible. Longer rolls can
+   move below the name, then wrap between buttons before splitting text. */
+.actor-core-statistics .ability-roll-actions {
+  flex: 0 0 max-content;
+  min-width: min(100%, clamp(150px, 49%, 208px));
+  max-width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
   gap: 5px;
 }
 .actor-core-statistics .metric-row .ghost-button {
@@ -268,33 +281,31 @@
   font-variant-numeric: tabular-nums;
 }
 .actor-core-statistics .ability-roll-actions .ghost-button {
+  flex: 1 1 max-content;
   flex-wrap: wrap;
   gap: 2px 4px;
   padding-inline: 4px;
 }
-/* Give full rolls such as 1d20+4+1d4 the row below the ability name.
-   Wrap whole controls before breaking a formula on a narrow sheet. */
-.ability-roll-actions:has([data-full-formula]) {
-  flex-basis: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: 5px;
-}
-.ability-roll-actions:has([data-full-formula]) > button { flex: 1 1 max-content; }
 .actor-core-statistics .ability-roll-actions button[data-roll-mode] {
   border-color: var(--accent-border);
 }
 .ability-roll-actions button[data-roll-mode] strong { flex-basis: 100%; font-size: var(--type-small); }
 .ability-roll-actions button[data-roll-mode="automatic"] { border-style: dashed; }
 .actor-roll-reason { flex-basis: 100%; font-size: var(--type-small); line-height: 1.35; color: var(--muted); }
-.actor-core-statistics .actor-rules-trace-disclosure > summary { min-height: 40px; }
+.actor-core-statistics .actor-rules-trace-disclosure > summary { min-height: var(--skills-height); }
+/* The disclosure adds 6px of padding and a 1px border above its summary. */
+.actor-core-statistics .pending-skills { min-height: calc(var(--skills-height) + 7px); }
 .actor-core-statistics .passive-row strong { font-size: var(--type-control); }
+/* Account for text size as well as panel width. The placeholder and the
+   loaded pair of buttons need the same line even before we know the bonus. */
+@container (max-width: 26em) {
+  .ability-row > :is(.ability-roll-actions, .pending-roll) { flex-basis: 100%; }
+  .ability-row .pending-roll::after { width: 56%; }
+}
 @container (max-width: 310px) {
   .ability-name { gap: 6px; }
   .ability-score { width: 28px; height: 30px; font-size: var(--type-title); }
   .actor-core-statistics .metric-row .ghost-button { padding-inline: 3px; }
-  .ability-roll-actions { flex-basis: 136px; }
 }
 
 @media (max-width: 600px), (pointer: coarse) {
@@ -304,7 +315,6 @@
   .actor-identity .icon-button.workspace-link { width: 44px; height: 44px; }
   .actor-identity .actor-sheet-open,
   .actor-sidebar-summary > .tabs .tab,
-  .actor-core-statistics .actor-rules-trace-disclosure > summary,
   .actor-compendium :is(button, input, select),
   .hp-step { min-height: 44px; }
   .actor-catalog-pages .icon-button { width: 44px; }

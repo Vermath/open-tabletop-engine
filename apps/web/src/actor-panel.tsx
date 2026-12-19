@@ -94,19 +94,32 @@ function initialActorSheetPanelPosition() {
   };
 }
 
+function AbilityName({ label, score, pending }: { label: string; score?: number; pending?: boolean }) {
+  return (
+    <span className="ability-name">
+      {(pending || score !== undefined) && <strong className="ability-score">{score !== undefined && formatNumber(score)}</strong>}
+      <span>{label}</span>
+    </span>
+  );
+}
+
 /** Keep later controls in place without inventing scores or enabling stale rolls. */
 function PendingDndStatistics() {
   return (
     <div className="actor-core-statistics actor-statistics-pending" role="status">
       <div className="actor-sheet-subheading">Loading core statistics...</div>
       <div aria-hidden="true">
-        {["initiative", ...dnd5eAbilities].map((name) => (
-          <div className="metric-row" key={name}><span>{titleCaseLabel(name)}</span><span className="pending-roll" /></div>
+        <div className="metric-row initiative-row"><span>Initiative</span><span className="pending-roll" /></div>
+        {dnd5eAbilities.map((name) => (
+          <div className="metric-row ability-row" key={name}>
+            <AbilityName label={titleCaseLabel(name)} pending />
+            <span className="pending-roll" />
+          </div>
         ))}
         {passiveSkillIds.map(({ id, label }) => (
-          <div className="metric-row" key={id}><span>{label}</span><span>…</span></div>
+          <div className="metric-row passive-row" key={id}><span>{label}</span><span>…</span></div>
         ))}
-        <div className="metric-row">Skill checks</div>
+        <div className="metric-row pending-skills">Skill checks</div>
       </div>
     </div>
   );
@@ -151,10 +164,7 @@ export function CoreStatisticsSection(props: { stats: ActorCoreStatistics; canRo
       )}
       {stats.abilities.map((ability) => (
         <div className="metric-row ability-row" key={`core-ability-${ability.key}`}>
-          <span className="ability-name">
-            {ability.score !== undefined && <strong className="ability-score">{formatNumber(ability.score)}</strong>}
-            <span>{ability.label}</span>
-          </span>
+          <AbilityName label={ability.label} score={ability.score} />
           <span className="ability-roll-actions" role="group" aria-label={ability.label + " rolls"}>
             {ability.check && <StatisticRollButton roll={ability.check} short="Check" label={ability.label + " check"}
               canRoll={props.canRoll} onRoll={props.onRoll} />}
