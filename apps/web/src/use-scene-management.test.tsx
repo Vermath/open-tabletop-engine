@@ -106,7 +106,14 @@ describe("scene management", () => {
     expect(onCreated).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       name: "Scene 3", active: false, sortOrder: 4, gridType: "square", visibilityMode: "fog"
     }));
-    expect(refresh).toHaveBeenCalledExactlyOnceWith(campaignId, "draft");
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(campaignId, "draft", { syncStatus: false });
+  });
+
+  it("keeps the named confirmation when refreshing after Add Scene", async () => {
+    const { creation, setStatus, refresh, campaignId } = managerFixture(["scene.create"]);
+    await creation.createScene({ source: "form" });
+    expect(setStatus).toHaveBeenCalledExactlyOnceWith("Scene 3 created");
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(campaignId, "draft", { syncStatus: false });
   });
 
   it("blocks every create path while edits remain unsaved", async () => {

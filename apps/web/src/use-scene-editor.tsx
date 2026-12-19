@@ -194,7 +194,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
     const selectedPayload = { sortOrder: targetIndex + 1, expectedUpdatedAt: selectedScene.updatedAt };
     const scene = await runSharedMutation(() => apiPatch<Scene>(`/api/v1/scenes/${selectedScene.id}`, selectedPayload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:sort:${selectedScene.id}`, selectedScene.updatedAt, selectedPayload) }), campaignId, selectedScene.id);
     setStatus(`${scene.name} moved ${direction}`);
-    await refresh(campaignId, scene.id);
+    await refresh(campaignId, scene.id, { syncStatus: false });
   }
 
   async function activateSelectedScene() {
@@ -204,7 +204,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
     applySceneToSnapshot(scene);
     setSceneId(scene.id);
     setStatus(`${scene.name} activated`);
-    await refresh(campaignId, scene.id);
+    await refresh(campaignId, scene.id, { syncStatus: false });
   }
 
   async function duplicateSelectedScene() {
@@ -237,7 +237,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
       if (!library.selectCreatedScene(scene)) return;
       setSceneDuplicateName(`${scene.name} Copy`);
       setStatus(`${scene.name} duplicated with its scene graph`);
-      await refresh(campaignId, scene.id);
+      await refresh(campaignId, scene.id, { syncStatus: false });
     });
   }
 

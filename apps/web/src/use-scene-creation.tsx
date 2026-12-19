@@ -102,7 +102,7 @@ export function useSceneCreation(options: SceneCreationOptions) {
       setNewSceneActive(false);
     }
     setStatus(`${scene.name} created`);
-    await refresh(request.campaignId, scene.id);
+    await refresh(request.campaignId, scene.id, { syncStatus: false });
   }
 
   function renderSceneCreation(campaignMapAssets: MapAsset[], reportError: (error: unknown) => void, builder?: ReactNode) {
