@@ -123,6 +123,24 @@ pnpm exec playwright test --workers=1 tests/e2e/personal-notebook.spec.ts \
   tests/e2e/two-floor-encounter.spec.ts tests/e2e/session-replay.spec.ts
 ```
 
+To check slow reads during a live game, run the browser cases below. They hold real responses while another action completes, then release the old response and check both seats where applicable.
+
+```sh
+pnpm exec playwright test --workers=1 \
+  chat-snapshot-race.spec.ts chat-linked-roll-delete.spec.ts search-recall.spec.ts \
+  player-fog-activation.spec.ts rollable-tables.spec.ts card-decks.spec.ts \
+  audio-follow.spec.ts soundboard-refresh.spec.ts
+```
+
+| Overlapping events | What must hold |
+| --- | --- |
+| The GM draws a ticket or recalls a message during a refresh | The ticket stays in chat. The deleted message cannot flash back. Search removes the stale match while the new results are still loading. |
+| A moderator recalls the only whisper sharing a roll | The recipient loses the result and its replay. The moderator can still verify it. |
+| The GM activates a fogged map using the same background as the last one | The new board appears with its mask and visible tokens, even when the old scene is still readable. The browser receives the image, so keep secret text off it. |
+| A GM resumes a blind round after a reload | The unfinished prompt stays with the GM until the round starts. Cleanup after a confirmed save preserves newer edits in other tabs. |
+| A token moves while the soundboard refreshes | The new track and the new position appear. Only one track is created. |
+| A delayed cue overlaps its own broadcast | The GM follows the activated scene without a second play command. A newer manual choice takes priority. |
+
 To check whether browser tests depend on a previous test's campaign data, run the main Chromium suite in both file orders. Use a fresh server for each run. The reverse command verifies the order in which tests start as well as their results. A worker-specific setting, even one matching the default, can silently move a file.
 
 ```sh
