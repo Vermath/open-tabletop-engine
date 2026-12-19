@@ -196,6 +196,20 @@ test("token menu shortcuts work without a native contextmenu and return focus to
 
   await token.press("Enter");
   await expect(token).toHaveAttribute("aria-pressed", "true");
+
+  // A menu can belong to a different piece than the current selection.
+  // Board shortcuts must not act on the selection behind the menu.
+  const other = board.locator("button.token.active-layer").nth(1);
+  await other.press("Shift+F10");
+  await expect(inspect).toBeFocused();
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("f");
+  await expect(inspect).toBeFocused();
+  await expect(page.locator(".shell")).not.toHaveAttribute("data-table-focus", "true");
+  await expect(token).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(other).toBeFocused();
+
   await board.press("ContextMenu");
   await expect(inspect).toBeFocused();
   await page.keyboard.press("ArrowDown");

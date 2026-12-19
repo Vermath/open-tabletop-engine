@@ -471,6 +471,34 @@ test("desktop map focus mode moves and restores keyboard focus", async ({ page }
   await page.keyboard.press("Escape");
   await expect(shell).not.toHaveAttribute("data-table-focus", "true");
   await expect(journalTab).toBeFocused();
+
+  // Move as soon as the layout changes, before a queued animation frame can
+  // pull focus back to the old control. Both entering and leaving matter.
+  const token = page.locator('.scene-board [data-token-id="tok_valen"]');
+  const exit = page.getByRole("button", { name: "Exit map focus mode" });
+  for (const [trigger, key] of [[journalTab, "f"], [exit, "Escape"]] as const) {
+    await trigger.focus();
+    await token.evaluate(node => {
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        node.focus({ preventScroll: true });
+      });
+      observer.observe(node.closest("main")!, { attributeFilter: ["data-table-focus"] });
+    });
+    await trigger.press(key);
+    await expect(exit).toHaveCount(key === "f" ? 1 : 0);
+    const keptFocus = await token.evaluate(node => new Promise<boolean>(done =>
+      requestAnimationFrame(() => requestAnimationFrame(() => done(node === document.activeElement)))));
+    expect.soft(keptFocus, "The map kept the player's new focus after " + key).toBe(true);
+  }
+
+  // Closing the command palette can restore its own opener. The chosen
+  // destination must still receive keyboard focus.
+  await token.press("Control+k");
+  const search = page.getByRole("combobox", { name: "Command palette search" });
+  await search.fill("Focus the map");
+  await search.press("Enter");
+  await expect(exit).toBeFocused();
 });
 
 test("actor sheet targeting controls expose screen-reader structure", async ({ page }) => {
