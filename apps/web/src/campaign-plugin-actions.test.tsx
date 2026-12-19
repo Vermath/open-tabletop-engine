@@ -30,6 +30,17 @@ afterEach(() => {
 });
 
 describe("campaign plugin commands", () => {
+  it.each([[true, "awaiting approval"], [false, "ran"]] as const)(
+    "keeps the command result visible when approvalRequired is %s",
+    async (approvalRequired, result) => {
+      const { actions, campaign, refresh, setStatus } = fixture();
+      vi.spyOn(api, "apiPost").mockResolvedValue({ approvalRequired });
+      await actions.runPluginCommand(plugin, "record");
+      expect(setStatus).toHaveBeenCalledExactlyOnceWith("Notes command " + result);
+      expect(refresh).toHaveBeenCalledExactlyOnceWith(campaign.id, "town", { syncStatus: false });
+    }
+  );
+
   it("reuses an uncertain install attempt only until a matching confirmation", async () => {
     const { actions, campaign } = fixture();
     const post = vi.spyOn(api, "apiPost").mockRejectedValueOnce(new Error("Lost reply")).mockResolvedValue({});

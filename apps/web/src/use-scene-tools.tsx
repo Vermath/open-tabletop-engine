@@ -124,7 +124,7 @@ export function useSceneTools(options: SceneToolOptions) {
     }, "scene:fog:" + mode);
     if (!applySceneToSnapshot(scene)) return;
     setQuietStatus(mode === "reveal" ? "Fog updated" : "Fog hidden");
-    await refresh();
+    await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
   }
 
   async function revealFogPolygon() {
@@ -143,7 +143,7 @@ export function useSceneTools(options: SceneToolOptions) {
     }, "scene:fog:polygon");
     if (!applySceneToSnapshot(scene)) return;
     setQuietStatus("Fog polygon revealed");
-    await refresh();
+    await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
   }
 
   function toggleFogBrush(mode: FogMode) {

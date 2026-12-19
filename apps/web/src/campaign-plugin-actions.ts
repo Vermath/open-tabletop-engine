@@ -65,7 +65,7 @@ export function campaignPluginActions(options: PluginActionOptions) {
         },
         async (result, request) => {
           setStatus(`Plugin registries synced: ${result.registries.length} registries, ${result.plugins.length} packages`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
+          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
         }
       );
     } catch (error) {
@@ -83,7 +83,7 @@ export function campaignPluginActions(options: PluginActionOptions) {
       },
       async (_result, request) => {
         setStatus(`${system.name} activated`);
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
+        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       }
     );
   }
@@ -97,7 +97,7 @@ export function campaignPluginActions(options: PluginActionOptions) {
       },
       async (result, request) => {
         setStatus(result.approvalRequired ? `${plugin.name} command awaiting approval` : `${plugin.name} command ran`);
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
+        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       }
     );
   }

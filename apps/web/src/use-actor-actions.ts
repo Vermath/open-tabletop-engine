@@ -70,7 +70,7 @@ export function useActorActions(options: ActorActionOptions) {
       },
       async (_result, request) => {
         setStatus("System roll posted");
-        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
+        await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       }
     );
   }

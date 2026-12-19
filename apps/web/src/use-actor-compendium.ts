@@ -58,7 +58,7 @@ export function useActorCompendium(options: ActorCompendiumOptions) {
         async (imported, request) => {
           setCompendiumStatus(`${imported.entry.name} ${imported.item ? "added to sheet" : "applied to actor"}`);
           setStatus(`${imported.entry.name} imported`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
+          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
         }
       );
     } catch (error) {
@@ -79,7 +79,7 @@ export function useActorCompendium(options: ActorCompendiumOptions) {
         async (purchased, request) => {
           setCompendiumStatus(`${purchased.entry.name} purchased for ${formatGp(purchased.purchase.totalCostGp)}; ${formatCurrency(purchased.purchase.currency)} remaining`);
           setStatus(`${purchased.entry.name} purchased`);
-          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);
+          await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
         }
       );
     } catch (error) {

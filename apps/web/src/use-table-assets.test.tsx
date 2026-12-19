@@ -61,6 +61,18 @@ afterEach(() => {
 });
 
 describe("asset operations", () => {
+  it("keeps the result of an edit or archive visible after refreshing the library", async () => {
+    const { assets, current, refresh, setStatus } = table(false);
+    const asset = { id: "drum", name: "Drum", updatedAt: "2026-12-19T00:00:00.000Z" } as MapAsset;
+    vi.mocked(apiPatch).mockResolvedValue(asset);
+    await assets.library.onUpdateAssetMetadata(asset, { name: "Drum", folder: "Music", tags: "" });
+    expect(setStatus).toHaveBeenLastCalledWith("Asset metadata updated");
+    await assets.library.onUpdateAssetLifecycle(asset, "archived");
+    expect(setStatus).toHaveBeenLastCalledWith("Asset lifecycle updated");
+    const quiet = [current.campaignId, current.sceneId, { syncStatus: false }];
+    expect(refresh.mock.calls).toEqual([quiet, quiet]);
+  });
+
   it("changes a local portrait with a single object URL and no server requests", async () => {
     const state = table();
     await state.assets.uploadSelectedTokenImage(image);
