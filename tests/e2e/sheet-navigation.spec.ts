@@ -178,6 +178,17 @@ test("Blessed saves keep Export character steady and formulas readable at both p
           await test.step(size + " text at " + width + "px", async () => {
             expectStableExport(before.get(width)!, await exportPosition(control));
             await expectWholeRollLabels(player);
+            // At the default size the name, check and save still share one row.
+            // A permanently double-height placeholder would also pass the shift test.
+            if (size === "system") {
+              const abilities = stats.locator(".ability-row");
+              await expect(abilities).toHaveCount(6);
+              expect(await abilities.evaluateAll(rows => rows.every(row => {
+                const name = row.querySelector(".ability-name")!.getBoundingClientRect();
+                const rolls = row.querySelector(".ability-roll-actions")!.getBoundingClientRect();
+                return name.right <= rolls.left && name.bottom > rolls.top && rolls.bottom > name.top;
+              }))).toBe(true);
+            }
             // The list scrolls vertically. Each formula must fit horizontally.
             expect(await formulas.evaluateAll(rows => rows.flatMap(row => {
               const box = row.getBoundingClientRect();

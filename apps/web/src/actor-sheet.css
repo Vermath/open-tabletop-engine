@@ -242,7 +242,11 @@
   font-size: var(--type-body);
 }
 .actor-core-statistics .metric-row > span:first-child { flex: 1; }
-.actor-core-statistics .ability-row > span:first-child { flex-basis: auto; }
+/* Reserve the same width for a name and its rolls during loading and play.
+   Both columns move together when a larger font needs more than one row. */
+.actor-core-statistics .ability-row > span:first-child { flex: 1 0 min(100%, 9.5em); }
+.ability-row > :is(.ability-roll-actions, .pending-roll) { flex: 1 0 min(100%, 12.5em); }
+.ability-row .pending-roll::after { width: min(100%, 10em); }
 .ability-name { display: flex; align-items: center; gap: 9px; font-weight: 600; }
 .ability-score {
   display: grid;
@@ -255,12 +259,7 @@
   color: var(--paper);
   font: 700 var(--type-heading)/1 var(--font-display);
 }
-/* Fit the whole formula beside the ability when possible. Longer rolls can
-   move below the name, then wrap between buttons before splitting text. */
 .actor-core-statistics .ability-roll-actions {
-  flex: 0 0 max-content;
-  min-width: min(100%, clamp(150px, 49%, 208px));
-  max-width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: stretch;
@@ -281,12 +280,16 @@
   font-variant-numeric: tabular-nums;
 }
 .actor-core-statistics .ability-roll-actions .ghost-button {
-  flex: 1 1 max-content;
+  flex: 1 1 4em;
   flex-wrap: wrap;
-  gap: 2px 4px;
-  padding-inline: 4px;
+  line-height: 1.1;
+  gap: 0 4px;
+  padding: 2px 4px;
 }
+/* Preserve room for the extra dice. Let Save wrap above the formula. */
+.actor-core-statistics .ability-roll-actions button[data-full-formula] { flex: 2 1 8.5em; }
 .actor-core-statistics .ability-roll-actions button[data-roll-mode] {
+  flex-basis: max-content;
   border-color: var(--accent-border);
 }
 .ability-roll-actions button[data-roll-mode] strong { flex-basis: 100%; font-size: var(--type-small); }
@@ -296,12 +299,6 @@
 /* The disclosure adds 6px of padding and a 1px border above its summary. */
 .actor-core-statistics .pending-skills { min-height: calc(var(--skills-height) + 7px); }
 .actor-core-statistics .passive-row strong { font-size: var(--type-control); }
-/* Account for text size as well as panel width. The placeholder and the
-   loaded pair of buttons need the same line even before we know the bonus. */
-@container (max-width: 26em) {
-  .ability-row > :is(.ability-roll-actions, .pending-roll) { flex-basis: 100%; }
-  .ability-row .pending-roll::after { width: 56%; }
-}
 @container (max-width: 310px) {
   .ability-name { gap: 6px; }
   .ability-score { width: 28px; height: 30px; font-size: var(--type-title); }
