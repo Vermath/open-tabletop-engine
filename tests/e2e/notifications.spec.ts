@@ -65,12 +65,10 @@ test("an informative toast sits clear of the map dock", async ({ page }) => {
   expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(dockBox.y);
 });
 
-async function denyDeletion(page: Page, token: Locator) {
+async function denyDeletion(page: Page, token: Locator, message: string) {
   await token.click({ force: true }); // A token whose turn it is pulses and never reports as still.
   await expect(token).toHaveAttribute("aria-pressed", "true");
 
-  // Inferred status toasts suppress reconnect messages. A typed error must still surface.
-  const message = "Please reconnect";
   // Keep this page-scoped route until teardown. Removing it as the toast appears
   // can interrupt media requests in the board's recovery snapshot.
   await page.route("**/api/v1/tokens/**", async (route) => {
@@ -84,7 +82,8 @@ async function denyDeletion(page: Page, token: Locator) {
 test("a failed action raises an error toast whatever the message says", async ({ page }) => {
   await openDemoTable(page);
   const token = await topmostToken(page);
-  await denyDeletion(page, token);
+  // Inferred status toasts suppress reconnect messages. A typed error must still surface.
+  await denyDeletion(page, token, "Please reconnect");
   await expect(token).toBeVisible();
 });
 
@@ -129,7 +128,8 @@ if (process.env.OTTE_TEST_BUILT_WEB !== "true") {
         return { aborted: () => signal?.aborted, release() { window.fetch = fetch; resume?.(); } };
       }, tableApi + "/assets/" + asset.id + "/delivery-url");
       try {
-        await denyDeletion(page, token);
+        // Use a normal error here so a toast classification bug can't hide a stalled read.
+        await denyDeletion(page, token, "Simulated outage");
         await expect.poll(() => signing.evaluate(hold => hold.aborted()), { timeout: 10_000 }).toBe(true);
         await expect(token).toBeVisible();
       } finally {
