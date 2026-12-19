@@ -539,6 +539,7 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
   if (collection === "rolls" && record.requiresChatModeration !== undefined && record.requiresChatModeration !== true) {
     return "requiresChatModeration must be true when present";
   }
+  if (collection === "rolls" && record.hasPrivateChatLink !== undefined) return "hasPrivateChatLink is a response-only field";
   if (collection === "chat" && record.cardDeckId !== undefined && !nonEmptyString(record.cardDeckId)) return "cardDeckId must be an identifier";
   if (collection === "tableRules" && !validArchivedTableRules(record)) return "Table rules must be disabled drafts with no history or authorizations";
   if (collection === "tableClocks" && !validArchivedTableClock(record)) return "Invalid progress clock";

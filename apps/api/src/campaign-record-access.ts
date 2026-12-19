@@ -438,15 +438,22 @@ export function visibleChatHistory(store: StateStore, userId: string, campaignId
     else reader.links.set(message.rollId, [message]);
   }
   const suppressed = new Set<ChatMessage>();
-  const rolls = store.state.rolls.filter((roll) => {
+  const rolls: DiceRoll[] = [];
+  for (const roll of store.state.rolls) {
     const reader = readers.get(roll.campaignId);
-    if (!reader) return false;
+    if (!reader) continue;
     const linked = reader.links.get(roll.id);
-    if (reader.access.storedRoll(roll, linked)) return true;
+    if (reader.access.storedRoll(roll, linked)) {
+      // Chat pages and roll pages can be truncated independently. Preserve the
+      // restriction for authorized readers without changing the stored result.
+      const restricted = roll.visibility !== "whisper" && linked?.some(link =>
+        link.visibility !== "public" && link.visibility !== roll.visibility);
+      rolls.push(restricted ? { ...roll, hasPrivateChatLink: true } : roll);
+      continue;
+    }
     // Conflicting links can also carry the total in their public chat text.
     if (linked && inconsistentRollLinks(roll, linked)) for (const message of linked) suppressed.add(message);
-    return false;
-  });
+  }
   return { chat: suppressed.size ? chat.filter((message) => !suppressed.has(message)) : chat, rolls };
 }
 

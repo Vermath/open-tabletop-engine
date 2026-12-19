@@ -157,6 +157,7 @@ The engine retains up to 1,000 eligible idempotency responses across the server.
   - `readByUserIds` is response-only and scoped to the active reader unless they have `handout.update`. Editing the title, body or attached asset list clears receipts. Read acknowledgements do not change `updatedAt`. See [handout links and reading progress](./table-tools.md#handouts-and-reading-progress).
 - `POST /api/v1/dice/roll` accepts ordinary dice, [success pools and Fate dice](./dice-pools.md).
 - `GET /api/v1/campaigns/{campaignId}/rolls` checks the audience of the roll and every same-campaign message linked to it. Older imports can have conflicting links. The same checks protect verification, search, snapshots, chat exports and the linked message text.
+  - Snapshots and roll lists set `hasPrivateChatLink` to `true` when a linked message restricts the roll beyond its recorded visibility, even if that message is on another page.
   - When a conflicting private link disappears through message or scene deletion, the server sets `requiresChatModeration` to `true` on the roll. Only readers with `chat.moderate` can see the remaining result and linked text. The restriction survives restart and archive copies. The server refuses to attach the result to a new message or reuse it for Heroic Inspiration.
   - Ordinary rolls omit this flag. Deleting a message with one matching link keeps the roll's own visibility rules.
 - `GET|POST /api/v1/campaigns/{campaignId}/dice-macros` lists or saves [named dice macros with sheet fields and prompts](./dice-macros.md).

@@ -117,7 +117,8 @@ export function macroVisibility(source: MacroSource, requested: DiceRoll["visibi
 
 /** Repeating a numeric table roll never reruns sheet actions or promotes private records. */
 export function repeatableRoll(roll: DiceRoll, message: ChatMessage, userId: string): InlineMacro | undefined {
-  if (roll.actorId || roll.heroicInspiration || roll.userId !== userId || message.userId !== userId || message.rollId !== roll.id
+  if (roll.requiresChatModeration || roll.hasPrivateChatLink || roll.actorId || roll.heroicInspiration
+    || roll.userId !== userId || message.userId !== userId || message.rollId !== roll.id
     || roll.campaignId !== message.campaignId || message.type !== "roll" || message.recipientUserIds?.length !== 0
     || roll.visibility === "whisper" || message.visibility === "whisper" || roll.formula.includes("@")) return;
   return {

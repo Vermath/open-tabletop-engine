@@ -7479,6 +7479,7 @@ const componentSchemas = {
       total: { type: "number" },
       fairness: schemaRef("DiceRollFairness"),
       requiresChatModeration: { type: "boolean", enum: [true] },
+      hasPrivateChatLink: { type: "boolean", enum: [true], readOnly: true },
     },
   },
   DiceRollFairness: {

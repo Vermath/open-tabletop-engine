@@ -18,10 +18,10 @@ The device copy contains your title, opening text, custom moments, captions and 
 
 - Public recaps start with standalone public chat, emotes, out-of-character messages and public dice results. The shared version leaves out roll labels, actor bindings, party sheets, encounter records, prep titles and source IDs.
 - GM mode adds private rolls and recorded combat starts, rounds and endings. Linked encounters narrow the session’s combat history. For older fights without detailed events, the latest recorded update is labeled separately. A GM-only journal requires the appropriate journal permissions.
-- Both modes exclude whispers, threaded replies, commands, messages marked for follow-up, generated messages and card or table results. A roll linked to a restricted message is excluded from the public view. Private drafts never supply public titles, notes, captions or selections. Check any text you write or paste before sharing.
+- Both modes exclude whispers, threaded replies, commands, messages marked for follow-up, generated messages and card or table results. A roll linked to a restricted message is excluded from the public view. Results reserved for chat moderators stay out of both audiences, even after the original message is removed. Private drafts never supply public titles, notes, captions or selections. Check any text you write or paste before sharing.
 - The editor starts with the bounded campaign snapshot. **Load earlier history** reads up to 1,000 additional records per stream from the campaign’s paginated chat and rolls APIs. Repeat if earlier pages remain. The editor may withhold unlinked rolls until chat history is complete. Combat evidence uses only the available snapshot. A partial recap includes a warning without exposing private counts.
 
-The editor runs locally without an AI service. Loading earlier history requires a connection. Editing captions leaves original messages and rolls intact. A preview affected by changes to selected sources asks you to review before saving.
+The editor runs locally without an AI service. Loading earlier history requires a connection. Editing captions leaves original messages and rolls intact. Edits, moderation changes and deletions from the live table also apply to earlier chat you’ve loaded. If a change affects the preview, choose **Edit** to review your picks before saving. After a reconnect or a gap in live updates, use **Load earlier history** again to check older sources. Your own draft text stays on the device.
 
 ## Replay or share
 

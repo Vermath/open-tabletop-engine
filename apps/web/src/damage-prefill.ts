@@ -12,6 +12,7 @@ export function publicDamageRoll(campaignId: string, message: ChatMessage, roll:
     message.type === "roll" && message.rollId === roll.id && message.userId === roll.userId &&
     message.campaignId === campaignId && roll.campaignId === campaignId &&
     message.visibility === "public" && roll.visibility === "public" && message.recipientUserIds?.length === 0 &&
+    !roll.requiresChatModeration && !roll.hasPrivateChatLink &&
     !message.sceneId && !message.cardDeckId && !message.rollableTableId && !roll.actorId && !roll.heroicInspiration &&
     Number.isSafeInteger(roll.total) && roll.total > 0);
 }

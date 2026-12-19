@@ -2221,6 +2221,8 @@ export interface DiceRoll extends Timestamps {
   heroicInspiration?: DiceRollHeroicInspirationLink;
   /** A deleted, conflicting private chat link leaves the result and any remaining linked text visible only to chat moderators. */
   requiresChatModeration?: true;
+  /** Response only. A live chat link restricts this imported roll beyond its recorded visibility, even outside the current page. */
+  hasPrivateChatLink?: true;
 }
 
 export type DiceRollHeroicInspirationLink =

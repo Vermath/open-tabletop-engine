@@ -34,6 +34,8 @@ describe("using a recorded public roll for reviewed damage", () => {
     const available = (chat: Partial<ChatMessage> = {}, record: Partial<DiceRoll> = {}, concealed = false) =>
       publicDamageRoll("table", { ...message, ...chat }, { ...roll, ...record }, concealed);
     expect(available()).toBe(true);
+    expect(available({}, { requiresChatModeration: true })).toBe(false);
+    expect(available({}, { hasPrivateChatLink: true })).toBe(false);
     expect(available({}, {}, true)).toBe(false);
     for (const patch of [
       { visibility: "whisper" }, { visibility: "gm_only" }, { userId: "another" }, { campaignId: "elsewhere" },
@@ -86,6 +88,7 @@ describe("using a recorded public roll for reviewed damage", () => {
     expect(current(live, selection.scope, [roll.id])).toBeUndefined();
     expect(current({ ...live, chat: [] })).toBeUndefined();
     expect(current({ ...live, rolls: [] })).toBeUndefined();
+    expect(current({ ...live, rolls: [{ ...roll, requiresChatModeration: true }] })).toBeUndefined();
     expect(current({ ...live, chat: [{ ...message, visibility: "gm_only" }] })).toBeUndefined();
     expect(current({ ...live, chat: [{ ...message, updatedAt: "new" }] })).toBeUndefined();
     for (const patch of [{ updatedAt: "new" }, { formula: "1d4" }, { total: 7 }, { actorId: actor.id }]) {
