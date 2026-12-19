@@ -1017,20 +1017,8 @@ export interface BootstrapOwnerInfo extends SessionLoginInfo {
   scene: Scene;
 }
 
-export interface CampaignInviteInfo {
-  id: string;
-  campaignId: string;
-  email?: string;
-  role: UserRole;
-  invitedByUserId: string;
-  acceptedByUserId?: string;
-  acceptedAt?: string;
-  expiresAt: string;
-  revokedAt?: string;
-  createdAt: string;
-  updatedAt: string;
-  status: "pending" | "accepted" | "expired" | "revoked";
-}
+export type OrganizationInviteInfo = NonNullable<SessionWorkspaceResources["organizationInvites"]>[number];
+export type CampaignInviteInfo = Omit<OrganizationInviteInfo, "campaign">;
 
 export interface InviteCreateInfo {
   invite: CampaignInviteInfo;
@@ -1038,10 +1026,6 @@ export interface InviteCreateInfo {
   acceptUrl: string;
   /** Present when invite creation advances the parent campaign revision. */
   campaignUpdatedAt?: string;
-}
-
-export interface OrganizationInviteInfo extends CampaignInviteInfo {
-  campaign: Pick<Campaign, "id" | "name">;
 }
 
 export interface InviteAcceptInfo extends SessionLoginInfo {

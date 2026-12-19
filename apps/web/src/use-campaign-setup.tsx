@@ -9,7 +9,7 @@ import { campaignSetupDraftStorageKey, defaultCampaignSetupDraft, openCampaignSe
 import { DeferredPanel, LazyCampaignSetupSteps } from "./deferred-panels.js";
 import { isAbortError } from "./ai-agent-event-utils.js";
 import type { ManageCategoryId, WorkspaceMode } from "./workspace-types.js";
-import type { RefreshWorkspace, SelectWorkspace, SnapshotUpdates } from "./use-workspace-requests.js";
+import type { RefreshWorkspace, SelectWorkspace } from "./use-workspace-requests.js";
 
 interface CampaignSetupOptions {
   campaignId: string;
@@ -17,7 +17,6 @@ interface CampaignSetupOptions {
   activeOrganizationId: string;
   snapshotReady: boolean;
   snapshot: Pick<Snapshot, "campaigns" | "scenes" | "systems" | "workspaceDefaults">;
-  setSnapshot: SnapshotUpdates["setSnapshot"];
   setStatus(text: string): void;
   refresh: RefreshWorkspace;
   invalidateInFlightRefreshes(): void;
@@ -326,6 +325,7 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
           if (!setupRequestIsCurrent()) return;
           progress.inviteCreatedWithoutLink = invites.some((invite) => (
             invite.campaignId === campaign.id
+            && invite.invitedByUserId === currentUserId
             && invite.status === "pending"
             && (invite.email ?? "") === inviteEmailDraft.trim().toLowerCase()
             && invite.role === inviteRoleDraft

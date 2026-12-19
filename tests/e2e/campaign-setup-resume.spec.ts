@@ -319,15 +319,34 @@ test("a campaign GM without workspace admin access recovers a lost starter invit
     await roster.getByRole("button", { name: "Revoke invite" }).click();
     await expect(roster).toContainText("revoked");
     await panel.getByRole("textbox", { name: "Invite email", exact: true }).fill(email);
-    await panel.getByRole("button", { name: "Invite", exact: true }).click();
+    const submit = panel.getByRole("button", { name: "Invite", exact: true });
+    // A second submit in the same event turn must not issue a second link.
+    await submit.evaluate((element: HTMLButtonElement) => {
+      element.form!.requestSubmit();
+      element.form!.requestSubmit();
+    });
     await expect(link).toHaveValue(/\/join\?invite=oti_/);
     await expect(roster).toContainText("pending");
     expect(attempts).toBe(2);
-    expect(workspaceReads).toEqual([]);
+
     const listed = await page.request.get(campaignUrl + "/invites");
     await expect(listed).toBeOK();
     expect(await listed.json()).toMatchObject([{ email, status: "revoked" }, { email, status: "pending" }]);
     expect(await listed.text()).not.toMatch(/"token(Hash)?"|oti_/);
+    const original = await link.inputValue();
+    await panel.getByRole("textbox", { name: "Invite email", exact: true }).fill("");
+    await submit.click();
+    await expect(link).not.toHaveValue(original);
+    await expect(roster).toContainText("Open invite");
+    const latest = await link.inputValue();
+    const previous = roster.locator(".tool-call-row").filter({ hasText: email }).filter({ hasText: "pending" });
+    await previous.getByRole("button", { name: "Revoke invite" }).click();
+    await expect(roster.locator(".tool-call-row").filter({ hasText: "revoked" })).toHaveCount(2);
+    await expect(link).toHaveValue(latest);
+    await panel.locator(".manage-category-button", { hasText: "Campaign" }).click();
+    await expect(panel.locator(".first-session-setup")).toContainText("An invitation is waiting to be accepted.");
+    expect(workspaceReads).toEqual([]);
+    expect(attempts).toBe(3);
   } finally {
     try {
       if (campaignUrl) {

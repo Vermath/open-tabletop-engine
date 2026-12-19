@@ -1095,7 +1095,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { shee
       />
       {!readableActor && <p className="empty-state compact" role="status" aria-label="Private character sheet">
         {props.sheetAccess === "choose"
-          ? "This sheet is private. Choose a character on the map to open your own sheet."
+          ? "This sheet is private. Choose a character from the map if your GM has offered one."
           : "This sheet is private. Ask your GM to share it with you."}
       </p>}
       {!standardSheet && currentSheet?.kind === "declarative-v1" && <DeclarativeActorSheet key={actorSheetScope} campaignId={props.campaignId} currentUserId={props.currentUserId} actor={props.actor} sheet={currentSheet} canEdit={props.canUpdateActor} canRoll={props.canUseAction} onUpdated={(actor, sheet) => { props.onActorUpdated?.(actor); if (sheet) setRuntimeSheet({ scope: actorSheetScope, sheet }); setSheetRefresh((value) => value + 1); }} onRefresh={() => setSheetRefresh((value) => value + 1)} />}
