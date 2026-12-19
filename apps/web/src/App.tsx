@@ -52,7 +52,7 @@ import { useBoardImages } from "./board-image-import.js";
 import { CanvasAssetDock, useAssetPicker } from "./canvas-asset-dock.js";
 import { useTableAssets } from "./use-table-assets.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
-import { applyActiveSceneIdentity, applyAuthoritativeScene, displayableScenes, needsPlayerSceneSnapshot, selectedDisplayScene } from "./active-scene-state.js";
+import { applyActiveSceneIdentity, applyAuthoritativeScene, displayableScenes, needsPlayerSceneSnapshot, selectedDisplayScene, tokenSceneReceipt } from "./active-scene-state.js";
 import { blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoSnapshot, editBlankCanvasPin } from "./blank-canvas-demo.js";
 import { activeShortcutModal, dispatchBoardShortcut, tableShortcut } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
@@ -762,7 +762,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             if (read.current() && stillHere()) setOpeningScope(scope);
           } : undefined);
           if (read.current() && canContinue(next)) {
-            next = await matchPlayerVision(next, targetScene());
+            next = await matchPlayerVision(next, targetScene(), async activeId => {
+              if (!read.current() || !canContinue(next)) throw new DOMException("Superseded scene read", "AbortError");
+              return loadSnapshot(nextCampaignId, activeId);
+            });
             if (options.selectSceneOnLoad) await preloadWorkspaceScene(next, nextSceneId);
           }
         } catch (error) {
@@ -849,6 +852,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }));
   }
 
+  function applyTokenScene(scene: Scene) {
+    if (scene.campaignId !== realtimeSelectionRef.current.campaignId) return;
+    setSnapshot(current => {
+      const scenes = tokenSceneReceipt(current.scenes, scene);
+      return scenes === current.scenes ? current : { ...current, scenes };
+    });
+  }
+
   function applyEncounterToSnapshot(encounter: Encounter) {
     if (encounter.campaignId !== realtimeSelectionRef.current.campaignId) return;
     invalidateInFlightRefreshes();
@@ -909,7 +920,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const [vision, lore] = await loadRealtimeWorkspaceChanges(selection.campaignId, visionSceneId, scopes.includes("lore"), filterTokens);
     if (!workspaceRequestIsCurrent(selection.campaignId, selection.userId) || realtimeSelectionRef.current.sceneId !== selection.sceneId) return undefined;
     if (vision && visionRequest === visionRequestRef.current && visionBase === snapshotRef.current.vision && vision.sceneId === selection.sceneId && vision.userId === selection.userId) {
-      if (vision.visibleTokens) setSnapshot((current) => applySceneVision(current, vision));
+      if (vision.visibleTokens || !hasPermission("token.read")) setSnapshot((current) => applySceneVision(current, vision));
       else if (visionBase?.sceneId === vision.sceneId && visionBase.userId === vision.userId) visionStore.publish(visionBase, vision);
       else startTransition(() => setSnapshot((current) => sameSnapshotValue(current.vision, vision) ? current : { ...current, vision }));
     }
@@ -1413,7 +1424,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   });
   const boardSync = useBoardSync({
     campaignId, currentUserId, blankCanvasDemoOpen, snapshotRef, setSnapshot, realtimeSelectionRef,
-    requests, refresh, latestAuthoritativeToken, applyTokensToSnapshot, applySceneToSnapshot, reportError
+    requests, refresh, latestAuthoritativeToken, applyTokensToSnapshot, applySceneToSnapshot: applyTokenScene, reportError
   });
   const { persistSceneCanvasTokenResize } = boardSync;
   const boardHistory = useBoardHistory({
@@ -1881,9 +1892,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       const scene = await apiGet<Scene>(`/api/v1/scenes/${targetScene.id}`, { signal: request.controller.signal });
       return { token, scene };
     };
-    const applyCreatedToken = (token: Token, request: WorkspaceBoundRequest) => {
+    let created: Token | undefined;
+    const applyCreatedToken = ({ token, scene }: { token: Token; scene: Scene }, request: WorkspaceBoundRequest) => {
       if (!workspaceBoundRequestIsCurrent(request)) return;
+      options.onSceneRevision?.(scene);
+      applyTokenScene(scene);
       applyTokensToSnapshot([token]);
+      created = token;
       pushBoardHistoryAction({ kind: "tokens.create", tokens: [token] });
       setActiveTokenLayer(layer);
       selectSingleToken(token.id);
@@ -1893,17 +1908,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     };
     if (existingRequest) {
       if (!workspaceBoundRequestIsCurrent(existingRequest)) return;
-      const createdResult = await create(existingRequest);
-      options.onSceneRevision?.(createdResult.scene); applySceneToSnapshot(createdResult.scene);
-      applyCreatedToken(createdResult.token, existingRequest);
-      return workspaceBoundRequestIsCurrent(existingRequest) ? createdResult.token : undefined;
+      applyCreatedToken(await create(existingRequest), existingRequest);
+    } else {
+      await runWorkspaceBoundAction(create, applyCreatedToken);
     }
-    let created: Token | undefined;
-    await runWorkspaceBoundAction(create, (result, request) => {
-      options.onSceneRevision?.(result.scene); applySceneToSnapshot(result.scene);
-      applyCreatedToken(result.token, request);
-      created = result.token;
-    });
     return created;
   }
 
@@ -2030,7 +2038,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     footprint: newTokenFootprintCells, requests, currentSceneForMutation,
     activeSceneId: () => realtimeSelectionRef.current.sceneId,
     localId: blankCanvasDemoOpen ? () => nextBlankCanvasDemoId("tok_demo") : undefined,
-    applySceneToSnapshot, applyTokensToSnapshot, pushBoardHistoryAction, setActiveTokenLayer, selectCanvasTokens, setStatus
+    applySceneToSnapshot: applyTokenScene, applyTokensToSnapshot, pushBoardHistoryAction, setActiveTokenLayer, selectCanvasTokens, setStatus
   });
 
   function finishSceneBackgroundChange(scene: Scene, assetName: string, options: { navigateToPrep?: boolean; selected?: boolean } = {}) {

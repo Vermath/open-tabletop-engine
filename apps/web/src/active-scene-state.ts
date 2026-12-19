@@ -35,6 +35,19 @@ export function needsPlayerSceneSnapshot(scenes: readonly Scene[], incoming: Sce
   return (incoming.active && !previous?.active) || previous?.backgroundAssetId !== incoming.backgroundAssetId;
 }
 
+/** A token receipt can advance a known scene. Leave changes of map, floor
+ * access or artwork to the scene update that also reconciles vision. */
+export function tokenSceneReceipt(scenes: Scene[], incoming: Scene): Scene[] {
+  const index = scenes.findIndex((scene) => scene.id === incoming.id && scene.campaignId === incoming.campaignId);
+  const current = scenes[index];
+  if (!current || current.createdAt !== incoming.createdAt || current.updatedAt >= incoming.updatedAt ||
+      current.active !== incoming.active || Boolean(current.occupiedLevel) !== Boolean(incoming.occupiedLevel) ||
+      current.backgroundAssetId !== incoming.backgroundAssetId) return scenes;
+  const next = scenes.slice();
+  next[index] = incoming;
+  return next;
+}
+
 /**
  * Reconciles the active-scene identity from an authoritative scene response or
  * realtime event. A scene activation is exclusive within its campaign, so the

@@ -16,6 +16,7 @@ function mapSetup(request: APIRequestContext, activeTestScene: Scene) {
   const patch = async (url: string, change: Partial<Scene>) => {
     const result = await request.patch(url, { headers: headers(), data: { ...change, expectedUpdatedAt: await revision(url) } });
     await expect(result).toBeOK();
+    return await result.json() as Scene;
   };
   const upload = async (file: string): Promise<string> => {
     const result = await request.post(campaign + "/assets/upload", {
@@ -26,6 +27,12 @@ function mapSetup(request: APIRequestContext, activeTestScene: Scene) {
     return (await result.json()).asset.id;
   };
   return { campaign, previous, headers, revision, patch, upload };
+}
+
+function holdRequest() {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  return { held, release };
 }
 
 // Catch even a single unmasked render before a corrective vision request.
@@ -78,6 +85,67 @@ test("a player receives replacement art and the matching fog on the same active 
   await watch.dispose();
 });
 
+test("a late vision read cannot lift fog from the previous artwork while replacement art loads", async ({ page, request, activeTestScene }) => {
+  const { campaign, previous, patch, upload } = mapSetup(request, activeTestScene);
+  const original = await upload("offset-grid.png");
+  const replacement = await upload("map-portrait.png");
+  await patch(previous, {
+    backgroundAssetId: original,
+    fog: [{ id: "entrance", x: 175, y: 275, radius: 90, hidden: false, mode: "reveal" }],
+  });
+  const guide = await placeSceneToken(request, activeTestScene.id, { name: "Guide", x: 150 });
+  await placeSceneToken(request, activeTestScene.id, { name: "Lookout", x: 550 });
+  const board = await openTable(page, activeTestScene.name, true);
+  const mask = board.locator(".vision-mask-layer > .vision-dim");
+  const pieces = board.locator("[data-token-id]");
+  const map = board.locator("img.scene-map");
+  await map.evaluate((image: HTMLImageElement) => image.decode());
+  await expect(mask).toBeVisible();
+  await expect(pieces).toHaveCount(1);
+  const watch = await watchArrival(page, activeTestScene.id, guide.id, original);
+  const vision = holdRequest();
+  const snapshot = holdRequest();
+  const visionPath = new URL(previous).pathname + "/vision";
+  const snapshotPath = new URL(campaign).pathname + "/snapshot";
+  let pending = false;
+  try {
+    // Let the scoped read reach the host only once the artwork has changed.
+    await page.route(url => url.pathname === visionPath, async route => {
+      if (route.request().method() !== "GET") return route.continue();
+      pending = true;
+      await vision.held;
+      await route.continue();
+    });
+    await page.route(url => url.pathname === snapshotPath, async route => {
+      if (route.request().method() !== "GET") return route.continue();
+      vision.release();
+      await snapshot.held;
+      await route.continue();
+    });
+    await patch(previous, { weather: { kind: "snow", intensity: 42 } });
+    await expect.poll(() => pending).toBe(true);
+    const reply = page.waitForResponse(response => new URL(response.url()).pathname === visionPath && response.request().method() === "GET");
+    void reply.catch(() => undefined);
+    const changed = await patch(previous, { backgroundAssetId: replacement, fog: [] });
+    const projection = await (await reply).json();
+    expect(projection).toMatchObject({ sceneId: activeTestScene.id, sceneUpdatedAt: changed.updatedAt, fogActive: false });
+    expect(projection.visibleTokens).toHaveLength(2);
+    await expect(map).toHaveAttribute("src", new RegExp(original));
+    await expect(mask).toBeVisible();
+    await expect(pieces).toHaveCount(1);
+    snapshot.release();
+    await expect(map).toHaveAttribute("src", new RegExp(replacement));
+    await expect(mask).toHaveCount(0);
+    await expect(pieces).toHaveCount(2);
+    expect(await watch.evaluate(stop => stop())).toEqual([]);
+  } finally {
+    vision.release();
+    snapshot.release();
+    await page.unrouteAll({ behavior: "wait" });
+    await watch.dispose();
+  }
+});
+
 for (const delegated of [false, true]) test(
   "a player receives a new active map and its fog together during a slow scene switch" + (delegated ? " with delegated access to the old map" : ""),
   async ({ page, request, activeTestScene }) => {
@@ -101,8 +169,7 @@ for (const delegated of [false, true]) test(
   await expect(created).toBeOK();
   const next: Scene = await created.json();
   const destination = tableApi + "/scenes/" + next.id;
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
+  const { held, release } = holdRequest();
   try {
     const inside = await placeSceneToken(request, next.id, { name: "Guide", x: 150 });
     const outside = await placeSceneToken(request, next.id, { name: "Lookout", x: 550 });

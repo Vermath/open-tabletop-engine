@@ -1,6 +1,6 @@
 import type { Scene } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
-import { applyActiveSceneIdentity, applyAuthoritativeScene, displayableScenes, needsPlayerSceneSnapshot, selectedDisplayScene } from "./active-scene-state.js";
+import { applyActiveSceneIdentity, applyAuthoritativeScene, displayableScenes, needsPlayerSceneSnapshot, selectedDisplayScene, tokenSceneReceipt } from "./active-scene-state.js";
 
 function scene(id: string, campaignId: string, active: boolean, updatedAt = "2026-07-18T12:00:00.000Z"): Scene {
   return {
@@ -68,6 +68,36 @@ describe("active scene state", () => {
     expect(needsPlayerSceneSnapshot([painted], swap, true)).toBe(false);
     const floor = { ...painted, active: false, occupiedLevel: true };
     expect(needsPlayerSceneSnapshot([floor], { ...floor, backgroundAssetId: "cellar" }, false)).toBe(true);
+  });
+
+  it("advances only the matching map on a token receipt and preserves newer socket edits", () => {
+    const other = scene("gate", "elsewhere", true);
+    const active = scene("gate", "table", true);
+    const floor = { ...scene("cellar", "table", false), occupiedLevel: true };
+    const maps = [other, active, floor];
+    const receipt = { ...active, updatedAt: "2026-07-18T12:01:00.000Z" };
+    const next = tokenSceneReceipt(maps, receipt);
+    expect(next[0]).toBe(other);
+    expect(next[1]).toBe(receipt);
+    expect(next[2]).toBe(floor);
+    expect(maps[1]).toBe(active);
+    expect(tokenSceneReceipt(next, { ...receipt })).toBe(next);
+    expect(tokenSceneReceipt(next, active)).toBe(next);
+    const below = { ...floor, updatedAt: receipt.updatedAt };
+    expect(tokenSceneReceipt(next, below)[2]).toBe(below);
+  });
+
+  it("does not restore a removed, replaced or deactivated map or switch artwork on token placement", () => {
+    const active = { ...scene("gate", "table", true), backgroundAssetId: "gatehouse" };
+    const receipt = { ...active, updatedAt: "2026-07-18T12:02:00.000Z" };
+    const maps = [active];
+    for (const changed of [
+      { id: "removed" }, { campaignId: "another" }, { createdAt: "2026-07-18T12:01:00.000Z" },
+      { active: false }, { backgroundAssetId: "vault" }, { backgroundAssetId: undefined }
+    ]) expect(tokenSceneReceipt(maps, { ...receipt, ...changed })).toBe(maps);
+    const deactivated = [{ ...active, active: false }, scene("new", "table", true)];
+    expect(tokenSceneReceipt(deactivated, receipt)).toBe(deactivated);
+    expect(tokenSceneReceipt(deactivated, { ...receipt, active: false, occupiedLevel: true })).toBe(deactivated);
   });
 
   it("applies a session-start activation identity in one immutable update", () => {

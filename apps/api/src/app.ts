@@ -3898,7 +3898,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const vision = visionSnapshotForUser(store, viewerId, campaignId, scene, cache);
       return viewerId === userId ? vision : withoutDoorActions(vision);
     };
-    if (!request.query.includeTokens) return view();
+    if (!request.query.includeTokens) return { ...view(), sceneUpdatedAt: scene.updatedAt };
     if (!canCampaign(store, userId, campaignId, "token.read") || !canCampaign(store, viewerId, campaignId, "token.read")) return forbidden(reply, "Token read permission required");
     const cache = createTokenVisibilityCache();
     const visibleTokens = visibleTokensForUser(store, viewerId, campaignId, { sceneId: scene.id }, cache);

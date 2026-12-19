@@ -23,12 +23,13 @@ export function hasSceneVision(snapshot: Snapshot, sceneId: string, userId: stri
 
 export function applySceneVision(snapshot: Snapshot, response: VisionSnapshot): Snapshot {
   const { visibleTokens, visibleTokenAssets, visibleForegroundAssets, sceneUpdatedAt, ...sight } = response;
-  // Never bind an older door offer to a more recent wall edit.
-  const vision = sight.doorOffers?.length ? { ...sight, sceneUpdatedAt } : sight;
-  if (!visibleTokens) return { ...snapshot, vision };
+  // A newer response can belong to replacement art that has not arrived yet.
+  // Keep the displayed artwork, fog, door offers and tokens on the same revision.
+  const scene = snapshot.scenes.find(({ id }) => id === sight.sceneId);
+  if (!scene || scene.updatedAt !== sceneUpdatedAt) return snapshot;
 
-  const scene = snapshot.scenes.find(({ id }) => id === vision.sceneId);
-  if (!scene || (sceneUpdatedAt && scene.updatedAt > sceneUpdatedAt)) return snapshot;
+  const vision = sight.doorOffers?.length ? { ...sight, sceneUpdatedAt } : sight;
+  if (!visibleTokens) return sameSnapshotValue(snapshot.vision, vision) ? snapshot : { ...snapshot, vision };
 
   const known = new Map(snapshot.tokens.filter((token) => token.sceneId === scene.id).map((token) => [token.id, token]));
   const tokens = snapshot.tokens.filter((token) => token.sceneId !== scene.id);
