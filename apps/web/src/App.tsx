@@ -442,7 +442,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const adventure = useVaultAdventure(playingVault ? selectedScene : undefined, snapshot);
   const sceneLibrary = useSceneLibrary({
     campaignId, sceneId, selectedScene, orderedScenes, accessibleScenes, workspaceMode, selectedWorldId,
-    snapshotRef, runSharedMutation, refresh, hasPermission, setStatus, setSceneId, selectCreatedScene
+    snapshotRef, requests, refresh, hasPermission, setStatus, setSceneId, selectCreatedScene
   });
   const {
     visibleScenes, selectedPrepScenes, selectedPrepSceneIds, togglePrepSceneSelection,

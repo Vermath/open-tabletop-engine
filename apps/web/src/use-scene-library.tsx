@@ -19,7 +19,7 @@ interface SceneLibraryOptions {
   workspaceMode: WorkspaceMode;
   selectedWorldId: WorldAtlasFilter;
   snapshotRef: SnapshotUpdates["snapshotRef"];
-  runSharedMutation: WorkspaceRequests["runSharedMutation"];
+  requests: Pick<WorkspaceRequests, "runWorkspaceBoundAction" | "workspaceBoundRequestIsCurrent" | "currentWorkspaceRequestIdentity">;
   refresh: RefreshWorkspace;
   hasPermission(permission: PermissionName): boolean;
   setStatus(message: string): void;
@@ -41,14 +41,17 @@ export type SceneLibrary = ReturnType<typeof useSceneLibrary>;
 export function useSceneLibrary(options: SceneLibraryOptions) {
   const {
     campaignId, sceneId, selectedScene, accessibleScenes, workspaceMode, selectedWorldId,
-    snapshotRef, runSharedMutation, refresh, hasPermission, setStatus, setSceneId, selectCreatedScene
+    snapshotRef, requests, refresh, hasPermission, setStatus, setSceneId, selectCreatedScene
   } = options;
+  const { runWorkspaceBoundAction, workspaceBoundRequestIsCurrent, currentWorkspaceRequestIdentity } = requests;
+  const { userId } = currentWorkspaceRequestIdentity();
   const [sceneFolderFilter, setSceneFolderFilter] = useState("all");
   const [sceneSearch, setSceneSearch] = useState("");
   const [bulkSceneFolder, setBulkSceneFolder] = useState("");
   const [selectedPrepSceneIds, setSelectedPrepSceneIds] = useState<string[]>([]);
   const [sceneDuplicationReview, setSceneDuplicationReview] = useState<{ request: SceneDuplicationRequest; plan: SceneDuplicationPlan }>();
-  const [sceneDuplicationBusy, setSceneDuplicationBusy] = useState(false);
+  const [pendingDuplication, setPendingDuplication] = useState<SceneDuplicationRequest>();
+  const sceneDuplicationBusy = !!pendingDuplication;
 
   const sceneFolderOptions = useMemo(() => [...new Set(accessibleScenes.map((scene) => scene.folder?.trim()).filter((folder): folder is string => Boolean(folder)))].sort((left, right) => left.localeCompare(right)), [accessibleScenes]);
   const sceneFolderCounts = useMemo(() => accessibleScenes.reduce<Record<string, number>>((counts, scene) => {
@@ -75,8 +78,8 @@ export function useSceneLibrary(options: SceneLibraryOptions) {
     setSelectedPrepSceneIds([]);
     setBulkSceneFolder("");
     setSceneDuplicationReview(undefined);
-    setSceneDuplicationBusy(false);
-  }, [campaignId]);
+    setPendingDuplication(undefined);
+  }, [campaignId, userId]);
 
   useEffect(() => {
     if (sceneFolderFilter === "all") return;
@@ -125,23 +128,31 @@ export function useSceneLibrary(options: SceneLibraryOptions) {
     }
     const folder = bulkSceneFolder.trim();
     const nextSceneId = selectedScene?.id ?? scenes[0]?.id ?? "";
-    for (const scene of scenes) {
-      const payload = { folder: folder || null, expectedUpdatedAt: scene.updatedAt };
-      await runSharedMutation(() => apiPatch<Scene>(`/api/v1/scenes/${scene.id}`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`scene:folder:${scene.id}`, scene.updatedAt, payload) }), scene.campaignId, scene.id);
-    }
-    setSceneFolderFilter(folder || "all");
-    setSceneSearch("");
-    if (scope === "selected") setSelectedPrepSceneIds(scenes.map((scene) => scene.id));
-    setStatus(`Moved ${scenes.length} ${scope} scenes to ${folder || "Unfiled"}`);
-    await refresh(campaignId, nextSceneId, { syncStatus: false });
+    await runWorkspaceBoundAction(async (request) => {
+      for (const scene of scenes) {
+        if (!workspaceBoundRequestIsCurrent(request)) return;
+        const payload = { folder: folder || null, expectedUpdatedAt: scene.updatedAt };
+        await apiPatch<Scene>(`/api/v1/scenes/${scene.id}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:folder:${scene.id}`, scene.updatedAt, payload) });
+      }
+    }, async () => {
+      setSceneFolderFilter(folder || "all");
+      setSceneSearch("");
+      if (scope === "selected") setSelectedPrepSceneIds(scenes.map((scene) => scene.id));
+      setStatus(`Moved ${scenes.length} ${scope} scenes to ${folder || "Unfiled"}`);
+      await refresh(campaignId, nextSceneId, { syncStatus: false });
+    });
   }
 
-  async function runSceneDuplication(task: () => Promise<void>) {
-    setSceneDuplicationBusy(true);
+  async function runSceneDuplication(
+    request: SceneDuplicationRequest,
+    submit: (signal: AbortSignal) => Promise<SceneDuplicationResult>,
+    onCurrentResult: (result: SceneDuplicationResult) => void | Promise<void>
+  ) {
+    setPendingDuplication(request);
     try {
-      await task();
+      await runWorkspaceBoundAction(({ controller }) => submit(controller.signal), onCurrentResult);
     } finally {
-      setSceneDuplicationBusy(false);
+      setPendingDuplication((current) => current === request ? undefined : current);
     }
   }
 
@@ -164,34 +175,30 @@ export function useSceneLibrary(options: SceneLibraryOptions) {
       expectedUpdatedAt: targetCampaign.updatedAt,
       sources: currentSources.map((scene) => ({ sceneId: scene!.id, expectedUpdatedAt: scene!.updatedAt })),
     };
-    await runSceneDuplication(async () => {
-      const result = await runSharedMutation(
-        () => apiPost<SceneDuplicationResult>(`/api/v1/campaigns/${campaignId}/scene-duplications`, { ...request, dryRun: true }, { idempotencyKey: `${operationId}:preview` }),
-        campaignId,
-        selectedScene?.id,
-      );
-      setSceneDuplicationReview({ request, plan: result.plan });
-      setStatus(`Reviewed ${result.plan.counts.scenes} scene copies and ${result.plan.skippedReferences.length} skipped references`);
-    });
+    await runSceneDuplication(request,
+      (signal) => apiPost<SceneDuplicationResult>(`/api/v1/campaigns/${campaignId}/scene-duplications`, { ...request, dryRun: true }, { signal, idempotencyKey: `${operationId}:preview` }),
+      (result) => {
+        setSceneDuplicationReview({ request, plan: result.plan });
+        setStatus(`Reviewed ${result.plan.counts.scenes} scene copies and ${result.plan.skippedReferences.length} skipped references`);
+      }
+    );
   }
 
   async function confirmSelectedPrepSceneDuplication() {
     if (!sceneDuplicationReview || sceneDuplicationBusy) return;
     const { request } = sceneDuplicationReview;
-    await runSceneDuplication(async () => {
-      const result = await runSharedMutation(
-        () => apiPost<SceneDuplicationResult>(`/api/v1/campaigns/${campaignId}/scene-duplications`, { ...request, dryRun: false }, { idempotencyKey: `${request.operationId}:commit` }),
-        campaignId,
-        selectedScene?.id,
-      );
-      const nextScene = result.scenes.at(-1);
-      if (nextScene && !selectCreatedScene(nextScene)) return;
-      resetSceneFilters();
-      setSelectedPrepSceneIds(result.scenes.map((scene) => scene.id));
-      setSceneDuplicationReview(undefined);
-      setStatus(`Duplicated ${result.plan.counts.scenes} scenes, ${result.plan.counts.tokens} tokens, and ${result.plan.counts.actors} actors atomically`);
-      await refresh(campaignId, nextScene?.id ?? selectedScene?.id ?? sceneId, { syncStatus: false });
-    });
+    await runSceneDuplication(request,
+      (signal) => apiPost<SceneDuplicationResult>(`/api/v1/campaigns/${campaignId}/scene-duplications`, { ...request, dryRun: false }, { signal, idempotencyKey: `${request.operationId}:commit` }),
+      async (result) => {
+        const nextScene = result.scenes.at(-1);
+        if (nextScene && !selectCreatedScene(nextScene)) return;
+        resetSceneFilters();
+        setSelectedPrepSceneIds(result.scenes.map((scene) => scene.id));
+        setSceneDuplicationReview(undefined);
+        setStatus(`Duplicated ${result.plan.counts.scenes} scenes, ${result.plan.counts.tokens} tokens, and ${result.plan.counts.actors} actors atomically`);
+        await refresh(campaignId, nextScene?.id ?? selectedScene?.id ?? sceneId, { syncStatus: false });
+      }
+    );
   }
 
   function renderSceneDuplicationReview(reportError: (error: unknown) => void) {
