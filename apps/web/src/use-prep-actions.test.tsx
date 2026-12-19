@@ -209,6 +209,38 @@ describe("soundboard actions", () => {
     expect(canFollow()).toBe(false);
   });
 
+  it("reads a superseded live destination once more without playing the cue twice", async () => {
+    const { controls, realtimeSelectionRef, snapshotRef, refresh } = prepWorkspace();
+    const source = realtimeSelectionRef.current.sceneId;
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ activated: true, playing: 1, weatherChanged: false });
+    const destination = { ...snapshotRef.current.scenes[0]!, id: "hall", active: true };
+    const arrived = { ...snapshotRef.current, scenes: [destination] };
+    refresh.mockResolvedValueOnce(arrived).mockImplementationOnce(async (_, scene, options) => {
+      expect(scene).toBe("hall");
+      expect(options?.selectSceneOnLoad?.({ ...arrived, scenes: [{ ...destination, active: false }] })).toBe(false);
+      expect(options?.selectSceneOnLoad?.(arrived)).toBe(true);
+      realtimeSelectionRef.current.sceneId = destination.id;
+      return arrived;
+    });
+    await expect(controls.onCue({
+      mode: "mix", layers: [{ sound: "rain", volume: .5 }], expectedPlaying: [],
+      scene: { sceneId: "hall", expectedUpdatedAt: updatedAt, expectedActiveSceneId: source, activate: true },
+    })).resolves.toBe(true);
+    expect(post).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(realtimeSelectionRef.current.sceneId).toBe("hall");
+  });
+
+  it("counts a confirmed sound as played if the following read fails", async () => {
+    const { controls, refresh, setStatus } = prepWorkspace();
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ activated: false, playing: 1, weatherChanged: false });
+    refresh.mockRejectedValueOnce(new Error("Read unavailable"));
+    await expect(controls.onCue({ mode: "mix", layers: [{ sound: "rain", volume: .5 }], expectedPlaying: [] })).resolves.toBe(true);
+    expect(post).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(setStatus).toHaveBeenCalledWith(expect.stringContaining("Cue applied"));
+  });
+
   it("applies private scene sounds only to the reviewed scene revision and seat", async () => {
     const { controls, refresh, snapshotRef, realtimeSelectionRef } = prepWorkspace();
     const editor = controls.mapEditor!;

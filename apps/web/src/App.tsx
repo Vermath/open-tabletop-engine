@@ -31,7 +31,7 @@ import { useAccountSettings } from "./use-account-settings.js";
 import { apiOfflineStatus, type SessionEntry, type SessionLaunch } from "./use-session-entry.js";
 import { useCampaignArchives } from "./use-campaign-archives.js";
 import { useWorkspaceAdmin } from "./use-workspace-admin.js";
-import { useWorkspaceRequests } from "./use-workspace-requests.js";
+import { useWorkspaceRequests, type WorkspaceRefreshOptions } from "./use-workspace-requests.js";
 import type { CharacterClaimOption } from "@open-tabletop/api-contracts";
 import { CharacterClaimPanel, submitCharacterChoice } from "./character-claim-panel.js";
 import { compendiumPlacementActions, type PlacementAttempts } from "./compendium-placement-client.js";
@@ -736,7 +736,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (nextUserId !== currentUserId) setCurrentUserId(nextUserId);
   }
 
-  async function refresh(nextCampaignId = campaignId, nextSceneId = sceneId, options: { syncStatus?: boolean; selectSceneOnLoad?: () => boolean; sceneWorldId?: string } = {}) {
+  async function refresh(nextCampaignId = campaignId, nextSceneId = sceneId, options: WorkspaceRefreshOptions = {}) {
     if (blankCanvasDemoOpen) {
       setLoadPhase("ready");
       if (options.syncStatus !== false) setStatus(blankCanvasDemoNotice);
@@ -748,7 +748,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const read = snapshotRequests.start();
     const stillHere = () => workspaceRequestIsCurrent(nextCampaignId, requestUserId) && getSessionUserId() === requestUserId;
     const targetScene = () => options.selectSceneOnLoad ? nextSceneId : realtimeSelectionRef.current.sceneId;
-    const canRetry = () => stillHere() && options.selectSceneOnLoad?.() !== false;
+    const canContinue = (loaded?: Snapshot) => stillHere() && options.selectSceneOnLoad?.(loaded) !== false;
     let next: Snapshot;
     try {
       for (;;) {
@@ -756,7 +756,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           next = await loadSnapshot(nextCampaignId, nextSceneId, restoring ? scope => {
             if (read.current() && stillHere()) setOpeningScope(scope);
           } : undefined);
-          if (read.current() && canRetry()) {
+          if (read.current() && canContinue(next)) {
             next = await matchPlayerVision(next, targetScene());
             if (options.selectSceneOnLoad) await preloadWorkspaceScene(next, nextSceneId);
           }
@@ -767,7 +767,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             setLoadPhase(phase => phase === "switching" ? "retry" : phase);
             throw error;
           }
-          if (await read.retryAfterWrite(canRetry)) continue;
+          if (await read.retryAfterWrite(canContinue)) continue;
           return snapshotRef.current;
         }
         const merged = read.mergeHistory(snapshotRef.current, next, realtimeSequenceRef.current);
@@ -775,12 +775,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           next = merged;
           break;
         }
-        if (!await read.retryAfterWrite(canRetry)) return next;
+        if (!await read.retryAfterWrite(canContinue)) return next;
       }
     } finally {
       read.finish();
     }
-    if (!stillHere() || options.selectSceneOnLoad?.() === false) return next;
+    if (!canContinue(next)) return next;
     visionRequestRef.current += 1;
     realtimeSequenceRef.current = next.eventSequence;
     snapshotRef.current = next;

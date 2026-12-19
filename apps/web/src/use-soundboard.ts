@@ -4,7 +4,7 @@ import { canFollowScene, type SceneFollowState } from "./active-scene-state.js";
 import type { AudioSeat } from "./map-audio.js";
 import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts/audio-cue";
 import { useState, type RefObject } from "react";
-import { ApiError, apiDelete, apiPatch, apiPost, apiUploadAsset, type CampaignMemberInfo } from "./api.js";
+import { ApiError, apiDelete, apiPatch, apiPost, apiUploadAsset, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { useLocalAudio } from "./use-local-audio.js";
 import { audioTrackNameFromFile } from "./audio-workspace.js";
 import type { AppendMutationAttempt } from "./append-mutation-idempotency.js";
@@ -58,13 +58,27 @@ export function useSoundboard(options: SoundboardOptions) {
           });
         },
         async (result, request) => {
-          const canFollow = () => workspaceBoundRequestIsCurrent(request) && canFollowScene(options, fromScene, realtimeSelectionRef.current.sceneId);
-          const follow = result.activated && options.followLive && canFollow() ? command.scene?.sceneId : undefined;
-          await refresh(request.campaignId, follow ?? realtimeSelectionRef.current.sceneId, { syncStatus: false, selectSceneOnLoad: follow ? canFollow : undefined });
-          if (!workspaceBoundRequestIsCurrent(request)) return;
           completeAppendMutation(scope, attempt);
-          setStatus(result.activated ? "Scene live" : result.playing ? "Table audio updated" : "Table audio stopped");
+          const target = result.activated && options.followLive ? command.scene?.sceneId : undefined;
+          const canFollow = (loaded?: Snapshot) => workspaceBoundRequestIsCurrent(request) &&
+            canFollowScene(options, fromScene, realtimeSelectionRef.current.sceneId) &&
+            (!loaded || loaded.scenes.some(scene => scene.id === target && scene.active));
+          const follow = target && canFollow() ? target : undefined;
+          const read = () => refresh(request.campaignId, follow ?? realtimeSelectionRef.current.sceneId, {
+            syncStatus: false, selectSceneOnLoad: follow ? canFollow : undefined
+          });
+          let message = result.activated ? "Scene live" : result.playing ? "Table audio updated" : "Table audio stopped";
+          try {
+            const next = await read();
+            // The cue's own broadcast can supersede a slow map preload.
+            // Retry only the read, and only while this is still the live map.
+            if (follow && follow !== fromScene && canFollow(next)) await read();
+          } catch {
+            message = "Cue applied. Reload the table to see the latest changes.";
+          }
+          if (!workspaceBoundRequestIsCurrent(request)) return;
           applied = true;
+          setStatus(message);
         }
       );
     } catch (error) {

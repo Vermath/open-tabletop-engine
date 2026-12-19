@@ -6,10 +6,16 @@ import { useAppendMutations } from "./use-append-mutations.js";
 import { isStaleWriteError, staleDraftPreservedMessage } from "./shared-mutation.js";
 
 export type WorkspaceSelection = WorkspaceRequestIdentity & { sceneId: string };
+export interface WorkspaceRefreshOptions {
+  syncStatus?: boolean;
+  /** Check the intent during retries and the actual destination before selection. */
+  selectSceneOnLoad?: (loaded?: Snapshot) => boolean;
+  sceneWorldId?: string;
+}
 export type RefreshWorkspace = (
   campaignId?: string,
   sceneId?: string,
-  options?: { syncStatus?: boolean; selectSceneOnLoad?: () => boolean; sceneWorldId?: string }
+  options?: WorkspaceRefreshOptions
 ) => Promise<Snapshot>;
 export type SelectWorkspace = (campaignId: string, sceneId?: string, userId?: string, options?: { preserveCampaignSetup?: boolean }) => void;
 export interface SnapshotUpdates {
