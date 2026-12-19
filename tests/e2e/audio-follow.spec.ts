@@ -10,6 +10,16 @@ test("a delayed sound cue follows the activated map after its own broadcast refr
   const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
+  let waitForDestination = false;
+  let deliver!: () => void;
+  const destinationStarted = new Promise<void>(resolve => { deliver = resolve; });
+  await page.routeWebSocket(/\/api\/v1\/realtime\?/, client => {
+    const server = client.connectToServer();
+    server.onMessage(async message => {
+      if (waitForDestination) await destinationStarted;
+      client.send(message);
+    });
+  });
   try {
     const current = await page.request.get(campaign.url);
     await expect(current).toBeOK();
@@ -32,19 +42,22 @@ test("a delayed sound cue follows the activated map after its own broadcast refr
     await desk.getByLabel("Scene destination").selectOption(destination.id);
     const play = button(desk, "Play cue Fireside");
 
-    // Keep the sender's first read open until the same cue's realtime
-    // notification has made the client fetch a newer campaign snapshot.
+    // Deliver the real cue events after the destination read starts. Keep
+    // that response open until the broadcast has triggered a newer read.
     const snapshot = campaign.url + "/snapshot";
     const cue = tableRoute(campaign.url + "/audio/cue");
     let writes = 0;
     page.on("request", request => { if (request.method() === "POST" && cue(request.url())) writes++; });
     let held = false;
     await page.route(tableRoute(snapshot + "?sceneId=" + encodeURIComponent(destination.id)), async route => {
-      held = true;
       const response = await route.fetch();
+      await expect(response).toBeOK();
+      held = true;
+      deliver();
       await hold;
       await route.fulfill({ response });
     }, { times: 1 });
+    waitForDestination = true;
     const [posted, broadcast] = await Promise.all([
       page.waitForResponse(response => response.request().method() === "POST" && cue(response.url())),
       page.waitForResponse(response => held && response.request().method() === "GET" &&
@@ -60,6 +73,7 @@ test("a delayed sound cue follows the activated map after its own broadcast refr
     await expect(play).toBeEnabled();
     expect(writes).toBe(1);
   } finally {
+    deliver();
     release();
     await campaign.remove();
   }
