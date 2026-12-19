@@ -73,9 +73,16 @@ In **Prep → Compendium**, the builders keep new entries separate from changes 
 2. Reopen the root address of the table while offline. Choose **My notes**. The shortcut opens your existing device notebook. You can keep editing, search, check off tasks and download a backup. The header says **Offline** if your device reports no connection or **Local copy** when the network is available. The host may still be stopped. Choose **Return to table** when it is back. Reopen My notes to follow links.
 3. Choose **Remove shortcut** to hide it from the offline screen. Signing out also removes the shortcut. The writing stays in the browser unless you clear it. Only one notebook has an offline shortcut at a time.
 
-If another tab removes or switches the shortcut while an offline draft cannot save, **Unsaved draft** lets you copy the text or choose **Save draft file**. This screen cannot update the saved notebook. **Discard and close**, reloading or signing out closes the draft. Save a copy first.
-
 An offline sheet is separate and optional. On a character you own, choose **Stats → Offline sheet → Save sheet offline** for a read-only reference. This browser keeps one sheet at a time. The sheet remains readable in this browser profile until you remove it or sign out. Updating or replacing the sheet requires a connection. Use **Remove copy** in the same panel or **Remove offline sheet** while offline. If the copy changed, review the latest sheet before trying again. The offline client caches its code, public artwork used by the client and fonts. It never caches authenticated API responses.
+
+## When My notes can’t save
+
+**Save draft file** preserves your draft’s text and line breaks in a plain text file. It omits the Task setting, record links and finished entries.
+
+- If **My notes** opens offline but storage is blocked or the notebook is unreadable, copy or download your draft before closing. The saved copy stays untouched. For a damaged notebook, return to the live table and open **My notes → Files**.
+- If the live table opens **My notes** with storage blocked, download your temporary writing. After restoring browser storage access, close and reopen **My notes** in the same tab. Reloading the page erases temporary writing.
+- If the notebook opened normally but a later save fails, keep it open. Restore storage access or free space, then choose **Retry autosave**. If another tab changed the notebook, choose **Review saved copy** to [compare drafts](table-tools.md#recovering-a-personal-draft).
+- If another tab changes the offline shortcut while your draft is unsaved, **Unsaved draft** lets you copy or download the text before closing, reloading or signing out.
 
 ## Review a pending message or roll
 
@@ -87,7 +94,7 @@ Open **Chat → Outbox** in the tab that sent it. Up to 50 actions wait in order
 
 ## Back up or clear your work
 
-- **My notes → Files → Save backup** downloads finished entries as plain JSON. **Save text** makes a readable copy. Both omit drafts and table links. Finish a note first if you want it included. Review an imported backup before merging. **Save draft file** downloads just your current draft as text. Each note can contain up to 20,000 characters. Longer pastes stay in the editor with a warning. Save a file or shorten the text before closing.
+- **My notes → Files → Save backup** downloads finished entries as plain JSON. **Save text** makes a readable copy. Both omit drafts and table links. Review an imported backup before merging. Each note can contain up to 20,000 characters. For a longer paste, choose **Save draft file** or shorten the text before closing.
 - **Chat → Macros → Personal macro backups** lets you [save your personal rolls](dice-macros.md) before clearing them. Keep the unencrypted file private.
 - **Manage → Account → On this device** shows the size of each local category for your current seat. **Clear** opens a review beside that category. Save unfinished work first. **Cancel** or Escape returns to the category without clearing it. Escape again closes the panel.
 - **Clear from device** checks for changed, added or missing records before removing the reviewed copies. If the data changed or the browser removed only some records, cancel to see what remains. Clearing leaves campaign data, profile preferences, the offline sheet and downloaded files intact. Reload open tables after clearing. If the browser blocks access, check site permissions and choose **Refresh**.
@@ -95,7 +102,6 @@ Open **Chat → Outbox** in the tab that sent it. Up to 50 actions wait in order
 - **My notes → Files → Use session only** removes the saved notebook after confirmation. If the browser can store this choice, it applies on future visits. Writing then lasts only until reload, sign-out or closing the tab. This switch applies only to My notes. When your browser reports a sign-out or account switch in another tab, My notes closes and forgets temporary writing. Refresh to reopen it under the current account. A lost network connection alone leaves the editor open.
 - Browser storage is unencrypted. Anyone who uses your browser profile could inspect it. Use a separate profile on shared computers. Private browsing, browser cleanup, changing to a different host address or a newly issued seat can make local work unavailable. Neither a campaign archive nor the host's backups contain these personal device copies.
 - If **Discard draft** cannot remove a saved copy, keep the editor open and copy your writing. Check storage access and retry. If another tab changed the draft, save what you need from both tabs before reopening the editor. A warning about local cleanup after a successful submission does not mean you need to send it again.
-- If the browser blocks a save or another tab edits the notebook, keep the editor open. **Save draft file** downloads your current writing. [Compare the drafts or retry autosave](table-tools.md#recovering-a-personal-draft) before continuing. A browser cannot guarantee recovery after storage eviction.
 - The disposable **pnpm sample** server creates fresh seats on every run. Export anything you want to keep before stopping it.
 
 ## For developers
