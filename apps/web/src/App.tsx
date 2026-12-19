@@ -1710,8 +1710,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
     await sessionCredentialCommitQueueRef.current.run(credentialTicket, async (credentialIsCurrent) => {
       let remoteLogoutFailed = false;
+      let offlineCleanupBlocked = false;
       try {
-        await logoutSession();
+        await logoutSession(() => { offlineCleanupBlocked = true; });
       } catch {
         remoteLogoutFailed = true;
       }
@@ -1723,8 +1724,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       resetWorkspaceNavigation();
       setSnapshot((current) => ({ ...current, session: undefined }));
       clearAdminSnapshot();
-      setStatus(remoteLogoutFailed ? "Signed out locally; the server could not be reached" : "Signed out");
-      setAuthStatus(remoteLogoutFailed ? "Signed out locally" : "Signed out");
+      const message = remoteLogoutFailed ? "Signed out locally. The server could not be reached" : "Signed out";
+      setStatus(message);
+      setAuthStatus(offlineCleanupBlocked
+        ? message + ". Your browser couldn’t confirm it cleared offline access. Restore storage access and remove any My notes shortcut or saved sheet before sharing this device."
+        : message);
     });
   }
 

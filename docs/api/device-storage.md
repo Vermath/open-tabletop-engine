@@ -76,6 +76,10 @@ In **Prep → Compendium**, the builders keep new entries separate from changes 
 
 An offline sheet is separate and optional. On a character you own, choose **Stats → Offline sheet → Save sheet offline** for a read-only reference. This browser keeps one sheet at a time. The sheet remains readable in this browser profile until you remove it or sign out. Updating or replacing the sheet requires a connection. Use **Remove copy** in the same panel or **Remove offline sheet** while offline. If the copy changed, review the latest sheet before trying again. The offline client caches its code, public artwork used by the client and fonts. It never caches authenticated API responses.
 
+When you open a table online, the client checks that your offline notebook still belongs to an active seat with the same role, even if you opened another campaign. Losing that seat or changing its role removes the shortcut. The device keeps your original notes. A disconnected device can only check changes when it reconnects.
+
+If sign-out warns that offline access couldn’t be cleared, keep the browser profile private. Restore browser storage access, then check the offline screen. Choose **Remove shortcut** for My notes and **Remove offline sheet** for a saved character. Export any writing you want to keep before clearing site data.
+
 ## When My notes can’t save
 
 **Save draft file** preserves your draft’s text and line breaks in a plain text file. It omits the Task setting, record links and finished entries.

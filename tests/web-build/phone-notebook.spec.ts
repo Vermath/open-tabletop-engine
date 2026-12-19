@@ -99,6 +99,73 @@ test("a player keeps writing in the same device notebook across a fully offline 
   expect(errors).toEqual([]);
 });
 
+for (const blocked of [false, true]) {
+  const outcome = blocked ? "warns if both removal and replacement are blocked" : "clears offline access when removal is refused";
+  test("notebook logout " + outcome, async ({ page, context }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await tableSeat(page, "player");
+    await selectInspectorPanel(page, "Journal");
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const note = "Private writing " + randomUUID();
+    await button("My notes").click();
+    await page.getByRole("textbox", { name: "Personal note", exact: true }).fill(note);
+    await button("Add note").click();
+    await expect(page.getByRole("list", { name: "Personal notes" })).toContainText(note);
+    await button("Files and storage").click();
+    await page.getByRole("checkbox", { name: "Open My notes offline" }).check();
+    await button("Close my notes").click();
+
+    const original = await page.evaluate(blockWrite => {
+      const pointer = "otte:offline-notebook:1";
+      const key = localStorage.getItem(pointer);
+      if (!key?.startsWith("otte:personal-notes:1:")) throw new Error("Offline notebook was not enabled");
+      const remove = Storage.prototype.removeItem;
+      const write = Storage.prototype.setItem;
+      // Keep the old transport hint too, so it cannot mask a failed shortcut cleanup.
+      Storage.prototype.removeItem = function (name) {
+        if (this === localStorage && (name === pointer || name === "otte:sessionTransport")) return;
+        return remove.call(this, name);
+      };
+      Storage.prototype.setItem = function (name, value) {
+        if (blockWrite && this === localStorage && name === pointer) throw new DOMException("Blocked", "SecurityError");
+        return write.call(this, name, value);
+      };
+      return { key, body: localStorage.getItem(key) };
+    }, blocked);
+    expect(original.body).toContain(note);
+    await signOut(page);
+    const status = page.getByRole("region", { name: "Sign In" }).getByRole("status");
+    await expect(status).toBeVisible();
+    const after = await page.evaluate(key => ({
+      pointer: localStorage.getItem("otte:offline-notebook:1"), body: localStorage.getItem(key),
+    }), original.key);
+    expect(after.body).toBe(original.body);
+    if (blocked) {
+      expect(after.pointer).toBe(original.key);
+      await expect(status).toContainText("couldn’t confirm it cleared offline access");
+      await expect(status).toContainText("remove any My notes shortcut or saved sheet before sharing this device");
+      return;
+    }
+    expect(after.pointer).toBe("");
+    await expect(status).toHaveText("Signed out");
+    // Use a clean tab without the tableSeat sign-in script or storage overrides.
+    const offline = await context.newPage();
+    await context.setOffline(true);
+    try {
+      await offline.goto("/");
+      await expect(offline.getByRole("status")).toHaveText("Offline");
+      await expect(offline.getByRole("button", { name: "My notes", exact: true })).toHaveCount(0);
+      await expect(offline.getByText(note)).toHaveCount(0);
+      expect(await offline.evaluate(key => localStorage.getItem(key), original.key)).toBe(original.body);
+    } finally {
+      await context.setOffline(false);
+      await offline.close();
+    }
+  });
+}
+
 test("offline notes follow the account’s text size and a refused shortcut removal can be retried at 320px", async ({ page, context }, info) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 320, height: 740 });
