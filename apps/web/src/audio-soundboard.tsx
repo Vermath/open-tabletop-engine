@@ -110,6 +110,11 @@ function TrackLibrary(props: Controls & { busy: boolean; run(label: string, task
   const [deleting, setDeleting] = useState<string>();
   const tracks = props.tracks.filter((track) => !tableSoundFromUrl(track.url));
 
+  function clearDraft() {
+    if (cleanup) device.reset(emptyTrack);
+    else if (device.discard(emptyTrack)) setUrl("");
+  }
+
   const submit = async (file?: File) => {
     if (props.busy || (!file && (!name.trim() || !url.trim())) || !editor.review(reviewed)) return;
     const options = { kind, loop: kind !== "sfx" };
@@ -156,15 +161,13 @@ function TrackLibrary(props: Controls & { busy: boolean; run(label: string, task
         </select>
       </div>
       {refreshNeeded && <small role="alert">Track added. Reload the table to refresh the list before adding another.</small>}
-      {conflict ? <small role="alert">The draft changed elsewhere. Copy your edits and reopen Soundboard to review the device copy.</small> :
-        <>{device.status === "saved" || device.status === "restored"
+      {conflict ? <small role="alert">{cleanup ? "Track added. Another draft is on this device." : "The draft changed elsewhere. Copy your edits."} Reopen Soundboard to review the device copy.</small>
+        : device.status === "saved" || device.status === "restored"
           ? <small role="status">{device.restored ? "Name and kind restored. Choose a file or enter a link." : "Only the name and kind are saved on this device."}</small>
           : device.notice}
-        {(name || url || kind !== "ambient" || cleanup) && <button className="ghost-button small" type="button" disabled={props.busy}
-          onClick={() => {
-            if (cleanup) device.reset(emptyTrack);
-            else if (device.discard(emptyTrack)) setUrl("");
-          }}>{cleanup ? "Retry clearing draft" : "Clear track draft"}</button>}</>}
+      {!conflict && (name || url || device.status !== "idle") && <button className="ghost-button small" type="button" disabled={props.busy} onClick={clearDraft}>
+        {cleanup ? "Retry clearing draft" : "Clear track draft"}
+      </button>}
       <label className="audio-upload-control">
         <span><Upload size={14} /> Upload audio</span>
         <input type="file" accept="audio/*" aria-label="Upload audio file" disabled={props.busy || conflict} onChange={(event) => {
