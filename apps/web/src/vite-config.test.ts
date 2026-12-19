@@ -165,6 +165,28 @@ describe("web bundle boundaries", () => {
   });
 });
 
+describe("multi-seat development server", () => {
+  it("compiles dynamic modules before opening more tabs without changing normal builds", async () => {
+    try {
+      vi.stubEnv("OTTE_BUNDLED_DEV", "true");
+      const server = await browserConfig({ command: "serve", mode: "development" });
+      expect(server.experimental?.bundledDev).toBe(true);
+      expect(server.build?.rollupOptions?.experimental?.devMode).toEqual({ lazy: false });
+      for (const mode of ["production", "table-local", "table-sample"]) {
+        const build = await browserConfig({ command: "build", mode });
+        expect(build.experimental?.bundledDev).toBe(false);
+        expect(build.build?.rollupOptions?.experimental?.devMode).toBeUndefined();
+      }
+      vi.stubEnv("OTTE_BUNDLED_DEV", "false");
+      const ordinary = await browserConfig({ command: "serve", mode: "development" });
+      expect(ordinary.experimental?.bundledDev).toBe(false);
+      expect(ordinary.build?.rollupOptions?.experimental?.devMode).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe("local API proxy identity", () => {
   it("keeps both local launchers on the web origin even with a configured remote API", async () => {
     vi.stubEnv("VITE_API_URL", "https://other.example");

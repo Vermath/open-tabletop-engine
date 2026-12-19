@@ -388,13 +388,14 @@ export function guardCompatibleDevApi(target: string): Plugin {
 
 export default defineConfig(({ mode, command }) => {
   const apiProxyTarget = command === "serve" ? devApiProxyTarget() : defaultDevApiProxyTarget;
+  const bundledDev = command === "serve" && process.env.OTTE_BUNDLED_DEV === "true";
   return {
     plugins: [restartDevServerOnApiSourceChange(), guardCompatibleDevApi(apiProxyTarget), react(), copyDiceBoxAssets(), enforceEntryChunkBudget(), offlineShell(projectDir)],
     // Desktop can serve the same bundle under a relay mount. Only the HTML
     // entry needs rebasing when fonts and lazy chunks resolve beside their importer.
     experimental: {
       // Optional single-pass development graph for multi-seat testing on slow links.
-      bundledDev: process.env.OTTE_BUNDLED_DEV === "true",
+      bundledDev,
       renderBuiltUrl: (_filename, { hostType }) => ({ relative: hostType !== "html" })
     },
     define: {
@@ -405,6 +406,9 @@ export default defineConfig(({ mode, command }) => {
     build: {
       chunkSizeWarningLimit: 650,
       rollupOptions: {
+        // Compiling the first lazy panel can invalidate a bundled dev session and
+        // reload all seats when a popup opens. Keep imports split, but compile once.
+        ...(bundledDev ? { experimental: { devMode: { lazy: false } } } : {}),
         input: { index: resolve(projectDir, "index.html"), offline: resolve(projectDir, "offline.html") },
         output: {
           codeSplitting: {
