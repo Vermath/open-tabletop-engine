@@ -161,7 +161,11 @@ describe("deployment smoke", () => {
     expect(identityWorkflow).toContain(
       "Missing required identity-smoke secrets",
     );
-    expect(identityWorkflow).toContain("pnpm identity:smoke");
+    expect(identityWorkflow).toContain("run: pnpm identity:smoke");
+    // The test imports the local API even when the smoke target is deployed.
+    expect(packageJson.scripts["identity:smoke"]).toBe(
+      "turbo run build --filter=@open-tabletop/api... && pnpm --filter @open-tabletop/api exec vitest run src/identity-smoke.test.ts",
+    );
 
     const completionAuditWorkflow = readWorkspaceFile(
       ".github/workflows/v1-completion-audit.yml",
