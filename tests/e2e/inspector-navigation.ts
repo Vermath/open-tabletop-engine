@@ -1,5 +1,21 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+/** Native details opens before the browser queues its toggle notification. */
+export async function expectImmediateEscape(summary: Locator) {
+  const result = await summary.evaluate((trigger) => {
+    const details = trigger.closest("details");
+    if (!(trigger instanceof HTMLElement) || !details || details.open) throw new Error("Expected a closed disclosure");
+    trigger.click();
+    const opened = details.open;
+    details.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    return { opened, closed: !details.open, focusReturned: document.activeElement === trigger };
+  });
+  expect(result).toEqual({ opened: true, closed: true, focusReturned: true });
+  await expect(summary).toBeFocused();
+  await expect(summary.locator("..")).not.toHaveAttribute("open");
+}
+
 export async function selectInspectorPanel(page: Page, name: string | RegExp) {
   const tabs = page.getByRole("tablist", { name: "Inspector panels" });
   const more = page.getByRole("button", { name: "More inspector panels" });
@@ -13,6 +29,15 @@ export async function selectInspectorPanel(page: Page, name: string | RegExp) {
   }
   await expect(tab).toHaveAttribute("aria-selected", "true");
   return tab;
+}
+
+/** A quick return can reuse the outgoing editor while it animates out.
+ * Device recovery needs a fresh editor, with no in-memory state. */
+export async function remountInspectorPanel(page: Page, name: string, via: string) {
+  await selectInspectorPanel(page, via);
+  await expect(page.getByRole("tabpanel", { name: via, exact: true })).toBeVisible();
+  await expect(page.locator(".inspector-panel-content[data-interface-exit]")).toHaveCount(0);
+  await selectInspectorPanel(page, name);
 }
 
 export function abilityRoll(stats: Locator, ability: string, action: "check" | "saving throw") {

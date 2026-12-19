@@ -1870,7 +1870,7 @@ export function MapSelectionStatus(props: { selectedCount: number; onClear(): vo
 
 
 export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAction; onStartCombat: ToolAction; onRevealFog: ToolAction; onHideFog: ToolAction; onRevealFogPolygon: ToolAction; onToggleFogBrush(mode: FogMode): void; onToggleAnnotationTool(kind: ActiveAnnotationTool): void; onDeleteLatestAnnotation: ToolAction; onUndoScene: ToolAction; onUndoFog: ToolAction; onShowFogHistory: ToolAction; onMapMemory?: ToolAction; onSampleVisionPoint: ToolAction; onFogPresets?: ToolAction; onCyclePlayerVisionPreview: ToolAction; onEditGeometry?: ToolAction; onActionError(error: unknown): void; canCreateToken: boolean; canManageCombat: boolean; canRevealFog: boolean; canPreviewPlayerVision: boolean; playerVisionPreviewLabel?: string; activeFogBrushMode: FogMode | null; activeAnnotationTool: AnnotationTool; canUpdateScene: boolean; canAnnotate: boolean; canSketch?: boolean }) {
-  const { open: advancedOpen, setOpen: setAdvancedOpen, ref: advancedToolsRef, close: closeAdvancedTools } = useBoardDisclosure<HTMLDetailsElement>();
+  const { ref: advancedToolsRef, close: closeAdvancedTools } = useBoardDisclosure<HTMLDetailsElement>();
   const runToolAction = (action: ToolAction, options: { closeAdvanced?: boolean } = {}) => {
     if (options.closeAdvanced) closeAdvancedTools();
     void Promise.resolve(action()).catch(props.onActionError);
@@ -1942,7 +1942,7 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
         </div>
       )}
       {(props.canManageCombat || props.canRevealFog || props.canUpdateScene) && (
-        <details ref={advancedToolsRef} className="tool-more" open={advancedOpen} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}>
+        <details ref={advancedToolsRef} className="tool-more">
           <summary className="tool" title="Advanced tools" aria-label="Advanced tools">
             <Boxes size={17} /><span className="tool-more-label">More</span>
           </summary>

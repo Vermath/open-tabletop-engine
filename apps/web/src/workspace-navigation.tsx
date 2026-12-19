@@ -62,8 +62,7 @@ export function WorkspaceCampaignSwitcher({ campaigns, campaignId, onSelectCampa
   );
   return (
     campaigns.length > 1 ? (
-      <details className="campaign-switcher" ref={switcher.ref} open={switcher.open}
-        onToggle={(event) => switcher.setOpen(event.currentTarget.open)}>
+      <details className="campaign-switcher" ref={switcher.ref}>
         <summary aria-label={`Switch campaign: ${selectedCampaign?.name ?? "Choose campaign"}`} title={selectedCampaign?.name}>
           <Shield size={16} aria-hidden="true" />
           <span><small>Campaign</small><strong>{selectedCampaign?.name ?? "Choose campaign"}</strong></span>

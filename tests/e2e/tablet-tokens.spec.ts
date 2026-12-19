@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, type APIRequestContext, type Locator } from "@playwright/test";
 import type { Token, TokenMoveBatchRequest } from "../../packages/core/src/types.js";
 import { openTable, test } from "./active-scene-fixture.js";
+import { expectImmediateEscape } from "./inspector-navigation.js";
 import { capture, spread } from "./map-drawing.js";
 
 test.use({ hasTouch: true });
@@ -213,6 +214,7 @@ test("compact board actions dismiss, retain editor work through rotation and kee
   await page.touchscreen.tap(2, 2);
   await expect(foreground).toBeHidden();
   const more = page.locator(".tool-more > summary");
+  await expectImmediateEscape(more);
   await more.tap();
   await expect(page.locator(".tool-more-panel")).toBeVisible();
   await more.press("Escape");
