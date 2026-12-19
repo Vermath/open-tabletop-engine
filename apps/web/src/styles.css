@@ -4921,7 +4921,7 @@ input {
     scroll-snap-type: x proximity;
   }
 
-  .scene-tab,
+  /* Snap the wrapper so its 1px border keeps the button inside a fractional scroll edge. */
   .scene-tab-wrap {
     scroll-snap-align: start;
   }

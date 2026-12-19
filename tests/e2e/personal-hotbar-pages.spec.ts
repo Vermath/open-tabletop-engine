@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import { openTable, test } from "./active-scene-fixture.js";
 import { capture } from "./map-drawing.js";
-import { tableApi } from "./table-seats.js";
+import { expectCurrentCampaign, tableApi, temporaryCampaign } from "./table-seats.js";
 
 const gm = { "x-user-id": "usr_demo_gm" };
 const mutation = () => ({ ...gm, "idempotency-key": randomUUID() });
@@ -222,5 +222,70 @@ test("map tools and personal slots stay reachable as a signed-in GM rotates the 
     await checkTargets(".personal-hotbar > :is(select, button):visible, .hotbar-slots > button:first-child");
     if ([320, 641, 844, 568, 901].includes(width)) await capture(page, info, "hotbar-live-" + width);
     if (width <= 900) await back.click();
+  }
+});
+
+test("scene navigation keeps the active tab and keyboard focus visible through landscape rotation", async ({ page }) => {
+  test.slow();
+  const name = "Scene rotation " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  const initial = "Test table ccc8556b";
+  const long = "The observatory at the far end of the Glass Causeway";
+  try {
+    // At 667px, 32 tabs capped at 158.640625px put the last button on a
+    // half-pixel boundary. Competing snap targets used to clip its left edge.
+    const rooms = Array.from({ length: 31 }, (_, index) => "Room " + (index + 1) + " on the west bank of the Glass Causeway");
+    for (const label of [...rooms, long, initial]) {
+      const current = await page.request.get(campaign.url);
+      await expect(current).toBeOK();
+      const created = await page.request.post(campaign.url + "/scenes", {
+        headers: mutation(),
+        data: { name: label, active: label === initial, width: 800, height: 600, gridSize: 50, expectedUpdatedAt: (await current.json()).updatedAt },
+      });
+      await expect(created).toBeOK();
+    }
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, name);
+    await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+    await expect(page.locator("#workspace-inspector")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+
+    const strip = page.getByRole("group", { name: "Scene navigation" });
+    const active = strip.locator("button.scene-tab.active");
+    const neighbour = strip.getByRole("button", { name: long, exact: true });
+    async function fullyVisible(tab: Locator) {
+      // Let resize measurements and scroll snapping settle before checking both edges.
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await expect(tab).toBeInViewport({ ratio: 1 });
+      await expect(tab.locator(".scene-tab-thumb")).toBeInViewport({ ratio: 1 });
+    }
+    await expect(active).toHaveText(initial);
+    await expect.poll(() => strip.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+    await fullyVisible(active);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.getByRole("button", { name: "Show scene", exact: true }).click();
+    await expect(page.locator("#workspace-inspector")).toBeHidden();
+    await fullyVisible(active);
+    await expect(strip.getByRole("button", { name: "Copy scene link" })).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 667, height: 375 });
+    await fullyVisible(active);
+    await expect(active).toHaveText(initial);
+
+    // Focus can travel independently of the selected map until Enter.
+    await active.press("ArrowLeft");
+    await expect(neighbour).toBeFocused();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await fullyVisible(neighbour);
+    await expect(neighbour).toBeFocused();
+    await expect(active).toHaveText(initial);
+    await page.keyboard.press("Enter");
+    await expect(active).toHaveText(long);
+    await fullyVisible(active);
+    await page.setViewportSize({ width: 667, height: 375 });
+    await fullyVisible(active);
+    await expect(active).toBeFocused();
+  } finally {
+    await campaign.remove();
   }
 });
