@@ -115,6 +115,10 @@ These are not concealed by the passing journey:
 
 ## Recorded artifacts
 
+The links below preserve the July 2026 run. To run the journey again from a prepared checkout, use `pnpm exec playwright test -c playwright.full-combat.config.ts`. Playwright puts the new `evidence.json`, `issues.md`, screenshots and trace together in a per-test folder under `artifacts/e2e/full-level-three-combat/test-results/`.
+
+To keep a run, add `--output=test-results/combat-run-1` and use a fresh directory for each subsequent run. Playwright clears the selected output directory at startup, so keep it separate from the recorded artifacts.
+
 - [Machine-readable final run evidence](../artifacts/e2e/full-level-three-combat/evidence.json)
 - Journey issue log: `artifacts/e2e/full-level-three-combat/issues.md`
 - [Generated Ember Gauntlet map](../artifacts/e2e/full-level-three-combat/01-generated-map.png)
@@ -123,7 +127,6 @@ These are not concealed by the passing journey:
 - [R-04: Second Wind followed by Attack](../artifacts/e2e/full-level-three-combat/04-r04-second-wind-then-attack.png)
 - [All hostiles defeated](../artifacts/e2e/full-level-three-combat/05-all-hostiles-defeated.png)
 - [Combat ended](../artifacts/e2e/full-level-three-combat/06-combat-ended.png)
-- Playwright trace directory: `artifacts/e2e/full-level-three-combat/test-results/`
 - Canonical release-gate evidence directory: `artifacts/release-evidence/`
 
 No commit, push, hosted CI run, or release deployment was performed as part of this audit response.
