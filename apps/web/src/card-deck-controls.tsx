@@ -10,7 +10,7 @@ export type CardSelection = {
   id: string;
 };
 export type DeckTool = "deal" | "recall" | "shuffle" | "revealAll";
-export type CardAction = (action: CardDeckAction, expectedUpdatedAt?: string) => Promise<boolean>;
+export type CardAction = (action: CardDeckAction, expectedUpdatedAt?: string, clearDraft?: () => boolean) => Promise<boolean>;
 type Seat = { id: string; name: string; player: boolean };
 type Controls = { deck: CardDeck; seats: Seat[]; act: CardAction; busy: boolean; close(): void };
 

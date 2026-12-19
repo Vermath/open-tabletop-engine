@@ -243,12 +243,35 @@ test("a blind story round keeps concurrent choices private and lets a phone play
     await expect(player.hand).toHaveCount(3);
     const left = await gm.hand.first().getAttribute("aria-label");
     const right = await player.hand.first().getAttribute("aria-label");
+    const promptField = gm.dialog.getByRole("textbox", { name: "Prompt" });
+    const storedPrompt = () => page.evaluate((id) => {
+      const entry = Object.entries(localStorage).find(([key]) =>
+        key.includes("otte:draft:deck:") && key.endsWith(":round:" + encodeURIComponent(id) + ":public"));
+      return entry ? JSON.parse(entry[1]).value : null;
+    }, deckId);
     const start = async () => {
-      await gm.button("Blind round").click();
-      await gm.dialog.getByRole("textbox", { name: "Prompt" }).fill(prompt);
       await gm.button("Start blind round").click();
       await expect(player.dialog.getByRole("heading", { name: prompt })).toBeVisible();
+      await expect.poll(storedPrompt).toBeNull();
     };
+    await gm.button("Blind round").click();
+    await promptField.fill(prompt);
+    await expect(gm.dialog.getByText("Draft saved on this device.")).toBeVisible();
+    expect(await storedPrompt()).toBe(prompt);
+    await page.reload();
+    await expectEmberTable(page);
+    await selectInspectorPanel(page, "Chat");
+    await gm.open();
+    await gm.deck.selectOption(deckId);
+    await gm.button("Blind round").click();
+    await expect(gm.dialog.getByText("Draft restored from this device.")).toBeVisible();
+    await expect(promptField).toHaveValue(prompt);
+    const snapshot = await page.request.get(collection);
+    await expect(snapshot).toBeOK();
+    const liveDeck = (await snapshot.json()).find((entry: { id: string }) => entry.id === deckId);
+    expect(liveDeck).toBeDefined();
+    expect(JSON.stringify(liveDeck)).not.toContain(prompt);
+    await expect(player.dialog).not.toContainText(prompt);
     await start();
     await player.button("Answer with " + right).click();
     await expect(gm.dialog.getByText("1 answer in")).toBeVisible();
@@ -256,6 +279,9 @@ test("a blind story round keeps concurrent choices private and lets a phone play
     await gm.button("Cancel round").click();
     await gm.button("Cancel and keep all hands").click();
     await expect(player.hand).toHaveCount(3);
+    await gm.button("Blind round").click();
+    await expect(promptField).not.toHaveValue(prompt);
+    await promptField.fill(prompt);
     await start();
     await Promise.all([gm.button("Answer with " + left).click(), player.button("Answer with " + right).click()]);
     await expect(gm.dialog.getByText("2 answers in")).toBeVisible();
