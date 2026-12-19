@@ -135,6 +135,9 @@
   /* Leave 30px for the copy link, a 5px gap and 1px at the far edge for scroll rounding. */
   .rail-live + .workspace .topbar .scene-tab-wrap { max-width: 100%; }
   .rail-live + .workspace .topbar .scene-tab-wrap:has(+ .workspace-link) { min-width: calc(100% - 36px); }
+  /* The last snap also needs scrollable space beyond the link when the
+     browser rounds its maximum scroll offset down. */
+  .rail-live + .workspace .topbar .scene-tabs > .workspace-link:last-child { margin-inline-end: 1px; }
   .rail-live + .workspace .topbar .scene-tab { min-height: 44px; }
   .rail-live + .workspace .topbar .scene-tab.active { max-width: none; }
   /* The second navigation row already names the current campaign. */

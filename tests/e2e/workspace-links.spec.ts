@@ -7,8 +7,8 @@ import { expectCurrentCampaign, expectEmberTable, prepareTableSeat, sceneTab, ta
 
 const live = "/#/c/camp_demo/live/";
 
-test("a fresh browser opens a scene link and traverses scenes with Back and Forward", async ({ page, activeTestScene }) => {
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+test("a fresh browser opens a scene link and traverses scenes with Back and Forward", async ({ page, activeTestScene, browserName }) => {
+  if (browserName === "chromium") await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await tableSeat(page, "gm", "/?private=never-copy" + live.slice(1) + activeTestScene.id);
   const board = page.locator(".scene-board");
   const origin = new URL(page.url()).origin;
@@ -16,9 +16,26 @@ test("a fresh browser opens a scene link and traverses scenes with Back and Forw
   await expect(board).toHaveAttribute("data-scene-id", activeTestScene.id);
   await expect(page).toHaveURL(link);
   await expect(page.locator(".scene-tabs button.scene-tab.active")).toBeInViewport();
-  await expect(page.getByRole("button", { name: "Copy scene link" })).toBeInViewport();
-  await page.getByRole("button", { name: "Copy scene link" }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+  const copy = page.getByRole("button", { name: "Copy scene link" });
+  await expect(copy).toBeInViewport();
+  await copy.click();
+  if (browserName === "chromium") {
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+  } else {
+    // Firefox and WebKit cannot grant clipboard-read. Check the manual link
+    // on denial, or paste the successful native write into a local input.
+    const manual = page.getByRole("dialog", { name: "Copy scene link" });
+    await expect(manual.or(copy.filter({ hasText: "Link copied" }))).toBeVisible();
+    if (await manual.isVisible()) {
+      await expect(manual.getByRole("textbox")).toHaveValue(link);
+    } else {
+      await page.keyboard.press("Control+k");
+      const search = page.getByRole("combobox", { name: "Command palette search" });
+      await search.press("ControlOrMeta+v");
+      await expect(search).toHaveValue(link);
+    }
+    await page.keyboard.press("Escape");
+  }
   await sceneTab(page, "Vault Entry").click();
   await expect(board).toHaveAttribute("data-scene-id", "scn_vault_entry");
   await expect(page).toHaveURL(origin + live + "scn_vault_entry");
