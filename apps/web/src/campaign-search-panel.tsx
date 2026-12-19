@@ -111,32 +111,38 @@ export function searchCampaignRecords(campaignId: string, input: CampaignSearchI
   return apiGet<CampaignSearchResult[]>(campaignSearchPath(campaignId, input), { signal });
 }
 
+type SearchPage = ReturnType<typeof appendCampaignSearchPage> & {
+  key: string;
+  nextOffset: number;
+  loadingMore?: boolean;
+  error?: string;
+};
+
 export function CampaignSearchPanel(props: {
   campaignId: string;
   worlds: WorldAtlasWorld[];
   onOpenResult(result: CampaignSearchResult): void;
   request?: typeof searchCampaignRecords;
-  revision?: number;
+  revision?: number | string;
   storageKey?: string;
 }) {
   const restored = readCampaignSearchState(props.storageKey, props.worlds);
   const [query, setQuery] = useState(restored.query);
   const [type, setType] = useState<CampaignSearchInput["type"]>(restored.type);
   const [worldId, setWorldId] = useState(restored.worldId);
-  const [results, setResults] = useState<CampaignSearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
-  const [nextOffset, setNextOffset] = useState(0);
-  const [error, setError] = useState("");
+  const [page, setPage] = useState<SearchPage>();
   const loadMoreControllerRef = useRef<AbortController | undefined>(undefined);
   const activeSearchKeyRef = useRef("");
-  const loadedSearchKeyRef = useRef("");
   const request = props.request ?? searchCampaignRecords;
   const normalizedQuery = query.trim();
   const scopedWorldId = campaignSearchWorldScope(worldId, props.worlds);
-  const searchKey = `${props.campaignId}\u0000${props.revision ?? ""}\u0000${normalizedQuery}\u0000${type}\u0000${scopedWorldId}`;
+  const searchKey = JSON.stringify([props.campaignId, props.revision, normalizedQuery, type, scopedWorldId]);
   activeSearchKeyRef.current = searchKey;
+  // A new revision can revoke access. Hide stale snippets and actions on
+  // the first render, before the replacement search starts its debounce.
+  const current = page?.key === searchKey ? page : undefined;
+  const { results = [], loadingMore = false, hasMore, error } = current ?? {};
+  const loading = Boolean(normalizedQuery && !current);
   const worldNames = useMemo(() => new Map(props.worlds.map((world) => [world.id, world.name])), [props.worlds]);
 
   useEffect(() => {
@@ -146,38 +152,20 @@ export function CampaignSearchPanel(props: {
   useEffect(() => {
     loadMoreControllerRef.current?.abort();
     loadMoreControllerRef.current = undefined;
-    loadedSearchKeyRef.current = "";
-    setLoadingMore(false);
-    setHasMore(false);
-    setNextOffset(0);
-    if (!normalizedQuery) {
-      setResults([]);
-      setLoading(false);
-      setError("");
-      return;
-    }
+    setPage(undefined);
+    if (!normalizedQuery) return;
     const controller = new AbortController();
-    setLoading(true);
-    setError("");
     const timer = window.setTimeout(() => {
       request(props.campaignId, { query: normalizedQuery, type, worldId: scopedWorldId, limit: campaignSearchPageSize, offset: 0 }, controller.signal)
         .then((nextResults) => {
           if (!controller.signal.aborted) {
-            const page = appendCampaignSearchPage([], nextResults);
-            setResults(page.results);
-            setHasMore(page.hasMore);
-            setNextOffset(nextResults.length);
-            loadedSearchKeyRef.current = searchKey;
+            setPage({ key: searchKey, ...appendCampaignSearchPage([], nextResults), nextOffset: nextResults.length });
           }
         })
         .catch((reason) => {
           if (!controller.signal.aborted) {
-            setResults([]);
-            setError(errorMessage(reason));
+            setPage({ key: searchKey, results: [], hasMore: false, nextOffset: 0, error: errorMessage(reason) });
           }
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setLoading(false);
         });
     }, 250);
     return () => {
@@ -185,7 +173,7 @@ export function CampaignSearchPanel(props: {
       controller.abort();
       loadMoreControllerRef.current?.abort();
     };
-  }, [normalizedQuery, props.campaignId, props.revision, request, scopedWorldId, type]);
+  }, [normalizedQuery, props.campaignId, request, scopedWorldId, searchKey, type]);
 
   useEffect(() => {
     if (!props.storageKey || typeof window === "undefined") return;
@@ -197,28 +185,21 @@ export function CampaignSearchPanel(props: {
   }, [props.storageKey, query, scopedWorldId, type]);
 
   const loadMore = () => {
-    if (loading || loadingMore || !hasMore || !normalizedQuery || loadedSearchKeyRef.current !== searchKey) return;
-    const expectedSearchKey = searchKey;
-    const expectedOffset = nextOffset;
+    if (!current?.hasMore || loadingMore || activeSearchKeyRef.current !== searchKey) return;
     const controller = new AbortController();
     loadMoreControllerRef.current?.abort();
     loadMoreControllerRef.current = controller;
-    setLoadingMore(true);
-    setError("");
-    request(props.campaignId, { query: normalizedQuery, type, worldId: scopedWorldId, limit: campaignSearchPageSize, offset: expectedOffset }, controller.signal)
+    setPage({ ...current, loadingMore: true, error: undefined });
+    request(props.campaignId, { query: normalizedQuery, type, worldId: scopedWorldId, limit: campaignSearchPageSize, offset: current.nextOffset }, controller.signal)
       .then((nextResults) => {
-        if (controller.signal.aborted || activeSearchKeyRef.current !== expectedSearchKey) return;
-        const page = appendCampaignSearchPage(results, nextResults);
-        setResults(page.results);
-        setHasMore(page.hasMore);
-        setNextOffset(expectedOffset + nextResults.length);
+        if (controller.signal.aborted || activeSearchKeyRef.current !== searchKey) return;
+        setPage({ key: searchKey, ...appendCampaignSearchPage(results, nextResults), nextOffset: current.nextOffset + nextResults.length });
       })
       .catch((reason) => {
-        if (!controller.signal.aborted && activeSearchKeyRef.current === expectedSearchKey) setError(errorMessage(reason));
+        if (!controller.signal.aborted && activeSearchKeyRef.current === searchKey) setPage({ ...current, error: errorMessage(reason) });
       })
       .finally(() => {
         if (loadMoreControllerRef.current === controller) loadMoreControllerRef.current = undefined;
-        if (!controller.signal.aborted && activeSearchKeyRef.current === expectedSearchKey) setLoadingMore(false);
       });
   };
 
@@ -267,7 +248,9 @@ export function CampaignSearchPanel(props: {
           <div className="campaign-search-results" role="list" aria-label="Campaign search results" aria-busy={loading || loadingMore}>
             {results.map((result) => (
               <div role="listitem" key={`${result.type}:${result.target.systemId ?? ""}:${result.id}`}>
-                <button className="campaign-search-result" type="button" onClick={() => props.onOpenResult(result)}>
+                <button className="campaign-search-result" type="button" onClick={() => {
+                  if (activeSearchKeyRef.current === searchKey) props.onOpenResult(result);
+                }}>
                   <span className="campaign-search-result-badges">
                     <span className="campaign-search-result-type">{campaignSearchTypeLabel(result.type)}</span>
                     <span>{campaignSearchMatchLabel(result.matchKind)}</span>
