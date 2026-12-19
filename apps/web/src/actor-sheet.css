@@ -272,6 +272,16 @@
   gap: 2px 4px;
   padding-inline: 4px;
 }
+/* Give full rolls such as 1d20+4+1d4 the row below the ability name.
+   Wrap whole controls before breaking a formula on a narrow sheet. */
+.ability-roll-actions:has([data-full-formula]) {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 5px;
+}
+.ability-roll-actions:has([data-full-formula]) > button { flex: 1 1 max-content; }
 .actor-core-statistics .ability-roll-actions button[data-roll-mode] {
   border-color: var(--accent-border);
 }
