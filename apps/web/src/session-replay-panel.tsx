@@ -1,7 +1,7 @@
 import { browserUuid } from "./browser-uuid.js";
 import type { JournalEntry } from "@open-tabletop/core";
 import { BookOpen, Download, Eye, Film, Lock, PenLine, Plus, Sparkles, Undo2, Users, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { JournalCreateOptions } from "./journal-panel.js";
 import type { CampaignMemberInfo } from "./api.js";
@@ -13,7 +13,8 @@ import {
   replaySources, selectedHighlights, type Replay, type ReplayAudience, type ReplayDraft, type ReplaySource,
 } from "./session-replay.js";
 import { downloadReplay } from "./session-replay-download.js";
-import { initialReplayHistory, loadReplayHistory, withReplayHistory } from "./session-replay-history.js";
+import { ChatCorrections, type ChatCorrection } from "./chat-corrections.js";
+import { correctReplayHistory, initialReplayHistory, loadReplayHistory, withReplayHistory, type ReplayHistory } from "./session-replay-history.js";
 import { ReplayTimeline } from "./session-replay-timeline.js";
 import { errorMessage, formatDateTime } from "./sheet-format.js";
 import { serverTime } from "./table-tools-state.js";
@@ -115,9 +116,9 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
   const active = restricted ? privateCopy : shared;
   const { draft, scope } = active;
   const dirty = shared.edited || privateCopy.edited;
-  const [earlier, setEarlier] = useState(() => initialReplayHistory(source));
-  const more = earlier.chat.more || earlier.rolls.more;
-  const history = useMemo(() => withReplayHistory(source, earlier), [source, earlier]);
+  const [earlier, setEarlier] = useState<ReplayHistory>();
+  const history = useMemo(() => withReplayHistory(source, earlier ?? initialReplayHistory(source)), [source, earlier]);
+  const more = !!(history.history?.collections.chat?.truncated || history.history?.collections.rolls?.truncated);
   const partial = partialRecapHistory(history, audience);
   const sources = useMemo(() => replaySources(history, scope, audience, draft.notes), [history, scope, audience, draft.notes]);
   const picked = selectedHighlights(draft, sources);
@@ -132,11 +133,33 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const abort = useRef<AbortController | null>(null);
+  const subscribe = useContext(ChatCorrections);
+  const pending = useRef<{ controller: AbortController; changes: ChatCorrection[] } | null>(null);
   const requests = useRef(new Map<string, string>());
   const fingerprint = JSON.stringify({ audience, replay });
   const stale = preview && preview !== fingerprint;
-  useEffect(() => () => abort.current?.abort(), []);
+  useLayoutEffect(() => {
+    function cancelRead() {
+      pending.current?.controller.abort();
+      pending.current = null;
+    }
+    function resetHistory() {
+      cancelRead();
+      setEarlier(undefined);
+      setLoading(false);
+    }
+    resetHistory();
+    const stop = subscribe?.(change => {
+      if (change.kind === "invalidate") return resetHistory();
+      // A page already on its way can still contain the pre-edit version.
+      pending.current?.changes.push(change);
+      setEarlier(previous => previous && correctReplayHistory(previous, change));
+    });
+    return () => {
+      stop?.();
+      cancelRead();
+    };
+  }, [subscribe]);
 
   function requestClose(keep = false) {
     if (!dirty) return onClose();
@@ -189,17 +212,19 @@ export function SessionReplayEditor({ source, campaignId, sessionId, seat, canRe
   }
 
   async function loadEarlier() {
-    if (loading) return;
+    if (pending.current) return;
     const controller = new AbortController();
-    abort.current = controller;
+    const changes: ChatCorrection[] = [];
+    pending.current = { controller, changes };
     setError("");
     setLoading(true);
     try {
-      const next = await loadReplayHistory(campaignId, earlier, source, controller.signal);
-      if (!controller.signal.aborted) setEarlier(next);
+      const next = await loadReplayHistory(campaignId, earlier ?? initialReplayHistory(source), source, controller.signal);
+      if (!controller.signal.aborted) setEarlier(changes.reduce(correctReplayHistory, next));
     } catch (failure) {
       if (!controller.signal.aborted) setError(errorMessage(failure));
     } finally {
+      if (pending.current?.controller === controller) pending.current = null;
       if (!controller.signal.aborted) setLoading(false);
     }
   }

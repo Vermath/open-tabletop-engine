@@ -253,7 +253,7 @@ test("the Session Desk loads older evidence for one completed session and flags 
     const planned = await post(path + "/sessions", { title: "Secret garden", notes: "Secret preparations" });
     await chat("Before the session");
     const started = await post("/campaign-sessions/" + planned.id + "/start", { expectedUpdatedAt: planned.updatedAt });
-    await chat("The vines begin to move.");
+    const opening = await chat("The vines begin to move.");
     await post("/dice/roll", { campaignId: campaign.id, visibility: "public", formula: "2d6+7" });
     const closing = await chat("A second blossom opens.");
     await post("/campaign-sessions/" + planned.id + "/complete", { expectedUpdatedAt: started.updatedAt });
@@ -264,8 +264,31 @@ test("the Session Desk loads older evidence for one completed session and flags 
       url.searchParams.set("historyLimit", "1");
       return route.continue({ url: url.toString() });
     });
+    const revised = "The vines climb the gate.";
+    const missed = "The vines seal the gate.";
+    let openingVersion = opening.updatedAt;
+    let sawEdit = false;
+    let droppedEdit = false;
+    let reconnected = false;
+    await page.routeWebSocket(/\/api\/v1\/realtime\?/, client => {
+      const server = client.connectToServer();
+      if (droppedEdit) reconnected = true;
+      server.onMessage(async payload => {
+        const frame = String(payload);
+        const edit = frame.includes("chat.message.updated") && frame.includes(opening.id);
+        // Cut the connection precisely when the second edit would arrive.
+        if (edit && frame.includes(missed) && !droppedEdit) {
+          droppedEdit = true;
+          await Promise.all([client.close(), server.close()]);
+          return;
+        }
+        client.send(payload);
+        if (edit && frame.includes(revised)) sawEdit = true;
+      });
+    });
     await page.goto("/?replay=bounded#/c/" + campaign.id + "/prep/panel/sessions");
     await expectCurrentCampaign(page, name);
+    await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
     const desk = page.getByRole("region", { name: "Session Desk" });
     await desk.getByRole("button", { name: /Secret garden/ }).first().click();
     await desk.getByRole("button", { name: "Session highlights" }).click();
@@ -273,8 +296,23 @@ test("the Session Desk loads older evidence for one completed session and flags 
     const button = (name: string) => editor.getByRole("button", { name, exact: true });
     await expect(editor).toContainText("Earlier chat or rolls");
     await expect(button("Preview recap")).toBeDisabled();
+    // The older page has left the database, but its original text must not
+    // overwrite an edit that reaches the live connection before the page.
+    await page.route(tableRoute(tableApi + "/chat/messages?campaignId=" + campaign.id + "&limit=200"), async route => {
+      const response = await route.fetch();
+      await expect(response).toBeOK();
+      expect((await response.json()).items).toContainEqual(expect.objectContaining({ id: opening.id, body: "The vines begin to move." }));
+      const edit = await page.request.patch(tableApi + "/chat/messages/" + opening.id, {
+        headers: mutation(), data: { body: revised, expectedUpdatedAt: opening.updatedAt },
+      });
+      await expect(edit).toBeOK();
+      openingVersion = (await edit.json()).updatedAt;
+      await expect.poll(() => sawEdit).toBe(true);
+      await route.fulfill({ response });
+    }, { times: 1 });
     await button("Load earlier history").click();
-    await expect(editor).toContainText("The vines begin to move.");
+    await expect(editor).toContainText(revised);
+    await expect(editor).not.toContainText("The vines begin to move.");
     await expect(editor).toContainText("2d6+7");
     await expect(editor).toContainText("A second blossom opens.");
     await expect(editor).not.toContainText(/Before the session|After the session|Secret/);
@@ -291,6 +329,42 @@ test("the Session Desk loads older evidence for one completed session and flags 
     await button("Edit").click();
     await expect(editor).toContainText("A third blossom opens.");
     await button("Select all").click();
+    await button("Preview recap").click();
+    await expect(editor).toContainText("A third blossom opens.");
+    await expect(await page.request.delete(tableApi + "/chat/messages/" + closing.id, {
+      headers: mutation(), params: { expectedUpdatedAt: (await update.json()).updatedAt },
+    })).toBeOK();
+    await expect(editor.getByRole("alert")).toContainText("Sources changed");
+    await expect(button("Save public recap")).toBeDisabled();
+    await button("Edit").click();
+    await expect(editor).not.toContainText(/second blossom|third blossom/);
+    await expect(editor).toContainText(revised);
+    await expect(editor.getByRole("status")).toContainText("2 selected");
+
+    // The reconnect snapshot cannot vouch for older pages. Drop their
+    // evidence and require a fresh read before reviewing those picks again.
+    await button("Preview recap").click();
+    await expect(button("Save public recap")).toBeEnabled();
+    const resync = page.waitForResponse(response => reconnected && response.request().method() === "GET"
+      && new URL(response.url()).pathname === "/api/v1" + path + "/snapshot");
+    await expect(await page.request.patch(tableApi + "/chat/messages/" + opening.id, {
+      headers: mutation(), data: { body: missed, expectedUpdatedAt: openingVersion },
+    })).toBeOK();
+    const snapshot = await resync;
+    expect(snapshot.ok()).toBe(true);
+    expect((await snapshot.json()).chat).toEqual([expect.objectContaining({ body: "After the session" })]);
+    await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+    await expect(editor.getByRole("alert")).toContainText("Sources changed");
+    await expect(button("Save public recap")).toBeDisabled();
+    await button("Edit").click();
+    await expect(button("Load earlier history")).toBeVisible();
+    await expect(editor).not.toContainText(revised);
+    await expect(editor).not.toContainText(missed);
+    await button("Load earlier history").click();
+    await expect(editor).toContainText(missed);
+    await expect(editor).not.toContainText(revised);
+    await expect(editor).not.toContainText(/second blossom|third blossom/);
+    await expect(editor).toContainText("2d6+7");
     await page.setViewportSize({ width: 390, height: 844 });
     if (process.env.OTTE_E2E_EVIDENCE === "true") await page.screenshot({ path: info.outputPath("phone-editor.png"), animations: "disabled" });
     expect(await editor.evaluate((root) => [root, ...root.querySelectorAll(".replay-scroll, .replay-stage, .replay-timeline")]

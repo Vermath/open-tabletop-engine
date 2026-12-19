@@ -77,6 +77,7 @@ import { boardCaptureRequestDecision, cascadeRefresh, characterTransferNotice, t
 import { createVisionReconciliation } from "./vision-reconciliation.js";
 import { loadRealtimeWorkspaceChanges, matchPlayerVision } from "./realtime-workspace-load.js";
 import { applyHistoryChange, historyChange } from "./realtime-history.js";
+import { ChatCorrections, createChatCorrections, invalidatesEarlierHistory } from "./chat-corrections.js";
 import { removeRealtimeRecord, sameSnapshotValue, upsertNewestRealtimeRecord, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
 import { usePlayerPresentation } from "./presentation.js";
 import { settleWorkspaceLoreLoad, workspaceLoreCallbacks } from "./workspace-lore-load.js";
@@ -451,6 +452,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const liveTable = snapshotReady && !blankCanvasDemoOpen && !playerPreview.open;
   const librarySeat = snapshotReady && !blankCanvasDemoOpen ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined;
   const deviceSeat = liveTable ? librarySeat : undefined;
+  const chatCorrections = useMemo(createChatCorrections, [
+    campaignId, currentUserId, sessionTransportEpoch, deviceSeat?.id, deviceSeat?.createdAt,
+    deviceSeat?.role, deviceSeat?.updatedAt, deviceSeat?.permissions.join(","),
+  ]);
   const campaignEditor = deviceSeat?.permissions.includes("campaign.update") ? deviceSeat : undefined;
   const handouts = useMemo(() => handoutsForSeat(snapshot, librarySeat), [snapshot.handouts, snapshot.actors, librarySeat]);
   const setHandouts = (update: HandoutLibraryUpdate) => setSnapshot((current) => updateHandoutsForSeat(current, librarySeat, sessionTransportEpoch, update));
@@ -782,6 +787,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
     if (!canContinue(next)) return next;
     visionRequestRef.current += 1;
+    // A bounded read can skip corrections to older records before the socket delivers them.
+    if (next.eventSequence > realtimeSequenceRef.current) chatCorrections.invalidate();
     realtimeSequenceRef.current = next.eventSequence;
     snapshotRef.current = next;
     setSnapshot(next);
@@ -971,6 +978,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
     if (event.type === "scene.doors.changed") return "vision";
     const payload = event.payload;
+    if (invalidatesEarlierHistory(event.type, payload?.refreshRequired === true)) chatCorrections.invalidate();
     if (payload?.refreshRequired === true) {
       invalidateInFlightRefreshes();
       return "snapshot";
@@ -1040,6 +1048,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
     const change = historyChange(event, campaignId);
     if (change) {
+      chatCorrections.publish(change);
       setSnapshot(current => applyHistoryChange(current, change));
       // Linked deletes can revoke private roll access. Heroic Inspiration
       // also revises a previous roll that is absent from the event.
@@ -1211,7 +1220,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const { realtimeUiState, tableSignals, callLink } = useLiveConnection({
     connectionKey: realtimeConnectionKey, snapshotReady, apiBase, campaignId, userId: currentUserId, sessionToken,
     selection: realtimeSelectionRef, sequence: realtimeSequenceRef, presentation: playerPresentation,
-    setSnapshot, setStatus, refresh: refreshLiveTable, reconcile: reconcileLiveTable,
+    setSnapshot, setStatus, reconcile: reconcileLiveTable,
+    refresh: () => {
+      chatCorrections.invalidate();
+      return refreshLiveTable();
+    },
     handleBoardCaptureEvent: handleBoardCaptureRealtimeEvent, applyRealtimeEvent
   });
   const sessionPulseStatus = realtimeUiLabel(realtimeUiState);
@@ -3377,6 +3390,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   return (
     <PaletteLaunch.Provider value={palette.current}>
+    <ChatCorrections.Provider value={chatCorrections.subscribe}>
     {rollDamage.dialog}
     {reviewDialog}
     {boardImages.dialog}
@@ -4154,6 +4168,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       <ToastStack key={`${campaignId}:${currentUserId}`} toasts={toasts} onDismiss={dismissToast} />
     </main>
     {realtimeUiState === "syncing" && <RealtimeSyncGuard />}
+    </ChatCorrections.Provider>
     </PaletteLaunch.Provider>
   );
 }
