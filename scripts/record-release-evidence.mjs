@@ -2,8 +2,10 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import {
+  checkExecutionErrors,
   currentWorkspaceState,
   expectedCheckTasks,
+  parseCachedTaskCount,
   parsePlaywrightSummary,
   parseVitestTaskSummaries,
   releaseGateEvidenceKind,
@@ -111,6 +113,16 @@ const artifact = {
   totals,
 };
 
+if (gate === "check" && exitCode === 0) {
+  const errors = checkExecutionErrors(artifact);
+  if (errors.length) {
+    for (const error of errors) console.error(error);
+    artifact.result = "fail";
+    exitCode = 1;
+    artifact.exitCode = exitCode;
+  }
+}
+
 const destination =
   outputPath ??
   join(
@@ -135,7 +147,7 @@ if (artifact.workspace.changedDuringRun) {
   );
 }
 console.log(
-  `Verify after a clean candidate run with: pnpm gate:evidence:check -- "${relative(repoRoot, destination)}"`,
+  `Verify this artifact with node scripts/check-release-gate-evidence.mjs "${relative(repoRoot, destination)}"`,
 );
 process.exit(exitCode);
 
@@ -157,6 +169,9 @@ function checkTasks(root, recordedSteps) {
     return {
       ...task,
       result,
+      ...(summary?.reportedSeed !== undefined
+        ? { reportedSeed: summary.reportedSeed }
+        : {}),
       ...(summary?.testFiles ? { testFiles: summary.testFiles } : {}),
       ...(summary?.tests ? { tests: summary.tests } : {}),
     };
@@ -257,6 +272,9 @@ function run(command, { quiet, timeoutMs }) {
         timedOut,
         result: code === 0 && !timedOut ? "pass" : "fail",
         exitCode: timedOut ? 124 : (code ?? 1),
+        ...(gate === "check" && command !== "pnpm e2e:typecheck"
+          ? { cachedTasks: parseCachedTaskCount(output) }
+          : {}),
         outputSha256: outputSummary.outputSha256,
         outputDigestScope: outputSummary.outputDigestScope,
         outputTruncatedBytes,

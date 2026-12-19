@@ -123,6 +123,8 @@ pnpm exec playwright test --workers=1 tests/e2e/personal-notebook.spec.ts \
   tests/e2e/two-floor-encounter.spec.ts tests/e2e/session-replay.spec.ts
 ```
 
+For two full checks on a clean Git revision, run `pnpm release:smoke:checks`. The command runs the workspace twice and changes the API file order. Each record in `artifacts/release-evidence` includes the requested `environment.apiTestSeed` and the API test task’s `reportedSeed` from Vitest. The pair requires these values to agree in each run, two distinct seeds, matching test totals and zero cached Turbo tasks. Older records with just the requested seed cannot establish this. Use `node scripts/check-release-gate-evidence.mjs <path>` for one record or `pnpm gate:evidence:check -- <first-path> <second-path>` for the pair.
+
 To check slow reads during a live game, run the browser cases below. They hold real responses while another action completes, then release the old response and check both seats where applicable.
 
 ```sh

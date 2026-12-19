@@ -4,6 +4,7 @@ import { join, parse } from "node:path";
 import {
   currentWorkspaceState,
   expectedCheckTasks,
+  parseCachedTaskCount,
   parsePlaywrightSummary,
   parseVitestTaskSummaries,
   releaseGateEvidenceKind,
@@ -27,6 +28,7 @@ import "./test-release-evidence-process.mjs";
 // The v1 fixtures use synchronous child processes. Wait for the timed process
 // tree test to finish before blocking its startup and shutdown events.
 await import("./test-v1-release-evidence.mjs");
+await import("./test-api-seed.mjs");
 
 const repoRoot = process.cwd();
 match(currentWorkspaceState(repoRoot).fingerprint, /^[0-9a-f]{64}$/);
@@ -275,11 +277,45 @@ deepStrictEqual(
   { total: 1, passed: 1, failed: 0, skipped: 0, flaky: 0 },
 );
 
+const apiName = "@open-tabletop/api";
+const banner = 'Running tests with seed "20260718"';
+const seedFrom = (...lines) =>
+  parseVitestTaskSummaries(lines.join("\r\n")).get(apiName)?.reportedSeed;
+strictEqual(seedFrom("  " + apiName + ":test:   " + banner), 20_260_718);
+strictEqual(
+  seedFrom(
+    "::group::@open-tabletop/api:test",
+    '@open-tabletop/core:test: Running tests with seed "1"',
+    "\u001b[32m" + banner + "\u001b[0m",
+    "::endgroup::",
+    banner,
+  ),
+  20_260_718,
+);
+strictEqual(seedFrom("::group::@open-tabletop/api:build", banner), undefined);
+strictEqual(seedFrom("::group::@open-tabletop/api:test", banner, banner), null);
+strictEqual(
+  seedFrom(
+    "::group::@open-tabletop/api:test",
+    banner,
+    'Running tests with seed "1"',
+  ),
+  null,
+);
+const cold = "\u001b[32mCached:    0 cached, 25 total\u001b[0m\r\n";
+strictEqual(parseCachedTaskCount(cold), 0);
+strictEqual(parseCachedTaskCount("Cached:    1 cached, 12 total"), 1);
+strictEqual(parseCachedTaskCount("no cache summary"), null);
+strictEqual(parseCachedTaskCount(cold + cold), null);
+
 const now = "2026-07-16T12:00:00.000Z";
 const later = "2026-07-16T12:00:01.000Z";
 const checkCompleted = "2026-07-16T12:00:05.000Z";
 const tasks = expectedTasks.map((task) => ({
   ...task,
+  ...(task.package === apiName && task.task === "test"
+    ? { reportedSeed: 20_260_717 }
+    : {}),
   result: "pass",
   ...(task.task === "test"
     ? {
@@ -314,6 +350,7 @@ const artifact = {
     completedAt: new Date(Date.parse(now) + (index + 1) * 1_000).toISOString(),
     durationMs: 1_000,
     timeoutMs: releaseGateStepTimeoutsMs[command],
+    ...(command === "pnpm e2e:typecheck" ? {} : { cachedTasks: 0 }),
     timedOut: false,
     result: "pass",
     exitCode: 0,
@@ -332,8 +369,15 @@ strictEqual(
   true,
 );
 
+const withSeed = (reportedSeed) =>
+  tasks.map((task) =>
+    task.package === apiName && task.task === "test"
+      ? { ...task, reportedSeed }
+      : task,
+  );
 const secondArtifact = {
   ...artifact,
+  tasks: withSeed(20_260_718),
   environment: { ...artifact.environment, apiTestSeed: 20_260_718 },
   startedAt: "2026-07-16T12:00:06.000Z",
   completedAt: "2026-07-16T12:00:11.000Z",
@@ -362,6 +406,54 @@ match(
   repeatedSeedPair.errors.join("\n"),
   /distinct recorded API file-order seeds/,
 );
+
+function rejectSeedEvidence(candidate, reason) {
+  const single = validateReleaseGateEvidence(candidate, {
+    expectedCommit: commitSha,
+    repoRoot,
+  });
+  const pair = validateReleaseGateEvidenceSet([artifact, candidate]);
+  for (const result of [single, pair]) {
+    strictEqual(result.ok, false);
+    match(result.errors.join("\n"), reason);
+  }
+}
+
+// Two different requested seeds used to pass even when Turbo dropped the
+// variable and Vitest ran the exact same seed twice.
+for (const seed of [20_260_717, null, undefined]) {
+  rejectSeedEvidence(
+    { ...secondArtifact, tasks: withSeed(seed) },
+    /API Vitest must report the requested seed/,
+  );
+}
+for (const seed of [0, 2_147_483_648]) {
+  rejectSeedEvidence(
+    {
+      ...secondArtifact,
+      tasks: withSeed(seed),
+      environment: { ...secondArtifact.environment, apiTestSeed: seed },
+    },
+    /apiTestSeed must be an integer/,
+  );
+}
+for (const cachedTasks of [1, null, undefined]) {
+  rejectSeedEvidence(
+    {
+      ...secondArtifact,
+      steps: secondArtifact.steps.map((step) =>
+        step.command === "pnpm test" ? { ...step, cachedTasks } : step,
+      ),
+    },
+    /pnpm test must report zero cached tasks/,
+  );
+}
+const reduced = { ...tests, passed: tests.passed - 1, total: tests.total - 1 };
+const changedCounts = validateReleaseGateEvidenceSet([
+  artifact,
+  { ...secondArtifact, totals: { testFiles, tests: reduced } },
+]);
+match(changedCounts.errors.join("\n"), /cold pair tests/);
 
 const timedOutStep = validateReleaseGateEvidence(
   {
