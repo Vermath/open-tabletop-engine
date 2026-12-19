@@ -520,6 +520,32 @@ describe("table chat actions", () => {
     expect(t.post).not.toHaveBeenCalled();
   });
 
+  it("keeps chat and tray retries independent and cancels both through the workspace", async () => {
+    deviceStorage();
+    const t = table(false, true);
+    const chat = () => t.draft("I check the door").onSubmitCommand();
+    const tray = () => t.render().rollDice("1d8");
+    t.post.mockRejectedValueOnce(new Error("chat interrupted")).mockRejectedValueOnce(new Error("roll interrupted"));
+    await expect(chat()).rejects.toThrow("chat interrupted");
+    await expect(tray()).rejects.toThrow("roll interrupted");
+
+    // Retry both after interleaving them. Only a completed post retires its key.
+    await chat();
+    await tray();
+    const fresh = Promise.all([chat(), tray()]);
+    const calls = t.post.mock.calls;
+    expect(calls.map(([action]) => action.kind)).toEqual(["chat", "roll", "chat", "roll", "chat", "roll"]);
+    const keys = calls.map(([, options]) => options.idempotencyKey);
+    for (const key of keys) expect(key).toMatch(/^append:[a-f0-9-]{36}$/);
+    expect(keys.slice(2, 4)).toEqual(keys.slice(0, 2));
+    expect(new Set(keys).size).toBe(4);
+    const signals = calls.map(([, options]) => options.signal?.aborted);
+    expect(signals).toEqual([false, false, false, false, false, false]);
+    t.abort();
+    await fresh;
+    expect(calls.map(([, options]) => options.signal?.aborted)).toEqual([false, false, false, false, true, true]);
+  });
+
   it("sends tray and slash rolls through the outbox with separate retry scopes and clear-on-success drafts", async () => {
     const t = table();
     const roll = blankCanvasTableRoll({ id: "roll", campaignId: t.campaignId, userId: t.userId }, "1d20", "public", "Table roll");
