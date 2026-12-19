@@ -1,4 +1,4 @@
-import { expectEmberTable } from "./table-seats.js";
+import { expectCurrentCampaign, expectEmberTable, temporaryCampaign } from "./table-seats.js";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { boardRenderCounts } from "../../apps/web/src/board-render-counts.js";
 import type { Campaign, Scene, Token } from "../../packages/core/src/types.js";
@@ -99,6 +99,64 @@ test("pasted tokens use the server revision on a browser with a fast clock", asy
   const moved = await moveResponse;
   expect(moved.request().postDataJSON().changes).toContainEqual(expect.objectContaining({ tokenId: token.id, expectedUpdatedAt: token.updatedAt }));
   expect(moved.ok(), await moved.text()).toBe(true);
+});
+
+test("undoing a pasted token uses its latest server revision before and after redo", async ({ page }) => {
+  test.slow();
+  const name = "Paste history " + crypto.randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  try {
+    const scenes = await api<Scene[]>(page, "GET", `/api/v1/campaigns/${campaign.id}/scenes`);
+    const scene = scenes.find(candidate => candidate.active)!;
+    const tokensPath = `/api/v1/scenes/${scene.id}/tokens`;
+    const original = await api<Token>(page, "POST", tokensPath, {
+      name: "Beacon", x: 300, y: 250, expectedUpdatedAt: scene.updatedAt,
+    });
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, name);
+    await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+    const board = page.locator(`.scene-board[data-scene-id="${scene.id}"]`);
+    const pieces = board.locator("button.token");
+    async function expectPieces(...ids: string[]) {
+      const expected = ids.sort();
+      const stored = await api<Token[]>(page, "GET", tokensPath);
+      expect(stored.map(token => token.id).sort()).toEqual(expected);
+      await expect.poll(() => pieces.evaluateAll(nodes => nodes.map(node => node.getAttribute("data-token-id")).sort())).toEqual(expected);
+    }
+    async function shortcut(key: string, method: "POST" | "DELETE", path: string) {
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.request().method() === method && new URL(r.url()).pathname === path),
+        page.keyboard.press(key),
+      ]);
+      expect(response.ok(), await response.text()).toBe(true);
+      return response;
+    }
+
+    async function placeCopy(key: string) {
+      const created = await shortcut(key, "POST", tokensPath);
+      const copy = await created.json() as Token;
+      expect(copy.id).not.toBe(original.id);
+      await expectPieces(original.id, copy.id);
+      return copy;
+    }
+    async function undoCopy(copy: Token) {
+      const deleted = await shortcut("Control+z", "DELETE", `/api/v1/tokens/${copy.id}`);
+      expect(new URL(deleted.url()).searchParams.get("expectedUpdatedAt")).toBe(copy.updatedAt);
+      await expectPieces(original.id);
+    }
+
+    await expectPieces(original.id);
+    await pieces.click();
+    await page.keyboard.press("Control+c");
+    const pasted = await placeCopy("Control+v");
+    await undoCopy(pasted);
+    const restored = await placeCopy("Control+Shift+z");
+    expect(restored.id).toBe(pasted.id);
+    expect(restored.updatedAt).not.toBe(pasted.updatedAt);
+    await undoCopy(restored);
+  } finally {
+    await campaign.remove();
+  }
 });
 
 /** Waits until the board has stopped rendering, so a later difference belongs to the action under test. */

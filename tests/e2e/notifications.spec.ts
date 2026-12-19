@@ -1,6 +1,8 @@
-import { expectEmberTable } from "./table-seats.js";
-import type { Locator, Page } from "@playwright/test";
-import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Scene } from "../../packages/core/src/types.js";
+import { placeSceneToken } from "./active-scene-fixture.js";
+import { expectCurrentCampaign, expectEmberTable, tableApi, temporaryCampaign } from "./table-seats.js";
 
 async function openDemoTable(page: Page): Promise<Locator> {
   await page.goto("/");
@@ -63,22 +65,79 @@ test("an informative toast sits clear of the map dock", async ({ page }) => {
   expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(dockBox.y);
 });
 
-test("a failed action raises an error toast whatever the message says", async ({ page }) => {
-  await openDemoTable(page);
-  const token = await topmostToken(page);
-  const tokenId = await token.getAttribute("data-token-id");
+async function denyDeletion(page: Page, token: Locator) {
   await token.click({ force: true }); // A token whose turn it is pulses and never reports as still.
   await expect(token).toHaveAttribute("aria-pressed", "true");
 
-  // The message has no "error" or "failed" in it, so only the typed path can mark it as an error.
+  // Inferred status toasts suppress reconnect messages. A typed error must still surface.
+  const message = "Please reconnect";
+  // Keep this page-scoped route until teardown. Removing it as the toast appears
+  // can interrupt media requests in the board's recovery snapshot.
   await page.route("**/api/v1/tokens/**", async (route) => {
     if (route.request().method() !== "DELETE") return route.continue();
-    await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ statusCode: 503, error: "Service Unavailable", message: "Simulated outage" }) });
+    await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ statusCode: 503, error: "Service Unavailable", message }) });
   });
   await page.keyboard.press("Delete");
-  await expect(page.locator(".toast.toast-error").first()).toBeVisible();
-  await page.unroute("**/api/v1/tokens/**");
+  await expect(page.locator(".toast.toast-error").filter({ hasText: message })).toBeVisible();
+}
 
-  // The token is still on the board.
-  await expect(page.locator(`.scene-board [data-token-id="${tokenId}"]`)).toBeVisible();
+test("a failed action raises an error toast whatever the message says", async ({ page }) => {
+  await openDemoTable(page);
+  const token = await topmostToken(page);
+  await denyDeletion(page, token);
+  await expect(token).toBeVisible();
 });
+
+// Only the cross-origin Vite fixture needs signed links. The built client uses the session proxy.
+if (process.env.OTTE_TEST_BUILT_WEB !== "true") {
+  test("a denied deletion restores the token even when an asset signing request hangs", async ({ page, request }) => {
+    const name = "Board recovery " + crypto.randomUUID().slice(0, 8);
+    const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+    try {
+      const scenes = await page.request.get(campaign.url + "/scenes");
+      await expect(scenes).toBeOK();
+      const scene = (await scenes.json() as Scene[]).find(row => row.active)!;
+      const piece = await placeSceneToken(request, scene.id, { name: "Beacon" });
+      const upload = await page.request.post(campaign.url + "/assets/upload", {
+        headers: { "content-type": "image/png", "x-asset-name": "beacon.png", "idempotency-key": crypto.randomUUID() },
+        data: readFileSync("tests/e2e/fixtures/map-square.png"),
+      });
+      await expect(upload).toBeOK();
+      const { asset } = await upload.json();
+      await page.goto(campaign.live);
+      await expectCurrentCampaign(page, name);
+      await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+      const token = page.locator(`.scene-board button.token[data-token-id="${piece.id}"]`);
+
+      // Hold just this asset's first signing request after the 503. Observe the
+      // client's signal directly and keep the promise pending even after abort.
+      const signing = await page.evaluateHandle(url => {
+        const fetch = window.fetch.bind(window);
+        let denied = false;
+        let signal: AbortSignal | null | undefined;
+        let resume: (() => void) | undefined;
+        window.fetch = async (...args) => {
+          if (denied && args[0] === url && args[1]?.method === "POST") {
+            window.fetch = fetch;
+            signal = args[1].signal;
+            return new Promise<Response>(resolve => { resume = () => resolve(new Response(null, { status: 503 })); });
+          }
+          const response = await fetch(...args);
+          if (args[1]?.method === "DELETE" && response.status === 503) denied = true;
+          return response;
+        };
+        return { aborted: () => signal?.aborted, release() { window.fetch = fetch; resume?.(); } };
+      }, tableApi + "/assets/" + asset.id + "/delivery-url");
+      try {
+        await denyDeletion(page, token);
+        await expect.poll(() => signing.evaluate(hold => hold.aborted()), { timeout: 10_000 }).toBe(true);
+        await expect(token).toBeVisible();
+      } finally {
+        await signing.evaluate(hold => hold.release());
+        await signing.dispose();
+      }
+    } finally {
+      await campaign.remove();
+    }
+  });
+}

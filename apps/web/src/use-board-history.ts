@@ -12,7 +12,7 @@ const boardHistoryLimit = 50;
 type BoardAction = BoardEdit | TokenFaceHistory;
 
 interface BoardHistoryOptions extends SnapshotUpdates {
-  sync: Pick<BoardSync, "localOnly" | "move" | "flush" | "create" | "remove" | "replay" | "replayPlan" | "changeFaces">;
+  sync: Pick<BoardSync, "localOnly" | "move" | "flush" | "persist" | "replayPlan" | "changeFaces">;
   status: string;
   setStatus(message: string): void;
   setQuietStatus(message: string): void;
@@ -61,9 +61,22 @@ export function useBoardHistory(options: BoardHistoryOptions) {
     boardRedoStack.current = [];
   }
 
+  function forgetFailedAction(action: BoardHistoryAction) {
+    boardUndoStack.current = boardUndoStack.current.filter(entry => entry !== action);
+    boardRedoStack.current = boardRedoStack.current.filter(entry => entry !== action);
+  }
+
   function applyLocalBoardHistory(action: BoardHistoryAction, direction: BoardHistoryDirection) {
     const tokens = snapshotRef.current.tokens;
     const result = applyLocalBoardHistoryAction(tokens, action, direction);
+    if ((action.kind === "tokens.create" || action.kind === "tokens.delete") && !result.selectedTokenIds.length) {
+      // A move and its undo can advance the revision after the original paste.
+      const visible = new Map(tokens.map(token => [token.id, token]));
+      action.tokens = action.tokens.map(token => {
+        const current = visible.get(token.id);
+        return current && current.createdAt === token.createdAt && current.updatedAt > token.updatedAt ? current : token;
+      });
+    }
     setSnapshot((current) => ({
       ...current,
       ...(action.kind === "tokens.create" || action.kind === "tokens.delete" ? {
@@ -73,7 +86,7 @@ export function useBoardHistory(options: BoardHistoryOptions) {
     }));
     selectCanvasTokens(result.selectedTokenIds);
     setStatus(boardHistoryStatus(action, direction));
-    sync.replay(action, direction);
+    sync.persist(action, direction, forgetFailedAction);
   }
 
   async function deleteTokens(tokensToDelete: Token[], statusLabel?: string) {
@@ -86,10 +99,11 @@ export function useBoardHistory(options: BoardHistoryOptions) {
     invalidateInFlightRefreshes();
     setSnapshot((current) => ({ ...current, tokens: current.tokens.filter((token) => !ids.has(token.id)),
       tokenFaceSets: replaceTokenFaces(current.tokenFaceSets, tokensToDelete) }));
-    pushBoardHistoryAction({ kind: "tokens.delete", tokens: tokensToDelete, faces });
+    const action: BoardHistoryAction = { kind: "tokens.delete", tokens: tokensToDelete, faces };
+    pushBoardHistoryAction(action);
     clearTokenSelection();
     setStatus(statusLabel ?? `${formatNumber(tokensToDelete.length)} token${tokensToDelete.length === 1 ? "" : "s"} deleted`);
-    sync.remove(tokensToDelete);
+    sync.persist(action, "redo", forgetFailedAction);
   }
 
   function recordTokenMoveAction(changes: TokenMovePersistenceChange[], reviewed?: ReviewedMove) {
@@ -203,9 +217,10 @@ export function useBoardHistory(options: BoardHistoryOptions) {
     setSnapshot((current) => ({ ...current, tokens: [...current.tokens, ...pastedTokens],
       tokenFaceSets: replaceTokenFaces(current.tokenFaceSets, pastedTokens, faces) }));
     selectCanvasTokens(pastedTokens.map((token) => token.id));
-    pushBoardHistoryAction({ kind: "tokens.create", tokens: pastedTokens, faces });
+    const action: BoardHistoryAction = { kind: "tokens.create", tokens: pastedTokens, faces };
+    pushBoardHistoryAction(action);
     setQuietStatus(`${formatNumber(pastedTokens.length)} token${pastedTokens.length === 1 ? "" : "s"} pasted`);
-    sync.create(pastedTokens, faces);
+    sync.persist(action, "redo", forgetFailedAction);
   }
 
   return {

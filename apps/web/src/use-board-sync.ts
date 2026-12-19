@@ -1,6 +1,6 @@
 import { tokenRestorePayload } from "./token-restore.js";
 import type { Scene, Token, TokenFaceCommand, TokenMoveBatchRequest, TokenMoveBatchResult } from "@open-tabletop/core";
-import { replaceTokenFaces, sameTokenFaces, tokenFaceState, type PrivateTokenFaces, type TokenFaceState } from "./token-face-state.js";
+import { replaceTokenFaces, sameTokenFaces, tokenFaceState, type TokenFaceState } from "./token-face-state.js";
 import { useRef, type RefObject } from "react";
 import { apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
 import type { BoardHistoryAction, BoardHistoryDirection, ReviewedMove, UndoBoardMove } from "./board-history.js";
@@ -23,20 +23,21 @@ interface BoardSyncOptions extends SnapshotUpdates {
   latestAuthoritativeToken(tokenId: string, fallback?: Token): Token | undefined;
   applyTokensToSnapshot(tokens: Token[]): void;
   applySceneToSnapshot(scene: Scene): void;
-  setStatus(message: string): void;
+  reportError(message: string): void;
 }
 
 /** A drag commits immediately. Undo, paste and delete are optimistic and reconcile in order. */
 export function useBoardSync(options: BoardSyncOptions) {
   const {
     campaignId, currentUserId, blankCanvasDemoOpen, snapshotRef, setSnapshot, realtimeSelectionRef,
-    requests, refresh, latestAuthoritativeToken, applyTokensToSnapshot, applySceneToSnapshot, setStatus
+    requests, refresh, latestAuthoritativeToken, applyTokensToSnapshot, applySceneToSnapshot, reportError
   } = options;
   const {
     workspaceRequestIsCurrent, runWorkspaceBoundAction, beginWorkspaceBoundRequest,
     workspaceBoundRequestIsCurrent, finishWorkspaceBoundRequest
   } = requests;
   const boardSyncQueueRef = useRef(Promise.resolve());
+  const rejected = useRef(new WeakSet<BoardHistoryAction>());
   const moving = useRef(new Map<string, Promise<unknown>>());
   const changingFace = useRef(new Map<string, Promise<unknown>>());
 
@@ -178,40 +179,53 @@ export function useBoardSync(options: BoardSyncOptions) {
     finally { changingFace.current.delete(id); }
   }
 
-  async function createTokensOnServer(tokens: Token[], request: WorkspaceBoundRequest, faces?: PrivateTokenFaces[]) {
+  async function createTokensOnServer(action: Extract<BoardHistoryAction, { tokens: Token[] }>, request: WorkspaceBoundRequest) {
     const sceneRevisions = new Map<string, Scene>();
-    for (const token of tokens) {
+    const confirmed: Token[] = [];
+    for (const token of action.tokens) {
       if (!workspaceBoundRequestIsCurrent(request)) return;
       const scene = sceneRevisions.get(token.sceneId) ?? await apiGet<Scene>(`/api/v1/scenes/${token.sceneId}`, { signal: request.controller.signal });
-      const tokenFaces = faces?.find((set) => set.tokenId === token.id)?.faces;
+      const tokenFaces = action.faces?.find((set) => set.tokenId === token.id)?.faces;
       const payload = { ...tokenRestorePayload(token), ...(tokenFaces ? { tokenFaces } : {}), expectedUpdatedAt: scene.updatedAt };
       const created = await apiPost<Token>(`/api/v1/scenes/${token.sceneId}/tokens`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:restore:${token.id}`, scene.updatedAt, payload) });
       if (!workspaceBoundRequestIsCurrent(request)) return;
+      if (created.id !== token.id || created.sceneId !== token.sceneId || !created.updatedAt) {
+        throw new Error("The saved token did not match this board change.");
+      }
+      confirmed.push(created);
       applyTokensToSnapshot([created]);
       const updatedScene = await apiGet<Scene>(`/api/v1/scenes/${token.sceneId}`, { signal: request.controller.signal });
       sceneRevisions.set(token.sceneId, updatedScene);
       if (workspaceBoundRequestIsCurrent(request) && updatedScene.updatedAt > (snapshotRef.current.scenes.find((item) => item.id === updatedScene.id)?.updatedAt ?? "")) applySceneToSnapshot(updatedScene);
     }
+    // Optimistic removal takes these pieces out of the snapshot before the
+    // next DELETE. Keep the actual creation receipts for that inverse.
+    action.tokens = confirmed;
   }
 
   async function deleteTokensOnServer(tokens: Token[], request: WorkspaceBoundRequest) {
     for (const token of tokens) {
       if (!workspaceBoundRequestIsCurrent(request)) return;
-      const latest = snapshotRef.current.tokens.find((candidate) => candidate.id === token.id) ?? token;
+      const latest = token.updatedAt ? token : checkTokenFrame(token, latestAuthoritativeToken(token.id));
       await apiDelete<Token>(`/api/v1/tokens/${token.id}?expectedUpdatedAt=${encodeURIComponent(latest.updatedAt)}`, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:delete:${token.id}`, latest.updatedAt, {}) });
     }
   }
 
-  function enqueueBoardSync(task: (request: WorkspaceBoundRequest) => Promise<void>) {
+  function persist(action: BoardHistoryAction, direction: BoardHistoryDirection, onFailure: (action: BoardHistoryAction) => void) {
     if (blankCanvasDemoOpen) return;
     const request = beginWorkspaceBoundRequest();
     const previous = boardSyncQueueRef.current;
     const run = previous.catch(() => undefined).then(async () => {
-      if (workspaceBoundRequestIsCurrent(request)) await task(request);
+      // A quick undo can already be queued when the original write fails.
+      if (workspaceBoundRequestIsCurrent(request) && !rejected.current.has(action)) {
+        await persistBoardHistoryAction(action, direction, request);
+      }
     });
     boardSyncQueueRef.current = run.catch((error) => {
       if (!workspaceBoundRequestIsCurrent(request)) return;
-      setStatus(`Board sync failed: ${error instanceof Error ? error.message : String(error)}`);
+      rejected.current.add(action);
+      onFailure(action);
+      reportError(`Board sync failed: ${error instanceof Error ? error.message : String(error)}`);
       refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(() => undefined);
     }).finally(() => finishWorkspaceBoundRequest(request));
   }
@@ -236,7 +250,7 @@ export function useBoardSync(options: BoardSyncOptions) {
       return;
     }
 
-    await createTokensOnServer(action.tokens, request, action.faces);
+    await createTokensOnServer(action, request);
   }
 
   return {
@@ -249,10 +263,6 @@ export function useBoardSync(options: BoardSyncOptions) {
     persistSceneCanvasTokenResize,
     flush: () => boardSyncQueueRef.current,
     reset() { boardSyncQueueRef.current = Promise.resolve(); moving.current.clear(); changingFace.current.clear(); },
-    create(tokens: Token[], faces?: PrivateTokenFaces[]) { enqueueBoardSync((request) => createTokensOnServer(tokens, request, faces)); },
-    remove(tokens: Token[]) { enqueueBoardSync((request) => deleteTokensOnServer(tokens, request)); },
-    replay(action: BoardHistoryAction, direction: BoardHistoryDirection) {
-      enqueueBoardSync((request) => persistBoardHistoryAction(action, direction, request));
-    }
+    persist
   };
 }
