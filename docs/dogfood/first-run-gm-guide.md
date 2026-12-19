@@ -105,8 +105,10 @@ The screen follows the active scene while you prepare other scenes. It uses the 
 
 Before the first session and after play, open **Manage → Archives**. Under **Archive Export**, select **Current campaign** and choose **Export Large Archive (.ottx)**. **Export JSON (small archives)** is available for small campaigns and older tooling. Keep the completed file somewhere you can find outside the table's data folder.
 
+Campaign archives omit **My notes**. Before ending a desktop share, give each player time to download finished entries with **My notes → Files → Save backup** and unfinished text with **Save draft file**. The next share opens a separate notebook.
+
 To check an archive without applying it, select **Dry run validation** and **All records** under **Archive Import**, then choose **Validate Archive** and your saved file. Read the validation result. Applying an archive is a deliberate import/restore operation; it is not a reconnect step. Server owners should also follow [Backup and Restore](../deployment/backup-restore.md) for installation recovery.
 
-Next time, start the desktop app or ensure the server is running, open the same table address, and use **Login** if needed. Select your campaign and opening scene. For a connection interruption, wait through **Reconnecting** and **Syncing** until **Connected**; the app reloads shared state automatically. If it stays disconnected, check the host and network, then reload and sign in with the same account. See [session recovery](./invite-session-guide.md#reconnect-or-return-for-the-next-session).
+Next time, start the desktop app or ensure the server is running, open the same table address, and use **Login** if needed. Select your campaign and opening scene. For a connection interruption, wait through **Reconnecting** and **Syncing** until **Connected**; the app reloads shared state automatically. If it stays disconnected, check the host and network. Back up any temporary or unsaved writing in the original tab before reloading and signing in with the same account. See [session recovery](./invite-session-guide.md#reconnect-or-return-for-the-next-session).
 
 If something blocks play, export **Report Bundle** from **Manage → Archives** and include the steps, expected result, and actual result using [Issue Reporting](./issue-reporting.md). Review the bundle before sharing it.

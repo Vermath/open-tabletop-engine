@@ -25,9 +25,9 @@ Before joining, check the [supported browser statement](./supported-browsers.md)
 
 ## Keep private notes
 
-Open **Journal → My notes**, or press Ctrl+K or Command+K and enter **private notes**. Type a clue or turn it into a task. Your current draft saves on this device as you type. **Token settings → Shared token notes** has a different audience. Table members who can see the token can read its saved notes. The projector omits notes.
+Open **Journal → My notes**. If Journal is hidden, look under **More**. You can also press Ctrl+K or Command+K and enter **private notes**. Type a clue or turn it into a task. Your current draft saves on this device as you type. **Token settings → Shared token notes** has a different audience. Table members who can see the token can read its saved notes. The projector omits notes.
 
-On a trusted browser, **My notes → Files** lets you make a backup or choose **Open My notes offline**. Browser storage is unencrypted. Notes saved there survive signing out. On a shared computer, choose **Use session only** before writing. See [what stays on this device](../api/device-storage.md) for recovery, backups and browser limits.
+On a trusted browser, **My notes → Files** lets you make a backup or choose **Open My notes offline**. Browser storage is unencrypted. Notes saved there survive signing out. On a shared computer, choose **Use session only** before writing. This removes any existing browser copy after confirmation. Temporary notes disappear on reload, closing the tab or sign-out. Download finished entries with **Save backup** and unfinished writing with **Save draft file** before leaving. Keep both files private. See [what stays on this device](../api/device-storage.md) for recovery, backups and browser limits.
 
 ## Send a journal entry
 

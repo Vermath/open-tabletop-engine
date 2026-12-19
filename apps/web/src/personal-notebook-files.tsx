@@ -30,6 +30,7 @@ export function NotebookFiles({ seat, book, save, clear, changed, unsaved, downl
   const cancel = useRef<HTMLButtonElement>(null);
   const promptId = useId();
   const repeatedHint = useId();
+  const destination = useId();
   const focusNext = useFocusAfterRender();
   const [checking, setChecking] = useState(false);
   const [review, setReview] = useState<Awaited<ReturnType<typeof reviewNotebook>> & { includeRepeated: boolean }>();
@@ -171,9 +172,14 @@ export function NotebookFiles({ seat, book, save, clear, changed, unsaved, downl
             <p dir="auto">{note.text}</p>
           </li>;
         })}</ul>}
+        {!!additions.length && <p id={destination}>{device
+          ? "These entries will stay on this device, even after sign-out."
+          : "These entries will stay in this session only. Reloading or signing out clears them. Keep your backup."}</p>}
         {cancelButton}
         {!!additions.length && <button type="button" className="primary-button" disabled={changed || unsaved}
-          onClick={() => apply([...notes, ...additions], "Reviewed entries added.")}>Add reviewed notes</button>}
+          aria-describedby={destination} onClick={() => apply([...notes, ...additions], device
+            ? "Reviewed entries added. Saved on this device."
+            : "Reviewed entries added for this session only. Keep your backup.")}>Add reviewed notes</button>}
       </div>}
     </section>
     {(!!notes.length || !!book.draft) && <section>

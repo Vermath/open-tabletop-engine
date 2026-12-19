@@ -13,7 +13,8 @@ A new desktop share, membership or role opens a separate notebook, even if the c
 1. While you can still use the old notebook, choose **My notes → Files → Save backup**. Finish your draft first or choose **Save draft file** separately. If only a draft exists, only the draft download is available.
 2. Open **My notes → Files → Review backup** at the new table. Check the list and the **skipped** count before closing the review. By default, the app skips entries that match one already in your notebook or earlier in the file. It compares the type (note or task) and exact text after trimming whitespace at both ends. Dates, pins and completion status can differ.
 3. To keep intentional repeats, select **Include repeated entries**. This puts every entry in the file on the list, even those already in your notebook. Choose **Add reviewed notes** to add fresh copies of the listed entries or **Cancel** to leave the notebook unchanged.
-4. Check the imported entries and keep the original backup private. To resume a downloaded draft, paste the text into an empty editor. Reconnect links by hand.
+4. Check the imported entries and keep the original backup private. If **Files** says **This session**, reloading clears the imported copies. On a trusted device choose **Keep on device → Save on this device** to keep them. Confirm **This device** before reloading. If storage is blocked, keep the tab open and follow **When My notes can’t save** below.
+5. To resume a downloaded draft, paste the text into an empty editor. Reconnect links by hand.
 
 The backup preserves creation and edit dates, task status and pins. It omits entry IDs and record links. Importing leaves your existing entries and draft untouched. The backup and the resulting notebook must each fit within 200 entries and 512 KiB. Your draft counts toward the notebook’s size.
 

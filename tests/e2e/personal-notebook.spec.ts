@@ -191,7 +191,9 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
     const file = panel.locator('input[type="file"]');
     await file.setInputFiles(path);
     await expect(panel.getByRole("list", { name: "Notes to add" })).toContainText(task);
+    await expect(button("Add reviewed notes")).toHaveAccessibleDescription(/this session only.*Reloading or signing out clears them/);
     await button("Add reviewed notes").click();
+    await expect(panel).toContainText("Reviewed entries added for this session only. Keep your backup.");
     await file.setInputFiles(path);
     await expect(panel).toContainText("0 new · 1 skipped");
     await button("Cancel").click();
@@ -292,8 +294,9 @@ test("restore repeated notebook entries only after a fresh review", async ({ pag
   await expect(button("Review backup")).toBeFocused();
   expect(JSON.parse(await saved(page))).toEqual(before);
   await review();
+  await expect(button("Add reviewed notes")).toHaveAccessibleDescription(/on this device, even after sign-out/);
   await button("Add reviewed notes").click();
-  await expect(panel).toContainText("Reviewed entries added.");
+  await expect(panel).toContainText("Reviewed entries added. Saved on this device.");
   const restored = JSON.parse(await saved(page));
   expect(restored.draft).toEqual(before.draft);
   expect(restored.notes).toMatchObject([...before.notes, ...rows]);

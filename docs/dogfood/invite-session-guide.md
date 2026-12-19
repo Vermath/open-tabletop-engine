@@ -51,6 +51,8 @@ Your campaign role does not automatically give you control of every token. If yo
 
 ## Reconnect or return for the next session
 
+**Keep the original tab open.** Before reloading, signing out or switching to a replacement link, open **Journal → My notes → Files**. If you see **This session**, a save warning or you are changing links, download finished entries with **Save backup** and unfinished writing with **Save draft file**. A new link can open a separate notebook. See [how to move your notes](../api/device-storage.md#before-joining-a-new-link-or-changing-roles).
+
 - **Brief connection loss:** the app retries automatically. Wait through **Reconnecting** and **Syncing** for **Connected**, then check the current scene, chat, and token position before repeating an action.
 - **Still disconnected:** check your connection and ask the GM whether the server is running. A desktop host must keep the app open and **Desktop Host** sharing connected. Once the host is available, reload the page.
 - **Sign-in requested:** use **Login** with the same account and select the campaign. You do not need a fresh invitation for every session. Use **Forgot password?** if needed; contact the server administrator if the reset message does not arrive.
