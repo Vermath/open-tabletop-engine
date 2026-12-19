@@ -38,7 +38,7 @@ import { compendiumPlacementActions, type PlacementAttempts } from "./compendium
 import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceScene, retrySceneSwitch } from "./workspace-states.js";
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision } from "./player-scene-visibility.js";
-import type { Actor, AiMemoryFact, AiThread, AiToolCall, ChatMessage, Combat, DiceRoll, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
+import type { Actor, AiMemoryFact, AiThread, AiToolCall, Combat, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
 import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -76,7 +76,8 @@ import { createSnapshotRequests } from "./snapshot-requests.js";
 import { boardCaptureRequestDecision, cascadeRefresh, characterTransferNotice, type BoardCaptureRequestDecision, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
 import { loadRealtimeWorkspaceChanges } from "./realtime-workspace-load.js";
-import { removeRealtimeRecord, sameSnapshotValue, upsertBoundedRealtimeRecord, upsertNewestRealtimeRecord, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
+import { applyHistoryChange, historyChange } from "./realtime-history.js";
+import { removeRealtimeRecord, sameSnapshotValue, upsertNewestRealtimeRecord, upsertRealtimeRecord } from "./realtime-snapshot-delta.js";
 import { usePlayerPresentation } from "./presentation.js";
 import { settleWorkspaceLoreLoad, workspaceLoreCallbacks } from "./workspace-lore-load.js";
 import { type WorkspaceBoundRequest } from "./workspace-bound-action.js";
@@ -733,7 +734,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (nextUserId !== currentUserId) setCurrentUserId(nextUserId);
   }
 
-  async function refresh(nextCampaignId = campaignId, nextSceneId = sceneId, options: { syncStatus?: boolean; reconcile?: boolean; selectSceneOnLoad?: () => boolean; sceneWorldId?: string } = {}) {
+  async function refresh(nextCampaignId = campaignId, nextSceneId = sceneId, options: { syncStatus?: boolean; selectSceneOnLoad?: () => boolean; sceneWorldId?: string } = {}) {
     if (blankCanvasDemoOpen) {
       setLoadPhase("ready");
       if (options.syncStatus !== false) setStatus(blankCanvasDemoNotice);
@@ -744,25 +745,34 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (!workspaceRequestIsCurrent(nextCampaignId, requestUserId)) return snapshotRef.current;
     const read = snapshotRequests.start();
     const stillHere = () => workspaceRequestIsCurrent(nextCampaignId, requestUserId) && getSessionUserId() === requestUserId;
+    const canRetry = () => stillHere() && options.selectSceneOnLoad?.() !== false;
     let next: Snapshot;
-    for (;;) {
-      try {
-        next = await loadSnapshot(nextCampaignId, nextSceneId, restoring ? scope => {
-          if (read.current() && stillHere()) setOpeningScope(scope);
-        } : undefined);
-        if (options.selectSceneOnLoad) await preloadWorkspaceScene(next, nextSceneId);
-      } catch (error) {
-        if (!stillHere()) return snapshotRef.current;
-        if (read.current()) {
-          if (restoring) setOpeningScope(undefined);
-          setLoadPhase(phase => phase === "switching" ? "retry" : phase);
-          throw error;
+    try {
+      for (;;) {
+        try {
+          next = await loadSnapshot(nextCampaignId, nextSceneId, restoring ? scope => {
+            if (read.current() && stillHere()) setOpeningScope(scope);
+          } : undefined);
+          if (options.selectSceneOnLoad) await preloadWorkspaceScene(next, nextSceneId);
+        } catch (error) {
+          if (!stillHere()) return snapshotRef.current;
+          if (read.current()) {
+            if (restoring) setOpeningScope(undefined);
+            setLoadPhase(phase => phase === "switching" ? "retry" : phase);
+            throw error;
+          }
+          if (await read.retryAfterWrite(canRetry)) continue;
+          return snapshotRef.current;
         }
-        if (options.reconcile && await read.retryAfterWrite(stillHere)) continue;
-        return snapshotRef.current;
+        const merged = read.mergeHistory(snapshotRef.current, next, realtimeSequenceRef.current);
+        if (merged) {
+          next = merged;
+          break;
+        }
+        if (!await read.retryAfterWrite(canRetry)) return next;
       }
-      if (read.current()) break;
-      if (!options.reconcile || !await read.retryAfterWrite(stillHere)) return next;
+    } finally {
+      read.finish();
     }
     if (!stillHere() || options.selectSceneOnLoad?.() === false) return next;
     visionRequestRef.current += 1;
@@ -870,7 +880,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   const refreshLiveTable = async () => {
     const selection = realtimeSelectionRef.current;
-    const next = await refresh(selection.campaignId, selection.sceneId, { syncStatus: false, reconcile: true });
+    const next = await refresh(selection.campaignId, selection.sceneId, { syncStatus: false });
     if (loreRealtimeRefreshPendingRef.current) {
       loreRealtimeRefreshPendingRef.current = false;
       setLoreReloadVersion((version) => version + 1);
@@ -951,7 +961,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (!event || typeof event.type !== "string" || event.campaignId !== campaignId) return "ignored";
     if (event.type === "scene.doors.changed") return "vision";
     const payload = event.payload;
-    if (payload?.refreshRequired === true) return "snapshot";
+    if (payload?.refreshRequired === true) {
+      invalidateInFlightRefreshes();
+      return "snapshot";
+    }
     const transferNotice = characterTransferNotice(event, currentUserId);
     if (transferNotice) {
       setCharacterTransferRevision((revision) => revision + 1);
@@ -1015,20 +1028,16 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       if (event.type === "scene.activated") return "snapshot";
       return payload.id === realtimeSelectionRef.current.sceneId ? "vision" : "applied";
     }
-    if (event.type === "chat.message.created" || event.type === "chat.message.updated") {
-      if (!payload || typeof payload.id !== "string" || payload.campaignId !== campaignId) return "snapshot";
-      setSnapshot((current) => ({ ...current, chat: upsertBoundedRealtimeRecord(current.chat, payload as unknown as ChatMessage) }));
-      return "applied";
-    }
-    if (event.type === "chat.message.deleted") {
-      const messageId = typeof payload?.id === "string" ? payload.id : event.targetId;
-      if (!messageId) return "snapshot";
-      setSnapshot((current) => ({ ...current, chat: removeRealtimeRecord(current.chat, messageId) }));
-      return "applied";
-    }
-    if (event.type === "dice.roll.created") {
-      if (!payload || typeof payload.id !== "string" || payload.campaignId !== campaignId) return "snapshot";
-      setSnapshot((current) => ({ ...current, rolls: upsertBoundedRealtimeRecord(current.rolls, payload as unknown as DiceRoll) }));
+    const change = historyChange(event, campaignId);
+    if (change) {
+      setSnapshot(current => applyHistoryChange(current, change));
+      // Linked deletes can revoke private roll access. Heroic Inspiration
+      // also revises a previous roll that is absent from the event.
+      if ((change.kind === "delete" && change.rollId) || (change.kind === "roll" && change.roll.heroicInspiration)) {
+        invalidateInFlightRefreshes();
+        return "snapshot";
+      }
+      snapshotRequests.recordHistory(change, recordValue(event).sequence);
       return "applied";
     }
     if (event.type === "item.created" || event.type === "item.updated") {
@@ -1039,6 +1048,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (event.type === "item.deleted") {
       const itemId = typeof payload?.id === "string" ? payload.id : event.targetId;
       if (!itemId) return "snapshot";
+      invalidateInFlightRefreshes();
       setSnapshot((current) => ({ ...current, items: removeRealtimeRecord(current.items, itemId) }));
       return "applied";
     }
@@ -1052,12 +1062,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
     if (event.type === "journal.created" || event.type === "journal.updated") {
       if (!payload || typeof payload.id !== "string" || payload.campaignId !== campaignId) return "snapshot";
+      invalidateInFlightRefreshes();
       setSnapshot((current) => ({ ...current, journals: upsertRealtimeRecord(current.journals, payload as unknown as JournalEntry) }));
       return "applied";
     }
     if (event.type === "journal.deleted") {
       const journalId = typeof payload?.id === "string" ? payload.id : event.targetId;
       if (!journalId) return "snapshot";
+      invalidateInFlightRefreshes();
       setSnapshot((current) => ({ ...current, journals: removeRealtimeRecord(current.journals, journalId) }));
       return "applied";
     }
@@ -1173,7 +1185,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
     selectWorkspaceContext(nextCampaign, nextScene, userId);
     let cancelled = false;
-    void refresh(nextCampaign, nextScene, { reconcile: true }).catch((error) => {
+    void refresh(nextCampaign, nextScene).catch((error) => {
       if (cancelled || !workspaceRequestIsCurrent(nextCampaign, userId)) return;
       if (isSessionAuthError(error)) {
         requireInteractiveSignIn(publicRegistration ? "Session expired - sign in again to continue." : "Session expired - use an invite link or sign in to continue.");
@@ -1695,9 +1707,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   async function chooseCharacter(option: CharacterClaimOption, idempotencyKey: string, managing: boolean) {
     await runWorkspaceBoundAction((request) => submitCharacterChoice(request.campaignId, option, managing, idempotencyKey, request.controller.signal), async (claim, request) => {
-      const next = await refresh(request.campaignId, claim?.sceneId ?? realtimeSelectionRef.current.sceneId, { syncStatus: false, selectSceneOnLoad: claim ? () => workspaceBoundRequestIsCurrent(request) : undefined });
+      await refresh(request.campaignId, claim?.sceneId ?? realtimeSelectionRef.current.sceneId, { syncStatus: false, selectSceneOnLoad: claim ? () => workspaceBoundRequestIsCurrent(request) : undefined });
       if (!workspaceBoundRequestIsCurrent(request)) return;
-      if (claim && next.tokens.some((token) => token.id === claim.tokenId && token.actorId === claim.actorId && token.ownerUserIds?.includes(request.userId))) {
+      if (claim && realtimeSelectionRef.current.sceneId === claim.sceneId && snapshotRef.current.tokens.some((token) => token.id === claim.tokenId && token.actorId === claim.actorId && token.ownerUserIds?.includes(request.userId))) {
         setActiveTokenLayer("player");
         selectSingleToken(claim.tokenId, claim.actorId);
         resetWorkspaceNavigation("live", "actors");
