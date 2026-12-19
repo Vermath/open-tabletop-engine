@@ -1,6 +1,6 @@
 import type { Scene } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
-import { applyActiveSceneIdentity, applyAuthoritativeScene } from "./active-scene-state.js";
+import { applyActiveSceneIdentity, applyAuthoritativeScene, needsPlayerSceneSnapshot } from "./active-scene-state.js";
 
 function scene(id: string, campaignId: string, active: boolean, updatedAt = "2026-07-18T12:00:00.000Z"): Scene {
   return {
@@ -24,6 +24,18 @@ function scene(id: string, campaignId: string, active: boolean, updatedAt = "202
 }
 
 describe("active scene state", () => {
+  it("waits for a player's vision on activation and any following edits until the new active map is loaded", () => {
+    const previous = scene("old", "table", true);
+    const destination = scene("next", "table", true);
+    const occupied = { ...destination, active: false, occupiedLevel: true };
+    const edit = { ...destination, name: "After activation" };
+    expect(needsPlayerSceneSnapshot([previous], destination, false)).toBe(true);
+    expect(needsPlayerSceneSnapshot([previous, occupied], edit, false)).toBe(true);
+    expect(needsPlayerSceneSnapshot([destination], edit, false)).toBe(false);
+    expect(needsPlayerSceneSnapshot([previous], occupied, false)).toBe(false);
+    expect(needsPlayerSceneSnapshot([previous], destination, true)).toBe(false);
+  });
+
   it("applies a session-start activation identity in one immutable update", () => {
     const previous = scene("scene-old", "campaign-one", true);
     const requested = scene("scene-next", "campaign-one", false);

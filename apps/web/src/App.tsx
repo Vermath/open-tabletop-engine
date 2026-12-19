@@ -52,7 +52,7 @@ import { useBoardImages } from "./board-image-import.js";
 import { CanvasAssetDock, useAssetPicker } from "./canvas-asset-dock.js";
 import { useTableAssets } from "./use-table-assets.js";
 import { activeSceneAnnotations } from "./annotation-expiry.js";
-import { applyActiveSceneIdentity, applyAuthoritativeScene } from "./active-scene-state.js";
+import { applyActiveSceneIdentity, applyAuthoritativeScene, needsPlayerSceneSnapshot } from "./active-scene-state.js";
 import { blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoSnapshot, editBlankCanvasPin } from "./blank-canvas-demo.js";
 import { activeShortcutModal, dispatchBoardShortcut, tableShortcut } from "./board-keyboard.js";
 import { boundedBoardCapturePixelRatio } from "./board-capture.js";
@@ -1006,7 +1006,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       return "snapshot";
     }
     if ((event.type === "scene.activated" || event.type === "scene.updated") && payload && typeof payload.id === "string" && payload.campaignId === campaignId) {
-      applySceneToSnapshot(payload as unknown as Scene);
+      const scene = payload as unknown as Scene;
+      if (needsPlayerSceneSnapshot(snapshotRef.current.scenes, scene, canUpdateScenes)) {
+        invalidateInFlightRefreshes();
+        return "snapshot";
+      }
+      applySceneToSnapshot(scene);
       if (event.type === "scene.activated") return "snapshot";
       return payload.id === realtimeSelectionRef.current.sceneId ? "vision" : "applied";
     }

@@ -6,6 +6,12 @@ function upsertScene(scenes: Scene[], scene: Scene): Scene[] {
     : [...scenes, scene];
 }
 
+/** Scene events carry no vision. A player must receive a new active map and
+ * its mask together, even if another edit arrives before the snapshot. */
+export function needsPlayerSceneSnapshot(scenes: readonly Scene[], incoming: Scene, canUpdateScenes: boolean): boolean {
+  return !canUpdateScenes && incoming.active && !scenes.some((scene) => scene.id === incoming.id && scene.active);
+}
+
 /**
  * Reconciles the active-scene identity from an authoritative scene response or
  * realtime event. A scene activation is exclusive within its campaign, so the
