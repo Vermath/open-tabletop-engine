@@ -628,7 +628,11 @@ async function resolveDeathSaves(playerPage: Page, characterName: string): Promi
   await expect(playerPage.getByLabel("Current campaign", { exact: true })).toHaveText("Canonical Ember Campaign", { timeout: 60_000 });
   await playerPage.getByRole("button", { name: `Token ${characterName}` }).click();
   await openInspectorPanel(playerPage, "Actors");
-  const stats = selectedActorPanel(playerPage).getByRole("region", { name: "Actor stats sheet" });
+  const actorPanel = selectedActorPanel(playerPage);
+  await expect(actorPanel.getByRole("heading", { name: characterName, exact: true })).toBeVisible();
+  await expect(actorPanel.getByRole("tab", { name: "Actions", exact: true })).toHaveAttribute("aria-selected", "true");
+  await actorPanel.getByRole("tab", { name: "Stats", exact: true }).click();
+  const stats = actorPanel.getByRole("region", { name: "Actor stats sheet" });
   const deathSaveRow = stats.locator(".actor-death-save-row");
   await expect(deathSaveRow).toContainText("Death saves 0/3 - 0/3");
 
@@ -794,6 +798,7 @@ test("blank deployment completes one canonical GM-and-player D&D session and res
     await openInspectorPanel(player.page, "Actors");
     const reloadedActorPanel = selectedActorPanel(player.page);
     await expect(reloadedActorPanel.getByRole("region", { name: "Actor at a glance" })).not.toContainText("Concentrating: Dancing Lights Effect");
+    await expect(reloadedActorPanel.getByRole("tab", { name: "Stats", exact: true })).toHaveAttribute("aria-selected", "true");
     const reloadedStats = reloadedActorPanel.getByRole("region", { name: "Actor stats sheet" });
     if (terminal === "revived") {
       await expect(reloadedStats.getByLabel("Actor sheet target HP")).toHaveValue("1");
