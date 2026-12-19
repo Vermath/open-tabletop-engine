@@ -8,6 +8,7 @@ Before joining, check the [supported browser statement](./supported-browsers.md)
 2. Open the web client.
 3. Use the Join form with the invite token, email, display name, and password.
 4. Confirm the session switcher shows your player name.
+5. In **Live Table**, [select or claim your character](./invite-session-guide.md#choose-your-character).
 
 ## At The Table
 

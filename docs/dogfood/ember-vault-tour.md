@@ -4,6 +4,8 @@ You can try this with a friend at the same computer. From a checkout with depend
 
 The local sample starts fresh on every launch. Keep it running during the tour. For a lasting campaign, use the [self-hosting guide](../deployment/self-hosting.md).
 
+The sample player already owns Valen Ash and Mira Vale. In a new **Play Ember Vault** campaign, invited players can [claim an available character](invite-session-guide.md#choose-your-character) on the live table.
+
 ## Find the key
 
 1. **GM** — Open **Vault Entry**. Look at the two doors and the five pieces on the map. Leave the guards hidden.
