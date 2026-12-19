@@ -130,6 +130,41 @@ describe("createRealtimeHandlers", () => {
     handlers.dispose();
   });
 
+  it("keeps a full read on schedule during sustained movement and cancels it on disposal", async () => {
+    const reconcile = vi.fn(async () => undefined);
+    const handlers = createRealtimeHandlers({
+      refresh: vi.fn(async () => undefined),
+      reconcile,
+      handleBoardCaptureEvent: () => false,
+      applyRealtimeEvent: event => event === "scene.activated" ? "snapshot" : event === "world.updated" ? "lore" : "vision",
+      setStatus: vi.fn(),
+      onRefreshError: vi.fn()
+    });
+
+    const interval = realtimeRefreshDebounceMs / 5;
+    for (let round = 0; round < 2; round++) {
+      handlers.onMessage("scene.activated");
+      for (const event of ["token.moved", "world.updated", "scene.activated", "token.moved"]) {
+        await vi.advanceTimersByTimeAsync(interval);
+        handlers.onMessage(event);
+      }
+      expect(reconcile).toHaveBeenCalledTimes(round);
+      await vi.advanceTimersByTimeAsync(interval);
+      expect(reconcile).toHaveBeenNthCalledWith(round + 1, ["snapshot"]);
+    }
+
+    handlers.onMessage("token.moved");
+    handlers.onMessage("world.updated");
+    await vi.advanceTimersByTimeAsync(realtimeRefreshDebounceMs);
+    expect(reconcile).toHaveBeenNthCalledWith(3, ["vision", "lore"]);
+
+    handlers.onMessage("scene.activated");
+    handlers.dispose();
+    await vi.advanceTimersByTimeAsync(realtimeRefreshDebounceMs);
+    expect(reconcile).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("keeps the existing debounced refresh behavior when no realtime fast path is provided", async () => {
     const refresh = vi.fn(async () => undefined);
     const handlers = createRealtimeHandlers({
