@@ -144,7 +144,7 @@ describe("workspace-bound async operations", () => {
       expect(body).toContain("signal: request.controller.signal");
       expect(body).toContain("idempotencyKey:");
       expect(body).toContain("expectedUpdatedAt: actor.updatedAt");
-      expect(body).toContain("await refresh(request.campaignId, realtimeSelectionRef.current.sceneId);");
+      expect(body).toContain("await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });");
     }
   });
 
