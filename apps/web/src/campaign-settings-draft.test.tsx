@@ -27,8 +27,9 @@ interface Control {
   "aria-label"?: string;
   className?: string;
   children?: ReactNode;
+  disabled?: boolean;
   onChange?(event: { target: { value: string } }): void;
-  onSubmit?(event: { preventDefault(): void }): void;
+  onSubmit?(event: { preventDefault(): void }): void | Promise<void>;
   onClick?(): void | Promise<void>;
 }
 
@@ -53,6 +54,10 @@ function panel(member?: api.CampaignMemberInfo, selectedCampaign = campaign, dem
       const props = child.props;
       const label = props["aria-label"] ?? (typeof props.children === "string" ? props.children : props.className);
       if (label) controls.set(label, props);
+      if (child.type === "button" && props.onClick) {
+        const text = Children.toArray(props.children).filter((part) => typeof part === "string").join("").trim();
+        if (text) controls.set(text, props);
+      }
       visit(props.children);
     });
   }
@@ -88,6 +93,7 @@ function panel(member?: api.CampaignMemberInfo, selectedCampaign = campaign, dem
     delete: () => controls.get("ghost-button wide danger-button")!.onClick!(),
     edit: (label: string, value: string) => controls.get(label)!.onChange!({ target: { value } }),
     submit: () => controls.get("account-box campaign-settings")!.onSubmit!({ preventDefault() {} }),
+    disabled: (label: string) => controls.get(label)?.disabled,
     click: (label: string) => controls.get(label)!.onClick!()
   };
 }
@@ -161,6 +167,8 @@ it("only recovers text for the authorized live campaign editor, never a preview,
   }
   const demo = panel(seat, campaign, true);
   expect(demo.html).not.toContain("Private edit");
+  expect(demo.html).not.toContain("Archive Campaign");
+  expect(demo.html).toContain("Save in this tab");
   demo.edit("Edit campaign name", "In this tab");
   expect(readLocalDraft(key)).toEqual({ revision: campaign.updatedAt, name: "Private edit" });
 });
@@ -191,8 +199,99 @@ it("publishes only touched fields and retires the submitted copy on success", as
   expect(patch).not.toHaveBeenCalled();
   reopened.submit();
   await vi.waitFor(() => expect(reopened.refresh).toHaveBeenCalledOnce());
+  expect(reopened.setStatus).toHaveBeenLastCalledWith(`${campaign.name} updated`);
+  expect(reopened.refresh).toHaveBeenCalledWith(campaign.id, reopened.selection.sceneId, { syncStatus: false });
   expect(patch.mock.calls[0]![1]).toEqual({ description: "", expectedUpdatedAt: campaign.updatedAt });
   expect(values.size).toBe(0);
+});
+
+const archived = { ...campaign, archivedAt: campaign.updatedAt };
+it.each([
+  ["Archive Campaign", campaign, archived],
+  ["Restore Campaign", archived, campaign]
+] as const)("requires the original authorized editor and matching state before %s", async (button, selected, changed) => {
+  const post = vi.spyOn(api, "apiPost").mockResolvedValue(changed);
+  const preview = panel(undefined, selected);
+  expect(preview.disabled(button)).toBe(true);
+  await preview.click(button);
+  const view = panel(seat, selected);
+  expect(view.disabled(button)).toBe(false);
+  view.selection.userId = "another-account";
+  await view.click(button);
+  view.selection.userId = seat.userId;
+  view.snapshotRef.current.campaigns = [changed];
+  await view.click(button);
+  view.snapshotRef.current.campaigns = [selected];
+  view.snapshotRef.current.members = [{ ...seat, permissions: [] }];
+  await view.click(button);
+  expect(post).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("reports a rejected settings save only to its editor and retains the draft (switched %s)", async switched => {
+  const failure = new Error("Save failed");
+  const patch = vi.spyOn(api, "apiPatch").mockRejectedValue(failure);
+  panel(seat).edit("Edit campaign name", "Unpublished");
+  const view = panel(seat);
+  const pending = view.submit();
+  if (switched) view.selection.userId = "another-account";
+  await pending;
+  expect(patch).toHaveBeenCalledOnce();
+  if (switched) expect(view.reportError).not.toHaveBeenCalled();
+  else expect(view.reportError).toHaveBeenCalledExactlyOnceWith(failure);
+  expect(readLocalDraft(key)).toEqual({ name: "Unpublished", revision: campaign.updatedAt });
+});
+
+it("drops an archive refresh error after an account switch", async () => {
+  vi.spyOn(api, "apiPost").mockResolvedValue(archived);
+  const view = panel(seat);
+  view.refresh.mockImplementationOnce(async () => {
+    view.selection.userId = "another-account";
+    throw new Error("Refresh failed");
+  });
+  await view.click("Archive Campaign");
+  expect(view.refresh).toHaveBeenCalledOnce();
+  expect(view.reportError).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["Archive Campaign", campaign, "archive", "archived"],
+  ["Restore Campaign", archived, "restore", "restored"]
+] as const)("preserves the named confirmation for %s while refreshing the current scene", async (button, selected, action, result) => {
+  const post = vi.spyOn(api, "apiPost").mockResolvedValue({ ...campaign, name: "Ember" });
+  const view = panel(seat, selected);
+  const pending = view.click(button);
+  view.selection.sceneId = "latest";
+  await pending;
+  expect(post).toHaveBeenCalledExactlyOnceWith(`/api/v1/campaigns/${campaign.id}/${action}`,
+    expect.objectContaining({ expectedUpdatedAt: selected.updatedAt }), expect.objectContaining({ idempotencyKey: expect.any(String) }));
+  expect(view.setStatus).toHaveBeenCalledExactlyOnceWith(`Ember ${result}`);
+  expect(view.refresh).toHaveBeenCalledExactlyOnceWith(campaign.id, "latest", { syncStatus: false });
+});
+
+it.each(["campaign", "session", "seat"] as const)("ignores an archive receipt after a change of %s", async change => {
+  const post = vi.spyOn(api, "apiPost").mockResolvedValue(archived);
+  const view = panel(seat);
+  const pending = view.click("Archive Campaign");
+  if (change === "campaign") view.selection.campaignId = "elsewhere";
+  if (change === "session") vi.spyOn(api, "getSessionTransportEpoch").mockReturnValue(api.getSessionTransportEpoch() + 1);
+  if (change === "seat") view.snapshotRef.current.members = [];
+  await pending;
+  expect(post).toHaveBeenCalledOnce();
+  expect(view.setStatus).not.toHaveBeenCalled();
+  expect(view.refresh).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("only reports a failed restore in the original editor (switched %s)", async switched => {
+  const failure = new Error("Restore failed");
+  vi.spyOn(api, "apiPost").mockRejectedValue(failure);
+  const view = panel(seat, archived);
+  const pending = view.click("Restore Campaign");
+  if (switched) view.selection.campaignId = "elsewhere";
+  await pending;
+  if (switched) expect(view.reportError).not.toHaveBeenCalled();
+  else expect(view.reportError).toHaveBeenCalledExactlyOnceWith(failure);
+  expect(view.setStatus).not.toHaveBeenCalled();
+  expect(view.refresh).not.toHaveBeenCalled();
 });
 
 it("blocks even direct stale submissions until explicit review and preserves edits made during a save", async () => {

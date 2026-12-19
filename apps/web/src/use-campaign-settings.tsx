@@ -68,10 +68,6 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
     setCampaignDeleteConfirm("");
   }, [draftKey, selectedCampaign?.id, selectedCampaign?.name, selectedCampaign?.description, selectedCampaign?.defaultSystemId, selectedCampaign?.visibility]);
 
-  function latestCampaign(selectedCampaign: Campaign): Campaign {
-    return snapshotRef.current.campaigns.find((campaign) => campaign.id === selectedCampaign.id) ?? selectedCampaign;
-  }
-
   function currentEditorCampaign() {
     if (!selectedCampaign || activeEditor.current !== setDraft || epoch !== getSessionTransportEpoch()) return;
     const snapshot = snapshotRef.current;
@@ -107,25 +103,20 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
     if (!currentEditorCampaign()) return;
     device.reset(undefined);
     setStatus(`${campaign.name} updated`);
-    await refresh(campaign.id, realtimeSelectionRef.current.sceneId);
+    await refresh(campaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false });
   }
 
-  async function archiveSelectedCampaign() {
-    if (!selectedCampaign) return;
-    const targetCampaign = latestCampaign(selectedCampaign);
-    const payload = { reason: "Archived from campaign settings", expectedUpdatedAt: targetCampaign.updatedAt };
-    const campaign = await runSharedMutation(() => apiPost<Campaign>(`/api/v1/campaigns/${targetCampaign.id}/archive`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:archive:${targetCampaign.id}`, targetCampaign.updatedAt, payload) }), targetCampaign.id, sceneId);
-    setStatus(`${campaign.name} archived`);
-    await refresh(campaign.id, sceneId);
-  }
-
-  async function restoreSelectedCampaign() {
-    if (!selectedCampaign) return;
-    const targetCampaign = latestCampaign(selectedCampaign);
-    const payload = { reason: "Restored from campaign settings", expectedUpdatedAt: targetCampaign.updatedAt };
-    const campaign = await runSharedMutation(() => apiPost<Campaign>(`/api/v1/campaigns/${targetCampaign.id}/restore`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`campaign:restore:${targetCampaign.id}`, targetCampaign.updatedAt, payload) }), targetCampaign.id, sceneId);
-    setStatus(`${campaign.name} restored`);
-    await refresh(campaign.id, sceneId);
+  async function changeCampaignArchive(action: "archive" | "restore") {
+    const targetCampaign = currentEditorCampaign();
+    if (!targetCampaign || Boolean(targetCampaign.archivedAt) !== (action === "restore")) return;
+    const reason = action === "archive" ? "Archived from campaign settings" : "Restored from campaign settings";
+    const payload = { reason, expectedUpdatedAt: targetCampaign.updatedAt };
+    const campaign = await runSharedMutation(() => apiPost<Campaign>(`/api/v1/campaigns/${targetCampaign.id}/${action}`, payload, {
+      idempotencyKey: sharedMutationIdempotencyKey(`campaign:${action}:${targetCampaign.id}`, targetCampaign.updatedAt, payload)
+    }), targetCampaign.id, sceneId);
+    if (currentEditorCampaign()?.id !== campaign.id) return;
+    setStatus(`${campaign.name} ${action === "archive" ? "archived" : "restored"}`);
+    await refresh(campaign.id, realtimeSelectionRef.current.sceneId, { syncStatus: false });
   }
 
   // The write is complete. A failed or superseded read must never retry it.
@@ -262,6 +253,9 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
       <DemoCopyCard snapshotRef={snapshotRef} snapshot={snapshot} blobs={demoAssets} dirty={!!pending} />
     </>;
 
+    const reportEditorError = (failure: unknown) => {
+      if (currentEditorCampaign()) reportError(failure);
+    };
     const campaignDeleteImpact = {
       scenes: snapshot.scenes.length,
       assets: snapshot.assets.length,
@@ -278,7 +272,7 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
           className="account-box campaign-settings"
           onSubmit={(event) => {
             event.preventDefault();
-            saveCampaignSettings().catch(reportError);
+            return saveCampaignSettings().catch(reportEditorError);
           }}
         >
           <div className="section-title">Campaign Settings</div>
@@ -291,7 +285,7 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
           <p className="account-summary">
             Campaign status: {selectedCampaign.archivedAt ? `Archived ${formatDateTime(selectedCampaign.archivedAt)}` : "Active"}
           </p>
-          <button className="ghost-button wide" type="button" onClick={() => (selectedCampaign.archivedAt ? restoreSelectedCampaign() : archiveSelectedCampaign()).catch(reportError)}>
+          <button className="ghost-button wide" type="button" disabled={!editable} onClick={() => changeCampaignArchive(selectedCampaign.archivedAt ? "restore" : "archive").catch(reportEditorError)}>
             <Boxes size={16} /> {selectedCampaign.archivedAt ? "Restore Campaign" : "Archive Campaign"}
           </button>
           {hasPermission("campaign.delete") && (
