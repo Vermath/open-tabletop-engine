@@ -2,7 +2,7 @@ import { browserUuid } from "./browser-uuid.js";
 import type { Campaign, JournalEntry, Scene } from "@open-tabletop/core";
 import { Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { apiGet, apiPost, loadOrganizationInvites, type InviteCreateInfo, type Snapshot } from "./api.js";
+import { apiGet, apiPost, loadCampaignInvites, type InviteCreateInfo, type Snapshot } from "./api.js";
 import type { InspectorTab } from "./workspace-navigation.js";
 import { campaignPermissionTemplates } from "./admin-data.js";
 import { campaignSetupDraftStorageKey, defaultCampaignSetupDraft, openCampaignSetupDraft, setupStorageConflict, setupStorageUnavailable, type CampaignSetupDraftInput, type CampaignSetupDraftScope, type CampaignSetupIdempotencyKeys, type CampaignSetupProgress } from "./campaign-setup-state.js";
@@ -33,7 +33,7 @@ interface CampaignSetupOptions {
 /** One resumable setup per browser, organization, user and originating campaign. */
 export function useCampaignSetup(options: CampaignSetupOptions) {
   const {
-    campaignId, currentUserId, activeOrganizationId, snapshotReady, snapshot, setSnapshot,
+    campaignId, currentUserId, activeOrganizationId, snapshotReady, snapshot,
     setStatus, refresh, invalidateInFlightRefreshes, selectWorkspaceContext, resetWorkspaceNavigation,
     setManageCategory, setWorkspaceMode, showSetupInvite, focusWorkspace, selectStarterScene
   } = options;
@@ -321,11 +321,11 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
         progress.inviteRole = inviteRoleDraft;
         persistCampaignSetupDraft(progress);
         if (progress.inviteRequestStarted) {
-          const invites = await loadOrganizationInvites();
+          // A campaign creator can check this table's receipts without workspace admin access.
+          const invites = await loadCampaignInvites(campaign.id, controller.signal);
           if (!setupRequestIsCurrent()) return;
-          setSnapshot((current) => ({ ...current, organizationInvites: invites }));
           progress.inviteCreatedWithoutLink = invites.some((invite) => (
-            invite.campaign.id === campaign.id
+            invite.campaignId === campaign.id
             && invite.status === "pending"
             && (invite.email ?? "") === inviteEmailDraft.trim().toLowerCase()
             && invite.role === inviteRoleDraft

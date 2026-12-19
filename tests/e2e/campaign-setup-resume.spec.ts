@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { expectEmberTable } from "./table-seats.js";
+import { expectCurrentCampaign, expectEmberTable, prepareTableSeat, tableApi, tableRoute, temporaryCampaign } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 
 async function openDetails(details: Locator) {
@@ -257,4 +257,89 @@ test("a new GM can replay a lost Ember Vault creation response and open the play
   await page.emulateMedia({ forcedColors: "active" });
   await expect(order.locator(".combatant-hp").first()).toHaveCSS("outline-style", "solid");
   if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("initiative-contrast-phone.png") });
+});
+
+test("a campaign GM without workspace admin access recovers a lost starter invite and replaces it", async ({ page: host, browser }) => {
+  test.setTimeout(90_000);
+  const suffix = crypto.randomUUID().slice(0, 8);
+  const source = await temporaryCampaign(host, "GM seat " + suffix, "dnd-5e-srd");
+  const page = await browser.newPage();
+  const headers = () => ({ "idempotency-key": crypto.randomUUID() });
+  const name = "GM setup " + suffix;
+  const email = "invite-" + suffix + "@example.test";
+  let campaignUrl = "";
+  try {
+    await prepareTableSeat(page, "player");
+    const seat = await host.request.post(source.url + "/invites", {
+      data: { email: "player@example.test", role: "gm" }, headers: headers(),
+    });
+    await expect(seat).toBeOK();
+    const { token, invite } = await seat.json();
+    const joined = await page.request.post(tableApi + "/invites/accept", {
+      data: { token, expectedUpdatedAt: invite.updatedAt }, headers: headers(),
+    });
+    await expect(joined).toBeOK();
+    expect(await joined.json()).toMatchObject({ membership: { role: "gm" }, serverAdmin: false });
+    const workspaceReads: string[] = [];
+    const workspaceInvites = tableRoute(tableApi + "/organization/invites");
+    page.on("request", request => {
+      if (workspaceInvites(request.url())) workspaceReads.push(request.method());
+    });
+    await page.goto(source.live);
+    await expectCurrentCampaign(page, "GM seat " + suffix);
+    const panel = await openCampaignDraft(page);
+    const setup = panel.locator("form.campaign-setup-steps");
+    await setup.getByLabel("Campaign name", { exact: true }).fill(name);
+    await setup.getByRole("button", { name: "Next: Scene & map" }).click();
+    await setup.getByRole("button", { name: "Next: Invitation" }).click();
+    await setup.getByLabel("Create starter invite").check();
+    await setup.getByLabel("Setup invite email").fill(email);
+    await setup.getByRole("button", { name: "Next: Review" }).click();
+
+    // The host saved the invitation. Only its one-time link failed to reach the GM.
+    let attempts = 0;
+    await page.route("**/api/v1/campaigns/*/invites", async route => {
+      if (route.request().method() !== "POST" || ++attempts !== 1) return route.continue();
+      const saved = await route.fetch();
+      await expect(saved).toBeOK();
+      await route.fulfill({ status: 503, json: { error: "Lost invite response" } });
+    });
+    const campaigns = tableRoute(tableApi + "/campaigns");
+    const created = page.waitForResponse(response => campaigns(response.url()) && response.request().method() === "POST");
+    await setup.getByRole("button", { name: "Create Campaign Setup" }).click();
+    campaignUrl = tableApi + "/campaigns/" + (await (await created).json()).id;
+    await setup.getByRole("button", { name: "Retry Campaign Setup" }).click();
+    await expectCurrentCampaign(page, name);
+    const roster = panel.getByRole("region", { name: "Campaign invite roster" });
+    await expect(roster).toContainText(email);
+    await expect(roster).toContainText("pending");
+    const link = panel.getByRole("textbox", { name: "Invite link" });
+    await expect(link).toHaveCount(0);
+    expect(attempts).toBe(1);
+    await roster.getByRole("button", { name: "Revoke invite" }).click();
+    await expect(roster).toContainText("revoked");
+    await panel.getByRole("textbox", { name: "Invite email", exact: true }).fill(email);
+    await panel.getByRole("button", { name: "Invite", exact: true }).click();
+    await expect(link).toHaveValue(/\/join\?invite=oti_/);
+    await expect(roster).toContainText("pending");
+    expect(attempts).toBe(2);
+    expect(workspaceReads).toEqual([]);
+    const listed = await page.request.get(campaignUrl + "/invites");
+    await expect(listed).toBeOK();
+    expect(await listed.json()).toMatchObject([{ email, status: "revoked" }, { email, status: "pending" }]);
+    expect(await listed.text()).not.toMatch(/"token(Hash)?"|oti_/);
+  } finally {
+    try {
+      if (campaignUrl) {
+        const current = await page.request.get(campaignUrl);
+        await expect(current).toBeOK();
+        await expect(await page.request.delete(campaignUrl, {
+          headers: headers(), params: { expectedUpdatedAt: (await current.json()).updatedAt },
+        })).toBeOK();
+      }
+    } finally {
+      await page.close();
+      await source.remove();
+    }
+  }
 });

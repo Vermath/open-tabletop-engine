@@ -1,7 +1,7 @@
 import type { Campaign, PermissionName, UserRole } from "@open-tabletop/core";
 import { Copy, UserPlus } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { ApiError, apiPost, loadOrganizationInvites, revokeInvite, transferCampaignOwnership, type InviteCreateInfo, type Snapshot } from "./api.js";
+import { ApiError, apiPost, loadOrganizationInvites, revokeInvite, transferCampaignOwnership, type CampaignInviteInfo, type InviteCreateInfo, type Snapshot } from "./api.js";
 import type { CampaignOwnershipTransferInput } from "./campaign-ownership-transfer.js";
 import { reconcileInviteCreation } from "./campaign-people-state.js";
 import { DeferredPanel, LazyCampaignMembersPanel, LazyCampaignOwnershipTransfer, LazyOrganizationInviteRoster } from "./deferred-panels.js";
@@ -17,7 +17,7 @@ interface CampaignPeopleOptions extends SnapshotUpdates {
   canManageActiveOrganization: boolean;
   manageCategory: ManageCategoryId;
   workspaceMode: WorkspaceMode;
-  snapshot: Pick<Snapshot, "members" | "organizationInvites">;
+  snapshot: Pick<Snapshot, "members" | "organizationInvites" | "session">;
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
   requests: Pick<WorkspaceRequests,
     "beginAppendMutation" | "completeAppendMutation" | "runWorkspaceBoundAction" |
@@ -47,6 +47,8 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
   const [inviteRole, setInviteRole] = useState<UserRole>("player");
   const [inviteToken, setInviteToken] = useState("");
   const [inviteAcceptUrl, setInviteAcceptUrl] = useState("");
+  const organizationRoster = canManageActiveOrganization || snapshot.session?.serverAdmin === true;
+  const [campaignRosterVersion, setCampaignRosterVersion] = useState(0);
 
   useEffect(() => {
     if (!focusInviteLinkAfterSetupRef.current || workspaceMode !== "manage" || manageCategory !== "people" || !inviteAcceptUrl) return;
@@ -87,12 +89,16 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
     const attempt = beginAppendMutation(scope, { path, payload });
     const result = await apiPost<InviteCreateInfo>(path, payload, { idempotencyKey: attempt.idempotencyKey });
     completeAppendMutation(scope, attempt);
+    if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
     setInviteToken(result.token);
     setInviteAcceptUrl(absoluteInviteUrl(result.acceptUrl));
-    const invites = await loadOrganizationInvites().catch(() => snapshotRef.current.organizationInvites);
-    const nextSnapshot = reconcileInviteCreation(snapshotRef.current, campaignId, result, invites);
-    snapshotRef.current = nextSnapshot;
-    setSnapshot(nextSnapshot);
+    if (organizationRoster) {
+      const invites = await loadOrganizationInvites().catch(() => snapshotRef.current.organizationInvites);
+      if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+      const nextSnapshot = reconcileInviteCreation(snapshotRef.current, campaignId, result, invites);
+      snapshotRef.current = nextSnapshot;
+      setSnapshot(nextSnapshot);
+    } else setCampaignRosterVersion(version => version + 1);
     setStatus("Invite link ready to copy");
   }
 
@@ -125,14 +131,21 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
     setStatus("Invite link copied");
   }
 
-  async function revokeOrganizationInvite(inviteId: string) {
-    const currentInvite = snapshotRef.current.organizationInvites.find((item) => item.id === inviteId);
-    if (!currentInvite) throw new Error("Reload invites before revoking this link.");
+  async function revokeListedInvite(row: CampaignInviteInfo) {
+    const inviteId = row.id;
+    const currentInvite = organizationRoster
+      ? snapshotRef.current.organizationInvites.find((item) => item.id === inviteId)
+      : row.campaignId === campaignId ? row : undefined;
+    if (!currentInvite || currentInvite.updatedAt !== row.updatedAt) throw new Error("Reload invites before revoking this link.");
     const invite = await revokeInvite(inviteId, currentInvite.updatedAt, {
       idempotencyKey: sharedMutationIdempotencyKey(`campaign-invite:revoke:${inviteId}`, currentInvite.updatedAt, {})
     });
-    const invites = await loadOrganizationInvites().catch(() => snapshot.organizationInvites.map((item) => item.id === invite.id ? { ...item, ...invite } : item));
-    setSnapshot((current) => ({ ...current, organizationInvites: invites }));
+    if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+    if (organizationRoster) {
+      const invites = await loadOrganizationInvites().catch(() => snapshotRef.current.organizationInvites.map((item) => item.id === invite.id ? { ...item, ...invite } : item));
+      if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+      setSnapshot((current) => ({ ...current, organizationInvites: invites }));
+    } else setCampaignRosterVersion(version => version + 1);
     clearInviteLink();
     setStatus("Invite revoked");
   }
@@ -181,7 +194,10 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
             )}
             {inviteToken && <input aria-label="Invite token" readOnly value={inviteToken} onFocus={(event) => event.currentTarget.select()} />}
             <DeferredPanel label="invitation list">
-              <LazyOrganizationInviteRoster invites={snapshot.organizationInvites} onRevoke={(invite) => { void revokeOrganizationInvite(invite.id).catch(reportError); }} />
+              <LazyOrganizationInviteRoster key={JSON.stringify([currentUserId, campaignId, organizationRoster, campaignRosterVersion])}
+                campaign={organizationRoster ? undefined : selectedCampaign}
+                invites={organizationRoster ? snapshot.organizationInvites : []}
+                onRevoke={(invite) => { void revokeListedInvite(invite).catch(reportError); }} />
             </DeferredPanel>
           </form>
         )}

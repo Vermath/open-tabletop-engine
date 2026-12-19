@@ -737,6 +737,10 @@ export async function loadOrganizationInvites(): Promise<OrganizationInviteInfo[
   return apiGet<OrganizationInviteInfo[]>("/api/v1/organization/invites");
 }
 
+export function loadCampaignInvites(campaignId: string, signal: AbortSignal): Promise<CampaignInviteInfo[]> {
+  return apiGet<CampaignInviteInfo[]>("/api/v1/campaigns/" + encodeURIComponent(campaignId) + "/invites", { signal });
+}
+
 export async function revokeInvite(inviteId: string, expectedUpdatedAt: string, options: ApiRequestOptions & { idempotencyKey: string }): Promise<CampaignInviteInfo> {
   return apiPost<CampaignInviteInfo>(`/api/v1/invites/${inviteId}/revoke`, { expectedUpdatedAt }, options);
 }
