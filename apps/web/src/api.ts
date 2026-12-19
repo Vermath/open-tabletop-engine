@@ -3694,7 +3694,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string, onCamp
   const sameOrigin = !baseUrl || baseUrl === globalThis.location?.origin;
   const direct = tableMount || (sameOrigin && bundled.mediaDelivery === "session");
   const [displayAssets, displayAudioTracks] = await mediaForSnapshot(campaignSnapshot.assets, audioTracks, direct ? undefined :
-    (id) => apiPost<{ url: string }>(`/api/v1/assets/${encodeURIComponent(id)}/delivery-url`, { expiresInSeconds: 300, disposition: "inline" }));
+    (id, signal) => apiPost<{ url: string }>(`/api/v1/assets/${encodeURIComponent(id)}/delivery-url`, { expiresInSeconds: 300, disposition: "inline" }, { signal }));
   return {
     session,
     workspaceDefaults,
