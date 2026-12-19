@@ -183,6 +183,8 @@ test("a weighted ticket stays in chat while its linked clue follows the journal 
   test.setTimeout(90_000);
   const marker = randomUUID().slice(0, 8);
   const name = "Night watch " + marker;
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
   const title = "The missing captain " + marker;
   const body = "Meet me beneath the clock. " + marker;
   const panel = page.locator("details.rollable-tables");
@@ -220,16 +222,35 @@ test("a weighted ticket stays in chat while its linked clue follows the journal 
     await panel.getByRole("searchbox", { name: "Find a record for result 1" }).fill(title);
     await panel.getByRole("combobox", { name: "Record for result 1" }).selectOption({ label: "Journal · " + title });
     await expect(button("Change link for result 1")).toBeVisible();
+    // The table edit starts a full read. Let the draw reach both seats while
+    // the GM's copy of that earlier read is still in transit.
+    let captured = false;
+    const snapshot = (url: URL) => url.pathname === "/api/v1/campaigns/camp_demo/snapshot";
+    await page.route(snapshot, async route => {
+      const response = await route.fetch();
+      await expect(response).toBeOK();
+      const data = await response.json() as { rollableTables: { name: string }[] };
+      if (!captured && data.rollableTables.some(table => table.name === name)) {
+        captured = true;
+        await delayed;
+      }
+      await route.fulfill({ response });
+    });
     await button("Save table").click();
     const select = panel.getByRole("combobox", { name: "Campaign table" });
     await select.selectOption({ label: name + " · rumor" });
     tableId = await select.inputValue();
+    await expect.poll(() => captured).toBe(true);
     await button("Draw to chat").click();
     for (const seat of [page, player]) {
       await result(seat).getByText("Draw details", { exact: true }).click();
       await expect(result(seat).locator("strong")).toHaveText(/^d20 → ([1-9]|1[0-9]|20)$/);
     }
     const ticket = await result(page).locator("strong").innerText();
+    await expect(button("Draw to chat")).toBeEnabled();
+    const returned = page.waitForResponse(response => snapshot(new URL(response.url())));
+    release();
+    await (await returned).finished();
     await expect(result(player).locator("strong")).toHaveText(ticket);
     await expect(result(player).locator(".table-draw-record")).toHaveCount(0);
     await clue(page).click();
@@ -253,6 +274,7 @@ test("a weighted ticket stays in chat while its linked clue follows the journal 
       await expect(result(seat).locator("strong")).toHaveText(ticket);
     }
   } finally {
+    release();
     await peer.close();
     if (tableId) {
       const collection = campaign + "/rollable-tables";
