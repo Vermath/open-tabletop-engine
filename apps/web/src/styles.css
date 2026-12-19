@@ -12863,6 +12863,12 @@ a:focus-visible {
     max-height: min(28vh, max(60px, 100% - 136px));
   }
   .claim-at-table button { min-height: 44px; }
+  /* Leave Find token on the left and let expanded Layers use the same space. */
+  .claim-at-table:has([aria-expanded="false"]) {
+    inset-inline: auto 8px;
+    max-width: calc(100% - 72px);
+  }
+  .table-area:has(> .map-layer-dock:not([data-collapsed])) > .claim-at-table { display: none; }
 }
 
 .live-session-banner {

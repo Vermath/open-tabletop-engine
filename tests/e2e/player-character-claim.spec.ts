@@ -75,6 +75,35 @@ test("an invited player claims a GM-prepared character, reconnects to its token 
     await toggle.press("Space");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(choice).toBeVisible();
+
+    const desktop = player.viewportSize()!;
+    const setTextSize = async (size: "largest" | "system") => {
+      await player.getByRole("button", { name: "Account", exact: true }).press("Enter");
+      await player.getByRole("combobox", { name: "Text size", exact: true }).selectOption(size);
+      await player.getByRole("region", { name: "Manage workspace panel" })
+        .getByRole("button", { name: "Close", exact: true }).press("Enter");
+    };
+    await player.setViewportSize({ width: 320, height: 740 });
+    await setTextSize("largest");
+    await expect(player.locator("html")).toHaveAttribute("data-text-size", "largest");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const finder = player.getByRole("button", { name: "Find token", exact: true });
+    await expect.poll(async () => {
+      const [button, panel] = await Promise.all([finder.boundingBox(), offers.boundingBox()]);
+      return !!button && !!panel && button.x + button.width <= panel.x;
+    }).toBe(true);
+    await finder.click({ trial: true });
+    await player.getByRole("button", { name: "Expand layer panel" }).click();
+    await expect(offers).toBeHidden();
+    await player.getByRole("button", { name: "Zoom battle map out" }).click({ trial: true });
+    await player.getByRole("button", { name: "Collapse layer panel" }).click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect(choice).toBeVisible();
+    await setTextSize("system");
+    await player.setViewportSize(desktop);
+
     // Both identities are public. Even the offered character is private until the claim succeeds.
     const party = player.getByRole("region", { name: "Party", exact: true });
     const inspector = player.locator("#workspace-inspector");
