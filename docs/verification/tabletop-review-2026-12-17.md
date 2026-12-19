@@ -123,6 +123,15 @@ pnpm exec playwright test --workers=1 tests/e2e/personal-notebook.spec.ts \
   tests/e2e/two-floor-encounter.spec.ts tests/e2e/session-replay.spec.ts
 ```
 
+To check whether browser tests depend on a previous test's campaign data, run the main Chromium suite in both file orders. Use a fresh server for each run. The reverse command verifies the order in which tests start as well as their results. A worker-specific setting, even one matching the default, can silently move a file.
+
+```sh
+pnpm exec playwright test --workers=1
+pnpm e2e:reverse
+```
+
+`pnpm e2e:reverse --list` compares discovery in both directions without starting a browser. Use `*.spec.ts` for Playwright tests. The adjacent `*.test.ts` files use Node's test runner. Run them with `pnpm test:e2e-support` or as part of `pnpm check`.
+
 To check shared state after a restart, including two authors racing to edit a character, run the persistence tests with the API’s temporary stores.
 
 ```sh

@@ -7,12 +7,17 @@ const apiBaseUrl = `http://127.0.0.1:${apiPort}`;
 const webBaseUrl = `http://127.0.0.1:${webPort}`;
 const reuseExistingServer = process.env.OTTE_E2E_REUSE_SERVER === "true";
 
+const reverseBatch = process.env.OTTE_E2E_REVERSE_BATCH;
+const reporter = process.env.CI ? "github" : "list";
+
 export function tabletopTests(builtWeb = false) {
   // Exercise the standard journeys against the static runtime as well as Vite.
   // Build the web app first. The normal server proxies the disposable API.
   const useBuiltClient = builtWeb || process.env.OTTE_TEST_BUILT_WEB === "true";
   return defineConfig({
     testDir: builtWeb ? "./tests/web-build" : "./tests/e2e",
+    // The adjacent *.test.ts files run under node:test via pnpm test:e2e-support.
+    testMatch: "**/*.spec.ts",
     testIgnore: [
       "**/bootstrap.spec.ts",
       "**/canonical-public-journey.spec.ts",
@@ -25,7 +30,7 @@ export function tabletopTests(builtWeb = false) {
     expect: {
       timeout: 5_000,
     },
-    reporter: process.env.CI ? "github" : "list",
+    reporter: reverseBatch ? [[reporter], ["./tests/e2e/verify-test-order.ts"]] : reporter,
     use: {
       baseURL: webBaseUrl,
       extraHTTPHeaders: { Origin: webBaseUrl },
@@ -68,7 +73,6 @@ export function tabletopTests(builtWeb = false) {
 
 // Only the reverse runner selects its private, numbered imports. They do not
 // match Playwright's normal spec patterns, even during another concurrent run.
-const reverseBatch = process.env.OTTE_E2E_REVERSE_BATCH;
 export default reverseBatch
   ? { ...tabletopTests(), testMatch: `**/output/${reverseBatch}/*.ordered.mjs` }
   : tabletopTests();
