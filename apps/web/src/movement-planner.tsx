@@ -311,12 +311,12 @@ function Plan({ board, scene, draft, draftWarning, members, mode, setMode, eligi
         disabled={busy} onClick={() => { edit({ dash: !dash }); setError(""); }}><Zap size={14} /> Dash</button>
       <button type="button" className="ghost-button small" aria-label="Add waypoint" title="Add waypoint (Space or Shift-click)"
         disabled={busy || !active || via.length >= MAX_MOVEMENT_STOPS} onClick={() => selected && choose(selected, true)}>
-        <MapPinPlus size={15} /> Waypoint{via.length ? " · " + via.length : ""}
+        <MapPinPlus size={15} /> Waypoint {via.length}/{MAX_MOVEMENT_STOPS}
       </button>
-      {via.length > 0 && <button className="icon-button small" aria-label="Remove last waypoint" title="Remove last waypoint" type="button" disabled={busy}
+      <button className="icon-button small" aria-label="Remove last waypoint" title="Remove last waypoint" type="button" disabled={busy || !via.length}
         onClick={() => { edit({ via: via.slice(0, -1), selected: undefined }); setError(""); setReviewed(""); }}>
         <Undo2 size={15} />
-      </button>}
+      </button>
       {!group && <AddFollower eligible={eligible} order={order} setOrder={setOrder} busy={busy} />}
       {canAvoid && <button type="button" className="ghost-button small" aria-pressed={avoidReactions}
         title="Find a route without stepping out of visible opponents’ reach. Each piece must stay within budget."
@@ -326,8 +326,8 @@ function Plan({ board, scene, draft, draftWarning, members, mode, setMode, eligi
           {busy ? "Moving…" : group ? "Confirm group move" : "Confirm move"} <ArrowRight size={16} />
         </button>}
     </div>
-    {error || warning ? <p role="alert">{error || warning}</p> :
-      <p>{group ? "Range and waypoints follow the leader. Each piece has its own budget. Tap a name to lead." :
+    {error || warning ? <p className="movement-summary" role="alert">{error || warning}</p> :
+      <p className="movement-summary">{group ? "Range and waypoints follow the leader. Each piece has its own budget. Tap a name to lead." :
         active ? active.distance + " " + unit + " travel" + (active.difficultDistance ? " + " + active.difficultDistance + " " + unit + " difficult terrain" : "") :
         touch ? "Tap a destination or use the arrows. Confirm when ready." : "Pick a destination or use arrows. Shift-click adds a waypoint."}
         {avoidReactions && " Avoiding exits from visible opponents’ reach."}
