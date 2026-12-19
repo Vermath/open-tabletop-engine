@@ -1,5 +1,7 @@
-import { expect, test } from "@playwright/test";
-import { expectEmberTable, tableSeat, watchForSentText } from "./table-seats.js";
+import { expect, test, type Locator } from "@playwright/test";
+import { createBlessedFighter, expectWholeRollLabels } from "./blessed-fighter.js";
+import { temporaryChat } from "./chat-fixture.js";
+import { expectCurrentCampaign, expectEmberTable, tableSeat, watchForSentText } from "./table-seats.js";
 
 test("waiting for the character sheet keeps lower controls below the ability rows", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -18,14 +20,13 @@ test("waiting for the character sheet keeps lower controls below the ability row
     await expect(check).toHaveCount(0);
     const exportControl = stats.getByText("Export character", { exact: true });
     await expect(exportControl).toBeVisible();
-    const position = () => exportControl.evaluate((row) => row.getBoundingClientRect().top
-      - row.closest("section")!.getBoundingClientRect().top);
-    const before = await position();
+
+    const before = await exportPosition(exportControl);
     release();
     await expect(check).toBeEnabled();
-    const after = await position();
+    const after = await exportPosition(exportControl);
     // A delayed answer must not replace an on-screen export with a roll.
-    expect(Math.abs(after - before), JSON.stringify({ before, after })).toBeLessThan(44);
+    expectStableExport(before, after);
     await expect(stats.getByText("Loading core statistics...")).toHaveCount(0);
   } finally {
     release();
@@ -111,4 +112,86 @@ test("sheet keyboard navigation, compendium paging and item costs work at phone 
   await expect(search).toHaveValue("Arrows");
   await catalog.press("ArrowRight");
   await expect(stats).toBeFocused();
+});
+
+function exportPosition(control: Locator) {
+  return control.evaluate((row) => row.getBoundingClientRect().top
+    - row.closest("section")!.getBoundingClientRect().top);
+}
+
+function expectStableExport(before: number, after: number) {
+  expect(Math.abs(after - before), JSON.stringify({ before, after })).toBeLessThan(44);
+}
+
+test("Blessed saves keep Export character steady and formulas readable at both phone text sizes", async ({ page: gm, browser }) => {
+  test.setTimeout(90_000);
+  const name = "Blessed saves " + crypto.randomUUID().slice(0, 8);
+  const campaign = await temporaryChat(gm, name);
+  const player = await browser.newPage();
+  try {
+    await campaign.invitePlayer(player);
+    const actor = await createBlessedFighter(gm, campaign.url);
+    const sheet = "**/systems/dnd-5e-srd/actors/" + actor.id + "/sheet";
+    const stats = player.getByRole("region", { name: "Actor stats sheet" });
+    const loading = stats.getByText("Loading core statistics...");
+    const check = stats.getByRole("button", { name: /^Roll Strength check/ });
+    const control = stats.getByText("Export character", { exact: true });
+    const formulas = stats.locator(".ability-roll-actions button strong");
+    for (const size of ["system", "largest"]) {
+      await player.setViewportSize({ width: 390, height: 844 });
+      if (size === "largest") {
+        await player.getByRole("button", { name: "Split view with Sheet" }).click();
+        await player.getByRole("button", { name: "Account", exact: true }).press("Enter");
+        await player.getByRole("combobox", { name: "Text size", exact: true }).selectOption("largest");
+        await expect(player.locator("html")).toHaveAttribute("data-text-size", "largest");
+        await player.getByRole("region", { name: "Manage workspace panel" })
+          .getByRole("button", { name: "Close", exact: true }).press("Enter");
+        // Reopening the same campaign fragment alone can leave the loaded sheet in memory.
+        await player.goto("about:blank");
+      }
+      // One delayed response per size. Measure the same layout at both widths
+      // before allowing the server's full saving throw formulas to render.
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => { release = resolve; });
+      await player.route(sheet, async (route) => { await pending; await route.continue(); });
+      try {
+        await player.goto(campaign.live);
+        await expectCurrentCampaign(player, name);
+        expect(await player.locator("html").getAttribute("data-text-size") ?? "system").toBe(size);
+        await player.getByRole("button", { name: "Sheet · full screen" }).click();
+        await expect(loading).toBeVisible();
+        await expect(check).toHaveCount(0);
+        await expect(control).toBeVisible();
+        await player.evaluate(async () => { await document.fonts.ready; });
+        const before = new Map<number, number>();
+        for (const width of [390, 320]) {
+          await player.setViewportSize({ width, height: 844 });
+          before.set(width, await exportPosition(control));
+        }
+        release();
+        await expect(check).toBeEnabled();
+        await expect(loading).toHaveCount(0);
+        await expect(formulas).toHaveCount(12);
+        await expect(formulas.filter({ hasText: /^1d20(?:[+-]\d+)?\+1d4$/ })).toHaveCount(6);
+        for (const width of [320, 390]) {
+          await player.setViewportSize({ width, height: 844 });
+          await test.step(size + " text at " + width + "px", async () => {
+            expectStableExport(before.get(width)!, await exportPosition(control));
+            await expectWholeRollLabels(player);
+            // The list scrolls vertically. Each formula must fit horizontally.
+            expect(await formulas.evaluateAll(rows => rows.flatMap(row => {
+              const box = row.getBoundingClientRect();
+              return box.width && box.height && box.left >= -1 && box.right <= innerWidth + 1 ? [] : [row.textContent];
+            }))).toEqual([]);
+          });
+        }
+      } finally {
+        release();
+        await player.unroute(sheet);
+      }
+    }
+  } finally {
+    await player.close();
+    await campaign.remove();
+  }
 });
