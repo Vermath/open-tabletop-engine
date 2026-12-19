@@ -21,6 +21,8 @@ If someone removes the original message or a recipient loses access, chat keeps 
 
 In **Live Table → Chat**, choose the lock beside the message box, **Whisper recipients**. Check one or more members, then choose **Use recipients**. Review the names at the message box before sending. People with the same display name have their account IDs beside their names. The sender, selected recipients and **chat moderators** can read the message, its recipient list and any linked inline roll.
 
+The host saves sent whispers in campaign chat. For a reminder that stays in your browser, use [Journal → My notes](device-storage.md).
+
 Search **Chat log** by a recipient’s current display name. Matching names are highlighted in the whispers you can read. Search only uses messages already loaded on this device. Export still downloads your authorized history regardless of search filters.
 
 - Your selection stays active for the next message in this tab. Use ordinary text, `/me`, `/ooc` or `[[1d20]]` with **Roll and send**. A character chosen through **Speak as** still applies to one message. For a one-off whisper from public chat, use `/w "Name" message`.
