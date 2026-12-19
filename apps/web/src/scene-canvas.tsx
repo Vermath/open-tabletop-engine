@@ -695,10 +695,10 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     return boardRef.current?.querySelector<HTMLElement>(`[data-token-id="${CSS.escape(tokenId)}"]`) ?? null;
   }
 
-  function openTokenMenu(tokenId: string, position: ViewportPoint) {
-    if (props.actionPick || props.readOnly || calibrationActive) return;
+  function openTokenMenu(tokenId: string, position: ViewportPoint, opener = tokenButton(tokenId)) {
+    if (props.actionPick || props.readOnly || props.visionPreviewLabel || calibrationActive) return;
     tokenPointer.clear();
-    tokenMenuOpenerRef.current = tokenButton(tokenId);
+    tokenMenuOpenerRef.current = opener;
     setTokenMenu({ tokenId, x: position.x, y: position.y });
   }
 
@@ -1201,6 +1201,20 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   function handleBoardKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const gestureKind = activeKeyboardGestureKind();
+    // Some browsers never emit contextmenu for these keys. Prefer the focused
+    // piece, using the current selection only when the board itself has focus.
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      const opener = event.target;
+      if (!(opener instanceof HTMLElement)) return;
+      const tokenId = opener === event.currentTarget ? selectedViewportToken?.id : opener.dataset.tokenId;
+      if (!tokenId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat || gestureKind || tokenMotion || secondaryPanRef.current) return;
+      const rect = tokenButton(tokenId)?.getBoundingClientRect();
+      if (rect) openTokenMenu(tokenId, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, opener);
+      return;
+    }
     const delta = boardArrowDelta(event.key, props.scene, event.shiftKey);
     if (gestureKind === "ruler" && ruler.current) {
       if (ruler.current.key(event.key, delta, event.shiftKey)) {
@@ -1305,8 +1319,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       event.preventDefault();
       event.stopPropagation();
       // A mouse right-click opens the menu on release, so a right-drag can pan instead.
-      // Keyboard (Shift+F10, Menu key) and touch long-press open it here.
-      if (event.nativeEvent.button === 2) return;
+      // Keep native context-menu requests and long-press, but ignore an echo
+      // of the shortcut so it cannot steal focus back from the open menu.
+      if (event.nativeEvent.button === 2 || tokenMenu?.tokenId === tokenId) return;
       const rect = event.currentTarget.getBoundingClientRect();
       openTokenMenu(tokenId, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
     },
