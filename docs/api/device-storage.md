@@ -1,6 +1,6 @@
 # What stays on this device
 
-Open **Journal → My notes** to write privately. Your notes and unfinished edits save as you type. Adding a task, changing a pin or checking a box also updates the copy in this browser. You can close the panel or reload without pressing a save button.
+Open **Journal → My notes** to write privately. By default, your notes and unfinished edits save as you type. Adding a task, changing a pin or checking a box also updates the copy in this browser. If **Files** says **This session** or you see a save warning, [back up your writing](#back-up-or-clear-your-work) before reloading.
 
 To share something, create a journal entry, handout or message and choose its audience. The host checks that audience before saving and sending it. A GM opening the campaign on another computer can see shared records they have access to. They cannot fetch a player's notebook.
 
@@ -11,8 +11,11 @@ The [desktop app](../deployment/desktop-hosting.md) and [`pnpm table`](../deploy
 A new desktop share, membership or role opens a separate notebook, even if the campaign and account look the same. A desktop share can expire. Signing back in on a different link cannot reopen the earlier notebook.
 
 1. While you can still use the old notebook, choose **My notes → Files → Save backup**. Finish your draft first or choose **Save draft file** separately. If only a draft exists, only the draft download is available.
-2. Open **My notes → Files → Review backup** at the new table. Check the list and choose **Add reviewed notes** to import all listed entries, or **Cancel** to leave the notebook unchanged. The file contains readable text and omits record links. Keep it private.
-3. To resume an unfinished draft, paste the downloaded text into the editor. Reconnect any links by hand.
+2. Open **My notes → Files → Review backup** at the new table. Check the list and the **skipped** count before closing the review. By default, the app skips entries that match one already in your notebook or earlier in the file. It compares the type (note or task) and exact text after trimming whitespace at both ends. Dates, pins and completion status can differ.
+3. To keep intentional repeats, select **Include repeated entries**. This puts every entry in the file on the list, even those already in your notebook. Choose **Add reviewed notes** to add fresh copies of the listed entries or **Cancel** to leave the notebook unchanged.
+4. Check the imported entries and keep the original backup private. To resume a downloaded draft, paste the text into an empty editor. Reconnect links by hand.
+
+The backup preserves creation and edit dates, task status and pins. It omits entry IDs and record links. Importing leaves your existing entries and draft untouched. The backup and the resulting notebook must each fit within 200 entries and 512 KiB. Your draft counts toward the notebook’s size.
 
 If the host has already stopped sharing, **keep the original tab open**. Try **Journal → My notes → Files** there before reloading. Once your seat has journal access, the table loads the editor code in the background. If it finished loading before the disconnect, you can open it for the first time, keep writing and download both files. This does not read your notes, open an offline shortcut or save a copy on the host. A closed link cannot reopen the app.
 
@@ -72,20 +75,24 @@ In **Prep → Compendium**, the builders keep new entries separate from changes 
 
 1. On your own browser profile, open **My notes → Files** and turn on **Open My notes offline**. The option appears after the production web client installs its offline resources on a supported secure origin. The Electron app, desktop relay links and the development server do not install them.
 2. Reopen the root address of the table while offline. Choose **My notes**. The shortcut opens your existing device notebook. You can keep editing, search, check off tasks and download a backup. The header says **Offline** if your device reports no connection or **Local copy** when the network is available. The host may still be stopped. Choose **Return to table** when it is back. Reopen My notes to follow links.
-3. Choose **Remove shortcut** to hide it from the offline screen. Signing out also removes the shortcut. The writing stays in the browser unless you clear it. Only one notebook has an offline shortcut at a time.
+3. Choose **Remove shortcut** to hide it from the offline screen. Signing out normally removes the shortcut too. The writing stays in the browser unless you clear it. Only one notebook has an offline shortcut at a time.
 
-An offline sheet is separate and optional. On a character you own, choose **Stats → Offline sheet → Save sheet offline** for a read-only reference. This browser keeps one sheet at a time. The sheet remains readable in this browser profile until you remove it or sign out. Updating or replacing the sheet requires a connection. Use **Remove copy** in the same panel or **Remove offline sheet** while offline. If the copy changed, review the latest sheet before trying again. The offline client caches its code, public artwork used by the client and fonts. It never caches authenticated API responses.
+An offline sheet is separate and optional. **Stats → Offline sheet** appears on supported character sheets you own once the web client’s offline resources are ready. Choose **Save sheet offline** for a read-only reference. Anyone using this browser profile can read it. The browser keeps one sheet at a time and normally removes it at sign-out. Update or replace it online after changes.
+
+Messages and rolls you queue from the offline sheet are **public**. Keep the tab open. When you return to the same campaign with the same seat in that tab, the [outbox](#review-a-pending-message-or-roll) sends pending actions in order unless they need review. The host rolls the saved formulas then. These rolls spend no character resources.
+
+Removing the sheet leaves queued actions in the tab. First copy unfinished text and choose **Remove** beside any action you want to cancel. Then choose **Remove copy** in Stats or **Remove offline sheet** while offline. If the sheet changed, review the latest copy before trying again. The offline client caches its code, public artwork used by the client and fonts. It never caches authenticated API responses.
 
 When you open a table online, the client checks that your offline notebook still belongs to an active seat with the same role, even if you opened another campaign. Losing that seat or changing its role removes the shortcut. The device keeps your original notes. A disconnected device can only check changes when it reconnects.
 
-If sign-out warns that offline access couldn’t be cleared, keep the browser profile private. Restore browser storage access, then check the offline screen. Choose **Remove shortcut** for My notes and **Remove offline sheet** for a saved character. Export any writing you want to keep before clearing site data.
+If sign-out warns that offline access couldn’t be cleared, **keep this browser profile private**. A hidden shortcut or sheet while signed out doesn’t prove the browser erased it. Restore storage access for this site, then sign back in with the same account in that profile. Turn off **Open My notes offline** in the original notebook and use **Remove copy** for any saved sheet. Verify both settings, then sign out again and check that the warning is gone. Export any writing you want to keep before clearing site data.
 
 ## When My notes can’t save
 
 **Save draft file** preserves your draft’s text and line breaks in a plain text file. It omits the Task setting, record links and finished entries.
 
 - If **My notes** opens offline but storage is blocked or the notebook is unreadable, copy or download your draft before closing. The saved copy stays untouched. For a damaged notebook, return to the live table and open **My notes → Files**.
-- If the live table opens **My notes** with storage blocked, download your temporary writing. After restoring browser storage access, close and reopen **My notes** in the same tab. Reloading the page erases temporary writing.
+- If the live table opens **My notes** with storage blocked, download finished entries with **Files → Save backup** and any draft with **Save draft file** first. Restore storage access for this site, then close and reopen **My notes** in the same tab. **Do not reload the page.** Reloading erases temporary writing. To keep it, choose **Files → Keep on device → Save on this device** and check for **This device**. If a saved notebook already exists, leave it intact. Open the same seat in a fresh tab and use **Review backup** there to add your temporary entries.
 - If the notebook opened normally but a later save fails, keep it open. Restore storage access or free space, then choose **Retry autosave**. If another tab changed the notebook, choose **Review saved copy** to [compare drafts](table-tools.md#recovering-a-personal-draft).
 - If the offline editor loses access to browser storage or another tab removes its shortcut, **Unsaved draft** keeps only the unsaved text available for recovery. A reconnect leaves it open. Copy the text or choose **Save draft file** before closing, reloading, signing out or switching accounts. Returning access cannot reopen the old editor.
 
