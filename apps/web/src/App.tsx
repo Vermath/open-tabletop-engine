@@ -3288,6 +3288,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const showSceneTabs = workspaceMode !== "manage" && !sceneWorkspaceHidden && !(playingVault && accessibleScenes.length === 1);
   const showScenePrepControls = workspaceMode === "prep" && !sceneWorkspaceHidden;
   const canJumpToMap = showTableWorkspace && !sceneWorkspaceHidden && Boolean(selectedScene);
+  const selectionStatus = selectedTokens.length > 1 && <MapSelectionStatus selectedCount={selectedTokens.length} onClear={clearTokenSelection} />;
   const inspectorTabId = "inspector-tab-" + tab;
   const prepOnMap = workspaceMode === "prep" && !sceneWorkspaceHidden && selectedScene;
   const workspaceEyebrow = workspaceMode === "ai" ? "AI Studio" : workspaceMode === "manage" ? manageWorkspaceEyebrow
@@ -3881,19 +3882,22 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 <span>{tableFocusMode ? "Show panels" : "Focus map"}</span>
                 <kbd aria-hidden="true">F</kbd>
               </button>
-              {selectedTokens.length > 1 && <MapSelectionStatus selectedCount={selectedTokens.length} onClear={clearTokenSelection} />}
+              {(!compactMap || !mapDockOpen) && selectionStatus}
               <button className="ghost-button map-layer-dock-toggle" type="button" aria-expanded={mapDockOpen} aria-label={mapDockOpen ? "Collapse layer panel" : "Expand layer panel"} onClick={toggleMapDock}>
                 <Layers size={15} />
                 <span>Layers</span>
                 {mapDockOpen ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
               </button>
-              {mapDockOpen && <LiveMapLayerStack visionStore={visionStore} vision={snapshot.vision} userId={currentUserId} scene={selectedScene} tokens={snapshot.tokens} activeTokenLayer={activeTokenLayer} visibleAnnotationLayers={visibleAnnotationLayers} onSelectTokenLayer={selectTokenLayer} onToggleAnnotationLayer={setAnnotationLayerVisible}
-                showGeometry={geometry.shown} onToggleGeometry={geometry.toggle} onEditGeometry={geometry.open} />}
-              {mapDockOpen && selectedScene && <TacticalMapAids key={`tactical:${selectedScene.id}`} scene={selectedScene} tokens={snapshot.tokens}
-                reviewer={reviewer} selected={selectedToken?.id}
-                canManage={hasPermission("scene.update")} canMoveTokens={hasPermission("token.move")} local={blankCanvasDemoOpen}
-                onPaintTerrain={() => { toggleMapDock(); openTerrain(); }} combat={activeCombat} onSceneChange={applySceneToSnapshot}
-                onTokenChange={(token) => applyTokensToSnapshot([token])} onStatus={setStatus} />}
+              {mapDockOpen && <div className="map-layer-content">
+                {compactMap && selectionStatus}
+                <LiveMapLayerStack visionStore={visionStore} vision={snapshot.vision} userId={currentUserId} scene={selectedScene} tokens={snapshot.tokens} activeTokenLayer={activeTokenLayer} visibleAnnotationLayers={visibleAnnotationLayers} onSelectTokenLayer={selectTokenLayer} onToggleAnnotationLayer={setAnnotationLayerVisible}
+                  showGeometry={geometry.shown} onToggleGeometry={geometry.toggle} onEditGeometry={geometry.open} />
+                {selectedScene && <TacticalMapAids key={`tactical:${selectedScene.id}`} scene={selectedScene} tokens={snapshot.tokens}
+                  reviewer={reviewer} selected={selectedToken?.id}
+                  canManage={hasPermission("scene.update")} canMoveTokens={hasPermission("token.move")} local={blankCanvasDemoOpen}
+                  onPaintTerrain={() => { toggleMapDock(); openTerrain(); }} combat={activeCombat} onSceneChange={applySceneToSnapshot}
+                  onTokenChange={(token) => applyTokensToSnapshot([token])} onStatus={setStatus} />}
+              </div>}
             </div>
             {hasPermission("token.reveal") && renderFogPanel()}
             {renderAnnotationPanel({ selectedOverlay, setTokenTargets, rollTemplateDamage, applyTemplateDamage, resolveTemplateSaves })}

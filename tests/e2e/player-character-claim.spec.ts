@@ -76,6 +76,14 @@ test("an invited player claims a GM-prepared character, reconnects to its token 
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(choice).toBeVisible();
 
+    const expandLayers = player.getByRole("button", { name: "Expand layer panel" });
+    const collapseLayers = player.getByRole("button", { name: "Collapse layer panel" });
+    const zoomOut = player.getByRole("button", { name: "Zoom battle map out" });
+    await expandLayers.click();
+    await expect(offers).toBeVisible();
+    await zoomOut.click({ trial: true });
+    await collapseLayers.click();
+
     const desktop = player.viewportSize()!;
     const setTextSize = async (size: "largest" | "system") => {
       await player.getByRole("button", { name: "Account", exact: true }).press("Enter");
@@ -94,10 +102,22 @@ test("an invited player claims a GM-prepared character, reconnects to its token 
       return !!button && !!panel && button.x + button.width <= panel.x;
     }).toBe(true);
     await finder.click({ trial: true });
-    await player.getByRole("button", { name: "Expand layer panel" }).click();
+    await expandLayers.click();
     await expect(offers).toBeHidden();
-    await player.getByRole("button", { name: "Zoom battle map out" }).click({ trial: true });
-    await player.getByRole("button", { name: "Collapse layer panel" }).click();
+    await zoomOut.click({ trial: true });
+    await player.locator(".map-layer-details > summary").press("Enter");
+    const lastLayer = player.locator(".map-layer-stack").getByRole("checkbox").last();
+    await lastLayer.focus();
+    await expect(lastLayer).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => player.locator(".map-layer-content").evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+    await expect.poll(async () => {
+      const [scene, zoom, panel, bar] = await Promise.all([
+        player.locator("#scene-workspace").boundingBox(), zoomOut.boundingBox(),
+        player.locator(".map-layer-dock").boundingBox(), tools.boundingBox()
+      ]);
+      return !!scene && !!zoom && !!panel && !!bar && scene.y <= zoom.y && panel.y + panel.height <= bar.y;
+    }).toBe(true);
+    await collapseLayers.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await toggle.click();
     await expect(choice).toBeVisible();

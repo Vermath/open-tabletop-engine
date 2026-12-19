@@ -12856,6 +12856,14 @@ a:focus-visible {
 
 .table-area:has(.initiative-strip) > .claim-at-table { inset-block-start: 88px; }
 
+/* An open desktop dock has its own column. Smaller boards overlay the map. */
+@media (min-width: 1041px) {
+  .table-area:has(> .map-layer-dock:not([data-collapsed])) > .claim-at-table { grid-area: map; }
+}
+@media (max-width: 1040px) {
+  .table-area:has(> .map-layer-dock:not([data-collapsed])) > .claim-at-table { display: none; }
+}
+
 @media (max-width: 900px) {
   .claim-at-table {
     --claim-start: 8px;
@@ -12868,7 +12876,6 @@ a:focus-visible {
     inset-inline: auto 8px;
     max-width: calc(100% - 72px);
   }
-  .table-area:has(> .map-layer-dock:not([data-collapsed])) > .claim-at-table { display: none; }
 }
 
 .live-session-banner {

@@ -204,10 +204,46 @@
   .rail-live + .workspace .topbar .inspector-toggle .inspector-unread-badge { position: absolute; inset: auto 2px -6px; }
   .rail-live + .workspace .topbar .inspector-toggle { position: relative; }
 }
+.map-layer-content { display: contents; }
+@media (max-width: 900px) {
+  /* Keep the same top row when opening Layers. Scroll only its contents
+     in the room above the 56px map toolbar and its bottom margin. */
+  .table-area > .map-layer-dock:not([data-collapsed]) {
+    inset: 7px 8px auto auto;
+    width: min(26rem, calc(100% - 16px));
+    max-height: min(22rem, calc(100% - 79px));
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: max-content minmax(0, 1fr);
+    align-items: center;
+    gap: 4px;
+  }
+  .table-area > .map-layer-dock:not([data-collapsed]) > .map-motion-controls { grid-area: 1 / 1; }
+  .table-area > .map-layer-dock:not([data-collapsed]) > .map-layer-dock-toggle {
+    grid-area: 1 / 2;
+    min-height: 44px;
+  }
+  .map-layer-content {
+    grid-area: 2 / 1 / 3 / -1;
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 4px;
+    gap: 6px;
+  }
+  .map-layer-dock .map-layer-content > :is(.map-layer-stack, .tactical-map-aids, .map-selection-status) {
+    flex: none;
+    max-height: none;
+    overflow: visible;
+  }
+}
 /* Weather, zoom and layers fit one row even on a 320px touch screen.
    Keep the map between this dock and the bottom tools free for gestures. */
-@media (max-width: 380px) {
-  .table-area > .map-layer-dock[data-collapsed="true"] > .map-layer-dock-toggle {
+@media (max-width: 380px), (min-width: 641px) and (max-width: 725px) and (orientation: landscape) {
+  .table-area > .map-layer-dock > .map-layer-dock-toggle {
     flex-direction: column;
     justify-content: center;
     gap: 2px;
@@ -215,8 +251,8 @@
     width: 50px;
     padding: 2px;
   }
-  .map-layer-dock[data-collapsed="true"] > .map-layer-dock-toggle span { flex: none; }
-  .map-layer-dock[data-collapsed="true"] > .map-layer-dock-toggle > svg:last-child { display: none; }
+  .map-layer-dock > .map-layer-dock-toggle span { flex: none; }
+  .map-layer-dock > .map-layer-dock-toggle > svg:last-child { display: none; }
 }
 @media (min-width: 1100px) {
   .shell:not([data-table-focus]) .rail-live + .workspace .topbar:has(> .live-table-actions) {
