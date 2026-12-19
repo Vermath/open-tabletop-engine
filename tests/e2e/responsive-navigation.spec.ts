@@ -139,6 +139,11 @@ test("the inspector menu toggles closed and Escape preserves the active canvas t
   await expect(menu).toBeHidden();
   await more.click();
   await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("v");
+  await page.keyboard.press("f");
+  await expect(ruler).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".shell")).not.toHaveAttribute("data-table-focus", "true");
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(more).toBeFocused();
