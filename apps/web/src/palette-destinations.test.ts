@@ -79,7 +79,7 @@ describe("tool discovery", () => {
       ...input, actor: { ...actor, ownerUserId: "someone-else" }, seat: { ...player, permissions: ["actor.read", "chat.read"] },
       snapshot: { ...input.snapshot, cardDecks: [{ ...deck, viewerUserId: "someone-else" }, { ...deck, visibility: "gm_only" }] },
     });
-    const pins = ["tool:cards", "tool:tables", "tool:my-notes", "tool:sheet-export", "tool:odds"];
+    const pins = ["tool:cards", "tool:tables", "tool:my-notes", "tool:sheet-actions", "tool:sheet-export", "tool:odds"];
     expect(paletteResults(restricted, "", "Tools", pins).some((item) => pins.includes(item.id))).toBe(false);
     expect(ids({ ...input, actor: { ...actor, campaignId: "different" } })).not.toContain("tool:sheet-actions");
     expect(ids({ ...input, actor: { ...actor, type: "monster" } })).not.toContain("tool:sheet-export");

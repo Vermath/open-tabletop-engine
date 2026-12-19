@@ -1,5 +1,6 @@
 import { validResultLink } from "@open-tabletop/api-contracts/rollable-table-draw";
 import type { RollableTable, RollableTableEntry } from "@open-tabletop/core";
+import { canReadActorSheet } from "./actor-rails.js";
 import type { CampaignMemberInfo, Snapshot } from "./api.js";
 import { journalWriterAccess } from "./journal-commands.js";
 import { titleCaseLabel } from "./sheet-format.js";
@@ -39,10 +40,7 @@ function readableRecords(seat: CampaignMemberInfo, actors: Snapshot["actors"], {
     // A public identity can be linked even when the sheet and its bag are private.
     add({ kind: "actor", id: actor.id }, "Character · " + actor.name,
       titleCaseLabel(actor.type) + " · " + titleCaseLabel(actor.systemId));
-    if (!("redacted" in actor && actor.redacted) && (actor.ownerUserId === seat.userId ||
-        seat.permissions.includes("actor.readPrivate") || actor.permissions?.[seat.userId]?.includes("actor.readPrivate"))) {
-      bags.add(actor.id);
-    }
+    if (canReadActorSheet(actor, seat.userId, seat.permissions)) bags.add(actor.id);
   }
   for (const item of items) {
     if (item.campaignId !== seat.campaignId || ("redacted" in item && item.redacted) ||

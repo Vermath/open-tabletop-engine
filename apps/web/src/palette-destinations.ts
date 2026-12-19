@@ -1,6 +1,6 @@
 import { supportsCharacterFiles, type Actor, type MapAsset, type PermissionName, type Scene, type Token } from "@open-tabletop/core";
 import type { CampaignMemberInfo, Snapshot } from "./api.js";
-import { canExportCharacter, isAdversaryActor } from "./actor-rails.js";
+import { canExportCharacter, canReadActorSheet, isAdversaryActor } from "./actor-rails.js";
 import type { PaletteCommand } from "./command-palette.js";
 import { canTraceImage } from "./map-trace/frame.js";
 import type { PaletteTarget } from "./palette-launch.js";
@@ -54,7 +54,7 @@ export function paletteDestinations(input: Discovery): PaletteCommand[] {
   if (can("campaign.read") && can("journal.read")) {
     add("my-notes", "My notes", "Journal", "private notes notebook personal notes player notes tasks clues remember download save notes");
   }
-  if (can("actor.read") && actor?.campaignId === campaignId && supportsCharacterFiles(actor.systemId)) {
+  if (actor?.campaignId === campaignId && canReadActorSheet(actor, userId, permissions) && supportsCharacterFiles(actor.systemId)) {
     const spells = actor.systemId === "dnd-5e-srd" ? " spells spell slots upcast pact magic ritual concentration save saving throws" : "";
     add("sheet-actions", "Character actions", "Character", "attack roll target resources effects damage healing" + spells);
     if (!isAdversaryActor(actor, snapshot.tokens) && canExportCharacter(actor, userId, permissions)) {

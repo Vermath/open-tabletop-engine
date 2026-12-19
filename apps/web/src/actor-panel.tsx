@@ -242,7 +242,7 @@ export function actorActionPreviewRevisions(
   };
 }
 
-export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { setActionPick?(pick?: ActionMapPick): void; tokenNoteDrafts?: TokenNoteDrafts; deviceSeat?: Snapshot["members"][number]; onDemoCheck?(formula: string, label: string): Promise<void>; campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken: UpdateInspector; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
+export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { sheetAccess: "readable" | "private" | "choose"; setActionPick?(pick?: ActionMapPick): void; tokenNoteDrafts?: TokenNoteDrafts; deviceSeat?: Snapshot["members"][number]; onDemoCheck?(formula: string, label: string): Promise<void>; campaignId: string; actor?: Actor; token?: Token; systemLabel?: string; scene?: Scene; currentUserId: string; actors: Actor[]; tokens: Token[]; combat?: Combat; members: Snapshot["members"]; assets: MapAsset[]; items: Item[]; focusItemId?: string; initialPlacementSearch?: string; compendiumEntries: RulesCompendiumEntry[]; compendiumSearch: string; setCompendiumSearch(value: string): void; compendiumStatus: string; updateActorHp(actor: Actor, current: number): void; adjustActorHp(actor: Actor, delta: number): void; awardActorXp(actor: Actor, amount: number): Promise<void>; xpProgress?: XpProgressInfo; advancementReady: boolean; onLevelUp(): void; onPreviewRestActor(restType: "short" | "long", options: ActorRestOptions, idempotencyKey: string): Promise<RestPreviewEnvelope>; onRestActor(restType: "short" | "long", options?: ActorRestOptions): void | Promise<void>; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; updateActorData(actor: Actor, patch: Record<string, unknown>): void; onActorUpdated?(actor: Actor): void; toggleActorCondition(actor: Actor, conditionId: string, options?: { overrideReason?: string }): void; updateItemData(item: Item, patch: Record<string, unknown>): Promise<void>; changeActorAttunement(actor: Actor, item: Item, attuned: boolean, options?: ActorAttunementChangeOptions): Promise<void>; assignItemToActor(item: Item, actor: Actor): Promise<void>; onSpellPreparationApplied(result: Dnd5eSrdSpellPreparationMutationResult): void; updateToken: UpdateInspector; onUploadTokenImage(file: File, input?: HTMLInputElement): Promise<void>; targetToken(tokenId: string, targeted: boolean): void; targetTokens(tokenIds: string[], targeted: boolean): void; deleteToken(): void; deleteActor(actor: Actor): Promise<void>; updateTokenVision(patch: TokenVisionPatch): Promise<boolean>; useActorAction(rollId: string, options?: ActorActionCommitOptions): void; onImportCompendiumEntry(entry: RulesCompendiumEntry): Promise<void>; onPurchaseCompendiumEntry(entry: RulesCompendiumEntry, quantity: number): Promise<void>; onPlaceActor(actor: Actor, placementAttemptId: string): Promise<void>; canCreateToken: boolean; canUpdateActor: boolean; canManageActorRules?: boolean; canAwardActorXp: boolean; canRestActor: boolean; canUpdateToken: boolean; canDeleteToken: boolean; canDeleteActor: boolean; canUseAction: boolean }) {
   const props = inputProps.token && inputProps.token.actorId !== inputProps.actor?.id
     ? { ...inputProps, actor: undefined }
     : inputProps;
@@ -251,7 +251,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { setA
   const tokenAction = useRetryableAction(`${props.campaignId}:${props.actor?.id ?? "none"}:${props.token?.id ?? "none"}`);
   const deviceSeat = props.deviceSeat?.userId === props.currentUserId && props.deviceSeat.campaignId === props.campaignId
     ? props.deviceSeat : undefined;
-  const { sheetView, setSheetView, loadoutFilter, setLoadoutFilter } = useActorSheetPreferences(deviceSeat, props.actor);
+  const readableActor = props.sheetAccess === "readable" ? props.actor : undefined;
+  const { sheetView, setSheetView, loadoutFilter, setLoadoutFilter } = useActorSheetPreferences(deviceSeat, readableActor);
   const sheetPanelId = useId();
   const launch = useContext(PaletteLaunch);
   useEffect(() => {
@@ -269,7 +270,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { setA
   const [hpReduction, setHpReduction] = useState<HpReduction>();
   const [damagePending, setDamagePending] = useState(false);
   useEffect(() => { setHpReduction(undefined); }, [props.currentUserId, props.campaignId, props.scene?.id, props.actor?.id]);
-  const demoActor = props.onDemoCheck && isVaultDemoActor(props.actor) ? props.actor : undefined;
+  const demoActor = props.onDemoCheck && isVaultDemoActor(readableActor) ? readableActor : undefined;
   const demoChecks = demoActor && vaultDemoChecks(demoActor);
   function rollStatistic(rollId: string) {
     if (!demoActor) return props.useActorAction(rollId, { consumeResources: false });
@@ -282,17 +283,17 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { setA
   }>();
   const [sheetError, setSheetError] = useState("");
   const [sheetRefresh, setSheetRefresh] = useState(0);
-  const actorSheetScope = JSON.stringify([props.campaignId, props.currentUserId, props.actor?.id, props.actor?.systemId]);
+  const actorSheetScope = JSON.stringify([props.campaignId, props.currentUserId, readableActor?.id, readableActor?.systemId]);
   const actorSheetScopeRef = useRef(actorSheetScope);
   actorSheetScopeRef.current = actorSheetScope;
-  const boundSheet = runtimeSheet?.scope === actorSheetScope &&
+  const boundSheet = readableActor && runtimeSheet?.scope === actorSheetScope &&
     (runtimeSheet.sheet.kind === "declarative-v1" || !runtimeSheet.sheet.actorUpdatedAt || runtimeSheet.sheet.actorUpdatedAt === props.actor?.updatedAt)
     ? runtimeSheet : undefined;
   const currentSheet = boundSheet?.sheet;
   const coreStatistics = demoActor
     ? { actorId: demoActor.id, stats: actorCoreStatistics({ data: demoActor.data, quickRolls: demoChecks }, { actorType: demoActor.type }) }
     : boundSheet?.statistics;
-  const standardSheet = Boolean(props.actor && bundledActorSheetSystems.has(props.actor.systemId) && currentSheet?.kind !== "declarative-v1");
+  const standardSheet = Boolean(readableActor && bundledActorSheetSystems.has(readableActor.systemId) && currentSheet?.kind !== "declarative-v1");
   const [actorDetailsOpen, setActorDetailsOpen] = useState(false);
   const [fullSheetOpen, setFullSheetOpen] = useState(false);
   const showActionControls = standardSheet && (sheetView === "actions" || actorDetailsOpen);
@@ -522,10 +523,10 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { setA
     setActionEffectChoice("");
     setWeaponMasteryDraft(emptyWeaponMasteryDraft());
   }, [props.actor?.id, actionTargetActorId, actionPreviewRollId]);
-  const coreStatisticsActorId = props.actor?.id;
-  const coreStatisticsActorRevision = props.actor?.updatedAt;
-  const coreStatisticsSystemId = props.actor?.systemId;
-  const coreStatisticsActorType = props.actor?.type;
+  const coreStatisticsActorId = readableActor?.id;
+  const coreStatisticsActorRevision = readableActor?.updatedAt;
+  const coreStatisticsSystemId = readableActor?.systemId;
+  const coreStatisticsActorType = readableActor?.type;
   const coreStatisticsItemRevision = previewActorItems
     .map((item) => `${item.id}:${item.updatedAt}`)
     .sort()
@@ -533,6 +534,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { setA
   useEffect(() => {
     if (demoActor || !coreStatisticsActorId || !coreStatisticsSystemId) {
       setRuntimeSheet(undefined);
+      setSheetError("");
       setCoreStatisticsLoading(false);
       return;
     }
@@ -1091,8 +1093,13 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { setA
         onRetry={tokenAction.retryAction ? () => void tokenAction.retryAction?.() : undefined}
         onDismiss={tokenAction.clearAction}
       />
+      {!readableActor && <p className="empty-state compact" role="status" aria-label="Private character sheet">
+        {props.sheetAccess === "choose"
+          ? "This sheet is private. Choose a character on the map to open your own sheet."
+          : "This sheet is private. Ask your GM to share it with you."}
+      </p>}
       {!standardSheet && currentSheet?.kind === "declarative-v1" && <DeclarativeActorSheet key={actorSheetScope} campaignId={props.campaignId} currentUserId={props.currentUserId} actor={props.actor} sheet={currentSheet} canEdit={props.canUpdateActor} canRoll={props.canUseAction} onUpdated={(actor, sheet) => { props.onActorUpdated?.(actor); if (sheet) setRuntimeSheet({ scope: actorSheetScope, sheet }); setSheetRefresh((value) => value + 1); }} onRefresh={() => setSheetRefresh((value) => value + 1)} />}
-      {!standardSheet && (currentSheet?.kind !== "declarative-v1" || sheetError) && <section className="operator-section" aria-label="Character sheet status"><p role={sheetError ? "alert" : "status"}>{sheetError || (currentSheet ? "This system did not return a supported character sheet." : "Loading character sheet...")}</p>{sheetError && <button className="ghost-button" type="button" onClick={() => setSheetRefresh((value) => value + 1)}>Retry sheet</button>}</section>}
+      {readableActor && !standardSheet && (currentSheet?.kind !== "declarative-v1" || sheetError) && <section className="operator-section" aria-label="Character sheet status"><p role={sheetError ? "alert" : "status"}>{sheetError || (currentSheet ? "This system did not return a supported character sheet." : "Loading character sheet...")}</p>{sheetError && <button className="ghost-button" type="button" onClick={() => setSheetRefresh((value) => value + 1)}>Retry sheet</button>}</section>}
       {standardSheet && <section className="operator-section actor-at-a-glance" aria-label="Actor at a glance">
         <HpBar current={hp?.current} max={hp?.max} canEdit={props.canUpdateActor} damageRequiresReview={damageRequiresReview} onAdjust={(delta) => props.adjustActorHp(props.actor!, delta)} onReviewDamage={openReviewedDamage} />
         <div className="actor-vitals-row">
@@ -1544,7 +1551,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { setA
           onAdd={props.onImportCompendiumEntry} onPurchase={props.onPurchaseCompendiumEntry} />}
       </div>}
       {tokenEditor}
-      <details className="operator-section actor-detail-disclosure actor-advanced-details" onToggle={(event) => setActorDetailsOpen(event.currentTarget.open)}>
+      {(readableActor || props.canDeleteActor) && <details className="operator-section actor-detail-disclosure actor-advanced-details" onToggle={(event) => setActorDetailsOpen(event.currentTarget.open)}>
         <summary>Actor details</summary>
       <div className="actor-detail-body">
       {standardSheet && <>
@@ -1642,10 +1649,10 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { setA
       ))}
       </>}
         </div>
-      <details className="operator-section raw-data-details">
+      {readableActor && <details className="operator-section raw-data-details">
         <summary>Raw actor data</summary>
-        <pre>{JSON.stringify(props.actor.data, null, 2)}</pre>
-      </details>
+        <pre>{JSON.stringify(readableActor.data, null, 2)}</pre>
+      </details>}
       {props.canDeleteActor && (
         <section className="operator-section" aria-label="Actor lifecycle">
           <div className="operator-heading">
@@ -1678,7 +1685,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & { setA
           )}
         </section>
       )}
-      </details>
+      </details>}
     </div>
   );
 }

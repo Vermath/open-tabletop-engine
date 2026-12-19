@@ -1,9 +1,14 @@
 import type { Actor, MapAsset, PermissionName, Token } from "@open-tabletop/core";
 
+/** Public roster identities and control of a token do not grant the linked sheet. */
+export function canReadActorSheet(actor: Actor, userId: string, permissions?: readonly PermissionName[]): boolean {
+  if (!userId || !permissions?.includes("actor.read") || ("redacted" in actor && actor.redacted === true)) return false;
+  return actor.ownerUserId === userId || permissions.includes("actor.readPrivate") ||
+    actor.permissions?.[userId]?.includes("actor.readPrivate") === true;
+}
+
 export function canExportCharacter(actor: Actor, userId: string, permissions?: readonly PermissionName[]) {
-  return actor.type === "character" && Boolean(permissions?.includes("actor.read") && (
-    permissions.includes("actor.readPrivate") || actor.ownerUserId === userId || actor.permissions[userId]?.includes("actor.readPrivate")
-  ));
+  return actor.type === "character" && canReadActorSheet(actor, userId, permissions);
 }
 
 export function actorForSelection(actors: Actor[], selectedActorId: string, selectedToken: Pick<Token, "actorId"> | undefined, activeSystemId: string | undefined): Actor | undefined {

@@ -87,6 +87,7 @@ describe("ActorPanel campaign-scale actor placement", () => {
     return {
       campaignId: "campaign-1",
       actor: actors[0],
+      sheetAccess: "readable",
       currentUserId: "user-1",
       actors,
       tokens: [],
@@ -246,6 +247,17 @@ describe("ActorPanel campaign-scale actor placement", () => {
     expect(deleteButton).toBeDefined();
     expect(deleteButton?.includes('disabled=""')).toBe(!canDeleteToken);
     expect(html).not.toContain('aria-label="Actor at a glance"');
+  });
+
+  it.each(["choose", "private"] as const)("keeps public identity and token controls without mounting a private sheet (%s)", (access) => {
+    const actor = { ...actors[0]!, data: { hp: { current: 218, max: 310 }, note: "unknown secret" } };
+    const token = tokenFixture({ actorId: actor.id, name: "Sentinel on the board" });
+    const html = renderToStaticMarkup(<ActorPanel {...props()} actor={actor} token={token} tokens={[token]} sheetAccess={access} canUpdateToken />);
+    expect(html).toContain(`<h2>${actor.name}</h2>`);
+    expect(html).toContain('aria-label="Token inspector name"');
+    expect(html).toContain('aria-label="Private character sheet"');
+    expect(html).toContain(access === "choose" ? "Choose a character" : "Ask your GM");
+    expect(html).not.toMatch(/Actor at a glance|Actor sheet views|Actor details|Raw actor data|Character sheet status|unknown secret|Retry sheet/);
   });
 
   it("keeps a matching actor and token linked in the actor header", () => {

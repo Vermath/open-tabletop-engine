@@ -1,5 +1,6 @@
 import type { Actor, Item, PermissionName, Token } from "@open-tabletop/core";
 import { parseDiceMacro, parseFormula } from "@open-tabletop/dice-engine";
+import { canReadActorSheet } from "./actor-rails.js";
 
 export const hotbarSize = 6;
 export const hotbarChange = "otte:hotbar-change";
@@ -87,8 +88,7 @@ export function writeHotbar(prefix: string, index: number, pin?: HotbarPin) {
 
 export function canOpenHotbarActor(actor: Actor, userId: string, permissions: PermissionName[]) {
   const owned = actor.ownerUserId === userId;
-  return permissions.includes("actor.read")
-    && (owned || permissions.includes("actor.readPrivate") || actor.permissions?.[userId]?.includes("actor.readPrivate") === true)
+  return canReadActorSheet(actor, userId, permissions)
     && (permissions.includes("actor.update") || (owned && permissions.includes("actor.updateOwned")));
 }
 
