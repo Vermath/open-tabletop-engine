@@ -28,8 +28,9 @@ it("explains how to retry blocked storage without reloading or losing temporary 
   const blocked = files(null, "unavailable");
   expect(blocked).toContain("close and reopen My notes in this tab");
   expect(blocked).toContain("Reloading the page erases temporary writing");
-  expect(blocked).not.toMatch(/Keep on device|Remove damaged data/);
+  expect(blocked).toContain("Keep on device");
+  expect(blocked).not.toMatch(/<button\b[^>]*>Keep on device<\/button>|Remove damaged data/);
   expect(files("broken", "damaged")).toContain("Remove damaged data");
-  expect(files(null)).toContain("Keep on device");
+  expect(files(null)).toMatch(/<button\b[^>]*>Keep on device<\/button>/);
   expect(files(null, undefined, true)).toContain("sign out before handing it over");
 });

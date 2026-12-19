@@ -189,8 +189,10 @@ export async function reviewNotebook(file: Pick<File, "size" | "arrayBuffer">, c
     known.add(id);
     return true;
   });
+  // A full restore can exceed the space left beside an existing draft. Keep
+  // the default merge available and let saveNotebook check the chosen rows.
   encodeNotes([...current, ...additions]);
-  return { additions, skipped: rows.length - additions.length };
+  return { additions, skipped: rows.length - additions.length, all: rows };
 }
 
 export function notesAsText(notes: PersonalNote[]) {

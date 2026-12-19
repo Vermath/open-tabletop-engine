@@ -470,6 +470,64 @@ describe("portable notebook review", () => {
     expect(notesAsText(current)).not.toContain("folio-1");
   });
 
+  it("offers every repeated task in file order with fresh local IDs, preserving existing notes and their links", async () => {
+    const { memory } = storageFixture();
+    const source = [
+      { ...entry, id: "first", pinned: false, done: true, createdAt: at + 1, updatedAt: at + 2 },
+      memo,
+      { ...entry, id: "second", createdAt: at + 3, updatedAt: at + 4 },
+    ];
+    const portable = encodeNotes(source, true);
+    const backup = new File([portable], "repeated.json");
+    const book = saveNotebook(memory, loadNotebook(key, memory), [entry]);
+    const review = await reviewNotebook(backup, book.notes);
+    expect(review.additions).toEqual([review.all[1]]);
+    expect(review.skipped).toBe(2);
+    expect(encodeNotes(review.all, true)).toBe(portable);
+    expect(review.all.every(note => !note.link)).toBe(true);
+    const again = await reviewNotebook(backup, []);
+    expect(again.additions).toEqual(again.all.slice(0, 2));
+    expect(again.skipped).toBe(1);
+    const ids = [entry, ...source, ...review.all, ...again.all].map(note => note.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(loadNotebook(key, memory)).toEqual(book);
+    saveNotebook(memory, book, [...book.notes, ...review.all]);
+    expect(loadNotebook(key, new Map()).notes).toEqual([entry, ...review.all]);
+  });
+
+  it.each([{ id: "old-id" }, { link: entry.link }, { owner: "someone" }])(
+    "rejects untrusted fields even on a repeat the default merge would skip (%o)", async extra => {
+      const valid = JSON.parse(encodeNotes([entry], true));
+      valid.notes.push({ ...valid.notes[0], ...extra });
+      const file = new File([JSON.stringify(valid)], "invalid.json");
+      await expect(reviewNotebook(file, [entry])).rejects.toThrow("invalid text, fields or dates");
+    },
+  );
+
+  it.each([
+    { limit: "512 KiB", count: 26, size: 19_500 },
+    { limit: "200 entries", count: notebookLimits.count, size: 10 },
+  ])("preserves the draft when restoring repeats would exceed $limit and allows the default merge", async ({ limit, count, size }) => {
+    const { memory, storage } = storageFixture();
+    const draft = { text: "a".repeat(notebookLimits.text), task: true, edit: entry.id, link: "journal:folio-1" };
+    const book = saveNotebook(memory, loadNotebook(key, memory), [entry], true, draft);
+    const rows = Array.from({ length: count }, (_, i) => ({ ...memo, id: String(i), text: "b".repeat(size) }));
+    const file = new File([encodeNotes(rows, true)], "repeated.json");
+    const { all, additions } = await reviewNotebook(file, book.notes);
+    const full = [...book.notes, ...all];
+    expect(additions).toHaveLength(1);
+    expect(all).toHaveLength(count);
+    // For the byte limit, the entries fit until the local draft is included.
+    if (limit === "512 KiB") expect(() => encodeNotes(full)).not.toThrow();
+    storage.setItem.mockClear();
+    expect(() => saveNotebook(memory, book, full, true, book.draft)).toThrow(limit);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(loadNotebook(key, new Map())).toEqual(book);
+    const merged = [...book.notes, ...additions];
+    saveNotebook(memory, book, merged, true, book.draft);
+    expect(loadNotebook(key, new Map())).toMatchObject({ notes: merged, draft });
+  });
+
   it("keeps a long draft and backup intact at the text limit without replacing it on overflow", () => {
     const { memory } = storageFixture();
     const text = "🌒".repeat(notebookLimits.text / 2);

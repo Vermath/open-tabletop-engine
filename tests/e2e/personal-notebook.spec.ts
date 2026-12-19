@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Download, type Page } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { expectEmberTable, tableApi, tableSeat } from "./table-seats.js";
+import { expectEmberTable, tableApi, tableSeat, watchForSentText } from "./table-seats.js";
 
 const notebook = (page: Page) => page.getByRole("dialog", { name: "My notes" });
 const notebookButton = (page: Page) => page.getByRole("button", { name: "My notes", exact: true });
@@ -222,6 +222,92 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
       expect(cleanup.ok(), await cleanup.text()).toBe(true);
     }
   }
+});
+
+test("restore repeated notebook entries only after a fresh review", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  const marker = randomUUID();
+  const sent = watchForSentText(page, marker);
+  const text = "Check the watchtower " + marker;
+  const draft = "Unfinished map " + marker;
+  await tableSeat(page, "player");
+  await openNotes(page);
+  const panel = notebook(page);
+  const button = (name: string) => panel.getByRole("button", { name, exact: true });
+  const input = panel.getByRole("textbox", { name: "Personal note", exact: true });
+  const list = panel.getByRole("list", { name: "Personal notes" });
+  const addTask = async () => {
+    await input.fill(text);
+    await panel.getByRole("checkbox", { name: "Task", exact: true }).check();
+    await button("Add task").click();
+  };
+  // Exercise the actual portable backup. The pinned task sorts first in the
+  // notebook, but comes last in the file behind a note and a second task.
+  await addTask();
+  await button("Pin note").click();
+  await list.getByRole("checkbox", { name: "To do" }).check();
+  await addTask();
+  await input.fill(text);
+  await button("Add note").click();
+  const original = JSON.parse(await saved(page)).notes as { id: string }[];
+  await button("Files and storage").click();
+  const downloading = page.waitForEvent("download");
+  await button("Save backup").click();
+  const backup = await downloading;
+  const rows = JSON.parse(await downloadedText(backup)).notes as { updatedAt: number }[];
+  expect(new Set(rows.map(row => row.updatedAt)).size).toBe(3);
+  await button("Back to notes").click();
+  for (let i = 0; i < 2; i++) {
+    await list.getByRole("listitem").filter({ has: page.getByRole("checkbox") }).first().getByRole("button", { name: "Delete note" }).click();
+    await button("Delete").click();
+  }
+  await input.fill(draft);
+  await expect(panel).toContainText("Draft saved on this device");
+  const before = JSON.parse(await saved(page));
+  expect(before.notes).toEqual([original[0]]);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await button("Files and storage").click();
+  const preview = panel.getByRole("list", { name: "Notes to add" });
+  const repeat = panel.getByRole("checkbox", { name: "Include repeated entries" });
+  const review = async () => {
+    await panel.locator('input[type="file"]').setInputFiles(await backup.path());
+    await expect(panel).toContainText("1 new · 2 skipped");
+    await expect(repeat).not.toBeChecked();
+    await expect(preview.getByRole("listitem")).toHaveCount(1);
+    await expect(preview.locator("small")).toContainText(/^Task · /);
+    await repeat.check();
+    await expect(panel).toContainText("3 to add · 0 skipped");
+    await expect(preview.locator("small")).toHaveText([/^Note · /, /^Task · /, /^Completed task · Pinned · /]);
+    await expect(preview.locator("p")).toHaveText([text, text, text]);
+    expect(await preview.locator("time").evaluateAll(times => times.map(time => time.getAttribute("datetime"))))
+      .toEqual(rows.map(row => new Date(row.updatedAt).toISOString()));
+  };
+  await review();
+  await expect(repeat).toHaveAccessibleDescription(/even within this file/);
+  await preview.scrollIntoViewIfNeeded();
+  expect(await panel.evaluate(node => [node, ...node.querySelectorAll(".notebook-body, .notebook-confirm, ul, li")]
+    .every(item => item.scrollWidth <= item.clientWidth + 1))).toBe(true);
+  if (process.env.OTTE_E2E_EVIDENCE === "true") await page.screenshot({ path: info.outputPath("repeated-notes-phone.png") });
+  await button("Cancel").click();
+  await expect(button("Review backup")).toBeFocused();
+  expect(JSON.parse(await saved(page))).toEqual(before);
+  await review();
+  await button("Add reviewed notes").click();
+  await expect(panel).toContainText("Reviewed entries added.");
+  const restored = JSON.parse(await saved(page));
+  expect(restored.draft).toEqual(before.draft);
+  expect(restored.notes).toMatchObject([...before.notes, ...rows]);
+  expect(new Set([...original, ...restored.notes.slice(1)].map(row => row.id)).size).toBe(6);
+  await page.reload();
+  await expectEmberTable(page);
+  await openNotes(page);
+  await expect(input).toHaveValue(draft);
+  await expect(list.getByRole("listitem")).toHaveCount(4);
+  await expect(list.getByRole("checkbox", { name: "Done" })).toBeChecked();
+  await expect(list.getByRole("checkbox", { name: "To do" })).not.toBeChecked();
+  await expect(list.getByRole("button", { name: "Pin note", pressed: true })).toHaveCount(1);
+  expect(JSON.parse(await saved(page))).toEqual(restored);
+  expect(sent).toEqual([]);
 });
 
 test("temporary notes survive a disconnect but close when another live tab signs out", async ({ page, context }) => {

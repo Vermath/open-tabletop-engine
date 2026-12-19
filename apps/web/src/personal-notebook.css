@@ -99,6 +99,13 @@
   background: var(--accent-soft);
 }
 .notebook-confirm :is(strong, p, ul) { flex-basis: 100%; }
+.personal-notebook .notebook-confirm label:has(input[type="checkbox"]) {
+  flex-basis: 100%;
+  min-height: 44px;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+.notebook-confirm input[type="checkbox"] { flex: none; }
 .notebook-confirm ul { overflow-y: auto; max-height: 30dvh; }
 .notebook-recovery {
   display: grid;
